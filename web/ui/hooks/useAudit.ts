@@ -50,7 +50,7 @@ export function useAudit() {
   const cancel = useCallback(async () => {
     // The cancellation comes back through the state stream, so the UI is not
     // reset here — a cancelled run stays visible.
-    await getRuns().cancel();
+    try { await getRuns().cancel(); } catch(error) { useAuditStore.getState().setError({code:'unknown',message:error instanceof Error?error.message:'The audit could not be stopped.'}); }
   }, []);
 
   const retrySave = useCallback(async () => {

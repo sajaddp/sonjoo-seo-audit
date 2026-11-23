@@ -1,0 +1,10 @@
+{
+  "pages": 100,
+  "elapsedMs": 83205,
+  "initialBrowserRssKiB": 79936,
+  "finalBrowserRssKiB": 96200,
+  "leakedContexts": 0,
+  "chromiumVersion": "156.0.8078.79",
+  "timingScope": "100 captures using one already-started BrowserSession, disposable per-page contexts",
+  "sourceLog": "/tmp/seo-browser-stress.log"
+}

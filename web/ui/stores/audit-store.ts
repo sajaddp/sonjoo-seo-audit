@@ -67,7 +67,7 @@ export const useAuditStore = create<AuditState>((set) => ({
       // score beside a running audit.
       state.status === 'running' && state.runId !== current.run.runId
         ? { run: state, result: null, saveError: null }
-        : { run: state }
+        : { run: state, saveError: state.status === 'complete' && !state.auditId && state.error ? state.error.message : state.auditId ? null : current.saveError }
     ),
 
   setSaveError: (saveError) => set({ saveError }),

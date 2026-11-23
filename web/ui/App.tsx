@@ -30,6 +30,7 @@ export function App() {
           {/* The old two-tab shell linked here; keep the URL working. */}
           <Route path="/history" element={<Navigate to="/" replace />} />
           <Route path="/audits/:id" element={<AuditDetailPage />} />
+          <Route path="/runs/:id" element={<AuditDetailPage retained />} />
           <Route path="/compare/:id" element={<ComparePage />} />
           <Route path="/compare/:id/:against" element={<ComparePage />} />
           <Route path="/run" element={<RunPage />} />

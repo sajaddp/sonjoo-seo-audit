@@ -24,22 +24,22 @@ export function Header({ canRunAudits }: HeaderProps) {
 
   return (
     <header
-      className={`toolbar drag-region fixed top-0 left-0 right-0 h-[var(--header-height)] z-50 flex items-center ${desktop ? 'pl-[var(--traffic-light-width)]' : 'pl-3'} pr-3 gap-3`}
+      className={`toolbar drag-region fixed top-0 left-0 right-0 h-[var(--header-height)] z-50 flex items-center ${desktop ? 'pl-[var(--traffic-light-width)]' : 'pl-2 sm:pl-3'} pr-2 sm:pr-3 gap-1 sm:gap-3`}
     >
       {/* Brand. The lockup names the product, so no text beside it; its
           wordmark is painted in currentColor and follows the theme. */}
       <div className="flex items-center shrink-0" style={{ color: 'var(--color-text)' }}>
-        <span className="flex items-center gap-2"><LogoMark size={24} /><span className="text-sm font-semibold">SEO Audit with Rust</span></span>
+        <span className="flex items-center gap-1 sm:gap-2"><LogoMark size={24} /><span className="text-xs sm:text-sm font-semibold max-w-[76px] sm:max-w-none leading-tight">SEO Audit with Rust</span></span>
       </div>
 
       {/* View switcher. Real links, so the browser's back button and
           Cmd-click behave the way the URL bar promises they will. */}
-      <nav className="segmented no-drag shrink-0 ml-1" aria-label="View">
+      <nav className="segmented no-drag shrink-0 ml-0 sm:ml-1" aria-label="View">
         <Segment to="/" label="History" active={pathname === '/'} />
         {canRunAudits && <Segment to="/run" label="New audit" active={pathname === '/run'} />}
       </nav>
 
-      <div className="flex-1 min-w-0 px-2" />
+      <div className="flex-1 min-w-0 px-0 sm:px-2" />
 
       {/* Appearance */}
       <button

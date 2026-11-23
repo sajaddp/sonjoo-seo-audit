@@ -166,7 +166,7 @@ export const httpRuns = {
   },
 
   /** A finished run's detail, for a result the server could not store */
-  getResult: (runId: string) => request<unknown>(`/api/runs/${encodeURIComponent(runId)}/result`),
+  getResult: (runId: string) => request<AuditDetail>(`/api/runs/${encodeURIComponent(runId)}/result`),
 
   retrySave: (runId: string): Promise<{ auditId: string }> =>
     request(`/api/runs/${encodeURIComponent(runId)}/save`, { method: 'POST' }),
