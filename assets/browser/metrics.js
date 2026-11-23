@@ -22,5 +22,17 @@
       const blocking = longTasks.filter((task) => task.start + task.duration > fcp).reduce((total, task) => total + Math.max(0, task.duration - 50), 0);
       metrics.tbt = round(blocking);
     }
+    if (metrics.inp === undefined) {
+      const interactions = new Map();
+      for (const entry of window.__interactionEvents || []) {
+        if (entry.id) interactions.set(entry.id, Math.max(interactions.get(entry.id) || 0, entry.duration));
+      }
+      const measured = Array.from(interactions.values()).sort((a,b)=>b-a);
+      if (measured.length) {
+        const count = performance.interactionCount || measured.length;
+        metrics.inp = Math.round(measured[Math.min(measured.length-1, Math.floor(count/50))]);
+        window.__inpMetricSource = 'event-timing-fallback';
+      }
+    }
     return metrics;
   })()

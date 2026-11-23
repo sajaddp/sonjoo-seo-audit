@@ -22,19 +22,102 @@ const COMMON: &[&str] = &[
     "SoftwareApplication",
     "JobPosting",
 ];
-fn shallow_items(v: &Value, out: &mut Vec<Item>) {
-    if v.is_object() {
-        for kind in strings(&v["@type"]) {
-            out.push(Item {
+fn schema_truthy(value: &Value) -> bool {
+    match value {
+        Value::Null => false,
+        Value::Bool(b) => *b,
+        Value::Number(n) => n.as_f64().is_some_and(|n| n != 0.),
+        Value::String(s) => !s.is_empty(),
+        _ => true,
+    }
+}
+fn schema_string(value: &Value) -> String {
+    match value {
+        Value::String(s) => s.clone(),
+        Value::Null => "null".into(),
+        Value::Number(n) => jsonld::javascript_number(n.as_f64().expect("finite JSON number")),
+        Value::Array(v) => v
+            .iter()
+            .map(|v| {
+                if v.is_null() {
+                    String::new()
+                } else {
+                    schema_string(v)
+                }
+            })
+            .collect::<Vec<_>>()
+            .join(","),
+        Value::Object(_) => "[object Object]".into(),
+        _ => value.to_string(),
+    }
+}
+struct FieldItem {
+    kind: Value,
+    data: Value,
+}
+fn shallow_items(v: &Value, out: &mut Vec<FieldItem>) {
+    if !v.is_object() {
+        return;
+    }
+    if schema_truthy(&v["@type"]) {
+        let types = v["@type"]
+            .as_array()
+            .cloned()
+            .unwrap_or_else(|| vec![v["@type"].clone()]);
+        for kind in types {
+            out.push(FieldItem {
                 kind,
                 data: v.clone(),
-            })
+            });
         }
-        if let Some(g) = v["@graph"].as_array() {
-            for n in g {
-                shallow_items(n, out)
+    }
+    for item in v["@graph"].as_array().into_iter().flatten() {
+        shallow_items(item, out);
+    }
+}
+fn type_values(v: &Value, out: &mut Vec<Value>) {
+    if !v.is_object() {
+        return;
+    }
+    match &v["@type"] {
+        Value::Array(types) => out.extend(types.iter().cloned()),
+        Value::String(kind) if !kind.is_empty() => out.push(Value::String(kind.clone())),
+        _ => {}
+    }
+    for item in v["@graph"].as_array().into_iter().flatten() {
+        type_values(item, out);
+    }
+}
+fn typed_items(v: &Value, out: &mut Vec<FieldItem>) {
+    match v {
+        Value::Array(values) => {
+            for v in values {
+                typed_items(v, out);
             }
         }
+        Value::Object(object) => {
+            for v in v["@graph"].as_array().into_iter().flatten() {
+                typed_items(v, out);
+            }
+            if schema_truthy(&v["@type"]) {
+                let kinds = v["@type"]
+                    .as_array()
+                    .cloned()
+                    .unwrap_or_else(|| vec![v["@type"].clone()]);
+                for kind in kinds {
+                    out.push(FieldItem {
+                        kind,
+                        data: v.clone(),
+                    });
+                }
+            }
+            for (k, v) in object {
+                if k != "@graph" && (v.is_array() || v.is_object()) {
+                    typed_items(v, out);
+                }
+            }
+        }
+        _ => {}
     }
 }
 pub(super) fn run(ctx: &Context) -> Vec<Value> {
@@ -121,23 +204,34 @@ pub(super) fn run(ctx: &Context) -> Vec<Value> {
         let mut shallow = vec![];
         for script in scripts.iter().flatten() {
             let mut found = vec![];
-            shallow_items(script, &mut found);
+            type_values(script, &mut found);
             if found.is_empty() {
                 without += 1
             } else {
                 with += 1;
-                types.extend(found.iter().map(|i| i.kind.clone()));
-                shallow.extend(found)
+                types.extend(found)
             }
+        }
+        for script in scripts.iter().flatten() {
+            shallow_items(script, &mut shallow);
         }
         let recognized: Vec<_> = types
             .iter()
-            .filter(|s| COMMON.contains(&s.as_str()))
+            .filter(|value| value.as_str().is_some_and(|kind| COMMON.contains(&kind)))
             .cloned()
             .collect();
         let mut unique = vec![];
         for t in types {
-            if !unique.contains(&t) {
+            if t.is_array()
+                || t.is_object()
+                || !unique.iter().any(|other: &Value| {
+                    if t.is_number() && other.is_number() {
+                        t.as_f64() == other.as_f64()
+                    } else {
+                        &t == other
+                    }
+                })
+            {
                 unique.push(t)
             }
         }
@@ -166,7 +260,11 @@ pub(super) fn run(ctx: &Context) -> Vec<Value> {
                 format!(
                     "{with} of {} JSON-LD script(s) have @type, found: {}",
                     scripts.len(),
-                    unique.join(", ")
+                    unique
+                        .iter()
+                        .map(|v|if v.is_null(){String::new()}else{schema_string(v)})
+                        .collect::<Vec<_>>()
+                        .join(", ")
                 ),
                 d,
             )
@@ -175,7 +273,11 @@ pub(super) fn run(ctx: &Context) -> Vec<Value> {
                 "schema-type",
                 format!(
                     "All {with} JSON-LD script(s) have @type: {}",
-                    unique.join(", ")
+                    unique
+                        .iter()
+                        .map(|v|if v.is_null(){String::new()}else{schema_string(v)})
+                        .collect::<Vec<_>>()
+                        .join(", ")
                 ),
                 d,
             )
@@ -191,9 +293,26 @@ pub(super) fn run(ctx: &Context) -> Vec<Value> {
     out.push(review(&all));
     out.push(video(&all));
     out.push(website(ctx, &all));
-    out.push(entity_id(&all));
+    out.push(entity_id(ctx, &scripts));
     out.push(rating_scope(ctx, &all));
     out.extend(entity_crawl(ctx));
+    if let Some(diagnostic) = scripts
+        .iter()
+        .filter_map(|r| r.as_ref().err())
+        .find(|e| e.starts_with(jsonld::SAFETY_PREFIX))
+    {
+        for row in &mut out {
+            let id = row["ruleId"].as_str().unwrap_or("").to_owned();
+            if id != "schema-present" {
+                *row = not_measured(
+                    &id,
+                    diagnostic.clone(),
+                    json!({"diagnostic":diagnostic,"pageUrl":ctx.url}),
+                    "rule-error",
+                );
+            }
+        }
+    }
     out
 }
 fn required_spec(kind: &str) -> Option<(&'static [&'static str], &'static [&'static str])> {
@@ -261,13 +380,13 @@ fn required_spec(kind: &str) -> Option<(&'static [&'static str], &'static [&'sta
         _ => return None,
     })
 }
-fn required_fields(all: &[Item]) -> Value {
+fn required_fields(all: &[FieldItem]) -> Value {
     let mut validations = vec![];
     let mut unknown = 0;
     let mut req = 0;
     let mut rec = 0;
     for i in all {
-        if let Some((r, c)) = required_spec(&i.kind) {
+        if let Some((r, c)) = required_spec(&schema_string(&i.kind)) {
             let fields: Vec<_> = i
                 .data
                 .as_object()
@@ -322,7 +441,7 @@ fn required_fields(all: &[Item]) -> Value {
             .map(|v| {
                 format!(
                     "{}: missing {}",
-                    v["type"].as_str().unwrap(),
+                    schema_string(&v["type"]),
                     strings(&v["missingRequired"]).join(", ")
                 )
             })
@@ -342,7 +461,7 @@ fn required_fields(all: &[Item]) -> Value {
             .filter(|v| !v["missingRecommended"].as_array().unwrap().is_empty())
             .map(|v| format!(
                 "{}: consider adding {}",
-                v["type"].as_str().unwrap(),
+                schema_string(&v["type"]),
                 strings(&v["missingRecommended"]).join(", ")
             ))
             .collect::<Vec<_>>());
@@ -1054,11 +1173,37 @@ fn website(ctx: &Context, all: &[Item]) -> Value {
         )
     }
 }
-fn entity_id(all: &[Item]) -> Value {
+fn entity_id(ctx: &Context, scripts: &[Result<Value, String>]) -> Value {
+    let mut raw = vec![];
+    for script in scripts.iter().flatten() {
+        typed_items(script, &mut raw);
+    }
+    let mut all = vec![];
+    for i in raw {
+        if let Some(kind) = i.kind.as_str() {
+            all.push(Item {
+                kind: kind.into(),
+                data: i.data,
+            });
+        } else if i.data["@id"].as_str().is_some_and(|s| !s.trim().is_empty()) {
+            all.push(Item {
+                kind: schema_string(&i.kind),
+                data: i.data,
+            });
+        } else {
+            return not_measured(
+                "schema-entity-id",
+                "The check failed to run: type.endsWith is not a function",
+                json!({"pageUrl":ctx.url}),
+                "rule-error",
+            );
+        }
+    }
+
     let mut missing = vec![];
     let mut relative = vec![];
     let mut seen = HashSet::new();
-    for i in all {
+    for i in &all {
         let id = i.data["@id"]
             .as_str()
             .map(str::trim)

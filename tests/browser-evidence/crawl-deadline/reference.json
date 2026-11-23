@@ -1,0 +1,397 @@
+{
+  "schemaVersion": 4,
+  "url": "http://127.0.0.1:46519/crawl-render",
+  "overallScore": 73,
+  "categoryResults": [
+    {
+      "categoryId": "core",
+      "score": 73,
+      "passCount": 17,
+      "warnCount": 3,
+      "failCount": 4,
+      "notMeasuredCount": 3,
+      "results": [
+        {
+          "ruleId": "core-title-present",
+          "status": "pass",
+          "message": "Title tag is present",
+          "score": 100,
+          "details": {
+            "found": true,
+            "title": "Slow rendered crawl",
+            "pageUrl": "http://127.0.0.1:46519/crawl-render"
+          },
+          "weight": 25
+        },
+        {
+          "ruleId": "core-title-length",
+          "status": "warn",
+          "message": "Title is too short (19 characters). Recommended: 30-60 characters",
+          "score": 50,
+          "details": {
+            "length": 19,
+            "minLength": 30,
+            "maxLength": 60,
+            "title": "Slow rendered crawl",
+            "pageUrl": "http://127.0.0.1:46519/crawl-render"
+          },
+          "weight": 1
+        },
+        {
+          "ruleId": "core-description-present",
+          "status": "fail",
+          "message": "No <meta name=\"description\"> tag found in the document",
+          "score": 0,
+          "details": {
+            "found": false,
+            "pageUrl": "http://127.0.0.1:46519/crawl-render"
+          },
+          "weight": 15
+        },
+        {
+          "ruleId": "core-description-length",
+          "status": "warn",
+          "message": "No <meta name=\"description\"> tag found in the document",
+          "score": 50,
+          "details": {
+            "found": false,
+            "pageUrl": "http://127.0.0.1:46519/crawl-render"
+          },
+          "weight": 1
+        },
+        {
+          "ruleId": "core-canonical-present",
+          "status": "fail",
+          "message": "No <link rel=\"canonical\"> tag found in the document",
+          "score": 0,
+          "details": {
+            "found": false,
+            "pageUrl": "http://127.0.0.1:46519/crawl-render"
+          },
+          "weight": 10
+        },
+        {
+          "ruleId": "core-canonical-valid",
+          "status": "warn",
+          "message": "No <link rel=\"canonical\"> tag found in the document",
+          "score": 50,
+          "details": {
+            "found": false,
+            "pageUrl": "http://127.0.0.1:46519/crawl-render"
+          },
+          "weight": 1
+        },
+        {
+          "ruleId": "core-viewport-present",
+          "status": "fail",
+          "message": "No <meta name=\"viewport\"> tag found in the document",
+          "score": 0,
+          "details": {
+            "found": false,
+            "pageUrl": "http://127.0.0.1:46519/crawl-render"
+          },
+          "weight": 20
+        },
+        {
+          "ruleId": "core-favicon-present",
+          "status": "fail",
+          "message": "No favicon link tag found in the document",
+          "score": 0,
+          "details": {
+            "found": false,
+            "pageUrl": "http://127.0.0.1:46519/crawl-render"
+          },
+          "weight": 1
+        },
+        {
+          "ruleId": "core-h1-present",
+          "status": "pass",
+          "message": "H1 tag is present",
+          "score": 100,
+          "details": {
+            "found": true,
+            "count": 1,
+            "text": "Slow rendered crawl",
+            "pageUrl": "http://127.0.0.1:46519/crawl-render"
+          },
+          "weight": 15
+        },
+        {
+          "ruleId": "core-h1-single",
+          "status": "pass",
+          "message": "Document has exactly one <h1> tag",
+          "score": 100,
+          "details": {
+            "count": 1,
+            "text": "Slow rendered crawl",
+            "pageUrl": "http://127.0.0.1:46519/crawl-render"
+          },
+          "weight": 1
+        },
+        {
+          "ruleId": "core-canonical-header",
+          "status": "pass",
+          "message": "No conflicting canonical signals (neither HTML tag nor Link header present)",
+          "score": 100,
+          "details": {
+            "htmlCanonical": null,
+            "headerCanonical": null,
+            "pageUrl": "http://127.0.0.1:46519/crawl-render"
+          },
+          "weight": 7
+        },
+        {
+          "ruleId": "core-nosnippet",
+          "status": "pass",
+          "message": "Page allows search engine snippets",
+          "score": 100,
+          "details": {
+            "directives": [
+              "none found"
+            ],
+            "pageUrl": "http://127.0.0.1:46519/crawl-render"
+          },
+          "weight": 7
+        },
+        {
+          "ruleId": "core-robots-meta",
+          "status": "pass",
+          "message": "No robots meta tag found (default: index, follow)",
+          "score": 100,
+          "details": {
+            "allDirectives": [],
+            "defaultBehavior": "index, follow",
+            "pageUrl": "http://127.0.0.1:46519/crawl-render"
+          },
+          "weight": 5
+        },
+        {
+          "ruleId": "core-title-unique",
+          "status": "pass",
+          "message": "Page title is unique",
+          "score": 100,
+          "details": {
+            "title": "Slow rendered crawl",
+            "url": "http://127.0.0.1:46519/crawl-render",
+            "pageUrl": "http://127.0.0.1:46519/crawl-render"
+          },
+          "weight": 5
+        },
+        {
+          "ruleId": "core-canonical-conflicting",
+          "status": "pass",
+          "message": "No conflicting canonical URLs detected (at most one canonical source present)",
+          "score": 100,
+          "details": {
+            "htmlCanonical": null,
+            "headerCanonical": null,
+            "pageUrl": "http://127.0.0.1:46519/crawl-render"
+          },
+          "weight": 8
+        },
+        {
+          "ruleId": "core-canonical-to-homepage",
+          "status": "pass",
+          "message": "No canonical tag present; skipping homepage check",
+          "score": 100,
+          "details": {
+            "canonicalFound": false,
+            "pageUrl": "http://127.0.0.1:46519/crawl-render"
+          },
+          "weight": 6
+        },
+        {
+          "ruleId": "core-canonical-http-mismatch",
+          "status": "pass",
+          "message": "No canonical tag present; skipping protocol check",
+          "score": 100,
+          "details": {
+            "canonicalFound": false,
+            "pageUrl": "http://127.0.0.1:46519/crawl-render"
+          },
+          "weight": 7
+        },
+        {
+          "ruleId": "core-canonical-loop",
+          "status": "pass",
+          "message": "No canonical tag present; no loop risk",
+          "score": 100,
+          "details": {
+            "canonicalFound": false,
+            "pageUrl": "http://127.0.0.1:46519/crawl-render"
+          },
+          "weight": 7
+        },
+        {
+          "ruleId": "core-canonical-to-noindex",
+          "status": "pass",
+          "message": "No canonical tag present; no noindex conflict possible",
+          "score": 100,
+          "details": {
+            "canonicalFound": false,
+            "hasNoindex": false,
+            "pageUrl": "http://127.0.0.1:46519/crawl-render"
+          },
+          "weight": 7
+        },
+        {
+          "ruleId": "core-canonical-outside-head",
+          "status": "pass",
+          "message": "No canonical element outside the <head>",
+          "score": 100,
+          "details": {
+            "outsideHead": 0,
+            "pageUrl": "http://127.0.0.1:46519/crawl-render"
+          },
+          "weight": 8
+        },
+        {
+          "ruleId": "core-canonical-attributes",
+          "status": "pass",
+          "message": "No canonical element present",
+          "score": 100,
+          "details": {
+            "found": false,
+            "pageUrl": "http://127.0.0.1:46519/crawl-render"
+          },
+          "weight": 7
+        },
+        {
+          "ruleId": "core-canonical-multiple",
+          "status": "pass",
+          "message": "At most one canonical element in the HTML",
+          "score": 100,
+          "details": {
+            "count": 0,
+            "pageUrl": "http://127.0.0.1:46519/crawl-render"
+          },
+          "weight": 6
+        },
+        {
+          "ruleId": "core-canonical-external",
+          "status": "pass",
+          "message": "No canonical tag declared",
+          "score": 100,
+          "details": {
+            "found": false,
+            "pageUrl": "http://127.0.0.1:46519/crawl-render"
+          },
+          "weight": 1
+        },
+        {
+          "ruleId": "core-robots-directive-mismatch",
+          "status": "pass",
+          "message": "No robots directives declared in HTML or HTTP header",
+          "score": 100,
+          "details": {
+            "htmlDeclarations": 0,
+            "header": null,
+            "pageUrl": "http://127.0.0.1:46519/crawl-render"
+          },
+          "weight": 5
+        },
+        {
+          "ruleId": "core-unavailable-after",
+          "status": "not-measured",
+          "message": "No unavailable_after directive on this page",
+          "reason": "not-applicable",
+          "score": 50,
+          "weight": 0,
+          "advisory": true,
+          "details": {
+            "pageUrl": "http://127.0.0.1:46519/crawl-render"
+          }
+        },
+        {
+          "ruleId": "core-obsolete-robots-directives",
+          "status": "not-measured",
+          "message": "No robots directives on this page",
+          "reason": "not-applicable",
+          "score": 50,
+          "weight": 0,
+          "advisory": true,
+          "details": {
+            "pageUrl": "http://127.0.0.1:46519/crawl-render"
+          }
+        },
+        {
+          "ruleId": "core-canonical-fragment",
+          "status": "not-measured",
+          "message": "No canonical declared",
+          "reason": "not-applicable",
+          "score": 50,
+          "weight": 0,
+          "advisory": true,
+          "details": {
+            "pageUrl": "http://127.0.0.1:46519/crawl-render"
+          }
+        }
+      ]
+    }
+  ],
+  "timestamp": "2026-11-23T22:06:35.845Z",
+  "crawledPages": 1,
+  "run": {
+    "crawl": true,
+    "maxPages": 3,
+    "concurrency": 1,
+    "measureCwv": true,
+    "mobile": false,
+    "simulateInteraction": false,
+    "categories": [
+      "core"
+    ],
+    "scoringVersion": 5,
+    "enableRules": [
+      "*"
+    ],
+    "disableRules": [],
+    "timeout": 3000
+  },
+  "coverage": {
+    "pages": [
+      "http://127.0.0.1:46519/crawl-render"
+    ],
+    "detail": "per-page",
+    "attempted": 3,
+    "measured": 1,
+    "rateLimited": 0,
+    "failed": 0,
+    "notFetched": 2
+  },
+  "completionState": "completed-with-gaps",
+  "extras": {
+    "linkScores": {
+      "http://127.0.0.1:46519/crawl-render": 100
+    },
+    "linkScoreSummary": {
+      "pages": 1,
+      "top": [
+        {
+          "url": "http://127.0.0.1:46519/crawl-render",
+          "score": 100
+        }
+      ],
+      "lowestIndexable": []
+    },
+    "crawl": {
+      "rateLimitedPages": 0,
+      "rateLimitedHosts": [],
+      "notFetched": 2,
+      "abandonedHosts": [],
+      "stoppedByDeadline": true,
+      "crawlDelayApplied": null
+    }
+  },
+  "gate": {
+    "failUnder": 0,
+    "score": 73,
+    "failedCiRules": [],
+    "unevaluated": [],
+    "exitCode": 0
+  },
+  "warnings": [
+    "The crawl reached its time limit; pages still queued were not fetched.",
+    "Measured 1 of 3 pages (33%). Set --min-coverage to make CI fail on this."
+  ]
+}

@@ -17,3 +17,5 @@ pub mod url_filter;
 pub mod sitemap;
 pub mod mcp;
 pub mod external;
+
+pub mod collation;

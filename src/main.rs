@@ -1,13 +1,15 @@
-use anyhow::{bail, Result};
+use anyhow::{anyhow, bail, Result};
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use seo_audit_with_rust::{
+    config, crawl_store,
     engine::{self, AuditOptions},
     reports, server,
-    storage::Store,
+    storage::{self, Store},
 };
 use serde_json::{json, Value};
 use std::{
-    path::PathBuf,
+    io::{self, Write},
+    path::{Path, PathBuf},
     sync::{atomic::AtomicBool, Arc},
 };
 #[derive(Parser)]
@@ -45,21 +47,21 @@ struct AuditArgs {
     url: String,
     #[arg(short = 'c', long, value_delimiter = ',')]
     categories: Vec<String>,
-    #[arg(short = 'f', long, value_enum, default_value = "console")]
-    format: Format,
+    #[arg(short = 'f', long, value_enum)]
+    format: Option<Format>,
     #[arg(short = 'j', long)]
     json: bool,
     #[arg(short = 'o', long)]
     output: Option<PathBuf>,
     #[arg(long)]
     crawl: bool,
-    #[arg(short='m',long,default_value_t=10,value_parser=clap::value_parser!(u16).range(1..=1000))]
-    max_pages: u16,
-    #[arg(long,default_value_t=3,value_parser=clap::value_parser!(u8).range(1..=20))]
-    concurrency: u8,
-    #[arg(long,default_value_t=30000,value_parser=clap::value_parser!(u32).range(1000..=120000))]
-    timeout: u32,
-    #[arg(long)]
+    #[arg(short='m',long,value_parser=clap::value_parser!(u16).range(1..=1000))]
+    max_pages: Option<u16>,
+    #[arg(long,value_parser=clap::value_parser!(u8).range(1..=20))]
+    concurrency: Option<u8>,
+    #[arg(long,value_parser=clap::value_parser!(u32).range(1000..=120000))]
+    timeout: Option<u32>,
+    #[arg(long, hide = true)]
     no_cwv: bool,
     #[arg(long)]
     cwv: bool,
@@ -73,14 +75,16 @@ struct AuditArgs {
     staging: bool,
     #[arg(short = 'r', long)]
     refresh: bool,
+    #[arg(long, hide = true)]
+    resume: bool,
     #[arg(long)]
     no_save: bool,
     #[arg(long)]
     save: bool,
     #[arg(long)]
     json_report: bool,
-    #[arg(long,default_value_t=70,value_parser=clap::value_parser!(u8).range(0..=100))]
-    fail_under: u8,
+    #[arg(long,value_parser=clap::value_parser!(u8).range(0..=100))]
+    fail_under: Option<u8>,
     #[arg(short = 'v', long)]
     verbose: bool,
     #[arg(long,value_parser=clap::value_parser!(u8).range(0..=100))]
@@ -97,10 +101,14 @@ enum Commands {
     /// Fetch and store crawl pages without running audit rules
     Crawl {
         url: String,
-        #[arg(short='m',long,default_value_t=10,value_parser=clap::value_parser!(u16).range(1..=1000))]
-        max_pages: u16,
+        #[arg(short='m',long,value_parser=clap::value_parser!(u16).range(1..=1000))]
+        max_pages: Option<u16>,
         #[arg(long)]
         output: Option<PathBuf>,
+        #[arg(short = 'r', long, hide = true)]
+        refresh: bool,
+        #[arg(long, hide = true)]
+        resume: bool,
         #[arg(short = 'v', long)]
         verbose: bool,
     },
@@ -116,9 +124,17 @@ enum Commands {
         #[arg(long)]
         no_save: bool,
         #[arg(long)]
+        save: bool,
+        #[arg(long)]
+        json_report: bool,
+        #[arg(short = 'v', long)]
+        verbose: bool,
+        #[arg(long)]
+        config: Option<PathBuf>,
+        #[arg(long)]
         staging: bool,
-        #[arg(long,default_value_t=70,value_parser=clap::value_parser!(u8).range(0..=100))]
-        fail_under: u8,
+        #[arg(long,value_parser=clap::value_parser!(u8).range(0..=100))]
+        fail_under: Option<u8>,
     },
     /// Run an SEO audit on a URL
     Audit(AuditArgs),
@@ -130,12 +146,62 @@ enum Commands {
         no_open: bool,
         #[arg(short = 'v', long)]
         verbose: bool,
+        #[arg(long)]
+        audit: Option<String>,
+        #[arg(long)]
+        crawl: bool,
+        #[arg(short='m',long,value_parser=clap::value_parser!(u16).range(1..=1000))]
+        max_pages: Option<u16>,
+        #[arg(long)]
+        cwv: bool,
+        #[arg(long, hide = true)]
+        no_cwv: bool,
+        #[arg(short = 'c', long, value_delimiter = ',')]
+        categories: Vec<String>,
+        #[arg(long)]
+        mobile: bool,
+        #[arg(long)]
+        simulate_interaction: bool,
+    },
+    Init {
+        #[arg(long)]
+        name: Option<String>,
+        #[arg(long,value_parser=["default","blog","ecommerce","ci"])]
+        preset: Option<String>,
+        #[arg(short = 'y', long)]
+        yes: bool,
+    },
+    Config {
+        key: Option<String>,
+        value: Option<String>,
+        #[arg(long)]
+        global: bool,
+        #[arg(long)]
+        local: bool,
+        #[arg(long)]
+        list: bool,
+        #[arg(long)]
+        config: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
+    },
+    Mcp {
+        #[arg(long)]
+        allow_private: bool,
+        #[arg(long)]
+        allow_host: Vec<String>,
+        #[arg(long)]
+        config: Option<PathBuf>,
     },
     /// View saved reports (or list them)
     Report {
         query: Option<String>,
         #[arg(long)]
         list: bool,
+        #[arg(long)]
+        project: Option<String>,
+        #[arg(long)]
+        since: Option<String>,
         #[arg(long,default_value="table",value_parser=["table","json"])]
         format: String,
     },
@@ -180,14 +246,127 @@ enum SelfCommands {
 }
 #[derive(Subcommand)]
 enum DbCommands {
+    Migrate {
+        #[arg(long)]
+        dry_run: bool,
+        #[arg(long)]
+        archive: bool,
+        #[arg(long)]
+        no_backup: bool,
+    },
+    Restore,
     Stats {
         #[arg(short = 'v', long)]
         verbose: bool,
     },
 }
-fn emit(value: &Value, format: &str, path: Option<PathBuf>) -> Result<()> {
-    let text = reports::render(value, format)?;
+#[derive(Debug)]
+struct Failure {
+    code: &'static str,
+    message: String,
+    hint: Option<String>,
+}
+impl std::fmt::Display for Failure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.message.fmt(f)
+    }
+}
+impl std::error::Error for Failure {}
+fn failure(code: &'static str, message: impl Into<String>, hint: Option<String>) -> anyhow::Error {
+    Failure {
+        code,
+        message: message.into(),
+        hint,
+    }
+    .into()
+}
+fn categories(cats: Vec<String>) -> Result<Vec<String>> {
+    for c in &cats {
+        if !engine::categories().iter().any(|v| v["id"] == *c) {
+            return Err(failure(
+                "usage",
+                format!(
+                    "Invalid category: \"{c}\". Valid: {}",
+                    engine::categories()
+                        .iter()
+                        .filter_map(|c| c["id"].as_str())
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ),
+                None,
+            ));
+        }
+    }
+    Ok(cats)
+}
+fn loaded(path: Option<&Path>, cli: &Value, cats: &[String]) -> Result<config::LoadedConfig> {
+    let loaded = config::load_config(&std::env::current_dir()?, cli, path)
+        .map_err(|e| failure("config", e.to_string(), None))?;
+    for warning in
+        config::assert_runnable_config(&loaded.config, loaded.config_path.as_deref(), cats)
+            .map_err(|e| failure("config", e.to_string(), None))?
+    {
+        eprintln!("Config warning: {warning}");
+    }
+    Ok(loaded)
+}
+fn audit_options(url: String, config: &Value) -> AuditOptions {
+    AuditOptions {
+        url,
+        max_pages: config["crawler"]["max_pages"]
+            .as_f64()
+            .unwrap_or(10.)
+            .ceil() as usize,
+        concurrency: config["crawler"]["concurrency"]
+            .as_f64()
+            .unwrap_or(3.)
+            .ceil() as usize,
+        timeout: config["crawler"]["timeout_ms"].as_f64().unwrap_or(30000.) as u64,
+        save: config["output"]["save"] != false,
+        ..Default::default()
+    }
+}
+fn resolve_output_target(
+    format: Option<Format>,
+    json_flag: bool,
+    output: Option<PathBuf>,
+    config: &Value,
+) -> (String, Option<PathBuf>) {
+    let configured = config["format"].as_str().unwrap_or("console");
+    let resolved = format
+        .map(Format::name)
+        .unwrap_or_else(|| {
+            if json_flag {
+                "json"
+            } else if configured == "text" {
+                "console"
+            } else {
+                configured
+            }
+        })
+        .to_owned();
+    let output = output.or_else(|| {
+        if format.is_some() || json_flag {
+            None
+        } else {
+            config["path"]
+                .as_str()
+                .filter(|p| !p.is_empty())
+                .map(PathBuf::from)
+        }
+    });
+    (resolved, output)
+}
+fn emit(value: &Value, format: &str, path: Option<PathBuf>, live: bool) -> Result<()> {
+    let text = if live {
+        reports::render_live(value, format)?
+    } else {
+        reports::render(value, format)?
+    };
     if let Some(path) = path {
+        if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
+            std::fs::create_dir_all(parent)?;
+        }
         std::fs::write(&path, text)?;
         eprintln!("Report saved to: {}", path.display());
     } else {
@@ -195,344 +374,1527 @@ fn emit(value: &Value, format: &str, path: Option<PathBuf>) -> Result<()> {
     }
     Ok(())
 }
-fn run(command: Commands) -> Result<u8> {
+fn persist(
+    result: &Value,
+    config: &Value,
+    no_save: bool,
+    legacy: bool,
+    explicit_save: bool,
+    crawl_id: Option<&str>,
+    console: bool,
+) -> Result<()> {
+    let mut public = config.clone();
+    if let Some(o) = public.as_object_mut() {
+        o.remove("_runtime");
+    }
+    let config = &public;
+    let project = config["project"]["name"]
+        .as_str()
+        .filter(|s| !s.is_empty())
+        .unwrap_or("default");
+    if legacy {
+        let dir = std::env::current_dir()?.join(".seomator/reports");
+        std::fs::create_dir_all(&dir)?;
+        let cats = result["categoryResults"].as_array().unwrap();
+        let count = |key: &str| {
+            cats.iter()
+                .map(|c| c[key].as_u64().unwrap_or(0))
+                .sum::<u64>()
+        };
+        let (passed, warnings, failed) =
+            (count("passCount"), count("warnCount"), count("failCount"));
+        let report = json!({"id":storage::id(),"crawlId":crawl_id.unwrap_or(""),"url":result["url"],"project":project,"timestamp":engine::now(),"config":config,"overallScore":result["overallScore"],"categoryResults":result["categoryResults"],"stats":{"totalRules":passed+warnings+failed,"passed":passed,"warnings":warnings,"failed":failed}});
+        std::fs::write(
+            dir.join(format!("{}.json", report["id"].as_str().unwrap())),
+            serde_json::to_vec_pretty(&report)?,
+        )?;
+    }
+    if !no_save && (explicit_save || config["output"]["save"] != false) {
+        match Store::open().and_then(|s| s.save_with(result, "cli", Some(project), Some(config))) {
+            Ok(id) => {
+                if console {
+                    let domain = url::Url::parse(result["url"].as_str().unwrap_or(""))
+                        .ok()
+                        .and_then(|u| u.host_str().map(str::to_owned))
+                        .unwrap_or_default();
+                    println!("  Saved as {id} — compare with: seomator compare {domain}");
+                }
+            }
+            Err(e) => {
+                eprintln!(
+                    "  Could not store this audit in {}: {e}",
+                    storage::home().join("audits.db").display()
+                );
+                eprintln!("  The report below is complete. Run `seomator self doctor` to check the data directory.");
+            }
+        }
+    }
+    Ok(())
+}
+fn text(v: &Value) -> String {
+    v.as_str()
+        .map(str::to_owned)
+        .unwrap_or_else(|| v.to_string())
+}
+fn cli_progress(state: &Value, format: &str, verbose: bool, crawl: bool) {
+    let console = format == "console";
+    if !console && !verbose {
+        return;
+    }
+    let log = |line: &str| {
+        if console {
+            println!("{line}")
+        } else {
+            eprintln!("{line}")
+        }
+    };
+    match state["event"].as_str() {
+        Some("category-start") => {
+            if verbose && !console {
+                eprintln!("Auditing {}...", text(&state["categoryName"]));
+            } else if !crawl {
+                eprintln!("- Auditing {}...", text(&state["categoryName"]));
+            }
+        }
+        Some("rule-complete") => {
+            if verbose && !console {
+                let icon = match state["result"]["status"].as_str() {
+                    Some("pass") => "✓",
+                    Some("warn") => "⚠",
+                    Some("fail") => "✗",
+                    _ => "–",
+                };
+                eprintln!("  {icon} {}", text(&state["ruleName"]));
+            }
+        }
+        Some("category-complete") => {
+            if crawl {
+                return;
+            }
+            let r = &state["result"];
+            let (p, w, f, n) = (
+                r["passCount"].as_u64().unwrap_or(0),
+                r["warnCount"].as_u64().unwrap_or(0),
+                r["failCount"].as_u64().unwrap_or(0),
+                r["notMeasuredCount"].as_u64().unwrap_or(0),
+            );
+            let mut counts = format!("{p} passed");
+            for (count, label) in [(w, "warnings"), (f, "failed"), (n, "not measured")] {
+                if count > 0 {
+                    counts += &format!(", {count} {label}");
+                }
+            }
+            log(&format!(
+                "  {} {:20} {:>3} {counts}",
+                if f > 0 {
+                    "✗"
+                } else if w > 0 {
+                    "⚠"
+                } else {
+                    "✓"
+                },
+                text(&state["categoryName"]),
+                r["score"]
+            ));
+        }
+        _ => {
+            if verbose && state["pages"]["completed"].as_u64().is_some_and(|n| n > 0) {
+                eprintln!(
+                    "  [{}/{}] {}",
+                    state["pages"]["completed"],
+                    state["pages"]["total"],
+                    text(&state["pages"]["currentUrl"])
+                );
+            }
+        }
+    }
+}
+fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
     match command {
+        Commands::Audit(a) => {
+            if a.min_coverage.is_some() && !a.crawl {
+                bail!("--min-coverage requires --crawl")
+            }
+            if a.resume {
+                eprintln!("Warning: --resume is not implemented and has no effect. Every crawl already fetches every page fresh.");
+            }
+            let cats = categories(a.categories)?;
+            let mut overrides = json!({});
+            for (k, v) in [
+                ("max_pages", a.max_pages.map(|v| json!(v))),
+                ("concurrency", a.concurrency.map(|v| json!(v))),
+                ("timeout_ms", a.timeout.map(|v| json!(v))),
+            ] {
+                if let Some(v) = v {
+                    overrides["crawler"][k] = v;
+                }
+            }
+            let loaded = loaded(a.config.as_deref(), &overrides, &cats)?;
+            let config_path = loaded.config_path;
+            let mut config = loaded.config;
+            config["_runtime"]["cliProgress"] = json!(true);
+            let mut opts = audit_options(a.url, &config);
+            opts.crawl = a.crawl;
+            opts.categories = cats;
+            opts.measure_cwv =
+                !a.no_cwv && (a.cwv || a.render || a.mobile || a.simulate_interaction);
+            opts.mobile = a.mobile;
+            opts.simulate_interaction = a.simulate_interaction;
+            opts.save = !a.no_save && (a.save || opts.save);
+            opts.staging = a.staging;
+            opts.refresh = a.refresh;
+            opts.ignore_crawl_delay = a.ignore_crawl_delay;
+            opts.max_duration = a.max_duration.or_else(|| {
+                config["crawler"]["max_duration_s"]
+                    .as_u64()
+                    .filter(|n| *n > 0)
+            });
+            let (format, output) =
+                resolve_output_target(a.format, a.json, a.output, &config["output"]);
+            let format = format.as_str();
+            if format == "console" {
+                println!("\n SEO Audit with Rust\n\n  v{}  •  https://github.com/sajaddp/seo-audit-with-rust\n{}",env!("CARGO_PKG_VERSION"),"─".repeat(50));
+                println!(
+                    "Config: {}",
+                    config_path
+                        .as_ref()
+                        .map(|p| p.display().to_string())
+                        .unwrap_or_else(|| "(none, using defaults)".into())
+                );
+                println!(
+                    "Auditing: {}",
+                    url::Url::parse(&opts.url)
+                        .ok()
+                        .and_then(|u| u.host_str().map(str::to_owned))
+                        .unwrap_or_else(|| opts.url.clone())
+                );
+                if opts.crawl {
+                    println!("Max pages: {}", config["crawler"]["max_pages"]);
+                }
+                println!("\n");
+            } else if a.verbose {
+                eprintln!();
+            }
+            if opts.crawl && (format == "console" || a.verbose) {
+                let message=format!("\nCrawling and auditing up to {} pages...\n(Each page runs {} SEO checks across 20 categories)\n",opts.max_pages,engine::registry().len());
+                if format == "console" {
+                    println!("{message}")
+                } else {
+                    eprintln!("{message}")
+                }
+            }
+            let started = std::time::Instant::now();
+            let mut result = engine::audit_configured(&opts, &config, cancel.clone(), |state| {
+                cli_progress(&state, format, a.verbose, opts.crawl)
+            })?;
+            let gate = config::result_gate(
+                &result,
+                &config,
+                a.fail_under.map(f64::from),
+                a.min_coverage.map(f64::from),
+            );
+            let code = gate["exitCode"].as_u64().unwrap_or(0) as u8;
+            result["gate"] = gate;
+            if format == "console" {
+                println!(
+                    "\n✓ Audited {} {} in {:.1}s",
+                    result["crawledPages"],
+                    if result["crawledPages"] == 1 {
+                        "page"
+                    } else {
+                        "pages"
+                    },
+                    started.elapsed().as_secs_f64()
+                );
+            }
+            persist(
+                &result,
+                &config,
+                a.no_save,
+                a.json_report || a.save,
+                a.save,
+                None,
+                format == "console",
+            )?;
+            emit(
+                &result,
+                format,
+                if format == "console" { None } else { output },
+                true,
+            )?;
+            if let Some(reason) = result["gate"]["reason"].as_str().filter(|s| !s.is_empty()) {
+                eprintln!("Exit 1: {reason}");
+            }
+            Ok(code)
+        }
         Commands::Crawl {
             url,
             max_pages,
             output,
+            refresh,
+            resume,
             verbose,
         } => {
-            let opts = AuditOptions {
-                url,
-                crawl: true,
-                max_pages: max_pages as usize,
-                ..AuditOptions::default()
-            };
-            let collected = engine::collect_pages(&opts, Arc::new(AtomicBool::new(false)), |v| {
+            if refresh || resume {
+                eprintln!("Warning: {} is not implemented and has no effect. Every crawl already fetches every page fresh.",if resume{"--resume"}else{"-r, --refresh"});
+            }
+            let overrides = max_pages
+                .map(|n| json!({"crawler":{"max_pages":n}}))
+                .unwrap_or_else(|| json!({}));
+            let config = loaded(None, &overrides, &[])?.config;
+            let mut opts = audit_options(url, &config);
+            opts.crawl = true;
+            println!(
+                "Starting crawl...\n  URL: {}\n  Max pages: {}\n",
+                opts.url, opts.max_pages
+            );
+            let started = std::time::Instant::now();
+            let collected = engine::collect_pages_configured(&opts, &config, cancel, |state| {
                 if verbose {
-                    eprintln!("{v}")
+                    eprintln!("{state}")
                 }
             })?;
-            let (id, path) =
-                seo_audit_with_rust::crawl_store::save(&opts, &collected, output.as_deref())?;
-            println!(
-                "{}",
-                serde_json::to_string_pretty(
-                    &json!({"crawlId":id,"pagesCrawled":collected.pages.len(),"path":path})
-                )?
-            );
+            let (id, _) =
+                crawl_store::save_with_config(&opts, &collected, &config, output.as_deref())?;
+            println!("\nCrawl complete!\n  Pages crawled: {}\n  Errors: {}\n  Duration: {:.1}s\n  Crawl ID: {id}\n\nRun analysis with:\n  seomator analyze {id}\n",collected.pages.len(),collected.failures,started.elapsed().as_secs_f64());
             Ok(0)
         }
         Commands::Analyze {
             crawl_id,
             latest,
-            categories,
+            categories: cats,
             json,
             no_save,
+            save,
+            json_report,
+            verbose,
             staging,
+            config: config_path,
             fail_under,
         } => {
-            if crawl_id.is_some() && latest {
-                bail!("Use a crawl ID or --latest, not both");
+            let cats = categories(cats)?;
+            let mut config = loaded(config_path.as_deref(), &json!({}), &cats)?.config;
+            config["_runtime"]["storedAnalysis"] = json!(true);
+            let(mut opts,collected)=crawl_store::load(if latest{None}else{crawl_id.as_deref()}).map_err(|_|failure(if latest||crawl_id.is_none(){"no-crawls"}else{"crawl-not-found"},if latest||crawl_id.is_none(){"No crawls found.".into()}else{format!("Crawl not found: {}",crawl_id.as_deref().unwrap())},Some(if latest||crawl_id.is_none(){"Run `seomator crawl <url>` first.".into()}else{"List stored crawls with: seomator analyze (no id) or check .seomator/crawls/".into()})))?;
+            if collected.pages.is_empty() {
+                return Err(failure(
+                    "empty-crawl",
+                    "No pages in crawl data.",
+                    Some("Re-run the crawl: seomator crawl <url>".into()),
+                ));
             }
-            if crawl_id.is_none() && !latest {
-                bail!("Specify a crawl ID or --latest");
+            eprintln!(
+                "Analyzing crawl...\n  Crawl ID: {}\n  URL: {}\n  Pages: {}\n",
+                collected
+                    .crawl_snapshot
+                    .as_ref()
+                    .and_then(|v| v["id"].as_str())
+                    .unwrap_or(""),
+                opts.url,
+                collected.pages.len()
+            );
+            opts.measure_cwv = false;
+            opts.mobile = false;
+            opts.simulate_interaction = false;
+            opts.categories = cats;
+            opts.staging = staging;
+            opts.timeout = config["crawler"]["timeout_ms"]
+                .as_f64()
+                .unwrap_or(opts.timeout as f64) as u64;
+            let mut result =
+                engine::analyze_contexts_configured(&opts, &config, collected, cancel, |state| {
+                    if verbose {
+                        eprintln!("{state}")
+                    }
+                })?;
+            let gate = config::result_gate(&result, &config, fail_under.map(f64::from), None);
+            let code = gate["exitCode"].as_u64().unwrap_or(0) as u8;
+            result["gate"] = gate;
+            persist(
+                &result,
+                &config,
+                no_save,
+                json_report || save,
+                save,
+                crawl_id.as_deref(),
+                false,
+            )?;
+            if let Some(o) = result.as_object_mut() {
+                o.remove("run");
+                o.remove("completionState");
             }
-            let (mut opts, collected) =
-                seo_audit_with_rust::crawl_store::load(crawl_id.as_deref())?;
-            for category in &categories {
-                if !engine::categories().iter().any(|c| c["id"] == *category) {
-                    bail!("Unknown category {category}");
+            if let Some(e) = result["extras"].as_object_mut() {
+                for k in ["crawl", "linkScores", "linkScoreSummary", "completion"] {
+                    e.remove(k);
+                }
+                if e.is_empty() {
+                    result.as_object_mut().unwrap().remove("extras");
                 }
             }
-            opts.categories = categories;
-            opts.staging = staging;
-            let mut result = engine::analyze_contexts(
-                &opts,
-                collected,
-                Arc::new(AtomicBool::new(false)),
-                |_| {},
-            )?;
-            let score = result["overallScore"].as_u64().unwrap_or(0);
-            let code = if score < (fail_under as u64) { 1 } else { 0 };
-            result["gate"] = json!({"failUnder":fail_under,"score":score,"failedCiRules":[],"unevaluated":[],"exitCode":code});
-            if code == 1 {
-                result["gate"]["reason"] =
-                    json!(format!("score {score} is below fail-under {fail_under}"));
-            }
-            if !no_save {
-                let id = Store::open()?.save(&result, "cli")?;
-                eprintln!("Saved as {id}");
-            }
-            emit(&result, if json { "json" } else { "console" }, None)?;
+            emit(&result, if json { "json" } else { "console" }, None, false)?;
             Ok(code)
         }
-        Commands::Audit(a) => {
-            if a.min_coverage.is_some() && !a.crawl {
-                bail!("--min-coverage requires --crawl");
+        Commands::Serve {
+            port,
+            no_open,
+            verbose,
+            audit,
+            crawl,
+            max_pages,
+            cwv,
+            no_cwv,
+            categories: cats,
+            mobile,
+            simulate_interaction,
+        } => {
+            let cats = categories(cats)?;
+            if audit.is_none()
+                && (crawl
+                    || max_pages.is_some()
+                    || cwv
+                    || no_cwv
+                    || !cats.is_empty()
+                    || mobile
+                    || simulate_interaction)
+            {
+                bail!("Audit options require --audit <url>")
             }
-            let discovered_config = std::env::current_dir()?
-                .ancestors()
-                .any(|p| p.join("seomator.toml").is_file());
-            if a.config.is_some() || discovered_config {
-                bail!("TOML configuration is not yet implemented in the Rust port; pass explicit audit options");
-            }
-            let valid = engine::categories()
-                .iter()
-                .map(|c| c["id"].as_str().unwrap().to_string())
-                .collect::<Vec<_>>();
-            for c in &a.categories {
-                if !valid.contains(c) {
-                    bail!("Invalid category {c}. Valid: {}", valid.join(", "));
+            let initial = audit.map(|url| AuditOptions {
+                url,
+                crawl,
+                max_pages: max_pages.unwrap_or(10) as usize,
+                measure_cwv: !no_cwv && (cwv || mobile || simulate_interaction),
+                categories: cats,
+                mobile,
+                simulate_interaction,
+                ..Default::default()
+            });
+            tokio::runtime::Runtime::new()?
+                .block_on(server::serve_with(port, no_open, verbose, initial))?;
+            Ok(0)
+        }
+        Commands::Init { name, preset, yes } => {
+            let cwd = std::env::current_dir()?;
+            let path = cwd.join("seomator.toml");
+            if path.exists() {
+                println!("seomator.toml already exists in this directory.");
+                if prompt("Overwrite?", "n")?.to_lowercase() != "y" {
+                    println!("Aborted.");
+                    return Ok(0);
                 }
             }
-            let opts = AuditOptions {
-                url: a.url,
-                crawl: a.crawl,
-                max_pages: if a.crawl { a.max_pages as usize } else { 1 },
-                concurrency: if a.crawl { a.concurrency as usize } else { 1 },
-                timeout: a.timeout as u64,
-                measure_cwv: !a.no_cwv && (a.cwv || a.render || a.mobile || a.simulate_interaction),
-                mobile: a.mobile,
-                simulate_interaction: a.simulate_interaction,
-                categories: a.categories,
-                save: !a.no_save,
-                staging: a.staging,
-                refresh: a.refresh,
-                ignore_crawl_delay: a.ignore_crawl_delay,
-                max_duration: a.max_duration,
-            };
-            let cancel = Arc::new(AtomicBool::new(false));
-            let mut result = engine::audit(&opts, cancel, |state| {
-                if a.verbose {
-                    eprintln!("{}", state);
-                }
-            })?;
-            let score = result["overallScore"].as_u64().unwrap_or(0);
-            let coverage = if let Some(min) = a.min_coverage {
-                if !a.crawl {
-                    bail!("--min-coverage requires --crawl");
-                }
-                let attempted = result["coverage"]["attempted"].as_u64().unwrap_or(1);
-                let measured = result["crawledPages"].as_u64().unwrap_or(0);
-                let percent = if attempted > 0 {
-                    (measured as f64 / attempted as f64 * 100.).floor()
-                } else {
-                    0.
-                };
-                Some(
-                    json!({"minCoverage":min,"measured":measured,"attempted":attempted,"percent":percent,"passed":percent>=min as f64}),
+            let default = cwd
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or("my-project");
+            let (name, preset) = if yes {
+                (
+                    name.filter(|s| !s.is_empty())
+                        .unwrap_or_else(|| default.into()),
+                    preset.unwrap_or_else(|| "default".into()),
                 )
             } else {
-                None
-            };
-            let code = if score < (a.fail_under as u64)
-                || coverage.as_ref().is_some_and(|c| c["passed"] == false)
-            {
-                1
-            } else {
-                0
-            };
-            let mut gate = json!({"failUnder":a.fail_under,"score":score,"failedCiRules":[],"unevaluated":[],"exitCode":code});
-            if let Some(c) = coverage {
-                gate["coverage"] = c;
-            }
-            if code == 1 {
-                let mut reasons = Vec::new();
-                if gate["coverage"]["passed"] == false {
-                    reasons.push(format!(
-                        "measured {} of {} pages; min-coverage {}",
-                        gate["coverage"]["measured"],
-                        gate["coverage"]["attempted"],
-                        gate["coverage"]["minCoverage"]
-                    ));
+                let name = prompt("Project name", default)?;
+                println!("\nSelect a preset:\n  1. default - Standard configuration\n  2. blog - Optimized for blog/content sites\n  3. ecommerce - Optimized for e-commerce sites\n  4. ci - Minimal config for CI/CD pipelines");
+                let preset = match prompt("Enter choice", "1")?.as_str() {
+                    "2" => "blog",
+                    "3" => "ecommerce",
+                    "4" => "ci",
+                    _ => "default",
                 }
-                reasons.push(if score < a.fail_under as u64 {
-                    format!("score {score} is below fail-under {}", a.fail_under)
-                } else {
-                    format!("score {score} passed fail-under {}", a.fail_under)
-                });
-                gate["reason"] = json!(reasons.join("; "));
-            }
-            result["gate"] = gate;
-            if opts.save {
-                let id = Store::open()?.save(&result, "cli")?;
-                eprintln!("Saved as {id}");
-            }
-            if a.json_report || a.save {
-                let dir = seo_audit_with_rust::storage::home().join("reports");
-                std::fs::create_dir_all(&dir)?;
-                std::fs::write(
-                    dir.join(format!("{}.json", seo_audit_with_rust::storage::id())),
-                    serde_json::to_vec_pretty(&result)?,
-                )?;
-            }
-            emit(
-                &result,
-                if a.json { "json" } else { a.format.name() },
-                a.output,
-            )?;
-            Ok(code)
+                .into();
+                (name, preset)
+            };
+            let mut config = config::preset_config(&preset)?;
+            config["project"] = json!({"name":name,"domains":[]});
+            config::write_config_file(&path, &config)?;
+            println!("\nCreated seomator.toml\n\nNext steps:\n  1. Edit seomator.toml to customize settings\n  2. Run: seomator audit <url>\n");
+            Ok(0)
         }
-        Commands::Serve { port, no_open, .. } => {
-            let rt = tokio::runtime::Runtime::new()?;
-            rt.block_on(server::serve(port, no_open))?;
+        Commands::Config {
+            key,
+            value,
+            global,
+            local: _,
+            list,
+            config: explicit,
+            json,
+        } => config_command(key, value, global, list, explicit, json),
+        Commands::Mcp {
+            allow_private,
+            allow_host,
+            config,
+        } => {
+            seo_audit_with_rust::mcp::serve(seo_audit_with_rust::mcp::Options {
+                allow_private,
+                allow_hosts: allow_host,
+                config,
+            })?;
             Ok(0)
         }
         Commands::Report {
             query,
             list,
+            project,
+            since,
             format,
-        } => {
-            let store = Store::open()?;
-            let query = query.filter(|_| !list);
-            if let Some(q) = query {
-                let detail = store.detail(&q).or_else(|_| {
-                    let ss = store.list(Some(&q), 1, 0)?;
-                    let id = ss
-                        .first()
-                        .and_then(|s| s["auditId"].as_str())
-                        .ok_or_else(|| anyhow::anyhow!("No saved audit for {q}"))?;
-                    store.detail(id)
-                })?;
-                if format == "json" {
-                    println!("{}", serde_json::to_string_pretty(&detail)?);
-                } else {
-                    emit(&detail["result"], "console", None)?;
-                }
-            } else {
-                let ss = store.list(None, 200, 0)?;
-                if format == "json" {
-                    println!("{}", serde_json::to_string_pretty(&ss)?);
-                } else {
-                    println!(
-                        "Audit ID                       Domain                       Score  Pages"
-                    );
-                    for s in ss {
-                        println!(
-                            "{}  {:<28} {:>3}  {}",
-                            s["auditId"].as_str().unwrap(),
-                            s["domain"].as_str().unwrap(),
-                            s["overallScore"],
-                            s["pagesAudited"]
-                        );
-                    }
-                }
-            }
-            Ok(0)
-        }
+        } => report_command(query, list, project, since, format),
         Commands::Compare {
             domain,
             against,
             trend,
             json,
             fail_on_regression,
-        } => {
-            let s = Store::open()?;
-            let latest = s.list(domain.as_deref(), 1, 0)?;
-            let current = latest
-                .first()
-                .ok_or_else(|| anyhow::anyhow!("No saved audit"))?;
-            let value = if trend {
-                json!(s.trend(current["domain"].as_str().unwrap(), 100)?)
-            } else {
-                s.compare(current["auditId"].as_str().unwrap(), against.as_deref())?
-            };
-            if json || trend {
-                println!("{}", serde_json::to_string_pretty(&value)?);
-            } else {
-                println!("Score change: {}", value["scoreDelta"]);
-                println!(
-                    "Regressed: {} · Improved: {}",
-                    value["rules"]["regressed"].as_array().unwrap().len(),
-                    value["rules"]["improved"].as_array().unwrap().len()
-                );
-            }
-            Ok(
-                if fail_on_regression
-                    && !trend
-                    && (value["scoreDelta"].as_i64().unwrap_or(0) < 0
-                        || !value["rules"]["regressed"].as_array().unwrap().is_empty())
-                {
-                    1
-                } else {
-                    0
-                },
-            )
-        }
+        } => compare_command(domain, against, trend, json, fail_on_regression),
         Commands::Explain {
             rule_id,
             list,
             json,
         } => {
-            let rules = engine::registry();
             if let Some(filter) = list {
-                let selected = rules
-                    .into_iter()
-                    .filter(|r| filter == "*" || r["category"] == filter)
-                    .collect::<Vec<_>>();
+                if filter != "*" && !engine::categories().iter().any(|c| c["id"] == filter) {
+                    return Err(failure(
+                        "usage",
+                        format!("Unknown category \"{filter}\"."),
+                        Some(format!(
+                            "Valid: {}",
+                            engine::categories()
+                                .iter()
+                                .filter_map(|c| c["id"].as_str())
+                                .collect::<Vec<_>>()
+                                .join(", ")
+                        )),
+                    ));
+                }
+                let rules = storage::list_rule_ids((filter != "*").then_some(filter.as_str()));
                 if json {
-                    println!("{}", serde_json::to_string_pretty(&selected)?);
+                    println!("{}", serde_json::to_string_pretty(&rules)?)
                 } else {
-                    for r in selected {
-                        println!(
-                            "{}  {}",
-                            r["id"].as_str().unwrap(),
-                            r["name"].as_str().unwrap()
-                        );
+                    for r in rules {
+                        println!("{}  {}", text(&r["id"]), text(&r["name"]));
                     }
                 }
             } else {
-                let id = rule_id.ok_or_else(|| anyhow::anyhow!("Specify a rule ID or --list"))?;
-                let r = rules
-                    .into_iter()
-                    .find(|r| r["id"] == id)
-                    .ok_or_else(|| anyhow::anyhow!("Unknown rule: {id}"))?;
+                let id = rule_id
+                    .ok_or_else(|| failure("usage", "Name a rule id, or pass --list.", None))?;
+                let explanation = storage::explain_rule(&id)
+                    .map_err(|e| failure("unknown-rule", e.to_string(), None))?;
                 if json {
-                    println!("{}", serde_json::to_string_pretty(&r)?);
+                    println!("{}", serde_json::to_string_pretty(&explanation)?)
                 } else {
-                    println!(
-                        "{} ({})\n{}\nCategory: {} · Weight: {} · Advisory: {}",
-                        r["name"].as_str().unwrap(),
-                        id,
-                        r["description"].as_str().unwrap(),
-                        r["category"].as_str().unwrap(),
-                        r["weight"],
-                        r["advisory"] == true
-                    );
+                    println!("{}", storage::format_explanation(&explanation));
                 }
             }
             Ok(0)
         }
-        Commands::SelfCommand { .. } => {
-            println!("SEO Audit with Rust Doctor\nRust engine: {}\nReference: 8.0.1 / f43ba12\nRules: 398 · Categories: 20\nSQLite: bundled\nDashboard assets: {}\nBrowser measurements: unavailable in this development port",env!("CARGO_PKG_VERSION"),if std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"),"/web/dist/index.html")).is_file(){"available"}else{"missing"});
-            Store::open()?;
-            Ok(0)
+        Commands::SelfCommand {
+            command: SelfCommands::Doctor { verbose },
+        } => doctor(verbose),
+        Commands::Db { command } => db_command(command),
+    }
+}
+fn prompt(question: &str, default: &str) -> Result<String> {
+    print!("{question} ({default}): ");
+    io::stdout().flush()?;
+    let mut line = String::new();
+    io::stdin().read_line(&mut line)?;
+    Ok(if line.trim().is_empty() {
+        default.into()
+    } else {
+        line.trim().into()
+    })
+}
+fn config_command(
+    key: Option<String>,
+    value: Option<String>,
+    global: bool,
+    list: bool,
+    path: Option<PathBuf>,
+    json_mode: bool,
+) -> Result<u8> {
+    let cwd = std::env::current_dir()?;
+    if key.as_deref() == Some("validate") {
+        let mut load_error = false;
+        let v = match config::load_config(&cwd, &json!({}), path.as_deref()) {
+            Ok(c) => {
+                let validation = config::validate_config(&c.config, false);
+                json!({"valid":validation.valid,"configPath":c.config_path,"errors":validation.errors,"warnings":validation.warnings})
+            }
+            Err(e) => {
+                load_error = true;
+                json!({"valid":false,"configPath":path,"errors":[{"path":"","message":e.to_string()}],"warnings":[]})
+            }
+        };
+        let valid = v["valid"] == true;
+        if json_mode {
+            println!("{}", serde_json::to_string_pretty(&v)?)
+        } else if load_error {
+            eprintln!("✗ {}", text(&v["errors"][0]["message"]));
+        } else {
+            eprintln!(
+                "Validating configuration...\nConfig file: {}\n",
+                v["configPath"].as_str().unwrap_or("(using defaults)")
+            );
+            for (key, glyph) in [("errors", "✗"), ("warnings", "⚠")] {
+                for issue in v[key].as_array().into_iter().flatten() {
+                    eprintln!(
+                        "{glyph} {}: {}",
+                        text(&issue["path"]),
+                        text(&issue["message"])
+                    );
+                    if let Some(v) = issue.get("value") {
+                        eprintln!("  Value: {v}");
+                    }
+                }
+            }
+            if valid {
+                println!(
+                    "✓ {}",
+                    if v["warnings"].as_array().is_some_and(|a| !a.is_empty()) {
+                        "Configuration is valid (with warnings)"
+                    } else {
+                        "Configuration is valid."
+                    }
+                );
+            } else {
+                let n = v["errors"].as_array().map(Vec::len).unwrap_or(0);
+                eprintln!(
+                    "\n✗ Configuration has {n} {}",
+                    if n == 1 { "error" } else { "errors" }
+                );
+            }
         }
-        Commands::Db { .. } => {
-            let s = Store::open()?;
+        return Ok(if valid { 0 } else { 2 });
+    }
+    if key.as_deref() == Some("path") {
+        println!("Configuration Paths\n{}\n", "=".repeat(50));
+        for (label, path) in [
+            ("Global directory", storage::home()),
+            ("Global settings", config::global_settings_path()),
+        ] {
+            println!(
+                "{label}:\n  {}\n  ({})\n",
+                path.display(),
+                if path.exists() {
+                    "exists"
+                } else {
+                    "does not exist"
+                }
+            );
+        }
+        println!("TOML config file:");
+        if let Some(path) = config::find_config_file(&cwd) {
+            println!("  {}\n  (exists)", path.display());
+        } else {
+            println!("  (not found in directory tree)");
+        }
+        let path = config::project_settings_path(&cwd);
+        println!(
+            "\nLocal settings:\n  {}\n  ({})",
+            path.display(),
+            if path.exists() {
+                "exists"
+            } else {
+                "does not exist"
+            }
+        );
+        return Ok(0);
+    }
+    let effective = config::load_config(&cwd, &json!({}), None)?;
+    if key.as_deref() == Some("show") {
+        println!(
+            "Merged Configuration\n{}\n\nSources (in priority order):\n  1. Built-in defaults",
+            "=".repeat(50)
+        );
+        let global = config::global_settings_path();
+        println!(
+            "  2. Global settings: {}",
+            if global.exists() {
+                global.display().to_string()
+            } else {
+                "(not found)".into()
+            }
+        );
+        println!(
+            "  3. TOML config: {}",
+            effective
+                .config_path
+                .as_ref()
+                .map(|p| p.display().to_string())
+                .unwrap_or_else(|| "(not found)".into())
+        );
+        let local = config::project_settings_path(&cwd);
+        println!(
+            "  4. Local settings: {}\n\nConfiguration:\n\n{}",
+            if local.exists() {
+                local.display().to_string()
+            } else {
+                "(not found)".into()
+            },
+            serde_json::to_string_pretty(&effective.config)?
+        );
+        return Ok(0);
+    }
+    if list || key.is_none() {
+        println!(
+            "Current configuration:\n\nConfig file: {}\n\n{}",
+            effective
+                .config_path
+                .as_ref()
+                .map(|p| p.display().to_string())
+                .unwrap_or_else(|| "(using defaults)".into()),
+            serde_json::to_string_pretty(&effective.config)?
+        );
+        return Ok(0);
+    }
+    let key = key.unwrap();
+    if let Some(raw) = value.filter(|s| !s.is_empty()) {
+        let path = if global {
+            config::global_settings_path()
+        } else {
+            config::project_settings_path(&cwd)
+        };
+        let mut settings = std::fs::read(&path)
+            .ok()
+            .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
+            .unwrap_or_else(|| json!({}));
+        let value = serde_json::from_str::<Value>(&raw).unwrap_or(Value::String(raw));
+        config::set_value(&mut settings, &key, value.clone())?;
+        config::write_settings_file(&path, &settings)?;
+        println!(
+            "Set {key} = {value} ({})",
+            if global { "global" } else { "local" }
+        );
+    } else if let Some(value) = config::get_value(&effective.config, &key) {
+        println!("{}", serde_json::to_string_pretty(value)?)
+    } else {
+        eprintln!("Key not found: {key}");
+        return Ok(1);
+    }
+    Ok(0)
+}
+fn table(headers: &[&str], widths: &[usize], rows: &[Vec<String>]) -> String {
+    use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
+    fn border(widths: &[usize], left: char, middle: char, right: char) -> String {
+        format!(
+            "{left}{}{right}",
+            widths
+                .iter()
+                .map(|w| "─".repeat(*w))
+                .collect::<Vec<_>>()
+                .join(&middle.to_string())
+        )
+    }
+    fn line(cells: &[String], widths: &[usize]) -> String {
+        let cells = cells
+            .iter()
+            .zip(widths)
+            .map(|(value, width)| {
+                let capacity = width.saturating_sub(2);
+                let mut value = value.clone();
+                if value.width() > capacity {
+                    let mut kept = String::new();
+                    let mut used = 0;
+                    for c in value.chars() {
+                        let n = c.width().unwrap_or(0);
+                        if used + n > capacity.saturating_sub(1) {
+                            break;
+                        }
+                        kept.push(c);
+                        used += n;
+                    }
+                    value = kept + "…";
+                }
+                format!(
+                    " {value}{} ",
+                    " ".repeat(capacity.saturating_sub(value.width()))
+                )
+            })
+            .collect::<Vec<_>>()
+            .join("│");
+        format!("│{cells}│")
+    }
+    let mut out = vec![
+        border(widths, '┌', '┬', '┐'),
+        line(
+            &headers.iter().map(|s| (*s).into()).collect::<Vec<_>>(),
+            widths,
+        ),
+    ];
+    for row in rows {
+        out.push(border(widths, '├', '┼', '┤'));
+        let height = row
+            .iter()
+            .map(|s| s.lines().count())
+            .max()
+            .unwrap_or(1)
+            .max(1);
+        for i in 0..height {
+            out.push(line(
+                &row.iter()
+                    .map(|s| s.lines().nth(i).unwrap_or("").into())
+                    .collect::<Vec<_>>(),
+                widths,
+            ));
+        }
+    }
+    out.push(border(widths, '└', '┴', '┘'));
+    out.join("\n")
+}
+fn local_date(raw: &str, short: bool) -> String {
+    chrono::DateTime::parse_from_rfc3339(raw)
+        .map(|date| {
+            date.with_timezone(&chrono::Local)
+                .format(if short {
+                    "%Y-%m-%d %H:%M"
+                } else {
+                    "%-m/%-d/%Y, %-I:%M:%S %p"
+                })
+                .to_string()
+        })
+        .unwrap_or_else(|_| "Invalid Date".into())
+}
+fn delta(v: i64) -> String {
+    if v > 0 {
+        format!("+{v}")
+    } else {
+        v.to_string()
+    }
+}
+fn trend_glyph(v: i64) -> &'static str {
+    if v > 0 {
+        "▲"
+    } else if v < 0 {
+        "▼"
+    } else {
+        "="
+    }
+}
+fn comparison_table(result: &Value) {
+    let c = &result["current"];
+    let p = &result["previous"];
+    let d = result["scoreDelta"].as_i64().unwrap_or(0);
+    println!("\nComparing {}", text(&result["domain"]));
+    println!(
+        "  previous  {}  {}  score {}",
+        text(&p["auditId"]),
+        local_date(p["date"].as_str().unwrap_or(""), true),
+        p["score"]
+    );
+    println!(
+        "  current   {}  {}  score {}\n",
+        text(&c["auditId"]),
+        local_date(c["date"].as_str().unwrap_or(""), true),
+        c["score"]
+    );
+    println!(
+        "  Overall  {} → {}  {} {}",
+        p["score"],
+        c["score"],
+        trend_glyph(d),
+        delta(d)
+    );
+    if result["engineChanged"] == true {
+        println!("  Engine changed: {} → {}. Some differences may come from rule updates rather than the site.",text(&result["engineVersions"]["previous"]),text(&result["engineVersions"]["current"]));
+    }
+    let differences = result["runDifferences"].as_array().unwrap();
+    if !differences.is_empty() {
+        println!(
+            "{}",
+            if result["comparable"] == false {
+                "  These audits were not measured the same way, so this diff is not a like-for-like comparison:"
+            } else {
+                "  These audits covered different amounts of the site:"
+            }
+        );
+        for d in differences {
+            println!(
+                "    {}: {} → {}",
+                text(&d["option"]),
+                text(&d["previous"]),
+                text(&d["current"])
+            );
+        }
+    }
+    println!();
+    let mut moved = result["categoryDeltas"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|d| d["delta"] != 0)
+        .collect::<Vec<_>>();
+    moved.sort_by_key(|d| d["delta"].as_i64().unwrap_or(0));
+    if moved.is_empty() {
+        println!("  No category scores changed.\n");
+    } else {
+        let rows = moved
+            .into_iter()
+            .map(|d| {
+                vec![
+                    text(&d["categoryName"]),
+                    text(&d["previousScore"]),
+                    text(&d["currentScore"]),
+                    delta(d["delta"].as_i64().unwrap_or(0)),
+                ]
+            })
+            .collect::<Vec<_>>();
+        println!(
+            "{}\n",
+            table(
+                &["Category", "Before", "After", "Change"],
+                &[24, 9, 9, 10],
+                &rows
+            )
+        );
+    }
+    let mut total = 0;
+    for (key, label, limit) in [
+        ("regressed", "Regressed", 15),
+        ("improved", "Improved", 10),
+        ("added", "New in this audit", 10),
+        ("removed", "No longer measured", 10),
+    ] {
+        let changes = result[key].as_array().unwrap();
+        total += changes.len();
+        if changes.is_empty() {
+            continue;
+        }
+        println!("  {label} ({})", changes.len());
+        for change in changes.iter().take(limit) {
+            let id = text(&change["ruleId"]);
+            let from = text(&change["from"]);
+            let to = text(&change["to"]);
+            match key {
+                "regressed" => {
+                    println!("    ✗ {id} {from} → {to}");
+                    println!(
+                        "      {}",
+                        text(&change["message"])
+                            .chars()
+                            .take(100)
+                            .collect::<String>()
+                    );
+                }
+                "improved" => println!("    ✓ {id} {from} → {to}"),
+                "removed" => println!("    · {id} was {from}"),
+                _ => {
+                    let glyph = if to == "fail" {
+                        "✗"
+                    } else if to == "warn" {
+                        "⚠"
+                    } else {
+                        "✓"
+                    };
+                    let pages = if change["totalPages"].as_u64().unwrap_or(0) > 1 {
+                        format!(
+                            "on {} of {} pages",
+                            change["affectedPages"], change["totalPages"]
+                        )
+                    } else {
+                        String::new()
+                    };
+                    println!("    {glyph} {id} {pages}");
+                }
+            }
+        }
+        if changes.len() > limit {
+            println!("    …and {} more", changes.len() - limit);
+        }
+        println!();
+    }
+    if total == 0 {
+        println!("  No rules changed status.\n");
+    }
+}
+fn legacy_reports(project: Option<&str>, since: Option<&str>) -> Result<Vec<Value>> {
+    let dir = std::env::current_dir()?.join(".seomator/reports");
+    let mut out = Vec::new();
+    if !dir.exists() {
+        return Ok(out);
+    }
+    for entry in std::fs::read_dir(dir)? {
+        let path = entry?.path();
+        if path.extension().is_none_or(|e| e != "json") {
+            continue;
+        }
+        let r: Value = serde_json::from_slice(&std::fs::read(path)?)?;
+        if project.is_some_and(|p| r["project"] != p)
+            || since.is_some_and(|d| r["timestamp"].as_str().is_some_and(|t| t < d))
+        {
+            continue;
+        }
+        let mut v = json!({});
+        for k in [
+            "id",
+            "crawlId",
+            "url",
+            "project",
+            "timestamp",
+            "overallScore",
+        ] {
+            if let Some(x) = r.get(k) {
+                v[k] = x.clone();
+            }
+        }
+        out.push(v);
+    }
+    out.sort_by(|a, b| b["timestamp"].as_str().cmp(&a["timestamp"].as_str()));
+    Ok(out)
+}
+fn report_command(
+    query: Option<String>,
+    list: bool,
+    project: Option<String>,
+    since: Option<String>,
+    format: String,
+) -> Result<u8> {
+    let store = Store::open()?;
+    if let Some(s) = &since {
+        chrono::DateTime::parse_from_rfc3339(s)
+            .or_else(|_| chrono::DateTime::parse_from_rfc3339(&format!("{s}T00:00:00Z")))
+            .map_err(|_| failure("usage", format!("Invalid date: {s}"), None))?;
+    }
+    if query.is_none() || list {
+        let audits = store.list_filtered(None, project.as_deref(), since.as_deref(), 100, 0)?;
+        if audits.is_empty() {
+            let reports = legacy_reports(project.as_deref(), since.as_deref())?;
+            if !reports.is_empty() {
+                if format == "json" {
+                    println!("{}", serde_json::to_string_pretty(&reports)?);
+                } else {
+                    let rows = reports
+                        .iter()
+                        .map(|r| {
+                            vec![
+                                text(&r["id"]),
+                                text(&r["url"]).chars().take(38).collect(),
+                                r["project"]
+                                    .as_str()
+                                    .filter(|s| !s.is_empty())
+                                    .unwrap_or("-")
+                                    .into(),
+                                text(&r["overallScore"]),
+                                local_date(r["timestamp"].as_str().unwrap_or(""), false),
+                            ]
+                        })
+                        .collect::<Vec<_>>();
+                    println!(
+                        "{}",
+                        table(
+                            &["ID", "URL", "Project", "Score", "Date"],
+                            &[20, 40, 15, 8, 22],
+                            &rows
+                        )
+                    );
+                    println!("  Showing legacy JSON reports. Run `seomator db migrate` to move them into the audits database.");
+                }
+                return Ok(0);
+            }
+        }
+        if format == "json" {
+            println!("{}", serde_json::to_string_pretty(&audits)?)
+        } else if audits.is_empty() {
             println!(
                 "{}",
-                serde_json::to_string_pretty(
-                    &json!({"path":s.path,"audits":s.list(None,1000000,0)?.len(),"domains":s.domains()?.len()})
-                )?
+                if project.is_some() || since.is_some() {
+                    "No audits match that filter."
+                } else {
+                    "No audits stored yet. Run `seomator audit <url>` to create one."
+                }
             );
-            Ok(0)
+        } else {
+            let rows = audits
+                .iter()
+                .map(|a| {
+                    vec![
+                        text(&a["auditId"]),
+                        text(&a["startUrl"]).chars().take(38).collect(),
+                        a["projectName"]
+                            .as_str()
+                            .filter(|s| !s.is_empty())
+                            .unwrap_or("-")
+                            .into(),
+                        text(&a["overallScore"]),
+                        text(&a["pagesAudited"]),
+                        local_date(a["startedAt"].as_str().unwrap_or(""), false),
+                    ]
+                })
+                .collect::<Vec<_>>();
+            println!(
+                "{}",
+                table(
+                    &["ID", "URL", "Project", "Score", "Pages", "Date"],
+                    &[20, 40, 15, 8, 7, 22],
+                    &rows
+                )
+            );
+        }
+        return Ok(0);
+    }
+    let id = query.unwrap();
+    let detail=store.detail(&id).or_else(|_|{if !id.bytes().all(|b|b.is_ascii_alphanumeric()||b==b'-'){bail!("invalid report id")}let raw:Value=serde_json::from_slice(&std::fs::read(std::env::current_dir()?.join(".seomator/reports").join(format!("{id}.json")))?)?;Ok(json!({"legacy":true,"result":{"url":raw["url"],"overallScore":raw["overallScore"],"categoryResults":raw["categoryResults"],"timestamp":raw["timestamp"],"crawledPages":1}}))}).map_err(|_|failure("audit-not-found",format!("Audit not found: {id}"),Some("List what is stored with: seomator report --list".into())))?;
+    if format == "json" {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(if detail["legacy"] == true {
+                &detail["result"]
+            } else {
+                &detail
+            })?
+        )
+    } else {
+        emit(&detail["result"], "console", None, false)?;
+    }
+    Ok(0)
+}
+fn compare_command(
+    target: Option<String>,
+    against: Option<String>,
+    trend: bool,
+    json_mode: bool,
+    fail_on_regression: bool,
+) -> Result<u8> {
+    let target = target.ok_or_else(|| {
+        failure(
+            "no-target",
+            "Specify a domain or URL to compare.",
+            Some("seomator compare example.com".into()),
+        )
+    })?;
+    let url = url::Url::parse(&if target.contains("://") {
+        target
+    } else {
+        format!("https://{target}")
+    })?;
+    let domain = url.host_str().unwrap_or("").trim_start_matches("www.");
+    let s = Store::open()?;
+    let current = s
+        .list_with_status(Some(domain), Some("completed"), 1, 0)?
+        .into_iter()
+        .next()
+        .ok_or_else(|| {
+            failure(
+                "no-audits",
+                format!("No stored audits for {domain}."),
+                Some(format!("Run: seomator audit https://{domain}")),
+            )
+        })?;
+    if trend {
+        let points = s.trend(domain, 20)?;
+        if json_mode {
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&json!({"domain":domain,"trend":points}))?
+            )
+        } else {
+            println!("\nScore history — {domain}\n");
+            let mut previous = None;
+            for p in points {
+                let score = p["score"].as_i64().unwrap_or(0);
+                let bar = "█".repeat(((score as f64 / 4.).round() as usize).max(1));
+                let movement = previous.map(|before| score - before);
+                println!(
+                    "  {}  {score:>3}  {bar}{}",
+                    local_date(p["date"].as_str().unwrap_or(""), true),
+                    movement
+                        .map(|d| format!("  {} {}", trend_glyph(d), delta(d)))
+                        .unwrap_or_default()
+                );
+                previous = Some(score);
+            }
+            println!();
+        }
+        return Ok(0);
+    }
+    let cmp=s.compare(current["auditId"].as_str().unwrap(),against.as_deref()).map_err(|_|if let Some(id)=&against{failure("audit-not-found",format!("Audit not found: {id}"),Some("List what is stored with: seomator report --list".into()))}else{failure("nothing-to-compare",format!("Only one stored audit for {domain}, so there is nothing to compare against."),Some(format!("Run another: seomator audit https://{domain}")))})?;
+    let a = s.raw(cmp["current"]["auditId"].as_str().unwrap())?;
+    let b = s.raw(cmp["previous"]["auditId"].as_str().unwrap())?;
+    let differences = storage::compare_run_profiles(&b["run"], &a["run"]);
+    let comparable = !differences.iter().any(|d| d["material"] == true);
+    let result = json!({"domain":domain,"current":{"auditId":cmp["current"]["auditId"],"score":cmp["current"]["overallScore"],"date":cmp["current"]["startedAt"]},"previous":{"auditId":cmp["previous"]["auditId"],"score":cmp["previous"]["overallScore"],"date":cmp["previous"]["startedAt"]},"scoreDelta":cmp["scoreDelta"],"engineChanged":cmp["engineChanged"],"comparable":comparable,"runDifferences":differences,"engineVersions":{"current":cmp["current"]["engineVersion"],"previous":cmp["previous"]["engineVersion"]},"categoryDeltas":cmp["categoryDeltas"],"regressed":cmp["rules"]["regressed"],"improved":cmp["rules"]["improved"],"added":cmp["rules"]["added"],"removed":cmp["rules"]["removed"]});
+    if json_mode {
+        println!("{}", serde_json::to_string_pretty(&result)?)
+    } else {
+        comparison_table(&result);
+    }
+    if fail_on_regression && !comparable {
+        let note="  Not failing on regression: the two audits were measured differently, so any difference is not attributable to the site.";
+        if json_mode {
+            eprintln!("{note}")
+        } else {
+            println!("{note}")
+        }
+    }
+    Ok(u8::from(
+        fail_on_regression
+            && comparable
+            && (result["scoreDelta"].as_i64().unwrap_or(0) < 0
+                || result["regressed"]
+                    .as_array()
+                    .is_some_and(|a| !a.is_empty())),
+    ))
+}
+fn doctor(verbose: bool) -> Result<u8> {
+    let store = Store::open()?;
+    let browser = seo_audit_with_rust::browser::discover_executable().ok();
+    println!("SEO Audit with Rust Doctor\nChecking system setup...\n  ✓ Rust engine {}\n  ✓ SQLite history: {}\n  {} Chromium: {}\n  {} Dashboard assets\n  ✓ {} rules across {} categories",env!("CARGO_PKG_VERSION"),store.path.display(),if browser.is_some(){"✓"}else{"⚠"},browser.map(|p|p.display().to_string()).unwrap_or_else(||"Install Chrome/Chromium for browser measurements".into()),if Path::new(concat!(env!("CARGO_MANIFEST_DIR"),"/web/dist/index.html")).is_file(){"✓"}else{"⚠"},engine::registry().len(),engine::categories().len());
+    if verbose {
+        println!("{}", serde_json::to_string_pretty(&store.stats()?)?);
+    }
+    Ok(0)
+}
+fn db_command(command: DbCommands) -> Result<u8> {
+    match command {
+        DbCommands::Stats { verbose } => {
+            fn bytes(n: u64) -> String {
+                if n == 0 {
+                    return "0 B".into();
+                }
+                let unit = ((n as f64).ln() / 1024f64.ln()).floor().min(3.) as usize;
+                format!(
+                    "{:.1} {}",
+                    n as f64 / 1024f64.powi(unit as i32),
+                    ["B", "KB", "MB", "GB"][unit]
+                )
+            }
+            let home = storage::home();
+            println!("SEO Audit with Rust Database Statistics\n");
+            if !home.exists() {
+                println!(
+                    "No SEO Audit with Rust data found.\nExpected location: {}\n",
+                    home.display()
+                );
+                return Ok(0);
+            }
+            println!("Project Databases:");
+            let mut projects = Vec::new();
+            if let Ok(entries) = std::fs::read_dir(home.join("projects")) {
+                for entry in entries {
+                    let entry = entry?;
+                    let db = entry.path().join("project.db");
+                    if db.is_file() {
+                        projects.push((entry.file_name(), db));
+                    }
+                }
+            }
+            projects.sort_by(|a, b| a.0.cmp(&b.0));
+            if projects.is_empty() {
+                println!("  No project databases found");
+            }
+            for (name, path) in projects {
+                println!(
+                    "  {}: {}",
+                    name.to_string_lossy(),
+                    bytes(std::fs::metadata(&path)?.len())
+                );
+                if verbose {
+                    let db = rusqlite::Connection::open_with_flags(
+                        path,
+                        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+                    )?;
+                    for (table, label) in [
+                        ("crawls", "Crawls"),
+                        ("pages", "Pages"),
+                        ("links", "Links"),
+                        ("images", "Images"),
+                    ] {
+                        let count =
+                            db.query_row(&format!("SELECT COUNT(*)FROM {table}"), [], |r| {
+                                r.get::<_, i64>(0)
+                            })?;
+                        println!("    {label}: {count}");
+                    }
+                }
+            }
+            println!("\nAudits Database:");
+            let db = home.join("audits.db");
+            if db.is_file() {
+                println!("  Size: {}", bytes(std::fs::metadata(&db)?.len()));
+                if verbose {
+                    let stats = Store::at(db)?.stats()?;
+                    for (key, label) in [
+                        ("audits", "Audits"),
+                        ("audit_results", "Results"),
+                        ("issues", "Issues"),
+                        ("audit_comparisons", "Comparisons"),
+                    ] {
+                        println!("  {label}: {}", stats[key]);
+                    }
+                }
+            } else {
+                println!("  Not created yet");
+            }
+            println!("\nLink Cache:");
+            let cache = home.join("link-cache.db");
+            if cache.is_file() {
+                println!("  Size: {}", bytes(std::fs::metadata(cache)?.len()));
+            } else {
+                println!("  Not created yet");
+            }
+            let root = std::env::current_dir()?.join(".seomator");
+            let count = |kind: &str| {
+                std::fs::read_dir(root.join(kind))
+                    .map(|entries| {
+                        entries
+                            .filter_map(|e| e.ok())
+                            .filter(|e| e.path().extension().is_some_and(|e| e == "json"))
+                            .count()
+                    })
+                    .unwrap_or(0)
+            };
+            let (crawls, reports) = (count("crawls"), count("reports"));
+            println!();
+            if crawls + reports > 0 {
+                println!("Pending Migration:\n  Crawl files to migrate: {crawls}\n  Report files to migrate: {reports}\n\nRun: seomator db migrate\n");
+            }
+        }
+        DbCommands::Migrate {
+            dry_run,
+            archive,
+            no_backup: _,
+        } => {
+            let root = std::env::current_dir()?.join(".seomator");
+            let mut files = Vec::new();
+            for kind in ["crawls", "reports"] {
+                if let Ok(entries) = std::fs::read_dir(root.join(kind)) {
+                    for e in entries.filter_map(|e| e.ok()) {
+                        if e.path().extension().is_some_and(|e| e == "json") {
+                            files.push((kind, e.path()));
+                        }
+                    }
+                }
+            }
+            println!("SEO Audit with Rust Database Migration\n");
+            if files.is_empty() {
+                println!("No JSON files found to migrate.\n\nMigration looks for:\n  - .seomator/crawls/*.json\n  - .seomator/reports/*.json\n");
+                return Ok(0);
+            }
+            let crawls = files.iter().filter(|(k, _)| *k == "crawls").count();
+            println!(
+                "Files to migrate:\n  Crawl files: {crawls}\n  Report files: {}\n",
+                files.len() - crawls
+            );
+            if dry_run {
+                println!("Dry run mode - no changes will be made\n\nWould migrate to:\n  Crawls → ~/.seo-audit-with-rust/projects/<domain>/project.db\n  Reports → ~/.seo-audit-with-rust/audits.db\n");
+                return Ok(0);
+            }
+            println!("Starting migration...\n");
+            let store = Store::open()?;
+            let mut migrated = [0usize; 2];
+            let mut skipped = [0usize; 2];
+            let mut errors = Vec::new();
+            files.sort_by(|a, b| a.1.cmp(&b.1));
+            for (kind, path) in files {
+                let index = usize::from(kind == "reports");
+                let result = (|| -> Result<bool> {
+                    let value: Value = serde_json::from_slice(&std::fs::read(&path)?)?;
+                    if index == 1 {
+                        let id = value["id"]
+                            .as_str()
+                            .or_else(|| path.file_stem().and_then(|s| s.to_str()))
+                            .ok_or_else(|| anyhow!("Legacy report ID missing"))?;
+                        let mut result = value.clone();
+                        if result.get("crawledPages").is_none() {
+                            result["crawledPages"] = json!(1)
+                        }
+                        store.import_result(id, &result, "cli", value["project"].as_str())
+                    } else {
+                        let _ = crawl_store::load_value(&value)?;
+                        storage::migrate_crawl(&value)
+                    }
+                })();
+                match result {
+                    Ok(true) => migrated[index] += 1,
+                    Ok(false) => skipped[index] += 1,
+                    Err(error) => errors.push((
+                        index,
+                        format!(
+                            "{}: {error}",
+                            path.file_name().unwrap_or_default().to_string_lossy()
+                        ),
+                    )),
+                }
+            }
+            let mut archived = false;
+            if archive {
+                for (index, kind) in ["crawls", "reports"].into_iter().enumerate() {
+                    let source = root.join(kind);
+                    let backup = root.join(format!("{kind}.bak"));
+                    if migrated[index] > 0 && source.exists() {
+                        if backup.exists() {
+                            bail!(
+                                "Backup {} already exists; restore it before archiving",
+                                backup.display()
+                            )
+                        }
+                        std::fs::rename(source, backup)?;
+                        archived = true;
+                    }
+                }
+            }
+            println!("Migration complete!\n\nResults:\n  Crawls migrated: {}\n  Crawls skipped: {}\n  Reports migrated: {}\n  Reports skipped: {}",migrated[0],skipped[0],migrated[1],skipped[1]);
+            if archived {
+                println!("\nOriginal JSON files moved to .bak directories\n`analyze` and `report` read those files. Run `seomator db restore` to undo.");
+            } else if migrated.iter().sum::<usize>() > 0 {
+                println!(
+                    "\nOriginal JSON files left in place: analyze and report still read them."
+                );
+            }
+            if !errors.is_empty() {
+                println!("\nErrors:");
+                for (i, error) in errors {
+                    println!("  {}: {error}", if i == 0 { "Crawl" } else { "Report" });
+                }
+            }
+            println!();
+        }
+        DbCommands::Restore => {
+            let root = std::env::current_dir()?.join(".seomator");
+            let mut restored = false;
+            for kind in ["crawls", "reports"] {
+                let backup = root.join(format!("{kind}.bak"));
+                let target = root.join(kind);
+                if backup.exists() {
+                    std::fs::create_dir_all(&target)?;
+                    for entry in std::fs::read_dir(&backup)?.filter_map(|e| e.ok()) {
+                        let dest = target.join(entry.file_name());
+                        if dest.exists() {
+                            bail!(
+                                "Restore would overwrite {}; resolve the conflict first",
+                                dest.display()
+                            )
+                        }
+                        std::fs::rename(entry.path(), dest)?;
+                    }
+                    std::fs::remove_dir(backup)?;
+                    restored = true;
+                }
+            }
+            println!(
+                "{}",
+                if restored {
+                    "Backup restored successfully!"
+                } else {
+                    "No backup found to restore."
+                }
+            );
+        }
+    }
+    Ok(0)
+}
+struct CliSignals(Vec<signal_hook::SigId>);
+impl CliSignals {
+    fn register(cancel: Arc<AtomicBool>) -> Result<Self> {
+        let mut guard = Self(Vec::new());
+        for signal in [signal_hook::consts::SIGINT, signal_hook::consts::SIGTERM] {
+            guard
+                .0
+                .push(signal_hook::flag::register(signal, cancel.clone())?);
+        }
+        Ok(guard)
+    }
+}
+impl Drop for CliSignals {
+    fn drop(&mut self) {
+        for id in self.0.drain(..) {
+            signal_hook::low_level::unregister(id);
         }
     }
 }
 fn main() {
     let cli = Cli::parse();
-    let code = match run(cli.command) {
-        Ok(c) => c,
-        Err(e) => {
-            eprintln!(
-                "{}",
-                json!({"error":true,"code":"runtime","message":e.to_string(),"timestamp":engine::now()})
-            );
-            2
+    let machine = match &cli.command {
+        Commands::Audit(a) => a
+            .format
+            .map(|f| matches!(f, Format::Json))
+            .unwrap_or(a.json),
+        Commands::Analyze { json, .. }
+        | Commands::Compare { json, .. }
+        | Commands::Explain { json, .. } => *json,
+        Commands::Report { format, .. } => format == "json",
+        _ => false,
+    };
+    let serve = matches!(&cli.command, Commands::Serve { .. });
+    let cancel = Arc::new(AtomicBool::new(false));
+    let signals = if matches!(
+        &cli.command,
+        Commands::Audit(_) | Commands::Crawl { .. } | Commands::Analyze { .. }
+    ) {
+        match CliSignals::register(cancel.clone()) {
+            Ok(guard) => Some(guard),
+            Err(e) => {
+                eprintln!("Cannot install cancellation handlers: {e}");
+                std::process::exit(2)
+            }
+        }
+    } else {
+        None
+    };
+    let code = match run(cli.command, cancel.clone()) {
+        Ok(code) => code,
+        Err(error) => {
+            if cancel.load(std::sync::atomic::Ordering::SeqCst) {
+                if machine {
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(
+                            &json!({"error":true,"code":"aborted","message":"Audit cancelled"})
+                        )
+                        .unwrap()
+                    );
+                } else {
+                    eprintln!("Audit cancelled.");
+                }
+                let _ = io::stdout().flush();
+                let _ = io::stderr().flush();
+                drop(signals);
+                std::process::exit(130)
+            }
+            let known = error.downcast_ref::<Failure>();
+            let message = error.to_string();
+            let code = known.map(|e| e.code).unwrap_or_else(|| {
+                if message.to_ascii_lowercase().contains("config") {
+                    "config"
+                } else if message.contains("DNS") {
+                    "dns"
+                } else if message.contains("timed out") {
+                    "timeout"
+                } else if message.contains("non-html") {
+                    "non-html"
+                } else if message.contains("http-error") {
+                    "http-error"
+                } else if message.contains("private-address") {
+                    "private-address"
+                } else {
+                    "unknown"
+                }
+            });
+            if machine {
+                let mut value =
+                    json!({"error":true,"code":code,"message":message,"timestamp":engine::now()});
+                if let Some(h) = known.and_then(|e| e.hint.as_ref()) {
+                    value["hint"] = json!(h);
+                }
+                println!("{}", serde_json::to_string_pretty(&value).unwrap());
+            } else {
+                eprintln!("Error: {message}");
+                if let Some(h) = known.and_then(|e| e.hint.as_ref()) {
+                    eprintln!("  {h}");
+                }
+            }
+            if serve {
+                1
+            } else {
+                2
+            }
         }
     };
-    std::process::exit(code.into());
+    let _ = io::stdout().flush();
+    let _ = io::stderr().flush();
+    drop(signals);
+    std::process::exit(if cancel.load(std::sync::atomic::Ordering::SeqCst) {
+        130
+    } else {
+        code.into()
+    });
 }

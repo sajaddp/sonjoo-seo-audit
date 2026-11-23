@@ -56,11 +56,13 @@ export function useAudit() {
   const retrySave = useCallback(async () => {
     const { run: state } = useAuditStore.getState();
     if (!state.runId) return;
-    const { auditId } = await getRuns().retrySave(state.runId);
-    useAuditStore.setState((current) => ({
-      run: { ...current.run, auditId },
-      saveError: null,
-    }));
+    try {
+      const { auditId } = await getRuns().retrySave(state.runId);
+      useAuditStore.setState((current) => ({run:{...current.run,auditId},saveError:null}));
+    } catch(error) {
+      useAuditStore.getState().setSaveError(error instanceof Error?error.message:'The audit could not be saved.');
+      throw error;
+    }
   }, []);
 
   return {

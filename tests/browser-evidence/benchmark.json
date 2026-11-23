@@ -1,10 +1,12 @@
 {
   "pages": 100,
-  "elapsedMs": 83205,
-  "initialBrowserRssKiB": 79936,
-  "finalBrowserRssKiB": 96200,
+  "elapsedMs": 84046,
+  "initialBrowserRssKiB": 80336,
+  "finalBrowserRssKiB": 95520,
   "leakedContexts": 0,
   "chromiumVersion": "156.0.8078.79",
   "timingScope": "100 captures using one already-started BrowserSession, disposable per-page contexts",
-  "sourceLog": "/tmp/seo-browser-stress.log"
+  "sandbox": "Explicit SEO_AUDIT_CHROMIUM_NO_SANDBOX=1 in isolated test container; production sandbox retained by default",
+  "sourceLog": "/tmp/seo-browser-recovered-stress2.log",
+  "recoveredSourceRerun": true
 }

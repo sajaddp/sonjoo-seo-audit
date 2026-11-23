@@ -1,4 +1,4 @@
-//! Versioned native crawl snapshots, separate from history, for crawl → analyze.
+//! Upstream StoredCrawl snapshots, with additive native measurement evidence.
 use crate::{
     context::{validate_url, Context, FetchedPage, Fetcher},
     engine::{self, AuditOptions, Collected},
@@ -11,58 +11,122 @@ use std::{
     path::{Path, PathBuf},
 };
 fn directory() -> PathBuf {
-    storage::home().join("crawls")
+    std::env::current_dir()
+        .unwrap_or_else(|_| PathBuf::from("."))
+        .join(".seomator/crawls")
 }
-fn valid_id(s: &str) -> bool {
+fn directories() -> Vec<PathBuf> {
+    vec![directory(), storage::home().join("crawls")]
+}
+fn valid_id(id: &str) -> bool {
     regex::Regex::new(r"^\d{4}-\d{2}-\d{2}-[a-z0-9]{1,12}$")
         .unwrap()
-        .is_match(s)
+        .is_match(id)
 }
 pub fn save(
     opts: &AuditOptions,
     collected: &Collected,
     output: Option<&Path>,
 ) -> Result<(String, PathBuf)> {
+    save_with_config(opts, collected, &json!({}), output)
+}
+pub fn save_with_config(
+    opts: &AuditOptions,
+    collected: &Collected,
+    config: &Value,
+    output: Option<&Path>,
+) -> Result<(String, PathBuf)> {
     let id = storage::id();
-    let dir = output.map(Path::to_path_buf).unwrap_or_else(directory);
+    let dir = output
+        .map(|base| base.join(".seomator/crawls"))
+        .unwrap_or_else(directory);
     std::fs::create_dir_all(&dir)?;
-    let pages=collected.pages.iter().map(|c|{let mut headers=c.headers.clone();headers.remove("set-cookie");json!({"url":c.url.as_str(),"html":c.html,"headers":headers,"statusCode":c.status,"responseTime":c.response_time_ms,"cookies":c.cookies,"redirectChain":c.redirect_chain,"robotsTxtContent":c.robots_txt,"sitemapContent":c.sitemap_content,"sitemapUrls":c.sitemap_urls,"sitemapEntries":c.sitemap_entries,"sitemapDocuments":c.sitemap_documents})}).collect::<Vec<_>>();
-    let value = json!({"schemaVersion":1,"crawlId":id,"startUrl":opts.url,"timestamp":engine::now(),"options":opts,"attempted":collected.attempted,"failed":collected.failures,"crawlReport":collected.crawl_report,"pages":pages});
-    let path = dir.join(format!("{id}.json"));
-    std::fs::write(&path, serde_json::to_vec_pretty(&value)?)?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))?;
+    let pages=collected.pages.iter().map(|c|{let mut headers=c.headers.clone();headers.retain(|k,_|!["set-cookie","cookie","authorization","proxy-authorization"].contains(&k.to_ascii_lowercase().as_str()));let mut p=json!({"url":c.url,"html":c.html,"headers":headers,"status":c.status,"depth":if c.url.as_str()==opts.url{0}else{1},"loadTime":c.response_time_ms,"cookies":c.cookies,"redirectChain":c.redirect_chain,"robotsTxtContent":c.robots_txt,"sitemapContent":c.sitemap_content,"sitemapUrls":c.sitemap_urls,"sitemapEntries":c.sitemap_entries,"sitemapDocuments":c.sitemap_documents});for(k,v)in[("cwv",c.cwv.clone()),("renderedHtml",c.rendered_html.clone().map(Value::String)),("mobileHtml",c.mobile_html.clone().map(Value::String)),("renderDiagnostics",c.render_diagnostics.clone()),("probes",c.probes.clone()),("assets",c.assets.clone().map(|a|json!(a))),("coverage",c.coverage.clone())]{if let Some(v)=v{p[k]=v;}}p}).collect::<Vec<_>>();
+    let project = config["project"]["name"]
+        .as_str()
+        .filter(|s| !s.is_empty())
+        .unwrap_or("default");
+    let mut value = json!({"id":id,"url":opts.url,"project":project,"timestamp":engine::now(),"config":config,"pages":pages,"stats":{"totalPages":collected.pages.len(),"duration":collected.pages.iter().map(|p|p.response_time_ms).sum::<f64>(),"errorCount":collected.failures},"nativeOptions":opts,"attempted":collected.attempted,"failed":collected.failures,"crawlReport":collected.crawl_report});
+    if let Some(snapshot) = &collected.crawl_snapshot {
+        value = snapshot.clone();
+        value["id"] = json!(id);
+        value["project"] = json!(project);
+        value["config"] = config.clone();
+        value["nativeOptions"] = json!(opts);
     }
+    let path = dir.join(format!("{id}.json"));
+    let temporary = dir.join(format!(".{id}.tmp"));
+    {
+        use std::io::Write;
+        let mut opts = std::fs::OpenOptions::new();
+        opts.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.mode(0o600);
+        }
+        let mut f = opts.open(&temporary)?;
+        f.write_all(&serde_json::to_vec_pretty(&value)?)?;
+        f.sync_all()?;
+    }
+    std::fs::rename(temporary, &path)?;
     Ok((id, path))
 }
-pub fn load(id: Option<&str>) -> Result<(AuditOptions, Collected)> {
-    let dir = directory();
-    let path = if let Some(id) = id {
+pub fn find_snapshot(id: Option<&str>) -> Result<PathBuf> {
+    if let Some(id) = id {
         if !valid_id(id) {
-            bail!("Malformed crawl id");
+            bail!("Malformed crawl id")
         }
-        dir.join(format!("{id}.json"))
-    } else {
-        let mut paths = std::fs::read_dir(&dir)
-            .context("No stored crawls; run cargo run -- crawl <url> first")?
-            .filter_map(|e| e.ok())
-            .map(|e| e.path())
-            .filter(|p| p.extension().is_some_and(|e| e == "json"))
-            .collect::<Vec<_>>();
-        paths.sort();
-        paths.pop().context("No stored crawls")?
-    };
-    let v: Value = serde_json::from_slice(&std::fs::read(path)?)?;
-    if v["schemaVersion"] != 1 {
-        bail!("Unsupported native crawl schema");
+        for dir in directories() {
+            let p = dir.join(format!("{id}.json"));
+            if p.is_file() {
+                return Ok(p);
+            }
+        }
+        bail!("Crawl not found: {id}")
     }
-    let opts: AuditOptions = serde_json::from_value(v["options"].clone())?;
-    opts.validate()?;
+    let mut paths = Vec::new();
+    for dir in directories() {
+        if let Ok(entries) = std::fs::read_dir(dir) {
+            for entry in entries.filter_map(|e| e.ok()) {
+                let p = entry.path();
+                if p.extension().is_some_and(|e| e == "json") {
+                    let time = std::fs::read(&p)
+                        .ok()
+                        .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
+                        .and_then(|v| v["timestamp"].as_str().map(str::to_owned))
+                        .unwrap_or_default();
+                    paths.push((time, p));
+                }
+            }
+        }
+    }
+    paths.sort_by(|a, b| a.0.cmp(&b.0));
+    paths.pop().map(|p| p.1).context("No stored crawls")
+}
+pub fn load(id: Option<&str>) -> Result<(AuditOptions, Collected)> {
+    let path = find_snapshot(id)?;
+    load_value(&serde_json::from_slice(&std::fs::read(path)?)?)
+}
+pub fn load_value(v: &Value) -> Result<(AuditOptions, Collected)> {
+    let mut opts = if let Some(opts) = v.get("nativeOptions").or_else(|| v.get("options")) {
+        serde_json::from_value::<AuditOptions>(opts.clone())?
+    } else {
+        AuditOptions {
+            url: v["url"]
+                .as_str()
+                .or_else(|| v["startUrl"].as_str())
+                .context("Stored crawl URL is missing")?
+                .into(),
+            crawl: true,
+            max_pages: v["pages"].as_array().map(Vec::len).unwrap_or(10).max(1),
+            ..Default::default()
+        }
+    };
+    opts.crawl = true;
     let target = validate_url(&opts.url)?;
     let fetcher = Fetcher::new(&target, opts.timeout);
-    let mut pages = vec![];
+    let mut pages = Vec::new();
     for p in v["pages"]
         .as_array()
         .context("Stored crawl is missing pages")?
@@ -72,34 +136,74 @@ pub fn load(id: Option<&str>) -> Result<(AuditOptions, Collected)> {
             .as_str()
             .context("Stored page HTML is missing")?
             .to_owned();
-        let headers: HashMap<String, String> = serde_json::from_value(p["headers"].clone())?;
-        let page = FetchedPage {
+        let headers: HashMap<String, String> =
+            serde_json::from_value(p.get("headers").cloned().unwrap_or_else(|| json!({})))?;
+        let fetched = FetchedPage {
             url,
             bytes: html.as_bytes().to_vec(),
             html,
             headers,
-            status: p["statusCode"].as_u64().unwrap_or(200) as u16,
-            response_time_ms: p["responseTime"].as_f64().unwrap_or(0.),
+            status: p["status"]
+                .as_u64()
+                .or_else(|| p["statusCode"].as_u64())
+                .unwrap_or(200) as u16,
+            response_time_ms: p["loadTime"]
+                .as_f64()
+                .or_else(|| p["responseTime"].as_f64())
+                .unwrap_or(0.),
             redirect_chain: p["redirectChain"].as_array().cloned().unwrap_or_default(),
         };
-        let mut c = Context::from_page(page, fetcher.clone());
+        let mut c = Context::from_page(fetched, fetcher.clone());
         c.cookies = p["cookies"].as_array().cloned();
-        c.robots_txt = p["robotsTxtContent"].as_str().map(str::to_string);
-        c.sitemap_content = p["sitemapContent"].as_str().map(str::to_string);
-        c.sitemap_urls = serde_json::from_value(p["sitemapUrls"].clone()).unwrap_or_default();
+        c.robots_txt = p["robotsTxtContent"].as_str().map(str::to_owned);
+        c.sitemap_content = p["sitemapContent"].as_str().map(str::to_owned);
+        c.sitemap_urls =
+            serde_json::from_value(p.get("sitemapUrls").cloned().unwrap_or_else(|| json!([])))?;
         c.sitemap_entries = p["sitemapEntries"].as_array().cloned().unwrap_or_default();
         c.sitemap_documents = p["sitemapDocuments"]
             .as_array()
             .cloned()
             .unwrap_or_default();
+        c.cwv = p.get("cwv").cloned();
+        c.rendered_html = p["renderedHtml"].as_str().map(str::to_owned);
+        c.mobile_html = p["mobileHtml"].as_str().map(str::to_owned);
+        c.render_diagnostics = p.get("renderDiagnostics").cloned();
+        c.probes = p.get("probes").cloned();
+        c.assets = p["assets"].as_array().cloned();
+        c.coverage = p.get("coverage").cloned();
+        c.now = v["timestamp"]
+            .as_str()
+            .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())
+            .map(|t| t.timestamp_millis());
         pages.push(c);
     }
+    let attempted = v["attempted"].as_u64().unwrap_or(pages.len() as u64) as usize;
+    let failures = v["failed"]
+        .as_u64()
+        .or_else(|| v["stats"]["errorCount"].as_u64())
+        .unwrap_or(0) as usize;
+    let records = v["pages"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|p| {
+            let mut p = p.clone();
+            p["statusCode"] = p
+                .get("statusCode")
+                .or_else(|| p.get("status"))
+                .cloned()
+                .unwrap_or(json!(200));
+            p
+        })
+        .collect();
     Ok((
         opts,
         Collected {
             pages,
-            attempted: v["attempted"].as_u64().unwrap_or(0) as usize,
-            failures: v["failed"].as_u64().unwrap_or(0) as usize,
+            attempted,
+            failures,
+            page_records: records,
+            crawl_snapshot: Some(v.clone()),
             crawl_report: v.get("crawlReport").cloned().unwrap_or_else(|| json!({})),
         },
     ))
@@ -110,5 +214,14 @@ mod tests {
     #[test]
     fn reject_traversal() {
         assert!(load(Some("../../etc/passwd")).is_err());
+    }
+    #[test]
+    fn read_upstream_snapshot() {
+        let v = json!({"id":"2026-11-23-abc123","url":"https://example.com/","timestamp":"2026-01-02T00:00:00Z","pages":[{"url":"https://example.com/","html":"<title>Test</title>","status":201,"loadTime":12,"headers":{}}],"stats":{"totalPages":1,"errorCount":0}});
+        let (opts, pages) = load_value(&v).unwrap();
+        assert!(opts.crawl);
+        assert_eq!(pages.pages[0].status, 201);
+        assert_eq!(pages.pages[0].response_time_ms, 12.);
+        assert!(pages.pages[0].now.is_some());
     }
 }

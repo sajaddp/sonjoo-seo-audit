@@ -3,6 +3,31 @@ pub mod group1;
 pub mod group2;
 pub mod group3;
 pub mod group4;
+/// Reuse rule expressions across pages with a bounded, process-wide cache.
+pub(crate) fn compiled_regex(pattern: &str) -> regex::Regex {
+    use std::{
+        collections::HashMap,
+        sync::{OnceLock, RwLock},
+    };
+    static CACHE: OnceLock<RwLock<HashMap<String, regex::Regex>>> = OnceLock::new();
+    let cache = CACHE.get_or_init(|| RwLock::new(HashMap::new()));
+    if let Ok(entries) = cache.read() {
+        if let Some(compiled) = entries.get(pattern) {
+            return compiled.clone();
+        }
+    }
+    let compiled = regex::Regex::new(pattern).expect("valid rule regular expression");
+    if pattern.len() <= 4096 {
+        if let Ok(mut entries) = cache.write() {
+            if entries.len() < 1024 {
+                entries
+                    .entry(pattern.to_owned())
+                    .or_insert_with(|| compiled.clone());
+            }
+        }
+    }
+    compiled
+}
 pub fn pass(id: &str, message: impl Into<String>, details: Value) -> Value {
     result(id, "pass", message, details)
 }

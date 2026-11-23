@@ -56,12 +56,17 @@ class ReportHTML(HTMLParser):
         self.scripts, self.styles, self.fonts = 0, 0, 0
         self.footer, self.current_card = [], None
         self.text_fields, self.page_options = {}, []
+        self.sections, self.summaries = [], []
 
     def handle_starttag(self, tag, attrs):
         attrs = dict(attrs); classes = attrs.get('class', '').split()
         node = dict(tag=tag, attrs=attrs, classes=classes)
         if tag not in ('area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'param', 'source', 'track', 'wbr'):
             self.stack.append(node)
+        if tag == 'section' and 'category-progress-section' in classes:
+            section=dict(id=attrs.get('id'),text='',parts=[]);node['section']=section;self.sections.append(section)
+        if tag=='summary':
+            summary=dict(text='');node['summary']=summary;self.summaries.append(summary)
         if tag == 'script': self.scripts += 1
         if tag == 'style': self.styles += 1
         if 'rule-card' in classes:
@@ -88,6 +93,10 @@ class ReportHTML(HTMLParser):
         if any(n['tag'] == 'title' for n in self.stack): self.title += data
         for n in self.stack:
             if 'heading' in n: n['heading']['text'] += data
+            for field in ('section','summary'):
+                if field in n:
+                    n[field]['text']+=data
+                    if field=='section' and data.strip():n[field]['parts'].append(' '.join(data.split()))
         for n in self.stack:
             for capture in n.get('captures',[]):capture['text']+=data
             if 'option' in n:n['option']['text']+=data
@@ -110,7 +119,7 @@ class ReportHTML(HTMLParser):
                     fixQueue=self.queue, scripts=self.scripts, styles=self.styles,
                     embeddedFontFaces=self.fonts, footer=' '.join(' '.join(self.footer).split()),
                     textFields={key:[' '.join(capture['text'].split()) for capture in captures] for key,captures in self.text_fields.items()},
-                    pageFilterOptions=self.page_options)
+                    pageFilterOptions=self.page_options,extraSections=[dict(id=x['id'],text='|'.join(x['parts'])) for x in self.sections],foldedSummaries=[' '.join(x['text'].split()) for x in self.summaries])
 
 
 def md_unescape(value):
@@ -142,11 +151,7 @@ def signature(fmt, text):
                         text=(e.text or '').replace(nonce or '\0','NONCE'),
                         children=[element(c) for c in e])
         return element(tree)
-    ansi=re.compile(r'\x1b\[[0-9;]*m')
-    clean=ansi.sub('',text)
-    return dict(reportHeader='SEOMATOR REPORT' in clean,
-                issueIds=sorted(set(re.findall(r'\b(?:core|technical|perf|cwv|links|images|security|crawl|schema|a11y|content|social|eeat|url|mobile|i18n|legal|js|redirect|htmlval|geo)-[a-z0-9-]+',clean))),
-                healthScore=re.findall(r'Health Score:\s*(\d+)/100',clean))
+    return re.sub(r'\x1b\[[0-9;]*m','',text)
 
 
 def save_compare(out, label, fmt, a, b):

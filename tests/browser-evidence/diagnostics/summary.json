@@ -13,20 +13,20 @@
   },
   "chromiumVersion": "156.0.8078.79",
   "nativeCwv": {
-    "lcp": 64,
+    "lcp": 144,
     "lcpElement": "html>body>main>h1",
-    "fcp": 64,
-    "ttfb": 4,
+    "fcp": 144,
+    "ttfb": 12,
     "cls": 0,
     "inp": 8,
     "tbt": 0,
     "inpSynthetic": true
   },
   "referenceCwv": {
-    "lcp": 32,
+    "lcp": 48,
     "lcpElement": "html>body>main>h1",
-    "fcp": 32,
-    "ttfb": 4,
+    "fcp": 48,
+    "ttfb": 7,
     "cls": 0,
     "inp": 8,
     "tbt": 0,
@@ -40,19 +40,19 @@
       {
         "level": "error",
         "text": "Failed to load resource: the server responded with a status of 404 (Not Found)",
-        "sourceUrl": "http://127.0.0.1:43765/missing.png",
+        "sourceUrl": "http://127.0.0.1:38413/missing.png",
         "line": 0
       },
       {
         "level": "error",
-        "text": "resource says",
-        "sourceUrl": "http://127.0.0.1:43765/resource-redirect.js",
+        "text": "resource says 42 true null undefined {a: 1} [1, empty, 3] undefined 0 NaN Infinity",
+        "sourceUrl": "http://127.0.0.1:38413/resource-redirect.js",
         "line": 0
       }
     ],
     "failedRequests": [
       {
-        "url": "http://127.0.0.1:43765/missing.png",
+        "url": "http://127.0.0.1:38413/missing.png",
         "resourceType": "image",
         "method": "GET",
         "failure": "HTTP 404",
@@ -68,19 +68,19 @@
       {
         "level": "error",
         "text": "Failed to load resource: the server responded with a status of 404 (Not Found)",
-        "sourceUrl": "http://127.0.0.1:43765/missing.png",
+        "sourceUrl": "http://127.0.0.1:38413/missing.png",
         "line": 0
       },
       {
         "level": "error",
-        "text": "resource says",
-        "sourceUrl": "http://127.0.0.1:43765/resource-redirect.js",
+        "text": "resource says 42 true null undefined {a: 1} [1, empty, 3] undefined 0 NaN Infinity",
+        "sourceUrl": "http://127.0.0.1:38413/resource-redirect.js",
         "line": 0
       }
     ],
     "failedRequests": [
       {
-        "url": "http://127.0.0.1:43765/missing.png",
+        "url": "http://127.0.0.1:38413/missing.png",
         "resourceType": "image",
         "method": "GET",
         "failure": "HTTP 404",

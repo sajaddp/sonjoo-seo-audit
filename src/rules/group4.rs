@@ -8,7 +8,7 @@ use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 
 fn re(pattern: &str) -> Regex {
-    Regex::new(pattern).expect("static rule regex")
+    crate::rules::compiled_regex(pattern)
 }
 fn text(el: ElementRef<'_>) -> String {
     el.text().collect::<String>().trim().to_owned()
@@ -1974,6 +1974,13 @@ fn axe_groups(c: &Context, out: &mut Vec<Value>) {
         .filter(|a| a["violations"].is_array());
     for (key, area, ids) in groups {
         let id = format!("a11y-axe-{key}");
+        let options = crate::config::read_rule_options(c, &id);
+        let disabled: Vec<_> = options["disable_axe_rules"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .collect();
         if let Some(axe) = axe {
             let violations: Vec<_> = axe["violations"]
                 .as_array()
@@ -1981,6 +1988,9 @@ fn axe_groups(c: &Context, out: &mut Vec<Value>) {
                 .iter()
                 .filter(|v| {
                     let name = v["id"].as_str().unwrap_or("");
+                    if disabled.contains(&name) {
+                        return false;
+                    }
                     if key == "other" {
                         !groups.iter().any(|(_, _, ids)| ids.contains(&name))
                             && !axe_static_ids().contains(&name)
@@ -2961,6 +2971,7 @@ fn mobile(c: &Context, out: &mut Vec<Value>) {
     let link = c
         .select("link[rel~=\"alternate\" i][media][href]")
         .into_iter()
+        .filter(|_| c.rule_enabled("mobile-separate-urls"))
         .find(|e| {
             re(r"(?i)max-width\s*:\s*(\d+(?:\.\d+)?)px")
                 .captures_iter(&attr(*e, "media"))
@@ -3366,8 +3377,13 @@ fn mobile_parity(c: &Context, out: &mut Vec<Value>) {
     };
     let desktop = Context::from_html(c.url.as_str(), desktop);
     let mobile = Context::from_html(c.url.as_str(), mobile);
-    let dw = desktop.main_text().split_whitespace().count();
-    let mw = mobile.main_text().split_whitespace().count();
+    let words = |page: &Context| {
+        re(r"[A-Za-z0-9_]+")
+            .find_iter(&page.main_text().to_lowercase())
+            .count()
+    };
+    let dw = words(&desktop);
+    let mw = words(&mobile);
     let ratio = if dw > 0 { mw as f64 / dw as f64 } else { 1.0 };
     let mut d = json!({"desktopWords":dw,"mobileWords":mw,"ratio":js_number((ratio*100.0).round()/100.0),"missingWords":dw.saturating_sub(mw)});
     let id = "mobile-parity-content";

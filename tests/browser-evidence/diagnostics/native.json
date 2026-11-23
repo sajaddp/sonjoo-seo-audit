@@ -1,12 +1,12 @@
 {
-  "url": "http://127.0.0.1:43765/diagnostics",
+  "url": "http://127.0.0.1:38413/diagnostics",
   "html": "<!DOCTYPE html><html lang=\"en\"><head><title>Rendered diagnostic fixture</title><link rel=\"stylesheet\" href=\"/style.css\"></head><body><main><h1>Diagnostic fixture</h1><img src=\"/missing.png\" alt=\"Missing image\"><script src=\"/resource-redirect.js\"></script></main></body></html>",
   "mobileHtml": "<!DOCTYPE html><html lang=\"en\"><head><title>Rendered diagnostic fixture</title><link rel=\"stylesheet\" href=\"/style.css\"></head><body><main><h1>Diagnostic fixture</h1><img src=\"/missing.png\" alt=\"Missing image\"><script src=\"/resource-redirect.js\"></script></main></body></html>",
   "cwv": {
-    "lcp": 64,
+    "lcp": 144,
     "lcpElement": "html>body>main>h1",
-    "fcp": 64,
-    "ttfb": 4,
+    "fcp": 144,
+    "ttfb": 12,
     "cls": 0,
     "inp": 8,
     "tbt": 0,
@@ -21,53 +21,53 @@
   },
   "assets": [
     {
-      "url": "http://127.0.0.1:43765/style.css",
+      "url": "http://127.0.0.1:38413/style.css",
       "resourceType": "stylesheet",
       "statusCode": 200,
       "headers": {
-        "content-length": "100",
         "cache-control": "public,max-age=3600",
-        "content-type": "text/css"
+        "content-type": "text/css",
+        "content-length": "100"
       },
       "redirectChain": [],
       "redirectLoop": false
     },
     {
-      "url": "http://127.0.0.1:43765/missing.png",
+      "url": "http://127.0.0.1:38413/missing.png",
       "resourceType": "image",
       "statusCode": 404,
       "headers": {
-        "content-length": "75",
         "cache-control": "public,max-age=3600",
-        "content-type": "text/html; charset=utf-8"
+        "content-type": "text/html; charset=utf-8",
+        "content-length": "75"
       },
       "redirectChain": [],
       "redirectLoop": false
     },
     {
-      "url": "http://127.0.0.1:43765/resource-redirect.js",
+      "url": "http://127.0.0.1:38413/resource-redirect.js",
       "resourceType": "script",
       "statusCode": 302,
       "headers": {
-        "content-type": "application/javascript",
         "content-length": "0",
+        "content-type": "application/javascript",
         "cache-control": "public,max-age=3600"
       },
       "redirectChain": [],
       "redirectLoop": false
     },
     {
-      "url": "http://127.0.0.1:43765/resource-final.js",
+      "url": "http://127.0.0.1:38413/resource-final.js",
       "resourceType": "script",
       "statusCode": 200,
       "headers": {
-        "content-type": "application/javascript",
         "cache-control": "public,max-age=3600",
-        "content-length": "67"
+        "content-type": "application/javascript",
+        "content-length": "122"
       },
       "redirectChain": [
         {
-          "url": "http://127.0.0.1:43765/resource-redirect.js",
+          "url": "http://127.0.0.1:38413/resource-redirect.js",
           "statusCode": 302
         }
       ],
@@ -77,14 +77,14 @@
   "coverage": {
     "js": [
       {
-        "url": "http://127.0.0.1:43765/resource-redirect.js",
-        "totalBytes": 67,
+        "url": "http://127.0.0.1:38413/resource-redirect.js",
+        "totalBytes": 122,
         "unusedBytes": 0
       }
     ],
     "css": [
       {
-        "url": "http://127.0.0.1:43765/style.css",
+        "url": "http://127.0.0.1:38413/style.css",
         "totalBytes": 100,
         "unusedBytes": 44
       }
@@ -98,19 +98,19 @@
       {
         "level": "error",
         "text": "Failed to load resource: the server responded with a status of 404 (Not Found)",
-        "sourceUrl": "http://127.0.0.1:43765/missing.png",
+        "sourceUrl": "http://127.0.0.1:38413/missing.png",
         "line": 0
       },
       {
         "level": "error",
-        "text": "resource says",
-        "sourceUrl": "http://127.0.0.1:43765/resource-redirect.js",
+        "text": "resource says 42 true null undefined {a: 1} [1, empty, 3] undefined 0 NaN Infinity",
+        "sourceUrl": "http://127.0.0.1:38413/resource-redirect.js",
         "line": 0
       }
     ],
     "failedRequests": [
       {
-        "url": "http://127.0.0.1:43765/missing.png",
+        "url": "http://127.0.0.1:38413/missing.png",
         "resourceType": "image",
         "method": "GET",
         "failure": "HTTP 404",

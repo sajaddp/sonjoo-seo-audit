@@ -1,0 +1,567 @@
+use super::*;
+use crate::context::TransportOptions;
+use std::time::{Duration, Instant};
+
+#[derive(Default)]
+pub struct Collected {
+    pub pages: Vec<Context>,
+    pub attempted: usize,
+    pub failures: usize,
+    pub crawl_report: Value,
+    pub page_records: Vec<Value>,
+    pub crawl_snapshot: Option<Value>,
+}
+fn number(config: &Value, section: &str, key: &str, fallback: f64) -> f64 {
+    config[section][key].as_f64().unwrap_or(fallback)
+}
+fn configure_fetcher(
+    base: Fetcher,
+    opts: &AuditOptions,
+    config: &Value,
+    cancel: Arc<AtomicBool>,
+) -> Result<Fetcher> {
+    let options = TransportOptions {
+        concurrency: number(config, "external_links", "concurrency", 5.).ceil() as usize,
+        per_host_concurrency: number(config, "crawler", "per_host_concurrency", 2.).ceil() as usize,
+        timeout_ms: number(config, "external_links", "timeout_ms", 10000.) as u64,
+        max_retry_after_ms: number(config, "crawler", "max_retry_after_ms", 120000.) as u64,
+        backoff_base_ms: 5000,
+        refresh: opts.refresh,
+        user_agent: config["crawler"]["user_agent"]
+            .as_str()
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or("SEOmatorBot/3.0 (+https://github.com/seo-skills/seo-audit-skill)")
+            .into(),
+    };
+    let network = &config["_runtime"]["network"];
+    let mode = network["mode"].as_str().unwrap_or("auto");
+    if !["auto", "strict", "open"].contains(&mode) {
+        bail!("Invalid network policy mode");
+    }
+    let allow_hosts: Vec<String> =
+        serde_json::from_value(network["allowHosts"].clone()).unwrap_or_default();
+    let mut fetcher = base
+        .with_cancel(cancel)
+        .with_options(options)
+        .with_network_mode(mode, allow_hosts);
+    if let Some(cache) = open_link_cache(config) {
+        fetcher = fetcher.with_status_cache(cache);
+    }
+    Ok(fetcher)
+}
+fn open_link_cache(config: &Value) -> Option<Arc<crate::external::LinkCache>> {
+    let ttl = number(config, "external_links", "cache_ttl_days", 7.);
+    if config["external_links"]["enabled"] == false || ttl <= 0. {
+        return None;
+    }
+    crate::external::LinkCache::open(crate::storage::home().join("link-cache.db"), ttl)
+        .ok()
+        .map(Arc::new)
+}
+fn browser_options(opts: &AuditOptions, config: &Value) -> crate::browser::BrowserOptions {
+    crate::browser::BrowserOptions {
+        timeout_ms: opts.timeout,
+        mobile: opts.mobile && !opts.crawl,
+        simulate_interaction: opts.simulate_interaction && !opts.crawl,
+        executable: None,
+        user_agent: config["crawler"]["user_agent"]
+            .as_str()
+            .filter(|s| !s.trim().is_empty())
+            .map(str::to_owned),
+    }
+}
+fn apply_render(page: &mut Context, result: crate::browser::BrowserResult) {
+    page.rendered_html = Some(result.html);
+    page.mobile_html = result.mobile_html;
+    page.cwv = Some(result.cwv);
+    page.assets = Some(result.assets);
+    page.probes = Some(result.probes);
+    page.coverage = result.coverage;
+    page.render_diagnostics = Some(result.diagnostics);
+}
+pub fn collect_pages(
+    opts: &AuditOptions,
+    cancel: Arc<AtomicBool>,
+    progress: impl FnMut(Value),
+) -> Result<Collected> {
+    collect_pages_configured(opts, &crate::config::default_config(), cancel, progress)
+}
+pub fn collect_pages_configured(
+    opts: &AuditOptions,
+    config: &Value,
+    cancel: Arc<AtomicBool>,
+    mut progress: impl FnMut(Value),
+) -> Result<Collected> {
+    opts.validate()?;
+    crate::config::assert_runnable_config(config, None, &opts.categories)?;
+    aborted(&cancel)?;
+    let started_at = chrono::Utc::now().timestamp_millis();
+    let url = validate_url(&opts.url)?;
+    let fetcher = configure_fetcher(
+        Fetcher::new(&url, opts.timeout),
+        opts,
+        config,
+        cancel.clone(),
+    )?;
+    fetcher.pin_entry_redirects(url.as_str())?;
+    if opts.crawl {
+        progress(
+            json!({"phase":"crawling","pages":{"completed":0,"total":opts.max_pages,"currentUrl":opts.url}}),
+        );
+        let robots = fetcher
+            .fetch_rule_body(url.join("/robots.txt")?.as_str())
+            .ok()
+            .filter(|p| p.status == 200)
+            .map(|p| p.html);
+        aborted(&cancel)?;
+        let sitemap = crate::sitemap::fetch_sitemap(&fetcher, url.as_str(), robots.as_deref())?;
+        let array = |key: &str| {
+            config["crawler"][key]
+                .as_array()
+                .map(|v| {
+                    v.iter()
+                        .filter_map(Value::as_str)
+                        .map(str::to_owned)
+                        .collect::<Vec<_>>()
+                })
+                .unwrap_or_default()
+        };
+        let filter = crate::url_filter::UrlFilterOptions {
+            include: array("include"),
+            exclude: array("exclude"),
+            allow_query_params: array("allow_query_params"),
+            drop_query_prefixes: array("drop_query_prefixes"),
+        };
+        let options = crate::crawler::CrawlOptions {
+            max_pages: opts.max_pages,
+            concurrency: opts.concurrency,
+            timeout_ms: opts.timeout,
+            filter,
+            respect_robots: !opts.staging
+                && config["crawler"]["respect_robots"]
+                    .as_bool()
+                    .unwrap_or(true),
+            delay_ms: number(config, "crawler", "delay_ms", 100.) as u64,
+            per_host_delay_ms: number(config, "crawler", "per_host_delay_ms", 200.) as u64,
+            per_host_concurrency: config["crawler"]["per_host_concurrency"]
+                .as_f64()
+                .map(|n| n.ceil() as usize),
+            respect_crawl_delay: !opts.staging
+                && !opts.ignore_crawl_delay
+                && config["crawler"]["respect_crawl_delay"]
+                    .as_bool()
+                    .unwrap_or(true),
+            max_retry_after_ms: number(config, "crawler", "max_retry_after_ms", 120000.) as u64,
+            backoff_base_ms: 5000,
+            deadline: opts
+                .max_duration
+                .map(|s| s as f64)
+                .or_else(|| {
+                    config["crawler"]["max_duration_s"]
+                        .as_f64()
+                        .filter(|s| *s > 0.)
+                })
+                .map(|s| Instant::now() + Duration::from_secs_f64(s)),
+            user_agent: config["crawler"]["user_agent"]
+                .as_str()
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or("SEOmatorBot/3.0 (+https://github.com/seo-skills/seo-audit-skill)")
+                .into(),
+            collect_sitemap: false,
+            resume: config["_runtime"]["resume"]
+                .as_object()
+                .map(|_| config["_runtime"]["resume"].clone()),
+        };
+        let browser_options = browser_options(opts, config);
+        let browser = opts
+            .measure_cwv
+            .then(|| crate::browser::BrowserSession::new(&browser_options, cancel.clone()));
+        let render = |url: &str, fetcher: &Fetcher| -> Result<crate::browser::BrowserResult> {
+            match browser
+                .as_ref()
+                .expect("renderer only installed for rendered crawls")
+            {
+                Ok(browser) => browser.render(url, fetcher, &browser_options, cancel.clone()),
+                Err(error) => Err(anyhow!("{error:#}")),
+            }
+        };
+        let renderer = opts.measure_cwv.then_some(
+            &render as &(dyn Fn(&str, &Fetcher) -> Result<crate::browser::BrowserResult> + Sync),
+        );
+        let mut outcome = crate::crawler::crawl_with_renderer(
+            &opts.url,
+            &options,
+            fetcher,
+            cancel.clone(),
+            renderer,
+            |crawl| progress(json!({"phase":"crawling","crawl":crawl})),
+        )?;
+        for page in &mut outcome.pages {
+            page.now = Some(started_at);
+            page.robots_txt = robots.clone();
+            crate::sitemap::apply_inventory(page, &sitemap);
+        }
+        let mut records = outcome.records;
+        for record in &mut records {
+            if let Some(sources) = record["url"]
+                .as_str()
+                .and_then(|url| outcome.discovery_sources.get(url))
+            {
+                record["discoverySources"] = json!(sources);
+            }
+        }
+        let not_fetched = outcome.report["notFetched"]
+            .as_array()
+            .map(Vec::len)
+            .unwrap_or(0);
+        let report = json!({"rateLimitedPages":outcome.report["rateLimitedPages"].as_array().map(Vec::len).unwrap_or(0),"rateLimitedHosts":outcome.report["rateLimitedHosts"],"notFetched":not_fetched,"abandonedHosts":outcome.report["abandonedHosts"],"stoppedByDeadline":outcome.report["stoppedByDeadline"],"crawlDelayApplied":outcome.report["crawlDelay"]});
+        return Ok(Collected {
+            pages: outcome.pages,
+            attempted: records.len() + not_fetched,
+            failures: outcome.errors.len() + not_fetched,
+            crawl_report: report,
+            page_records: records,
+            crawl_snapshot: Some(outcome.snapshot),
+        });
+    }
+    progress(json!({"phase":"auditing","pages":{"completed":0,"total":1,"currentUrl":opts.url}}));
+    let mut page = fetcher.fetch_page(url.as_str(), opts.timeout)?;
+    page.url = url.clone();
+    if page.status >= 400 {
+        bail!("http-error: The page returned HTTP {}.", page.status);
+    }
+    if !page
+        .headers
+        .get("content-type")
+        .is_some_and(|v| v.contains("text/html") || v.contains("application/xhtml+xml"))
+    {
+        bail!("non-html: The URL did not return HTML");
+    }
+    let mut context = Context::from_page(page, fetcher);
+    context.now = Some(started_at);
+    context.robots_txt = context
+        .fetch_url(url.join("/robots.txt")?.as_str())
+        .ok()
+        .filter(|p| p.status == 200)
+        .map(|p| p.html);
+    aborted(&cancel)?;
+    let sitemap = crate::sitemap::fetch_sitemap(
+        &context.fetcher,
+        url.as_str(),
+        context.robots_txt.as_deref(),
+    )?;
+    crate::sitemap::apply_inventory(&mut context, &sitemap);
+    Ok(Collected {
+        pages: vec![context],
+        attempted: 1,
+        ..Default::default()
+    })
+}
+fn render_single(
+    opts: &AuditOptions,
+    config: &Value,
+    collected: &mut Collected,
+    cancel: Arc<AtomicBool>,
+    progress: &mut impl FnMut(Value),
+) -> Result<()> {
+    if !opts.measure_cwv || opts.crawl {
+        return Ok(());
+    }
+    let options = browser_options(opts, config);
+    progress(
+        json!({"phase":"auditing","activity":"Starting Chromium and collecting browser measurements"}),
+    );
+    let browser = match crate::browser::BrowserSession::new(&options, cancel.clone()) {
+        Ok(browser) => browser,
+        Err(e) => {
+            aborted(&cancel)?;
+            for page in &mut collected.pages {
+                page.render_diagnostics = Some(json!({"renderError":e.to_string()}));
+            }
+            progress(json!({"activity":format!("Browser measurements unavailable: {e}")}));
+            return Ok(());
+        }
+    };
+    for page in &mut collected.pages {
+        aborted(&cancel)?;
+        match browser.render(page.url.as_str(), &page.fetcher, &options, cancel.clone()) {
+            Ok(result) => apply_render(page, result),
+            Err(error) => {
+                aborted(&cancel)?;
+                page.render_diagnostics = Some(json!({"renderError":error.to_string()}));
+            }
+        }
+    }
+    progress(json!({"activity":null}));
+    Ok(())
+}
+pub fn audit(
+    opts: &AuditOptions,
+    cancel: Arc<AtomicBool>,
+    progress: impl FnMut(Value),
+) -> Result<Value> {
+    audit_configured(opts, &crate::config::default_config(), cancel, progress)
+}
+pub fn audit_configured(
+    opts: &AuditOptions,
+    config: &Value,
+    cancel: Arc<AtomicBool>,
+    mut progress: impl FnMut(Value),
+) -> Result<Value> {
+    let mut collected = collect_pages_configured(opts, config, cancel.clone(), &mut progress)?;
+    render_single(opts, config, &mut collected, cancel.clone(), &mut progress)?;
+    analyze_contexts_configured(opts, config, collected, cancel, progress)
+}
+pub fn analyze_contexts(
+    opts: &AuditOptions,
+    collected: Collected,
+    cancel: Arc<AtomicBool>,
+    progress: impl FnMut(Value),
+) -> Result<Value> {
+    analyze_contexts_configured(
+        opts,
+        &crate::config::default_config(),
+        collected,
+        cancel,
+        progress,
+    )
+}
+pub fn analyze_contexts_configured(
+    opts: &AuditOptions,
+    config: &Value,
+    collected: Collected,
+    cancel: Arc<AtomicBool>,
+    mut progress: impl FnMut(Value),
+) -> Result<Value> {
+    let warnings = crate::config::assert_runnable_config(config, None, &opts.categories)?;
+    let Collected {
+        mut pages,
+        attempted,
+        failures,
+        crawl_report,
+        page_records,
+        crawl_snapshot: _,
+    } = collected;
+    if pages.is_empty() && page_records.is_empty() {
+        bail!("no-pages: The crawl found no pages to audit");
+    }
+    let url = validate_url(&opts.url)?;
+    let site_cache = pages
+        .first()
+        .map(|p| p.site_analysis_cache.clone())
+        .unwrap_or_default();
+    let enabled: Vec<String> =
+        serde_json::from_value(config["rules"]["enable"].clone()).unwrap_or_default();
+    let disabled: Vec<String> =
+        serde_json::from_value(config["rules"]["disable"].clone()).unwrap_or_default();
+    let metadata = registry();
+    let active_ids = metadata
+        .iter()
+        .filter(|m| {
+            (opts.categories.is_empty() || opts.categories.iter().any(|c| m["category"] == *c))
+                && crate::config::is_rule_enabled(m["id"].as_str().unwrap(), &enabled, &disabled)
+        })
+        .map(|m| m["id"].as_str().unwrap().to_owned())
+        .collect::<HashSet<_>>();
+    for page in &mut pages {
+        page.rule_options = config["rule_options"].clone();
+        page.active_rule_ids = Some(active_ids.clone());
+        page.site_analysis_cache = site_cache.clone();
+        page.fetcher = configure_fetcher(page.fetcher.clone(), opts, config, cancel.clone())?;
+    }
+    let mut external_report = None;
+    if active_ids.contains("links-external-valid") {
+        let mut external_config = config.clone();
+        external_config["_runtime"]["refresh"] = json!(opts.refresh);
+        let check = crate::external::prepare(
+            &pages,
+            &external_config,
+            opts.crawl,
+            cancel.clone(),
+            open_link_cache(config),
+            &mut progress,
+        )?;
+        external_report = crate::external::extras(&check);
+        for page in &mut pages {
+            page.external_link_check = check.clone();
+        }
+    }
+    let mut site=pages.iter().map(|page|{
+        let record=page_records.iter().find(|r|r["url"]==page.url.as_str());let mut sources=record.and_then(|r|r["discoverySources"].as_array()).cloned().unwrap_or_else(||vec![json!(if page.url==url{"entry"}else{"link"})]);
+        if pages.iter().any(|p|p.attr("link[rel=canonical]","href").and_then(|h|p.url.join(&h).ok()).is_some_and(|u|u==page.url))&&!sources.iter().any(|v|v=="canonical"){sources.push(json!("canonical"));}
+        if pages.iter().any(|p|p.sitemap_urls.iter().any(|u|*u==page.url.as_str()))&&!sources.iter().any(|v|v=="sitemap"){sources.push(json!("sitemap"));}
+        json!({"url":page.url.as_str(),"title":page.text("title:not(svg title)"),"html":page.html,"statusCode":page.status,"headers":page.headers,"discoverySources":sources,"depth":record.and_then(|r|r["depth"].as_u64()).unwrap_or(0)})
+    }).collect::<Vec<_>>();
+    for record in &page_records {
+        if !site.iter().any(|p| p["url"] == record["url"]) {
+            let mut page = record.clone();
+            page["html"] = json!("");
+            page["title"] = json!("");
+            site.push(page);
+        }
+    }
+    let stored_analysis = config["_runtime"]["storedAnalysis"] == true;
+    if opts.crawl && !stored_analysis {
+        for page in &mut pages {
+            page.site_pages = site.clone();
+        }
+    }
+    let cats = categories()
+        .into_iter()
+        .filter(|c| opts.categories.is_empty() || opts.categories.iter().any(|id| *id == c["id"]))
+        .filter(|c| {
+            opts.crawl
+                || metadata.iter().any(|m| {
+                    m["category"] == c["id"] && active_ids.contains(m["id"].as_str().unwrap())
+                })
+        })
+        .collect::<Vec<_>>();
+    let mut by_category = HashMap::<String, Vec<Value>>::new();
+    let mut custom = crate::custom::CustomRunner::new(&config["custom"])?;
+    for (i, page) in pages.iter().enumerate() {
+        aborted(&cancel)?;
+        let rows = run_rules(page, opts, config, &mut progress)?;
+        custom.run_page(page);
+        let recent=rows.iter().rev().take(50).rev().map(|r|json!({"ruleId":r["ruleId"],"ruleName":metadata.iter().find(|m|m["id"]==r["ruleId"]).map(|m|m["name"].clone()).unwrap_or_else(||r["ruleId"].clone()),"status":r["status"],"message":r["message"]})).collect::<Vec<_>>();
+        for row in rows {
+            let category = metadata.iter().find(|m| m["id"] == row["ruleId"]).unwrap()["category"]
+                .as_str()
+                .unwrap();
+            by_category.entry(category.into()).or_default().push(row);
+        }
+        let values = cats
+            .iter()
+            .map(|cat| {
+                let mut value = category_result(
+                    cat["id"].as_str().unwrap(),
+                    by_category
+                        .get(cat["id"].as_str().unwrap())
+                        .cloned()
+                        .unwrap_or_default(),
+                );
+                value["categoryName"] = cat["name"].clone();
+                value["pages"] = json!(i + 1);
+                value.as_object_mut().unwrap().remove("results");
+                value
+            })
+            .collect::<Vec<_>>();
+        progress(
+            json!({"phase":"auditing","pages":{"completed":i+1,"total":pages.len(),"currentUrl":page.url.as_str()},"categories":values,"recentRules":recent,"activity":null,"lastPageAt":now()}),
+        );
+    }
+    let results = cats
+        .iter()
+        .map(|cat| {
+            category_result(
+                cat["id"].as_str().unwrap(),
+                by_category
+                    .remove(cat["id"].as_str().unwrap())
+                    .unwrap_or_default(),
+            )
+        })
+        .collect::<Vec<_>>();
+    let sum = cats
+        .iter()
+        .zip(&results)
+        .map(|(c, r)| c["weight"].as_f64().unwrap() * r["score"].as_f64().unwrap())
+        .sum::<f64>();
+    let weights = cats
+        .iter()
+        .map(|c| c["weight"].as_f64().unwrap())
+        .sum::<f64>();
+    let covered = if opts.crawl && !page_records.is_empty() {
+        page_records
+            .iter()
+            .filter_map(|p| p["url"].as_str())
+            .collect::<Vec<_>>()
+    } else {
+        pages.iter().map(|p| p.url.as_str()).collect::<Vec<_>>()
+    };
+    let mut result = json!({"schemaVersion":4,"url":opts.url,"overallScore":if weights>0.{(sum/weights).round()as u64}else{0},"categoryResults":results,"timestamp":now(),"crawledPages":if opts.crawl&&!page_records.is_empty(){page_records.len()}else{pages.len()},"run":opts.profile(),"coverage":{"pages":covered,"detail":"per-page"},"completionState":if failures>0{"completed-with-gaps"}else{"completed"}});
+    if opts.crawl {
+        let extras = if stored_analysis {
+            json!({})
+        } else {
+            crate::site::link_score_summary(&pages)
+        };
+        result["extras"] = if extras["linkScores"]
+            .as_object()
+            .is_some_and(|m| !m.is_empty())
+        {
+            extras
+        } else {
+            json!({})
+        };
+        result["extras"]["crawl"] = crawl_report.clone();
+        result["coverage"]["attempted"] = json!(attempted);
+        result["coverage"]["measured"] = json!(pages.len());
+        let not_fetched = crawl_report["notFetched"].as_u64().unwrap_or(0);
+        let rate_limited = crawl_report["rateLimitedPages"].as_u64().unwrap_or(0);
+        result["coverage"]["failed"] =
+            json!((failures as u64).saturating_sub(not_fetched + rate_limited));
+        result["coverage"]["notFetched"] = json!(not_fetched);
+        result["coverage"]["rateLimited"] = json!(rate_limited);
+    } else {
+        result["page"] = snapshot(&pages[0]);
+        result.as_object_mut().unwrap().remove("completionState");
+    }
+    if let Some(external) = external_report {
+        if !result["extras"].is_object() {
+            result["extras"] = json!({});
+        }
+        result["extras"]["externalLinks"] = external;
+    }
+    if !custom.empty() {
+        if !result["extras"].is_object() {
+            result["extras"] = json!({});
+        }
+        result["extras"]["custom"] = custom.results();
+    }
+    for (key, setting, effective, ceil) in [
+        ("maxPages", "max_pages", opts.max_pages as f64, true),
+        ("concurrency", "concurrency", opts.concurrency as f64, true),
+        ("timeout", "timeout_ms", opts.timeout as f64, false),
+    ] {
+        if (opts.crawl || key == "timeout")
+            && config["crawler"][setting].as_f64().is_some_and(|raw| {
+                raw.fract() != 0. && (if ceil { raw.ceil() } else { raw.trunc() }) == effective
+            })
+        {
+            result["run"][key] = config["crawler"][setting].clone();
+        }
+    }
+    result["run"]["enableRules"] = config["rules"]["enable"].clone();
+    result["run"]["disableRules"] = config["rules"]["disable"].clone();
+    let mut changed = json!({});
+    if let Some(overrides) = config["rule_options"].as_object() {
+        for (id, options) in overrides {
+            let defaults = crate::config::effective_rule_options(&json!({}), id);
+            if let Some(options) = options.as_object() {
+                for (key, value) in options {
+                    if defaults.get(key).is_some_and(|d| d != value) {
+                        if !changed[id].is_object() {
+                            changed[id] = json!({});
+                        }
+                        changed[id][key] = value.clone();
+                    }
+                }
+            }
+        }
+    }
+    if !changed.as_object().unwrap().is_empty() {
+        result["run"]["ruleOptions"] = changed;
+    }
+    if !warnings.is_empty() {
+        result["warnings"] = json!(warnings);
+    }
+    crate::config::apply_rule_overrides(&mut result, &config["rules"]["override"]);
+    if let Some(start) = pages.iter().find(|p| {
+        !opts.crawl
+            || page_records
+                .iter()
+                .any(|r| r["url"] == p.url.as_str() && r["depth"] == 0)
+    }) {
+        apply_caps(&mut result, start, opts);
+    }
+    Ok(result)
+}
