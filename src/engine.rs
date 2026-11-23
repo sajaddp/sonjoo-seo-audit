@@ -160,13 +160,16 @@ fn run_rules(
             .iter()
             .filter(|m| m["category"] == id)
             .collect::<Vec<_>>();
-        if selected_rules.is_empty() {
+        if !opts.categories.is_empty() && !opts.categories.iter().any(|selected| selected == id) {
             continue;
         }
         if cli_progress {
             progress(
                 json!({"event":"category-start","categoryId":id,"categoryName":category["name"]}),
             );
+        }
+        if selected_rules.is_empty() || selected_rules.iter().all(|rule| rule["advisory"] == true) {
+            continue;
         }
         let selected = [id.to_owned()];
         let all = rules::group1::run_filtered(ctx, &selected)
@@ -246,8 +249,10 @@ fn snapshot(c: &Context) -> Value {
     }
     let body = c.body_text();
     let mut p = json!({"og":{},"headings":c.select("h1,h2,h3,h4,h5,h6").into_iter().take(60).map(|e|json!({"level":e.value().name()[1..].parse::<u8>().unwrap_or(1),"text":clean(&e.text().collect::<String>(),120).unwrap_or_else(||"(empty)".into())})).collect::<Vec<_>>(),"metrics":{"wordCount":if body.is_empty(){0}else{body.split(' ').count()},"internalLinks":c.links.iter().filter(|l|l.is_internal).count(),"externalLinks":c.links.iter().filter(|l|!l.is_internal).count(),"images":c.images.len(),"textRatio":if c.html.is_empty(){0.}else{(body.encode_utf16().count()as f64/c.html.encode_utf16().count()as f64*1000.).round()/10.}}});
-    let ratio=p["metrics"]["textRatio"].as_f64().unwrap();
-    if ratio.fract()==0. {p["metrics"]["textRatio"]=json!(ratio as u64);}
+    let ratio = p["metrics"]["textRatio"].as_f64().unwrap();
+    if ratio.fract() == 0. {
+        p["metrics"]["textRatio"] = json!(ratio as u64);
+    }
     let title = c
         .select("title:not(svg title)")
         .first()
@@ -395,6 +400,60 @@ pub use runtime::{
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn adding_only_advisory_rules_never_adds_a_scored_category() {
+        let html = format!(
+            "<title>A useful guide</title><main><p>{}</p></main>",
+            "Substantial content helps readers understand an actual topic. ".repeat(80)
+        );
+        for crawl in [false, true] {
+            let opts = AuditOptions {
+                url: "https://example.com/".into(),
+                crawl,
+                ..Default::default()
+            };
+            let run = |advisory: bool| {
+                let mut config = crate::config::default_config();
+                config["external_links"]["enabled"] = json!(false);
+                config["rules"]["enable"] = if advisory {
+                    json!(["content-word-count", "core-canonical-fragment"])
+                } else {
+                    json!(["content-word-count"])
+                };
+                let collected = Collected {
+                    pages: vec![Context::from_html(&opts.url, &html)],
+                    attempted: 1,
+                    page_records: if crawl {
+                        vec![json!({"url":opts.url,"depth":0,"statusCode":200})]
+                    } else {
+                        vec![]
+                    },
+                    ..Default::default()
+                };
+                analyze_contexts_configured(
+                    &opts,
+                    &config,
+                    collected,
+                    Arc::new(AtomicBool::new(false)),
+                    |_| {},
+                )
+                .unwrap()
+            };
+            let a = run(false);
+            let b = run(true);
+            assert_eq!(a["overallScore"], b["overallScore"]);
+            assert_eq!(a["categoryResults"], b["categoryResults"]);
+            assert!(b["categoryResults"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|c| c["results"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .all(|r| r["ruleId"] != "core-canonical-fragment")));
+        }
+    }
     #[test]
     fn weights_and_registry_unique() {
         let rs = registry();

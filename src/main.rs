@@ -1898,3 +1898,118 @@ fn main() {
         code.into()
     });
 }
+#[cfg(test)]
+mod interface_tests {
+    use super::*;
+    use clap::CommandFactory;
+    #[test]
+    fn output_target_matches_executed_source() {
+        let fixture: Value = serde_json::from_str(include_str!(
+            "../tests/fixtures/output-target-reference.json"
+        ))
+        .unwrap();
+        for case in fixture["cases"].as_array().unwrap() {
+            let cli = &case["cli"];
+            let format = cli["format"]
+                .as_str()
+                .map(|f| Format::from_str(f, true).unwrap());
+            let (format, path) = resolve_output_target(
+                format,
+                cli["json"] == true,
+                cli["output"].as_str().map(PathBuf::from),
+                &case["config"],
+            );
+            let mut actual = json!({"format":format});
+            if let Some(path) = path {
+                actual["path"] = json!(path);
+            }
+            assert_eq!(actual, case["expected"], "{}", case["name"]);
+        }
+    }
+    #[test]
+    fn fractional_config_capacities() {
+        let config = json!({"crawler":{"max_pages":1.5,"concurrency":1.5,"timeout_ms":1000.5},"output":{"save":false}});
+        let opts = audit_options("https://example.com/".into(), &config);
+        assert_eq!(
+            (opts.max_pages, opts.concurrency, opts.timeout),
+            (2, 2, 1000)
+        );
+        assert_eq!(config["crawler"]["timeout_ms"], 1000.5);
+        assert!(!opts.save);
+    }
+    #[test]
+    fn every_pinned_command_and_option_registers_and_parses() {
+        fn verify(
+            source: &Value,
+            native: &clap::Command,
+            path: Vec<String>,
+            counts: &mut (usize, usize),
+        ) {
+            for entry in source["commands"].as_array().unwrap() {
+                counts.0 += 1;
+                let name = entry["name"].as_str().unwrap();
+                let cmd = native
+                    .find_subcommand(name)
+                    .unwrap_or_else(|| panic!("Missing {path:?} {name}"));
+                let mut path = path.clone();
+                path.push(name.into());
+                for option in entry["options"].as_array().unwrap() {
+                    counts.1 += 1;
+                    let flags = option["flags"].as_str().unwrap();
+                    let long = flags
+                        .split_whitespace()
+                        .find(|p| p.starts_with("--"))
+                        .unwrap()
+                        .trim_end_matches(',')
+                        .trim_start_matches("--");
+                    let arg = cmd
+                        .get_arguments()
+                        .find(|a| a.get_long() == Some(long))
+                        .unwrap_or_else(|| panic!("Missing {path:?} --{long}"));
+                    if let Some(short) = flags
+                        .split_whitespace()
+                        .find(|p| p.starts_with('-') && !p.starts_with("--"))
+                    {
+                        assert_eq!(arg.get_short(), short.chars().nth(1));
+                    }
+                    let mut argv = vec!["seo-audit-with-rust".to_owned()];
+                    argv.extend(path.clone());
+                    for argument in entry["arguments"].as_array().unwrap() {
+                        if argument["required"] == true {
+                            argv.push("https://example.com/".into());
+                        }
+                    }
+                    argv.push(format!("--{long}"));
+                    if option["required"] == true {
+                        argv.push(
+                            match long {
+                                "categories" => "core",
+                                "format" => "json",
+                                "max-pages" => "2",
+                                "concurrency" => "1",
+                                "timeout" => "1000",
+                                "fail-under" | "min-coverage" => "0",
+                                "max-duration" => "1",
+                                "port" => "7360",
+                                "preset" => "ci",
+                                "allow-host" => "127.0.0.1:8080",
+                                "audit" => "https://example.com/",
+                                _ => "fixture",
+                            }
+                            .into(),
+                        );
+                    }
+                    Cli::try_parse_from(&argv).unwrap_or_else(|e| panic!("{argv:?}: {e}"));
+                }
+                verify(entry, cmd, path, counts);
+            }
+        }
+        let reference: Value = serde_json::from_str(include_str!(
+            "../docs/acceptance/reference-capabilities.json"
+        ))
+        .unwrap();
+        let mut counts = (0, 0);
+        verify(&reference["cli"], &Cli::command(), Vec::new(), &mut counts);
+        assert_eq!(counts, (16, 77));
+    }
+}

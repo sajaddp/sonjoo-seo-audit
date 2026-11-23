@@ -304,11 +304,17 @@ pub fn describe_sitemap_gaps(gaps: &[Value]) -> String {
     }
     parts.join(", ")
 }
-pub fn apply_inventory(context: &mut crate::context::Context, inventory: &SitemapResult) {
-    context.sitemap_content = inventory.content.clone();
-    context.sitemap_urls = inventory.urls.clone();
-    context.sitemap_entries = inventory.entries.clone();
-    for (index, entry) in context.sitemap_entries.iter_mut().enumerate() {
+/// Immutable per-run sitemap data, prepared once and shared by page contexts.
+pub struct SharedSitemapInventory {
+    content: Option<std::sync::Arc<str>>,
+    urls: std::sync::Arc<Vec<String>>,
+    entries: std::sync::Arc<Vec<Value>>,
+    documents: std::sync::Arc<Vec<Value>>,
+    metadata: std::sync::Arc<Value>,
+}
+pub fn share_inventory(mut inventory: SitemapResult) -> SharedSitemapInventory {
+    let metadata = std::sync::Arc::new(serde_json::to_value(&inventory).unwrap_or(Value::Null));
+    for (index, entry) in inventory.entries.iter_mut().enumerate() {
         if let Some(source) = inventory.entry_sources.get(index) {
             entry["source"] = json!(source);
         } else if let Some(source) = inventory
@@ -321,6 +327,71 @@ pub fn apply_inventory(context: &mut crate::context::Context, inventory: &Sitema
             entry["source"] = source.clone();
         }
     }
-    context.sitemap_documents = inventory.documents.clone();
-    context.sitemap_inventory = Some(serde_json::to_value(inventory).unwrap_or(Value::Null));
+    SharedSitemapInventory {
+        content: inventory.content.map(std::sync::Arc::from),
+        urls: std::sync::Arc::new(inventory.urls),
+        entries: std::sync::Arc::new(inventory.entries),
+        documents: std::sync::Arc::new(inventory.documents),
+        metadata,
+    }
+}
+pub fn apply_inventory(context: &mut crate::context::Context, inventory: &SharedSitemapInventory) {
+    context.sitemap_content = inventory.content.clone();
+    context.sitemap_urls = std::sync::Arc::clone(&inventory.urls);
+    context.sitemap_entries = std::sync::Arc::clone(&inventory.entries);
+    context.sitemap_documents = std::sync::Arc::clone(&inventory.documents);
+    context.sitemap_inventory = Some(std::sync::Arc::clone(&inventory.metadata));
+}
+
+#[cfg(test)]
+mod shared_inventory_tests {
+    use super::*;
+    use std::sync::Arc;
+    #[test]
+    fn attachment_shares_all_large_fields_and_augments_sources_once() {
+        let source = "https://example.com/sitemap.xml";
+        let raw = SitemapResult {
+            content: Some("x".repeat(65536)),
+            urls: vec!["https://example.com/".into()],
+            entries: vec![json!({"loc":"https://example.com/","lastmod":"2026-01-01"})],
+            documents: vec![json!({"url":source,"content":"document"})],
+            entry_sources: vec![source.into()],
+            complete: true,
+            ..SitemapResult::default()
+        };
+        let expected_metadata = serde_json::to_value(&raw).unwrap();
+        let shared = share_inventory(raw);
+        let mut pages = (0..3)
+            .map(|index| {
+                crate::context::Context::from_html(
+                    &format!("https://example.com/{index}"),
+                    "<title>Page</title>",
+                )
+            })
+            .collect::<Vec<_>>();
+        for page in &mut pages {
+            apply_inventory(page, &shared);
+        }
+        for page in &pages {
+            assert!(Arc::ptr_eq(
+                pages[0].sitemap_content.as_ref().unwrap(),
+                page.sitemap_content.as_ref().unwrap()
+            ));
+            assert!(Arc::ptr_eq(&pages[0].sitemap_urls, &page.sitemap_urls));
+            assert!(Arc::ptr_eq(
+                &pages[0].sitemap_entries,
+                &page.sitemap_entries
+            ));
+            assert!(Arc::ptr_eq(
+                &pages[0].sitemap_documents,
+                &page.sitemap_documents
+            ));
+            assert!(Arc::ptr_eq(
+                pages[0].sitemap_inventory.as_ref().unwrap(),
+                page.sitemap_inventory.as_ref().unwrap()
+            ));
+            assert_eq!(page.sitemap_entries[0]["source"], source);
+            assert_eq!(page.sitemap_inventory.as_deref(), Some(&expected_metadata));
+        }
+    }
 }

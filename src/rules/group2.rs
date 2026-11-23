@@ -45,7 +45,7 @@ pub fn run_filtered(ctx: &Context, categories: &[String]) -> Vec<Value> {
     if enabled("geo") {
         results.extend(geo::run(ctx));
     }
-    results.retain(|rule|ctx.rule_enabled(rule["ruleId"].as_str().unwrap_or("")));
+    results.retain(|rule| ctx.rule_enabled(rule["ruleId"].as_str().unwrap_or("")));
     results
 }
 fn re(pattern: &str) -> Regex {

@@ -11,11 +11,11 @@ pub mod site;
 
 pub mod browser;
 pub mod config;
-pub mod custom;
 pub mod crawler;
-pub mod url_filter;
-pub mod sitemap;
-pub mod mcp;
+pub mod custom;
 pub mod external;
+pub mod mcp;
+pub mod sitemap;
+pub mod url_filter;
 
 pub mod collation;

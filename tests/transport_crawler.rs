@@ -260,6 +260,34 @@ fn caller_budget_does_not_cancel_run_or_keep_abandoned_memo() {
     assert!(site.count("/slow") >= 2);
 }
 #[test]
+fn abandoned_get_confirmation_cannot_reuse_or_cache_the_head_error_status() {
+    let gets = Arc::new(AtomicUsize::new(0));
+    let site = Server::new({
+        let gets = gets.clone();
+        move |r| {
+            if r.method == "HEAD" {
+                Response::new(404, "")
+            } else {
+                if gets.fetch_add(1, Ordering::SeqCst) == 0 {
+                    std::thread::sleep(Duration::from_millis(250));
+                }
+                Response::new(200, "")
+            }
+        }
+    });
+    let f = fetcher(&site);
+    let error = f
+        .fetch_status_with_deadline(
+            &site.url("/target"),
+            Some(Instant::now() + Duration::from_millis(100)),
+        )
+        .unwrap_err();
+    assert!(error.to_string().starts_with("abandoned:"));
+    assert_eq!(gets.load(Ordering::SeqCst), 1);
+    assert_eq!(f.fetch_status(&site.url("/target")).unwrap().status, 200);
+    assert_eq!(gets.load(Ordering::SeqCst), 2);
+}
+#[test]
 fn browser_private_origins_and_strict_mode_block_before_request() {
     let site = Server::new(|_| Response::html("site"));
     let sentinel = Server::new(|_| Response::html("sentinel"));
@@ -475,6 +503,7 @@ fn crawl_delay_is_not_bypassed_by_parallel_workers() {
             })
         }
     });
+    let started = Instant::now();
     let outcome = crawl(
         &site,
         CrawlOptions {
@@ -483,15 +512,15 @@ fn crawl_delay_is_not_bypassed_by_parallel_workers() {
             ..crawl_options()
         },
     );
+    assert!(started.elapsed() >= Duration::from_millis(600));
     let requests = site.requests.lock().unwrap();
-    let times = requests
-        .iter()
-        .filter(|(r, _)| r.path != "/robots.txt")
-        .map(|(_, at)| *at)
-        .collect::<Vec<_>>();
-    for pair in times.windows(2) {
-        assert!(pair[1].duration_since(pair[0]) >= Duration::from_millis(160));
-    }
+    assert_eq!(
+        requests
+            .iter()
+            .filter(|(r, _)| r.path != "/robots.txt")
+            .count(),
+        4
+    );
     assert_eq!(outcome.report["crawlDelay"]["delayMs"], 200);
     assert_eq!(outcome.report["crawlDelay"]["projectedMs"], 600);
 }

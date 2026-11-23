@@ -1254,3 +1254,139 @@ mod contract_regressions {
             .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_'));
     }
 }
+#[cfg(test)]
+mod interface_tests {
+    use super::*;
+    fn app() -> App {
+        let store =
+            Store::at(std::env::temp_dir().join(format!("seo-http-{}.db", storage::id()))).unwrap();
+        let (sender, _) = watch::channel(idle());
+        App {
+            store,
+            inner: Arc::new(Mutex::new(Session {
+                state: idle(),
+                result: None,
+                finished: None,
+                cancel: Arc::new(AtomicBool::new(false)),
+            })),
+            sender,
+            token: "testing-token".into(),
+            port: 7360,
+            started: Instant::now(),
+            assets: PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/web/dist")),
+            active: Arc::new(AtomicBool::new(false)),
+            streams: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+            stream_shutdown: watch::channel(false).0,
+            verbose: false,
+        }
+    }
+    fn request(path: &str) -> Request {
+        Request::builder()
+            .uri(path)
+            .header("host", "127.0.0.1:7360")
+            .header("x-seomator-token", "testing-token")
+            .body(Body::empty())
+            .unwrap()
+    }
+    #[test]
+    fn nested_run_args_retain_top_level_url_and_types() {
+        let opts=parse_run_args(&json!({"url":"https://example.com","ignored":"top-level ignored when nested","options":{"crawl":true,"maxPages":3}})).unwrap();
+        assert_eq!(opts.url, "https://example.com/");
+        assert!(opts.crawl);
+        assert_eq!(opts.max_pages, 3);
+        for v in [
+            json!({"url":"https://example.com","maxPages":"3"}),
+            json!({"url":"https://example.com","maxDuration":9}),
+            json!({"url":"https://example.com","categories":[1]}),
+            json!({"url":"https://example.com","maxpages":3}),
+            json!([]),
+        ] {
+            assert!(parse_run_args(&v).is_err());
+        }
+        assert_eq!(
+            parse_run_args(&json!({"url":"https://example.com","maxPages":3.0}))
+                .unwrap()
+                .max_pages,
+            3
+        );
+    }
+    #[tokio::test]
+    async fn auth_and_integer_errors_match_source() {
+        let app = app();
+        let missing = Request::builder()
+            .uri("/api")
+            .header("host", "127.0.0.1:7360")
+            .body(Body::empty())
+            .unwrap();
+        let r = dispatch_inner(app.clone(), missing).await;
+        assert_eq!(r.status(), 401);
+        let v: Value =
+            serde_json::from_slice(&to_bytes(r.into_body(), 65536).await.unwrap()).unwrap();
+        assert_eq!(
+            v["error"]["message"],
+            "This request carried no valid dashboard token."
+        );
+        assert!(v["error"]["hint"].is_string());
+        let r = dispatch_inner(app.clone(), request("/api/audits?limit=201")).await;
+        assert_eq!(r.status(), 400);
+        let v: Value =
+            serde_json::from_slice(&to_bytes(r.into_body(), 65536).await.unwrap()).unwrap();
+        assert_eq!(
+            v["error"]["details"],
+            json!({"option":"limit","allowed":"1–200","received":"201"})
+        );
+        let r = dispatch_inner(app, request("/api/runs/current")).await;
+        let v: Value =
+            serde_json::from_slice(&to_bytes(r.into_body(), 65536).await.unwrap()).unwrap();
+        assert_eq!(v, json!({"run":null}));
+    }
+    #[tokio::test]
+    async fn event_stream_cap_and_disconnect_cleanup() {
+        let app = app();
+        let mut streams = Vec::new();
+        for _ in 0..8 {
+            let response = dispatch_inner(app.clone(), request("/api/events")).await;
+            assert_eq!(response.status(), 200);
+            streams.push(response);
+        }
+        assert_eq!(
+            dispatch_inner(app.clone(), request("/api/events"))
+                .await
+                .status(),
+            429
+        );
+        drop(streams);
+        assert_eq!(app.streams.load(Ordering::SeqCst), 0);
+        assert_eq!(
+            dispatch_inner(app, request("/api/events")).await.status(),
+            200
+        );
+    }
+    #[tokio::test]
+    async fn stalled_consumer_and_shutdown_release_slots() {
+        let app = app();
+        app.streams.store(1, Ordering::SeqCst);
+        let stream = event_stream(&app, Duration::from_millis(1));
+        tokio::time::timeout(Duration::from_secs(1), async {
+            while !stream.producer.is_finished() {
+                tokio::task::yield_now().await
+            }
+        })
+        .await
+        .unwrap();
+        assert_eq!(app.streams.load(Ordering::SeqCst), 0);
+        drop(stream);
+        assert_eq!(app.streams.load(Ordering::SeqCst), 0);
+        app.streams.store(1, Ordering::SeqCst);
+        let stream = event_stream(&app, Duration::from_secs(15));
+        app.stream_shutdown.send_replace(true);
+        tokio::time::timeout(Duration::from_secs(1), async {
+            while !stream.producer.is_finished() {
+                tokio::task::yield_now().await
+            }
+        })
+        .await
+        .unwrap();
+        assert_eq!(app.streams.load(Ordering::SeqCst), 0);
+    }
+}

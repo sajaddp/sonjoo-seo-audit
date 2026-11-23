@@ -9,7 +9,6 @@ repository = "https://github.com/sajaddp/seo-audit-with-rust"
 [dependencies]
 anyhow = "1"
 base64 = "0.22"
-brotli = "8"
 flate2 = "1"
 axum = "0.8"
 chrono = { version = "0.4", features = ["serde"] }
@@ -20,7 +19,7 @@ regex = "1"
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls", "gzip", "brotli", "deflate", "json", "stream"] }
 rusqlite = { version = "0.37", features = ["bundled"] }
 scraper = "0.24"
-serde = { version = "1", features = ["derive"] }
+serde = { version = "1", features = ["derive", "rc"] }
 serde_json = { version = "1", features = ["preserve_order", "unbounded_depth"] }
 tokio = { version = "1", features = ["full"] }
 tokio-stream = { version = "0.1", features = ["sync"] }
@@ -40,3 +39,6 @@ unicode-width = "0.2"
 
 icu_collator = "2"
 icu_locale = "2"
+
+[dev-dependencies]
+brotli = "8"

@@ -2,9 +2,8 @@
 
 The dashboard preserves the React screens, components, design tokens, interactions,
 HTTP adapter, artwork and tests of upstream SEOmator at
-`f43ba12d65898cea8f043ec2d87fc413c4ca9e0c` (MIT). Changes are limited to the
-project name, document title, creator footer and the Rust development command
-shown by the run form. `web/UPSTREAM_LICENSE` preserves the upstream notice.
+`f43ba12d65898cea8f043ec2d87fc413c4ca9e0c` (MIT). The product name, creator footer and Rust command are updated; recovery
+behavior is described below. `web/UPSTREAM_LICENSE` preserves the upstream notice.
 `web/upstream-types.d.ts` is the reference's bundled declaration contract, not a
 second audit runtime. The only copied runtime TypeScript outside React consists
 of pure presentation helpers: verdicts, fix wording, rule-result classification,
@@ -63,7 +62,7 @@ execute terminal escape sequences.
 Report output is a native port rather than byte-identical to upstream. Branding
 and timestamps differ. HTML retains the upstream visual system, sidebar, score,
 fix queue, category progress, filter tabs and folded quiet rules; detailed parity
-results and the remaining feature gaps are recorded in the project parity report.
+results and the remaining intentional differences are recorded in the project parity report.
 
 ## Report differential harness
 
@@ -101,11 +100,41 @@ This checks failure/not-measured filters, quiet sections, the appearance toggle,
 and uncaught browser errors for both implementations. `CHROMIUM_PATH` selects
 an existing compatible Chromium or Chromium Headless Shell when needed.
 
-A small source-runtime distinction remains visible in real-CLI text reports:
-JavaScript can keep an object property with value `undefined`, then display it
-as the literal word `undefined`, while JSON serialization omits that property.
-The Rust model uses JSON values throughout, so omitted evidence stays omitted.
-This currently affects `security-x-frame-options.hasFrameAncestors` and
-`crawl-sitemap-lastmod.mostCommonDate` when the source property is undefined.
-The comparison records these differences; the native report does not infer
-measurements that its input does not contain.
+
+## Expanded source acceptance and recovery behavior
+
+The retained upstream screens now also display unsaved runs using the same report
+view, allow downloads and retries after a save failure, and keep start/cancel/save
+errors visible. The product name wraps within the existing toolbar at phone sizes.
+
+```sh
+cargo build --example render_report
+cargo test --test report_reference
+python3 scripts/check_report_corpus.py
+CHROMIUM_PATH=/path/to/chromium python3 scripts/verify_dashboard_quality.py \
+  --reference ../reference
+VIEWPORT_WIDTH=320 CHROMIUM_PATH=/path/to/chromium \
+  python3 scripts/verify_dashboard_quality.py --native-only
+```
+
+The immutable report corpus contains 13 frozen measurement inputs and all 65
+actual pinned-source outputs: five formats covering custom searches/extractions,
+broken-link bounds/asides, internal link scores, configured priority/ignore,
+crawl status/scope, caps/staging waivers, hostile text, snapshots, all-pass,
+all-unmeasured, live undefined evidence and exact/binary/large-number rounding.
+The comparator retains raw outputs and each difference. It compares complete
+console bytes and Markdown content, LLM structure, and HTML cards, score/queue,
+filters, quiet summaries and custom/link-score/broken-link sections. Required
+branding, Markdown escaping and random LLM nonces are explicitly accounted for.
+
+`render_live` preserves two proven undefined properties in live source objects
+for human CLI output. Serialized JSON and saved report rendering stay unchanged.
+
+Advanced Playwright drives real APIs on both dashboards at 390px: temporary HTTP
+start error, keyboard menu focus/End/Escape, two audits and comparison, cancellation
+of an actual slow request, and recovery. Native acceptance additionally covers a
+retained unsaved report, JSON download, injected transient save error, retry,
+persistence/reload and the full flow at 320px. The pinned UI's save-disabled
+completion remains on the form; reusing the report screen fixes that source bug.
+Test HTTP failure injection is explicit and never replaces the real audit,
+cancellation or persistence calls.

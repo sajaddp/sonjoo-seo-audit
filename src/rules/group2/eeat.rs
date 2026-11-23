@@ -1075,7 +1075,7 @@ fn nap(ctx: &Context) -> Value {
         );
     }
     let mut all = vec![];
-    for p in &ctx.site_pages {
+    for p in ctx.site_pages.iter() {
         all.extend(summary_items(&Context::from_html(
             p["url"].as_str().unwrap_or(ctx.url.as_str()),
             p["html"].as_str().unwrap_or(""),

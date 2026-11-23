@@ -156,14 +156,19 @@ pub fn load_value(v: &Value) -> Result<(AuditOptions, Collected)> {
         let mut c = Context::from_page(fetched, fetcher.clone());
         c.cookies = p["cookies"].as_array().cloned();
         c.robots_txt = p["robotsTxtContent"].as_str().map(str::to_owned);
-        c.sitemap_content = p["sitemapContent"].as_str().map(str::to_owned);
+        c.sitemap_content = p["sitemapContent"].as_str().map(std::sync::Arc::from);
         c.sitemap_urls =
             serde_json::from_value(p.get("sitemapUrls").cloned().unwrap_or_else(|| json!([])))?;
-        c.sitemap_entries = p["sitemapEntries"].as_array().cloned().unwrap_or_default();
+        c.sitemap_entries = p["sitemapEntries"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default()
+            .into();
         c.sitemap_documents = p["sitemapDocuments"]
             .as_array()
             .cloned()
-            .unwrap_or_default();
+            .unwrap_or_default()
+            .into();
         c.cwv = p.get("cwv").cloned();
         c.rendered_html = p["renderedHtml"].as_str().map(str::to_owned);
         c.mobile_html = p["mobileHtml"].as_str().map(str::to_owned);

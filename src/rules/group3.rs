@@ -1670,7 +1670,7 @@ fn inbound(c: &Context) -> Vec<Value> {
     let current = normalized(c.url.as_str());
     let entry = c.site_pages[0]["url"].as_str().unwrap_or("");
     let count = c.site_pages.len();
-    for p in &c.site_pages {
+    for p in c.site_pages.iter() {
         let from = p["url"].as_str().unwrap_or("");
         let Ok(base) = Url::parse(from) else { continue };
         let doc = scraper::Html::parse_document(p["html"].as_str().unwrap_or(""));
@@ -1720,7 +1720,7 @@ fn inbound(c: &Context) -> Vec<Value> {
         }
     }
     // Discovery depth also covers redirect/canonical paths absent from anchor edges.
-    for page in &c.site_pages {
+    for page in c.site_pages.iter() {
         if let (Some(url), Some(depth)) = (page["url"].as_str(), page["depth"].as_u64()) {
             depths.insert(normalized(url), depth as usize);
         }
@@ -3359,7 +3359,7 @@ mod tests {
         c.site_pages = vec![
             json!({"url":"http://127.0.0.1:1/","html":"<main><a href='/deep/nested/page'>Detailed article</a></main>"}),
             json!({"url":c.url.as_str(),"html":c.html}),
-        ];
+        ].into();
         let rows = inbound(&c);
         assert_eq!(result(&rows, "links-depth")["details"]["depth"], 1);
         assert_eq!(result(&rows, "links-orphan-pages")["status"], "warn");

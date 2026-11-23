@@ -79,7 +79,8 @@ fn whole_near_duplicate_rule_matches_eligibility_thresholds_and_twenty_url_limit
                     p["statusCode"] = json!(200);
                     p
                 })
-                .collect();
+                .collect::<Vec<_>>()
+                .into();
             ctx.rule_options = json!({"content-duplicate-near":c["options"]});
             ctx.site_analysis_cache = cache.clone();
             let actual = group2::run_filtered(&ctx, &["content".into()])

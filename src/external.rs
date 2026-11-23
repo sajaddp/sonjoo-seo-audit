@@ -160,7 +160,7 @@ pub fn prepare(
             .unwrap()
             .len()
             .cmp(&linked[a].as_array().unwrap().len())
-            .then_with(|| a.cmp(b))
+            .then_with(|| crate::collation::compare(a, b))
     });
     let options =
         crate::config::effective_rule_options(&config["rule_options"], "links-external-valid");
@@ -244,7 +244,12 @@ pub fn extras(check: &Value) -> Option<Value> {
         b["linkedFromCount"]
             .as_u64()
             .cmp(&a["linkedFromCount"].as_u64())
-            .then_with(|| a["url"].as_str().cmp(&b["url"].as_str()))
+            .then_with(|| {
+                crate::collation::compare(
+                    a["url"].as_str().unwrap_or(""),
+                    b["url"].as_str().unwrap_or(""),
+                )
+            })
     };
     broken.sort_by(order);
     unverified.sort_by(order);

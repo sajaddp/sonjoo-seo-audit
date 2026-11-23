@@ -754,7 +754,7 @@ if !redirects.is_empty(){issues.push(format!("{} returned a 3xx redirect during 
     } else {
         let mut incoming = 0;
         let mut invalid = Vec::new();
-        for page in &c.site_pages {
+        for page in c.site_pages.iter() {
             let Some(source) = page["url"].as_str() else {
                 continue;
             };

@@ -412,7 +412,15 @@ impl Fetcher {
                 if head.as_ref().is_ok_and(|p| p.status > 0 && p.status < 400) {
                     head
                 } else {
-                    self.send(&url, &options).or(head)
+                    if head.as_ref().is_err_and(interrupted) {
+                        return head;
+                    }
+                    let get = self.send(&url, &options);
+                    if get.as_ref().is_err_and(interrupted) {
+                        get
+                    } else {
+                        get.or(head)
+                    }
                 }
             })?;
             if persists && (page.status < 400 || [404, 410].contains(&page.status)) {
@@ -1001,6 +1009,10 @@ impl Fetcher {
         }
         Ok(())
     }
+}
+fn interrupted(error: &anyhow::Error) -> bool {
+    let message = error.to_string();
+    message.starts_with("aborted:") || message.starts_with("abandoned:")
 }
 struct SlotGuard {
     shared: Arc<Shared>,

@@ -262,7 +262,11 @@ pub(super) fn run(ctx: &Context) -> Vec<Value> {
                     scripts.len(),
                     unique
                         .iter()
-                        .map(|v|if v.is_null(){String::new()}else{schema_string(v)})
+                        .map(|v| if v.is_null() {
+                            String::new()
+                        } else {
+                            schema_string(v)
+                        })
                         .collect::<Vec<_>>()
                         .join(", ")
                 ),
@@ -275,7 +279,11 @@ pub(super) fn run(ctx: &Context) -> Vec<Value> {
                     "All {with} JSON-LD script(s) have @type: {}",
                     unique
                         .iter()
-                        .map(|v|if v.is_null(){String::new()}else{schema_string(v)})
+                        .map(|v| if v.is_null() {
+                            String::new()
+                        } else {
+                            schema_string(v)
+                        })
                         .collect::<Vec<_>>()
                         .join(", ")
                 ),
@@ -1321,7 +1329,7 @@ fn entity_crawl(ctx: &Context) -> Vec<Value> {
         return ids.iter().map(|id|not_measured(id,"Schema identity across pages needs a crawl of at least two pages — run with --crawl",Value::Null,"needs-crawl")).collect();
     }
     let mut all = vec![];
-    for p in &ctx.site_pages {
+    for p in ctx.site_pages.iter() {
         let c = Context::from_html(
             p["url"].as_str().unwrap_or(ctx.url.as_str()),
             p["html"].as_str().unwrap_or(""),

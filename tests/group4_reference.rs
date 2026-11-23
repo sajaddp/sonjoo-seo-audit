@@ -57,6 +57,7 @@ fn separate_mobile_rate_limit_and_header_canonical() {
         let canonical = url.clone();
         let server = thread::spawn(move || {
             let deadline = Instant::now() + Duration::from_secs(5);
+            let mut requests = 0;
             loop {
                 match listener.accept() {
                     Ok((mut stream, _)) => {
@@ -67,8 +68,11 @@ fn separate_mobile_rate_limit_and_header_canonical() {
                         let received = stream.read(&mut request).unwrap();
                         assert!(received > 0, "the paired-page client sends a request");
                         let body = "<html><body>Mobile page</body></html>";
-                        write!(stream,"HTTP/1.1 {status} Test\r\nContent-Type: text/html\r\nLink: <{canonical}>; rel=\"canonical\"\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",body.len()).unwrap();
-                        return;
+                        write!(stream,"HTTP/1.1 {status} Test\r\nContent-Type: text/html\r\nRetry-After: 0\r\nLink: <{canonical}>; rel=\"canonical\"\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",body.len()).unwrap();
+                        requests += 1;
+                        if requests == if status == 429 { 4 } else { 1 } {
+                            return requests;
+                        }
                     }
                     Err(e)
                         if e.kind() == std::io::ErrorKind::WouldBlock
@@ -101,6 +105,6 @@ fn separate_mobile_rate_limit_and_header_canonical() {
                 "The mobile page loads and names this page as its canonical"
             );
         }
-        server.join().unwrap();
+        assert_eq!(server.join().unwrap(), if status == 429 { 4 } else { 1 });
     }
 }

@@ -1088,7 +1088,7 @@ fn cross_page(ctx: &Context) -> Vec<Value> {
 }
 fn other_pages(ctx: &Context, rule_id: &str, predicate: impl Fn(&Context) -> bool) -> Vec<String> {
     let mut urls = vec![];
-    for p in &ctx.site_pages {
+    for p in ctx.site_pages.iter() {
         let Some(url) = p["url"].as_str() else {
             continue;
         };
@@ -1281,7 +1281,7 @@ fn thin_site(ctx: &Context) -> Value {
     let kind = page_kind(ctx);
     let words = js_tokens(&ctx.main_text()).len();
     let mut sample = vec![];
-    for p in &ctx.site_pages {
+    for p in ctx.site_pages.iter() {
         let page = Context::from_html(
             p["url"].as_str().unwrap_or(ctx.url.as_str()),
             p["html"].as_str().unwrap_or(""),

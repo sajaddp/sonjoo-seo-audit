@@ -1,37 +1,36 @@
 # Content, social, structured data, E-E-A-T, AI and legal parity
 
-The native implementation covers all 89 reference rules in these six categories.
-Source: `seo-skills/seo-audit-skill` at
-`f43ba12d65898cea8f043ec2d87fc413c4ca9e0c` (MIT; see `reference/UPSTREAM_LICENSE`).
+The native port covers the 89 rules in these six categories from upstream
+`f43ba12d65898cea8f043ec2d87fc413c4ca9e0c` (MIT;
+`reference/UPSTREAM_LICENSE`). The rule runtime is Rust.
 
-`tests/group2_reference.rs` checks the actual rule inventory, missing-measurement
-semantics, several upstream regressions and 48 exact rule result goldens generated
-by executing the pinned reference. The golden comparisons include status, score,
-message, reason and every evidence field; they do not discard evidence to obtain a
-match. Regenerate after preparing the pinned reference:
+`tests/group2_reference.rs` retains the initial rule-inventory, missing-reading
+and source-regression cases. Expanded source-generated corpora verify:
+
+- `tests/near_duplicate_reference.rs`: nine multilingual shingle sets and all
+  128 MinHash values, eleven complete LSH corpora (including 640 template/copy
+  pages), candidate budgets, reverse input, UTF-16 URL ordering, and eight
+  whole-rule cases for eligibility, thresholds and the 20-URL evidence limit.
+- `tests/jsonld_reference.rs`: 107 parser cases and 110 HTML cases across all
+  18 schema rules. Valid 128/200-level JSON, malformed types, graphs, multiple
+  scripts, syntax diagnostic wording, UTF-16 positions and IEEE-754 numeric
+  rounding at 2^53/i64/u64/exponent boundaries are compared with the actual source.
+- `tests/config_custom.rs`: per-rule options, candidate eligibility and duplicate
+  comparisons. Disabled social image and GEO checks do not issue their probes.
 
 ```sh
-node scripts/generate-group2-goldens.mjs ../reference
-cargo test --test group2_reference
+node scripts/generate-near-duplicate-goldens.mjs ../reference
+node scripts/generate-jsonld-goldens.mjs ../reference
+cargo test --test near_duplicate_reference --test jsonld_reference
 ```
 
-The end-to-end differential runs in `parity-artifacts` additionally cover these
-rules against the same HTTP fixture sites as the other categories. Those fixtures
-are evidence for the exercised cases, not proof of equivalence on arbitrary sites.
+Five additional source-accepted JSON fixtures record intentional native safety
+boundaries: numeric overflow beyond finite JSON numbers, isolated escaped UTF-16
+surrogates, and nesting past 256 levels. Their schema readers return
+`not-measured`, weight zero, and an explicit resource/representation diagnostic;
+they never falsely classify these valid JavaScript values as malformed JSON.
+Audited scripts are not evaluated to parse JSON-LD.
 
-Known implementation differences beyond those fixtures:
-
-- Invalid non-empty JSON-LD reports `serde_json` syntax error wording in
-  `schema-valid.details.invalidScripts[].error`; upstream uses Node's
-  `JSON.parse` wording. The rule still distinguishes all-invalid (fail) from
-  partially invalid (warn) and empty JSON-LD has the same explicit message.
-- Near-duplicate comparison computes exact Unicode word-trigram Jaccard similarity
-  among eligible pages, using the reference's first-500-word window. It does not
-  use upstream's MinHash/LSH candidate pruning; unusually large, repetitive crawls
-  can therefore have different performance/candidate-limit behavior. This must not
-  be represented as verified large-crawl parity.
-- Transport errors and refused external requests can have platform-specific error
-  wording. A resource that could not be measured remains `not-measured`.
-
-The engine runs solely in Rust. Node is used only to build the retained upstream
-React dashboard and to execute the reference/browser validation tooling.
+These tests establish parity for the exercised branches, rather than universal
+proof for arbitrary websites or every possible JavaScript value. Transport error
+wording may differ by platform; an unread resource stays unmeasured.

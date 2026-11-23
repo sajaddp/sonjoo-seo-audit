@@ -1073,67 +1073,6 @@ pub fn transient_detail_with_state(result: Value, id: &str, state: &Value) -> Va
     detail
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn storage_round_trip_and_delete() {
-        let path = std::env::temp_dir().join(format!("seo-rust-{}.db", id()));
-        let s = Store::at(path.clone()).unwrap();
-        let r = json!({"url":"https://example.com","timestamp":engine::now(),"overallScore":75,"crawledPages":1,"categoryResults":[],"coverage":{"pages":["https://example.com"],"detail":"per-page"}});
-        let id = s.save(&r, "cli").unwrap();
-        assert_eq!(s.raw(&id).unwrap(), r);
-        assert_eq!(s.detail(&id).unwrap()["audit"]["overallScore"], 75);
-        assert!(s.delete(&id).unwrap());
-        assert!(s.raw(&id).is_err());
-        let _ = std::fs::remove_file(path);
-    }
-    fn result_for(status: &str, message: &str, url: &str) -> Value {
-        json!({"ruleId":"core-title-present","status":status,"score":if status=="fail"{0}else if status=="pass"{100}else{50},"message":message,"weight":if status=="not-measured"{0}else{25},"details":{"pageUrl":url}})
-    }
-    fn audit_for(results: Vec<Value>) -> Value {
-        json!({"url":"https://example.com/","overallScore":75,"timestamp":"2026-11-23T00:00:00.000Z","crawledPages":results.len(),"categoryResults":[engine::category_result("core",results)],"coverage":{"pages":["https://example.com/"],"detail":"per-page"}})
-    }
-    #[test]
-    fn aggregate_matches_upstream_worst_first_and_sample_contract() {
-        let raw = audit_for(vec![
-            result_for("pass", "present", "https://example.com/a"),
-            result_for("fail", "first missing", "https://example.com/b"),
-            result_for("fail", "second missing", "https://example.com/c"),
-            result_for("not-measured", "unread", "https://example.com/d"),
-        ]);
-        let value = detail(raw, json!({}));
-        let r = &value["result"]["categoryResults"][0]["results"][0];
-        assert_eq!(r["message"], "first missing");
-        assert_eq!(r["weight"], 1);
-        assert_eq!(r["totalPages"], 4);
-        assert_eq!(r["measuredPages"], 3);
-        assert_eq!(r["affectedPages"], 2);
-        assert_eq!(r["samplePages"].as_array().unwrap().len(), 4);
-        assert_eq!(r["samplePages"][0]["pageUrl"], "https://example.com/b");
-        assert_eq!(r["samplePages"][3]["status"], "not-measured");
-    }
-    #[test]
-    fn unmeasured_reading_is_added_instead_of_regressed() {
-        let a = detail(
-            audit_for(vec![result_for("pass", "present", "https://example.com/")]),
-            json!({}),
-        );
-        let b = detail(
-            audit_for(vec![result_for(
-                "not-measured",
-                "unread",
-                "https://example.com/",
-            )]),
-            json!({}),
-        );
-        let diff = compare_details(a, b, json!({"overallScore":100}), json!({"overallScore":0}));
-        assert_eq!(diff["rules"]["added"].as_array().unwrap().len(), 1);
-        assert!(diff["rules"]["regressed"].as_array().unwrap().is_empty());
-        assert!(diff["rules"]["added"][0]["from"].is_null());
-    }
-}
-
 /// Known material measurement changes, in upstream presentation order.
 pub fn compare_run_profiles(previous: &Value, current: &Value) -> Vec<Value> {
     fn canonical(v: &Value) -> Value {
@@ -1441,4 +1380,79 @@ pub fn migrate_crawl(v: &Value) -> Result<bool> {
     }
     tx.commit()?;
     Ok(true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn upstream_delete_does_not_resurrect_dual_write() {
+        let path = std::env::temp_dir().join(format!("seo-delete-{}.db", id()));
+        let store = Store::at(path.clone()).unwrap();
+        let result = audit_for(vec![result_for("pass", "Present", "https://example.com/")]);
+        let audit = store.save(&result, "cli").unwrap();
+        Connection::open(&path)
+            .unwrap()
+            .execute("DELETE FROM audits WHERE audit_id=?1", [&audit])
+            .unwrap();
+        assert!(store.list(None, 100, 0).unwrap().is_empty());
+        assert!(store.raw(&audit).is_err());
+        let _ = std::fs::remove_file(path);
+    }
+    #[test]
+    fn storage_round_trip_and_delete() {
+        let path = std::env::temp_dir().join(format!("seo-rust-{}.db", id()));
+        let s = Store::at(path.clone()).unwrap();
+        let r = json!({"url":"https://example.com","timestamp":engine::now(),"overallScore":75,"crawledPages":1,"categoryResults":[],"coverage":{"pages":["https://example.com"],"detail":"per-page"}});
+        let id = s.save(&r, "cli").unwrap();
+        assert_eq!(s.raw(&id).unwrap(), r);
+        assert_eq!(s.detail(&id).unwrap()["audit"]["overallScore"], 75);
+        assert!(s.delete(&id).unwrap());
+        assert!(s.raw(&id).is_err());
+        let _ = std::fs::remove_file(path);
+    }
+    fn result_for(status: &str, message: &str, url: &str) -> Value {
+        json!({"ruleId":"core-title-present","status":status,"score":if status=="fail"{0}else if status=="pass"{100}else{50},"message":message,"weight":if status=="not-measured"{0}else{25},"details":{"pageUrl":url}})
+    }
+    fn audit_for(results: Vec<Value>) -> Value {
+        json!({"url":"https://example.com/","overallScore":75,"timestamp":"2026-11-23T00:00:00.000Z","crawledPages":results.len(),"categoryResults":[engine::category_result("core",results)],"coverage":{"pages":["https://example.com/"],"detail":"per-page"}})
+    }
+    #[test]
+    fn aggregate_matches_upstream_worst_first_and_sample_contract() {
+        let raw = audit_for(vec![
+            result_for("pass", "present", "https://example.com/a"),
+            result_for("fail", "first missing", "https://example.com/b"),
+            result_for("fail", "second missing", "https://example.com/c"),
+            result_for("not-measured", "unread", "https://example.com/d"),
+        ]);
+        let value = detail(raw, json!({}));
+        let r = &value["result"]["categoryResults"][0]["results"][0];
+        assert_eq!(r["message"], "first missing");
+        assert_eq!(r["weight"], 1);
+        assert_eq!(r["totalPages"], 4);
+        assert_eq!(r["measuredPages"], 3);
+        assert_eq!(r["affectedPages"], 2);
+        assert_eq!(r["samplePages"].as_array().unwrap().len(), 4);
+        assert_eq!(r["samplePages"][0]["pageUrl"], "https://example.com/b");
+        assert_eq!(r["samplePages"][3]["status"], "not-measured");
+    }
+    #[test]
+    fn unmeasured_reading_is_added_instead_of_regressed() {
+        let a = detail(
+            audit_for(vec![result_for("pass", "present", "https://example.com/")]),
+            json!({}),
+        );
+        let b = detail(
+            audit_for(vec![result_for(
+                "not-measured",
+                "unread",
+                "https://example.com/",
+            )]),
+            json!({}),
+        );
+        let diff = compare_details(a, b, json!({"overallScore":100}), json!({"overallScore":0}));
+        assert_eq!(diff["rules"]["added"].as_array().unwrap().len(), 1);
+        assert!(diff["rules"]["regressed"].as_array().unwrap().is_empty());
+        assert!(diff["rules"]["added"][0]["from"].is_null());
+    }
 }

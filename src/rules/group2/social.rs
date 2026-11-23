@@ -371,7 +371,7 @@ fn duplicate_og(ctx: &Context) -> Value {
     }
     let mut same_title = vec![];
     let mut same_desc = vec![];
-    for page in &ctx.site_pages {
+    for page in ctx.site_pages.iter() {
         let url = page["url"].as_str().unwrap_or("");
         if url == ctx.url.as_str() || crate::config::page_eligibility(ctx, page, id).is_some() {
             continue;

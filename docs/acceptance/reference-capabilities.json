@@ -1,0 +1,1301 @@
+{
+  "referenceCommit": "f43ba12d65898cea8f043ec2d87fc413c4ca9e0c",
+  "referenceVersion": "8.0.1",
+  "cli": {
+    "name": "seomator",
+    "description": "SEOmator - Comprehensive SEO audit CLI with 398 rules across 20 categories",
+    "aliases": [],
+    "arguments": [],
+    "options": [
+      {
+        "flags": "-V, --version",
+        "name": "version",
+        "description": "output the version number",
+        "hidden": false,
+        "mandatory": false,
+        "required": false,
+        "optional": false,
+        "negate": false
+      }
+    ],
+    "commands": [
+      {
+        "name": "audit",
+        "description": "Run SEO audit on a URL",
+        "aliases": [],
+        "arguments": [
+          {
+            "name": "url",
+            "required": true,
+            "variadic": false
+          }
+        ],
+        "options": [
+          {
+            "flags": "-c, --categories <list>",
+            "name": "categories",
+            "description": "Categories to audit",
+            "hidden": false,
+            "mandatory": false,
+            "required": true,
+            "optional": false,
+            "negate": false
+          },
+          {
+            "flags": "-j, --json",
+            "name": "json",
+            "description": "Output as JSON (deprecated, use --format json)",
+            "hidden": false,
+            "mandatory": false,
+            "required": false,
+            "optional": false,
+            "negate": false,
+            "default": false
+          },
+          {
+            "flags": "-f, --format <type>",
+            "name": "format",
+            "description": "Output format: console, json, html, markdown, llm",
+            "hidden": false,
+            "mandatory": false,
+            "required": true,
+            "optional": false,
+            "negate": false
+          },
+          {
+            "flags": "-o, --output <path>",
+            "name": "output",
+            "description": "Output file path (for html/markdown/json)",
+            "hidden": false,
+            "mandatory": false,
+            "required": true,
+            "optional": false,
+            "negate": false
+          },
+          {
+            "flags": "--crawl",
+            "name": "crawl",
+            "description": "Enable multi-page crawl",
+            "hidden": false,
+            "mandatory": false,
+            "required": false,
+            "optional": false,
+            "negate": false,
+            "default": false
+          },
+          {
+            "flags": "-m, --max-pages <n>",
+            "name": "maxPages",
+            "description": "Max pages to crawl",
+            "hidden": false,
+            "mandatory": false,
+            "required": true,
+            "optional": false,
+            "negate": false,
+            "default": 10
+          },
+          {
+            "flags": "--concurrency <n>",
+            "name": "concurrency",
+            "description": "Concurrent requests",
+            "hidden": false,
+            "mandatory": false,
+            "required": true,
+            "optional": false,
+            "negate": false,
+            "default": 3
+          },
+          {
+            "flags": "--timeout <ms>",
+            "name": "timeout",
+            "description": "Request timeout",
+            "hidden": false,
+            "mandatory": false,
+            "required": true,
+            "optional": false,
+            "negate": false,
+            "default": 30000
+          },
+          {
+            "flags": "-v, --verbose",
+            "name": "verbose",
+            "description": "Show progress",
+            "hidden": false,
+            "mandatory": false,
+            "required": false,
+            "optional": false,
+            "negate": false,
+            "default": false
+          },
+          {
+            "flags": "--render",
+            "name": "render",
+            "description": "Render each page in a browser: Core Web Vitals, accessibility, unused code and image sizing (slower)",
+            "hidden": false,
+            "mandatory": false,
+            "required": false,
+            "optional": false,
+            "negate": false
+          },
+          {
+            "flags": "--cwv",
+            "name": "cwv",
+            "description": "Same as --render",
+            "hidden": false,
+            "mandatory": false,
+            "required": false,
+            "optional": false,
+            "negate": false
+          },
+          {
+            "flags": "--no-cwv",
+            "name": "cwv",
+            "description": "",
+            "hidden": true,
+            "mandatory": false,
+            "required": false,
+            "optional": false,
+            "negate": true
+          },
+          {
+            "flags": "--mobile",
+            "name": "mobile",
+            "description": "Also render at a mobile viewport and run mobile-first parity checks (single-page; implies --render)",
+            "hidden": false,
+            "mandatory": false,
+            "required": false,
+            "optional": false,
+            "negate": false,
+            "default": false
+          },
+          {
+            "flags": "--simulate-interaction",
+            "name": "simulateInteraction",
+            "description": "Click and scroll the page so INP can be measured (reported as synthetic; implies --cwv)",
+            "hidden": false,
+            "mandatory": false,
+            "required": false,
+            "optional": false,
+            "negate": false,
+            "default": false
+          },
+          {
+            "flags": "--staging",
+            "name": "staging",
+            "description": "Audit a staging site: waive the noindex and robots.txt caps, and crawl past robots.txt",
+            "hidden": false,
+            "mandatory": false,
+            "required": false,
+            "optional": false,
+            "negate": false,
+            "default": false
+          },
+          {
+            "flags": "-r, --refresh",
+            "name": "refresh",
+            "description": "Check every external link again instead of using the link cache",
+            "hidden": false,
+            "mandatory": false,
+            "required": false,
+            "optional": false,
+            "negate": false,
+            "default": false
+          },
+          {
+            "flags": "--resume",
+            "name": "resume",
+            "description": "",
+            "hidden": true,
+            "mandatory": false,
+            "required": false,
+            "optional": false,
+            "negate": false,
+            "default": false
+          },
+          {
+            "flags": "--config <path>",
+            "name": "config",
+            "description": "Config file path",
+            "hidden": false,
+            "mandatory": false,
+            "required": true,
+            "optional": false,
+            "negate": false
+          },
+          {
+            "flags": "--no-save",
+            "name": "save",
+            "description": "Do not store this audit in the history database",
+            "hidden": false,
+            "mandatory": false,
+            "required": false,
+            "optional": false,
+            "negate": true
+          },
+          {
+            "flags": "--save",
+            "name": "save",
+            "description": "Deprecated: also write the legacy JSON report (use --json-report)",
+            "hidden": false,
+            "mandatory": false,
+            "required": false,
+            "optional": false,
+            "negate": false
+          },
+          {
+            "flags": "--json-report",
+            "name": "jsonReport",
+            "description": "Also write the legacy JSON report to .seomator/reports/",
+            "hidden": false,
+            "mandatory": false,
+            "required": false,
+            "optional": false,
+            "negate": false,
+            "default": false
+          },
+          {
+            "flags": "--fail-under <n>",
+            "name": "failUnder",
+            "description": "Exit 1 when the score is below n (default 70, or [ci] fail_under)",
+            "hidden": false,
+            "mandatory": false,
+            "required": true,
+            "optional": false,
+            "negate": false
+          },
+          {
+            "flags": "--min-coverage <pct>",
+            "name": "minCoverage",
+            "description": "With --crawl: exit 1 when fewer than pct% of the attempted pages were measured",
+            "hidden": false,
+            "mandatory": false,
+            "required": true,
+            "optional": false,
+            "negate": false
+          },
+          {
+            "flags": "--max-duration <s>",
+            "name": "maxDuration",
+            "description": "With --crawl: stop requesting pages after s seconds and score what was fetched",
+            "hidden": false,
+            "mandatory": false,
+            "required": true,
+            "optional": false,
+            "negate": false
+          },
+          {
+            "flags": "--ignore-crawl-delay",
+            "name": "ignoreCrawlDelay",
+            "description": "With --crawl: do not honour the site's robots.txt Crawl-delay",
+            "hidden": false,
+            "mandatory": false,
+            "required": false,
+            "optional": false,
+            "negate": false,
+            "default": false
+          }
+        ],
+        "commands": []
+      },
+      {
+        "name": "serve",
+        "description": "Run the local dashboard: browse past audits in your browser",
+        "aliases": [],
+        "arguments": [],
+        "options": [
+          {
+            "flags": "-p, --port <n>",
+            "name": "port",
+            "description": "Port on 127.0.0.1 (0 picks a free one)",
+            "hidden": false,
+            "mandatory": false,
+            "required": true,
+            "optional": false,
+            "negate": false,
+            "default": 7360
+          },
+          {
+            "flags": "--no-open",
+            "name": "open",
+            "description": "Do not open a browser",
+            "hidden": false,
+            "mandatory": false,
+            "required": false,
+            "optional": false,
+            "negate": true
+          },
+          {
+            "flags": "-v, --verbose",
+            "name": "verbose",
+            "description": "Log one line per request",
+            "hidden": false,
+            "mandatory": false,
+            "required": false,
+            "optional": false,
+            "negate": false,
+            "default": false
+          },
+          {
+            "flags": "--audit <url>",
+            "name": "audit",
+            "description": "Audit this URL as soon as the server starts",
+            "hidden": false,
+            "mandatory": false,
+            "required": true,
+            "optional": false,
+            "negate": false
+          },
+          {
+            "flags": "--crawl",
+            "name": "crawl",
+            "description": "With --audit: crawl the site",
+            "hidden": false,
+            "mandatory": false,
+            "required": false,
+            "optional": false,
+            "negate": false,
+            "default": false
+          },
+          {
+            "flags": "-m, --max-pages <n>",
+            "name": "maxPages",
+            "description": "With --audit: max pages to crawl",
+            "hidden": false,
+            "mandatory": false,
+            "required": true,
+            "optional": false,
+            "negate": false
+          },
+          {
+            "flags": "--cwv",
+            "name": "cwv",
+            "description": "With --audit: render in a browser for Core Web Vitals (slower)",
+            "hidden": false,
+            "mandatory": false,
+            "required": false,
+            "optional": false,
+            "negate": false
+          },
+          {
+            "flags": "--no-cwv",
+            "name": "cwv",
+            "description": "",
+            "hidden": true,
+            "mandatory": false,
+            "required": false,
+            "optional": false,
+            "negate": true
+          },
+          {
+            "flags": "-c, --categories <list>",
+            "name": "categories",
+            "description": "With --audit: categories to run",
+            "hidden": false,
+            "mandatory": false,
+            "required": true,
+            "optional": false,
+            "negate": false
+          },
+          {
+            "flags": "--mobile",
+            "name": "mobile",
+            "description": "With --audit: also render at a mobile viewport (implies --cwv)",
+            "hidden": false,
+            "mandatory": false,
+            "required": false,
+            "optional": false,
+            "negate": false,
+            "default": false
+          },
+          {
+            "flags": "--simulate-interaction",
+            "name": "simulateInteraction",
+            "description": "With --audit: click and scroll so INP can be measured (implies --cwv)",
+            "hidden": false,
+            "mandatory": false,
+            "required": false,
+            "optional": false,
+            "negate": false,
+            "default": false
+          }
+        ],
+        "commands": []
+      },
+      {
+        "name": "init",
+        "description": "Create seomator.toml config file",
+        "aliases": [],
+        "arguments": [],
+        "options": [
+          {
+            "flags": "--name <name>",
+            "name": "name",
+            "description": "Project name",
+            "hidden": false,
+            "mandatory": false,
+            "required": true,
+            "optional": false,
+            "negate": false
+          },
+          {
+            "flags": "--preset <type>",
+            "name": "preset",
+            "description": "Use preset (default, blog, ecommerce, ci)",
+            "hidden": false,
+            "mandatory": false,
+            "required": true,
+            "optional": false,
+            "negate": false
+          },
+          {
+            "flags": "-y, --yes",
+            "name": "yes",
+            "description": "Use defaults without prompts",
+            "hidden": false,
+            "mandatory": false,
+            "required": false,
+            "optional": false,
+            "negate": false,
+            "default": false
+          }
+        ],
+        "commands": []
+      },
+      {
+        "name": "crawl",
+        "description": "Crawl website without analysis",
+        "aliases": [],
+        "arguments": [
+          {
+            "name": "url",
+            "required": true,
+            "variadic": false
+          }
+        ],
+        "options": [
+          {
+            "flags": "-m, --max-pages <n>",
+            "name": "maxPages",
+            "description": "Max pages to crawl",
+            "hidden": false,
+            "mandatory": false,
+            "required": true,
+            "optional": false,
+            "negate": false
+          },
+          {
+            "flags": "-r, --refresh",
+            "name": "refresh",
+            "description": "",
+            "hidden": true,
+            "mandatory": false,
+            "required": false,
+            "optional": false,
+            "negate": false,
+            "default": false
+          },
+          {
+            "flags": "--resume",
+            "name": "resume",
+            "description": "",
+            "hidden": true,
+            "mandatory": false,
+            "required": false,
+            "optional": false,
+            "negate": false,
+            "default": false
+          },
+          {
+            "flags": "--output <path>",
+            "name": "output",
+            "description": "Output directory",
+            "hidden": false,
+            "mandatory": false,
+            "required": true,
+            "optional": false,
+            "negate": false
+          },
+          {
+            "flags": "-v, --verbose",
+            "name": "verbose",
+            "description": "Show progress",
+            "hidden": false,
+            "mandatory": false,
+            "required": false,
+            "optional": false,
+            "negate": false,
+            "default": false
+          }
+        ],
+        "commands": []
+      },
+      {
+        "name": "analyze",
+        "description": "Run rules on stored crawl data",
+        "aliases": [],
+        "arguments": [
+          {
+            "name": "crawl-id",
+            "required": false,
+            "variadic": false
+          }
+        ],
+        "options": [
+          {
+            "flags": "-c, --categories <list>",
+            "name": "categories",
+            "description": "Categories to analyze",
+            "hidden": false,
+            "mandatory": false,
+            "required": true,
+            "optional": false,
+            "negate": false
+          },
+          {
+            "flags": "--latest",
+            "name": "latest",
+            "description": "Use most recent crawl",
+            "hidden": false,
+            "mandatory": false,
+            "required": false,
+            "optional": false,
+            "negate": false,
+            "default": false
+          },
+          {
+            "flags": "--no-save",
+            "name": "save",
+            "description": "Do not store this analysis in the history database",
+            "hidden": false,
+            "mandatory": false,
+            "required": false,
+            "optional": false,
+            "negate": true
+          },
+          {
+            "flags": "--save",
+            "name": "save",
+            "description": "Deprecated: also write the legacy JSON report (use --json-report)",
+            "hidden": false,
+            "mandatory": false,
+            "required": false,
+            "optional": false,
+            "negate": false
+          },
+          {
+            "flags": "--json-report",
+            "name": "jsonReport",
+            "description": "Also write the legacy JSON report to .seomator/reports/",
+            "hidden": false,
+            "mandatory": false,
+            "required": false,
+            "optional": false,
+            "negate": false,
+            "default": false
+          },
+          {
+            "flags": "-j, --json",
+            "name": "json",
+            "description": "Output as JSON",
+            "hidden": false,
+            "mandatory": false,
+            "required": false,
+            "optional": false,
+            "negate": false,
+            "default": false
+          },
+          {
+            "flags": "-v, --verbose",
+            "name": "verbose",
+            "description": "Show progress",
+            "hidden": false,
+            "mandatory": false,
+            "required": false,
+            "optional": false,
+            "negate": false,
+            "default": false
+          },
+          {
+            "flags": "--staging",
+            "name": "staging",
+            "description": "Analyze a staging crawl: waive the noindex cap",
+            "hidden": false,
+            "mandatory": false,
+            "required": false,
+            "optional": false,
+            "negate": false,
+            "default": false
+          },
+          {
+            "flags": "--config <path>",
+            "name": "config",
+            "description": "Config file path",
+            "hidden": false,
+            "mandatory": false,
+            "required": true,
+            "optional": false,
+            "negate": false
+          },
+          {
+            "flags": "--fail-under <n>",
+            "name": "failUnder",
+            "description": "Exit 1 when the score is below n (default 70, or [ci] fail_under)",
+            "hidden": false,
+            "mandatory": false,
+            "required": true,
+            "optional": false,
+            "negate": false
+          }
+        ],
+        "commands": []
+      },
+      {
+        "name": "report",
+        "description": "View and query past reports",
+        "aliases": [],
+        "arguments": [
+          {
+            "name": "query",
+            "required": false,
+            "variadic": false
+          }
+        ],
+        "options": [
+          {
+            "flags": "--list",
+            "name": "list",
+            "description": "List all reports",
+            "hidden": false,
+            "mandatory": false,
+            "required": false,
+            "optional": false,
+            "negate": false,
+            "default": false
+          },
+          {
+            "flags": "--project <name>",
+            "name": "project",
+            "description": "Filter by project",
+            "hidden": false,
+            "mandatory": false,
+            "required": true,
+            "optional": false,
+            "negate": false
+          },
+          {
+            "flags": "--since <date>",
+            "name": "since",
+            "description": "Filter by date (ISO format)",
+            "hidden": false,
+            "mandatory": false,
+            "required": true,
+            "optional": false,
+            "negate": false
+          },
+          {
+            "flags": "--format <type>",
+            "name": "format",
+            "description": "Output format (table, json)",
+            "hidden": false,
+            "mandatory": false,
+            "required": true,
+            "optional": false,
+            "negate": false,
+            "default": "table"
+          }
+        ],
+        "commands": []
+      },
+      {
+        "name": "compare",
+        "description": "Compare the latest audit of a site against a previous one",
+        "aliases": [],
+        "arguments": [
+          {
+            "name": "domain",
+            "required": false,
+            "variadic": false
+          }
+        ],
+        "options": [
+          {
+            "flags": "--against <auditId>",
+            "name": "against",
+            "description": "Compare against a specific audit id instead of the previous run",
+            "hidden": false,
+            "mandatory": false,
+            "required": true,
+            "optional": false,
+            "negate": false
+          },
+          {
+            "flags": "--trend",
+            "name": "trend",
+            "description": "Show the score history for the domain instead of a two-run diff",
+            "hidden": false,
+            "mandatory": false,
+            "required": false,
+            "optional": false,
+            "negate": false,
+            "default": false
+          },
+          {
+            "flags": "-j, --json",
+            "name": "json",
+            "description": "Output as JSON",
+            "hidden": false,
+            "mandatory": false,
+            "required": false,
+            "optional": false,
+            "negate": false,
+            "default": false
+          },
+          {
+            "flags": "--fail-on-regression",
+            "name": "failOnRegression",
+            "description": "Exit 1 when the score dropped or new failures appeared",
+            "hidden": false,
+            "mandatory": false,
+            "required": false,
+            "optional": false,
+            "negate": false,
+            "default": false
+          }
+        ],
+        "commands": []
+      },
+      {
+        "name": "mcp",
+        "description": "Run the seomator-audit MCP server over stdio, so AI agents can run and read audits",
+        "aliases": [],
+        "arguments": [],
+        "options": [
+          {
+            "flags": "--allow-private",
+            "name": "allowPrivate",
+            "description": "Let audits reach loopback, private and link-local addresses (local and intranet sites)",
+            "hidden": false,
+            "mandatory": false,
+            "required": false,
+            "optional": false,
+            "negate": false,
+            "default": false
+          },
+          {
+            "flags": "--allow-host <host:port>",
+            "name": "allowHost",
+            "description": "Allow one private host:port without --allow-private (repeatable)",
+            "hidden": false,
+            "mandatory": false,
+            "required": true,
+            "optional": false,
+            "negate": false,
+            "default": []
+          },
+          {
+            "flags": "--config <path>",
+            "name": "config",
+            "description": "Config file, read at the start of every run (default: seomator.toml search)",
+            "hidden": false,
+            "mandatory": false,
+            "required": true,
+            "optional": false,
+            "negate": false
+          }
+        ],
+        "commands": []
+      },
+      {
+        "name": "explain",
+        "description": "Explain what a rule checks, how much it counts and how to configure it",
+        "aliases": [],
+        "arguments": [
+          {
+            "name": "rule-id",
+            "required": false,
+            "variadic": false
+          }
+        ],
+        "options": [
+          {
+            "flags": "--list [category]",
+            "name": "list",
+            "description": "List every rule id, or the ids in one category",
+            "hidden": false,
+            "mandatory": false,
+            "required": false,
+            "optional": true,
+            "negate": false
+          },
+          {
+            "flags": "--json",
+            "name": "json",
+            "description": "Output as JSON",
+            "hidden": false,
+            "mandatory": false,
+            "required": false,
+            "optional": false,
+            "negate": false,
+            "default": false
+          }
+        ],
+        "commands": []
+      },
+      {
+        "name": "config",
+        "description": "View or modify configuration",
+        "aliases": [],
+        "arguments": [
+          {
+            "name": "key",
+            "required": false,
+            "variadic": false
+          },
+          {
+            "name": "value",
+            "required": false,
+            "variadic": false
+          }
+        ],
+        "options": [
+          {
+            "flags": "--global",
+            "name": "global",
+            "description": "Modify global settings",
+            "hidden": false,
+            "mandatory": false,
+            "required": false,
+            "optional": false,
+            "negate": false,
+            "default": false
+          },
+          {
+            "flags": "--local",
+            "name": "local",
+            "description": "Modify local settings",
+            "hidden": false,
+            "mandatory": false,
+            "required": false,
+            "optional": false,
+            "negate": false,
+            "default": false
+          },
+          {
+            "flags": "--list",
+            "name": "list",
+            "description": "Show all config values",
+            "hidden": false,
+            "mandatory": false,
+            "required": false,
+            "optional": false,
+            "negate": false,
+            "default": false
+          },
+          {
+            "flags": "--config <path>",
+            "name": "config",
+            "description": "With validate: check this file instead of searching for seomator.toml",
+            "hidden": false,
+            "mandatory": false,
+            "required": true,
+            "optional": false,
+            "negate": false
+          },
+          {
+            "flags": "--json",
+            "name": "json",
+            "description": "With validate: print the result as JSON",
+            "hidden": false,
+            "mandatory": false,
+            "required": false,
+            "optional": false,
+            "negate": false,
+            "default": false
+          }
+        ],
+        "commands": []
+      },
+      {
+        "name": "db",
+        "description": "Database management commands",
+        "aliases": [],
+        "arguments": [],
+        "options": [],
+        "commands": [
+          {
+            "name": "migrate",
+            "description": "Migrate JSON files to SQLite databases",
+            "aliases": [],
+            "arguments": [],
+            "options": [
+              {
+                "flags": "--dry-run",
+                "name": "dryRun",
+                "description": "Preview migration without making changes",
+                "hidden": false,
+                "mandatory": false,
+                "required": false,
+                "optional": false,
+                "negate": false,
+                "default": false
+              },
+              {
+                "flags": "--archive",
+                "name": "archive",
+                "description": "Move the original JSON files aside after migrating",
+                "hidden": false,
+                "mandatory": false,
+                "required": false,
+                "optional": false,
+                "negate": false,
+                "default": false
+              },
+              {
+                "flags": "--no-backup",
+                "name": "backup",
+                "description": "Deprecated: originals are kept unless --archive",
+                "hidden": false,
+                "mandatory": false,
+                "required": false,
+                "optional": false,
+                "negate": true
+              }
+            ],
+            "commands": []
+          },
+          {
+            "name": "stats",
+            "description": "Show database statistics",
+            "aliases": [],
+            "arguments": [],
+            "options": [
+              {
+                "flags": "-v, --verbose",
+                "name": "verbose",
+                "description": "Show detailed statistics",
+                "hidden": false,
+                "mandatory": false,
+                "required": false,
+                "optional": false,
+                "negate": false,
+                "default": false
+              }
+            ],
+            "commands": []
+          },
+          {
+            "name": "restore",
+            "description": "Restore from backup (rollback migration)",
+            "aliases": [],
+            "arguments": [],
+            "options": [],
+            "commands": []
+          }
+        ]
+      },
+      {
+        "name": "self",
+        "description": "Self-diagnostics and maintenance",
+        "aliases": [],
+        "arguments": [],
+        "options": [],
+        "commands": [
+          {
+            "name": "doctor",
+            "description": "Check system setup and dependencies",
+            "aliases": [],
+            "arguments": [],
+            "options": [
+              {
+                "flags": "-v, --verbose",
+                "name": "verbose",
+                "description": "Show detailed output",
+                "hidden": false,
+                "mandatory": false,
+                "required": false,
+                "optional": false,
+                "negate": false,
+                "default": false
+              }
+            ],
+            "commands": []
+          }
+        ]
+      }
+    ]
+  },
+  "ruleCount": 398,
+  "configurableRules": [
+    {
+      "id": "core-description-length",
+      "options": {
+        "min_length": {
+          "type": "number",
+          "default": 120,
+          "min": 0,
+          "max": 1000,
+          "description": "Shortest description that passes, in characters"
+        },
+        "max_length": {
+          "type": "number",
+          "default": 160,
+          "min": 1,
+          "max": 1000,
+          "description": "Longest description that passes, in characters"
+        }
+      }
+    },
+    {
+      "id": "core-title-unique",
+      "options": {
+        "include_paginated": {
+          "type": "boolean",
+          "default": false,
+          "description": "Also compare later pages of a series, which repeat the first page by design"
+        },
+        "include_non_indexable": {
+          "type": "boolean",
+          "default": false,
+          "description": "Also compare noindex, robots-blocked and canonicalised pages"
+        }
+      }
+    },
+    {
+      "id": "technical-soft-404",
+      "options": {
+        "min_words": {
+          "type": "number",
+          "default": 500,
+          "min": 1,
+          "max": 100000,
+          "description": "A page with an error-shaped title or H1 fails only below this many words"
+        },
+        "min_words_body": {
+          "type": "number",
+          "default": 100,
+          "min": 1,
+          "max": 100000,
+          "description": "A page whose text alone says it is gone fails only below this many words"
+        },
+        "extra_title_phrases": {
+          "type": "string[]",
+          "default": [],
+          "description": "More title or H1 segments that mean \"this page does not exist\", such as your CMS default"
+        },
+        "extra_body_phrases": {
+          "type": "string[]",
+          "default": [],
+          "description": "More phrases in the text that mean \"this page does not exist\""
+        }
+      }
+    },
+    {
+      "id": "links-external-valid",
+      "options": {
+        "max_urls": {
+          "type": "number",
+          "default": 2000,
+          "min": 1,
+          "max": 100000,
+          "description": "Most unique external URLs one crawl checks; the rest are reported as not checked"
+        },
+        "max_seconds": {
+          "type": "number",
+          "default": 300,
+          "min": 5,
+          "max": 3600,
+          "description": "Longest one crawl spends checking external links, in seconds"
+        }
+      }
+    },
+    {
+      "id": "social-duplicate-og",
+      "options": {
+        "include_paginated": {
+          "type": "boolean",
+          "default": false,
+          "description": "Also compare later pages of a series, which repeat the first page by design"
+        },
+        "include_non_indexable": {
+          "type": "boolean",
+          "default": false,
+          "description": "Also compare noindex, robots-blocked and canonicalised pages"
+        }
+      }
+    },
+    {
+      "id": "content-duplicate-description",
+      "options": {
+        "include_paginated": {
+          "type": "boolean",
+          "default": false,
+          "description": "Also compare later pages of a series, which repeat the first page by design"
+        },
+        "include_non_indexable": {
+          "type": "boolean",
+          "default": false,
+          "description": "Also compare noindex, robots-blocked and canonicalised pages"
+        }
+      }
+    },
+    {
+      "id": "content-duplicate-exact",
+      "options": {
+        "include_paginated": {
+          "type": "boolean",
+          "default": false,
+          "description": "Also compare later pages of a series, which repeat the first page by design"
+        },
+        "include_non_indexable": {
+          "type": "boolean",
+          "default": false,
+          "description": "Also compare noindex, robots-blocked and canonicalised pages"
+        }
+      }
+    },
+    {
+      "id": "content-duplicate-near",
+      "options": {
+        "include_paginated": {
+          "type": "boolean",
+          "default": false,
+          "description": "Also compare later pages of a series, which repeat the first page by design"
+        },
+        "include_non_indexable": {
+          "type": "boolean",
+          "default": false,
+          "description": "Also compare noindex, robots-blocked and canonicalised pages"
+        },
+        "fail_threshold": {
+          "type": "number",
+          "default": 0.8,
+          "min": 0.5,
+          "max": 1,
+          "description": "Fail above this similarity (0 to 1)"
+        },
+        "warn_threshold": {
+          "type": "number",
+          "default": 0.6,
+          "min": 0.5,
+          "max": 1,
+          "description": "Warn above this similarity (0 to 1)"
+        }
+      }
+    },
+    {
+      "id": "content-duplicate-h1",
+      "options": {
+        "include_paginated": {
+          "type": "boolean",
+          "default": false,
+          "description": "Also compare later pages of a series, which repeat the first page by design"
+        },
+        "include_non_indexable": {
+          "type": "boolean",
+          "default": false,
+          "description": "Also compare noindex, robots-blocked and canonicalised pages"
+        }
+      }
+    },
+    {
+      "id": "a11y-axe-names",
+      "options": {
+        "disable_axe_rules": {
+          "type": "string[]",
+          "default": [],
+          "description": "axe rule ids to leave out, for known exceptions"
+        }
+      }
+    },
+    {
+      "id": "a11y-axe-landmarks",
+      "options": {
+        "disable_axe_rules": {
+          "type": "string[]",
+          "default": [],
+          "description": "axe rule ids to leave out, for known exceptions"
+        }
+      }
+    },
+    {
+      "id": "a11y-axe-keyboard",
+      "options": {
+        "disable_axe_rules": {
+          "type": "string[]",
+          "default": [],
+          "description": "axe rule ids to leave out, for known exceptions"
+        }
+      }
+    },
+    {
+      "id": "a11y-axe-tables",
+      "options": {
+        "disable_axe_rules": {
+          "type": "string[]",
+          "default": [],
+          "description": "axe rule ids to leave out, for known exceptions"
+        }
+      }
+    },
+    {
+      "id": "a11y-axe-lists",
+      "options": {
+        "disable_axe_rules": {
+          "type": "string[]",
+          "default": [],
+          "description": "axe rule ids to leave out, for known exceptions"
+        }
+      }
+    },
+    {
+      "id": "a11y-axe-media",
+      "options": {
+        "disable_axe_rules": {
+          "type": "string[]",
+          "default": [],
+          "description": "axe rule ids to leave out, for known exceptions"
+        }
+      }
+    },
+    {
+      "id": "a11y-axe-frames",
+      "options": {
+        "disable_axe_rules": {
+          "type": "string[]",
+          "default": [],
+          "description": "axe rule ids to leave out, for known exceptions"
+        }
+      }
+    },
+    {
+      "id": "a11y-axe-aria",
+      "options": {
+        "disable_axe_rules": {
+          "type": "string[]",
+          "default": [],
+          "description": "axe rule ids to leave out, for known exceptions"
+        }
+      }
+    },
+    {
+      "id": "a11y-axe-language",
+      "options": {
+        "disable_axe_rules": {
+          "type": "string[]",
+          "default": [],
+          "description": "axe rule ids to leave out, for known exceptions"
+        }
+      }
+    },
+    {
+      "id": "a11y-axe-other",
+      "options": {
+        "disable_axe_rules": {
+          "type": "string[]",
+          "default": [],
+          "description": "axe rule ids to leave out, for known exceptions"
+        }
+      }
+    }
+  ]
+}

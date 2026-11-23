@@ -218,7 +218,7 @@ impl RobotsMatcher {
                 deciding = Some(rule.pattern.clone());
             }
         }
-        (allowed, deciding)
+        (allowed, if allowed { None } else { deciding })
     }
     pub fn is_allowed(&self, input: &str) -> bool {
         self.explain(input).0
@@ -888,10 +888,13 @@ pub fn crawl_with_renderer(
     } else {
         Default::default()
     };
+    let shared_inventory = options
+        .collect_sitemap
+        .then(|| sitemap::share_inventory(inventory.clone()));
     for context in &mut pages {
         context.robots_txt = robots_txt.clone();
-        if options.collect_sitemap {
-            sitemap::apply_inventory(context, &inventory);
+        if let Some(inventory) = &shared_inventory {
+            sitemap::apply_inventory(context, inventory);
         }
     }
     let snapshot_pages=pages.iter().map(|context|{let headers=context.headers.iter().filter(|(name,_)|!matches!(name.to_ascii_lowercase().as_str(),"set-cookie"|"cookie"|"authorization"|"proxy-authorization")).collect::<HashMap<_,_>>();let mut page=json!({"url":context.url.as_str(),"status":context.status,"html":context.html,"headers":headers,"cookies":context.cookies,"depth":depths.get(context.url.as_str()).copied().unwrap_or(0),"loadTime":context.response_time_ms});if let Some(cwv)=&context.cwv{page["cwv"]=cwv.clone();}page}).collect::<Vec<_>>();

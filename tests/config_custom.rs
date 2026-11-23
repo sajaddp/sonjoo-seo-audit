@@ -235,7 +235,7 @@ fn matches_executed_reference_config_custom_and_gate_oracles() {
         context.rule_options = json!({id:case["options"]});
         context.active_rule_ids = Some(std::collections::HashSet::from([id.to_owned()]));
         context.status = case["statusCode"].as_u64().unwrap_or(200) as u16;
-        context.site_pages = case["pages"].as_array().cloned().unwrap_or_default();
+        context.site_pages = case["pages"].as_array().cloned().unwrap_or_default().into();
         context.rendered_html = case["renderedHtml"].as_str().map(str::to_owned);
         if case.get("probes").is_some() {
             context.probes = Some(case["probes"].clone());
@@ -266,11 +266,12 @@ fn matches_executed_reference_config_custom_and_gate_oracles() {
             case["html"].as_str().unwrap(),
         );
         context.now = case["now"].as_i64();
-        context.sitemap_content = case["sitemapContent"].as_str().map(str::to_owned);
+        context.sitemap_content = case["sitemapContent"].as_str().map(std::sync::Arc::from);
         context.sitemap_entries = case["sitemapEntries"]
             .as_array()
             .cloned()
-            .unwrap_or_default();
+            .unwrap_or_default()
+            .into();
         context.active_rule_ids = Some(std::collections::HashSet::from([id.to_owned()]));
         let category = id.split('-').next().unwrap().to_owned();
         let actual = seo_audit_with_rust::rules::group1::run_filtered(&context, &[category])
@@ -290,10 +291,10 @@ fn matches_executed_reference_config_custom_and_gate_oracles() {
             case["url"].as_str().unwrap(),
             case["html"].as_str().unwrap(),
         );
-        context.site_pages = case["pages"].as_array().unwrap().clone();
+        context.site_pages = case["pages"].as_array().unwrap().clone().into();
         context.active_rule_ids = Some(std::collections::HashSet::from([id.to_owned()]));
         context.sitemap_urls = serde_json::from_value(case["sitemapUrls"].clone()).unwrap();
-        context.sitemap_inventory = Some(case["inventory"].clone());
+        context.sitemap_inventory = Some(std::sync::Arc::new(case["inventory"].clone()));
         let actual = seo_audit_with_rust::rules::group1::run_filtered(&context, &["crawl".into()])
             .into_iter()
             .find(|row| row["ruleId"] == id)

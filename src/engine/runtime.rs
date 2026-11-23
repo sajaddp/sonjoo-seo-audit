@@ -2,6 +2,21 @@ use super::*;
 use crate::context::TransportOptions;
 use std::time::{Duration, Instant};
 
+/// Attach the shared crawl inventory without copying its per-page HTML.
+fn attach_site_pages(pages: &mut [Context], site: Vec<Value>) {
+    let shared = Arc::new(site);
+    for page in pages {
+        page.site_pages = Arc::clone(&shared);
+    }
+}
+
+fn attach_external_check(pages: &mut [Context], check: Value) {
+    let shared = Arc::new(check);
+    for page in pages {
+        page.external_link_check = Arc::clone(&shared);
+    }
+}
+
 #[derive(Default)]
 pub struct Collected {
     pub pages: Vec<Context>,
@@ -196,6 +211,7 @@ pub fn collect_pages_configured(
             renderer,
             |crawl| progress(json!({"phase":"crawling","crawl":crawl})),
         )?;
+        let sitemap = crate::sitemap::share_inventory(sitemap);
         for page in &mut outcome.pages {
             page.now = Some(started_at);
             page.robots_txt = robots.clone();
@@ -225,18 +241,40 @@ pub fn collect_pages_configured(
         });
     }
     progress(json!({"phase":"auditing","pages":{"completed":0,"total":1,"currentUrl":opts.url}}));
-    let mut page = fetcher.fetch_page(url.as_str(), opts.timeout)?;
-    page.url = url.clone();
-    if page.status >= 400 {
-        bail!("http-error: The page returned HTTP {}.", page.status);
+    let mut page = fetcher.fetch(url.as_str())?;
+    if matches!(page.status, 429 | 503) {
+        let requested = crate::context::parse_retry_after(
+            page.header("retry-after"),
+            chrono::Utc::now().timestamp_millis().max(0) as u64,
+        );
+        let host = &url[url::Position::BeforeHost..url::Position::AfterPort];
+        bail!(
+            "rate-limited: {}",
+            crate::crawler::rate_limited_message(
+                host,
+                page.status,
+                requested.map(|ms| (ms as f64 / 1000.).round() as u64)
+            )
+        );
     }
-    if !page
-        .headers
-        .get("content-type")
-        .is_some_and(|v| v.contains("text/html") || v.contains("application/xhtml+xml"))
+    if let Some(reason) = unauditable_reason(url.as_str(), page.header("content-type"), &page.html)
     {
-        bail!("non-html: The URL did not return HTML");
+        bail!("non-html: {reason}");
     }
+    if page.status >= 400 {
+        let final_url = page
+            .redirect_chain
+            .last()
+            .and_then(|hop| hop["url"].as_str())
+            .unwrap_or(url.as_str());
+        let via = if final_url != url.as_str() {
+            format!(" (redirected to {final_url})")
+        } else {
+            String::new()
+        };
+        bail!("http-error: The page returned HTTP {}{via}.", page.status);
+    }
+    page.url = url.clone();
     let mut context = Context::from_page(page, fetcher);
     context.now = Some(started_at);
     context.robots_txt = context
@@ -250,12 +288,39 @@ pub fn collect_pages_configured(
         url.as_str(),
         context.robots_txt.as_deref(),
     )?;
+    let sitemap = crate::sitemap::share_inventory(sitemap);
     crate::sitemap::apply_inventory(&mut context, &sitemap);
     Ok(Collected {
         pages: vec![context],
         attempted: 1,
         ..Default::default()
     })
+}
+/// Match the reference's refusal order before any rule can score an error document.
+fn unauditable_reason(url: &str, content_type: Option<&str>, html: &str) -> Option<String> {
+    if crate::context::normalize_whitespace(html).is_empty() {
+        return Some(format!(
+            "{url} returned an empty response body, so there is nothing to audit"
+        ));
+    }
+    let media_type = content_type
+        .unwrap_or("")
+        .split(';')
+        .next()
+        .unwrap_or("")
+        .trim_matches(|c: char| crate::context::normalize_whitespace(&c.to_string()).is_empty())
+        .to_ascii_lowercase();
+    if !media_type.is_empty()
+        && !["text/html", "application/xhtml+xml"].contains(&media_type.as_str())
+    {
+        return Some(format!(
+            "{url} returned {media_type}, which is not an HTML page"
+        ));
+    }
+    if media_type.is_empty() && !crate::rules::compiled_regex(r"(?i)<[\t\n\r\x0B\x0C \x{00A0}\x{1680}\x{2000}-\x{200A}\x{2028}\x{2029}\x{202F}\x{205F}\x{3000}\x{FEFF}]*(!doctype|html|head|body)\b").is_match(html) {
+        return Some(format!("{url} returned no Content-Type and no HTML markup"));
+    }
+    None
 }
 fn render_single(
     opts: &AuditOptions,
@@ -382,9 +447,7 @@ pub fn analyze_contexts_configured(
             &mut progress,
         )?;
         external_report = crate::external::extras(&check);
-        for page in &mut pages {
-            page.external_link_check = check.clone();
-        }
+        attach_external_check(&mut pages, check);
     }
     let mut site=pages.iter().map(|page|{
         let record=page_records.iter().find(|r|r["url"]==page.url.as_str());let mut sources=record.and_then(|r|r["discoverySources"].as_array()).cloned().unwrap_or_else(||vec![json!(if page.url==url{"entry"}else{"link"})]);
@@ -402,9 +465,7 @@ pub fn analyze_contexts_configured(
     }
     let stored_analysis = config["_runtime"]["storedAnalysis"] == true;
     if opts.crawl && !stored_analysis {
-        for page in &mut pages {
-            page.site_pages = site.clone();
-        }
+        attach_site_pages(&mut pages, site);
     }
     let cats = categories()
         .into_iter()
@@ -412,7 +473,9 @@ pub fn analyze_contexts_configured(
         .filter(|c| {
             opts.crawl
                 || metadata.iter().any(|m| {
-                    m["category"] == c["id"] && active_ids.contains(m["id"].as_str().unwrap())
+                    m["category"] == c["id"]
+                        && active_ids.contains(m["id"].as_str().unwrap())
+                        && m["advisory"] != true
                 })
         })
         .collect::<Vec<_>>();
@@ -564,4 +627,93 @@ pub fn analyze_contexts_configured(
         apply_caps(&mut result, start, opts);
     }
     Ok(result)
+}
+
+#[cfg(test)]
+mod shared_site_tests {
+    use super::*;
+    #[test]
+    fn external_report_attachment_shares_the_original_evidence() {
+        let check = json!({"enabled":true,"results":{"https://external.example/":{"status":200,"verdict":"ok","evidence":"e".repeat(65536)}},"linkedFrom":{"https://external.example/":["https://example.com/"]}});
+        let original = check["results"]["https://external.example/"]["evidence"]
+            .as_str()
+            .unwrap()
+            .as_ptr();
+        let mut pages = (0..3)
+            .map(|index| {
+                Context::from_html(
+                    &format!("https://example.com/{index}"),
+                    "<a href='https://external.example/'>External</a>",
+                )
+            })
+            .collect::<Vec<_>>();
+        attach_external_check(&mut pages, check);
+        for page in &pages {
+            assert!(Arc::ptr_eq(
+                &pages[0].external_link_check,
+                &page.external_link_check
+            ));
+            assert_eq!(
+                page.external_link_check["results"]["https://external.example/"]["evidence"]
+                    .as_str()
+                    .unwrap()
+                    .as_ptr(),
+                original
+            );
+            assert_eq!(crate::external::rule_result(page)["status"], "pass");
+        }
+        assert_eq!(
+            Arc::strong_count(&pages[0].external_link_check),
+            pages.len()
+        );
+    }
+    #[test]
+    fn attachment_shares_the_inventory_and_original_html_allocation() {
+        let html = "content ".repeat(8192);
+        let inventory = vec![json!({"url":"https://example.com/", "html":html})];
+        let original_html = inventory[0]["html"].as_str().unwrap().as_ptr();
+        let mut pages = (0..3)
+            .map(|index| {
+                Context::from_html(
+                    &format!("https://example.com/{index}"),
+                    "<title>Page</title>",
+                )
+            })
+            .collect::<Vec<_>>();
+        attach_site_pages(&mut pages, inventory);
+        for page in &pages {
+            assert!(Arc::ptr_eq(&pages[0].site_pages, &page.site_pages));
+            assert_eq!(
+                page.site_pages[0]["html"].as_str().unwrap().as_ptr(),
+                original_html
+            );
+        }
+        assert_eq!(Arc::strong_count(&pages[0].site_pages), pages.len());
+    }
+}
+
+#[cfg(test)]
+mod entry_response_tests {
+    use super::unauditable_reason;
+    #[test]
+    fn reference_empty_media_type_and_markup_refusals() {
+        let u = "http://example.test/";
+        for body in ["", " \t\n", "\u{feff}"] {
+            assert!(unauditable_reason(u, Some("text/html"), body)
+                .unwrap()
+                .contains("empty response body"));
+        }
+        assert_eq!(
+            unauditable_reason(u, Some(" Text/HTML; charset=utf-8"), "<p>ok"),
+            None
+        );
+        assert_eq!(unauditable_reason(u, None, "<\u{feff}HTML>ok"), None);
+        assert!(unauditable_reason(u, None, "<\u{85}HTML>ok")
+            .unwrap()
+            .contains("no HTML markup"));
+        assert!(unauditable_reason(u, Some("application/json"), "{}")
+            .unwrap()
+            .contains("application/json, which is not an HTML page"));
+        assert!(unauditable_reason(u, None, "plain text").is_some());
+    }
 }

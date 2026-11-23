@@ -2281,7 +2281,7 @@ fn crawl_sitemap(c: &Context, o: &mut Vec<Value>) {
         || c.sitemap_content
             .as_ref()
             .is_some_and(|s| re(r"(?i)<sitemapindex[\s>]").is_match(s));
-    let urls = &c.sitemap_urls;
+    let urls = c.sitemap_urls.as_slice();
     let host = c.url.host_str().unwrap_or("");
     let acceptable = vec![
         host.to_string(),
@@ -2446,7 +2446,7 @@ fn crawl_sitemap(c: &Context, o: &mut Vec<Value>) {
             .is_some_and(|(a, b)| norm(a.as_str()) == norm(b.as_str()))
     });
     o.push(if !ni{pass("crawl-noindex-in-sitemap","Page is indexable (no noindex directive)",json!({"isNoindexed":false}))}else if c.sitemap_content.is_none(){warn("crawl-noindex-in-sitemap","Page has noindex but could not verify sitemap status",json!({"isNoindexed":true,"sitemapChecked":false,"checkedUrls":[smurl,rurl]}))}else if in_sm{fail("crawl-noindex-in-sitemap","Page has noindex directive but is listed in sitemap (conflicting signals)",json!({"isNoindexed":true,"isInSitemap":true,"sitemapUrl":smurl,"isSitemapIndex":index,"impact":"Sitemaps indicate pages should be indexed; noindex contradicts this","recommendation":"Either remove the page from sitemap or remove the noindex directive"}))}else{pass("crawl-noindex-in-sitemap","Page has noindex and is not in sitemap (consistent)",json!({"isNoindexed":true,"isInSitemap":false,"sitemapUrl":smurl,"urlsChecked":urls.len()}))});
-    let entries = &c.sitemap_entries;
+    let entries = c.sitemap_entries.as_slice();
     let mut dated = 0;
     let mut invalid = Vec::new();
     let mut future = Vec::new();
@@ -2532,7 +2532,7 @@ fn crawl_sitemap(c: &Context, o: &mut Vec<Value>) {
 }
 fn inbound(c: &Context, target: &str) -> Vec<String> {
     let mut result = Vec::new();
-    for p in &c.site_pages {
+    for p in c.site_pages.iter() {
         let Some(base) = p["url"].as_str().and_then(|s| Url::parse(s).ok()) else {
             continue;
         };
@@ -2558,7 +2558,7 @@ fn inbound(c: &Context, target: &str) -> Vec<String> {
     result
 }
 fn sitemap_cross(c: &Context, o: &mut Vec<Value>) {
-    let urls = &c.sitemap_urls;
+    let urls = c.sitemap_urls.as_slice();
     let mut checked = 0;
     let mut missing = 0;
     let mut errors5 = Vec::new();
@@ -2641,7 +2641,7 @@ fn sitemap_cross(c: &Context, o: &mut Vec<Value>) {
  "crawl-sitemap-disallowed"=>{d["disallowedCount"]=json!(disallowed.len());d["disallowedUrls"]=json!(disallowed.iter().take(10).collect::<Vec<_>>());if !disallowed.is_empty(){d["impact"]=json!("Disallowed pages cannot be crawled, so search engines may index them blind or drop them; either way the sitemap entry contradicts robots.txt.");d["recommendation"]=json!("Remove the URLs from the sitemap or allow them in robots.txt - whichever reflects intent.");fail(id,format!("{} sitemap URL(s) are disallowed by robots.txt",disallowed.len()),d)}else if c.robots_txt.as_ref().is_none_or(|s|s.is_empty()){not_measured(id,"robots.txt was not fetched, so disallow status of sitemap URLs is unknown",d,"")}else{pass(id,format!("No sitemap URLs are disallowed by robots.txt ({checked} checked)"),d)}},
  _=>{let inventory_sources = c.sitemap_inventory.as_ref().and_then(|inventory| inventory["urlSources"].as_object());
 let mut sources:Vec<(String,Vec<String>)>=inventory_sources.map(|sources| sources.iter().map(|(url, values)| (url.clone(), values.as_array().map(|items|items.iter().filter_map(Value::as_str).map(str::to_owned).collect()).unwrap_or_default())).collect()).unwrap_or_default();
-if inventory_sources.is_none() { for e in &c.sitemap_entries{if let (Some(u),Some(source))=(e["loc"].as_str(),e["source"].as_str()){if let Some((_,s))=sources.iter_mut().find(|(k,_)|k==u){if !s.iter().any(|s|s==source){s.push(source.into());}}else{sources.push((u.into(),vec![source.into()]));}}} }
+if inventory_sources.is_none() { for e in c.sitemap_entries.iter() {if let (Some(u),Some(source))=(e["loc"].as_str(),e["source"].as_str()){if let Some((_,s))=sources.iter_mut().find(|(k,_)|k==u){if !s.iter().any(|s|s==source){s.push(source.into());}}else{sources.push((u.into(),vec![source.into()]));}}} }
 if inventory_sources.is_none() && sources.is_empty(){not_measured(id,"Which sitemap documents declared each URL was not recorded, so cross-sitemap duplication cannot be checked",Value::Null,"")}else{let dup:Vec<_>=sources.iter().filter(|(_,s)|s.len()>1).map(|(u,s)|json!({"url":u,"sitemaps":s})).collect();let mut d=json!({"sitemapUrlCount":urls.len(),"trackedUrlCount":sources.len(),"duplicateCount":dup.len(),"duplicateUrls":dup.iter().take(10).collect::<Vec<_>>()});if dup.is_empty(){pass(id,format!("No URL is declared by more than one sitemap document ({} URLs tracked)",sources.len()),d)}else{d["impact"]=json!("Overlapping sitemap declarations are harmless to crawlers but usually signal unclear sitemap ownership.");d["recommendation"]=json!("Assign each URL to a single sitemap so coverage reporting stays meaningful.");warn(id,format!("{} URL(s) are declared in more than one sitemap document",dup.len()),d)}}}
  });
     }
@@ -2652,7 +2652,7 @@ if inventory_sources.is_none() && sources.is_empty(){not_measured(id,"Which site
             .map(norm)
             .collect(),
     );
-    for p in &c.site_pages {
+    for p in c.site_pages.iter() {
         if let Some(base) = p["url"].as_str().and_then(|s| Url::parse(s).ok()) {
             for e in page_doc(p).select(&scraper::Selector::parse("a[href]").unwrap()) {
                 if let Some(u) = e
@@ -2835,7 +2835,7 @@ fn cross_incoming(c: &Context, o: &mut Vec<Value>) {
     let url = c.url.as_str();
     let mut codes: Vec<(String, Vec<String>)> = Vec::new();
     let mut referring = Vec::new();
-    for p in &c.site_pages {
+    for p in c.site_pages.iter() {
         let u = p["url"].as_str().unwrap_or("");
         if norm(u) == norm(url) {
             continue;
@@ -2929,7 +2929,7 @@ fn isolated_result(c: &Context) -> Value {
             .collect(),
     );
     let mut propagated = base.clone();
-    for p in &c.site_pages {
+    for p in c.site_pages.iter() {
         let Some(u) = p["url"].as_str() else {
             continue;
         };
@@ -3262,12 +3262,13 @@ mod tests {
         c.site_pages = vec![
             json!({"url":"https://example.com/a","html":"<link rel=canonical href='/b'>"}),
             json!({"url":"https://example.com/b","html":"<link rel=canonical href='/a'>"}),
-        ];
+        ]
+        .into();
         let mut o = vec![];
         crawl_cross(&c, &mut o);
         assert_eq!(get(&o, "crawl-canonical-loop")["status"], "fail");
         assert_eq!(get(&o, "crawl-canonical-chain")["status"], "pass");
-        c.site_pages.pop();
+        std::sync::Arc::make_mut(&mut c.site_pages).pop();
         let mut o = vec![];
         crawl_cross(&c, &mut o);
         assert_eq!(get(&o, "crawl-canonical-loop")["status"], "not-measured");
@@ -3363,11 +3364,13 @@ mod tests {
         c.site_pages = vec![
             json!({"url":"https://example.com/a","title":"Same Title","html":"<title>Same Title</title>","statusCode":200}),
             json!({"url":"https://example.com/b","title":"same  title","html":"<meta name=robots content=noindex>","statusCode":200}),
-        ];
+        ].into();
         assert_eq!(title_unique(&c, "Same Title")["status"], "pass");
-        c.site_pages[1]["html"] = json!("<title>same  title</title>");
+        std::sync::Arc::make_mut(&mut c.site_pages)[1]["html"] =
+            json!("<title>same  title</title>");
         assert_eq!(title_unique(&c, "Same Title")["status"], "warn");
-        c.site_pages[0]["html"] = json!("<meta name=robots content=noindex>");
+        std::sync::Arc::make_mut(&mut c.site_pages)[0]["html"] =
+            json!("<meta name=robots content=noindex>");
         assert_eq!(title_unique(&c, "Same Title")["reason"], "not-compared");
     }
     #[test]
@@ -3377,11 +3380,12 @@ mod tests {
             json!({"url":"https://example.com/","html":"","discoverySources":["entry"]}),
             json!({"url":"https://example.com/isolated","html":"<a href='/target'>Target</a>","discoverySources":["canonical"]}),
             json!({"url":"https://example.com/target","html":"","discoverySources":["link"]}),
-        ];
+        ].into();
         let r = isolated_result(&c);
         assert_eq!(r["status"], "fail");
         assert_eq!(r["details"]["isolationKind"], "isolated-linkers-only");
-        c.site_pages[0]["html"] = json!("<a href='/target'>Target</a>");
+        std::sync::Arc::make_mut(&mut c.site_pages)[0]["html"] =
+            json!("<a href='/target'>Target</a>");
         assert_eq!(isolated_result(&c)["status"], "pass");
     }
 }
