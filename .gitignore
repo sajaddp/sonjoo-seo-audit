@@ -1,0 +1,13 @@
+/target/
+/web/node_modules/
+/node_modules/
+.seomator/
+*.db
+*.db-shm
+*.db-wal
+/test-results/
+/parity-artifacts/
+/.reference/
+
+__pycache__/
+*.pyc

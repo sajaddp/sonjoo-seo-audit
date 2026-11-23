@@ -1,0 +1,17 @@
+{
+  "ok": true,
+  "checks": [
+    "API rejects missing token",
+    "API rejects wrong token",
+    "Origin, Host and frame guards reject cross-origin requests",
+    "398-rule registry, 20 categories and honest capabilities",
+    "Invalid URLs, unknown options and out-of-range limits reject",
+    "Three URL-to-report audits, saved and unsaved/retry-save workflows",
+    "HTML, Markdown, JSON, LLM downloads",
+    "Persistence, comparison, domain history and per-rule page evidence",
+    "Delete removes the selected saved audit",
+    "CLI help, invalid options/URLs, CI exit1, explain, stored crawl/analyze, report and compare",
+    "Playwright native dashboard URL entry \u2192 report \u2192 4 exports \u2192 reload \u2192 history",
+    "Playwright reference dashboard same URL-to-report/export workflow"
+  ]
+}

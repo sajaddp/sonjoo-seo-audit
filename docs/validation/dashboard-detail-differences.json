@@ -1,0 +1,70 @@
+{
+  "note": "Unnormalized stored detail differences from two actual UI runs. IDs, engine identity, times and live timing evidence are retained.",
+  "differences": [
+    {
+      "path": "/audit/auditId",
+      "reference": "2026-11-23-9b1516",
+      "rust": "2026-11-23-ca182d8145f7"
+    },
+    {
+      "path": "/audit/completedAt",
+      "reference": "2026-11-23T20:27:52.000Z",
+      "rust": "2026-11-23T20:27:45.072Z"
+    },
+    {
+      "path": "/audit/engineVersion",
+      "reference": "8.0.1",
+      "rust": "rust-0.1.0+reference-8.0.1"
+    },
+    {
+      "path": "/audit/id",
+      "reference": 1,
+      "rust": 3
+    },
+    {
+      "path": "/audit/startedAt",
+      "reference": "2026-11-23T20:27:52.000Z",
+      "rust": "2026-11-23T20:27:45.072Z"
+    },
+    {
+      "path": "/result/categoryResults/1/results/7/details/testUrl",
+      "reference": "http://127.0.0.1:49781/seo-audit-test-nonexistent-page-24lm850a0h",
+      "rust": "http://127.0.0.1:49781/seo-audit-test-nonexistent-page-900ab79fe566c226"
+    },
+    {
+      "path": "/result/categoryResults/1/results/11/details/responseTimeMs",
+      "reference": 2,
+      "rust": 3
+    },
+    {
+      "path": "/result/categoryResults/1/results/11/message",
+      "reference": "Page response time is 2ms",
+      "rust": "Page response time is 3ms"
+    },
+    {
+      "path": "/result/categoryResults/1/results/11/samplePages/0/message",
+      "reference": "Page response time is 2ms",
+      "rust": "Page response time is 3ms"
+    },
+    {
+      "path": "/result/categoryResults/2/results/19/details/responseTimeMs",
+      "reference": 2,
+      "rust": 3
+    },
+    {
+      "path": "/result/categoryResults/2/results/19/message",
+      "reference": "Response time is 2ms \u2014 within optimal range",
+      "rust": "Response time is 3ms \u2014 within optimal range"
+    },
+    {
+      "path": "/result/categoryResults/2/results/19/samplePages/0/message",
+      "reference": "Response time is 2ms \u2014 within optimal range",
+      "rust": "Response time is 3ms \u2014 within optimal range"
+    },
+    {
+      "path": "/result/timestamp",
+      "reference": "2026-11-23T20:27:52.000Z",
+      "rust": "2026-11-23T20:27:45.072Z"
+    }
+  ]
+}

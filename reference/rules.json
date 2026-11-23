@@ -1,0 +1,3069 @@
+[
+  {
+    "id": "core-title-present",
+    "name": "Title Tag Present",
+    "description": "Checks that a <title> tag exists in the document head",
+    "category": "core",
+    "weight": 25
+  },
+  {
+    "id": "core-title-length",
+    "name": "Title Tag Length",
+    "description": "Checks that the title tag is between 30 and 60 characters",
+    "category": "core",
+    "weight": 1
+  },
+  {
+    "id": "core-description-present",
+    "name": "Meta Description Present",
+    "description": "Checks that a <meta name=\"description\"> tag exists in the document",
+    "category": "core",
+    "weight": 15
+  },
+  {
+    "id": "core-description-length",
+    "name": "Meta Description Length",
+    "description": "Checks that the meta description is between 120 and 160 characters",
+    "category": "core",
+    "weight": 1,
+    "options": {
+      "min_length": {
+        "type": "number",
+        "default": 120,
+        "min": 0,
+        "max": 1000,
+        "description": "Shortest description that passes, in characters"
+      },
+      "max_length": {
+        "type": "number",
+        "default": 160,
+        "min": 1,
+        "max": 1000,
+        "description": "Longest description that passes, in characters"
+      }
+    }
+  },
+  {
+    "id": "core-canonical-present",
+    "name": "Canonical URL Present",
+    "description": "Checks that a <link rel=\"canonical\"> tag exists in the document",
+    "category": "core",
+    "weight": 10
+  },
+  {
+    "id": "core-canonical-valid",
+    "name": "Canonical URL Valid",
+    "description": "Checks that the canonical URL is a valid absolute URL",
+    "category": "core",
+    "weight": 1
+  },
+  {
+    "id": "core-viewport-present",
+    "name": "Viewport Meta Tag Present",
+    "description": "Checks that a <meta name=\"viewport\"> tag exists in the document",
+    "category": "core",
+    "weight": 20
+  },
+  {
+    "id": "core-favicon-present",
+    "name": "Favicon Present",
+    "description": "Checks that a <link rel=\"icon\"> or <link rel=\"shortcut icon\"> tag exists",
+    "category": "core",
+    "weight": 1
+  },
+  {
+    "id": "core-h1-present",
+    "name": "H1 Tag Present",
+    "description": "Checks that at least one <h1> tag exists in the document",
+    "category": "core",
+    "weight": 15
+  },
+  {
+    "id": "core-h1-single",
+    "name": "Single H1 Tag",
+    "description": "Checks that only one <h1> tag exists in the document",
+    "category": "core",
+    "weight": 1
+  },
+  {
+    "id": "core-canonical-header",
+    "name": "Canonical Header Validation",
+    "description": "Detects mismatch between HTML canonical tag and HTTP Link header",
+    "category": "core",
+    "weight": 7
+  },
+  {
+    "id": "core-nosnippet",
+    "name": "Nosnippet Directive",
+    "description": "Flags pages whose robots directives forbid a search result snippet",
+    "category": "core",
+    "weight": 7
+  },
+  {
+    "id": "core-robots-meta",
+    "name": "Robots Meta",
+    "description": "Reads meta robots and X-Robots-Tag for noindex, nofollow and similar directives",
+    "category": "core",
+    "weight": 5
+  },
+  {
+    "id": "core-title-unique",
+    "name": "Title Uniqueness",
+    "description": "Checks whether another crawled page uses the same <title>",
+    "category": "core",
+    "weight": 5,
+    "options": {
+      "include_paginated": {
+        "type": "boolean",
+        "default": false,
+        "description": "Also compare later pages of a series, which repeat the first page by design"
+      },
+      "include_non_indexable": {
+        "type": "boolean",
+        "default": false,
+        "description": "Also compare noindex, robots-blocked and canonicalised pages"
+      }
+    }
+  },
+  {
+    "id": "core-canonical-conflicting",
+    "name": "Conflicting Canonical URLs",
+    "description": "Checks if multiple canonical URLs are specified via HTML and HTTP header pointing to different URLs",
+    "category": "core",
+    "weight": 8
+  },
+  {
+    "id": "core-canonical-to-homepage",
+    "name": "Canonical Pointing to Homepage",
+    "description": "Checks if a non-homepage has its canonical URL pointing to the homepage",
+    "category": "core",
+    "weight": 6
+  },
+  {
+    "id": "core-canonical-http-mismatch",
+    "name": "Canonical Protocol Mismatch",
+    "description": "Checks if canonical URL protocol mismatches the page protocol (HTTP vs HTTPS)",
+    "category": "core",
+    "weight": 7
+  },
+  {
+    "id": "core-canonical-loop",
+    "name": "Canonical Loop Detection",
+    "description": "Checks if canonical URL may create a loop (non-self-referencing canonical)",
+    "category": "core",
+    "weight": 7
+  },
+  {
+    "id": "core-canonical-to-noindex",
+    "name": "Canonical and Noindex Conflict",
+    "description": "Checks if a page has both noindex and a canonical pointing to a different URL (conflicting signals)",
+    "category": "core",
+    "weight": 7
+  },
+  {
+    "id": "core-canonical-outside-head",
+    "name": "Canonical Outside Head",
+    "description": "Checks that no <link rel=\"canonical\"> element appears outside the <head>",
+    "category": "core",
+    "weight": 8
+  },
+  {
+    "id": "core-canonical-attributes",
+    "name": "Canonical Attributes",
+    "description": "Checks that <link rel=\"canonical\"> elements carry only rel and href attributes",
+    "category": "core",
+    "weight": 7
+  },
+  {
+    "id": "core-canonical-multiple",
+    "name": "Multiple Canonical Tags",
+    "description": "Checks for multiple <link rel=\"canonical\"> elements in the HTML and whether they agree",
+    "category": "core",
+    "weight": 6
+  },
+  {
+    "id": "core-canonical-external",
+    "name": "Canonical Points To External URL",
+    "description": "Reports when the canonical URL points to a different host (legitimate for syndication, worth verifying)",
+    "category": "core",
+    "weight": 1
+  },
+  {
+    "id": "core-robots-directive-mismatch",
+    "name": "Robots Directive Mismatch",
+    "description": "Checks that robots directives in meta tags and the X-Robots-Tag header are consistent and not duplicated",
+    "category": "core",
+    "weight": 5
+  },
+  {
+    "id": "core-unavailable-after",
+    "name": "Unavailable-After Date",
+    "description": "Checks robots unavailable_after dates: a past date removes the page from search results",
+    "category": "core",
+    "weight": 10,
+    "advisory": true
+  },
+  {
+    "id": "core-obsolete-robots-directives",
+    "name": "Obsolete Robots Directives",
+    "description": "Flags robots directives no search engine reads any more (noodp, noydir)",
+    "category": "core",
+    "weight": 2,
+    "advisory": true
+  },
+  {
+    "id": "core-canonical-fragment",
+    "name": "Canonical Without Fragment",
+    "description": "Checks that the canonical URL has no #fragment, which search engines ignore",
+    "category": "core",
+    "weight": 5,
+    "advisory": true
+  },
+  {
+    "id": "technical-robots-txt-exists",
+    "name": "Robots.txt Exists",
+    "description": "Checks that the site has a robots.txt file accessible at /robots.txt",
+    "category": "technical",
+    "weight": 1
+  },
+  {
+    "id": "technical-robots-txt-valid",
+    "name": "Robots.txt Valid Syntax",
+    "description": "Checks that robots.txt file has valid syntax with User-agent and Allow/Disallow directives",
+    "category": "technical",
+    "weight": 1
+  },
+  {
+    "id": "technical-sitemap-exists",
+    "name": "Sitemap Exists",
+    "description": "Checks that a sitemap.xml exists at /sitemap.xml or is referenced in robots.txt",
+    "category": "technical",
+    "weight": 1
+  },
+  {
+    "id": "technical-sitemap-valid",
+    "name": "Sitemap Valid Structure",
+    "description": "Checks that the sitemap has valid XML structure with proper elements",
+    "category": "technical",
+    "weight": 1
+  },
+  {
+    "id": "technical-url-structure",
+    "name": "URL Structure",
+    "description": "Checks that URL uses hyphens (not underscores), is lowercase, and has reasonable length",
+    "category": "technical",
+    "weight": 1
+  },
+  {
+    "id": "technical-trailing-slash",
+    "name": "Trailing Slash Consistency",
+    "description": "Checks for consistent trailing slash usage across internal links",
+    "category": "technical",
+    "weight": 1
+  },
+  {
+    "id": "technical-www-redirect",
+    "name": "WWW Redirect",
+    "description": "Checks that www and non-www versions redirect to one canonical version",
+    "category": "technical",
+    "weight": 1
+  },
+  {
+    "id": "technical-404-page",
+    "name": "Custom 404 Page",
+    "description": "Checks that the site has a custom 404 page (not a default server error)",
+    "category": "technical",
+    "weight": 1
+  },
+  {
+    "id": "technical-soft-404",
+    "name": "Soft 404 Detection",
+    "description": "Detects pages that return HTTP 200 but display error page content (soft 404)",
+    "category": "technical",
+    "weight": 10,
+    "options": {
+      "min_words": {
+        "type": "number",
+        "default": 500,
+        "min": 1,
+        "max": 100000,
+        "description": "A page with an error-shaped title or H1 fails only below this many words"
+      },
+      "min_words_body": {
+        "type": "number",
+        "default": 100,
+        "min": 1,
+        "max": 100000,
+        "description": "A page whose text alone says it is gone fails only below this many words"
+      },
+      "extra_title_phrases": {
+        "type": "string[]",
+        "default": [],
+        "description": "More title or H1 segments that mean \"this page does not exist\", such as your CMS default"
+      },
+      "extra_body_phrases": {
+        "type": "string[]",
+        "default": [],
+        "description": "More phrases in the text that mean \"this page does not exist\""
+      }
+    }
+  },
+  {
+    "id": "technical-server-error",
+    "name": "Server Error Detection",
+    "description": "Checks if the page returns a 5xx server error status code",
+    "category": "technical",
+    "weight": 10
+  },
+  {
+    "id": "technical-4xx-non-404",
+    "name": "4xx Client Error Detection",
+    "description": "Checks for 4xx client errors other than 404 (e.g., 401, 403, 410, 429)",
+    "category": "technical",
+    "weight": 8
+  },
+  {
+    "id": "technical-timeout",
+    "name": "Response Timeout Check",
+    "description": "Checks if the page response time is excessive, indicating a near-timeout condition",
+    "category": "technical",
+    "weight": 8
+  },
+  {
+    "id": "technical-bad-content-type",
+    "name": "Content-Type Header Check",
+    "description": "Checks that the Content-Type header is correct for an HTML page",
+    "category": "technical",
+    "weight": 8
+  },
+  {
+    "id": "technical-empty-html",
+    "name": "Empty HTML",
+    "description": "Checks that the page returns meaningful HTML content rather than an empty document",
+    "category": "technical",
+    "weight": 10
+  },
+  {
+    "id": "technical-form-get-method",
+    "name": "Form GET Method",
+    "description": "Detects forms that submit with the GET method, exposing query-string URLs",
+    "category": "technical",
+    "weight": 4
+  },
+  {
+    "id": "technical-duplicate-gtm",
+    "name": "Multiple Google Tag Manager Containers",
+    "description": "Detects pages embedding more than one distinct Google Tag Manager container ID",
+    "category": "technical",
+    "weight": 1
+  },
+  {
+    "id": "technical-duplicate-ga",
+    "name": "Multiple Google Analytics Properties",
+    "description": "Detects pages embedding more than one distinct Google Analytics property ID (UA- or G-)",
+    "category": "technical",
+    "weight": 1
+  },
+  {
+    "id": "technical-consent-mode",
+    "name": "Google Consent Mode",
+    "description": "Checks that a page loading Google tags also includes a consent update",
+    "category": "technical",
+    "weight": 3
+  },
+  {
+    "id": "technical-amp-pairing",
+    "name": "AMP Pairing",
+    "description": "Checks that a declared AMP version loads and names this page as its canonical",
+    "category": "technical",
+    "weight": 5,
+    "advisory": true
+  },
+  {
+    "id": "cwv-lcp",
+    "name": "Largest Contentful Paint (LCP)",
+    "description": "Measures loading performance by checking when the largest content element becomes visible",
+    "category": "perf",
+    "weight": 25,
+    "requiresRender": true
+  },
+  {
+    "id": "cwv-cls",
+    "name": "Cumulative Layout Shift (CLS)",
+    "description": "Measures visual stability by checking how much the page layout shifts during loading",
+    "category": "perf",
+    "weight": 25,
+    "requiresRender": true
+  },
+  {
+    "id": "cwv-inp",
+    "name": "Interaction to Next Paint (INP)",
+    "description": "Measures responsiveness by checking the latency of user interactions",
+    "category": "perf",
+    "weight": 20,
+    "requiresRender": true
+  },
+  {
+    "id": "cwv-ttfb",
+    "name": "Time to First Byte (TTFB)",
+    "description": "Measures server response time by checking how long until the first byte is received",
+    "category": "perf",
+    "weight": 15,
+    "requiresRender": true
+  },
+  {
+    "id": "cwv-fcp",
+    "name": "First Contentful Paint (FCP)",
+    "description": "Measures perceived load speed by checking when the first content is rendered",
+    "category": "perf",
+    "weight": 15,
+    "requiresRender": true
+  },
+  {
+    "id": "perf-dom-size",
+    "name": "DOM Size",
+    "description": "Checks DOM size for performance impact (nodes, depth, children)",
+    "category": "perf",
+    "weight": 15
+  },
+  {
+    "id": "perf-css-file-size",
+    "name": "CSS File Size",
+    "description": "Checks CSS file count and inline CSS size for performance",
+    "category": "perf",
+    "weight": 10
+  },
+  {
+    "id": "perf-font-loading",
+    "name": "Font Loading",
+    "description": "Checks for font loading best practices (font-display, preload)",
+    "category": "perf",
+    "weight": 15
+  },
+  {
+    "id": "perf-preconnect",
+    "name": "Preconnect Hints",
+    "description": "Checks that key third-party hosts, such as font, analytics and CDN origins, get a preconnect hint",
+    "category": "perf",
+    "weight": 15
+  },
+  {
+    "id": "perf-render-blocking",
+    "name": "Render-Blocking Resources",
+    "description": "Checks for render-blocking CSS and JavaScript in the head",
+    "category": "perf",
+    "weight": 20
+  },
+  {
+    "id": "perf-lazy-above-fold",
+    "name": "Lazy Loading Above Fold",
+    "description": "Detects lazy loading on above-fold images that should load immediately",
+    "category": "perf",
+    "weight": 15
+  },
+  {
+    "id": "perf-lcp-hints",
+    "name": "LCP Optimization Hints",
+    "description": "Checks for Largest Contentful Paint optimization (preload, fetchpriority)",
+    "category": "perf",
+    "weight": 10
+  },
+  {
+    "id": "perf-text-compression",
+    "name": "Text Compression",
+    "description": "Checks if the response uses text compression (gzip, br, deflate, zstd)",
+    "category": "perf",
+    "weight": 8
+  },
+  {
+    "id": "perf-brotli",
+    "name": "Brotli Compression",
+    "description": "Checks if Brotli compression is used instead of gzip for better compression",
+    "category": "perf",
+    "weight": 5
+  },
+  {
+    "id": "perf-asset-compression",
+    "name": "Text Asset Compression",
+    "description": "Checks that text-based assets over 2KB are served with gzip or Brotli compression",
+    "category": "perf",
+    "weight": 6,
+    "requiresRender": true
+  },
+  {
+    "id": "perf-cache-policy",
+    "name": "Cache Policy",
+    "description": "Checks HTTP caching headers (cache-control, expires, etag, last-modified)",
+    "category": "perf",
+    "weight": 7
+  },
+  {
+    "id": "perf-asset-cache-policy",
+    "name": "Static Asset Cache Policy",
+    "description": "Checks that static assets (CSS, JS, images, fonts) carry a cache-control max-age of at least 1 hour",
+    "category": "perf",
+    "weight": 6,
+    "requiresRender": true
+  },
+  {
+    "id": "perf-minify-css",
+    "name": "Minify Inline CSS",
+    "description": "Checks if inline CSS in <style> tags appears to be minified, and heuristically flags large external stylesheets without a .min. URL marker",
+    "category": "perf",
+    "weight": 5
+  },
+  {
+    "id": "perf-minify-js",
+    "name": "Minify Inline JS",
+    "description": "Checks if inline JavaScript in <script> tags appears to be minified, and heuristically flags large external scripts without a .min. URL marker",
+    "category": "perf",
+    "weight": 5
+  },
+  {
+    "id": "perf-response-time",
+    "name": "Response Time",
+    "description": "Checks page response time against performance thresholds",
+    "category": "perf",
+    "weight": 7
+  },
+  {
+    "id": "perf-http2",
+    "name": "HTTP/2+ Support",
+    "description": "Checks for indicators of HTTP/2 or HTTP/3 protocol support (alt-svc header)",
+    "category": "perf",
+    "weight": 5
+  },
+  {
+    "id": "perf-page-weight",
+    "name": "Page Weight",
+    "description": "Checks HTML document size against recommended thresholds",
+    "category": "perf",
+    "weight": 8
+  },
+  {
+    "id": "perf-js-file-size",
+    "name": "Inline JS Size",
+    "description": "Checks total inline JavaScript size across all <script> tags",
+    "category": "perf",
+    "weight": 5
+  },
+  {
+    "id": "perf-video-for-animations",
+    "name": "Video for Animations",
+    "description": "Checks if page uses GIF images that should be replaced with video or WebP",
+    "category": "perf",
+    "weight": 4
+  },
+  {
+    "id": "perf-legacy-javascript",
+    "name": "Legacy JavaScript",
+    "description": "Checks whether the page ships polyfills or transpiler runtimes modern browsers do not need",
+    "category": "perf",
+    "weight": 5
+  },
+  {
+    "id": "perf-image-encoding",
+    "name": "Efficient Image Encoding",
+    "description": "Checks rendered images for oversized transfers (>100KB) and legacy formats (BMP/TIFF)",
+    "category": "perf",
+    "weight": 6,
+    "requiresRender": true
+  },
+  {
+    "id": "perf-duplicate-js",
+    "name": "Duplicate JavaScript Libraries",
+    "description": "Checks that a known library is not loaded from more than one script URL",
+    "category": "perf",
+    "weight": 4
+  },
+  {
+    "id": "perf-source-maps",
+    "name": "Exposed Source Maps",
+    "description": "Checks for sourceMappingURL comments and a SourceMap response header",
+    "category": "perf",
+    "weight": 2
+  },
+  {
+    "id": "perf-unused-js",
+    "name": "Unused JavaScript",
+    "description": "Measures the JavaScript each file loads but does not run during page load",
+    "category": "perf",
+    "weight": 5,
+    "advisory": true,
+    "requiresRender": true
+  },
+  {
+    "id": "perf-unused-css",
+    "name": "Unused CSS",
+    "description": "Measures the CSS each stylesheet loads that no element on the page uses",
+    "category": "perf",
+    "weight": 5,
+    "advisory": true,
+    "requiresRender": true
+  },
+  {
+    "id": "links-broken-internal",
+    "name": "No Broken Internal Links",
+    "description": "Checks that all internal links return HTTP 200 status codes",
+    "category": "links",
+    "weight": 1
+  },
+  {
+    "id": "links-external-valid",
+    "name": "External Links Valid",
+    "description": "Checks that external links are reachable and return valid responses",
+    "category": "links",
+    "weight": 1,
+    "options": {
+      "max_urls": {
+        "type": "number",
+        "default": 2000,
+        "min": 1,
+        "max": 100000,
+        "description": "Most unique external URLs one crawl checks; the rest are reported as not checked"
+      },
+      "max_seconds": {
+        "type": "number",
+        "default": 300,
+        "min": 5,
+        "max": 3600,
+        "description": "Longest one crawl spends checking external links, in seconds"
+      }
+    }
+  },
+  {
+    "id": "links-internal-present",
+    "name": "Internal Links Present",
+    "description": "Checks that the page contains internal links for navigation and crawlability",
+    "category": "links",
+    "weight": 1
+  },
+  {
+    "id": "links-nofollow-appropriate",
+    "name": "Nofollow Used Appropriately",
+    "description": "Checks that nofollow is used appropriately on external links and user-generated content",
+    "category": "links",
+    "weight": 1
+  },
+  {
+    "id": "links-anchor-text",
+    "name": "Descriptive Anchor Text",
+    "description": "Checks that link anchor text is descriptive and not generic like \"click here\" or \"read more\"",
+    "category": "links",
+    "weight": 1
+  },
+  {
+    "id": "links-depth",
+    "name": "Page Depth",
+    "description": "Checks click distance from the crawl entry point (more than 3 clicks is hard to reach)",
+    "category": "links",
+    "weight": 4
+  },
+  {
+    "id": "links-dead-end-pages",
+    "name": "No Dead-End Pages",
+    "description": "Checks that pages have at least one outgoing internal link for navigation",
+    "category": "links",
+    "weight": 1
+  },
+  {
+    "id": "links-https-downgrade",
+    "name": "No HTTPS Downgrade Links",
+    "description": "Checks that HTTPS pages do not link to HTTP URLs",
+    "category": "links",
+    "weight": 1
+  },
+  {
+    "id": "links-external-count",
+    "name": "External Links Count",
+    "description": "Checks that pages do not have an excessive number of external links",
+    "category": "links",
+    "weight": 1
+  },
+  {
+    "id": "links-invalid",
+    "name": "No Invalid Links",
+    "description": "Checks for empty, javascript:, or malformed link hrefs",
+    "category": "links",
+    "weight": 1
+  },
+  {
+    "id": "links-tel-mailto",
+    "name": "Valid Tel & Mailto Links",
+    "description": "Checks that tel: and mailto: links have valid formats",
+    "category": "links",
+    "weight": 1
+  },
+  {
+    "id": "links-redirect-chains",
+    "name": "No Redirect Chains",
+    "description": "Checks that internal links do not go through multiple redirects",
+    "category": "links",
+    "weight": 1
+  },
+  {
+    "id": "links-orphan-pages",
+    "name": "Inbound Internal Links",
+    "description": "Measures how many internal pages link to this one; true zero-inbound orphans are covered by crawl-sitemap-orphan-urls",
+    "category": "links",
+    "weight": 6
+  },
+  {
+    "id": "links-localhost",
+    "name": "No Localhost Links",
+    "description": "Checks for links pointing to localhost, 127.0.0.1, or common development server ports",
+    "category": "links",
+    "weight": 8
+  },
+  {
+    "id": "links-local-file",
+    "name": "No Local File References",
+    "description": "Checks for file:// protocol links and absolute OS filesystem paths in href/src attributes",
+    "category": "links",
+    "weight": 8
+  },
+  {
+    "id": "links-broken-fragment",
+    "name": "No Broken Fragment Links",
+    "description": "Checks that internal fragment links (#id) reference existing elements on the page",
+    "category": "links",
+    "weight": 6
+  },
+  {
+    "id": "links-excessive",
+    "name": "Reasonable Link Count",
+    "description": "Checks that the page does not contain an excessive number of links",
+    "category": "links",
+    "weight": 5
+  },
+  {
+    "id": "links-onclick",
+    "name": "No Onclick Navigation",
+    "description": "Checks for elements using onclick handlers for navigation instead of proper href attributes",
+    "category": "links",
+    "weight": 5
+  },
+  {
+    "id": "links-whitespace-href",
+    "name": "No Whitespace in Hrefs",
+    "description": "Checks for links with whitespace-only or leading/trailing whitespace in href attributes",
+    "category": "links",
+    "weight": 4
+  },
+  {
+    "id": "links-non-http-protocol",
+    "name": "No Non-HTTP Protocol Links",
+    "description": "Checks for anchor links using protocols other than HTTP(S), tel: or mailto: (e.g. ftp:, file:, intent:)",
+    "category": "links",
+    "weight": 4
+  },
+  {
+    "id": "links-inbound-all-nofollow",
+    "name": "Inbound Links All Nofollow",
+    "description": "Warns when every internal link pointing to this page is nofollow, so no link equity reaches it",
+    "category": "links",
+    "weight": 2
+  },
+  {
+    "id": "links-inbound-mixed-follow",
+    "name": "Mixed Follow/Nofollow Inbound Links",
+    "description": "Warns when a page receives both followed and nofollowed internal links, suggesting inconsistent nofollow usage",
+    "category": "links",
+    "weight": 2
+  },
+  {
+    "id": "links-inbound-low-quality",
+    "name": "Inbound Links Passing No Link Equity",
+    "description": "Warns when every inbound internal link is nofollow or comes from a canonicalized page, so none pass link equity",
+    "category": "links",
+    "weight": 3
+  },
+  {
+    "id": "links-inbound-anchor-text",
+    "name": "Descriptive Inbound Anchor Text",
+    "description": "Warns when every followed internal link pointing to this page uses generic anchor text like \"click here\"",
+    "category": "links",
+    "weight": 2
+  },
+  {
+    "id": "links-nofollow-internal",
+    "name": "Nofollow On Internal Links",
+    "description": "Checks that same-host links do not carry rel=nofollow",
+    "category": "links",
+    "weight": 4
+  },
+  {
+    "id": "links-weak-inbound",
+    "name": "Single Inbound Link",
+    "description": "Checks that a non-entry page has more than one dofollow inbound internal link",
+    "category": "links",
+    "weight": 3
+  },
+  {
+    "id": "links-chrome-inbound",
+    "name": "Chrome-Only Inbound Links",
+    "description": "Checks that a page has at least one inbound internal link outside nav, header, and footer",
+    "category": "links",
+    "weight": 4
+  },
+  {
+    "id": "images-alt-present",
+    "name": "Image Alt Attribute Present",
+    "description": "Checks that all images have alt attributes for accessibility and SEO",
+    "category": "images",
+    "weight": 20
+  },
+  {
+    "id": "images-alt-quality",
+    "name": "Image Alt Text Quality",
+    "description": "Checks that image alt text is descriptive and not generic like \"image\" or \"photo\"",
+    "category": "images",
+    "weight": 15
+  },
+  {
+    "id": "images-dimensions",
+    "name": "Image Dimensions",
+    "description": "Checks that images have width and height attributes to prevent layout shift (CLS)",
+    "category": "images",
+    "weight": 15
+  },
+  {
+    "id": "images-lazy-loading",
+    "name": "Image Lazy Loading",
+    "description": "Checks that images below the fold use loading=\"lazy\" for better performance",
+    "category": "images",
+    "weight": 10
+  },
+  {
+    "id": "images-modern-format",
+    "name": "Modern Image Formats",
+    "description": "Checks that modern image formats like WebP or AVIF are used for better compression",
+    "category": "images",
+    "weight": 10
+  },
+  {
+    "id": "images-size",
+    "name": "Image File Size",
+    "description": "Checks that images are not excessively large (warns if estimated >200KB)",
+    "category": "images",
+    "weight": 10
+  },
+  {
+    "id": "images-responsive",
+    "name": "Responsive Images",
+    "description": "Checks that images use srcset or picture elements for responsive design",
+    "category": "images",
+    "weight": 10
+  },
+  {
+    "id": "images-broken",
+    "name": "No Broken Images",
+    "description": "Checks that all images are accessible (no 404 errors)",
+    "category": "images",
+    "weight": 15
+  },
+  {
+    "id": "images-figure-captions",
+    "name": "Figure Captions",
+    "description": "Checks that <figure> blocks pair their media with a <figcaption>",
+    "category": "images",
+    "weight": 5
+  },
+  {
+    "id": "images-filename-quality",
+    "name": "Image Filename Quality",
+    "description": "Checks for descriptive image filenames (not IMG_001.jpg)",
+    "category": "images",
+    "weight": 5
+  },
+  {
+    "id": "images-inline-svg-size",
+    "name": "Inline SVG Size",
+    "description": "Checks for large inline SVGs that bloat HTML (>5KB should be external)",
+    "category": "images",
+    "weight": 5
+  },
+  {
+    "id": "images-picture-element",
+    "name": "Picture Element Validation",
+    "description": "Validates that picture elements have required img fallback",
+    "category": "images",
+    "weight": 10
+  },
+  {
+    "id": "images-alt-length",
+    "name": "Image Alt Text Length",
+    "description": "Checks that image alt text is not excessively long (over 125 characters)",
+    "category": "images",
+    "weight": 6
+  },
+  {
+    "id": "images-background-seo",
+    "name": "Background Images SEO",
+    "description": "Checks for important images loaded as CSS background images (not crawlable by search engines)",
+    "category": "images",
+    "weight": 5
+  },
+  {
+    "id": "images-oversized-delivery",
+    "name": "Images Sized For Display",
+    "description": "Compares each image with the size it is displayed at and estimates the bytes wasted",
+    "category": "images",
+    "weight": 5,
+    "advisory": true,
+    "requiresRender": true
+  },
+  {
+    "id": "security-https",
+    "name": "HTTPS",
+    "description": "Checks that the page is served over HTTPS",
+    "category": "security",
+    "weight": 10
+  },
+  {
+    "id": "security-https-redirect",
+    "name": "HTTP to HTTPS Redirect",
+    "description": "Checks that HTTP requests redirect to HTTPS",
+    "category": "security",
+    "weight": 8
+  },
+  {
+    "id": "security-hsts",
+    "name": "HSTS Header",
+    "description": "Checks that Strict-Transport-Security header is present with appropriate settings",
+    "category": "security",
+    "weight": 6
+  },
+  {
+    "id": "security-csp",
+    "name": "Content-Security-Policy",
+    "description": "Checks that Content-Security-Policy header is present",
+    "category": "security",
+    "weight": 4
+  },
+  {
+    "id": "security-x-frame-options",
+    "name": "X-Frame-Options",
+    "description": "Checks that X-Frame-Options header is set to DENY or SAMEORIGIN to prevent clickjacking",
+    "category": "security",
+    "weight": 5
+  },
+  {
+    "id": "security-x-content-type-options",
+    "name": "X-Content-Type-Options",
+    "description": "Checks that X-Content-Type-Options is set to nosniff to prevent MIME type sniffing",
+    "category": "security",
+    "weight": 4
+  },
+  {
+    "id": "security-external-links",
+    "name": "External Link Security",
+    "description": "Checks external target=\"_blank\" links for noopener and noreferrer",
+    "category": "security",
+    "weight": 3
+  },
+  {
+    "id": "security-form-https",
+    "name": "Form HTTPS",
+    "description": "Flags forms that submit to an insecure http:// URL",
+    "category": "security",
+    "weight": 5
+  },
+  {
+    "id": "security-mixed-content",
+    "name": "Mixed Content",
+    "description": "Flags http:// subresources loaded by an HTTPS page",
+    "category": "security",
+    "weight": 8
+  },
+  {
+    "id": "security-permissions-policy",
+    "name": "Permissions-Policy",
+    "description": "Checks for Permissions-Policy header",
+    "category": "security",
+    "weight": 2
+  },
+  {
+    "id": "security-referrer-policy",
+    "name": "Referrer-Policy",
+    "description": "Checks that a Referrer-Policy is set by header or meta tag",
+    "category": "security",
+    "weight": 2
+  },
+  {
+    "id": "security-leaked-secrets",
+    "name": "Leaked Secrets",
+    "description": "Scans HTML and inline scripts for API keys, tokens and passwords left in public view",
+    "category": "security",
+    "weight": 10
+  },
+  {
+    "id": "security-password-http",
+    "name": "Password Input on HTTP",
+    "description": "Checks if password inputs are served over insecure HTTP",
+    "category": "security",
+    "weight": 10
+  },
+  {
+    "id": "security-protocol-relative",
+    "name": "Protocol-Relative URLs",
+    "description": "Checks for protocol-relative URLs (starting with //) in resource references",
+    "category": "security",
+    "weight": 6
+  },
+  {
+    "id": "security-ssl-expiry",
+    "name": "SSL Certificate Health",
+    "description": "Checks SSL health indicators via HSTS max-age as a proxy for certificate maintenance",
+    "category": "security",
+    "weight": 8
+  },
+  {
+    "id": "security-ssl-protocol",
+    "name": "TLS Protocol Configuration",
+    "description": "Checks TLS configuration quality through HSTS directives and security header indicators",
+    "category": "security",
+    "weight": 6
+  },
+  {
+    "id": "security-cookie-flags",
+    "name": "Cookie Security Flags",
+    "description": "Checks Set-Cookie headers for Secure, HttpOnly and SameSite attributes on session cookies",
+    "category": "security",
+    "weight": 10
+  },
+  {
+    "id": "security-cookie-lifetime",
+    "name": "Cookie Lifetime",
+    "description": "Flags cookies with excessive expiry beyond the 400-day browser cap",
+    "category": "security",
+    "weight": 4
+  },
+  {
+    "id": "security-coop",
+    "name": "Cross-Origin-Opener-Policy",
+    "description": "Checks that Cross-Origin-Opener-Policy isolates the page from windows that open it",
+    "category": "security",
+    "weight": 3
+  },
+  {
+    "id": "security-csp-xss",
+    "name": "CSP Strength Against XSS",
+    "description": "Checks that the Content-Security-Policy actually constrains script execution",
+    "category": "security",
+    "weight": 6
+  },
+  {
+    "id": "security-info-disclosure",
+    "name": "Software Version Disclosure",
+    "description": "Checks that response headers do not advertise the server software and its version",
+    "category": "security",
+    "weight": 3
+  },
+  {
+    "id": "security-paste-blocking",
+    "name": "Inputs Allow Pasting",
+    "description": "Checks that input fields do not prevent pasting",
+    "category": "security",
+    "weight": 2
+  },
+  {
+    "id": "security-trusted-types",
+    "name": "Trusted Types",
+    "description": "Checks that the Content-Security-Policy requires Trusted Types for DOM XSS sinks",
+    "category": "security",
+    "weight": 2
+  },
+  {
+    "id": "security-sri",
+    "name": "Subresource Integrity",
+    "description": "Checks that cross-origin scripts and stylesheets set an integrity hash",
+    "category": "security",
+    "weight": 3
+  },
+  {
+    "id": "security-obfuscated-script",
+    "name": "Obfuscated Inline Script",
+    "description": "Checks for a long, high-entropy inline script that calls eval, Function, or atob",
+    "category": "security",
+    "weight": 4
+  },
+  {
+    "id": "security-brand-impersonation",
+    "name": "Brand Sign-In Destination",
+    "description": "Checks that brand sign-in links point at the brand or stay on this host",
+    "category": "security",
+    "weight": 6
+  },
+  {
+    "id": "schema-present",
+    "name": "Structured Data Present",
+    "description": "Checks that JSON-LD or microdata structured data exists on the page",
+    "category": "schema",
+    "weight": 25
+  },
+  {
+    "id": "schema-valid",
+    "name": "Structured Data Valid JSON",
+    "description": "Checks that all JSON-LD scripts contain valid, parseable JSON",
+    "category": "schema",
+    "weight": 25
+  },
+  {
+    "id": "schema-type",
+    "name": "Structured Data Type Present",
+    "description": "Checks that JSON-LD structured data includes the required @type field",
+    "category": "schema",
+    "weight": 25
+  },
+  {
+    "id": "schema-required-fields",
+    "name": "Structured Data Required Fields",
+    "description": "Checks that JSON-LD structured data includes required fields based on @type",
+    "category": "schema",
+    "weight": 25
+  },
+  {
+    "id": "schema-article",
+    "name": "Article Schema",
+    "description": "Validates Article, NewsArticle, BlogPosting, TechArticle, and ScholarlyArticle schemas for required and recommended fields",
+    "category": "schema",
+    "weight": 12
+  },
+  {
+    "id": "schema-breadcrumb",
+    "name": "Breadcrumb Schema",
+    "description": "Validates BreadcrumbList schema presence on non-homepage pages and checks for proper itemListElement structure",
+    "category": "schema",
+    "weight": 8
+  },
+  {
+    "id": "schema-faq",
+    "name": "FAQ Schema",
+    "description": "Validates FAQPage schema for proper Question and Answer structure with required fields",
+    "category": "schema",
+    "weight": 8
+  },
+  {
+    "id": "schema-local-business",
+    "name": "LocalBusiness Schema",
+    "description": "Validates LocalBusiness, Restaurant, Store, and other local business schemas for required and recommended fields",
+    "category": "schema",
+    "weight": 10
+  },
+  {
+    "id": "schema-organization",
+    "name": "Organization Schema",
+    "description": "Validates Organization schema for brand knowledge panel eligibility",
+    "category": "schema",
+    "weight": 8
+  },
+  {
+    "id": "schema-product",
+    "name": "Product Schema",
+    "description": "Checks Product markup for the fields shopping rich results need",
+    "category": "schema",
+    "weight": 12
+  },
+  {
+    "id": "schema-review",
+    "name": "Review Schema",
+    "description": "Validates Review and AggregateRating schema for star ratings",
+    "category": "schema",
+    "weight": 10
+  },
+  {
+    "id": "schema-video",
+    "name": "Video Schema",
+    "description": "Validates VideoObject schema for video rich results",
+    "category": "schema",
+    "weight": 10
+  },
+  {
+    "id": "schema-website-search",
+    "name": "WebSite Search Schema",
+    "description": "Checks for WebSite schema with sitelinks searchbox eligibility",
+    "category": "schema",
+    "weight": 8
+  },
+  {
+    "id": "schema-entity-id",
+    "name": "Schema Entity @id",
+    "description": "Checks that Organization, WebSite, Person, and Business entities have an absolute @id",
+    "category": "schema",
+    "weight": 8
+  },
+  {
+    "id": "schema-rating-scope",
+    "name": "AggregateRating Scope",
+    "description": "Checks that AggregateRating is not on a legal or account URL and that ratingValue appears in visible text",
+    "category": "schema",
+    "weight": 8
+  },
+  {
+    "id": "schema-entity-conflict",
+    "name": "Schema Entity Conflicts",
+    "description": "Checks that one absolute @id is not declared with conflicting logos or phone numbers",
+    "category": "schema",
+    "weight": 6
+  },
+  {
+    "id": "schema-entity-dangling",
+    "name": "Dangling Schema References",
+    "description": "Checks that absolute publisher, author, and isPartOf @ids are declared somewhere in the crawl",
+    "category": "schema",
+    "weight": 6
+  },
+  {
+    "id": "schema-entity-type-drift",
+    "name": "Schema Type Drift",
+    "description": "Checks that one absolute @id keeps the same @type across the crawl",
+    "category": "schema",
+    "weight": 5
+  },
+  {
+    "id": "schema-entity-split",
+    "name": "Split Schema Identity",
+    "description": "Checks that one organization or person name is not published under two absolute @ids",
+    "category": "schema",
+    "weight": 6
+  },
+  {
+    "id": "social-og-title",
+    "name": "Open Graph Title",
+    "description": "Checks that a <meta property=\"og:title\"> tag exists in the document",
+    "category": "social",
+    "weight": 1
+  },
+  {
+    "id": "social-og-description",
+    "name": "Open Graph Description",
+    "description": "Checks that a <meta property=\"og:description\"> tag exists in the document",
+    "category": "social",
+    "weight": 1
+  },
+  {
+    "id": "social-og-image",
+    "name": "Open Graph Image",
+    "description": "Checks that a <meta property=\"og:image\"> tag exists with a valid URL",
+    "category": "social",
+    "weight": 1
+  },
+  {
+    "id": "social-og-image-size",
+    "name": "Open Graph Image Size",
+    "description": "Checks that og:image:width and og:image:height match the real size of the og:image",
+    "category": "social",
+    "weight": 1
+  },
+  {
+    "id": "social-twitter-card",
+    "name": "Twitter Card",
+    "description": "Checks that a <meta name=\"twitter:card\"> tag exists with a valid card type",
+    "category": "social",
+    "weight": 1
+  },
+  {
+    "id": "social-og-url",
+    "name": "Open Graph URL",
+    "description": "Checks that a <meta property=\"og:url\"> tag exists with a valid URL",
+    "category": "social",
+    "weight": 1
+  },
+  {
+    "id": "social-og-url-canonical",
+    "name": "Open Graph URL Matches Canonical",
+    "description": "Checks that og:url matches the canonical URL for consistent SEO signals",
+    "category": "social",
+    "weight": 1
+  },
+  {
+    "id": "social-share-buttons",
+    "name": "Social Share Buttons",
+    "description": "Looks for share buttons on articles and other content pages",
+    "category": "social",
+    "weight": 1
+  },
+  {
+    "id": "social-profiles",
+    "name": "Social Profile Links",
+    "description": "Checks for links to social media profiles in header, footer, or structured data",
+    "category": "social",
+    "weight": 1
+  },
+  {
+    "id": "social-og-image-reachable",
+    "name": "Share Image Loads",
+    "description": "Fetches og:image and twitter:image and checks they load, are images, are under 5 MB and are large enough",
+    "category": "social",
+    "weight": 5,
+    "advisory": true
+  },
+  {
+    "id": "social-meta-multiple",
+    "name": "Social Meta Declared Once",
+    "description": "Checks that each og:* and twitter:* property has one value (arrays such as og:image excepted)",
+    "category": "social",
+    "weight": 2,
+    "advisory": true
+  },
+  {
+    "id": "social-twitter-attribute",
+    "name": "Twitter Card Attribute",
+    "description": "Checks that twitter:* tags are declared with name=, as the card markup specifies",
+    "category": "social",
+    "weight": 1,
+    "advisory": true
+  },
+  {
+    "id": "social-duplicate-og",
+    "name": "Unique Share Title and Description",
+    "description": "Checks that og:title and og:description are not shared by other crawled pages",
+    "category": "social",
+    "weight": 3,
+    "advisory": true,
+    "options": {
+      "include_paginated": {
+        "type": "boolean",
+        "default": false,
+        "description": "Also compare later pages of a series, which repeat the first page by design"
+      },
+      "include_non_indexable": {
+        "type": "boolean",
+        "default": false,
+        "description": "Also compare noindex, robots-blocked and canonicalised pages"
+      }
+    }
+  },
+  {
+    "id": "content-word-count",
+    "name": "Word Count",
+    "description": "Counts the words in the main content and flags thin pages",
+    "category": "content",
+    "weight": 4
+  },
+  {
+    "id": "content-reading-level",
+    "name": "Reading Level",
+    "description": "Analyzes content readability using Flesch-Kincaid score",
+    "category": "content",
+    "weight": 3
+  },
+  {
+    "id": "content-keyword-stuffing",
+    "name": "Keyword Stuffing",
+    "description": "Flags body text that repeats one term far more than natural writing would",
+    "category": "content",
+    "weight": 5
+  },
+  {
+    "id": "content-article-links",
+    "name": "Article Link Density",
+    "description": "Checks that an article links to enough related pages, internal and external, for its length",
+    "category": "content",
+    "weight": 4
+  },
+  {
+    "id": "content-broken-html",
+    "name": "Broken HTML",
+    "description": "Checks for malformed HTML structure issues",
+    "category": "content",
+    "weight": 4
+  },
+  {
+    "id": "content-meta-in-body",
+    "name": "Meta Tags in Body",
+    "description": "Flags <meta> elements placed in <body>, where they have no effect",
+    "category": "content",
+    "weight": 8
+  },
+  {
+    "id": "content-mime-type",
+    "name": "MIME Type Validation",
+    "description": "Validates Content-Type header for correct MIME type and charset",
+    "category": "content",
+    "weight": 5
+  },
+  {
+    "id": "content-duplicate-description",
+    "name": "Duplicate Description",
+    "description": "Checks whether another crawled page uses the same meta description",
+    "category": "content",
+    "weight": 5,
+    "options": {
+      "include_paginated": {
+        "type": "boolean",
+        "default": false,
+        "description": "Also compare later pages of a series, which repeat the first page by design"
+      },
+      "include_non_indexable": {
+        "type": "boolean",
+        "default": false,
+        "description": "Also compare noindex, robots-blocked and canonicalised pages"
+      }
+    }
+  },
+  {
+    "id": "content-heading-hierarchy",
+    "name": "Heading Hierarchy",
+    "description": "Checks that headings follow proper hierarchy (h1 before h2 before h3) with no skipped levels",
+    "category": "content",
+    "weight": 1
+  },
+  {
+    "id": "content-heading-length",
+    "name": "Heading Content Length",
+    "description": "Checks that headings are between 10 and 70 characters",
+    "category": "content",
+    "weight": 1
+  },
+  {
+    "id": "content-heading-unique",
+    "name": "Unique Heading Content",
+    "description": "Checks that heading text is unique across the document",
+    "category": "content",
+    "weight": 1
+  },
+  {
+    "id": "content-text-html-ratio",
+    "name": "Text to HTML Ratio",
+    "description": "Checks the ratio of visible text content to total HTML size",
+    "category": "content",
+    "weight": 7
+  },
+  {
+    "id": "content-title-same-as-h1",
+    "name": "Title Same as H1",
+    "description": "Checks if the title tag and H1 heading are identical (should differ for keyword variety)",
+    "category": "content",
+    "weight": 6
+  },
+  {
+    "id": "content-title-same-as-description",
+    "name": "Title Same as Meta Description",
+    "description": "Checks if the title tag and meta description contain identical text (they should differ)",
+    "category": "content",
+    "weight": 4
+  },
+  {
+    "id": "content-title-pixel-width",
+    "name": "Title Pixel Width",
+    "description": "Estimates title tag pixel width to predict SERP truncation",
+    "category": "content",
+    "weight": 7
+  },
+  {
+    "id": "content-description-pixel-width",
+    "name": "Description Pixel Width",
+    "description": "Estimates meta description pixel width to predict SERP truncation",
+    "category": "content",
+    "weight": 6
+  },
+  {
+    "id": "content-duplicate-exact",
+    "name": "Exact Duplicate Content",
+    "description": "Detects exact duplicate content across crawled pages using content hashing",
+    "category": "content",
+    "weight": 8,
+    "options": {
+      "include_paginated": {
+        "type": "boolean",
+        "default": false,
+        "description": "Also compare later pages of a series, which repeat the first page by design"
+      },
+      "include_non_indexable": {
+        "type": "boolean",
+        "default": false,
+        "description": "Also compare noindex, robots-blocked and canonicalised pages"
+      }
+    }
+  },
+  {
+    "id": "content-duplicate-near",
+    "name": "Near-Duplicate Content",
+    "description": "Detects near-duplicate content across crawled pages using trigram similarity",
+    "category": "content",
+    "weight": 7,
+    "options": {
+      "include_paginated": {
+        "type": "boolean",
+        "default": false,
+        "description": "Also compare later pages of a series, which repeat the first page by design"
+      },
+      "include_non_indexable": {
+        "type": "boolean",
+        "default": false,
+        "description": "Also compare noindex, robots-blocked and canonicalised pages"
+      },
+      "fail_threshold": {
+        "type": "number",
+        "default": 0.8,
+        "min": 0.5,
+        "max": 1,
+        "description": "Fail above this similarity (0 to 1)"
+      },
+      "warn_threshold": {
+        "type": "number",
+        "default": 0.6,
+        "min": 0.5,
+        "max": 1,
+        "description": "Warn above this similarity (0 to 1)"
+      }
+    }
+  },
+  {
+    "id": "content-duplicate-h1",
+    "name": "Duplicate H1 Across Pages",
+    "description": "Detects pages whose h1 heading is the exact same text as another crawled page",
+    "category": "content",
+    "weight": 5,
+    "options": {
+      "include_paginated": {
+        "type": "boolean",
+        "default": false,
+        "description": "Also compare later pages of a series, which repeat the first page by design"
+      },
+      "include_non_indexable": {
+        "type": "boolean",
+        "default": false,
+        "description": "Also compare noindex, robots-blocked and canonicalised pages"
+      }
+    }
+  },
+  {
+    "id": "content-mojibake",
+    "name": "Mojibake In Visible Text",
+    "description": "Checks visible text for UTF-8 bytes that were decoded as Latin-1 or Windows-1252",
+    "category": "content",
+    "weight": 8
+  },
+  {
+    "id": "content-unrendered-markup",
+    "name": "Unrendered Markup",
+    "description": "Checks visible text for Markdown that was printed instead of rendered",
+    "category": "content",
+    "weight": 6
+  },
+  {
+    "id": "content-placeholder-text",
+    "name": "Placeholder Text",
+    "description": "Checks visible text for unrendered template syntax and TODO or FIXME notes",
+    "category": "content",
+    "weight": 8
+  },
+  {
+    "id": "content-stale-copyright",
+    "name": "Stale Copyright Year",
+    "description": "Warns when the copyright year in the footer has not been updated",
+    "category": "content",
+    "weight": 2
+  },
+  {
+    "id": "content-date-agreement",
+    "name": "Date Agreement",
+    "description": "Checks that schema datePublished, visible time elements, and a year in the URL agree",
+    "category": "content",
+    "weight": 5
+  },
+  {
+    "id": "content-hidden-text",
+    "name": "Hidden Text",
+    "description": "Checks for long text hidden with an inline style, excluding navigation, dialogs, and screen-reader text",
+    "category": "content",
+    "weight": 6
+  },
+  {
+    "id": "content-thin-vs-site",
+    "name": "Thin Versus Site Norm",
+    "description": "Checks that a page is not far shorter than the median page of the same kind",
+    "category": "content",
+    "weight": 4
+  },
+  {
+    "id": "content-title-pattern",
+    "name": "Title Template",
+    "description": "Checks that the page title follows the suffix most of the site uses",
+    "category": "content",
+    "weight": 3
+  },
+  {
+    "id": "a11y-aria-labels",
+    "name": "ARIA Labels",
+    "description": "Checks that buttons, links and other controls expose a name to assistive technology",
+    "category": "a11y",
+    "weight": 10
+  },
+  {
+    "id": "a11y-color-contrast",
+    "name": "Color Contrast",
+    "description": "Checks for potential color contrast issues",
+    "category": "a11y",
+    "weight": 8
+  },
+  {
+    "id": "a11y-focus-visible",
+    "name": "Focus Visible",
+    "description": "Flags CSS that removes or hides the keyboard focus outline",
+    "category": "a11y",
+    "weight": 8
+  },
+  {
+    "id": "a11y-form-labels",
+    "name": "Form Labels",
+    "description": "Checks that each form control is named by a label, not by placeholder text alone",
+    "category": "a11y",
+    "weight": 10
+  },
+  {
+    "id": "a11y-heading-order",
+    "name": "Heading Order",
+    "description": "Checks that heading levels do not skip",
+    "category": "a11y",
+    "weight": 8
+  },
+  {
+    "id": "a11y-landmark-regions",
+    "name": "Landmark Regions",
+    "description": "Checks for proper landmark regions (main, nav, header, footer)",
+    "category": "a11y",
+    "weight": 6
+  },
+  {
+    "id": "a11y-link-text",
+    "name": "Link Text",
+    "description": "Checks that link wording tells the reader where the link goes",
+    "category": "a11y",
+    "weight": 8
+  },
+  {
+    "id": "a11y-skip-link",
+    "name": "Skip Link",
+    "description": "Checks for a link that lets keyboard users jump straight to the main content",
+    "category": "a11y",
+    "weight": 6
+  },
+  {
+    "id": "a11y-table-headers",
+    "name": "Table Headers",
+    "description": "Checks that data tables mark their header cells with <th> and a scope",
+    "category": "a11y",
+    "weight": 6
+  },
+  {
+    "id": "a11y-touch-targets",
+    "name": "Touch Targets",
+    "description": "Looks for CSS signs that tap targets are smaller than touch guidelines allow",
+    "category": "a11y",
+    "weight": 6
+  },
+  {
+    "id": "a11y-video-captions",
+    "name": "Video Captions",
+    "description": "Checks that each video offers a caption track or a transcript",
+    "category": "a11y",
+    "weight": 8
+  },
+  {
+    "id": "a11y-zoom-disabled",
+    "name": "Zoom Disabled",
+    "description": "Flags a viewport setting that stops users from zooming in",
+    "category": "a11y",
+    "weight": 10
+  },
+  {
+    "id": "a11y-iframe-title",
+    "name": "Frame Titles",
+    "description": "Checks that <iframe> and <frame> elements have a title attribute",
+    "category": "a11y",
+    "weight": 5
+  },
+  {
+    "id": "a11y-object-alt",
+    "name": "Object Alternative Text",
+    "description": "Checks that <object> elements provide a text alternative",
+    "category": "a11y",
+    "weight": 3
+  },
+  {
+    "id": "a11y-empty-heading",
+    "name": "Headings Contain Content",
+    "description": "Checks that no heading element is empty or inaccessible",
+    "category": "a11y",
+    "weight": 5
+  },
+  {
+    "id": "a11y-input-image-alt",
+    "name": "Image Button Alt Text",
+    "description": "Flags <input type=\"image\"> buttons that have no alt text",
+    "category": "a11y",
+    "weight": 4
+  },
+  {
+    "id": "a11y-main-landmark",
+    "name": "Main Landmark",
+    "description": "Checks for a single <main> (or role=\"main\") landmark, no more and no fewer",
+    "category": "a11y",
+    "weight": 5
+  },
+  {
+    "id": "a11y-list-structure",
+    "name": "List Structure",
+    "description": "Checks that lists contain only list items and that items sit inside a list",
+    "category": "a11y",
+    "weight": 4
+  },
+  {
+    "id": "a11y-duplicate-id",
+    "name": "Unique Element IDs",
+    "description": "Checks that no ID is used more than once, which breaks ARIA and label references",
+    "category": "a11y",
+    "weight": 4
+  },
+  {
+    "id": "a11y-tabindex-positive",
+    "name": "No Positive Tabindex",
+    "description": "Checks that no element uses a tabindex greater than 0",
+    "category": "a11y",
+    "weight": 3
+  },
+  {
+    "id": "a11y-accesskey-unique",
+    "name": "Unique Access Keys",
+    "description": "Checks that no accesskey value is assigned to more than one element",
+    "category": "a11y",
+    "weight": 2
+  },
+  {
+    "id": "a11y-form-multiple-labels",
+    "name": "Single Label Per Field",
+    "description": "Checks that no form control is targeted by more than one <label>",
+    "category": "a11y",
+    "weight": 3
+  },
+  {
+    "id": "a11y-aria-valid",
+    "name": "Valid ARIA Roles and Attributes",
+    "description": "Checks that ARIA roles exist and aria-* attributes are spelled correctly",
+    "category": "a11y",
+    "weight": 5
+  },
+  {
+    "id": "a11y-aria-hidden-focusable",
+    "name": "aria-hidden Not Over Focusable Content",
+    "description": "Checks that aria-hidden is not on the body or wrapping focusable elements",
+    "category": "a11y",
+    "weight": 4
+  },
+  {
+    "id": "a11y-svg-img-alt",
+    "name": "SVG Image Alt Text",
+    "description": "Checks that SVGs with an img role have an accessible name",
+    "category": "a11y",
+    "weight": 3
+  },
+  {
+    "id": "a11y-presentation-role-conflict",
+    "name": "Presentation Role Conflicts",
+    "description": "Checks that role=\"none\"/\"presentation\" is not negated by ARIA or focusability",
+    "category": "a11y",
+    "weight": 3
+  },
+  {
+    "id": "a11y-valid-lang-element",
+    "name": "Valid Element Language Tags",
+    "description": "Checks that lang attributes on elements are well-formed BCP 47 tags",
+    "category": "a11y",
+    "weight": 2
+  },
+  {
+    "id": "a11y-redundant-alt",
+    "name": "Non-Redundant Alt Text",
+    "description": "Checks that image alt text does not duplicate adjacent link or caption text",
+    "category": "a11y",
+    "weight": 3
+  },
+  {
+    "id": "a11y-table-caption",
+    "name": "Table Captions",
+    "description": "Checks that data tables use <caption> rather than a spanning cell",
+    "category": "a11y",
+    "weight": 3
+  },
+  {
+    "id": "a11y-identical-links-purpose",
+    "name": "Identical Links Same Purpose",
+    "description": "Checks that links sharing the same text point to the same destination",
+    "category": "a11y",
+    "weight": 4
+  },
+  {
+    "id": "a11y-label-name-mismatch",
+    "name": "Accessible Name Matches Visible Label",
+    "description": "Checks that aria-label text contains the element visible text",
+    "category": "a11y",
+    "weight": 3
+  },
+  {
+    "id": "a11y-button-name",
+    "name": "Button Accessible Name",
+    "description": "Checks that buttons and role=button controls have an accessible name",
+    "category": "a11y",
+    "weight": 6
+  },
+  {
+    "id": "a11y-autocomplete",
+    "name": "Autocomplete Tokens",
+    "description": "Checks that email and tel inputs set the matching autocomplete token",
+    "category": "a11y",
+    "weight": 3
+  },
+  {
+    "id": "a11y-xml-lang-mismatch",
+    "name": "lang and xml:lang Mismatch",
+    "description": "Checks that lang and xml:lang on the html element name the same language",
+    "category": "a11y",
+    "weight": 3
+  },
+  {
+    "id": "a11y-aria-hidden-body",
+    "name": "aria-hidden on Document",
+    "description": "Checks that html and body are not aria-hidden",
+    "category": "a11y",
+    "weight": 8
+  },
+  {
+    "id": "a11y-aria-required",
+    "name": "Required ARIA Structure",
+    "description": "Checks that explicit ARIA widget roles have their required parent and child roles",
+    "category": "a11y",
+    "weight": 4
+  },
+  {
+    "id": "a11y-axe-names",
+    "name": "Accessible Names (axe)",
+    "description": "Accessibility problems with names and labels, found by axe-core in the rendered page",
+    "category": "a11y",
+    "weight": 3,
+    "advisory": true,
+    "requiresRender": true,
+    "options": {
+      "disable_axe_rules": {
+        "type": "string[]",
+        "default": [],
+        "description": "axe rule ids to leave out, for known exceptions"
+      }
+    }
+  },
+  {
+    "id": "a11y-axe-landmarks",
+    "name": "Landmarks (axe)",
+    "description": "Accessibility problems with landmarks, found by axe-core in the rendered page",
+    "category": "a11y",
+    "weight": 3,
+    "advisory": true,
+    "requiresRender": true,
+    "options": {
+      "disable_axe_rules": {
+        "type": "string[]",
+        "default": [],
+        "description": "axe rule ids to leave out, for known exceptions"
+      }
+    }
+  },
+  {
+    "id": "a11y-axe-keyboard",
+    "name": "Keyboard and Focus (axe)",
+    "description": "Accessibility problems with keyboard and focus, found by axe-core in the rendered page",
+    "category": "a11y",
+    "weight": 3,
+    "advisory": true,
+    "requiresRender": true,
+    "options": {
+      "disable_axe_rules": {
+        "type": "string[]",
+        "default": [],
+        "description": "axe rule ids to leave out, for known exceptions"
+      }
+    }
+  },
+  {
+    "id": "a11y-axe-tables",
+    "name": "Tables (axe)",
+    "description": "Accessibility problems with tables, found by axe-core in the rendered page",
+    "category": "a11y",
+    "weight": 3,
+    "advisory": true,
+    "requiresRender": true,
+    "options": {
+      "disable_axe_rules": {
+        "type": "string[]",
+        "default": [],
+        "description": "axe rule ids to leave out, for known exceptions"
+      }
+    }
+  },
+  {
+    "id": "a11y-axe-lists",
+    "name": "Lists (axe)",
+    "description": "Accessibility problems with lists, found by axe-core in the rendered page",
+    "category": "a11y",
+    "weight": 3,
+    "advisory": true,
+    "requiresRender": true,
+    "options": {
+      "disable_axe_rules": {
+        "type": "string[]",
+        "default": [],
+        "description": "axe rule ids to leave out, for known exceptions"
+      }
+    }
+  },
+  {
+    "id": "a11y-axe-media",
+    "name": "Media and Motion (axe)",
+    "description": "Accessibility problems with media and motion, found by axe-core in the rendered page",
+    "category": "a11y",
+    "weight": 3,
+    "advisory": true,
+    "requiresRender": true,
+    "options": {
+      "disable_axe_rules": {
+        "type": "string[]",
+        "default": [],
+        "description": "axe rule ids to leave out, for known exceptions"
+      }
+    }
+  },
+  {
+    "id": "a11y-axe-frames",
+    "name": "Frames (axe)",
+    "description": "Accessibility problems with frames, found by axe-core in the rendered page",
+    "category": "a11y",
+    "weight": 3,
+    "advisory": true,
+    "requiresRender": true,
+    "options": {
+      "disable_axe_rules": {
+        "type": "string[]",
+        "default": [],
+        "description": "axe rule ids to leave out, for known exceptions"
+      }
+    }
+  },
+  {
+    "id": "a11y-axe-aria",
+    "name": "ARIA Validity (axe)",
+    "description": "Accessibility problems with ARIA validity, found by axe-core in the rendered page",
+    "category": "a11y",
+    "weight": 3,
+    "advisory": true,
+    "requiresRender": true,
+    "options": {
+      "disable_axe_rules": {
+        "type": "string[]",
+        "default": [],
+        "description": "axe rule ids to leave out, for known exceptions"
+      }
+    }
+  },
+  {
+    "id": "a11y-axe-language",
+    "name": "Document Language (axe)",
+    "description": "Accessibility problems with document language, found by axe-core in the rendered page",
+    "category": "a11y",
+    "weight": 3,
+    "advisory": true,
+    "requiresRender": true,
+    "options": {
+      "disable_axe_rules": {
+        "type": "string[]",
+        "default": [],
+        "description": "axe rule ids to leave out, for known exceptions"
+      }
+    }
+  },
+  {
+    "id": "a11y-axe-other",
+    "name": "Other Accessibility (axe)",
+    "description": "Accessibility problems axe-core finds in the rendered page that no other rule covers",
+    "category": "a11y",
+    "weight": 3,
+    "advisory": true,
+    "requiresRender": true,
+    "options": {
+      "disable_axe_rules": {
+        "type": "string[]",
+        "default": [],
+        "description": "axe rule ids to leave out, for known exceptions"
+      }
+    }
+  },
+  {
+    "id": "i18n-lang-attribute",
+    "name": "Lang Attribute",
+    "description": "Checks that the <html> element has a valid lang attribute",
+    "category": "i18n",
+    "weight": 10
+  },
+  {
+    "id": "i18n-hreflang",
+    "name": "Hreflang Tags",
+    "description": "Checks for hreflang link elements for international targeting",
+    "category": "i18n",
+    "weight": 10
+  },
+  {
+    "id": "i18n-hreflang-return-links",
+    "name": "Hreflang Return Links",
+    "description": "Checks if hreflang annotations include self-referencing link for the current page",
+    "category": "i18n",
+    "weight": 12
+  },
+  {
+    "id": "i18n-hreflang-to-noindex",
+    "name": "Hreflang to Noindex Conflict",
+    "description": "Checks if page has both hreflang annotations and noindex directive",
+    "category": "i18n",
+    "weight": 10
+  },
+  {
+    "id": "i18n-hreflang-to-non-canonical",
+    "name": "Hreflang to Non-Canonical URL",
+    "description": "Checks if hreflang annotations point to non-canonical URLs",
+    "category": "i18n",
+    "weight": 10
+  },
+  {
+    "id": "i18n-hreflang-to-broken",
+    "name": "Hreflang to Broken URLs",
+    "description": "Checks hreflang URLs for malformed or obviously broken URLs",
+    "category": "i18n",
+    "weight": 10
+  },
+  {
+    "id": "i18n-hreflang-to-redirect",
+    "name": "Hreflang to Redirect",
+    "description": "Checks if hreflang URLs may trigger redirects (HTTP on HTTPS site)",
+    "category": "i18n",
+    "weight": 8
+  },
+  {
+    "id": "i18n-hreflang-conflicting",
+    "name": "Conflicting Hreflang Annotations",
+    "description": "Checks for hreflang conflicts: one language code pointing to multiple URLs, one URL targeted by multiple codes, or multiple self-referencing codes",
+    "category": "i18n",
+    "weight": 10
+  },
+  {
+    "id": "i18n-hreflang-relative-url",
+    "name": "Hreflang Relative URLs",
+    "description": "Checks that hreflang annotations use absolute URLs, not relative ones",
+    "category": "i18n",
+    "weight": 6
+  },
+  {
+    "id": "i18n-hreflang-x-default",
+    "name": "Hreflang Annotation Also X-Default",
+    "description": "Reports when an hreflang language annotation targets the same URL as x-default",
+    "category": "i18n",
+    "weight": 1
+  },
+  {
+    "id": "i18n-hreflang-lang-mismatch",
+    "name": "Hreflang Lang Mismatch",
+    "description": "Checks if page lang attribute matches hreflang self-reference language code",
+    "category": "i18n",
+    "weight": 8
+  },
+  {
+    "id": "i18n-hreflang-multiple-methods",
+    "name": "Hreflang Multiple Methods",
+    "description": "Checks if hreflang is specified via both HTML link tags and HTTP headers",
+    "category": "i18n",
+    "weight": 6
+  },
+  {
+    "id": "i18n-hreflang-incoming-invalid",
+    "name": "Invalid Incoming Hreflang Annotations",
+    "description": "Checks that hreflang annotations from other crawled pages targeting this URL use valid language/region codes",
+    "category": "i18n",
+    "weight": 8
+  },
+  {
+    "id": "crawl-schema-noindex-conflict",
+    "name": "Schema + Noindex Conflict",
+    "description": "Flags pages that carry rich-result markup but are set to noindex",
+    "category": "crawl",
+    "weight": 15
+  },
+  {
+    "id": "crawl-pagination-canonical",
+    "name": "Pagination Canonical",
+    "description": "Checks that paginated pages have self-referencing canonicals",
+    "category": "crawl",
+    "weight": 10
+  },
+  {
+    "id": "crawl-sitemap-domain",
+    "name": "Sitemap Domain Validation",
+    "description": "Flags sitemap entries whose host differs from the audited site",
+    "category": "crawl",
+    "weight": 15
+  },
+  {
+    "id": "crawl-noindex-in-sitemap",
+    "name": "Noindex in Sitemap",
+    "description": "Flags a noindex page that the sitemap still lists",
+    "category": "crawl",
+    "weight": 15
+  },
+  {
+    "id": "crawl-indexability-conflict",
+    "name": "Indexability Conflict",
+    "description": "Detects conflicts between robots.txt and noindex directives",
+    "category": "crawl",
+    "weight": 15
+  },
+  {
+    "id": "crawl-canonical-redirect",
+    "name": "Canonical Redirect Chain",
+    "description": "Checks that canonical URLs do not redirect",
+    "category": "crawl",
+    "weight": 15
+  },
+  {
+    "id": "crawl-sitemap-url-limit",
+    "name": "Sitemap URL Limit",
+    "description": "Checks if sitemap exceeds the 50,000 URL limit per file",
+    "category": "crawl",
+    "weight": 6
+  },
+  {
+    "id": "crawl-sitemap-size-limit",
+    "name": "Sitemap Size Limit",
+    "description": "Checks if sitemap exceeds the 50 MB uncompressed size limit",
+    "category": "crawl",
+    "weight": 5
+  },
+  {
+    "id": "crawl-sitemap-duplicate-urls",
+    "name": "Sitemap Duplicate URLs",
+    "description": "Checks for duplicate URLs in sitemap",
+    "category": "crawl",
+    "weight": 6
+  },
+  {
+    "id": "crawl-sitemap-orphan-urls",
+    "name": "Sitemap Orphan URLs",
+    "description": "Checks if sitemap contains URLs not linked from any crawled page",
+    "category": "crawl",
+    "weight": 7
+  },
+  {
+    "id": "crawl-blocked-resources",
+    "name": "Blocked Resources",
+    "description": "Checks if robots.txt blocks important CSS/JS resources",
+    "category": "crawl",
+    "weight": 7
+  },
+  {
+    "id": "crawl-blocked-images",
+    "name": "Blocked Images",
+    "description": "Flags image URLs that are disallowed by robots.txt",
+    "category": "crawl",
+    "weight": 7
+  },
+  {
+    "id": "crawl-crawl-delay",
+    "name": "Crawl Delay",
+    "description": "Checks for Crawl-delay directive in robots.txt",
+    "category": "crawl",
+    "weight": 5
+  },
+  {
+    "id": "crawl-sitemap-in-robotstxt",
+    "name": "Sitemap in robots.txt",
+    "description": "Checks if robots.txt references the sitemap",
+    "category": "crawl",
+    "weight": 6
+  },
+  {
+    "id": "crawl-pagination-broken",
+    "name": "Pagination Broken Links",
+    "description": "Checks if pagination rel=\"next\"/\"prev\" links have valid URLs",
+    "category": "crawl",
+    "weight": 6
+  },
+  {
+    "id": "crawl-pagination-loop",
+    "name": "Pagination Loop Detection",
+    "description": "Checks if pagination creates a loop by pointing back to the current page",
+    "category": "crawl",
+    "weight": 6
+  },
+  {
+    "id": "crawl-pagination-sequence",
+    "name": "Pagination Sequence Validation",
+    "description": "Checks if pagination follows proper sequence (next and prev are different)",
+    "category": "crawl",
+    "weight": 5
+  },
+  {
+    "id": "crawl-pagination-noindex",
+    "name": "Pagination Noindex Check",
+    "description": "Checks if paginated pages have noindex directive",
+    "category": "crawl",
+    "weight": 6
+  },
+  {
+    "id": "crawl-pagination-orphaned",
+    "name": "Pagination Orphaned",
+    "description": "Checks if paginated pages are missing rel=\"next\"/\"prev\" relationships",
+    "category": "crawl",
+    "weight": 5
+  },
+  {
+    "id": "crawl-sitemap-lastmod",
+    "name": "Sitemap lastmod Quality",
+    "description": "Checks sitemap <lastmod> values for invalid dates, future dates, and bulk-identical timestamps",
+    "category": "crawl",
+    "weight": 5
+  },
+  {
+    "id": "crawl-pagination-isolated",
+    "name": "Pagination URL Without Incoming Links",
+    "description": "Checks that paginated URLs receive at least one incoming internal link",
+    "category": "crawl",
+    "weight": 5
+  },
+  {
+    "id": "crawl-sitemap-non-200",
+    "name": "Non-200 URLs in Sitemap",
+    "description": "Cross-references sitemap URLs against crawled status codes; fails on 4xx/5xx, warns on 3xx and timed-out URLs",
+    "category": "crawl",
+    "weight": 10
+  },
+  {
+    "id": "crawl-sitemap-non-canonical",
+    "name": "Canonicalised URLs in Sitemap",
+    "description": "Flags sitemap URLs whose canonical link element resolves to a different URL",
+    "category": "crawl",
+    "weight": 7
+  },
+  {
+    "id": "crawl-sitemap-disallowed",
+    "name": "Disallowed URLs in Sitemap",
+    "description": "Flags sitemap URLs that robots.txt disallows, a direct contradiction of crawl signals",
+    "category": "crawl",
+    "weight": 7
+  },
+  {
+    "id": "crawl-sitemap-cross-duplicates",
+    "name": "URLs in Multiple Sitemaps",
+    "description": "Flags page URLs declared by more than one sitemap document",
+    "category": "crawl",
+    "weight": 2
+  },
+  {
+    "id": "crawl-canonical-to-noindex",
+    "name": "Canonical Points To Noindex URL",
+    "description": "Checks that the canonical target is not itself noindex",
+    "category": "crawl",
+    "weight": 8
+  },
+  {
+    "id": "crawl-canonical-to-disallowed",
+    "name": "Canonical Points To Disallowed URL",
+    "description": "Checks that the canonical target is not disallowed by robots.txt",
+    "category": "crawl",
+    "weight": 8
+  },
+  {
+    "id": "crawl-canonical-chain",
+    "name": "Canonical Chain",
+    "description": "Checks that the canonical target is not itself canonicalized to a different URL",
+    "category": "crawl",
+    "weight": 6
+  },
+  {
+    "id": "crawl-canonical-loop",
+    "name": "Canonical Loop",
+    "description": "Checks that following canonical targets does not loop back to a visited URL",
+    "category": "crawl",
+    "weight": 8
+  },
+  {
+    "id": "crawl-hreflang-to-noindex",
+    "name": "Hreflang To Noindex URLs",
+    "description": "Checks that outgoing hreflang annotations do not point to noindex URLs",
+    "category": "crawl",
+    "weight": 8
+  },
+  {
+    "id": "crawl-hreflang-to-disallowed",
+    "name": "Hreflang To Disallowed URLs",
+    "description": "Checks that outgoing hreflang annotations do not point to robots.txt-disallowed URLs",
+    "category": "crawl",
+    "weight": 7
+  },
+  {
+    "id": "crawl-hreflang-disallowed-target",
+    "name": "Disallowed URL Has Incoming Hreflang",
+    "description": "Checks that no other page points hreflang annotations at this robots.txt-disallowed page",
+    "category": "crawl",
+    "weight": 7
+  },
+  {
+    "id": "crawl-hreflang-incoming-conflict",
+    "name": "Conflicting Incoming Hreflang Annotations",
+    "description": "Checks that other crawled pages do not annotate this URL with conflicting hreflang codes",
+    "category": "crawl",
+    "weight": 7
+  },
+  {
+    "id": "crawl-hreflang-reciprocity",
+    "name": "Hreflang Reciprocity",
+    "description": "Checks that crawled hreflang targets annotate this page in return (return tags)",
+    "category": "crawl",
+    "weight": 6
+  },
+  {
+    "id": "crawl-isolated-url",
+    "name": "Isolated URL",
+    "description": "Checks that the page is reachable through ordinary internal links, not only canonicals, redirects or the sitemap",
+    "category": "crawl",
+    "weight": 8
+  },
+  {
+    "id": "crawl-canonical-form-drift",
+    "name": "Canonical Form Drift",
+    "description": "Checks that crawled canonicals agree on www, scheme, and trailing slash",
+    "category": "crawl",
+    "weight": 6
+  },
+  {
+    "id": "crawl-sitemap-date-drift",
+    "name": "Sitemap Date Drift",
+    "description": "Checks that sitemap lastmod and schema dateModified fall on the same day",
+    "category": "crawl",
+    "weight": 4
+  },
+  {
+    "id": "crawl-pdf-size",
+    "name": "Linked PDF Size",
+    "description": "Checks that linked PDF files are at most 10 MB",
+    "category": "crawl",
+    "weight": 3
+  },
+  {
+    "id": "crawl-indexable-not-in-sitemap",
+    "name": "Indexable Page In Sitemap",
+    "description": "Checks that crawled pages search engines can index are listed in the XML sitemap",
+    "category": "crawl",
+    "weight": 5,
+    "advisory": true
+  },
+  {
+    "id": "url-slug-keywords",
+    "name": "Slug Keywords",
+    "description": "Checks if URL slug contains relevant keywords rather than generic identifiers",
+    "category": "url",
+    "weight": 15
+  },
+  {
+    "id": "url-stop-words",
+    "name": "URL Stop Words",
+    "description": "Flags common stop words (a, an, the, of, etc.) in URL slugs that add length without SEO value",
+    "category": "url",
+    "weight": 10
+  },
+  {
+    "id": "url-uppercase",
+    "name": "Uppercase Letters in URL",
+    "description": "Checks if URL path contains uppercase letters which can cause duplicate content issues",
+    "category": "url",
+    "weight": 5
+  },
+  {
+    "id": "url-underscores",
+    "name": "Underscores in URL",
+    "description": "Checks if URL path uses underscores instead of hyphens; Google recommends hyphens as word separators",
+    "category": "url",
+    "weight": 4
+  },
+  {
+    "id": "url-double-slash",
+    "name": "Double Slashes in URL Path",
+    "description": "Checks for double slashes in the URL path which indicate malformed URLs",
+    "category": "url",
+    "weight": 5
+  },
+  {
+    "id": "url-spaces",
+    "name": "Spaces in URL",
+    "description": "Checks for encoded spaces (%20) or literal spaces in the URL",
+    "category": "url",
+    "weight": 6
+  },
+  {
+    "id": "url-non-ascii",
+    "name": "Non-ASCII Characters in URL",
+    "description": "Checks for non-ASCII characters in the URL path that may cause encoding issues",
+    "category": "url",
+    "weight": 4
+  },
+  {
+    "id": "url-length",
+    "name": "URL Length",
+    "description": "Checks if the full URL length is within recommended limits for SEO",
+    "category": "url",
+    "weight": 5
+  },
+  {
+    "id": "url-repetitive-path",
+    "name": "Repetitive Path Segments",
+    "description": "Checks for consecutive duplicate segments in the URL path (e.g., /blog/blog/)",
+    "category": "url",
+    "weight": 4
+  },
+  {
+    "id": "url-parameters",
+    "name": "Excessive URL Parameters",
+    "description": "Checks for excessive query parameters that can fragment crawl budget and dilute page authority",
+    "category": "url",
+    "weight": 5
+  },
+  {
+    "id": "url-session-ids",
+    "name": "Session IDs in URL",
+    "description": "Checks for session identifiers in the URL that cause duplicate content and security issues",
+    "category": "url",
+    "weight": 7
+  },
+  {
+    "id": "url-tracking-params",
+    "name": "Tracking Parameters in URL",
+    "description": "Checks for common tracking parameters (UTM, gclid, fbclid, etc.) that create duplicate URL variations",
+    "category": "url",
+    "weight": 5
+  },
+  {
+    "id": "url-internal-search",
+    "name": "Internal Search URL",
+    "description": "Checks if the URL appears to be an internal search results page that should be noindexed",
+    "category": "url",
+    "weight": 4
+  },
+  {
+    "id": "url-http-https-duplicate",
+    "name": "HTTP/HTTPS Canonical Mismatch",
+    "description": "Checks if the canonical URL uses a different protocol (HTTP vs HTTPS) than the page URL",
+    "category": "url",
+    "weight": 4
+  },
+  {
+    "id": "mobile-font-size",
+    "name": "Mobile Font Size",
+    "description": "Checks for readable font sizes on mobile devices",
+    "category": "mobile",
+    "weight": 15
+  },
+  {
+    "id": "mobile-horizontal-scroll",
+    "name": "Horizontal Scroll",
+    "description": "Flags elements likely to overflow a phone screen sideways",
+    "category": "mobile",
+    "weight": 15
+  },
+  {
+    "id": "mobile-interstitials",
+    "name": "Intrusive Interstitials",
+    "description": "Detects potentially intrusive mobile popups and overlays",
+    "category": "mobile",
+    "weight": 10
+  },
+  {
+    "id": "mobile-viewport-width",
+    "name": "Viewport Fixed Width",
+    "description": "Checks if viewport meta tag sets a fixed width instead of device-width",
+    "category": "mobile",
+    "weight": 10
+  },
+  {
+    "id": "mobile-multiple-viewports",
+    "name": "Multiple Viewport Tags",
+    "description": "Checks for multiple viewport meta tags which can cause confusion",
+    "category": "mobile",
+    "weight": 8
+  },
+  {
+    "id": "mobile-image-maps",
+    "name": "Image Maps",
+    "description": "Checks for <map>/<area> image maps, which are not mobile-friendly",
+    "category": "mobile",
+    "weight": 8
+  },
+  {
+    "id": "mobile-viewport-content",
+    "name": "Viewport Meta Content",
+    "description": "Checks the viewport meta tag for width, initial-scale, and minimum-scale directives",
+    "category": "mobile",
+    "weight": 10
+  },
+  {
+    "id": "mobile-parity-content",
+    "name": "Mobile Content Parity",
+    "description": "Checks that the mobile render contains as much body content as desktop",
+    "category": "mobile",
+    "weight": 10,
+    "requiresRender": true
+  },
+  {
+    "id": "mobile-parity-title",
+    "name": "Mobile Title & Description Parity",
+    "description": "Checks that the title and meta description match between mobile and desktop",
+    "category": "mobile",
+    "weight": 8,
+    "requiresRender": true
+  },
+  {
+    "id": "mobile-parity-canonical",
+    "name": "Mobile Canonical Parity",
+    "description": "Checks that the canonical URL matches between mobile and desktop",
+    "category": "mobile",
+    "weight": 8,
+    "requiresRender": true
+  },
+  {
+    "id": "mobile-parity-structured-data",
+    "name": "Mobile Structured Data Parity",
+    "description": "Checks that JSON-LD structured data is present on mobile as well as desktop",
+    "category": "mobile",
+    "weight": 8,
+    "requiresRender": true
+  },
+  {
+    "id": "mobile-parity-links",
+    "name": "Mobile Internal Link Parity",
+    "description": "Checks that mobile exposes a comparable number of internal links to desktop",
+    "category": "mobile",
+    "weight": 6,
+    "requiresRender": true
+  },
+  {
+    "id": "mobile-separate-urls",
+    "name": "Separate Mobile URL",
+    "description": "Checks that a declared mobile alternate URL loads and names this page as its canonical",
+    "category": "mobile",
+    "weight": 5,
+    "advisory": true
+  },
+  {
+    "id": "legal-cookie-consent",
+    "name": "Cookie Consent",
+    "description": "Checks for cookie consent mechanism presence",
+    "category": "legal",
+    "weight": 15
+  },
+  {
+    "id": "eeat-about-page",
+    "name": "About Page",
+    "description": "Looks for a link to an About or company page",
+    "category": "eeat",
+    "weight": 8
+  },
+  {
+    "id": "eeat-affiliate-disclosure",
+    "name": "Affiliate Disclosure",
+    "description": "Checks that pages with affiliate or sponsored links disclose them",
+    "category": "eeat",
+    "weight": 5
+  },
+  {
+    "id": "eeat-author-byline",
+    "name": "Author Bylines",
+    "description": "Checks that articles name the person who wrote them",
+    "category": "eeat",
+    "weight": 8
+  },
+  {
+    "id": "eeat-author-expertise",
+    "name": "Author Expertise",
+    "description": "Looks for author credentials, bios and profile links that show expertise",
+    "category": "eeat",
+    "weight": 8
+  },
+  {
+    "id": "eeat-citations",
+    "name": "Citations",
+    "description": "Checks whether the content links out to authoritative sources for its claims",
+    "category": "eeat",
+    "weight": 6
+  },
+  {
+    "id": "eeat-contact-page",
+    "name": "Contact Page",
+    "description": "Looks for a contact page that offers more than one way to get in touch",
+    "category": "eeat",
+    "weight": 8
+  },
+  {
+    "id": "eeat-content-dates",
+    "name": "Content Dates",
+    "description": "Checks that content shows when it was published and last updated",
+    "category": "eeat",
+    "weight": 8
+  },
+  {
+    "id": "eeat-disclaimers",
+    "name": "Disclaimers",
+    "description": "Checks that YMYL content, such as health or finance advice, carries a disclaimer",
+    "category": "eeat",
+    "weight": 4
+  },
+  {
+    "id": "eeat-editorial-policy",
+    "name": "Editorial Policy",
+    "description": "Looks for a published editorial policy or content guidelines page",
+    "category": "eeat",
+    "weight": 4
+  },
+  {
+    "id": "eeat-physical-address",
+    "name": "Physical Address",
+    "description": "Looks for a street address in the page text or its schema",
+    "category": "eeat",
+    "weight": 6
+  },
+  {
+    "id": "eeat-privacy-policy",
+    "name": "Privacy Policy",
+    "description": "Checks that a privacy policy is linked, ideally from the footer",
+    "category": "eeat",
+    "weight": 8
+  },
+  {
+    "id": "eeat-terms-of-service",
+    "name": "Terms of Service",
+    "description": "Checks that a terms of service page is linked",
+    "category": "eeat",
+    "weight": 6
+  },
+  {
+    "id": "eeat-trust-signals",
+    "name": "Trust Signals",
+    "description": "Looks for reviews, certifications, security badges and press mentions",
+    "category": "eeat",
+    "weight": 6
+  },
+  {
+    "id": "eeat-ymyl-detection",
+    "name": "YMYL Detection",
+    "description": "Tells whether a page covers YMYL topics such as health, finance, law or safety",
+    "category": "eeat",
+    "weight": 5
+  },
+  {
+    "id": "eeat-geo-meta",
+    "name": "Geo Meta Tags",
+    "description": "Checks that a page with local-business schema also sets a geo meta tag",
+    "category": "eeat",
+    "weight": 2
+  },
+  {
+    "id": "eeat-nap-consistency",
+    "name": "NAP Consistency",
+    "description": "Checks that one organization name keeps a single phone number and address across the crawl",
+    "category": "eeat",
+    "weight": 4
+  },
+  {
+    "id": "redirect-meta-refresh",
+    "name": "No Meta Refresh Redirect",
+    "description": "Checks for meta refresh redirects that should use server-side 301 redirects",
+    "category": "redirect",
+    "weight": 15
+  },
+  {
+    "id": "redirect-javascript",
+    "name": "No JavaScript Redirects",
+    "description": "Checks for JavaScript-based redirects that search engines may not follow",
+    "category": "redirect",
+    "weight": 12
+  },
+  {
+    "id": "redirect-http-refresh",
+    "name": "No HTTP Refresh Header",
+    "description": "Checks for the non-standard Refresh HTTP header that should use 301/302 status codes",
+    "category": "redirect",
+    "weight": 10
+  },
+  {
+    "id": "redirect-loop",
+    "name": "No Redirect Loops",
+    "description": "Checks that the redirect chain does not contain loops",
+    "category": "redirect",
+    "weight": 15
+  },
+  {
+    "id": "redirect-type",
+    "name": "Redirect Type",
+    "description": "Checks that redirects use permanent (301/308) status codes for SEO",
+    "category": "redirect",
+    "weight": 12
+  },
+  {
+    "id": "redirect-broken",
+    "name": "No Broken Redirects",
+    "description": "Checks that redirect chains resolve to a valid (200) page",
+    "category": "redirect",
+    "weight": 15
+  },
+  {
+    "id": "redirect-resource",
+    "name": "No HTTP Resource Redirects",
+    "description": "Checks that HTTPS pages do not reference HTTP resources that cause redirect chains",
+    "category": "redirect",
+    "weight": 10
+  },
+  {
+    "id": "redirect-case-normalization",
+    "name": "URL Case Normalization",
+    "description": "Checks that URLs are properly normalized by case to avoid duplicate content",
+    "category": "redirect",
+    "weight": 8
+  },
+  {
+    "id": "redirect-resource-broken",
+    "name": "No Broken Resource Redirects",
+    "description": "Checks that redirected page resources do not resolve to a 4xx or 5xx status",
+    "category": "redirect",
+    "weight": 12,
+    "requiresRender": true
+  },
+  {
+    "id": "redirect-resource-loop",
+    "name": "No Resource Redirect Loops",
+    "description": "Checks that page resources are not caught in redirect loops",
+    "category": "redirect",
+    "weight": 12,
+    "requiresRender": true
+  },
+  {
+    "id": "redirect-resource-chain",
+    "name": "No Resource Redirect Chains",
+    "description": "Checks that page resources do not resolve through multi-hop redirect chains",
+    "category": "redirect",
+    "weight": 8,
+    "requiresRender": true
+  },
+  {
+    "id": "geo-semantic-html",
+    "name": "Semantic HTML Structure",
+    "description": "Checks if the page uses semantic HTML5 elements that help AI systems understand content structure",
+    "category": "geo",
+    "weight": 25
+  },
+  {
+    "id": "geo-content-structure",
+    "name": "Content Structure for AI",
+    "description": "Checks if the page has clear content structure for AI extraction (main area, heading hierarchy, paragraphs, structured data)",
+    "category": "geo",
+    "weight": 25
+  },
+  {
+    "id": "geo-ai-bot-access",
+    "name": "AI Bot Access",
+    "description": "Checks whether robots.txt blocks AI answer engines (OAI-SearchBot, PerplexityBot, ClaudeBot, Google-Extended). Training-only crawlers such as GPTBot are reported but not penalised.",
+    "category": "geo",
+    "weight": 20
+  },
+  {
+    "id": "geo-llms-txt",
+    "name": "llms.txt Reference",
+    "description": "Checks if the page references an llms.txt file for AI discoverability (emerging standard)",
+    "category": "geo",
+    "weight": 15
+  },
+  {
+    "id": "geo-schema-drift",
+    "name": "Schema Content Drift",
+    "description": "Compares JSON-LD structured data against visible page content for consistency",
+    "category": "geo",
+    "weight": 15
+  },
+  {
+    "id": "geo-content-signals",
+    "name": "Content-Signal Policy",
+    "description": "Checks robots.txt Content-Signal syntax and contradictions with training-crawler blocks",
+    "category": "geo",
+    "weight": 6
+  },
+  {
+    "id": "geo-noai-signals",
+    "name": "AI Opt-Out Directives",
+    "description": "Reports noai and noimageai in robots meta tags and the X-Robots-Tag header",
+    "category": "geo",
+    "weight": 1
+  },
+  {
+    "id": "geo-agents-md",
+    "name": "AGENTS.md",
+    "description": "Checks that the origin publishes an AGENTS.md file rather than an HTML fallback",
+    "category": "geo",
+    "weight": 2
+  },
+  {
+    "id": "geo-well-known",
+    "name": "Well-Known Agent Manifest",
+    "description": "Checks for an MCP or agent-card manifest under .well-known",
+    "category": "geo",
+    "weight": 1
+  },
+  {
+    "id": "geo-rsl-license",
+    "name": "Robots License Target",
+    "description": "Checks that a robots.txt License URL resolves to a license document",
+    "category": "geo",
+    "weight": 4
+  },
+  {
+    "id": "geo-markdown-response",
+    "name": "Markdown Response",
+    "description": "Checks that the origin can serve a Markdown representation of its root",
+    "category": "geo",
+    "weight": 2
+  },
+  {
+    "id": "geo-markdown-page",
+    "name": "Markdown For This URL",
+    "description": "Checks that a non-root URL has a Markdown representation",
+    "category": "geo",
+    "weight": 1
+  },
+  {
+    "id": "geo-pay-per-crawl",
+    "name": "Pay-Per-Crawl Response",
+    "description": "Checks that an HTTP 402 response includes payment terms",
+    "category": "geo",
+    "weight": 3
+  },
+  {
+    "id": "htmlval-missing-doctype",
+    "name": "DOCTYPE Declaration",
+    "description": "Checks that the HTML document starts with a <!DOCTYPE> declaration",
+    "category": "htmlval",
+    "weight": 15
+  },
+  {
+    "id": "htmlval-missing-charset",
+    "name": "Charset Declaration",
+    "description": "Checks for a <meta charset> or Content-Type meta tag in the document head",
+    "category": "htmlval",
+    "weight": 15
+  },
+  {
+    "id": "htmlval-invalid-head",
+    "name": "Valid Head Elements",
+    "description": "Checks that <head> contains only valid metadata elements",
+    "category": "htmlval",
+    "weight": 10
+  },
+  {
+    "id": "htmlval-noscript-in-head",
+    "name": "Noscript in Head",
+    "description": "Checks that <noscript> inside <head> contains only permitted elements (link, style, meta)",
+    "category": "htmlval",
+    "weight": 5
+  },
+  {
+    "id": "htmlval-multiple-heads",
+    "name": "Single Head Element",
+    "description": "Checks that the document contains only one <head> element",
+    "category": "htmlval",
+    "weight": 10
+  },
+  {
+    "id": "htmlval-size-limit",
+    "name": "HTML Document Size",
+    "description": "Checks that the HTML document size is within reasonable limits",
+    "category": "htmlval",
+    "weight": 8
+  },
+  {
+    "id": "htmlval-lorem-ipsum",
+    "name": "No Placeholder Text",
+    "description": "Checks for lorem ipsum and other placeholder text in the page content",
+    "category": "htmlval",
+    "weight": 5
+  },
+  {
+    "id": "htmlval-multiple-titles",
+    "name": "Single Title Element",
+    "description": "Checks that the document contains at most one <title> element",
+    "category": "htmlval",
+    "weight": 12
+  },
+  {
+    "id": "htmlval-multiple-descriptions",
+    "name": "Single Meta Description",
+    "description": "Checks that the document contains at most one <meta name=\"description\"> element",
+    "category": "htmlval",
+    "weight": 10
+  },
+  {
+    "id": "htmlval-title-outside-head",
+    "name": "Title Element Inside Head",
+    "description": "Checks that no <title> element appears outside of <head>",
+    "category": "htmlval",
+    "weight": 12
+  },
+  {
+    "id": "htmlval-base-url",
+    "name": "Valid Base URL",
+    "description": "Checks that the document has at most one <base> element with a valid href",
+    "category": "htmlval",
+    "weight": 6
+  },
+  {
+    "id": "htmlval-body-structure",
+    "name": "Document Structure",
+    "description": "Checks the raw source for a second <body>, a <body> before <html>, and content before <head>",
+    "category": "htmlval",
+    "weight": 5,
+    "advisory": true
+  },
+  {
+    "id": "js-rendered-title",
+    "name": "Rendered Title Present",
+    "description": "Checks that a <title> tag exists in the rendered DOM after JavaScript execution",
+    "category": "js",
+    "weight": 10,
+    "requiresRender": true
+  },
+  {
+    "id": "js-rendered-description",
+    "name": "Rendered Meta Description Present",
+    "description": "Checks that a meta description exists in the rendered DOM after JavaScript execution",
+    "category": "js",
+    "weight": 8,
+    "requiresRender": true
+  },
+  {
+    "id": "js-rendered-h1",
+    "name": "Rendered H1 Present",
+    "description": "Checks that an H1 heading exists in the rendered DOM after JavaScript execution",
+    "category": "js",
+    "weight": 8,
+    "requiresRender": true
+  },
+  {
+    "id": "js-rendered-canonical",
+    "name": "Rendered Canonical Present",
+    "description": "Checks that a canonical link tag exists in the rendered DOM after JavaScript execution",
+    "category": "js",
+    "weight": 8,
+    "requiresRender": true
+  },
+  {
+    "id": "js-canonical-mismatch",
+    "name": "Canonical Mismatch (Raw vs Rendered)",
+    "description": "Checks if the canonical URL differs between raw HTML and rendered DOM",
+    "category": "js",
+    "weight": 10,
+    "requiresRender": true
+  },
+  {
+    "id": "js-noindex-mismatch",
+    "name": "Noindex/Nofollow Mismatch (Raw vs Rendered)",
+    "description": "Checks if the noindex or nofollow directives change between raw HTML and rendered DOM",
+    "category": "js",
+    "weight": 10,
+    "requiresRender": true
+  },
+  {
+    "id": "js-title-modified",
+    "name": "Title Modified by JavaScript",
+    "description": "Checks if the page title is modified by JavaScript execution",
+    "category": "js",
+    "weight": 8,
+    "requiresRender": true
+  },
+  {
+    "id": "js-description-modified",
+    "name": "Meta Description Modified by JavaScript",
+    "description": "Checks if the meta description is modified by JavaScript execution",
+    "category": "js",
+    "weight": 7,
+    "requiresRender": true
+  },
+  {
+    "id": "js-h1-modified",
+    "name": "H1 Modified by JavaScript",
+    "description": "Checks if the H1 heading is modified by JavaScript execution",
+    "category": "js",
+    "weight": 7,
+    "requiresRender": true
+  },
+  {
+    "id": "js-rendered-content",
+    "name": "Rendered Content Dependency",
+    "description": "Checks if significant content is only present after JavaScript rendering",
+    "category": "js",
+    "weight": 8,
+    "requiresRender": true
+  },
+  {
+    "id": "js-rendered-links",
+    "name": "Rendered Links Dependency",
+    "description": "Checks if important links are only present after JavaScript rendering",
+    "category": "js",
+    "weight": 7,
+    "requiresRender": true
+  },
+  {
+    "id": "js-blocked-resources",
+    "name": "Blocked JavaScript Resources",
+    "description": "Checks if JavaScript resources may be blocked by robots.txt",
+    "category": "js",
+    "weight": 7
+  },
+  {
+    "id": "js-ssr-check",
+    "name": "Server-Side Rendering Check",
+    "description": "Checks if the page uses SSR or relies on client-side rendering only",
+    "category": "js",
+    "weight": 10
+  },
+  {
+    "id": "js-console-errors",
+    "name": "JavaScript Console Errors",
+    "description": "Reports uncaught JavaScript exceptions and console errors captured while rendering the page",
+    "category": "js",
+    "weight": 8,
+    "requiresRender": true
+  },
+  {
+    "id": "js-failed-requests",
+    "name": "Failed Resource Requests",
+    "description": "Reports scripts, stylesheets and other subresources that failed to load while rendering",
+    "category": "js",
+    "weight": 8,
+    "requiresRender": true
+  },
+  {
+    "id": "js-document-write",
+    "name": "No document.write()",
+    "description": "Checks that inline scripts do not use document.write()",
+    "category": "js",
+    "weight": 7
+  },
+  {
+    "id": "js-ajax-crawling-scheme",
+    "name": "AJAX Crawling Scheme",
+    "description": "Flags #! links and the fragment meta tag of the AJAX crawling scheme, which Google no longer supports",
+    "category": "js",
+    "weight": 5,
+    "advisory": true
+  }
+]

@@ -1,0 +1,1037 @@
+{
+  "referenceCommit": "f43ba12d65898cea8f043ec2d87fc413c4ca9e0c",
+  "cases": [
+    {
+      "id": "content-mojibake",
+      "html": "<p>That\u00e2\u20ac\u2122s broken</p>",
+      "url": "https://example.com/page",
+      "expected": {
+        "ruleId": "content-mojibake",
+        "status": "fail",
+        "message": "Visible text contains encoding corruption (1 sample)",
+        "score": 0,
+        "details": {
+          "samples": [
+            "That\u00e2\u20ac\u2122s broken"
+          ],
+          "recommendation": "Serve the HTML as UTF-8 and re-save the source as UTF-8. Typical corruption is a curly quote or accented letter decoded as Latin-1."
+        }
+      }
+    },
+    {
+      "id": "content-unrendered-markup",
+      "html": "<p>Read **this** text.</p>",
+      "url": "https://example.com/page",
+      "expected": {
+        "ruleId": "content-unrendered-markup",
+        "status": "warn",
+        "message": "Visible text contains unrendered Markdown: **this**",
+        "score": 50,
+        "details": {
+          "samples": [
+            "**this**"
+          ],
+          "recommendation": "Render the field as HTML before publishing, or stop storing Markdown in a plain-text slot."
+        }
+      }
+    },
+    {
+      "id": "content-unrendered-markup",
+      "html": "<pre>**this**</pre>",
+      "url": "https://example.com/page",
+      "expected": {
+        "ruleId": "content-unrendered-markup",
+        "status": "pass",
+        "message": "No unrendered Markdown in visible text",
+        "score": 100,
+        "details": {
+          "samples": []
+        }
+      }
+    },
+    {
+      "id": "content-placeholder-text",
+      "html": "<p>TODO: fix this copy</p>",
+      "url": "https://example.com/page",
+      "expected": {
+        "ruleId": "content-placeholder-text",
+        "status": "warn",
+        "message": "Visible text contains author notes: TODO: fix this copy",
+        "score": 50,
+        "details": {
+          "templates": [],
+          "notes": [
+            "TODO: fix this copy"
+          ],
+          "recommendation": "Remove TODO and FIXME notes from published copy."
+        }
+      }
+    },
+    {
+      "id": "content-date-agreement",
+      "html": "<script type=\"application/ld+json\">{\"@type\":\"Article\",\"datePublished\":\"2020-01-01\"}</script><time datetime=\"2021-01-01\">New</time>",
+      "url": "https://example.com/page",
+      "expected": {
+        "ruleId": "content-date-agreement",
+        "status": "warn",
+        "message": "schema datePublished 2020 is not among visible time years 2021",
+        "score": 50,
+        "details": {
+          "sources": [
+            {
+              "name": "schema datePublished",
+              "year": 2020
+            },
+            {
+              "name": "time datetime",
+              "year": 2021
+            }
+          ],
+          "recommendation": "Make datePublished, the visible time element, and the year in the URL the same published year. Keep dateModified separate."
+        }
+      }
+    },
+    {
+      "id": "content-hidden-text",
+      "html": "<p style=\"display: none\">A long hidden text block that should be visible to search engines as well as visitors. A long hidden text block that should be visible to search engines as well as visitors. A long hidden text block that should be visible to search engines as well as visitors. </p>",
+      "url": "https://example.com/page",
+      "expected": {
+        "ruleId": "content-hidden-text",
+        "status": "warn",
+        "message": "1 block(s) of text are hidden with an inline style",
+        "score": 50,
+        "details": {
+          "samples": [
+            "A long hidden text block that should be visible to search engines as well as visitors. A long hidden text block that sho"
+          ],
+          "recommendation": "Remove text that is hidden from visitors. Screen-reader text should use a dedicated class such as sr-only, which this rule ignores."
+        }
+      }
+    },
+    {
+      "id": "content-meta-in-body",
+      "html": "<body><div itemscope><meta itemprop=\"name\" content=\"Product\"></div></body>",
+      "url": "https://example.com/page",
+      "expected": {
+        "ruleId": "content-meta-in-body",
+        "status": "pass",
+        "message": "All meta elements are correctly placed in document head",
+        "score": 100,
+        "details": {
+          "checkedElements": [
+            "<meta>",
+            "<title>",
+            "<link rel=\"canonical\">",
+            "<link rel=\"icon\">"
+          ]
+        }
+      }
+    },
+    {
+      "id": "content-broken-html",
+      "html": "<button aria-label=\"Save\"></button><h2></h2>",
+      "url": "https://example.com/page",
+      "expected": {
+        "ruleId": "content-broken-html",
+        "status": "warn",
+        "message": "HTML structure issues found: 1 problem",
+        "score": 50,
+        "details": {
+          "issueCount": 1,
+          "criticalCount": 0,
+          "minorCount": 1,
+          "issues": [
+            {
+              "type": "empty-element",
+              "element": "<h2>",
+              "details": "Empty heading element"
+            }
+          ],
+          "categories": {
+            "duplicate-id": 0,
+            "invalid-nesting": 0,
+            "missing-attribute": 0,
+            "empty-element": 1,
+            "accessibility": 0,
+            "deprecated-element": 0
+          },
+          "impact": "Minor HTML issues may affect accessibility or cause subtle rendering problems",
+          "recommendation": "Fix the markup errors listed. A browser often repairs broken HTML silently; a crawler reading the raw source may not."
+        }
+      }
+    },
+    {
+      "id": "content-title-same-as-h1",
+      "html": "<title>Hello WORLD</title><h1>Hello world</h1>",
+      "url": "https://example.com/page",
+      "expected": {
+        "ruleId": "content-title-same-as-h1",
+        "status": "warn",
+        "message": "Title tag and H1 heading are identical",
+        "score": 50,
+        "details": {
+          "title": "Hello WORLD",
+          "h1": "Hello world",
+          "normalizedTitle": "hello world",
+          "normalizedH1": "hello world",
+          "impact": "Identical title and H1 miss an opportunity for keyword variety in SERPs",
+          "recommendation": "Differentiate the title from the H1. For example, add your brand name to the title or use a slightly different phrasing to target additional keywords."
+        }
+      }
+    },
+    {
+      "id": "content-title-same-as-description",
+      "html": "<title>Hello world</title><meta name=\"description\" content=\" Hello world \">",
+      "url": "https://example.com/page",
+      "expected": {
+        "ruleId": "content-title-same-as-description",
+        "status": "warn",
+        "message": "Title tag and meta description are identical",
+        "score": 50,
+        "details": {
+          "title": "Hello world",
+          "description": "Hello world",
+          "impact": "Identical title and description waste the SERP snippet and give searchers no additional context",
+          "recommendation": "Write a distinct meta description that expands on the title and encourages clicks from search results"
+        }
+      }
+    },
+    {
+      "id": "content-title-pixel-width",
+      "html": "<title>Long title with upper and lower case characters Long title with upper and lower case characters Long title with upper and lower case characters </title>",
+      "url": "https://example.com/page",
+      "expected": {
+        "ruleId": "content-title-pixel-width",
+        "status": "fail",
+        "message": "Title will be truncated in SERP: estimated 998px (max ~580px)",
+        "score": 0,
+        "details": {
+          "title": "Long title with upper and lower case characters Long title with upper and lower case characters Long title with upper and lower case characters",
+          "estimatedWidth": 998,
+          "characterCount": 143,
+          "thresholds": {
+            "good": 580,
+            "warn": 620
+          },
+          "impact": "Truncated titles hide important keywords and reduce click-through rates in search results",
+          "recommendation": "Shorten the title to fit within 580px. Move the most important keywords to the beginning."
+        }
+      }
+    },
+    {
+      "id": "schema-present",
+      "html": "<div itemscope itemtype=\"https://schema.org/Product\"></div>",
+      "url": "https://example.com/page",
+      "expected": {
+        "ruleId": "schema-present",
+        "status": "warn",
+        "message": "Structured data found (Microdata), but consider using JSON-LD for better compatibility",
+        "score": 50,
+        "details": {
+          "jsonLdCount": 0,
+          "microdataCount": 1,
+          "rdfaCount": 0,
+          "formats": [
+            "Microdata"
+          ],
+          "recommendation": "JSON-LD is recommended over microdata and RDFa"
+        }
+      }
+    },
+    {
+      "id": "schema-valid",
+      "html": "<script type=\"application/ld+json\">{}</script>",
+      "url": "https://example.com/page",
+      "expected": {
+        "ruleId": "schema-valid",
+        "status": "pass",
+        "message": "All 1 JSON-LD script(s) contain valid JSON",
+        "score": 100,
+        "details": {
+          "totalScripts": 1,
+          "validCount": 1,
+          "invalidCount": 0
+        }
+      }
+    },
+    {
+      "id": "schema-valid",
+      "html": "<script type=\"application/ld+json\"></script>",
+      "url": "https://example.com/page",
+      "expected": {
+        "ruleId": "schema-valid",
+        "status": "fail",
+        "message": "All 1 JSON-LD script(s) contain invalid JSON",
+        "score": 0,
+        "details": {
+          "totalScripts": 1,
+          "validCount": 0,
+          "invalidCount": 1,
+          "invalidScripts": [
+            {
+              "scriptIndex": 0,
+              "error": "Empty JSON-LD script"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "schema-type",
+      "html": "<script type=\"application/ld+json\">{\"@graph\":[{\"@type\":[\"Article\",\"NewsArticle\"]},{\"@type\":\"Unknown\"}]}</script>",
+      "url": "https://example.com/page",
+      "expected": {
+        "ruleId": "schema-type",
+        "status": "pass",
+        "message": "All 1 JSON-LD script(s) have @type: Article, NewsArticle, Unknown",
+        "score": 100,
+        "details": {
+          "totalScripts": 1,
+          "scriptsWithType": 1,
+          "types": [
+            "Article",
+            "NewsArticle",
+            "Unknown"
+          ],
+          "recognizedTypes": [
+            "Article",
+            "NewsArticle"
+          ]
+        }
+      }
+    },
+    {
+      "id": "schema-required-fields",
+      "html": "<script type=\"application/ld+json\">{\"@type\":\"Organization\",\"name\":\"Acme\"}</script>",
+      "url": "https://example.com/page",
+      "expected": {
+        "ruleId": "schema-required-fields",
+        "status": "warn",
+        "message": "All required fields present, but 5 recommended field(s) missing",
+        "score": 50,
+        "details": {
+          "typesChecked": 1,
+          "totalMissingRequired": 0,
+          "totalMissingRecommended": 5,
+          "recommendations": [
+            "Organization: consider adding url, logo, contactPoint, sameAs, address"
+          ],
+          "validations": [
+            {
+              "type": "Organization",
+              "missingRequired": [],
+              "missingRecommended": [
+                "url",
+                "logo",
+                "contactPoint",
+                "sameAs",
+                "address"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "schema-faq",
+      "html": "<script type=\"application/ld+json\">{\"@type\":\"FAQPage\",\"mainEntity\":[{\"@type\":\"Question\",\"name\":\"Why?\",\"acceptedAnswer\":{\"@type\":\"Answer\",\"text\":\"Because\"}}]}</script>",
+      "url": "https://example.com/page",
+      "expected": {
+        "ruleId": "schema-faq",
+        "status": "pass",
+        "message": "Valid FAQPage schema found with 1 question(s)",
+        "score": 100,
+        "details": {
+          "faqPagesFound": 1,
+          "questionsFound": 1
+        }
+      }
+    },
+    {
+      "id": "schema-entity-id",
+      "html": "<script type=\"application/ld+json\">{\"@graph\":[{\"@type\":\"Organization\",\"@id\":\"#organization\",\"name\":\"Acme\"},{\"@type\":\"Person\",\"name\":\"Jane\"}]}</script>",
+      "url": "https://example.com/page",
+      "expected": {
+        "ruleId": "schema-entity-id",
+        "status": "warn",
+        "message": "Person missing @id. relative @id: Organization @id #organization",
+        "score": 50,
+        "details": {
+          "missing": [
+            "Person"
+          ],
+          "relative": [
+            "Organization @id #organization"
+          ],
+          "recommendation": "Give each Organization, WebSite, and Person one absolute @id, such as https://example.com/#organization, and reuse that URL on every page."
+        }
+      }
+    },
+    {
+      "id": "schema-breadcrumb",
+      "html": "<div typeof=\"BreadcrumbList\"><div property=\"itemListElement\"></div><div property=\"itemListElement\"></div></div>",
+      "url": "https://example.com/page",
+      "expected": {
+        "ruleId": "schema-breadcrumb",
+        "status": "pass",
+        "message": "Valid BreadcrumbList schema found with proper structure (RDFa)",
+        "score": 100,
+        "details": {
+          "breadcrumbsFound": 1,
+          "syntax": [
+            "RDFa"
+          ],
+          "isHomepage": false
+        }
+      }
+    },
+    {
+      "id": "schema-organization",
+      "html": "<script type=\"application/ld+json\">{\"@type\":\"Organization\",\"name\":\"Acme\",\"logo\":\"/logo.png\"}</script>",
+      "url": "https://example.com/page",
+      "expected": {
+        "ruleId": "schema-organization",
+        "status": "warn",
+        "message": "Organization schema valid with suggestions",
+        "score": 50,
+        "details": {
+          "orgCount": 1,
+          "warnings": [
+            "logo should be absolute URL",
+            "consider adding sameAs with social media profiles",
+            "consider adding url, sameAs, contactPoint, address"
+          ]
+        }
+      }
+    },
+    {
+      "id": "schema-local-business",
+      "html": "<script type=\"application/ld+json\">{\"@type\":\"LocalBusiness\",\"name\":\"Acme\",\"address\":{\"streetAddress\":\"1 Main St\",\"addressLocality\":\"London\"}}</script>",
+      "url": "https://example.com/page",
+      "expected": {
+        "ruleId": "schema-local-business",
+        "status": "warn",
+        "message": "LocalBusiness schema has warnings: LocalBusiness: missing recommended fields: telephone, openingHours, geo, priceRange, image, url",
+        "score": 50,
+        "details": {
+          "businessesFound": 1,
+          "warnings": [
+            "LocalBusiness: missing recommended fields: telephone, openingHours, geo, priceRange, image, url"
+          ]
+        }
+      }
+    },
+    {
+      "id": "eeat-about-page",
+      "html": "<header><nav><a href=\"/about\">About Us</a></nav></header>",
+      "url": "https://example.com/page",
+      "expected": {
+        "ruleId": "eeat-about-page",
+        "status": "pass",
+        "score": 100,
+        "message": "About page link found in navigation",
+        "details": {
+          "hasAboutPage": true,
+          "inNavigation": true,
+          "links": [
+            {
+              "href": "/about",
+              "text": "About Us",
+              "location": "navigation"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "eeat-contact-page",
+      "html": "<footer><a href=\"/contact\">Contact</a><a href=\"mailto:hi@example.com\">Email</a><a href=\"tel:5551234567\">Phone</a></footer>",
+      "url": "https://example.com/page",
+      "expected": {
+        "ruleId": "eeat-contact-page",
+        "status": "pass",
+        "score": 100,
+        "message": "Contact page found with 2 contact methods",
+        "details": {
+          "hasContactPage": true,
+          "contactMethods": [
+            "email",
+            "phone"
+          ],
+          "links": [
+            {
+              "href": "/contact",
+              "text": "Contact",
+              "location": "footer"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "eeat-privacy-policy",
+      "html": "<footer><a href=\"/privacy\">Privacy policy</a></footer>",
+      "url": "https://example.com/page",
+      "expected": {
+        "ruleId": "eeat-privacy-policy",
+        "status": "pass",
+        "score": 100,
+        "message": "Privacy policy link found in footer (1 link)",
+        "details": {
+          "hasPrivacyPolicy": true,
+          "inFooter": true,
+          "hasSchemaMarkup": false,
+          "links": [
+            {
+              "href": "/privacy",
+              "text": "Privacy policy",
+              "location": "footer"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "eeat-terms-of-service",
+      "html": "<button>Add to Cart</button>",
+      "url": "https://example.com/page",
+      "expected": {
+        "ruleId": "eeat-terms-of-service",
+        "status": "warn",
+        "score": 50,
+        "message": "No terms of service link found - recommended for this site type",
+        "details": {
+          "hasTermsOfService": false,
+          "siteType": "e-commerce",
+          "recommendation": "Add a link to your terms of service in the footer of every page"
+        }
+      }
+    },
+    {
+      "id": "eeat-author-byline",
+      "html": "<div class=\"byline\">Jane Smith</div>",
+      "url": "https://example.com/page",
+      "expected": {
+        "ruleId": "eeat-author-byline",
+        "status": "pass",
+        "message": "Author byline found (1 signal)",
+        "score": 100,
+        "details": {
+          "signals": [
+            "Byline element (.byline): \"Jane Smith\""
+          ],
+          "impact": "A named author is one of the clearest E-E-A-T signals a page can give"
+        }
+      }
+    },
+    {
+      "id": "eeat-author-expertise",
+      "html": "<div class=\"author-bio\">Dr. Jane Smith, PhD, is a board-certified professional with 15 years of experience.</div>",
+      "url": "https://example.com/page",
+      "expected": {
+        "ruleId": "eeat-author-expertise",
+        "status": "pass",
+        "score": 100,
+        "message": "Author expertise signals found (1 indicator)",
+        "details": {
+          "signals": [
+            "Credentials found: PhD, board-certified, 15 years of experience..."
+          ],
+          "credentials": [
+            "PhD",
+            "board-certified",
+            "15 years of experience",
+            "certified professional"
+          ],
+          "socialLinks": [],
+          "hasAuthorBio": false,
+          "hasAuthorLink": false,
+          "recommendation": "Consider adding more expertise indicators: credentials, detailed bio, social profiles"
+        }
+      }
+    },
+    {
+      "id": "eeat-affiliate-disclosure",
+      "html": "<a href=\"https://www.amazon.com/product?tag=affiliate\">Buy</a>",
+      "url": "https://example.com/page",
+      "expected": {
+        "ruleId": "eeat-affiliate-disclosure",
+        "status": "warn",
+        "score": 50,
+        "message": "1 affiliate link found without disclosure - FTC requires clear disclosure",
+        "details": {
+          "hasAffiliateLinks": true,
+          "affiliateLinkCount": 1,
+          "hasDisclosure": false,
+          "affiliateLinks": [
+            {
+              "href": "https://www.amazon.com/product?tag=affiliate",
+              "type": "url-param"
+            }
+          ],
+          "recommendation": "Add a clear affiliate disclosure near the top of content. Example: \"This post contains affiliate links. We may earn a commission at no extra cost to you.\""
+        }
+      }
+    },
+    {
+      "id": "eeat-affiliate-disclosure",
+      "html": "<p>This post contains affiliate links. We may earn a commission.</p><a href=\"https://www.amazon.com/product?tag=affiliate\">Buy</a>",
+      "url": "https://example.com/page",
+      "expected": {
+        "ruleId": "eeat-affiliate-disclosure",
+        "status": "pass",
+        "score": 100,
+        "message": "Affiliate disclosure found",
+        "details": {
+          "hasAffiliateLinks": true,
+          "affiliateLinkCount": 1,
+          "hasDisclosure": true,
+          "hasFtcMention": false,
+          "hasDisclosurePage": false,
+          "isProminentDisclosure": false,
+          "disclosures": [
+            {
+              "location": "body",
+              "text": "affiliate link"
+            }
+          ],
+          "affiliateLinks": [
+            {
+              "href": "https://www.amazon.com/product?tag=affiliate",
+              "type": "url-param"
+            }
+          ],
+          "recommendation": "Consider making disclosure more prominent (near top of content)"
+        }
+      }
+    },
+    {
+      "id": "eeat-editorial-policy",
+      "html": "<article>Our editorial team writes this. Reviewed by experts.</article>",
+      "url": "https://example.com/page",
+      "expected": {
+        "ruleId": "eeat-editorial-policy",
+        "status": "pass",
+        "score": 100,
+        "message": "Editorial signals found (factCheck, process) but no dedicated policy page",
+        "details": {
+          "hasEditorialPolicy": false,
+          "signals": [
+            "factCheck",
+            "process"
+          ],
+          "recommendation": "Consider creating a dedicated editorial policy page explaining your content standards"
+        }
+      }
+    },
+    {
+      "id": "eeat-physical-address",
+      "html": "<address>Our office is somewhere nice.</address>",
+      "url": "https://example.com/page",
+      "expected": {
+        "ruleId": "eeat-physical-address",
+        "status": "pass",
+        "score": 100,
+        "message": "No physical address found (may not be required for this site type)",
+        "details": {
+          "hasAddress": false,
+          "isBusinessSite": false,
+          "recommendation": "Consider adding a physical address if you operate a business to build trust"
+        }
+      }
+    },
+    {
+      "id": "eeat-physical-address",
+      "html": "<footer><address>123 Main Street, Springfield, IL 62701</address></footer>",
+      "url": "https://example.com/page",
+      "expected": {
+        "ruleId": "eeat-physical-address",
+        "status": "pass",
+        "score": 100,
+        "message": "Physical address found",
+        "details": {
+          "hasAddress": true,
+          "hasSchemaMarkup": false,
+          "hasGoogleMaps": false,
+          "addresses": [
+            {
+              "source": "HTML (address)",
+              "value": "123 Main Street, Springfield, IL 62701"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "eeat-trust-signals",
+      "html": "<p>Trusted by 1000 customers. Rated 5 stars. Money-back guarantee.</p>",
+      "url": "https://example.com/page",
+      "expected": {
+        "ruleId": "eeat-trust-signals",
+        "status": "pass",
+        "score": 100,
+        "message": "Strong trust signals: 3 types of social proof found",
+        "details": {
+          "signalCount": 3,
+          "signalTypes": [
+            "reviews",
+            "media",
+            "payment"
+          ],
+          "signals": {
+            "reviews": [
+              "Text: \"5 stars\""
+            ],
+            "media": [
+              "Text: \"Trusted by\""
+            ],
+            "payment": [
+              "Text: \"Money-back guarantee\""
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "eeat-ymyl-detection",
+      "html": "<main>Doctors treat medical conditions in a hospital. Health symptoms need treatment. A physician can diagnose a disease.</main>",
+      "url": "https://example.com/page",
+      "expected": {
+        "ruleId": "eeat-ymyl-detection",
+        "status": "pass",
+        "score": 100,
+        "message": "YMYL content detected: Health & Medical (low confidence)",
+        "details": {
+          "isYMYL": true,
+          "categories": [
+            "Health & Medical"
+          ],
+          "confidence": "low",
+          "categoryDetails": {
+            "health": {
+              "matches": 6,
+              "threshold": 5
+            },
+            "financial": {
+              "matches": 0,
+              "threshold": 4
+            },
+            "legal": {
+              "matches": 0,
+              "threshold": 4
+            },
+            "safety": {
+              "matches": 0,
+              "threshold": 3
+            },
+            "news": {
+              "matches": 0,
+              "threshold": 3
+            }
+          },
+          "recommendation": "YMYL content requires strong E-E-A-T signals: author credentials, citations, disclaimers"
+        }
+      }
+    },
+    {
+      "id": "eeat-disclaimers",
+      "html": "<main>Doctors treat medical conditions in a hospital. Health symptoms need treatment. A physician can diagnose a disease.</main>",
+      "url": "https://example.com/page",
+      "expected": {
+        "ruleId": "eeat-disclaimers",
+        "status": "warn",
+        "score": 50,
+        "message": "YMYL content (Health & Medical) without appropriate disclaimers",
+        "details": {
+          "isYMYL": true,
+          "ymylCategories": [
+            "Health & Medical"
+          ],
+          "confidence": "low",
+          "disclaimers": [],
+          "recommendation": "Add medical disclaimer: \"This content is for informational purposes only and is not a substitute for professional medical advice\""
+        }
+      }
+    },
+    {
+      "id": "eeat-disclaimers",
+      "html": "<main>Doctors treat medical conditions in a hospital. Health symptoms need treatment. A physician can diagnose a disease.</main><small>This is not medical advice. Consult your doctor.</small>",
+      "url": "https://example.com/page",
+      "expected": {
+        "ruleId": "eeat-disclaimers",
+        "status": "pass",
+        "score": 100,
+        "message": "Appropriate disclaimers found for YMYL content (Health & Medical)",
+        "details": {
+          "isYMYL": true,
+          "ymylCategories": [
+            "Health & Medical"
+          ],
+          "disclaimers": [
+            {
+              "type": "medical",
+              "text": "Consult your doctor"
+            }
+          ],
+          "hasDisclaimerSection": true
+        }
+      }
+    },
+    {
+      "id": "geo-schema-drift",
+      "html": "<script type=\"application/ld+json\">{\"@type\":\"Article\",\"headline\":\"Invisible headline\"}</script><p>Other content</p>",
+      "url": "https://example.com/page",
+      "expected": {
+        "ruleId": "geo-schema-drift",
+        "status": "fail",
+        "message": "Schema name/headline not found in visible page content",
+        "score": 0,
+        "details": {
+          "jsonLdCount": 1,
+          "parsedSchemas": 1,
+          "totalChecks": 1,
+          "consistentFields": [],
+          "driftFields": [
+            {
+              "field": "name/headline",
+              "schemaValue": "Invisible headline"
+            }
+          ],
+          "recommendation": "Ensure the name or headline in your JSON-LD matches text that actually appears on the page"
+        }
+      }
+    },
+    {
+      "id": "geo-noai-signals",
+      "html": "<meta name=\"robots\" content=\"noai,noimageai\">",
+      "url": "https://example.com/page",
+      "expected": {
+        "ruleId": "geo-noai-signals",
+        "status": "pass",
+        "message": "AI opt-out declared: noai, noimageai",
+        "score": 100,
+        "details": {
+          "directives": [
+            "noai",
+            "noimageai"
+          ]
+        }
+      }
+    },
+    {
+      "id": "social-twitter-card",
+      "html": "<meta name=\"twitter:card\" content=\"invalid\">",
+      "url": "https://example.com/page",
+      "expected": {
+        "ruleId": "social-twitter-card",
+        "status": "warn",
+        "message": "Twitter card type \"invalid\" is not a recognized type. Valid types: summary, summary_large_image, app, player",
+        "score": 50,
+        "details": {
+          "twitterCard": "invalid",
+          "isValidType": false,
+          "validTypes": [
+            "summary",
+            "summary_large_image",
+            "app",
+            "player"
+          ]
+        }
+      }
+    },
+    {
+      "id": "social-og-image",
+      "html": "<meta name=\"og:image\" content=\"https://example.com/image.png\">",
+      "url": "https://example.com/page",
+      "expected": {
+        "ruleId": "social-og-image",
+        "status": "warn",
+        "message": "Open Graph image is present but declared as <meta name=\"og:image\">; the Open Graph protocol specifies <meta property=\"og:image\">",
+        "score": 50,
+        "details": {
+          "found": true,
+          "ogImage": "https://example.com/image.png",
+          "isValidUrl": true,
+          "attribute": "name"
+        }
+      }
+    },
+    {
+      "id": "social-og-url-canonical",
+      "html": "<meta property=\"og:url\" content=\"https://example.com/page/\"><link rel=\"canonical\" href=\"https://example.com/page\">",
+      "url": "https://example.com/page",
+      "expected": {
+        "ruleId": "social-og-url-canonical",
+        "status": "pass",
+        "message": "og:url matches canonical URL",
+        "score": 100,
+        "details": {
+          "hasOgUrl": true,
+          "hasCanonical": true,
+          "ogUrl": "https://example.com/page/",
+          "canonical": "https://example.com/page",
+          "match": true
+        }
+      }
+    },
+    {
+      "id": "social-meta-multiple",
+      "html": "<meta property=\"og:title\" content=\"A\"><meta property=\"og:title\" content=\"B\">",
+      "url": "https://example.com/page",
+      "expected": {
+        "ruleId": "social-meta-multiple",
+        "status": "warn",
+        "message": "Declared more than once with different values: og:title",
+        "score": 50,
+        "details": {
+          "conflicting": [
+            {
+              "property": "og:title",
+              "values": [
+                "A",
+                "B"
+              ]
+            }
+          ],
+          "recommendation": "Keep one tag per property; platforms pick differently when there are several."
+        }
+      }
+    },
+    {
+      "id": "social-share-buttons",
+      "html": "<a href=\"https://facebook.com/sharer/x\">Facebook</a><a href=\"https://twitter.com/intent/tweet\">Twitter</a>",
+      "url": "https://example.com/page",
+      "expected": {
+        "ruleId": "social-share-buttons",
+        "status": "pass",
+        "message": "Found share buttons for 2 platforms: Facebook, Twitter/X",
+        "score": 100,
+        "details": {
+          "hasShareButtons": true,
+          "platformCount": 2,
+          "platforms": [
+            "Facebook",
+            "Twitter/X"
+          ],
+          "shareLinks": [
+            "https://facebook.com/sharer/x",
+            "https://twitter.com/intent/tweet"
+          ]
+        }
+      }
+    },
+    {
+      "id": "social-profiles",
+      "html": "<footer><a href=\"https://facebook.com/acme\">F</a><a href=\"https://instagram.com/acme\">I</a><a href=\"https://linkedin.com/company/acme\">L</a></footer>",
+      "url": "https://example.com/page",
+      "expected": {
+        "ruleId": "social-profiles",
+        "status": "pass",
+        "message": "Found links to 3 social profiles: Facebook, Instagram, LinkedIn",
+        "score": 100,
+        "details": {
+          "hasProfiles": true,
+          "profileCount": 3,
+          "profiles": [
+            {
+              "platform": "Facebook",
+              "url": "https://facebook.com/acme"
+            },
+            {
+              "platform": "Instagram",
+              "url": "https://instagram.com/acme"
+            },
+            {
+              "platform": "LinkedIn",
+              "url": "https://linkedin.com/company/acme"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "legal-cookie-consent",
+      "html": "<button>Accept all cookies</button>",
+      "url": "https://example.com/page",
+      "expected": {
+        "ruleId": "legal-cookie-consent",
+        "status": "pass",
+        "score": 100,
+        "message": "Cookie consent mechanism detected (1 indicator)",
+        "details": {
+          "detected": [
+            "Button: \"Accept all cookies...\""
+          ],
+          "hasConsent": true
+        }
+      }
+    },
+    {
+      "id": "content-mime-type",
+      "html": "<meta charset=\"utf-8\">",
+      "url": "https://example.com/page",
+      "headers": {
+        "content-type": "text/html"
+      },
+      "expected": {
+        "ruleId": "content-mime-type",
+        "status": "pass",
+        "message": "Content-Type is correct; UTF-8 is declared by <meta> within the first 1,024 bytes",
+        "score": 100,
+        "details": {
+          "header": "text/html",
+          "mimeType": "text/html",
+          "charset": "utf-8",
+          "charsetSource": "meta"
+        }
+      }
+    },
+    {
+      "id": "content-mime-type",
+      "html": "",
+      "url": "https://example.com/page",
+      "headers": {
+        "content-type": "text/html; charset=windows-1252"
+      },
+      "expected": {
+        "ruleId": "content-mime-type",
+        "status": "warn",
+        "message": "Non-UTF-8 charset detected: windows-1252",
+        "score": 50,
+        "details": {
+          "header": "text/html; charset=windows-1252",
+          "mimeType": "text/html",
+          "charset": "windows-1252",
+          "charsetSource": "header",
+          "recommendation": "Use UTF-8 encoding for maximum compatibility: \"text/html; charset=utf-8\"",
+          "impact": "Non-UTF-8 charsets may cause display issues with special characters"
+        }
+      }
+    },
+    {
+      "id": "geo-content-signals",
+      "html": "",
+      "url": "https://example.com/page",
+      "robots": "User-agent: GPTBot\nDisallow: /\nContent-Signal: ai-train=yes, search=maybe",
+      "expected": {
+        "ruleId": "geo-content-signals",
+        "status": "warn",
+        "message": "Content-Signal problem: search=maybe; ai-train=yes while GPTBot is disallowed",
+        "score": 50,
+        "details": {
+          "present": true,
+          "signals": {
+            "ai-train": "yes"
+          },
+          "errors": [
+            "search=maybe"
+          ],
+          "blockedTrainingBots": [
+            "GPTBot"
+          ],
+          "recommendation": "Use search, ai-input, and ai-train with yes or no. If training crawlers are disallowed, set ai-train=no."
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,1642 @@
+//! Internal Link Score, ported from SEOmator f43ba12 `src/site/link-score.ts` (MIT).
+//! This is an informational PageRank metric; it never changes audit scoring.
+use crate::{
+    context::Context,
+    engine::{google_directives, robots_allowed},
+};
+use regex::Regex;
+use serde_json::{json, Map, Value};
+use std::{
+    cmp::Ordering,
+    collections::{HashMap, HashSet},
+};
+use url::Url;
+
+const DAMPING: f64 = 0.85;
+const TOLERANCE: f64 = 1e-6;
+const MAX_ITERATIONS: usize = 50;
+const SAME_RANK: f64 = 1e-9;
+const SUMMARY_SIZE: usize = 10;
+
+/// Match UrlFilter's default URL normalization, including stable query ordering.
+fn normalize_url(raw: &str) -> String {
+    let Ok(mut url) = Url::parse(raw) else {
+        return raw.to_owned();
+    };
+    url.set_fragment(None);
+    let mut query: Vec<(String, String)> = url
+        .query_pairs()
+        .filter(|(key, _)| {
+            !["utm_", "gclid", "fbclid", "mc_", "_ga"]
+                .iter()
+                .any(|prefix| key.to_lowercase().starts_with(prefix))
+        })
+        .map(|(key, value)| (key.into_owned(), value.into_owned()))
+        .collect();
+    query.sort_by(|a, b| a.0.encode_utf16().cmp(b.0.encode_utf16()));
+    if query.is_empty() {
+        url.set_query(None);
+    } else {
+        url.query_pairs_mut().clear().extend_pairs(query);
+    }
+    let mut normalized = url.to_string();
+    if normalized.ends_with('/') && url.path() != "/" {
+        normalized.pop();
+    }
+    normalized
+}
+
+/// Upstream folds at most ten recorded redirect hops, including cyclic aliases.
+fn resolve_redirect(raw: &str, redirects: &HashMap<String, String>) -> String {
+    let mut current = raw;
+    for _ in 0..10 {
+        let Some(next) = redirects.get(current) else {
+            break;
+        };
+        if next == current {
+            break;
+        }
+        current = next;
+    }
+    current.to_owned()
+}
+
+fn canonical(context: &Context, base: &str) -> Option<String> {
+    let base = Url::parse(base).ok()?;
+    if let Some(raw) = context.attr("link[rel=canonical]", "href") {
+        return base.join(&raw).ok().map(|url| url.to_string());
+    }
+    let header = context.header("link")?;
+    let segments = Regex::new(r",\s*<").expect("constant regex");
+    let target_pattern = Regex::new(r"^\s*<([^>]*)>\s*(.*)$").expect("constant regex");
+    let rel_pattern =
+        Regex::new(r#"(?i)(?:^|;)\s*rel\s*=\s*"?([^";]+)"?"#).expect("constant regex");
+    for segment in segments.split(header) {
+        let segment = if segment.trim_start().starts_with('<') {
+            segment.to_owned()
+        } else {
+            format!("<{segment}")
+        };
+        let Some(target) = target_pattern.captures(&segment) else {
+            continue;
+        };
+        let Some(rel) = rel_pattern.captures(&target[2]) else {
+            continue;
+        };
+        if rel[1]
+            .to_lowercase()
+            .split_whitespace()
+            .any(|value| value == "canonical")
+        {
+            return base.join(&target[1]).ok().map(|url| url.to_string());
+        }
+    }
+    None
+}
+
+struct Page<'a> {
+    key: String,
+    context: &'a Context,
+    canonical: Option<String>,
+    rate_limited: bool,
+    eligible: bool,
+}
+
+fn pages_from_contexts(contexts: &[Context]) -> Vec<Page<'_>> {
+    let pagination =
+        Regex::new(r"(?i)[?&](page|p|pg|paged)=\d+|/page/\d+/?$").expect("constant regex");
+    let mut pages: Vec<Page<'_>> = Vec::new();
+    for context in contexts {
+        // Contexts fetched through a redirect can retain the final URL; the
+        // first recorded hop is the crawl's requested URL, as upstream records it.
+        let requested = if context.redirect_chain.len() > 1 {
+            context
+                .redirect_chain
+                .first()
+                .and_then(|hop| hop["url"].as_str())
+                .unwrap_or(context.url.as_str())
+        } else {
+            context.url.as_str()
+        };
+        let key = normalize_url(requested);
+        let recorded = context.site_pages.iter().find(|page| {
+            page["url"]
+                .as_str()
+                .is_some_and(|url| normalize_url(url) == key)
+        });
+        let rate_limited = recorded.is_some_and(|page| page["rateLimited"] == true);
+        let canonical = canonical(context, requested);
+        let directives = google_directives(context);
+        let noindex = directives
+            .iter()
+            .any(|value| value == "noindex" || value == "none")
+            || recorded.is_some_and(|page| page["noindex"] == true);
+        let blocked = recorded.is_some_and(|page| page["disallowed"] == true)
+            || Url::parse(requested).is_ok_and(|url| {
+                !robots_allowed(
+                    context.robots_txt.as_deref().unwrap_or(""),
+                    &url,
+                    "seomatorbot",
+                )
+            });
+        let eligible = !rate_limited
+            && (200..300).contains(&context.status)
+            && !noindex
+            && !blocked
+            && canonical
+                .as_ref()
+                .is_none_or(|url| normalize_url(url) == key)
+            && !pagination.is_match(requested)
+            && context.count("link[rel=prev]") == 0
+            && !recorded.is_some_and(|page| page["isPaginated"] == true);
+        let page = Page {
+            key: key.clone(),
+            context,
+            canonical,
+            rate_limited,
+            eligible,
+        };
+        if let Some(old) = pages.iter_mut().find(|page| page.key == key) {
+            *old = page;
+        } else {
+            pages.push(page);
+        }
+    }
+    pages
+}
+
+/// Run exactly the reference's weighted PageRank and log rescaling.
+fn weighted_scores(followed: &[Vec<usize>], out_degree: &[usize]) -> Vec<f64> {
+    let n = out_degree.len();
+    if n == 0 {
+        return Vec::new();
+    }
+    let mut rank = vec![1.0 / n as f64; n];
+    let mut next = vec![0.0; n];
+    for _ in 0..MAX_ITERATIONS {
+        let dangling: f64 = rank
+            .iter()
+            .zip(out_degree)
+            .filter(|(_, degree)| **degree == 0)
+            .map(|(rank, _)| rank)
+            .sum();
+        next.fill((1.0 - DAMPING) / n as f64 + (DAMPING * dangling) / n as f64);
+        for from in 0..n {
+            if out_degree[from] == 0 {
+                continue;
+            }
+            let share = (DAMPING * rank[from]) / out_degree[from] as f64;
+            for target in &followed[from] {
+                next[*target] += share;
+            }
+        }
+        let change: f64 = next.iter().zip(&rank).map(|(a, b)| (a - b).abs()).sum();
+        std::mem::swap(&mut rank, &mut next);
+        if change < TOLERANCE {
+            break;
+        }
+    }
+    let max = rank.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+    let min = rank.iter().copied().fold(f64::INFINITY, f64::min);
+    let floor = (1.0 - DAMPING) / n as f64;
+    let flat = n == 1 || max - min <= SAME_RANK;
+    rank.into_iter()
+        .map(|value| {
+            let raw = if flat {
+                100.0
+            } else {
+                (100.0 * (value / floor).ln()) / (max / floor).ln()
+            };
+            (raw.clamp(0.0, 100.0) * 10.0).round() / 10.0
+        })
+        .collect()
+}
+
+// URL serializations are ASCII. Match the reference's en-US localeCompare
+// punctuation ordering and deferred case ordering without a UI/runtime dependency.
+fn compare_urls(left: &str, right: &str) -> Ordering {
+    const PUNCTUATION: &str = " _-,;:!?.'\"()[]{}@*/\\&#%`^+<=>|~$";
+    let primary = |ch: u8| -> u16 {
+        if let Some(rank) = PUNCTUATION.bytes().position(|candidate| candidate == ch) {
+            rank as u16
+        } else if ch.is_ascii_digit() {
+            100 + (ch - b'0') as u16
+        } else if ch.is_ascii_alphabetic() {
+            200 + (ch.to_ascii_lowercase() - b'a') as u16
+        } else {
+            300 + ch as u16
+        }
+    };
+    let order = left.bytes().map(primary).cmp(right.bytes().map(primary));
+    if order != Ordering::Equal {
+        return order;
+    }
+    left.bytes()
+        .map(|ch| u8::from(ch.is_ascii_uppercase()))
+        .cmp(right.bytes().map(|ch| u8::from(ch.is_ascii_uppercase())))
+}
+fn score_json(score: f64) -> Value {
+    if score.fract() == 0.0 {
+        json!(score as i64)
+    } else {
+        json!(score)
+    }
+}
+
+/// Per-page link scores and the ten strongest / ten weakest indexable pages.
+/// Call for a finished crawl; it performs no network or browser operations.
+pub fn link_score_summary(contexts: &[Context]) -> Value {
+    let pages = pages_from_contexts(contexts);
+    let mut redirects = HashMap::new();
+    for page in &pages {
+        if page.context.redirect_chain.len() > 1 {
+            if let Some(final_url) = page
+                .context
+                .redirect_chain
+                .last()
+                .and_then(|hop| hop["url"].as_str())
+            {
+                let final_url = normalize_url(final_url);
+                if final_url != page.key {
+                    redirects.insert(page.key.clone(), final_url);
+                }
+            }
+        }
+    }
+    let mut urls = Vec::new();
+    let mut index = HashMap::new();
+    for page in &pages {
+        if page.context.status != 200 || page.rate_limited {
+            continue;
+        }
+        let node = resolve_redirect(&page.key, &redirects);
+        if !index.contains_key(&node) {
+            index.insert(node.clone(), urls.len());
+            urls.push(node);
+        }
+    }
+    let n = urls.len();
+    let mut followed = vec![Vec::new(); n];
+    let mut out_degree = vec![0; n];
+    let mut canonicalised = HashSet::new();
+    for page in &pages {
+        let Some(from) = index.get(&resolve_redirect(&page.key, &redirects)).copied() else {
+            continue;
+        };
+        let Some(canonical) = &page.canonical else {
+            continue;
+        };
+        let Some(target) = index
+            .get(&resolve_redirect(&normalize_url(canonical), &redirects))
+            .copied()
+        else {
+            continue;
+        };
+        if target == from {
+            continue;
+        }
+        canonicalised.insert(from);
+        followed[from] = vec![target];
+        out_degree[from] = 1;
+    }
+    // Upstream groups inbound edges by first-seen target before iterating.
+    let hostname = contexts.first().and_then(|context| context.url.host_str());
+    let mut inbound: Vec<(String, Vec<(String, bool)>)> = Vec::new();
+    let mut target_index = HashMap::new();
+    for page in &pages {
+        if page.context.status == 0 || page.rate_limited {
+            continue;
+        }
+        for link in &page.context.links {
+            if !link.is_internal {
+                continue;
+            }
+            let target = normalize_url(&link.href);
+            if target == page.key
+                || !Url::parse(&target).is_ok_and(|url| url.host_str() == hostname)
+            {
+                continue;
+            }
+            let index = *target_index.entry(target.clone()).or_insert_with(|| {
+                let i = inbound.len();
+                inbound.push((target, Vec::new()));
+                i
+            });
+            inbound[index].1.push((page.key.clone(), link.is_no_follow));
+        }
+    }
+    for (target, edges) in inbound {
+        let Some(target) = index.get(&resolve_redirect(&target, &redirects)).copied() else {
+            continue;
+        };
+        for (source, nofollow) in edges {
+            let Some(from) = index.get(&resolve_redirect(&source, &redirects)).copied() else {
+                continue;
+            };
+            if from == target || canonicalised.contains(&from) {
+                continue;
+            }
+            out_degree[from] += 1;
+            if !nofollow {
+                followed[from].push(target);
+            }
+        }
+    }
+    let scores = weighted_scores(&followed, &out_degree);
+    let mut map = Map::new();
+    let mut ranked: Vec<_> = urls.into_iter().zip(scores).collect();
+    for (url, score) in &ranked {
+        map.insert(url.clone(), score_json(*score));
+    }
+    ranked.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| compare_urls(&a.0, &b.0)));
+    let top: Vec<_> = ranked
+        .iter()
+        .take(SUMMARY_SIZE)
+        .map(|(url, score)| json!({"url":url,"score":score_json(*score)}))
+        .collect();
+    let best = ranked.first().map(|(_, score)| *score).unwrap_or(0.0);
+    let shown: HashSet<_> = ranked
+        .iter()
+        .take(SUMMARY_SIZE)
+        .map(|(url, _)| url)
+        .collect();
+    let weak: Vec<_> = ranked
+        .iter()
+        .filter(|(url, score)| {
+            *score < best
+                && !shown.contains(url)
+                && pages.iter().any(|page| page.key == *url && page.eligible)
+        })
+        .collect();
+    let lowest: Vec<_> = weak
+        .iter()
+        .rev()
+        .take(SUMMARY_SIZE)
+        .map(|(url, score)| json!({"url":url,"score":score_json(*score)}))
+        .collect();
+    json!({"linkScores":map,"linkScoreSummary":{"pages":ranked.len(),"top":top,"lowestIndexable":lowest}})
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    // Captured by bundling and executing the pinned upstream's actual
+    // computeLinkScores, linkScoreSummary and UrlFilter functions.
+    const UPSTREAM_GRAPHS: &str = r###"[
+  {
+    "spec": {
+      "name": "empty",
+      "links": {}
+    },
+    "expected": {
+      "linkScores": {},
+      "linkScoreSummary": {
+        "pages": 0,
+        "top": [],
+        "lowestIndexable": []
+      }
+    }
+  },
+  {
+    "spec": {
+      "name": "single",
+      "links": {
+        "only": []
+      }
+    },
+    "expected": {
+      "linkScores": {
+        "https://example.com/only": 100
+      },
+      "linkScoreSummary": {
+        "pages": 1,
+        "top": [
+          {
+            "url": "https://example.com/only",
+            "score": 100
+          }
+        ],
+        "lowestIndexable": []
+      }
+    }
+  },
+  {
+    "spec": {
+      "name": "star",
+      "links": {
+        "hub": [
+          "l1",
+          "l2",
+          "l3",
+          "l4"
+        ],
+        "l1": [
+          "hub"
+        ],
+        "l2": [
+          "hub"
+        ],
+        "l3": [
+          "hub"
+        ],
+        "l4": [
+          "hub"
+        ]
+      }
+    },
+    "expected": {
+      "linkScores": {
+        "https://example.com/hub": 100,
+        "https://example.com/l1": 53.4,
+        "https://example.com/l2": 53.4,
+        "https://example.com/l3": 53.4,
+        "https://example.com/l4": 53.4
+      },
+      "linkScoreSummary": {
+        "pages": 5,
+        "top": [
+          {
+            "url": "https://example.com/hub",
+            "score": 100
+          },
+          {
+            "url": "https://example.com/l1",
+            "score": 53.4
+          },
+          {
+            "url": "https://example.com/l2",
+            "score": 53.4
+          },
+          {
+            "url": "https://example.com/l3",
+            "score": 53.4
+          },
+          {
+            "url": "https://example.com/l4",
+            "score": 53.4
+          }
+        ],
+        "lowestIndexable": []
+      }
+    }
+  },
+  {
+    "spec": {
+      "name": "canonical",
+      "links": {
+        "a": [
+          "b"
+        ],
+        "b": [
+          "a",
+          "d"
+        ],
+        "d": [
+          "c"
+        ],
+        "c": [
+          "a"
+        ]
+      },
+      "canonical": {
+        "d": "a"
+      }
+    },
+    "expected": {
+      "linkScores": {
+        "https://example.com/a": 100,
+        "https://example.com/b": 97.6,
+        "https://example.com/d": 70.3,
+        "https://example.com/c": 0
+      },
+      "linkScoreSummary": {
+        "pages": 4,
+        "top": [
+          {
+            "url": "https://example.com/a",
+            "score": 100
+          },
+          {
+            "url": "https://example.com/b",
+            "score": 97.6
+          },
+          {
+            "url": "https://example.com/d",
+            "score": 70.3
+          },
+          {
+            "url": "https://example.com/c",
+            "score": 0
+          }
+        ],
+        "lowestIndexable": []
+      }
+    }
+  },
+  {
+    "spec": {
+      "name": "plain-canonical-control",
+      "links": {
+        "a": [
+          "b"
+        ],
+        "b": [
+          "a",
+          "d"
+        ],
+        "d": [
+          "c"
+        ],
+        "c": [
+          "a"
+        ]
+      }
+    },
+    "expected": {
+      "linkScores": {
+        "https://example.com/a": 100,
+        "https://example.com/b": 98.3,
+        "https://example.com/d": 70.2,
+        "https://example.com/c": 73.3
+      },
+      "linkScoreSummary": {
+        "pages": 4,
+        "top": [
+          {
+            "url": "https://example.com/a",
+            "score": 100
+          },
+          {
+            "url": "https://example.com/b",
+            "score": 98.3
+          },
+          {
+            "url": "https://example.com/c",
+            "score": 73.3
+          },
+          {
+            "url": "https://example.com/d",
+            "score": 70.2
+          }
+        ],
+        "lowestIndexable": []
+      }
+    }
+  },
+  {
+    "spec": {
+      "name": "alias",
+      "links": {
+        "a": [
+          "old"
+        ],
+        "old": [
+          "a"
+        ],
+        "b": [
+          "a"
+        ]
+      },
+      "redirects": {
+        "old": "new"
+      }
+    },
+    "expected": {
+      "linkScores": {
+        "https://example.com/a": 100,
+        "https://example.com/new": 97.9,
+        "https://example.com/b": 0
+      },
+      "linkScoreSummary": {
+        "pages": 3,
+        "top": [
+          {
+            "url": "https://example.com/a",
+            "score": 100
+          },
+          {
+            "url": "https://example.com/new",
+            "score": 97.9
+          },
+          {
+            "url": "https://example.com/b",
+            "score": 0
+          }
+        ],
+        "lowestIndexable": []
+      }
+    }
+  },
+  {
+    "spec": {
+      "name": "nofollow",
+      "links": {
+        "a": [
+          "b",
+          "!c"
+        ],
+        "b": [
+          "a"
+        ],
+        "c": [
+          "a"
+        ]
+      }
+    },
+    "expected": {
+      "linkScores": {
+        "https://example.com/a": 100,
+        "https://example.com/b": 71.3,
+        "https://example.com/c": 0
+      },
+      "linkScoreSummary": {
+        "pages": 3,
+        "top": [
+          {
+            "url": "https://example.com/a",
+            "score": 100
+          },
+          {
+            "url": "https://example.com/b",
+            "score": 71.3
+          },
+          {
+            "url": "https://example.com/c",
+            "score": 0
+          }
+        ],
+        "lowestIndexable": []
+      }
+    }
+  },
+  {
+    "spec": {
+      "name": "statuses",
+      "links": {
+        "a": [
+          "b",
+          "gone",
+          "out"
+        ],
+        "b": [
+          "a"
+        ],
+        "gone": [
+          "a"
+        ],
+        "out": [
+          "b"
+        ]
+      },
+      "status": {
+        "gone": 404,
+        "out": 206
+      }
+    },
+    "expected": {
+      "linkScores": {
+        "https://example.com/a": 100,
+        "https://example.com/b": 100
+      },
+      "linkScoreSummary": {
+        "pages": 2,
+        "top": [
+          {
+            "url": "https://example.com/a",
+            "score": 100
+          },
+          {
+            "url": "https://example.com/b",
+            "score": 100
+          }
+        ],
+        "lowestIndexable": []
+      }
+    }
+  },
+  {
+    "spec": {
+      "name": "cycle",
+      "links": {
+        "a": [
+          "b"
+        ],
+        "b": [
+          "c"
+        ],
+        "c": [
+          "a"
+        ]
+      }
+    },
+    "expected": {
+      "linkScores": {
+        "https://example.com/a": 100,
+        "https://example.com/b": 100,
+        "https://example.com/c": 100
+      },
+      "linkScoreSummary": {
+        "pages": 3,
+        "top": [
+          {
+            "url": "https://example.com/a",
+            "score": 100
+          },
+          {
+            "url": "https://example.com/b",
+            "score": 100
+          },
+          {
+            "url": "https://example.com/c",
+            "score": 100
+          }
+        ],
+        "lowestIndexable": []
+      }
+    }
+  },
+  {
+    "spec": {
+      "name": "alike",
+      "links": {
+        "a": [
+          "b",
+          "c"
+        ],
+        "b": [
+          "a",
+          "c"
+        ],
+        "c": [
+          "a",
+          "b"
+        ]
+      }
+    },
+    "expected": {
+      "linkScores": {
+        "https://example.com/a": 100,
+        "https://example.com/b": 100,
+        "https://example.com/c": 100
+      },
+      "linkScoreSummary": {
+        "pages": 3,
+        "top": [
+          {
+            "url": "https://example.com/a",
+            "score": 100
+          },
+          {
+            "url": "https://example.com/b",
+            "score": 100
+          },
+          {
+            "url": "https://example.com/c",
+            "score": 100
+          }
+        ],
+        "lowestIndexable": []
+      }
+    }
+  },
+  {
+    "spec": {
+      "name": "dangling",
+      "links": {
+        "a": [
+          "b",
+          "unknown"
+        ],
+        "b": [
+          "c"
+        ],
+        "c": [],
+        "d": []
+      }
+    },
+    "expected": {
+      "linkScores": {
+        "https://example.com/a": 60.1,
+        "https://example.com/b": 86.1,
+        "https://example.com/c": 100,
+        "https://example.com/d": 60.1
+      },
+      "linkScoreSummary": {
+        "pages": 4,
+        "top": [
+          {
+            "url": "https://example.com/c",
+            "score": 100
+          },
+          {
+            "url": "https://example.com/b",
+            "score": 86.1
+          },
+          {
+            "url": "https://example.com/a",
+            "score": 60.1
+          },
+          {
+            "url": "https://example.com/d",
+            "score": 60.1
+          }
+        ],
+        "lowestIndexable": []
+      }
+    }
+  },
+  {
+    "spec": {
+      "name": "duplicates-and-self",
+      "links": {
+        "a": [
+          "a",
+          "b",
+          "b",
+          "!c"
+        ],
+        "b": [
+          "a",
+          "a"
+        ],
+        "c": [
+          "c",
+          "a"
+        ]
+      }
+    },
+    "expected": {
+      "linkScores": {
+        "https://example.com/a": 100,
+        "https://example.com/b": 83.3,
+        "https://example.com/c": 0
+      },
+      "linkScoreSummary": {
+        "pages": 3,
+        "top": [
+          {
+            "url": "https://example.com/a",
+            "score": 100
+          },
+          {
+            "url": "https://example.com/b",
+            "score": 83.3
+          },
+          {
+            "url": "https://example.com/c",
+            "score": 0
+          }
+        ],
+        "lowestIndexable": []
+      }
+    }
+  },
+  {
+    "spec": {
+      "name": "redirect-chain",
+      "links": {
+        "a": [
+          "old"
+        ],
+        "old": [
+          "a"
+        ],
+        "b": [
+          "a"
+        ],
+        "middle": [
+          "b"
+        ]
+      },
+      "redirects": {
+        "old": "middle",
+        "middle": "b"
+      }
+    },
+    "expected": {
+      "linkScores": {
+        "https://example.com/a": 100,
+        "https://example.com/b": 100
+      },
+      "linkScoreSummary": {
+        "pages": 2,
+        "top": [
+          {
+            "url": "https://example.com/a",
+            "score": 100
+          },
+          {
+            "url": "https://example.com/b",
+            "score": 100
+          }
+        ],
+        "lowestIndexable": []
+      }
+    }
+  },
+  {
+    "spec": {
+      "name": "normalization",
+      "links": {
+        "start/?utm_source=x#fragment": [
+          "a/?z=2&a=1&utm_medium=x",
+          "a/?a=1&z=2",
+          "b/?FBCLID=click"
+        ],
+        "a/?a=1&z=2": [
+          "start/?utm_source=y"
+        ],
+        "b/": [
+          "start/"
+        ]
+      },
+      "canonical": {
+        "a/?a=1&z=2": "a/?z=2&a=1&gclid=foo"
+      }
+    },
+    "expected": {
+      "linkScores": {
+        "https://example.com/start": 100,
+        "https://example.com/a/?a=1&z=2": 82.4,
+        "https://example.com/b": 58.2
+      },
+      "linkScoreSummary": {
+        "pages": 3,
+        "top": [
+          {
+            "url": "https://example.com/start",
+            "score": 100
+          },
+          {
+            "url": "https://example.com/a/?a=1&z=2",
+            "score": 82.4
+          },
+          {
+            "url": "https://example.com/b",
+            "score": 58.2
+          }
+        ],
+        "lowestIndexable": []
+      }
+    }
+  },
+  {
+    "spec": {
+      "name": "case-and-punctuation",
+      "links": {
+        "hub": [
+          "a",
+          "A",
+          "a-b",
+          "a_b",
+          "x.y",
+          "a1",
+          "a!",
+          "a?query=x"
+        ],
+        "a": [
+          "hub"
+        ],
+        "A": [
+          "hub"
+        ],
+        "a-b": [
+          "hub"
+        ],
+        "a_b": [
+          "hub"
+        ],
+        "x.y": [
+          "hub"
+        ],
+        "a1": [
+          "hub"
+        ],
+        "a!": [
+          "hub"
+        ],
+        "a?query=x": [
+          "hub"
+        ]
+      }
+    },
+    "expected": {
+      "linkScores": {
+        "https://example.com/hub": 100,
+        "https://example.com/a": 41.5,
+        "https://example.com/A": 41.5,
+        "https://example.com/a-b": 41.5,
+        "https://example.com/a_b": 41.5,
+        "https://example.com/x.y": 41.5,
+        "https://example.com/a1": 41.5,
+        "https://example.com/a!": 41.5,
+        "https://example.com/a?query=x": 41.5
+      },
+      "linkScoreSummary": {
+        "pages": 9,
+        "top": [
+          {
+            "url": "https://example.com/hub",
+            "score": 100
+          },
+          {
+            "url": "https://example.com/a",
+            "score": 41.5
+          },
+          {
+            "url": "https://example.com/A",
+            "score": 41.5
+          },
+          {
+            "url": "https://example.com/a_b",
+            "score": 41.5
+          },
+          {
+            "url": "https://example.com/a-b",
+            "score": 41.5
+          },
+          {
+            "url": "https://example.com/a!",
+            "score": 41.5
+          },
+          {
+            "url": "https://example.com/a?query=x",
+            "score": 41.5
+          },
+          {
+            "url": "https://example.com/a1",
+            "score": 41.5
+          },
+          {
+            "url": "https://example.com/x.y",
+            "score": 41.5
+          }
+        ],
+        "lowestIndexable": []
+      }
+    }
+  },
+  {
+    "spec": {
+      "name": "weak-pages",
+      "links": {
+        "hub": [
+          "l0",
+          "l1",
+          "l2",
+          "l3",
+          "l4",
+          "l5",
+          "l6",
+          "l7",
+          "l8",
+          "l9",
+          "l10",
+          "l11",
+          "l12",
+          "l13",
+          "l14",
+          "l15"
+        ],
+        "l0": [
+          "hub"
+        ],
+        "l1": [
+          "hub"
+        ],
+        "l2": [
+          "hub"
+        ],
+        "l3": [
+          "hub"
+        ],
+        "l4": [
+          "hub"
+        ],
+        "l5": [
+          "hub"
+        ],
+        "l6": [
+          "hub"
+        ],
+        "l7": [
+          "hub"
+        ],
+        "l8": [],
+        "l9": [],
+        "l10": [],
+        "l11": [],
+        "l12": [],
+        "l13": [],
+        "l14": [],
+        "l15": []
+      }
+    },
+    "expected": {
+      "linkScores": {
+        "https://example.com/hub": 100,
+        "https://example.com/l0": 44.1,
+        "https://example.com/l1": 44.1,
+        "https://example.com/l2": 44.1,
+        "https://example.com/l3": 44.1,
+        "https://example.com/l4": 44.1,
+        "https://example.com/l5": 44.1,
+        "https://example.com/l6": 44.1,
+        "https://example.com/l7": 44.1,
+        "https://example.com/l8": 44.1,
+        "https://example.com/l9": 44.1,
+        "https://example.com/l10": 44.1,
+        "https://example.com/l11": 44.1,
+        "https://example.com/l12": 44.1,
+        "https://example.com/l13": 44.1,
+        "https://example.com/l14": 44.1,
+        "https://example.com/l15": 44.1
+      },
+      "linkScoreSummary": {
+        "pages": 17,
+        "top": [
+          {
+            "url": "https://example.com/hub",
+            "score": 100
+          },
+          {
+            "url": "https://example.com/l0",
+            "score": 44.1
+          },
+          {
+            "url": "https://example.com/l1",
+            "score": 44.1
+          },
+          {
+            "url": "https://example.com/l10",
+            "score": 44.1
+          },
+          {
+            "url": "https://example.com/l11",
+            "score": 44.1
+          },
+          {
+            "url": "https://example.com/l12",
+            "score": 44.1
+          },
+          {
+            "url": "https://example.com/l13",
+            "score": 44.1
+          },
+          {
+            "url": "https://example.com/l14",
+            "score": 44.1
+          },
+          {
+            "url": "https://example.com/l15",
+            "score": 44.1
+          },
+          {
+            "url": "https://example.com/l2",
+            "score": 44.1
+          }
+        ],
+        "lowestIndexable": [
+          {
+            "url": "https://example.com/l9",
+            "score": 44.1
+          },
+          {
+            "url": "https://example.com/l8",
+            "score": 44.1
+          },
+          {
+            "url": "https://example.com/l7",
+            "score": 44.1
+          },
+          {
+            "url": "https://example.com/l6",
+            "score": 44.1
+          },
+          {
+            "url": "https://example.com/l5",
+            "score": 44.1
+          },
+          {
+            "url": "https://example.com/l4",
+            "score": 44.1
+          },
+          {
+            "url": "https://example.com/l3",
+            "score": 44.1
+          }
+        ]
+      }
+    }
+  },
+  {
+    "spec": {
+      "name": "weak-eligibility",
+      "links": {
+        "hub": [
+          "l0",
+          "l1",
+          "l2",
+          "l3",
+          "l4",
+          "l5",
+          "l6",
+          "l7",
+          "l8",
+          "l9",
+          "l10",
+          "l11",
+          "l12",
+          "l13",
+          "l14",
+          "l15",
+          "l16",
+          "l17",
+          "l18",
+          "l19"
+        ],
+        "l0": [
+          "hub"
+        ],
+        "l1": [
+          "hub"
+        ],
+        "l2": [
+          "hub"
+        ],
+        "l3": [
+          "hub"
+        ],
+        "l4": [
+          "hub"
+        ],
+        "l5": [
+          "hub"
+        ],
+        "l6": [
+          "hub"
+        ],
+        "l7": [
+          "hub"
+        ],
+        "l8": [],
+        "l9": [],
+        "l10": [],
+        "l11": [],
+        "l12": [],
+        "l13": [],
+        "l14": [],
+        "l15": [],
+        "l16": [],
+        "l17": [],
+        "l18": [],
+        "l19": []
+      },
+      "noindex": [
+        "l9"
+      ],
+      "disallowed": [
+        "l10"
+      ],
+      "isPaginated": [
+        "l11"
+      ],
+      "canonical": {
+        "l12": "hub"
+      }
+    },
+    "expected": {
+      "linkScores": {
+        "https://example.com/hub": 100,
+        "https://example.com/l0": 43,
+        "https://example.com/l1": 43,
+        "https://example.com/l2": 43,
+        "https://example.com/l3": 43,
+        "https://example.com/l4": 43,
+        "https://example.com/l5": 43,
+        "https://example.com/l6": 43,
+        "https://example.com/l7": 43,
+        "https://example.com/l8": 43,
+        "https://example.com/l9": 43,
+        "https://example.com/l10": 43,
+        "https://example.com/l11": 43,
+        "https://example.com/l12": 43,
+        "https://example.com/l13": 43,
+        "https://example.com/l14": 43,
+        "https://example.com/l15": 43,
+        "https://example.com/l16": 43,
+        "https://example.com/l17": 43,
+        "https://example.com/l18": 43,
+        "https://example.com/l19": 43
+      },
+      "linkScoreSummary": {
+        "pages": 21,
+        "top": [
+          {
+            "url": "https://example.com/hub",
+            "score": 100
+          },
+          {
+            "url": "https://example.com/l0",
+            "score": 43
+          },
+          {
+            "url": "https://example.com/l1",
+            "score": 43
+          },
+          {
+            "url": "https://example.com/l10",
+            "score": 43
+          },
+          {
+            "url": "https://example.com/l11",
+            "score": 43
+          },
+          {
+            "url": "https://example.com/l12",
+            "score": 43
+          },
+          {
+            "url": "https://example.com/l13",
+            "score": 43
+          },
+          {
+            "url": "https://example.com/l14",
+            "score": 43
+          },
+          {
+            "url": "https://example.com/l15",
+            "score": 43
+          },
+          {
+            "url": "https://example.com/l16",
+            "score": 43
+          }
+        ],
+        "lowestIndexable": [
+          {
+            "url": "https://example.com/l8",
+            "score": 43
+          },
+          {
+            "url": "https://example.com/l7",
+            "score": 43
+          },
+          {
+            "url": "https://example.com/l6",
+            "score": 43
+          },
+          {
+            "url": "https://example.com/l5",
+            "score": 43
+          },
+          {
+            "url": "https://example.com/l4",
+            "score": 43
+          },
+          {
+            "url": "https://example.com/l3",
+            "score": 43
+          },
+          {
+            "url": "https://example.com/l2",
+            "score": 43
+          },
+          {
+            "url": "https://example.com/l19",
+            "score": 43
+          },
+          {
+            "url": "https://example.com/l18",
+            "score": 43
+          },
+          {
+            "url": "https://example.com/l17",
+            "score": 43
+          }
+        ]
+      }
+    }
+  },
+  {
+    "spec": {
+      "name": "rate-limited",
+      "links": {
+        "a": [
+          "b",
+          "slow"
+        ],
+        "b": [
+          "a"
+        ],
+        "slow": [
+          "b"
+        ]
+      },
+      "rateLimited": [
+        "slow"
+      ]
+    },
+    "expected": {
+      "linkScores": {
+        "https://example.com/a": 100,
+        "https://example.com/b": 100
+      },
+      "linkScoreSummary": {
+        "pages": 2,
+        "top": [
+          {
+            "url": "https://example.com/a",
+            "score": 100
+          },
+          {
+            "url": "https://example.com/b",
+            "score": 100
+          }
+        ],
+        "lowestIndexable": []
+      }
+    }
+  },
+  {
+    "spec": {
+      "name": "alias-canonical",
+      "links": {
+        "a": [
+          "old",
+          "c"
+        ],
+        "old": [
+          "a"
+        ],
+        "b": [
+          "a"
+        ],
+        "c": [
+          "old"
+        ]
+      },
+      "redirects": {
+        "old": "b"
+      },
+      "canonical": {
+        "old": "a"
+      }
+    },
+    "expected": {
+      "linkScores": {
+        "https://example.com/a": 98.8,
+        "https://example.com/b": 100,
+        "https://example.com/c": 70.3
+      },
+      "linkScoreSummary": {
+        "pages": 3,
+        "top": [
+          {
+            "url": "https://example.com/b",
+            "score": 100
+          },
+          {
+            "url": "https://example.com/a",
+            "score": 98.8
+          },
+          {
+            "url": "https://example.com/c",
+            "score": 70.3
+          }
+        ],
+        "lowestIndexable": []
+      }
+    }
+  },
+  {
+    "spec": {
+      "name": "canonical-header",
+      "links": {
+        "a": [
+          "b",
+          "d"
+        ],
+        "b": [
+          "a"
+        ],
+        "c": [
+          "a"
+        ],
+        "d": [
+          "c"
+        ]
+      },
+      "headerCanonical": {
+        "d": "a"
+      }
+    },
+    "expected": {
+      "linkScores": {
+        "https://example.com/a": 100,
+        "https://example.com/b": 73.1,
+        "https://example.com/c": 0,
+        "https://example.com/d": 73.1
+      },
+      "linkScoreSummary": {
+        "pages": 4,
+        "top": [
+          {
+            "url": "https://example.com/a",
+            "score": 100
+          },
+          {
+            "url": "https://example.com/b",
+            "score": 73.1
+          },
+          {
+            "url": "https://example.com/d",
+            "score": 73.1
+          },
+          {
+            "url": "https://example.com/c",
+            "score": 0
+          }
+        ],
+        "lowestIndexable": []
+      }
+    }
+  }
+]"###;
+
+    fn contexts(spec: &Value) -> Vec<Context> {
+        let root = Url::parse("https://example.com/").unwrap();
+        let listed = |field: &str, key: &str| {
+            spec[field]
+                .as_array()
+                .is_some_and(|items| items.iter().any(|item| item == key))
+        };
+        spec["links"].as_object().unwrap().iter().map(|(key,targets)| {
+            let url=root.join(key).unwrap();
+            let mut html=String::from("<!doctype html><html><head>");
+            if let Some(canonical)=spec["canonical"][key].as_str(){html.push_str(&format!("<link rel=\"canonical\" href=\"{}\">",root.join(canonical).unwrap()));}
+            if listed("noindex",key){html.push_str("<meta name=\"robots\" content=\"noindex\">");}
+            html.push_str("</head><body>");
+            for target in targets.as_array().unwrap(){let raw=target.as_str().unwrap();let nofollow=raw.starts_with('!');let href=root.join(raw.trim_start_matches('!')).unwrap();html.push_str(&format!("<a href=\"{href}\" {}>Link</a>",if nofollow{"rel=\"nofollow\""}else{""}));}
+            html.push_str("</body></html>");
+            let mut context=Context::from_html(url.as_str(),&html);
+            context.status=spec["status"][key].as_u64().unwrap_or(200) as u16;
+            context.site_pages=vec![json!({"url":url,"rateLimited":listed("rateLimited",key),"isPaginated":listed("isPaginated",key),"disallowed":listed("disallowed",key)})];
+            if let Some(target)=spec["redirects"][key].as_str(){context.redirect_chain=vec![json!({"url":url,"statusCode":302}),json!({"url":root.join(target).unwrap(),"statusCode":200})];}
+            if let Some(target)=spec["headerCanonical"][key].as_str(){context.headers.insert("link".into(),format!("<{}>; rel=\"canonical\"",root.join(target).unwrap()));}
+            context
+        }).collect()
+    }
+
+    #[test]
+    fn matches_twenty_executed_upstream_graphs() {
+        let graphs: Value = serde_json::from_str(UPSTREAM_GRAPHS).unwrap();
+        let mut differences = Vec::new();
+        for case in graphs.as_array().unwrap() {
+            let actual = link_score_summary(&contexts(&case["spec"]));
+            if actual != case["expected"] {
+                differences.push(format!(
+                    "{}\nexpected: {}\nactual: {}",
+                    case["spec"]["name"], case["expected"], actual
+                ));
+            }
+        }
+        assert!(
+            differences.is_empty(),
+            "{} graph differences:\n{}",
+            differences.len(),
+            differences.join("\n\n")
+        );
+    }
+
+    #[test]
+    fn normalization_preserves_path_case_and_query_semantics() {
+        assert_eq!(
+            normalize_url("https://EXAMPLE.COM/Path/?z=2&UTM_source=x&a=hello%20world#fragment"),
+            "https://example.com/Path/?a=hello+world&z=2"
+        );
+        assert_eq!(
+            normalize_url("https://example.com/Path/"),
+            "https://example.com/Path"
+        );
+        assert_ne!(
+            normalize_url("https://example.com/Path"),
+            normalize_url("https://example.com/path")
+        );
+        assert_eq!(normalize_url("not a URL"), "not a URL");
+    }
+
+    #[test]
+    fn large_graph_retains_every_node() {
+        let n = 10_000;
+        let followed: Vec<Vec<usize>> = (0..n)
+            .map(|i| (0..20).map(|j| (i * 7 + j * 131) % n).collect())
+            .collect();
+        let scores = weighted_scores(&followed, &vec![20; n]);
+        assert_eq!(scores.len(), n);
+        assert!(scores
+            .iter()
+            .all(|score| score.is_finite() && (0.0..=100.0).contains(score)));
+        assert!(scores.contains(&100.0));
+    }
+}

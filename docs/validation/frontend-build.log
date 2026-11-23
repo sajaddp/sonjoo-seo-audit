@@ -1,0 +1,27 @@
+npm warn Unknown env config "http-proxy". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+> seo-audit-with-rust-dashboard@0.1.0 build
+> vite build
+
+vite v7.3.1 building client environment for production...
+transforming...
+✓ 91 modules transformed.
+rendering chunks...
+computing gzip size...
+../dist/index.html                                                   1.77 kB │ gzip:   1.13 kB
+../dist/assets/geist-mono-symbols2-wght-normal-CO5SzqOn.woff2        5.81 kB
+../dist/assets/geist-mono-cyrillic-ext-wght-normal-X_5orZeX.woff2    6.18 kB
+../dist/assets/geist-cyrillic-ext-wght-normal-DjL33-gN.woff2         7.42 kB
+../dist/assets/geist-mono-vietnamese-wght-normal-DadHysG0.woff2      7.70 kB
+../dist/assets/geist-vietnamese-wght-normal-6IgcOCM7.woff2           8.00 kB
+../dist/assets/geist-mono-cyrillic-wght-normal-DiZS0aHC.woff2       12.94 kB
+../dist/assets/geist-mono-latin-ext-wght-normal-Bwz-egvJ.woff2      14.70 kB
+../dist/assets/geist-cyrillic-wght-normal-BEAKL7Jp.woff2            15.08 kB
+../dist/assets/geist-latin-ext-wght-normal-DC-KSUi6.woff2           16.51 kB
+../dist/assets/geist-mono-latin-wght-normal-XN7g48iV.woff2          23.13 kB
+../dist/assets/geist-latin-wght-normal-BgDaEnEv.woff2               29.40 kB
+../dist/assets/audit-history-empty-light-BMLeKsbW.webp              60.03 kB
+../dist/assets/audit-history-empty-dark-BQhwoqAK.webp              129.31 kB
+../dist/assets/index-BC8XsI_c.css                                   42.79 kB │ gzip:   9.11 kB
+../dist/assets/index-BeolhnFp.js                                   336.56 kB │ gzip: 104.13 kB
+✓ built in 2.13s

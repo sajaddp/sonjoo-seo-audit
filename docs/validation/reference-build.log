@@ -1,0 +1,73 @@
+npm warn Unknown env config "http-proxy". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+> @seomator/seo-audit@8.0.1 build
+> npm run clean && npm run build:cli && npm run web:build
+
+npm warn Unknown env config "http-proxy". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+> @seomator/seo-audit@8.0.1 clean
+> node scripts/clean.mjs
+
+clean: removed dist/
+npm warn Unknown env config "http-proxy". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+> @seomator/seo-audit@8.0.1 build:cli
+> tsup
+
+CLI Building entry: src/cli.ts
+CLI Using tsconfig: tsconfig.json
+CLI tsup v8.5.1
+CLI Using tsup config: /workspace/scratch/560372077149/reference/tsup.config.ts
+CLI Building entry: src/index.ts
+CLI Using tsconfig: tsconfig.json
+CLI tsup v8.5.1
+CLI Using tsup config: /workspace/scratch/560372077149/reference/tsup.config.ts
+CLI Target: es2022
+ESM Build start
+CLI Target: es2022
+ESM Build start
+ESM dist/index.js 1.21 MB
+ESM ⚡️ Build success in 242ms
+ESM dist/audits-db-O43A2QPB.js  281.00 B
+ESM dist/serve-77BXK4VD.js      183.00 B
+ESM dist/project-db-MFBHSCCT.js 183.00 B
+ESM dist/chunk-PDXOJHTK.js      41.62 KB
+ESM dist/chunk-7SJ6KDDW.js      2.68 KB
+ESM dist/chunk-T7KQ6KAN.js      39.95 KB
+ESM dist/server-7RD3XJAK.js     19.27 KB
+ESM dist/chunk-LRMNOSOM.js      29.31 KB
+ESM dist/chunk-DX6N5KBY.js      240.09 KB
+ESM dist/cli.js                 80.44 KB
+ESM dist/chunk-H7S32JPZ.js      1.19 MB
+ESM ⚡️ Build success in 261ms
+DTS Build start
+DTS ⚡️ Build success in 4242ms
+DTS dist/index.d.ts 109.59 KB
+npm warn Unknown env config "http-proxy". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+> @seomator/seo-audit@8.0.1 web:build
+> vite build -c vite.web.config.ts
+
+vite v5.4.21 building for production...
+gen-tokens: wrote ui/styles/tokens.css
+transforming...
+✓ 93 modules transformed.
+rendering chunks...
+computing gzip size...
+../dist/web/index.html                                                   1.76 kB │ gzip:   1.12 kB
+../dist/web/assets/geist-mono-symbols2-wght-normal-CO5SzqOn.woff2        5.81 kB
+../dist/web/assets/geist-mono-cyrillic-ext-wght-normal-X_5orZeX.woff2    6.18 kB
+../dist/web/assets/geist-cyrillic-ext-wght-normal-DjL33-gN.woff2         7.42 kB
+../dist/web/assets/geist-mono-vietnamese-wght-normal-DadHysG0.woff2      7.70 kB
+../dist/web/assets/geist-vietnamese-wght-normal-6IgcOCM7.woff2           8.00 kB
+../dist/web/assets/geist-mono-cyrillic-wght-normal-DiZS0aHC.woff2       12.94 kB
+../dist/web/assets/geist-mono-latin-ext-wght-normal-Bwz-egvJ.woff2      14.70 kB
+../dist/web/assets/geist-cyrillic-wght-normal-BEAKL7Jp.woff2            15.08 kB
+../dist/web/assets/geist-latin-ext-wght-normal-DC-KSUi6.woff2           16.51 kB
+../dist/web/assets/geist-mono-latin-wght-normal-XN7g48iV.woff2          23.13 kB
+../dist/web/assets/geist-latin-wght-normal-BgDaEnEv.woff2               29.40 kB
+../dist/web/assets/audit-history-empty-light-BMLeKsbW.webp              60.03 kB
+../dist/web/assets/audit-history-empty-dark-BQhwoqAK.webp              129.31 kB
+../dist/web/assets/index-CS6MMldI.css                                   43.02 kB │ gzip:   9.19 kB
+../dist/web/assets/index-qobhrQde.js                                   342.07 kB │ gzip: 106.02 kB
+✓ built in 1.25s

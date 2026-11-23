@@ -1,0 +1,45 @@
+#!/usr/bin/env python3
+"""Deterministic sites shared by the pinned reference and native implementation."""
+from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
+from urllib.parse import urlsplit
+import argparse
+
+COPY = ' '.join(['Search engines need accessible pages with clear titles, helpful descriptions and useful content. This guide explains practical website auditing with concrete evidence, accurate measurements and repeatable checks. Readers can review technical findings and decide which improvements matter for their own websites.'] * 8)
+def page(port, path):
+    origin=f'http://127.0.0.1:{port}'
+    head=f'<meta charset="utf-8"><title>A Practical Guide to Website SEO Auditing</title><meta name="description" content="Learn how to audit a website with practical technical checks, clear evidence, accessible content, useful reports, and repeatable measurements for your next project."><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="canonical" href="{origin}{path}"><link rel="icon" href="/favicon.ico">'
+    if path == '/rich':
+        import json
+        schema=json.dumps({'@context':'https://schema.org','@type':'Article','headline':'A practical audit guide','author':{'@type':'Person','name':'Sajad Dehshiri'},'datePublished':'2026-01-01','image':origin+'/image.png'})
+        head+=f'<meta property="og:title" content="Website audit guide"><meta property="og:description" content="Practical website audits with evidence"><meta property="og:url" content="{origin}/rich"><meta property="og:type" content="article"><meta property="og:image" content="{origin}/image.png"><meta name="twitter:card" content="summary_large_image"><script type="application/ld+json">{schema}</script><link rel="alternate" hreflang="en" href="{origin}/healthy">'
+        return f'<!doctype html><html lang="en"><head>{head}</head><body><header><nav><a href="/healthy">Guide</a></nav></header><main><h1>A practical audit guide</h1><p>{COPY}</p><img src="/image.png" alt="Website audit overview" width="800" height="600" loading="lazy"><form><label for="email">Email address</label><input id="email" type="email" autocomplete="email"><button type="submit">Subscribe</button></form></main><footer><a href="/privacy">Privacy policy</a><a href="/about">About us</a><a href="/contact">Contact</a></footer></body></html>'
+    if path == '/crawl':
+        return f'<!doctype html><html lang="en"><head>{head}</head><body><main><h1>Website audit hub</h1><p>{COPY}</p><a href="/healthy">Read guide</a><a href="/broken">Broken page</a><a href="/noindex">Staging guide</a></main></body></html>'
+    if path == '/broken':
+        return '<html><head><title>x</title></head><body><h1>First</h1><h1>Second</h1><img src="/missing.png"><a href="/gone">click here</a><a href="javascript:void(0)">bad</a><p>Thin content.</p></body></html>'
+    if path == '/empty': return '<!doctype html><html><head></head><body></body></html>'
+    if path == '/noindex': head+='<meta name="robots" content="noindex, nofollow">'
+    if path == '/js-shell': return f'<!doctype html><html lang="en"><head>{head}</head><body><div id="root"></div><script>document.getElementById("root").innerHTML="<h1>Rendered website audit</h1><p>Rendered content is visible after JavaScript executes.</p>"</script></body></html>'
+    return f'<!doctype html><html lang="en"><head>{head}</head><body><main><h1>A practical guide to website auditing</h1><h2>Measure what matters</h2><p>{COPY}</p></main></body></html>'
+
+class Handler(BaseHTTPRequestHandler):
+    protocol_version='HTTP/1.1'
+    def do_HEAD(self): self.do_GET(head=True)
+    def do_GET(self, head=False):
+        path=urlsplit(self.path).path
+        status=200; content_type='text/html; charset=utf-8'; extra={}
+        if path == '/robots.txt': content_type='text/plain'; body=f'User-agent: *\nAllow: /\nSitemap: http://127.0.0.1:{self.server.server_port}/sitemap.xml\n'
+        elif path == '/sitemap.xml': content_type='application/xml'; body=f'<?xml version="1.0" encoding="utf-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>http://127.0.0.1:{self.server.server_port}/healthy</loc></url></urlset>'
+        elif path == '/redirect': status=301; extra['Location']='/healthy'; body='Moved'
+        elif path in ['/healthy','/broken','/empty','/noindex','/js-shell','/rich','/crawl','/']: body=page(self.server.server_port,path)
+        elif path == '/image.png':
+            import base64
+            content_type='image/png'; body=base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aX1sAAAAASUVORK5CYII=')
+        else: status=404; body='<!doctype html><html><head><title>404 Page not found</title></head><body><h1>Page not found</h1></body></html>'
+        data=body.encode() if isinstance(body,str) else body;self.send_response(status);self.send_header('Content-Type',content_type);self.send_header('Content-Length',str(len(data)));self.send_header('Cache-Control','public, max-age=3600');self.send_header('X-Content-Type-Options','nosniff');self.send_header('Referrer-Policy','strict-origin-when-cross-origin')
+        for k,v in extra.items():self.send_header(k,v)
+        self.end_headers()
+        if not head:self.wfile.write(data)
+    def log_message(self,*args):pass
+if __name__=='__main__':
+    parser=argparse.ArgumentParser();parser.add_argument('--port',type=int,default=18765);args=parser.parse_args();ThreadingHTTPServer(('127.0.0.1',args.port),Handler).serve_forever()

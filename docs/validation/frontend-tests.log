@@ -1,0 +1,19 @@
+npm warn Unknown env config "http-proxy". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+> seo-audit-with-rust-dashboard@0.1.0 test
+> vitest run
+
+
+ RUN  v2.1.8 /workspace/scratch/560372077149/seo-audit-with-rust/web
+
+ ✓ ui/no-raw-html.test.ts (2 tests) 20ms
+ ✓ ui/lib/eta.test.ts (14 tests) 72ms
+ ✓ ui/lib/http-error.test.ts (11 tests) 68ms
+ ✓ ui/lib/audit-state.test.ts (9 tests) 9ms
+ ✓ ui/verdict-parity.test.ts (3 tests) 23ms
+ ✓ ui/lib/fixes.test.ts (16 tests) 15ms
+
+ Test Files  6 passed (6)
+      Tests  55 passed (55)
+   Start at  23:53:08
+   Duration  1.17s (transform 1.58s, setup 0ms, collect 2.38s, tests 206ms, environment 2ms, prepare 1.20s)

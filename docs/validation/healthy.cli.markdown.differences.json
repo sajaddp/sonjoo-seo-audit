@@ -1,0 +1,37 @@
+[
+  {
+    "path": "/issues/7/details/2",
+    "reference": "hasFrameAncestors: `undefined`",
+    "rust": "pageUrl: `http://127.0.0.1:45007/healthy`"
+  },
+  {
+    "path": "/issues/7/details/3",
+    "reference": "pageUrl: `http://127.0.0.1:45007/healthy`",
+    "rust": null
+  },
+  {
+    "path": "/issues/9/details/0",
+    "reference": "testUrl: `http://127.0.0.1:45007/seo-audit-test-nonexistent-page-mwja6wf3cd`",
+    "rust": "testUrl: `http://127.0.0.1:45007/seo-audit-test-nonexistent-page-2f0b40887a8e4db5`"
+  },
+  {
+    "path": "/issues/25/details/4",
+    "reference": "mostCommonDate: `undefined`",
+    "rust": "mostCommonDateCount: `0`"
+  },
+  {
+    "path": "/issues/25/details/5",
+    "reference": "mostCommonDateCount: `0`",
+    "rust": "recommendation: `Add <lastmod> reflecting genuine content changes so crawlers can prioritise what actually changed.`"
+  },
+  {
+    "path": "/issues/25/details/6",
+    "reference": "recommendation: `Add <lastmod> reflecting genuine content changes so crawlers can prioritise what actually changed.`",
+    "rust": "pageUrl: `http://127.0.0.1:45007/healthy`"
+  },
+  {
+    "path": "/issues/25/details/7",
+    "reference": "pageUrl: `http://127.0.0.1:45007/healthy`",
+    "rust": null
+  }
+]

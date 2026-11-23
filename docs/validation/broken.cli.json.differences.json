@@ -1,0 +1,32 @@
+[
+  {
+    "path": "/categoryResults/1/results/7/details/testUrl",
+    "reference": "http://127.0.0.1:45007/seo-audit-test-nonexistent-page-huzxzg4712",
+    "rust": "http://127.0.0.1:45007/seo-audit-test-nonexistent-page-5770c119358ca8f9"
+  },
+  {
+    "path": "/categoryResults/1/results/11/details/responseTimeMs",
+    "reference": 3,
+    "rust": 2.0
+  },
+  {
+    "path": "/categoryResults/1/results/11/message",
+    "reference": "Page response time is 3ms",
+    "rust": "Page response time is 2ms"
+  },
+  {
+    "path": "/categoryResults/2/results/19/details/responseTimeMs",
+    "reference": 3,
+    "rust": 2
+  },
+  {
+    "path": "/categoryResults/2/results/19/message",
+    "reference": "Response time is 3ms \u2014 within optimal range",
+    "rust": "Response time is 2ms \u2014 within optimal range"
+  },
+  {
+    "path": "/timestamp",
+    "reference": "2026-11-23T20:24:05.716Z",
+    "rust": "2026-11-23T20:24:06.865Z"
+  }
+]

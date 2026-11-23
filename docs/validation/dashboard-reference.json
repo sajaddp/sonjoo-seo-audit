@@ -1,0 +1,39 @@
+{
+  "base": "http://127.0.0.1:32939",
+  "target": "http://127.0.0.1:49781/healthy",
+  "steps": [
+    "URL entry form loaded",
+    "Audit completed and navigated to persisted report",
+    "Downloaded HTML, Markdown, JSON and LLM reports",
+    "Report survived a page reload",
+    "Saved audit appeared in history"
+  ],
+  "consoleErrors": [],
+  "pageErrors": [],
+  "auditId": "2026-11-23-9b1516",
+  "score": 89,
+  "ruleCount": 398,
+  "exports": [
+    {
+      "format": "html",
+      "filename": "seo-report-2026-11-23-9b1516.html",
+      "bytes": 505929
+    },
+    {
+      "format": "markdown",
+      "filename": "seo-report-2026-11-23-9b1516.md",
+      "bytes": 21207
+    },
+    {
+      "format": "json",
+      "filename": "seo-report-2026-11-23-9b1516.json",
+      "bytes": 483834
+    },
+    {
+      "format": "llm",
+      "filename": "seo-report-2026-11-23-9b1516.txt",
+      "bytes": 37264
+    }
+  ],
+  "ok": true
+}
