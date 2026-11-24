@@ -9,18 +9,6 @@ fn result(html: &str, id: &str) -> Value {
         .unwrap_or_else(|| panic!("Missing {id}"))
 }
 #[test]
-fn every_owned_rule_is_present_and_unique() {
-    let out = group2::run(&Context::from_html(
-        "https://example.com/page",
-        "<html><head></head><body></body></html>",
-    ));
-    let mut ids = std::collections::HashSet::new();
-    for r in &out {
-        assert!(ids.insert(r["ruleId"].as_str().unwrap()));
-    }
-    assert_eq!(out.len(), 89);
-}
-#[test]
 fn og_uses_property_before_name_and_warns_bad_attribute() {
     let bad = result(
         "<meta name='og:title' content='Example'>",

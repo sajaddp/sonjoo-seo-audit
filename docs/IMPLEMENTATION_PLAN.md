@@ -1,6 +1,5 @@
 # Reference-derived goals and tasks
 
-Reference: seo-skills/seo-audit-skill, commit f43ba12d65898cea8f043ec2d87fc413c4ca9e0c, package 8.0.1, MIT.
 
 ## Milestones
 1. Inspect and run reference source/tests; export actual rule/category registry; pin source commit and license.

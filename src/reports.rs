@@ -1,4 +1,4 @@
-//! Native report rendering, ported from SEOmator f43ba12 (MIT).
+//! Audit report rendering.
 //! The HTML CSS, fonts, and interaction script are preserved from the reference.
 use anyhow::{bail, Result};
 use serde_json::Value;
@@ -152,7 +152,7 @@ fn fixes() -> &'static Value {
 fn registry() -> &'static [Value] {
     static REGISTRY: OnceLock<Vec<Value>> = OnceLock::new();
     REGISTRY.get_or_init(|| {
-        serde_json::from_str(include_str!("../reference/rules.json"))
+        serde_json::from_str(include_str!("../assets/audit/rules.json"))
             .expect("checked reference rule metadata")
     })
 }
@@ -1508,7 +1508,7 @@ fn html_report(result: &Value) -> String {
         out += "</div></section>";
     }
     out += &html_extras(result);
-    out+=&format!("<footer class=\"footer\"><div class=\"footer-primary\">SEO Audit with Rust • {} categories • {} checks</div><div class=\"footer-secondary\">Created by Sajad Dehshiri · Based on SEOmator (MIT), reference f43ba12.</div></footer></div></main>",array(result,"categoryResults").len(),totals.iter().sum::<u64>());
+    out+=&format!("<footer class=\"footer\"><div class=\"footer-primary\">SEO Audit with Rust • {} categories • {} checks</div><div class=\"footer-secondary\">Created by Sajad Dehshiri</div></footer></div></main>",array(result,"categoryResults").len(),totals.iter().sum::<u64>());
     // JSON inside a script must escape HTML delimiters, including a malicious </script> in URLs.
     let pages_json = serde_json::to_string(&report_pages)
         .unwrap_or_else(|_| "[]".into())

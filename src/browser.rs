@@ -19,8 +19,8 @@ use std::{
     time::{Duration, Instant},
 };
 use tungstenite::{protocol::Message, stream::MaybeTlsStream, WebSocket};
-const DEFAULT_UA: &str = "SEOmatorBot/3.0 (+https://github.com/seo-skills/seo-audit-skill)";
-const MOBILE_UA:&str="Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36 SEOmatorBot/3.0 (+https://github.com/seo-skills/seo-audit-skill)";
+const DEFAULT_UA: &str = "SEOmatorBot/3.0";
+const MOBILE_UA:&str="Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36 SEOmatorBot/3.0";
 #[derive(Clone, Debug)]
 pub struct BrowserOptions {
     pub timeout_ms: u64,

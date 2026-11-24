@@ -1,4 +1,4 @@
-import type { AuditRule, NotMeasuredReason, RuleOptionSpec, RuleOptionValues, RuleResult } from '../../upstream-types.js';
+import type { AuditRule, NotMeasuredReason, RuleOptionSpec, RuleOptionValues, RuleResult } from '../../audit-types.js';
 
 /**
  * Validates that an audit rule has all required fields

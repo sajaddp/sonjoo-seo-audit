@@ -53,7 +53,7 @@ impl Default for CrawlOptions {
             max_retry_after_ms: 120000,
             backoff_base_ms: 5000,
             deadline: None,
-            user_agent: "SEOmatorBot/3.0 (+https://github.com/seo-skills/seo-audit-skill)".into(),
+            user_agent: "SEOmatorBot/3.0".into(),
             collect_sitemap: false,
             resume: None,
         }

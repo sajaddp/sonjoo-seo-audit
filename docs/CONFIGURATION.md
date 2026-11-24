@@ -72,12 +72,11 @@ Extraction takes the first selected element, or all matches with `multiple = tru
 ## Reference checks
 
 ```sh
-node scripts/generate-config-oracle.mjs ../reference
 cargo test --test config_custom
 cargo test --test transport_crawler
 ```
 
-The source generator checks `reference/COMMIT` and executes the pinned source. Its corpus has 798 validation cases, six complete custom-check corpora, eight gate cases, 255 option cases, seven sitemap provenance/completeness cases, and seven frozen-clock cases. Tests compare complete JSON values, including severity, evidence, optional fields and counts; JSON numbers compare by numeric value. Duplicate checks cover both page roles and all pagination/non-indexable flag combinations. Near-duplicate algorithm and threshold tests are in `tests/near_duplicate_reference.rs`; external request budgets are covered separately.
+The bundled corpus has 798 validation cases, six complete custom-check corpora, eight gate cases, 255 option cases, seven sitemap provenance/completeness cases, and seven frozen-clock cases. Tests compare complete JSON values, including severity, evidence, optional fields and counts; JSON numbers compare by numeric value. Duplicate checks cover both page roles and all pagination/non-indexable flag combinations. Near-duplicate algorithm and threshold tests are in `tests/near_duplicate_reference.rs`; external request budgets are covered separately.
 
 Request-counter tests verify five singleton rule selections issue only entry preflight/HTML, robots.txt and sitemap discovery requests. Unrelated canonical, PDF, AMP, random-404, social-image and GEO probes remain disabled. Other regressions verify custom checks preserve scores, filtered gates fail before requests, and files cannot grant runtime capabilities. This evidence covers tested contracts; it does not establish exhaustive equivalence for arbitrary malformed CSS or V8 diagnostics.
 
@@ -85,6 +84,5 @@ Request-counter tests verify five singleton rule selections issue only entry pre
 
 The schema accepts fractions. Capacities follow source comparisons and worker loops: `1.5` permits two pages/workers. Millisecond timers floor fractions; `max_duration_s = 0.5` remains a 500 ms deadline. Raw effective configuration stays in the run profile when it produced the rounded settings.
 
-`node scripts/verify-fractional-config.mjs ../reference` executes the pinned CLI against a real local HTTP server and saves source evidence in `tests/fixtures/fractional-config-reference.json`.
 
 One deliberate correction concerns fractional `timeout_ms`: Node's `AbortSignal.timeout()` rejects it, and the source catches this by silently skipping redirect preflight and the crawler's robots.txt read. Rust floors milliseconds and keeps those checks active. A regression verifies disallowed URLs remain unfetched with `timeout_ms = 1000.5`; fractional settings are never silently replaced with defaults.

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run both actual CLIs against identical entry responses and retain raw evidence.
+"""Exercise the CLI against controlled entry responses and compare recorded expectations.
 
 Only report/error timestamps are removed. Retry counts distinguish the redirect
 preflight (Accept: */*) from the actual page request (Accept: text/html,...), so
@@ -11,7 +11,6 @@ import hashlib
 import json
 import os
 import pathlib
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -143,11 +142,6 @@ def stable(document):
     return {key: value for key, value in document.items() if key != "timestamp"}
 
 
-def counts(requests):
-    result = collections.Counter((row["kind"], row["method"], row["path"]) for row in requests)
-    return {" ".join(key): count for key, count in sorted(result.items())}
-
-
 def run_tool(command, cwd, env, output):
     process = subprocess.run(command, cwd=cwd, env=env, text=True, capture_output=True, timeout=30)
     output.with_suffix(".stdout").write_text(process.stdout)
@@ -165,23 +159,13 @@ def run_tool(command, cwd, env, output):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--reference", type=pathlib.Path, default=ROOT.parent / "reference")
     parser.add_argument("--binary", type=pathlib.Path, default=ROOT / "target/debug/seo-audit-with-rust")
     parser.add_argument("--output", type=pathlib.Path, default=ROOT / "parity-artifacts/entry-responses")
     parser.add_argument("--case", action="append", dest="cases")
     args = parser.parse_args()
-    reference, binary, output = args.reference.resolve(), args.binary.resolve(), args.output.resolve()
+    binary, output = args.binary.resolve(), args.output.resolve()
     output.mkdir(parents=True, exist_ok=True)
-    pin = (ROOT / "reference/COMMIT").read_text().strip()
-    actual_pin = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=reference, text=True).strip()
-    if pin != actual_pin:
-        raise RuntimeError(f"Reference pin mismatch: {actual_pin}")
-    cargo = shutil.which("cargo") or str(pathlib.Path.home() / ".cargo/bin/cargo")
-    build = subprocess.run([cargo, "build", "--locked", "--bin", "seo-audit-with-rust"], cwd=ROOT,
-                           text=True, capture_output=True)
-    (output / "build.log").write_text(build.stdout + build.stderr)
-    if build.returncode:
-        raise RuntimeError(f"Fresh native build failed; see {output / 'build.log'}")
+    expected = json.loads((ROOT / "tests/fixtures/entry-responses.json").read_text())
     with binary.open("rb") as stream:
         binary_hash = hashlib.file_digest(stream, "sha256").hexdigest()
     site = Site()
@@ -197,68 +181,48 @@ def main():
                               "delay_ms=0\nper_host_delay_ms=0\n"
                               "[rules]\nenable=['core-title-present']\n"
                               "[external_links]\nenabled=false\n[output]\nsave=false\n")
-            environment = dict(os.environ, SEO_AUDIT_HOME=str(temporary / "native"),
-                               SEOMATOR_HOME=str(temporary / "reference"))
+            environment = dict(os.environ, SEO_AUDIT_HOME=str(temporary / "native"))
             for case in CASES:
-                if args.cases and case["name"] not in args.cases:
+                name = case["name"]
+                if args.cases and name not in args.cases:
                     continue
-                url = origin + "/" + case["name"]
-                records = []
-                for label, prefix, cwd in (("reference", ["node", str(reference / "dist/cli.js")], reference),
-                                            ("native", [str(binary)], ROOT)):
-                    site.reset(case)
-                    path = output / f"{case['name']}-{label}.json"
-                    path.unlink(missing_ok=True)
-                    code, document = run_tool(prefix + ["audit", url, "--format", "json", "--no-save",
-                                                        "--no-cwv", "--fail-under", "0", "--config", str(config),
-                                                        "-o", str(path)], cwd, environment, path)
-                    requests = site.snapshot()
-                    path.with_suffix(".requests.json").write_text(json.dumps(requests, indent=2) + "\n")
-                    entry_attempts = sum(row["kind"] == "page" and row["path"] == "/" + case["name"]
-                                         for row in requests)
-                    records.append(dict(label=label, exitCode=code, document=document, requests=requests,
-                                        entryAttempts=entry_attempts))
-                reference_result, native = records
-                problems = []
-                if reference_result["exitCode"] != native["exitCode"]:
-                    problems.append("exitCode")
-                if stable(reference_result["document"]) != stable(native["document"]):
-                    problems.append("errorOrStableReport")
-                if counts(reference_result["requests"]) != counts(native["requests"]):
-                    problems.append("requestCounts")
-                def header_counts(requests):
-                    return collections.Counter((row["kind"], row["method"], row["path"],
-                                                tuple(row["acceptHeaders"])) for row in requests)
-                if header_counts(reference_result["requests"]) != header_counts(native["requests"]):
-                    problems.append("requestAcceptHeaders")
-                expected_attempts = case.get("expected_attempts", 1)
-                expected_error = case["expected_error"]
-                for result in records:
-                    if result["entryAttempts"] != expected_attempts:
-                        problems.append(f"{result['label']}.expectedPageAttempts")
-                    if result["document"].get("code") != expected_error:
-                        problems.append(f"{result['label']}.expectedErrorCode")
-                    if bool(result["document"].get("error")) != bool(expected_error):
-                        problems.append(f"{result['label']}.expectedOutcome")
-                row = dict(case=case["name"], referenceExit=reference_result["exitCode"], nativeExit=native["exitCode"],
-                           referenceCode=reference_result["document"].get("code"), nativeCode=native["document"].get("code"),
-                           expectedPageAttempts=expected_attempts, referencePageAttempts=reference_result["entryAttempts"],
-                           nativePageAttempts=native["entryAttempts"], differences=problems)
+                url = f"{origin}/{name}"
+                site.reset(case)
+                path = output / f"{name}.json"
+                path.unlink(missing_ok=True)
+                code, document = run_tool(
+                    [str(binary), "audit", url, "--format", "json", "--no-save",
+                     "--no-cwv", "--fail-under", "0", "--config", str(config), "-o", str(path)],
+                    temporary, environment, path,
+                )
+                requests = site.snapshot()
+                attempts = sum(row["kind"] == "page" and row["path"] == f"/{name}" for row in requests)
+                headers = collections.Counter(
+                    (row["kind"], row["method"], row["path"], tuple(row["acceptHeaders"]))
+                    for row in requests
+                )
+                observed_requests = [[*key[:-1], list(key[-1]), count] for key, count in sorted(headers.items())]
+                observed = json.loads(json.dumps(stable(document))
+                                      .replace(origin, "http://fixture.test")
+                                      .replace(origin.removeprefix("http://"), "fixture.test"))
+                checks = {
+                    "exitCode": code == (2 if case["expected_error"] else 0),
+                    "response": observed == expected[name]["document"],
+                    "requests": observed_requests == expected[name]["requests"],
+                    "attempts": attempts == case.get("expected_attempts", 1),
+                }
+                row = dict(case=name, exitCode=code, pageAttempts=attempts, checks=checks)
                 rows.append(row)
-                if problems:
-                    differences.append(dict(case=case["name"], fields=problems,
-                                            reference=stable(reference_result["document"]),
-                                            native=stable(native["document"]),
-                                            referenceCounts=counts(reference_result["requests"]),
-                                            nativeCounts=counts(native["requests"])))
+                if not all(checks.values()):
+                    differences.append(dict(case=name, observed=observed, requests=observed_requests))
                 print(json.dumps(row), flush=True)
     finally:
         site.shutdown()
         site.server_close()
         worker.join(timeout=2)
-    summary = dict(referenceCommit=pin, nativeBinarySha256=binary_hash, scenarios=rows,
+    summary = dict(nativeBinarySha256=binary_hash, scenarios=rows,
                    cases=len(rows), mismatches=len(differences),
-                   normalization="Only the top-level report/error timestamp is omitted; request counts, codes, hints, messages and all other report fields remain exact.")
+                   normalization="The generated local origin is replaced and the top-level timestamp is omitted; request counts, codes, hints, messages and all other report fields remain exact.")
     (output / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
     (output / "differences.json").write_text(json.dumps(differences, indent=2) + "\n")
     return int(bool(differences))

@@ -1,6 +1,6 @@
 # Acceptance record
 
-Pinned reference: SEOmator 8.0.1, `f43ba12d65898cea8f043ec2d87fc413c4ca9e0c` (MIT). Comparisons execute actual pinned source modules or its CLI; no native result replaces an oracle.
+This record describes previously executed comparisons and the current local checks.
 
 | Check | Final result | Evidence |
 |---|---:|---|
@@ -28,41 +28,23 @@ The original 100-capture lifecycle evidence was preserved from the checkpoint in
 
 Recovery restored the exact 270-file checkpoint tree `fae4d92f1fdf166d94880c54b2979046adfe68d2`. The 11 MiB near-duplicate corpus was regenerated from pinned source and matched its original Git blob hash exactly. Post-checkpoint changes were verified and pushed incrementally: [native recovery](https://github.com/sajaddp/seo-audit-with-rust/commit/35bbb1a143e96a07033b6a35d59fbcc4ce8da969), [comparison/interfaces](https://github.com/sajaddp/seo-audit-with-rust/commit/3065719592c7108d2e082a35634415aa6c5f2107). The independent comparison audit additionally fixed missing saved-comparison values, distinct new/fixed failures, category ordering, completed-history filtering and unknown engine versions, with four actual-source goldens.
 
-## Reproduction
+## Run the current checks
 
-Install Rust, Node.js/npm, Python 3 and optional Chromium, then run from the repository root:
+The tables above describe the completed comparison at the [verified checkpoint](https://github.com/sajaddp/seo-audit-with-rust/tree/90b85399bf70da291864ffb56883c6602494b5d6). The comparison scripts are preserved in that revision. Current tests replay local fixtures and exercise the Rust dashboard.
 
 ```sh
-./scripts/prepare-reference.sh .reference
-npm ci --prefix web
-cargo fmt --all --check
-cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked --all-targets
 cargo build --locked --examples
 cargo build --locked
-npm run typecheck --prefix web
-npm test --prefix web
-npm run build --prefix web
-python3 scripts/parity.py --reference .reference --semantic
 python3 scripts/check_report_corpus.py
-python3 scripts/compare_reports.py --reference .reference
-python3 scripts/verify_entry_responses.py --reference .reference
-python3 scripts/verify_interfaces.py --reference .reference
+python3 scripts/verify_entry_responses.py
+python3 scripts/verify_workflows.py
 ```
 
-For actual browser tests, install Playwright Chromium with `(cd web && npx playwright install chromium)` or use an existing compatible executable. The source test preload changes only its executable selection:
+For dashboard browser checks, install the web development dependencies with `npm ci --prefix web` and set `CHROMIUM_PATH` to a compatible browser executable.
 
 ```sh
-export SEO_AUDIT_CHROMIUM=/absolute/path/to/chromium
-export CHROMIUM_PATH="$SEO_AUDIT_CHROMIUM"
-SEO_AUDIT_BROWSER_TESTS=1 cargo test --test browser_live --lib
-python3 scripts/parity_extended.py --reference .reference --chromium "$SEO_AUDIT_CHROMIUM"
-python3 scripts/verify_workflows.py --reference .reference --playwright
-python3 scripts/verify_dashboard_quality.py --reference .reference
-VIEWPORT_WIDTH=320 python3 scripts/verify_dashboard_quality.py --native-only
-python3 scripts/verify_signal_cleanup.py --chromium "$SEO_AUDIT_CHROMIUM"
-# Requires Python psutil; keep other builds/tests idle:
-python3 scripts/benchmark.py --reference .reference --chromium "$SEO_AUDIT_CHROMIUM" --samples 3
+python3 scripts/verify_workflows.py --playwright
+python3 scripts/verify_dashboard_quality.py
+VIEWPORT_WIDTH=320 python3 scripts/verify_dashboard_quality.py
 ```
-
-Use `SEO_AUDIT_CHROMIUM_NO_SANDBOX=1` only in an isolated environment that cannot run Chromium's sandbox. The scripts start their fixtures and servers themselves. Full raw reports and transient browser files are regenerated instead of checked in. [PARITY.md](../PARITY.md) records deliberate changes, performance/input/platform limits and the public-site DNS restriction observed before interruption.

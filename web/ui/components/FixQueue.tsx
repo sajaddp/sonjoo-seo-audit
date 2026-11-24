@@ -10,7 +10,7 @@
  */
 
 import { Fragment, useEffect, useState } from 'react';
-import type { AuditResult } from '../../upstream-types.js';
+import type { AuditResult } from '../../audit-types.js';
 import { Agent } from './Logo.js';
 import { Status } from './Status.js';
 import { FixText } from './FixText.js';

@@ -1,4 +1,4 @@
-//! Native implementation of the pinned upstream deterministic MinHash/LSH algorithm (MIT).
+//! Deterministic MinHash and locality-sensitive hashing for page similarity.
 use regex::Regex;
 use scraper::{ElementRef, Html, Selector};
 use serde::{Deserialize, Serialize};

@@ -1,4 +1,4 @@
-import type { AuditResult } from '../../upstream-types.js';
+import type { AuditResult } from '../../audit-types.js';
 
 /**
  * "Measured 4 of 5 pages · 1 rate-limited", or null when a crawl measured

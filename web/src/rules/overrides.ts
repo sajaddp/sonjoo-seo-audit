@@ -7,8 +7,8 @@
  * build, but the score keeps describing the site.
  */
 
-import type { AuditResult, OverridePriority, RuleOverrideMark, RuleResult } from '../../upstream-types.js';
-import type { RuleOverride } from '../../upstream-types.js';
+import type { AuditResult, OverridePriority, RuleOverrideMark, RuleResult } from '../../audit-types.js';
+import type { RuleOverride } from '../../audit-types.js';
 
 /**
  * How much an override moves a finding's priority.

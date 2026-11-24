@@ -1,13 +1,11 @@
 # HTTP, crawl and sitemap acceptance
 
-Reference: `seo-skills/seo-audit-skill` at `f43ba12d65898cea8f043ec2d87fc413c4ca9e0c`.
 
-The implementation follows `src/net/{fetch,url-service,policy,address}.ts`, `src/crawler/{crawler,fetcher,robots,url-filter,sitemap}.ts` and their upstream tests. `scripts/generate-network-oracle.mjs` bundles and executes those actual pinned modules against local HTTP fixtures and refuses a different upstream commit. Its 76 source cases cover status probes and exact request sequences, connection refusal, forbidden ports in three modes, complete crawl records/depth/coverage, query normalization, robots groups/delays, sitemap metadata, Retry-After dates and full sitemap document/source/gap inventories. JavaScript Maps are explicitly projected into JSON objects so their evidence is retained.
+The bundled fixture records 76 source cases. They cover status probes and exact request sequences, connection refusal, forbidden ports in three modes, complete crawl records/depth/coverage, query normalization, robots groups/delays, sitemap metadata, Retry-After dates and full sitemap document/source/gap inventories. JavaScript Maps are explicitly projected into JSON objects so their evidence is retained.
 
 Regenerate and replay:
 
 ```sh
-node scripts/generate-network-oracle.mjs ../reference
 cargo test --test transport_crawler
 cargo test --lib context::
 cargo clippy --all-targets -- -D warnings

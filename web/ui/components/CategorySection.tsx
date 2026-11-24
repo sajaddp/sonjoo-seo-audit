@@ -3,7 +3,7 @@
  */
 
 import { useState } from 'react';
-import type { CategoryResult } from '../../upstream-types.js';
+import type { CategoryResult } from '../../audit-types.js';
 import type { RuleMetadata } from '../../electron/shared/ipc-types.js';
 import { getScoreColor } from '../lib/format.js';
 import { CATEGORY_NAMES } from '../lib/fixes.js';

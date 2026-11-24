@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { agentLine, formatPoints, missingPoints, nextGrade, nextGradeLine, rankedFixes, splitFix, tied, type Fix } from './fixes.js';
-import type { AuditResult } from '../../upstream-types.js';
+import type { AuditResult } from '../../audit-types.js';
 
 function result(rules: Array<{ ruleId: string; status: string; points?: number; priority?: number; advisory?: boolean; overridden?: { priority?: 'high' | 'normal' | 'low' | 'ignore' } }>, extra: Partial<AuditResult> = {}): AuditResult {
   return {

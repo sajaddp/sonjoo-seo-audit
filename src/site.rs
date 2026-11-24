@@ -1,4 +1,4 @@
-//! Internal Link Score, ported from SEOmator f43ba12 `src/site/link-score.ts` (MIT).
+//! Internal link scoring and site graph construction.
 //! This is an informational PageRank metric; it never changes audit scoring.
 use crate::{
     context::Context,

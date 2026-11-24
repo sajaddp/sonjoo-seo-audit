@@ -1,5 +1,4 @@
 //! Native ports of upstream core, technical, crawl, redirect and URL checks.
-//! Upstream: seo-skills/seo-audit-skill @ f43ba12 (MIT).
 use crate::context::Context;
 use crate::rules::{fail, not_measured, pass, warn};
 use regex::Regex;

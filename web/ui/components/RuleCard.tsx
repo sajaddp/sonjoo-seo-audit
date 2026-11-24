@@ -6,7 +6,7 @@
  */
 
 import { useState } from 'react';
-import type { RuleResult } from '../../upstream-types.js';
+import type { RuleResult } from '../../audit-types.js';
 import type { RuleMetadata } from '../../electron/shared/ipc-types.js';
 import { formatRuleIdAsName, safeHref } from '../lib/format.js';
 import { StatusShape } from './Status.js';

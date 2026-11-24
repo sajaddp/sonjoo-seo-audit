@@ -10,7 +10,7 @@
  * - db:*     — database queries (invoke/handle pattern)
  */
 
-import type { AuditQueryOptions } from '../../upstream-types.js';
+import type { AuditQueryOptions } from '../../audit-types.js';
 
 export type {
   AuditSummaryDto,
@@ -21,9 +21,9 @@ export type {
   RuleSummary,
   ScoreTrendPointDto,
   StoredComparison,
-} from '../../upstream-types.js';
+} from '../../audit-types.js';
 
-export type { RuleChange, RuleDiff } from '../../upstream-types.js';
+export type { RuleChange, RuleDiff } from '../../audit-types.js';
 
 export type {
   AuditRunArgs,
@@ -33,11 +33,11 @@ export type {
   RunPhase,
   RunState,
   RunStatus,
-} from '../../upstream-types.js';
+} from '../../audit-types.js';
 
-import type { AuditResult } from '../../upstream-types.js';
-import type { RuleMetadata } from '../../upstream-types.js';
-import type { Capabilities, RunError } from '../../upstream-types.js';
+import type { AuditResult } from '../../audit-types.js';
+import type { RuleMetadata } from '../../audit-types.js';
+import type { Capabilities, RunError } from '../../audit-types.js';
 
 // ─── Audit Runner ───────────────────────────────────────────────────────────
 

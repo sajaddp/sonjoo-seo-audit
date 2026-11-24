@@ -305,7 +305,7 @@ fn summary(n: i64, id: &str, domain: &str, source: &str, result: &Value) -> Valu
             .map(|cs| cs.iter().map(|c| c[key].as_u64().unwrap_or(0)).sum::<u64>())
             .unwrap_or(0)
     };
-    json!({"id":n,"auditId":id,"domain":domain,"projectName":null,"startUrl":result["url"],"overallScore":result["overallScore"],"pagesAudited":result["crawledPages"],"passedCount":count("passCount"),"warningCount":count("warnCount"),"failedCount":count("failCount"),"startedAt":result["timestamp"],"completedAt":result["timestamp"],"status":"completed","source":source,"engineVersion":format!("rust-{}+reference-8.0.1",env!("CARGO_PKG_VERSION"))})
+    json!({"id":n,"auditId":id,"domain":domain,"projectName":null,"startUrl":result["url"],"overallScore":result["overallScore"],"pagesAudited":result["crawledPages"],"passedCount":count("passCount"),"warningCount":count("warnCount"),"failedCount":count("failCount"),"startedAt":result["timestamp"],"completedAt":result["timestamp"],"status":"completed","source":source,"engineVersion":format!("rust-{}",env!("CARGO_PKG_VERSION"))})
 }
 pub fn transient_detail(result: Value, run_id: &str) -> Value {
     let domain = url::Url::parse(result["url"].as_str().unwrap_or(""))
@@ -892,7 +892,7 @@ fn insert_reference(
     if let Some(o) = public.as_mut().and_then(Value::as_object_mut) {
         o.remove("_runtime");
     }
-    c.execute("INSERT INTO audits(audit_id,domain,project_name,start_url,overall_score,total_rules,passed_count,warning_count,failed_count,pages_audited,config_json,started_at,completed_at,status,source,engine_version,run_json,extras_json)VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?12,'completed',?13,?14,?15,?16)",params![id,domain,project,url,result["overallScore"].as_i64().unwrap_or(0),count as i64,total("passCount"),total("warnCount"),total("failCount"),result["crawledPages"].as_i64().unwrap_or(1),public.as_ref().map(serde_json::to_string).transpose()?,timestamp,source,format!("rust-{}+reference-8.0.1",env!("CARGO_PKG_VERSION")),result.get("run").map(serde_json::to_string).transpose()?,if extras.is_null(){None}else{Some(serde_json::to_string(&extras)?)}])?;
+    c.execute("INSERT INTO audits(audit_id,domain,project_name,start_url,overall_score,total_rules,passed_count,warning_count,failed_count,pages_audited,config_json,started_at,completed_at,status,source,engine_version,run_json,extras_json)VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?12,'completed',?13,?14,?15,?16)",params![id,domain,project,url,result["overallScore"].as_i64().unwrap_or(0),count as i64,total("passCount"),total("warnCount"),total("failCount"),result["crawledPages"].as_i64().unwrap_or(1),public.as_ref().map(serde_json::to_string).transpose()?,timestamp,source,format!("rust-{}",env!("CARGO_PKG_VERSION")),result.get("run").map(serde_json::to_string).transpose()?,if extras.is_null(){None}else{Some(serde_json::to_string(&extras)?)}])?;
     let row = c.last_insert_rowid();
     let defs = engine::categories();
     let rules = engine::registry();

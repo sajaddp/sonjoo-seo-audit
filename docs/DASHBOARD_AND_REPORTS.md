@@ -2,9 +2,9 @@
 
 The dashboard preserves the React screens, components, design tokens, interactions,
 HTTP adapter, artwork and tests of upstream SEOmator at
-`f43ba12d65898cea8f043ec2d87fc413c4ca9e0c` (MIT). The product name, creator footer and Rust command are updated; recovery
+the recorded comparison release. The product name, creator footer and Rust command are updated; recovery
 behavior is described below. `web/UPSTREAM_LICENSE` preserves the upstream notice.
-`web/upstream-types.d.ts` is the reference's bundled declaration contract, not a
+`web/audit-types.d.ts` is the reference's bundled declaration contract, not a
 second audit runtime. The only copied runtime TypeScript outside React consists
 of pure presentation helpers: verdicts, fix wording, rule-result classification,
 coverage wording, and custom-result formatting. All fetching, rule evaluation,
@@ -64,42 +64,17 @@ and timestamps differ. HTML retains the upstream visual system, sidebar, score,
 fix queue, category progress, filter tabs and folded quiet rules; detailed parity
 results and the remaining intentional differences are recorded in the project parity report.
 
-## Report differential harness
+## Report checks
+
+Build the report example and replay the bundled fixtures:
 
 ```sh
-cargo build --example render_report
-python3 scripts/compare_reports.py --reference ../reference \
-  --binary target/debug/seo-audit-with-rust
+cargo build --locked --example render_report
+python3 scripts/check_report_corpus.py
+REPORT_HTML=parity-artifacts/report-corpus/baseline.rust.html CHROMIUM_PATH=/path/to/chromium node tests/reports.mjs
 ```
 
-The harness starts its own controlled test website, runs both real CLIs on the
-same healthy and broken pages in every format, and retains raw output, errors,
-exit codes, and every differing field. It then renders the exact same raw
-reference JSON through the upstream renderer and the native renderer to isolate
-reporting differences from rule/measurement differences. The upstream adapter
-is built from the pinned source by `scripts/reference_renderers.mjs`; it is never
-used by the Rust application. A development-only Rust example provides the
-native adapter.
-
-The HTML comparison inspects score and queue wording, rule IDs, statuses,
-messages, names, descriptions, advice, page scope, page selectors, categories,
-headings, fonts, and branding. It does not claim pixel equality. LLM comparison
-normalizes only the explicitly recorded random nonce. All original bytes remain
-available. `--strict` fails when any semantic/structural difference remains,
-including intentional project branding.
-
-To exercise the generated HTML reports themselves in a real browser:
-
-```sh
-REFERENCE_REPORT=parity-artifacts/reports/healthy.shared-input.reference.html \
-RUST_REPORT=parity-artifacts/reports/healthy.shared-input.rust.html \
-  node tests/reports.mjs
-```
-
-This checks failure/not-measured filters, quiet sections, the appearance toggle,
-and uncaught browser errors for both implementations. `CHROMIUM_PATH` selects
-an existing compatible Chromium or Chromium Headless Shell when needed.
-
+Previous comparison evidence is available in [acceptance](acceptance/README.md).
 
 ## Expanded source acceptance and recovery behavior
 
@@ -111,10 +86,9 @@ errors visible. The product name wraps within the existing toolbar at phone size
 cargo build --example render_report
 cargo test --test report_reference
 python3 scripts/check_report_corpus.py
-CHROMIUM_PATH=/path/to/chromium python3 scripts/verify_dashboard_quality.py \
-  --reference ../reference
+CHROMIUM_PATH=/path/to/chromium python3 scripts/verify_dashboard_quality.py
 VIEWPORT_WIDTH=320 CHROMIUM_PATH=/path/to/chromium \
-  python3 scripts/verify_dashboard_quality.py --native-only
+  python3 scripts/verify_dashboard_quality.py
 ```
 
 The immutable report corpus contains 13 frozen measurement inputs and all 65

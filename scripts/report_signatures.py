@@ -1,24 +1,9 @@
-#!/usr/bin/env python3
-"""Differential report evidence for the pinned reference and native Rust implementation.
-
-Both CLI programs hit identical controlled sites in this process namespace.
-A second comparison renders the SAME raw reference result in both implementations,
-separating renderer differences from measurement/rule differences. Every raw output
-is retained. --strict fails on any semantic or structural renderer difference.
-"""
-import argparse, html, json, os, pathlib, re, socket, subprocess, sys, tempfile, time
-import urllib.request, xml.etree.ElementTree as ET
+"""Compare recorded reports by content and structure."""
+import html
+import json
+import re
+import xml.etree.ElementTree as ET
 from html.parser import HTMLParser
-ROOT = pathlib.Path(__file__).resolve().parents[1]
-FORMATS = ('json', 'html', 'markdown', 'llm', 'console')
-EXT = dict(json='json', html='html', markdown='md', llm='xml', console='txt')
-
-
-def command(args, cwd, env, *, allowed=(0,), timeout=240):
-    run = subprocess.run(list(map(str, args)), cwd=cwd, env=env, capture_output=True, text=True, timeout=timeout)
-    if run.returncode not in allowed:
-        raise RuntimeError(f'{args!r}: exit {run.returncode}\n{run.stdout[-1500:]}\n{run.stderr[-1500:]}')
-    return run
 
 
 def differences(a, b, path=''):
@@ -152,69 +137,3 @@ def signature(fmt, text):
                         children=[element(c) for c in e])
         return element(tree)
     return re.sub(r'\x1b\[[0-9;]*m','',text)
-
-
-def save_compare(out, label, fmt, a, b):
-    prefix=out/label
-    ref_file=prefix.with_suffix(f'.reference.{EXT[fmt]}');rust_file=prefix.with_suffix(f'.rust.{EXT[fmt]}')
-    ref_file.write_text(a);rust_file.write_text(b)
-    aa=signature(fmt,a);bb=signature(fmt,b);delta=differences(aa,bb)
-    path=prefix.with_suffix(f'.{fmt}.differences.json');path.write_text(json.dumps(delta,indent=2)+'\n')
-    return dict(format=fmt,referenceBytes=len(a.encode()),rustBytes=len(b.encode()),rawBytesEqual=a==b,
-                semanticDifferenceCount=len(delta),semanticEqual=not delta,
-                differencesFile=str(path.relative_to(out)), referenceFile=str(ref_file.relative_to(out)),rustFile=str(rust_file.relative_to(out)),
-                randomNonceExpected=fmt=='llm')
-
-
-def main():
-    parser=argparse.ArgumentParser();parser.add_argument('--reference',type=pathlib.Path,default=ROOT.parent/'reference');parser.add_argument('--binary',type=pathlib.Path,default=ROOT/'target/debug/seo-audit-with-rust');parser.add_argument('--renderer',type=pathlib.Path,default=ROOT/'target/debug/examples/render_report');parser.add_argument('--output',type=pathlib.Path,default=ROOT/'parity-artifacts/reports');parser.add_argument('--scenarios',nargs='+',default=['healthy','broken']);parser.add_argument('--strict',action='store_true');args=parser.parse_args()
-    ref=args.reference.resolve();binary=args.binary.resolve();renderer=args.renderer.resolve();out=args.output.resolve();out.mkdir(parents=True,exist_ok=True)
-    commit=subprocess.check_output(['git','rev-parse','HEAD'],cwd=ref,text=True).strip();expected=(ROOT/'reference/COMMIT').read_text().strip()
-    if commit!=expected:raise RuntimeError(f'Reference commit {commit} differs from pin {expected}')
-    env=dict(os.environ,FORCE_COLOR='0',NO_COLOR='1',TZ='UTC')
-    command(['node',ROOT/'scripts/reference_renderers.mjs',ref],ROOT,env)
-    if not renderer.is_file():
-        command([str(pathlib.Path.home()/'.cargo/bin/cargo'),'build','--example','render_report'],ROOT,env,timeout=600)
-    with socket.socket() as sock:sock.bind(('127.0.0.1',0));port=sock.getsockname()[1]
-    site=subprocess.Popen([sys.executable,str(ROOT/'tests/fixtures/sites.py'),'--port',str(port)],stdout=subprocess.DEVNULL,stderr=subprocess.PIPE)
-    summary=[]
-    try:
-        for attempt in range(100):
-            try:urllib.request.urlopen(f'http://127.0.0.1:{port}/healthy',timeout=1).close();break
-            except OSError:
-                if site.poll() is not None:raise RuntimeError(site.stderr.read().decode())
-                time.sleep(.05)
-        else:raise RuntimeError('Controlled test site failed to start')
-        with tempfile.TemporaryDirectory(prefix='seo-report-parity-') as home:
-            env.update(SEO_AUDIT_HOME=str(pathlib.Path(home)/'rust'),SEOMATOR_HOME=str(pathlib.Path(home)/'reference'))
-            for scenario in args.scenarios:
-                url=f'http://127.0.0.1:{port}/{scenario}';record=dict(scenario=scenario,url=url,cliFormats=[],sharedInputFormats=[])
-                for fmt in FORMATS:
-                    ref_path=out/f'{scenario}.cli.reference.{EXT[fmt]}';rust_path=out/f'{scenario}.cli.rust.{EXT[fmt]}'
-                    flags=['audit',url,'--no-cwv','--no-save','--timeout','1000','--format',fmt]
-                    ref_run=command(['node',ref/'dist/cli.js',*flags,*(['-o',ref_path] if fmt!='console' else [])],ref,env,allowed=(0,1))
-                    rust_run=command([binary,*flags,*(['-o',rust_path] if fmt!='console' else [])],ROOT,env,allowed=(0,1))
-                    a=ref_path.read_text() if fmt!='console' else ref_run.stdout
-                    b=rust_path.read_text() if fmt!='console' else rust_run.stdout
-                    compared=save_compare(out,f'{scenario}.cli.{fmt}',fmt,a,b)
-                    compared.update(referenceExit=ref_run.returncode,rustExit=rust_run.returncode)
-                    (out/f'{scenario}.cli.{fmt}.reference.stderr.txt').write_text(ref_run.stderr)
-                    (out/f'{scenario}.cli.{fmt}.rust.stderr.txt').write_text(rust_run.stderr)
-                    record['cliFormats'].append(compared)
-                    if fmt=='json':shared_input=ref_path
-                for fmt in FORMATS:
-                    a=command(['node',ref/'dist/parity-renderer.mjs',shared_input,fmt],ref,env).stdout
-                    b=command([renderer,shared_input,fmt],ROOT,env).stdout
-                    record['sharedInputFormats'].append(save_compare(out,f'{scenario}.shared-input.{fmt}',fmt,a,b))
-                summary.append(record)
-                print(json.dumps(record),flush=True)
-        result=dict(referenceCommit=commit,scenarios=summary,
-                    remainingCliDifferences=sum(x['semanticDifferenceCount'] for s in summary for x in s['cliFormats']),
-                    remainingRendererDifferences=sum(x['semanticDifferenceCount'] for s in summary for x in s['sharedInputFormats']),
-                    comparisonNotes=['All raw outputs and differing field values retained.','LLM nonce is the sole normalized value in structural comparison; original random nonces retained in raw XML.','HTML comparison covers named score/queue text, card messages/names/descriptions/fixes/page scope, page filters, categories, headings, fonts and footer; raw HTML/CSS/layout bytes remain available for review.','Console comparison covers header, health score and finding IDs; full raw output retained for manual layout review.'])
-        (out/'summary.json').write_text(json.dumps(result,indent=2)+'\n')
-        return 1 if args.strict and (result['remainingCliDifferences'] or result['remainingRendererDifferences']) else 0
-    finally:
-        site.terminate();site.wait(timeout=10)
-
-if __name__=='__main__':sys.exit(main())

@@ -45,7 +45,7 @@ fn configure_fetcher(
         user_agent: config["crawler"]["user_agent"]
             .as_str()
             .filter(|s| !s.trim().is_empty())
-            .unwrap_or("SEOmatorBot/3.0 (+https://github.com/seo-skills/seo-audit-skill)")
+            .unwrap_or("SEOmatorBot/3.0")
             .into(),
     };
     let network = &config["_runtime"]["network"];
@@ -180,7 +180,7 @@ pub fn collect_pages_configured(
             user_agent: config["crawler"]["user_agent"]
                 .as_str()
                 .filter(|s| !s.trim().is_empty())
-                .unwrap_or("SEOmatorBot/3.0 (+https://github.com/seo-skills/seo-audit-skill)")
+                .unwrap_or("SEOmatorBot/3.0")
                 .into(),
             collect_sitemap: false,
             resume: config["_runtime"]["resume"]

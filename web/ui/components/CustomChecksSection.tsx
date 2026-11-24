@@ -2,7 +2,7 @@
  * The team's own checks from seomator.toml: per-page assertions and the
  * values each extraction pulled. Shown last, and never scored.
  */
-import type { AuditResult } from '../../upstream-types.js';
+import type { AuditResult } from '../../audit-types.js';
 import { customResults, customSearchRows } from '../../src/reporters/custom-section.js';
 
 const OUTCOME_COLOR = {

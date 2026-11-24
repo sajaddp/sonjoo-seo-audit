@@ -1,8 +1,6 @@
 # Content, social, structured data, E-E-A-T, AI and legal parity
 
-The native port covers the 89 rules in these six categories from upstream
-`f43ba12d65898cea8f043ec2d87fc413c4ca9e0c` (MIT;
-`reference/UPSTREAM_LICENSE`). The rule runtime is Rust.
+The Rust engine covers 89 rules across content, social, structured data, E-E-A-T, AI and legal checks.
 
 `tests/group2_reference.rs` retains the initial rule-inventory, missing-reading
 and source-regression cases. Expanded source-generated corpora verify:
@@ -19,8 +17,6 @@ and source-regression cases. Expanded source-generated corpora verify:
   comparisons. Disabled social image and GEO checks do not issue their probes.
 
 ```sh
-node scripts/generate-near-duplicate-goldens.mjs ../reference
-node scripts/generate-jsonld-goldens.mjs ../reference
 cargo test --test near_duplicate_reference --test jsonld_reference
 ```
 

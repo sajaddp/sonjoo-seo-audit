@@ -1,7 +1,6 @@
 # Reference parity and measured improvements
 
-Reference: [SEOmator 8.0.1](https://github.com/seo-skills/seo-audit-skill/tree/f43ba12d65898cea8f043ec2d87fc413c4ca9e0c), pinned to `f43ba12d65898cea8f043ec2d87fc413c4ca9e0c` (MIT).
-Project: SEO Audit with Rust 0.1.0. Validation date: 2026-11-24.
+Project: SEO Audit with Rust 0.1.0. Comparison date: 2026-11-24. Results below refer to the [verified checkpoint](https://github.com/sajaddp/seo-audit-with-rust/tree/90b85399bf70da291864ffb56883c6602494b5d6).
 
 The implementation follows the reference source, command contracts, rule registry, dashboard and report design. It contains 398 registered rules across 20 weighted categories. The original task breakdown and five agent assignments are in [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md). This document distinguishes exercised parity from deliberate changes and remaining limits; finite tests cannot establish equality on every website.
 
@@ -13,7 +12,7 @@ The implementation follows the reference source, command contracts, rule registr
 - TOML discovery and validation, presets/init/config, rule enable/disable/options/overrides, custom search/extraction and source-compatible regular-expression behavior.
 - CLI audit/crawl/analyze/report/compare/explain/serve, configuration and database commands, MCP, saved history and compatible source database/crawl records. Stored-page analysis preserves the source's behavior instead of inventing a graph analysis that its analyze command does not perform.
 - Authenticated local dashboard/API/SSE, run/cancel, evidence pagination, history/comparison, save/delete and exports. The reference React UI and report structure are retained with English project branding.
-- JSON, HTML, Markdown, LLM XML and terminal reports, generated natively. No Node.js audit-engine subprocess is used; Node.js is only needed for frontend development and reference/browser acceptance tests.
+- JSON, HTML, Markdown, LLM XML and terminal reports, generated natively. No Node.js audit-engine subprocess is used; Node.js is only needed for frontend development and Playwright checks.
 
 ## Acceptance evidence
 

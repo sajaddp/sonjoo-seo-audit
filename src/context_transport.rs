@@ -35,7 +35,7 @@ impl Default for TransportOptions {
             max_retry_after_ms: 120000,
             backoff_base_ms: 5000,
             refresh: false,
-            user_agent: "SEOmatorBot/3.0 (+https://github.com/seo-skills/seo-audit-skill)".into(),
+            user_agent: "SEOmatorBot/3.0".into(),
         }
     }
 }
@@ -1275,10 +1275,6 @@ mod recovery_regressions {
     fn legacy_tokens_match_pinned_v8_at_fixed_clocks_and_preserve_local_time() {
         let oracle: serde_json::Value =
             serde_json::from_str(include_str!("../tests/fixtures/network-reference.json")).unwrap();
-        assert_eq!(
-            oracle["referenceCommit"],
-            include_str!("../reference/COMMIT").trim()
-        );
         for case in oracle["legacyRetryAfterUtc"].as_array().unwrap() {
             let timestamp =
                 legacy_retry_after_date(case["value"].as_str().unwrap(), &chrono::Utc).unwrap();

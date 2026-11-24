@@ -15,10 +15,12 @@ use std::{
 };
 
 pub fn registry() -> Vec<Value> {
-    serde_json::from_str(include_str!("../reference/rules.json")).expect("pinned registry")
+    serde_json::from_str(include_str!("../assets/audit/rules.json"))
+        .expect("bundled audit registry")
 }
 pub fn categories() -> Vec<Value> {
-    serde_json::from_str(include_str!("../reference/categories.json")).expect("pinned categories")
+    serde_json::from_str(include_str!("../assets/audit/categories.json"))
+        .expect("bundled audit categories")
 }
 pub fn now() -> String {
     chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true)

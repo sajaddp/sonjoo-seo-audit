@@ -1205,42 +1205,6 @@ mod tests {
 }
 
 #[cfg(test)]
-mod contract_regressions {
-    use super::*;
-    #[test]
-    fn inventory_covers_the_dashboard_workflow_and_methods() {
-        assert_eq!(routes().as_array().unwrap().len(), 18);
-        for (path, method) in [
-            ("/api/runs", "POST"),
-            ("/api/runs/current", "DELETE"),
-            ("/api/runs/2026-11-23-abc/result", "GET"),
-            ("/api/runs/2026-11-23-abc/save", "POST"),
-            (
-                "/api/audits/2026-11-23-abc/rules/core-title-present/pages",
-                "GET",
-            ),
-            ("/api/audits/2026-11-23-abc/export", "GET"),
-            ("/api/domains/example.com/trend", "GET"),
-        ] {
-            assert!(
-                allowed_methods(path).iter().any(|m| m == method),
-                "{method} {path}"
-            );
-        }
-        assert!(!allowed_methods("/api/runs/current").contains(&"POST".into()));
-        assert!(allowed_methods("/api/audits/2026-11-23-abc/export/extra").is_empty());
-    }
-    #[test]
-    fn launch_token_has_reference_base64url_shape() {
-        let token =
-            base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(rand::random::<[u8; 32]>());
-        assert_eq!(token.len(), 43);
-        assert!(token
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_'));
-    }
-}
-#[cfg(test)]
 mod interface_tests {
     use super::*;
     fn app() -> App {

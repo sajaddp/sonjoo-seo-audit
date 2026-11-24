@@ -11,8 +11,8 @@
  */
 
 import { Link } from 'react-router-dom';
-import type { AuditResult } from '../../upstream-types.js';
-import type { StoredComparison } from '../../upstream-types.js';
+import type { AuditResult } from '../../audit-types.js';
+import type { StoredComparison } from '../../audit-types.js';
 import { getScoreColor, getScoreLabel } from '../lib/format.js';
 import { ScoreMeter } from './ScoreMeter.js';
 import { Status } from './Status.js';

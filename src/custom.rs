@@ -1,5 +1,4 @@
 //! Per-run custom checks. Native ECMAScript expressions have time and memory limits.
-//! Port of SEOmator f43ba12 (MIT).
 use crate::{
     config::{did_you_mean, ValidationIssue},
     context::Context,

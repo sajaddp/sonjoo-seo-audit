@@ -8,8 +8,8 @@
  * sentence, which may only say what the numbers support.
  */
 
-import type { AuditResult } from '../../upstream-types.js';
-import type { RuleMetadata, RuleSummary } from '../../upstream-types.js';
+import type { AuditResult } from '../../audit-types.js';
+import type { RuleMetadata, RuleSummary } from '../../audit-types.js';
 import { formatRuleIdAsName } from './format.js';
 import { splitFix } from '../../src/reporters/fix-brief.js';
 import { overridePriorityFactor } from '../../src/rules/overrides.js';

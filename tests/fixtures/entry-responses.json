@@ -1,0 +1,1388 @@
+{
+  "empty-200": {
+    "document": {
+      "error": true,
+      "code": "non-html",
+      "message": "http://fixture.test/empty-200 returned an empty response body, so there is nothing to audit",
+      "hint": "Point the audit at an HTML page rather than a file, API or feed."
+    },
+    "requests": [
+      [
+        "page",
+        "GET",
+        "/empty-200",
+        [
+          "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+        ],
+        1
+      ],
+      [
+        "preflight",
+        "GET",
+        "/empty-200",
+        [
+          "*/*"
+        ],
+        1
+      ]
+    ]
+  },
+  "empty-204": {
+    "document": {
+      "error": true,
+      "code": "non-html",
+      "message": "http://fixture.test/empty-204 returned an empty response body, so there is nothing to audit",
+      "hint": "Point the audit at an HTML page rather than a file, API or feed."
+    },
+    "requests": [
+      [
+        "page",
+        "GET",
+        "/empty-204",
+        [
+          "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+        ],
+        1
+      ],
+      [
+        "preflight",
+        "GET",
+        "/empty-204",
+        [
+          "*/*"
+        ],
+        1
+      ]
+    ]
+  },
+  "empty-404": {
+    "document": {
+      "error": true,
+      "code": "non-html",
+      "message": "http://fixture.test/empty-404 returned an empty response body, so there is nothing to audit",
+      "hint": "Point the audit at an HTML page rather than a file, API or feed."
+    },
+    "requests": [
+      [
+        "page",
+        "GET",
+        "/empty-404",
+        [
+          "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+        ],
+        1
+      ],
+      [
+        "preflight",
+        "GET",
+        "/empty-404",
+        [
+          "*/*"
+        ],
+        1
+      ]
+    ]
+  },
+  "exhaust-429-missing-retry-after": {
+    "document": {
+      "error": true,
+      "code": "rate-limited",
+      "message": "fixture.test is limiting how fast SEOmator can request pages (HTTP 429 to all 4 requests). Nothing was saved.",
+      "hint": "Try again later, lower --concurrency to 1, or set crawler.per_host_delay_ms (for example 2000) to space requests out."
+    },
+    "requests": [
+      [
+        "page",
+        "GET",
+        "/exhaust-429-missing-retry-after",
+        [
+          "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+        ],
+        4
+      ],
+      [
+        "preflight",
+        "GET",
+        "/exhaust-429-missing-retry-after",
+        [
+          "*/*"
+        ],
+        1
+      ]
+    ]
+  },
+  "exhaust-429-zero-retry-after": {
+    "document": {
+      "error": true,
+      "code": "rate-limited",
+      "message": "fixture.test is limiting how fast SEOmator can request pages (HTTP 429 to all 4 requests; it last asked to wait 0 s). Nothing was saved.",
+      "hint": "Try again later, lower --concurrency to 1, or set crawler.per_host_delay_ms (for example 2000) to space requests out."
+    },
+    "requests": [
+      [
+        "page",
+        "GET",
+        "/exhaust-429-zero-retry-after",
+        [
+          "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+        ],
+        4
+      ],
+      [
+        "preflight",
+        "GET",
+        "/exhaust-429-zero-retry-after",
+        [
+          "*/*"
+        ],
+        1
+      ]
+    ]
+  },
+  "exhaust-503-missing-retry-after": {
+    "document": {
+      "error": true,
+      "code": "rate-limited",
+      "message": "fixture.test answered 503 Service Unavailable to all 4 requests. The site may be down or shedding load. Nothing was saved.",
+      "hint": "Try again later, lower --concurrency to 1, or set crawler.per_host_delay_ms (for example 2000) to space requests out."
+    },
+    "requests": [
+      [
+        "page",
+        "GET",
+        "/exhaust-503-missing-retry-after",
+        [
+          "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+        ],
+        4
+      ],
+      [
+        "preflight",
+        "GET",
+        "/exhaust-503-missing-retry-after",
+        [
+          "*/*"
+        ],
+        1
+      ]
+    ]
+  },
+  "exhaust-503-zero-retry-after": {
+    "document": {
+      "error": true,
+      "code": "rate-limited",
+      "message": "fixture.test answered 503 Service Unavailable to all 4 requests; it last asked to wait 0 s. The site may be down or shedding load. Nothing was saved.",
+      "hint": "Try again later, lower --concurrency to 1, or set crawler.per_host_delay_ms (for example 2000) to space requests out."
+    },
+    "requests": [
+      [
+        "page",
+        "GET",
+        "/exhaust-503-zero-retry-after",
+        [
+          "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+        ],
+        4
+      ],
+      [
+        "preflight",
+        "GET",
+        "/exhaust-503-zero-retry-after",
+        [
+          "*/*"
+        ],
+        1
+      ]
+    ]
+  },
+  "html-403": {
+    "document": {
+      "error": true,
+      "code": "http-error",
+      "message": "The page returned HTTP 403.",
+      "hint": "Make sure the URL is publicly reachable and returns 200."
+    },
+    "requests": [
+      [
+        "page",
+        "GET",
+        "/html-403",
+        [
+          "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+        ],
+        1
+      ],
+      [
+        "preflight",
+        "GET",
+        "/html-403",
+        [
+          "*/*"
+        ],
+        1
+      ]
+    ]
+  },
+  "html-404": {
+    "document": {
+      "error": true,
+      "code": "http-error",
+      "message": "The page returned HTTP 404.",
+      "hint": "Make sure the URL is publicly reachable and returns 200."
+    },
+    "requests": [
+      [
+        "page",
+        "GET",
+        "/html-404",
+        [
+          "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+        ],
+        1
+      ],
+      [
+        "preflight",
+        "GET",
+        "/html-404",
+        [
+          "*/*"
+        ],
+        1
+      ]
+    ]
+  },
+  "json-200": {
+    "document": {
+      "error": true,
+      "code": "non-html",
+      "message": "http://fixture.test/json-200 returned application/json, which is not an HTML page",
+      "hint": "Point the audit at an HTML page rather than a file, API or feed."
+    },
+    "requests": [
+      [
+        "page",
+        "GET",
+        "/json-200",
+        [
+          "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+        ],
+        1
+      ],
+      [
+        "preflight",
+        "GET",
+        "/json-200",
+        [
+          "*/*"
+        ],
+        1
+      ]
+    ]
+  },
+  "json-404": {
+    "document": {
+      "error": true,
+      "code": "non-html",
+      "message": "http://fixture.test/json-404 returned application/json, which is not an HTML page",
+      "hint": "Point the audit at an HTML page rather than a file, API or feed."
+    },
+    "requests": [
+      [
+        "page",
+        "GET",
+        "/json-404",
+        [
+          "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+        ],
+        1
+      ],
+      [
+        "preflight",
+        "GET",
+        "/json-404",
+        [
+          "*/*"
+        ],
+        1
+      ]
+    ]
+  },
+  "missing-type-ascii-tag-suffix": {
+    "document": {
+      "error": true,
+      "code": "non-html",
+      "message": "http://fixture.test/missing-type-ascii-tag-suffix returned no Content-Type and no HTML markup",
+      "hint": "Point the audit at an HTML page rather than a file, API or feed."
+    },
+    "requests": [
+      [
+        "page",
+        "GET",
+        "/missing-type-ascii-tag-suffix",
+        [
+          "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+        ],
+        1
+      ],
+      [
+        "preflight",
+        "GET",
+        "/missing-type-ascii-tag-suffix",
+        [
+          "*/*"
+        ],
+        1
+      ]
+    ]
+  },
+  "missing-type-html": {
+    "document": {
+      "schemaVersion": 4,
+      "url": "http://fixture.test/missing-type-html",
+      "overallScore": 100,
+      "categoryResults": [
+        {
+          "categoryId": "core",
+          "score": 100,
+          "passCount": 1,
+          "warnCount": 0,
+          "failCount": 0,
+          "notMeasuredCount": 0,
+          "results": [
+            {
+              "ruleId": "core-title-present",
+              "status": "pass",
+              "message": "Title tag is present",
+              "score": 100,
+              "details": {
+                "found": true,
+                "title": "Entry response fixture",
+                "pageUrl": "http://fixture.test/missing-type-html"
+              },
+              "weight": 25
+            }
+          ]
+        }
+      ],
+      "crawledPages": 1,
+      "page": {
+        "title": "Entry response fixture",
+        "og": {},
+        "headings": [
+          {
+            "level": 1,
+            "text": "Entry response fixture"
+          }
+        ],
+        "metrics": {
+          "wordCount": 482,
+          "internalLinks": 0,
+          "externalLinks": 0,
+          "images": 0,
+          "textRatio": 96.2
+        }
+      },
+      "run": {
+        "crawl": false,
+        "maxPages": 1,
+        "concurrency": 1,
+        "measureCwv": false,
+        "mobile": false,
+        "simulateInteraction": false,
+        "categories": [],
+        "scoringVersion": 5,
+        "enableRules": [
+          "core-title-present"
+        ],
+        "disableRules": [],
+        "timeout": 1000
+      },
+      "coverage": {
+        "pages": [
+          "http://fixture.test/missing-type-html"
+        ],
+        "detail": "per-page"
+      },
+      "gate": {
+        "failUnder": 0,
+        "score": 100,
+        "failedCiRules": [],
+        "unevaluated": [],
+        "exitCode": 0
+      }
+    },
+    "requests": [
+      [
+        "page",
+        "GET",
+        "/missing-type-html",
+        [
+          "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+        ],
+        1
+      ],
+      [
+        "preflight",
+        "GET",
+        "/missing-type-html",
+        [
+          "*/*"
+        ],
+        1
+      ],
+      [
+        "preflight",
+        "GET",
+        "/robots.txt",
+        [
+          "*/*"
+        ],
+        1
+      ],
+      [
+        "preflight",
+        "GET",
+        "/sitemap.xml",
+        [
+          "*/*"
+        ],
+        1
+      ]
+    ]
+  },
+  "missing-type-nonascii-tag-boundary": {
+    "document": {
+      "schemaVersion": 4,
+      "url": "http://fixture.test/missing-type-nonascii-tag-boundary",
+      "overallScore": 100,
+      "categoryResults": [
+        {
+          "categoryId": "core",
+          "score": 100,
+          "passCount": 1,
+          "warnCount": 0,
+          "failCount": 0,
+          "notMeasuredCount": 0,
+          "results": [
+            {
+              "ruleId": "core-title-present",
+              "status": "pass",
+              "message": "Title tag is present",
+              "score": 100,
+              "details": {
+                "found": true,
+                "title": "Entry response fixture",
+                "pageUrl": "http://fixture.test/missing-type-nonascii-tag-boundary"
+              },
+              "weight": 25
+            }
+          ]
+        }
+      ],
+      "crawledPages": 1,
+      "page": {
+        "title": "Entry response fixture",
+        "og": {},
+        "headings": [
+          {
+            "level": 1,
+            "text": "Entry response fixture"
+          }
+        ],
+        "metrics": {
+          "wordCount": 484,
+          "internalLinks": 0,
+          "externalLinks": 0,
+          "images": 0,
+          "textRatio": 96.8
+        }
+      },
+      "run": {
+        "crawl": false,
+        "maxPages": 1,
+        "concurrency": 1,
+        "measureCwv": false,
+        "mobile": false,
+        "simulateInteraction": false,
+        "categories": [],
+        "scoringVersion": 5,
+        "enableRules": [
+          "core-title-present"
+        ],
+        "disableRules": [],
+        "timeout": 1000
+      },
+      "coverage": {
+        "pages": [
+          "http://fixture.test/missing-type-nonascii-tag-boundary"
+        ],
+        "detail": "per-page"
+      },
+      "gate": {
+        "failUnder": 0,
+        "score": 100,
+        "failedCiRules": [],
+        "unevaluated": [],
+        "exitCode": 0
+      }
+    },
+    "requests": [
+      [
+        "page",
+        "GET",
+        "/missing-type-nonascii-tag-boundary",
+        [
+          "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+        ],
+        1
+      ],
+      [
+        "preflight",
+        "GET",
+        "/missing-type-nonascii-tag-boundary",
+        [
+          "*/*"
+        ],
+        1
+      ],
+      [
+        "preflight",
+        "GET",
+        "/robots.txt",
+        [
+          "*/*"
+        ],
+        1
+      ],
+      [
+        "preflight",
+        "GET",
+        "/sitemap.xml",
+        [
+          "*/*"
+        ],
+        1
+      ]
+    ]
+  },
+  "missing-type-plain": {
+    "document": {
+      "error": true,
+      "code": "non-html",
+      "message": "http://fixture.test/missing-type-plain returned no Content-Type and no HTML markup",
+      "hint": "Point the audit at an HTML page rather than a file, API or feed."
+    },
+    "requests": [
+      [
+        "page",
+        "GET",
+        "/missing-type-plain",
+        [
+          "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+        ],
+        1
+      ],
+      [
+        "preflight",
+        "GET",
+        "/missing-type-plain",
+        [
+          "*/*"
+        ],
+        1
+      ]
+    ]
+  },
+  "missing-type-uppercase-html": {
+    "document": {
+      "schemaVersion": 4,
+      "url": "http://fixture.test/missing-type-uppercase-html",
+      "overallScore": 100,
+      "categoryResults": [
+        {
+          "categoryId": "core",
+          "score": 100,
+          "passCount": 1,
+          "warnCount": 0,
+          "failCount": 0,
+          "notMeasuredCount": 0,
+          "results": [
+            {
+              "ruleId": "core-title-present",
+              "status": "pass",
+              "message": "Title tag is present",
+              "score": 100,
+              "details": {
+                "found": true,
+                "title": "Entry response fixture",
+                "pageUrl": "http://fixture.test/missing-type-uppercase-html"
+              },
+              "weight": 25
+            }
+          ]
+        }
+      ],
+      "crawledPages": 1,
+      "page": {
+        "title": "Entry response fixture",
+        "og": {},
+        "headings": [
+          {
+            "level": 1,
+            "text": "Entry response fixture"
+          }
+        ],
+        "metrics": {
+          "wordCount": 482,
+          "internalLinks": 0,
+          "externalLinks": 0,
+          "images": 0,
+          "textRatio": 96.2
+        }
+      },
+      "run": {
+        "crawl": false,
+        "maxPages": 1,
+        "concurrency": 1,
+        "measureCwv": false,
+        "mobile": false,
+        "simulateInteraction": false,
+        "categories": [],
+        "scoringVersion": 5,
+        "enableRules": [
+          "core-title-present"
+        ],
+        "disableRules": [],
+        "timeout": 1000
+      },
+      "coverage": {
+        "pages": [
+          "http://fixture.test/missing-type-uppercase-html"
+        ],
+        "detail": "per-page"
+      },
+      "gate": {
+        "failUnder": 0,
+        "score": 100,
+        "failedCiRules": [],
+        "unevaluated": [],
+        "exitCode": 0
+      }
+    },
+    "requests": [
+      [
+        "page",
+        "GET",
+        "/missing-type-uppercase-html",
+        [
+          "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+        ],
+        1
+      ],
+      [
+        "preflight",
+        "GET",
+        "/missing-type-uppercase-html",
+        [
+          "*/*"
+        ],
+        1
+      ],
+      [
+        "preflight",
+        "GET",
+        "/robots.txt",
+        [
+          "*/*"
+        ],
+        1
+      ],
+      [
+        "preflight",
+        "GET",
+        "/sitemap.xml",
+        [
+          "*/*"
+        ],
+        1
+      ]
+    ]
+  },
+  "recover-429-missing-retry-after": {
+    "document": {
+      "schemaVersion": 4,
+      "url": "http://fixture.test/recover-429-missing-retry-after",
+      "overallScore": 100,
+      "categoryResults": [
+        {
+          "categoryId": "core",
+          "score": 100,
+          "passCount": 1,
+          "warnCount": 0,
+          "failCount": 0,
+          "notMeasuredCount": 0,
+          "results": [
+            {
+              "ruleId": "core-title-present",
+              "status": "pass",
+              "message": "Title tag is present",
+              "score": 100,
+              "details": {
+                "found": true,
+                "title": "Entry response fixture",
+                "pageUrl": "http://fixture.test/recover-429-missing-retry-after"
+              },
+              "weight": 25
+            }
+          ]
+        }
+      ],
+      "crawledPages": 1,
+      "page": {
+        "title": "Entry response fixture",
+        "og": {},
+        "headings": [
+          {
+            "level": 1,
+            "text": "Entry response fixture"
+          }
+        ],
+        "metrics": {
+          "wordCount": 482,
+          "internalLinks": 0,
+          "externalLinks": 0,
+          "images": 0,
+          "textRatio": 96.2
+        }
+      },
+      "run": {
+        "crawl": false,
+        "maxPages": 1,
+        "concurrency": 1,
+        "measureCwv": false,
+        "mobile": false,
+        "simulateInteraction": false,
+        "categories": [],
+        "scoringVersion": 5,
+        "enableRules": [
+          "core-title-present"
+        ],
+        "disableRules": [],
+        "timeout": 1000
+      },
+      "coverage": {
+        "pages": [
+          "http://fixture.test/recover-429-missing-retry-after"
+        ],
+        "detail": "per-page"
+      },
+      "gate": {
+        "failUnder": 0,
+        "score": 100,
+        "failedCiRules": [],
+        "unevaluated": [],
+        "exitCode": 0
+      }
+    },
+    "requests": [
+      [
+        "page",
+        "GET",
+        "/recover-429-missing-retry-after",
+        [
+          "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+        ],
+        3
+      ],
+      [
+        "preflight",
+        "GET",
+        "/recover-429-missing-retry-after",
+        [
+          "*/*"
+        ],
+        1
+      ],
+      [
+        "preflight",
+        "GET",
+        "/robots.txt",
+        [
+          "*/*"
+        ],
+        1
+      ],
+      [
+        "preflight",
+        "GET",
+        "/sitemap.xml",
+        [
+          "*/*"
+        ],
+        1
+      ]
+    ]
+  },
+  "recover-429-zero-retry-after": {
+    "document": {
+      "schemaVersion": 4,
+      "url": "http://fixture.test/recover-429-zero-retry-after",
+      "overallScore": 100,
+      "categoryResults": [
+        {
+          "categoryId": "core",
+          "score": 100,
+          "passCount": 1,
+          "warnCount": 0,
+          "failCount": 0,
+          "notMeasuredCount": 0,
+          "results": [
+            {
+              "ruleId": "core-title-present",
+              "status": "pass",
+              "message": "Title tag is present",
+              "score": 100,
+              "details": {
+                "found": true,
+                "title": "Entry response fixture",
+                "pageUrl": "http://fixture.test/recover-429-zero-retry-after"
+              },
+              "weight": 25
+            }
+          ]
+        }
+      ],
+      "crawledPages": 1,
+      "page": {
+        "title": "Entry response fixture",
+        "og": {},
+        "headings": [
+          {
+            "level": 1,
+            "text": "Entry response fixture"
+          }
+        ],
+        "metrics": {
+          "wordCount": 482,
+          "internalLinks": 0,
+          "externalLinks": 0,
+          "images": 0,
+          "textRatio": 96.2
+        }
+      },
+      "run": {
+        "crawl": false,
+        "maxPages": 1,
+        "concurrency": 1,
+        "measureCwv": false,
+        "mobile": false,
+        "simulateInteraction": false,
+        "categories": [],
+        "scoringVersion": 5,
+        "enableRules": [
+          "core-title-present"
+        ],
+        "disableRules": [],
+        "timeout": 1000
+      },
+      "coverage": {
+        "pages": [
+          "http://fixture.test/recover-429-zero-retry-after"
+        ],
+        "detail": "per-page"
+      },
+      "gate": {
+        "failUnder": 0,
+        "score": 100,
+        "failedCiRules": [],
+        "unevaluated": [],
+        "exitCode": 0
+      }
+    },
+    "requests": [
+      [
+        "page",
+        "GET",
+        "/recover-429-zero-retry-after",
+        [
+          "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+        ],
+        3
+      ],
+      [
+        "preflight",
+        "GET",
+        "/recover-429-zero-retry-after",
+        [
+          "*/*"
+        ],
+        1
+      ],
+      [
+        "preflight",
+        "GET",
+        "/robots.txt",
+        [
+          "*/*"
+        ],
+        1
+      ],
+      [
+        "preflight",
+        "GET",
+        "/sitemap.xml",
+        [
+          "*/*"
+        ],
+        1
+      ]
+    ]
+  },
+  "recover-503-missing-retry-after": {
+    "document": {
+      "schemaVersion": 4,
+      "url": "http://fixture.test/recover-503-missing-retry-after",
+      "overallScore": 100,
+      "categoryResults": [
+        {
+          "categoryId": "core",
+          "score": 100,
+          "passCount": 1,
+          "warnCount": 0,
+          "failCount": 0,
+          "notMeasuredCount": 0,
+          "results": [
+            {
+              "ruleId": "core-title-present",
+              "status": "pass",
+              "message": "Title tag is present",
+              "score": 100,
+              "details": {
+                "found": true,
+                "title": "Entry response fixture",
+                "pageUrl": "http://fixture.test/recover-503-missing-retry-after"
+              },
+              "weight": 25
+            }
+          ]
+        }
+      ],
+      "crawledPages": 1,
+      "page": {
+        "title": "Entry response fixture",
+        "og": {},
+        "headings": [
+          {
+            "level": 1,
+            "text": "Entry response fixture"
+          }
+        ],
+        "metrics": {
+          "wordCount": 482,
+          "internalLinks": 0,
+          "externalLinks": 0,
+          "images": 0,
+          "textRatio": 96.2
+        }
+      },
+      "run": {
+        "crawl": false,
+        "maxPages": 1,
+        "concurrency": 1,
+        "measureCwv": false,
+        "mobile": false,
+        "simulateInteraction": false,
+        "categories": [],
+        "scoringVersion": 5,
+        "enableRules": [
+          "core-title-present"
+        ],
+        "disableRules": [],
+        "timeout": 1000
+      },
+      "coverage": {
+        "pages": [
+          "http://fixture.test/recover-503-missing-retry-after"
+        ],
+        "detail": "per-page"
+      },
+      "gate": {
+        "failUnder": 0,
+        "score": 100,
+        "failedCiRules": [],
+        "unevaluated": [],
+        "exitCode": 0
+      }
+    },
+    "requests": [
+      [
+        "page",
+        "GET",
+        "/recover-503-missing-retry-after",
+        [
+          "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+        ],
+        3
+      ],
+      [
+        "preflight",
+        "GET",
+        "/recover-503-missing-retry-after",
+        [
+          "*/*"
+        ],
+        1
+      ],
+      [
+        "preflight",
+        "GET",
+        "/robots.txt",
+        [
+          "*/*"
+        ],
+        1
+      ],
+      [
+        "preflight",
+        "GET",
+        "/sitemap.xml",
+        [
+          "*/*"
+        ],
+        1
+      ]
+    ]
+  },
+  "recover-503-zero-retry-after": {
+    "document": {
+      "schemaVersion": 4,
+      "url": "http://fixture.test/recover-503-zero-retry-after",
+      "overallScore": 100,
+      "categoryResults": [
+        {
+          "categoryId": "core",
+          "score": 100,
+          "passCount": 1,
+          "warnCount": 0,
+          "failCount": 0,
+          "notMeasuredCount": 0,
+          "results": [
+            {
+              "ruleId": "core-title-present",
+              "status": "pass",
+              "message": "Title tag is present",
+              "score": 100,
+              "details": {
+                "found": true,
+                "title": "Entry response fixture",
+                "pageUrl": "http://fixture.test/recover-503-zero-retry-after"
+              },
+              "weight": 25
+            }
+          ]
+        }
+      ],
+      "crawledPages": 1,
+      "page": {
+        "title": "Entry response fixture",
+        "og": {},
+        "headings": [
+          {
+            "level": 1,
+            "text": "Entry response fixture"
+          }
+        ],
+        "metrics": {
+          "wordCount": 482,
+          "internalLinks": 0,
+          "externalLinks": 0,
+          "images": 0,
+          "textRatio": 96.2
+        }
+      },
+      "run": {
+        "crawl": false,
+        "maxPages": 1,
+        "concurrency": 1,
+        "measureCwv": false,
+        "mobile": false,
+        "simulateInteraction": false,
+        "categories": [],
+        "scoringVersion": 5,
+        "enableRules": [
+          "core-title-present"
+        ],
+        "disableRules": [],
+        "timeout": 1000
+      },
+      "coverage": {
+        "pages": [
+          "http://fixture.test/recover-503-zero-retry-after"
+        ],
+        "detail": "per-page"
+      },
+      "gate": {
+        "failUnder": 0,
+        "score": 100,
+        "failedCiRules": [],
+        "unevaluated": [],
+        "exitCode": 0
+      }
+    },
+    "requests": [
+      [
+        "page",
+        "GET",
+        "/recover-503-zero-retry-after",
+        [
+          "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+        ],
+        3
+      ],
+      [
+        "preflight",
+        "GET",
+        "/recover-503-zero-retry-after",
+        [
+          "*/*"
+        ],
+        1
+      ],
+      [
+        "preflight",
+        "GET",
+        "/robots.txt",
+        [
+          "*/*"
+        ],
+        1
+      ],
+      [
+        "preflight",
+        "GET",
+        "/sitemap.xml",
+        [
+          "*/*"
+        ],
+        1
+      ]
+    ]
+  },
+  "redirect-404": {
+    "document": {
+      "error": true,
+      "code": "http-error",
+      "message": "The page returned HTTP 404 (redirected to http://fixture.test/redirect-target-404).",
+      "hint": "Make sure the URL is publicly reachable and returns 200."
+    },
+    "requests": [
+      [
+        "page",
+        "GET",
+        "/redirect-404",
+        [
+          "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+        ],
+        1
+      ],
+      [
+        "page",
+        "GET",
+        "/redirect-target-404",
+        [
+          "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+        ],
+        1
+      ],
+      [
+        "preflight",
+        "GET",
+        "/redirect-404",
+        [
+          "*/*"
+        ],
+        1
+      ],
+      [
+        "preflight",
+        "GET",
+        "/redirect-target-404",
+        [
+          "*/*"
+        ],
+        1
+      ]
+    ]
+  },
+  "unicode-whitespace-200": {
+    "document": {
+      "error": true,
+      "code": "non-html",
+      "message": "http://fixture.test/unicode-whitespace-200 returned an empty response body, so there is nothing to audit",
+      "hint": "Point the audit at an HTML page rather than a file, API or feed."
+    },
+    "requests": [
+      [
+        "page",
+        "GET",
+        "/unicode-whitespace-200",
+        [
+          "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+        ],
+        1
+      ],
+      [
+        "preflight",
+        "GET",
+        "/unicode-whitespace-200",
+        [
+          "*/*"
+        ],
+        1
+      ]
+    ]
+  },
+  "uppercase-html-type": {
+    "document": {
+      "schemaVersion": 4,
+      "url": "http://fixture.test/uppercase-html-type",
+      "overallScore": 100,
+      "categoryResults": [
+        {
+          "categoryId": "core",
+          "score": 100,
+          "passCount": 1,
+          "warnCount": 0,
+          "failCount": 0,
+          "notMeasuredCount": 0,
+          "results": [
+            {
+              "ruleId": "core-title-present",
+              "status": "pass",
+              "message": "Title tag is present",
+              "score": 100,
+              "details": {
+                "found": true,
+                "title": "Entry response fixture",
+                "pageUrl": "http://fixture.test/uppercase-html-type"
+              },
+              "weight": 25
+            }
+          ]
+        }
+      ],
+      "crawledPages": 1,
+      "page": {
+        "title": "Entry response fixture",
+        "og": {},
+        "headings": [
+          {
+            "level": 1,
+            "text": "Entry response fixture"
+          }
+        ],
+        "metrics": {
+          "wordCount": 482,
+          "internalLinks": 0,
+          "externalLinks": 0,
+          "images": 0,
+          "textRatio": 96.2
+        }
+      },
+      "run": {
+        "crawl": false,
+        "maxPages": 1,
+        "concurrency": 1,
+        "measureCwv": false,
+        "mobile": false,
+        "simulateInteraction": false,
+        "categories": [],
+        "scoringVersion": 5,
+        "enableRules": [
+          "core-title-present"
+        ],
+        "disableRules": [],
+        "timeout": 1000
+      },
+      "coverage": {
+        "pages": [
+          "http://fixture.test/uppercase-html-type"
+        ],
+        "detail": "per-page"
+      },
+      "gate": {
+        "failUnder": 0,
+        "score": 100,
+        "failedCiRules": [],
+        "unevaluated": [],
+        "exitCode": 0
+      }
+    },
+    "requests": [
+      [
+        "page",
+        "GET",
+        "/uppercase-html-type",
+        [
+          "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+        ],
+        1
+      ],
+      [
+        "preflight",
+        "GET",
+        "/robots.txt",
+        [
+          "*/*"
+        ],
+        1
+      ],
+      [
+        "preflight",
+        "GET",
+        "/sitemap.xml",
+        [
+          "*/*"
+        ],
+        1
+      ],
+      [
+        "preflight",
+        "GET",
+        "/uppercase-html-type",
+        [
+          "*/*"
+        ],
+        1
+      ]
+    ]
+  },
+  "whitespace-200": {
+    "document": {
+      "error": true,
+      "code": "non-html",
+      "message": "http://fixture.test/whitespace-200 returned an empty response body, so there is nothing to audit",
+      "hint": "Point the audit at an HTML page rather than a file, API or feed."
+    },
+    "requests": [
+      [
+        "page",
+        "GET",
+        "/whitespace-200",
+        [
+          "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+        ],
+        1
+      ],
+      [
+        "preflight",
+        "GET",
+        "/whitespace-200",
+        [
+          "*/*"
+        ],
+        1
+      ]
+    ]
+  }
+}

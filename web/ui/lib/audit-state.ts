@@ -4,7 +4,7 @@
  * site was measured. Pure functions, so the wording is tested once and both
  * surfaces (desktop and web) say the same thing.
  */
-import type { AuditResult, NotMeasuredReason, RuleResult } from '../../upstream-types.js';
+import type { AuditResult, NotMeasuredReason, RuleResult } from '../../audit-types.js';
 import { coverageLine } from '../../src/reporters/coverage-line.js';
 import { isNotMeasured } from '../../src/rules/define-rule.js';
 

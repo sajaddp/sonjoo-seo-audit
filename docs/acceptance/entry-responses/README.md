@@ -1,6 +1,6 @@
 # Actual entry-response CLI parity
 
-`python3 scripts/verify_entry_responses.py --reference ../reference --output parity-artifacts/entry-responses` builds the native CLI, verifies the pinned reference commit, and runs both actual CLIs against the same HTTP server.
+After `cargo build --locked`, run `python3 scripts/verify_entry_responses.py` to exercise the Rust CLI against a local HTTP server and compare the responses and requests to bundled expectations.
 
 All 24 scenarios matched in the recorded run. Transient 429/503 responses recover on the third page request; exhausted responses stop after four page requests. Both missing and zero Retry-After headers are covered with `max_retry_after_ms = 0`. Entry preflight requests are counted separately. The corpus also checks empty/whitespace/204 responses, content sniffing without Content-Type, uppercase HTML, ASCII versus non-ASCII tag boundaries, JSON 200/404, HTML 403/404, and a redirect to an HTML 404.
 

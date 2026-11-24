@@ -4,7 +4,6 @@ The current measurements in [summary.json](summary.json) and
 [measurements.json](measurements.json) come from 18 fresh CLI executions, with
 three executions per tool/scenario. Native debug binary SHA-256:
 `931a415d530c18e448ed921d5ebfa0ab013fd5c8c4ec69f3356b391068bd98bf`.
-The reference is pinned to `f43ba12d65898cea8f043ec2d87fc413c4ca9e0c`.
 
 | Scenario | Source median wall seconds | Rust debug median wall seconds | Source median peak tree RSS MiB | Rust debug median peak tree RSS MiB |
 |---|---:|---:|---:|---:|
@@ -37,13 +36,7 @@ do not establish release throughput or performance on arbitrary websites.
 Raw JSON, stdout and stderr are outside git at `/tmp/current-final-benchmark`.
 The committed measurement rows retain every wall/RSS sample peak, exit, score
 and rule count; the summary records tool hashes, time, versions and methodology.
-To reproduce, finish compilation and other acceptance work first, then run:
-
-```sh
-python3 scripts/benchmark.py --reference ../reference \
-  --chromium /path/to/chromium --samples 3 \
-  --output /tmp/seo-final-benchmark
-```
+The benchmark runner is preserved in the [verified checkpoint](https://github.com/sajaddp/seo-audit-with-rust/tree/90b85399bf70da291864ffb56883c6602494b5d6).
 
 `historical-summary.json` is explicitly historical evidence from the previous
 executor and its different binary hash. It does not validate the current build;

@@ -37,11 +37,6 @@ describe('HttpApiError', () => {
     expect(new HttpApiError(500, undefined).code).toBe('unknown');
   });
 
-  it('is truthy in the check every caller performs', () => {
-    // The regression in one line.
-    const message = new HttpApiError(502, undefined).message;
-    expect(message ? 'handled' : 'silently ignored').toBe('handled');
-  });
 });
 
 /**

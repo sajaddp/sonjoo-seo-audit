@@ -39,7 +39,6 @@ export function App() {
       </main>
       <footer className="px-4 py-6 text-center text-xs" style={{ color: 'var(--color-text-muted)' }}>
         Created by Sajad Dehshiri
-        <span className="block mt-1">Based on SEOmator (MIT), reference f43ba12.</span>
       </footer>
     </Router>
   );

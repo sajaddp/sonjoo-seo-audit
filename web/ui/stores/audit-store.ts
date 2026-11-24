@@ -9,7 +9,7 @@
  */
 
 import { create } from 'zustand';
-import type { AuditResult } from '../../upstream-types.js';
+import type { AuditResult } from '../../audit-types.js';
 import type { RunError, RunState, RuleMetadata } from '../../electron/shared/ipc-types.js';
 
 export type AuditStatus = RunState['status'];

@@ -2,8 +2,8 @@
  * Custom checks for every report format: one line per search, and the values
  * each extraction pulled, page by page.
  */
-import type { AuditResult } from '../../upstream-types.js';
-import type { CustomResults } from '../../upstream-types.js';
+import type { AuditResult } from '../../audit-types.js';
+import type { CustomResults } from '../../audit-types.js';
 
 export interface CustomSearchRow {
   name: string;

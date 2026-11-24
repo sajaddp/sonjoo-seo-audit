@@ -5,7 +5,6 @@ The pinned source orders equal-reach external links with JavaScript `localeCompa
 `src/collation.rs` caches a compiled ICU4X collator with those settings. Both external-link priority selection and report extras use it. URLSearchParams sorting remains separate.
 
 ```sh
-node scripts/generate-collation-oracle.mjs ../reference
 cargo test --lib collation::tests
 ```
 

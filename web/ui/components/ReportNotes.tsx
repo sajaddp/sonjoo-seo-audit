@@ -4,7 +4,7 @@
  * so a score is never read as more complete than it was.
  */
 
-import type { AuditResult } from '../../upstream-types.js';
+import type { AuditResult } from '../../audit-types.js';
 import { NOT_MEASURED_REASONS, notMeasuredByReason } from '../lib/audit-state.js';
 import { StatusShape } from './Status.js';
 

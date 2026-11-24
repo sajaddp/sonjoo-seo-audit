@@ -2,7 +2,7 @@
  * The wording the audit page uses for runs, reasons and coverage.
  */
 import { describe, it, expect } from 'vitest';
-import type { AuditResult, RuleResult } from '../../upstream-types.js';
+import type { AuditResult, RuleResult } from '../../audit-types.js';
 import { NOT_MEASURED_REASONS, advisoryCount, completionLabel, coverageText, notMeasuredByReason, renderHint, rerunHref } from './audit-state.js';
 
 const rule = (ruleId: string, status: RuleResult['status'], extra: Partial<RuleResult> = {}): RuleResult =>

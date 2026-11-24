@@ -47,10 +47,6 @@ fn crawl(site: &Server, options: CrawlOptions) -> crawler::CrawlOutcome {
 fn network_oracle() -> serde_json::Value {
     let value: serde_json::Value =
         serde_json::from_str(include_str!("fixtures/network-reference.json")).unwrap();
-    assert_eq!(
-        value["referenceCommit"],
-        include_str!("../reference/COMMIT").trim()
-    );
     value
 }
 fn oracle_response(route: &serde_json::Value, request: &network_support::Request) -> Response {

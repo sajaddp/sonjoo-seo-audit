@@ -3,9 +3,9 @@
  * broken external links by target, and which pages the internal links favour.
  * Crawl audits only; older audits without these extras show nothing.
  */
-import type { AuditResult } from '../../upstream-types.js';
-import type { ExternalLinksExtras } from '../../upstream-types.js';
-import type { LinkScoreSummary } from '../../upstream-types.js';
+import type { AuditResult } from '../../audit-types.js';
+import type { ExternalLinksExtras } from '../../audit-types.js';
+import type { LinkScoreSummary } from '../../audit-types.js';
 import { safeHref } from '../lib/format.js';
 
 interface CrawlExtras {

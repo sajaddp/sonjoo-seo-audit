@@ -1,4 +1,4 @@
-/** End-to-end browser regression for the unchanged upstream dashboard workflow.
+/** End-to-end browser regression for the local dashboard workflow.
  * The orchestrator must start the API and target site in this process namespace.
  * BASE_URL=http://127.0.0.1:7360 TARGET_URL=http://... node tests/dashboard.mjs
  */
@@ -7,7 +7,7 @@ import { readFile, mkdir, writeFile } from 'node:fs/promises';
 import { chromium } from '../web/node_modules/playwright/index.mjs';
 const base = process.env.BASE_URL || 'http://127.0.0.1:7360';
 const target = process.env.TARGET_URL;
-assert(target, 'TARGET_URL must be the same controlled site used for reference parity');
+assert(target, 'TARGET_URL must be a controlled test site');
 const report = { base, target, steps: [], consoleErrors: [], pageErrors: [] };
 const browser = await chromium.launch({ headless: true, args: ['--no-sandbox'], ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {}) });
 try {
@@ -36,10 +36,8 @@ try {
   report.ruleCount = detail.result.categoryResults.reduce((sum, category) => sum + category.results.length, 0);
   report.steps.push('Audit completed and navigated to persisted report');
   await page.getByRole('button', { name: 'Export', exact: true }).waitFor();
-  if (process.env.EXPECT_RUST !== 'false') {
-    assert.match(await page.locator('footer').innerText(), /Created by Sajad Dehshiri/);
-    assert.match(await page.title(), /SEO Audit with Rust/);
-  }
+  assert.match(await page.locator('footer').innerText(), /Created by Sajad Dehshiri/);
+  assert.match(await page.title(), /SEO Audit with Rust/);
   report.exports = [];
   for (const [label, format] of [['HTML', 'html'], ['Markdown', 'markdown'], ['JSON', 'json'], ['LLM', 'llm']]) {
     await page.getByRole('button', { name: 'Export', exact: true }).click();

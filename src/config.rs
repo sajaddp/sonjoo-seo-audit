@@ -1,4 +1,4 @@
-//! Configuration semantics from SEOmator f43ba12d65898cea8f043ec2d87fc413c4ca9e0c (MIT).
+//! Audit settings, validation and configuration loading.
 use crate::context::Context;
 use anyhow::{bail, Result};
 use regex::Regex;
@@ -11,7 +11,7 @@ use std::{
 };
 pub const PRESETS: &[&str] = &["default", "blog", "ecommerce", "ci"];
 pub const RULE_FILTER_NOTICE:&str="a rule filter is in force, so this score is not comparable to an unfiltered audit. `compare` reports the difference rather than calling it a regression.";
-pub const INIT_EXAMPLES: &str = include_str!("../reference/config-examples.txt");
+pub const INIT_EXAMPLES: &str = include_str!("../assets/audit/config-examples.txt");
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LoadedConfig {

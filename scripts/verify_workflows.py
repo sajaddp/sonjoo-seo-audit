@@ -11,9 +11,9 @@ def wait(url,process):
         except OSError:time.sleep(.05)
     raise RuntimeError(f'Server did not start: {url}')
 def main():
-    parser=argparse.ArgumentParser();parser.add_argument('--reference',type=pathlib.Path);parser.add_argument('--playwright',action='store_true');parser.add_argument('--output',type=pathlib.Path,default=ROOT/'parity-artifacts');args=parser.parse_args();args.output.mkdir(parents=True,exist_ok=True)
+    parser=argparse.ArgumentParser();parser.add_argument('--playwright',action='store_true');parser.add_argument('--output',type=pathlib.Path,default=ROOT/'parity-artifacts');args=parser.parse_args();args.output.mkdir(parents=True,exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='seo-workflow-') as tmp:
-        target_port=port();api_port=port();base=f'http://127.0.0.1:{api_port}';target=f'http://127.0.0.1:{target_port}/healthy';env=dict(os.environ,SEO_AUDIT_HOME=tmp,SEOMATOR_HOME=str(pathlib.Path(tmp)/'upstream'),BROWSER='none');processes=[];logs=[]
+        target_port=port();api_port=port();base=f'http://127.0.0.1:{api_port}';target=f'http://127.0.0.1:{target_port}/healthy';env=dict(os.environ,SEO_AUDIT_HOME=tmp,BROWSER='none');processes=[];logs=[]
         try:
             for name,command,cwd in [('fixtures',[sys.executable,str(ROOT/'tests/fixtures/sites.py'),'--port',str(target_port)],ROOT),('rust',[str(ROOT/'target/debug/seo-audit-with-rust'),'serve','--port',str(api_port),'--no-open'],ROOT)]:
                 log=open(args.output/f'{name}-server.log','w');logs.append(log);processes.append(subprocess.Popen(command,cwd=cwd,env=env,stdout=log,stderr=log))
@@ -71,9 +71,6 @@ def main():
             if args.playwright:
                 pw_env=dict(env,BASE_URL=base,TARGET_URL=target,CHROMIUM_PATH=os.environ.get('CHROMIUM_PATH','/usr/bin/chromium'),PLAYWRIGHT_REPORT=str((args.output/'dashboard-rust.json').resolve()),PLAYWRIGHT_DETAIL=str((args.output/'dashboard-rust-detail.json').resolve()))
                 subprocess.run(['node','tests/dashboard.mjs'],cwd=ROOT,env=pw_env,check=True,timeout=240);checks.append('Playwright native dashboard URL entry → report → 4 exports → reload → history')
-                if args.reference:
-                    upstream_port=port();upstream_base=f'http://127.0.0.1:{upstream_port}';log=open(args.output/'upstream-server.log','w');logs.append(log);upstream=subprocess.Popen(['node','dist/cli.js','serve','--port',str(upstream_port),'--no-open'],cwd=args.reference,env=env,stdout=log,stderr=log);processes.append(upstream);wait(upstream_base,upstream)
-                    subprocess.run(['node','tests/dashboard.mjs'],cwd=ROOT,env=dict(pw_env,BASE_URL=upstream_base,EXPECT_RUST='false',PLAYWRIGHT_REPORT=str((args.output/'dashboard-reference.json').resolve()),PLAYWRIGHT_DETAIL=str((args.output/'dashboard-reference-detail.json').resolve())),check=True,timeout=240);checks.append('Playwright reference dashboard same URL-to-report/export workflow')
             report={'ok':True,'checks':checks};(args.output/'workflows.json').write_text(json.dumps(report,indent=2)+'\n');print(json.dumps(report),flush=True)
         finally:
             for p in reversed(processes):

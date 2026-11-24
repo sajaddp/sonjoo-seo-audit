@@ -14,7 +14,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { Status } from './Status.js';
-import type { CategoryResult } from '../../upstream-types.js';
+import type { CategoryResult } from '../../audit-types.js';
 import { CATEGORY_NAMES, type Fix } from '../lib/fixes.js';
 
 const SHORT: Record<string, string> = {

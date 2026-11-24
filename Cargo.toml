@@ -2,7 +2,7 @@
 name = "seo-audit-with-rust"
 version = "0.1.0"
 edition = "2021"
-description = "SEO Audit with Rust — a native port of the pinned SEOmator reference"
+description = "Local SEO auditing and reports"
 license = "MIT"
 repository = "https://github.com/sajaddp/seo-audit-with-rust"
 
