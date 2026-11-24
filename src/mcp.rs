@@ -538,19 +538,8 @@ impl Service {
                             }
                             Ok(Err(error)) => {
                                 run.state["status"] = json!("error");
-                                let message = error.to_string();
-                                let code = if message.contains("private-address") {
-                                    "private-address"
-                                } else if message.contains("DNS") {
-                                    "dns"
-                                } else if message.contains("timed out") {
-                                    "timeout"
-                                } else if message.contains("non-html") {
-                                    "non-html"
-                                } else {
-                                    "unknown"
-                                };
-                                run.failure = Some(json!({"code":code,"message":message}));
+                                run.failure =
+                                    Some(crate::errors::classify_message(&error.to_string()));
                             }
                             Err(_) => {
                                 run.state["status"] = json!("error");

@@ -473,7 +473,7 @@ fn deadline_coverage_and_resume_frontier_keep_the_page_budget() {
         ..crawl_options()
     };
     let first = crawl(&site, options.clone());
-    assert!(first.pages.len() > 0 && first.pages.len() < 10);
+    assert!(!first.pages.is_empty() && first.pages.len() < 10);
     assert_eq!(first.report["stoppedByDeadline"], true);
     assert_eq!(
         first.report["notFetched"].as_array().unwrap().len(),
@@ -1136,4 +1136,76 @@ fn fractional_timeout_keeps_robots_protection_and_capacity_rounding() {
     assert!(server.count("/robots.txt") > 0);
     assert_eq!(server.count("/allowed"), 1);
     assert_eq!(server.count("/third"), 0);
+}
+
+#[test]
+fn fallback_backoff_respects_the_configured_cap_without_retry_after() {
+    for cap in [0, 10] {
+        let site = Server::new(|_| Response::new(503, ""));
+        let f = fetcher(&site).with_options(TransportOptions {
+            max_retry_after_ms: cap,
+            backoff_base_ms: 30000,
+            ..Default::default()
+        });
+        let status = f
+            .fetch_status_with_deadline(
+                &site.url("/busy"),
+                Some(Instant::now() + Duration::from_millis(500)),
+            )
+            .unwrap()
+            .status;
+        assert_eq!(status, 503);
+        assert_eq!(
+            site.count("/busy"),
+            8,
+            "four HEAD/GET attempts with cap {cap}"
+        );
+    }
+}
+
+#[test]
+fn explicit_request_headers_replace_defaults_instead_of_duplicating_them() {
+    let server = Server::new(|r| {
+        for key in ["accept", "accept-encoding", "range"] {
+            assert_eq!(
+                r.header_values
+                    .iter()
+                    .filter(|(name, _)| name == key)
+                    .count(),
+                1,
+                "duplicate request header: {key}"
+            );
+        }
+        assert_eq!(
+            r.headers.get("accept").map(String::as_str),
+            Some("text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
+        );
+        assert_eq!(
+            r.headers.get("accept-encoding").map(String::as_str),
+            Some("identity")
+        );
+        assert_eq!(
+            r.headers.get("range").map(String::as_str),
+            Some("bytes=0-15")
+        );
+        Response::html("<html>ok</html>")
+    });
+    fetcher(&server)
+        .request(
+            &server.url("/"),
+            RequestOptions {
+                headers: vec![
+                    (
+                        "Accept".into(),
+                        "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8".into(),
+                    ),
+                    ("Accept-Encoding".into(), "identity".into()),
+                    ("Range".into(), "bytes=8-9".into()),
+                ],
+                prefix_bytes: Some(16),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    assert_eq!(server.requests.lock().unwrap().len(), 1);
 }

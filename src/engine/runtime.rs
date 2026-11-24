@@ -317,7 +317,7 @@ fn unauditable_reason(url: &str, content_type: Option<&str>, html: &str) -> Opti
             "{url} returned {media_type}, which is not an HTML page"
         ));
     }
-    if media_type.is_empty() && !crate::rules::compiled_regex(r"(?i)<[\t\n\r\x0B\x0C \x{00A0}\x{1680}\x{2000}-\x{200A}\x{2028}\x{2029}\x{202F}\x{205F}\x{3000}\x{FEFF}]*(!doctype|html|head|body)\b").is_match(html) {
+    if media_type.is_empty() && !crate::rules::compiled_regex(r"(?i)<[\t\n\r\x0B\x0C \x{00A0}\x{1680}\x{2000}-\x{200A}\x{2028}\x{2029}\x{202F}\x{205F}\x{3000}\x{FEFF}]*(!doctype|html|head|body)(?-u:\b)").is_match(html) {
         return Some(format!("{url} returned no Content-Type and no HTML markup"));
     }
     None
@@ -708,6 +708,7 @@ mod entry_response_tests {
             None
         );
         assert_eq!(unauditable_reason(u, None, "<\u{feff}HTML>ok"), None);
+        assert_eq!(unauditable_reason(u, None, "<htmlé>ok"), None);
         assert!(unauditable_reason(u, None, "<\u{85}HTML>ok")
             .unwrap()
             .contains("no HTML markup"));

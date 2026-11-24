@@ -14,6 +14,7 @@ pub struct Request {
     pub method: String,
     pub path: String,
     pub headers: HashMap<String, String>,
+    pub header_values: Vec<(String, String)>,
     pub body: Vec<u8>,
 }
 #[derive(Clone, Debug)]
@@ -130,10 +131,11 @@ fn serve(
     let mut first = lines.next().unwrap_or("").split_whitespace();
     let method = first.next().unwrap_or("").to_owned();
     let path = first.next().unwrap_or("/").to_owned();
-    let headers = lines
+    let header_values = lines
         .filter_map(|line| line.split_once(':'))
         .map(|(k, v)| (k.trim().to_ascii_lowercase(), v.trim().to_owned()))
-        .collect::<HashMap<_, _>>();
+        .collect::<Vec<_>>();
+    let headers = header_values.iter().cloned().collect::<HashMap<_, _>>();
     let length = headers
         .get("content-length")
         .and_then(|v| v.parse::<usize>().ok())
@@ -154,6 +156,7 @@ fn serve(
         method,
         path,
         headers,
+        header_values,
         body: bytes[header_end..header_end + length].to_vec(),
     };
     requests

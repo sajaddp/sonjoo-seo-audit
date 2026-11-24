@@ -1621,6 +1621,40 @@ mod tests {
     }
 
     #[test]
+    fn configured_normalization_matches_the_actual_crawler_graph() {
+        let oracle: Value = serde_json::from_str(include_str!(
+            "../tests/fixtures/link-score-filter-reference.json"
+        ))
+        .unwrap();
+        for case in oracle["cases"].as_array().unwrap() {
+            let contexts = case["pages"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|page| {
+                    let mut context = Context::from_html(
+                        page["url"].as_str().unwrap(),
+                        page["html"].as_str().unwrap(),
+                    );
+                    context.url_filter_options =
+                        serde_json::from_value(case["options"].clone()).unwrap();
+                    context.redirect_chain = page["redirectChain"]
+                        .as_array()
+                        .cloned()
+                        .unwrap_or_default();
+                    context
+                })
+                .collect::<Vec<_>>();
+            assert_eq!(
+                link_score_summary(&contexts),
+                case["expected"],
+                "{}",
+                case["name"]
+            );
+        }
+    }
+
+    #[test]
     fn normalization_preserves_path_case_and_query_semantics() {
         assert_eq!(
             normalize_url("https://EXAMPLE.COM/Path/?z=2&UTM_source=x&a=hello%20world#fragment"),

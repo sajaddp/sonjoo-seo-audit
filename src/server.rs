@@ -608,21 +608,7 @@ fn start_run(app: App, mut opts: AuditOptions) -> Result<Value, Box<Response>> {
                 }
                 Err(e) => {
                     session.state["status"] = json!("error");
-                    let text = e.to_string();
-                    let code = if text.contains("DNS") {
-                        "dns"
-                    } else if text.contains("private-address") {
-                        "private-address"
-                    } else if text.contains("timed out") {
-                        "timeout"
-                    } else if text.contains("non-html") {
-                        "non-html"
-                    } else if text.contains("http-error") {
-                        "http-error"
-                    } else {
-                        "unreachable"
-                    };
-                    session.state["error"] = json!({"code":code,"message":text});
+                    session.state["error"] = crate::errors::classify_message(&e.to_string());
                 }
             }
         }

@@ -557,10 +557,10 @@ impl Fetcher {
                     .filter(|p| matches!(p.status, 429 | 503))
                     .map(|p| {
                         parse_retry_after(p.header("retry-after"), epoch_ms())
-                            .map(|ms| ms.min(self.options.max_retry_after_ms))
                             .unwrap_or_else(|| {
                                 self.options.backoff_base_ms.saturating_mul(1 << attempt)
                             })
+                            .min(self.options.max_retry_after_ms)
                     })
             } else {
                 None
@@ -812,10 +812,15 @@ impl Fetcher {
                 .resolve_to_addrs(url.host_str().unwrap(), &addresses)
                 .user_agent(&self.options.user_agent)
                 .build()?;
-            let mut request = client
-                .request(method.clone(), url.clone())
-                .header("Accept", "*/*")
-                .header("Accept-Encoding", "gzip, deflate, br");
+            let mut headers = reqwest::header::HeaderMap::new();
+            headers.insert(
+                reqwest::header::ACCEPT,
+                reqwest::header::HeaderValue::from_static("*/*"),
+            );
+            headers.insert(
+                reqwest::header::ACCEPT_ENCODING,
+                reqwest::header::HeaderValue::from_static("gzip, deflate, br"),
+            );
             for (k, v) in &options.headers {
                 if matches!(
                     k.to_ascii_lowercase().as_str(),
@@ -828,11 +833,21 @@ impl Fetcher {
                 {
                     continue;
                 }
-                request = request.header(k, v);
+                headers.insert(
+                    reqwest::header::HeaderName::from_bytes(k.as_bytes())?,
+                    reqwest::header::HeaderValue::from_str(v)?,
+                );
             }
             if let Some(n) = options.prefix_bytes {
-                request = request.header("Range", format!("bytes=0-{}", n.saturating_sub(1)));
+                headers.insert(
+                    reqwest::header::RANGE,
+                    reqwest::header::HeaderValue::from_str(&format!(
+                        "bytes=0-{}",
+                        n.saturating_sub(1)
+                    ))?,
+                );
             }
+            let mut request = client.request(method.clone(), url.clone()).headers(headers);
             if let Some(body) = &options.body {
                 if method != Method::GET && method != Method::HEAD {
                     request = request.body(body.clone());

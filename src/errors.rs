@@ -1,0 +1,99 @@
+//! Audit failure presentation shared by the CLI, HTTP runs and MCP runs.
+use serde_json::{json, Value};
+pub fn hint(code: &str) -> Option<&'static str> {
+    Some(match code{
+"dns"=>"Check the hostname for typos and that you are online.",
+"unreachable"=>"Nothing answered at that address. Check the URL and port, that the site is running, and any firewall or proxy in between.",
+"tls"=>"The HTTPS certificate was rejected. Check it is valid for this hostname and not expired, or audit the http:// URL if the site has no certificate.",
+"timeout"=>"Try again, raise --timeout, or audit without --crawl.",
+"non-html"=>"Point the audit at an HTML page rather than a file, API or feed.",
+"http-error"=>"Make sure the URL is publicly reachable and returns 200.",
+"config"=>"Check the --config path, or drop the flag to search for seomator.toml.",
+"rate-limited"=>"Try again later, lower --concurrency to 1, or set crawler.per_host_delay_ms (for example 2000) to space requests out.",
+"crawl-too-slow"=>"The site's Crawl-delay makes this crawl longer than allowed. Crawl fewer pages, raise the duration limit, or skip the Crawl-delay.",
+"private-address"=>"The address is loopback, private or link-local. From the CLI, dashboard or desktop app, a local or intranet site and the private hosts its start page redirects to are audited; other private hosts its pages point to are refused. Over MCP, every private host the run needs must be allowed: `seomator mcp --allow-private`, or one `--allow-host <host:port>` per host.",
+"playwright-missing"=>"Run `npx playwright install chromium`, or audit without --cwv to skip the browser render.",
+"no-pages"=>"The crawl found nothing to audit. Check robots.txt, the include/exclude patterns and that the start URL links to other pages.",
+_=>return None})
+}
+pub fn typed(code: &str, message: &str, explicit_hint: Option<&str>) -> Value {
+    let message = message
+        .strip_prefix(code)
+        .and_then(|m| m.strip_prefix(':'))
+        .map(str::trim_start)
+        .unwrap_or(message);
+    let mut value = json!({"code":code,"message":message});
+    if let Some(h) = explicit_hint.or_else(|| hint(code)) {
+        value["hint"] = json!(h);
+    }
+    value
+}
+pub fn classify_message(message: &str) -> Value {
+    const CODES: [&str; 18] = [
+        "dns",
+        "unreachable",
+        "tls",
+        "timeout",
+        "non-html",
+        "http-error",
+        "playwright-missing",
+        "no-pages",
+        "config",
+        "private-address",
+        "rate-limited",
+        "crawl-too-slow",
+        "busy",
+        "run-not-found",
+        "aborted",
+        "unknown",
+        "usage",
+        "audit-not-found",
+    ];
+    if let Some((prefix, _)) = message.split_once(':') {
+        if CODES.contains(&prefix) {
+            return typed(prefix, message, None);
+        }
+    }
+    let lower = message.to_ascii_lowercase();
+    let code = if lower.contains("dns")
+        || lower.contains("getaddrinfo")
+        || lower.contains("failed to lookup address")
+    {
+        "dns"
+    } else if lower.contains("timed out") || lower.contains("timeout") {
+        "timeout"
+    } else if lower.contains("connection refused") || lower.contains("network is unreachable") {
+        "unreachable"
+    } else if lower.contains("certificate") || lower.contains("tls") {
+        "tls"
+    } else if lower.contains("config") {
+        "config"
+    } else {
+        "unknown"
+    };
+    typed(code, message, None)
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn typed_envelopes_match_actual_source_errors() {
+        let cases: Value = serde_json::from_str(include_str!(
+            "../tests/fixtures/error-envelope-reference.json"
+        ))
+        .unwrap();
+        for case in cases.as_array().unwrap() {
+            assert_eq!(
+                classify_message(case["input"].as_str().unwrap()),
+                case["expected"]
+            );
+        }
+    }
+    #[test]
+    fn unknown_error_is_not_relabelled_as_measured_success() {
+        assert_eq!(
+            classify_message("Unexpected worker failure"),
+            json!({"code":"unknown","message":"Unexpected worker failure"})
+        );
+    }
+}

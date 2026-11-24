@@ -61,9 +61,9 @@ struct AuditArgs {
     concurrency: Option<u8>,
     #[arg(long,value_parser=clap::value_parser!(u32).range(1000..=120000))]
     timeout: Option<u32>,
-    #[arg(long, hide = true)]
+    #[arg(long, hide = true, overrides_with = "cwv")]
     no_cwv: bool,
-    #[arg(long)]
+    #[arg(long, overrides_with = "no_cwv")]
     cwv: bool,
     #[arg(long)]
     render: bool,
@@ -152,9 +152,9 @@ enum Commands {
         crawl: bool,
         #[arg(short='m',long,value_parser=clap::value_parser!(u16).range(1..=1000))]
         max_pages: Option<u16>,
-        #[arg(long)]
+        #[arg(long, overrides_with = "no_cwv")]
         cwv: bool,
-        #[arg(long, hide = true)]
+        #[arg(long, hide = true, overrides_with = "cwv")]
         no_cwv: bool,
         #[arg(short = 'c', long, value_delimiter = ',')]
         categories: Vec<String>,
@@ -325,6 +325,16 @@ fn audit_options(url: String, config: &Value) -> AuditOptions {
         save: config["output"]["save"] != false,
         ..Default::default()
     }
+}
+fn resolve_browser_render(
+    no_cwv: bool,
+    cwv: bool,
+    render: bool,
+    mobile: bool,
+    simulate: bool,
+) -> (bool, bool, bool) {
+    let measure = !no_cwv && (cwv || render || mobile || simulate);
+    (measure, measure && mobile, measure && simulate)
 }
 fn resolve_output_target(
     format: Option<Format>,
@@ -536,10 +546,11 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
             let mut opts = audit_options(a.url, &config);
             opts.crawl = a.crawl;
             opts.categories = cats;
-            opts.measure_cwv =
-                !a.no_cwv && (a.cwv || a.render || a.mobile || a.simulate_interaction);
-            opts.mobile = a.mobile;
-            opts.simulate_interaction = a.simulate_interaction;
+            let (measure, mobile, simulate) =
+                resolve_browser_render(a.no_cwv, a.cwv, a.render, a.mobile, a.simulate_interaction);
+            opts.measure_cwv = measure;
+            opts.mobile = mobile;
+            opts.simulate_interaction = simulate;
             opts.save = !a.no_save && (a.save || opts.save);
             opts.staging = a.staging;
             opts.refresh = a.refresh;
@@ -759,15 +770,19 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
             {
                 bail!("Audit options require --audit <url>")
             }
-            let initial = audit.map(|url| AuditOptions {
-                url,
-                crawl,
-                max_pages: max_pages.unwrap_or(10) as usize,
-                measure_cwv: !no_cwv && (cwv || mobile || simulate_interaction),
-                categories: cats,
-                mobile,
-                simulate_interaction,
-                ..Default::default()
+            let initial = audit.map(|url| {
+                let (measure_cwv, mobile, simulate_interaction) =
+                    resolve_browser_render(no_cwv, cwv, false, mobile, simulate_interaction);
+                AuditOptions {
+                    url,
+                    crawl,
+                    max_pages: max_pages.unwrap_or(10) as usize,
+                    measure_cwv,
+                    categories: cats,
+                    mobile,
+                    simulate_interaction,
+                    ..Default::default()
+                }
             });
             tokio::runtime::Runtime::new()?
                 .block_on(server::serve_with(port, no_open, verbose, initial))?;
@@ -1851,34 +1866,25 @@ fn main() {
                 std::process::exit(130)
             }
             let known = error.downcast_ref::<Failure>();
-            let message = error.to_string();
-            let code = known.map(|e| e.code).unwrap_or_else(|| {
-                if message.to_ascii_lowercase().contains("config") {
-                    "config"
-                } else if message.contains("DNS") {
-                    "dns"
-                } else if message.contains("timed out") {
-                    "timeout"
-                } else if message.contains("non-html") {
-                    "non-html"
-                } else if message.contains("http-error") {
-                    "http-error"
-                } else if message.contains("private-address") {
-                    "private-address"
-                } else {
-                    "unknown"
-                }
-            });
-            if machine {
-                let mut value =
-                    json!({"error":true,"code":code,"message":message,"timestamp":engine::now()});
-                if let Some(h) = known.and_then(|e| e.hint.as_ref()) {
-                    value["hint"] = json!(h);
-                }
-                println!("{}", serde_json::to_string_pretty(&value).unwrap());
+            let mut envelope = if let Some(known) = known {
+                seo_audit_with_rust::errors::typed(
+                    known.code,
+                    &known.message,
+                    known.hint.as_deref(),
+                )
             } else {
-                eprintln!("Error: {message}");
-                if let Some(h) = known.and_then(|e| e.hint.as_ref()) {
+                seo_audit_with_rust::errors::classify_message(&error.to_string())
+            };
+            if machine {
+                envelope["error"] = json!(true);
+                envelope["timestamp"] = json!(engine::now());
+                println!("{}", serde_json::to_string_pretty(&envelope).unwrap());
+            } else {
+                eprintln!(
+                    "Error: {}",
+                    envelope["message"].as_str().unwrap_or("Unknown error")
+                );
+                if let Some(h) = envelope["hint"].as_str() {
                     eprintln!("  {h}");
                 }
             }
@@ -1924,6 +1930,31 @@ mod interface_tests {
                 actual["path"] = json!(path);
             }
             assert_eq!(actual, case["expected"], "{}", case["name"]);
+        }
+    }
+    #[test]
+    fn browser_flags_match_source_last_flag_and_suppression() {
+        for (flags, expected) in [
+            (
+                vec!["--no-cwv", "--mobile", "--simulate-interaction"],
+                (false, false, false),
+            ),
+            (vec!["--no-cwv", "--cwv"], (true, false, false)),
+            (vec!["--cwv", "--no-cwv"], (false, false, false)),
+            (vec!["--mobile"], (true, true, false)),
+        ] {
+            let mut args = vec!["seo-audit-with-rust", "audit", "https://example.com/"];
+            args.extend(flags);
+            let Cli {
+                command: Commands::Audit(a),
+            } = Cli::try_parse_from(args).unwrap()
+            else {
+                panic!("audit")
+            };
+            assert_eq!(
+                resolve_browser_render(a.no_cwv, a.cwv, a.render, a.mobile, a.simulate_interaction),
+                expected
+            );
         }
     }
     #[test]

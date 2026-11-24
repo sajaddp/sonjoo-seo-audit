@@ -19,3 +19,5 @@ pub mod sitemap;
 pub mod url_filter;
 
 pub mod collation;
+
+pub mod errors;
