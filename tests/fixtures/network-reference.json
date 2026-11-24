@@ -1,0 +1,1116 @@
+{
+  "referenceCommit": "f43ba12d65898cea8f043ec2d87fc413c4ca9e0c",
+  "status": [
+    {
+      "name": "head-success",
+      "route": {
+        "status": 200,
+        "body": "OK"
+      },
+      "expected": {
+        "status": 200,
+        "verdict": "ok"
+      },
+      "requests": [
+        "HEAD /target"
+      ]
+    },
+    {
+      "name": "head-fallback",
+      "route": {
+        "headStatus": 405,
+        "status": 200,
+        "body": "OK"
+      },
+      "expected": {
+        "status": 200,
+        "verdict": "ok"
+      },
+      "requests": [
+        "HEAD /target",
+        "GET /target"
+      ]
+    },
+    {
+      "name": "not-found",
+      "route": {
+        "status": 404,
+        "body": "Missing"
+      },
+      "expected": {
+        "status": 404,
+        "verdict": "broken"
+      },
+      "requests": [
+        "HEAD /target",
+        "GET /target"
+      ]
+    },
+    {
+      "name": "forbidden",
+      "route": {
+        "status": 403
+      },
+      "expected": {
+        "status": 403,
+        "verdict": "blocked"
+      },
+      "requests": [
+        "HEAD /target",
+        "GET /target"
+      ]
+    },
+    {
+      "name": "rate-limited",
+      "route": {
+        "status": 429,
+        "headers": {
+          "Retry-After": "0"
+        }
+      },
+      "expected": {
+        "status": 429,
+        "verdict": "blocked",
+        "rateLimited": true
+      },
+      "requests": [
+        "HEAD /target",
+        "GET /target",
+        "HEAD /target",
+        "GET /target",
+        "HEAD /target",
+        "GET /target",
+        "HEAD /target",
+        "GET /target"
+      ]
+    },
+    {
+      "name": "unavailable",
+      "route": {
+        "status": 503,
+        "headers": {
+          "Retry-After": "0"
+        }
+      },
+      "expected": {
+        "status": 503,
+        "verdict": "blocked",
+        "rateLimited": true
+      },
+      "requests": [
+        "HEAD /target",
+        "GET /target",
+        "HEAD /target",
+        "GET /target",
+        "HEAD /target",
+        "GET /target",
+        "HEAD /target",
+        "GET /target"
+      ]
+    }
+  ],
+  "failures": [
+    {
+      "name": "connection-refused",
+      "expected": {
+        "status": 0,
+        "verdict": "broken",
+        "failure": "refused"
+      }
+    }
+  ],
+  "forbiddenPorts": [
+    {
+      "mode": "strict",
+      "port": 1,
+      "expected": {
+        "status": 0,
+        "verdict": "unknown",
+        "failure": "network"
+      }
+    },
+    {
+      "mode": "strict",
+      "port": 25,
+      "expected": {
+        "status": 0,
+        "verdict": "unknown",
+        "failure": "network"
+      }
+    },
+    {
+      "mode": "strict",
+      "port": 6667,
+      "expected": {
+        "status": 0,
+        "verdict": "unknown",
+        "failure": "network"
+      }
+    },
+    {
+      "mode": "strict",
+      "port": 10080,
+      "expected": {
+        "status": 0,
+        "verdict": "unknown",
+        "failure": "network"
+      }
+    },
+    {
+      "mode": "open",
+      "port": 1,
+      "expected": {
+        "status": 0,
+        "verdict": "unknown",
+        "failure": "network"
+      }
+    },
+    {
+      "mode": "open",
+      "port": 25,
+      "expected": {
+        "status": 0,
+        "verdict": "unknown",
+        "failure": "network"
+      }
+    },
+    {
+      "mode": "open",
+      "port": 6667,
+      "expected": {
+        "status": 0,
+        "verdict": "unknown",
+        "failure": "network"
+      }
+    },
+    {
+      "mode": "open",
+      "port": 10080,
+      "expected": {
+        "status": 0,
+        "verdict": "unknown",
+        "failure": "network"
+      }
+    },
+    {
+      "mode": "auto",
+      "port": 1,
+      "expected": {
+        "status": 0,
+        "verdict": "unknown",
+        "failure": "network"
+      }
+    },
+    {
+      "mode": "auto",
+      "port": 25,
+      "expected": {
+        "status": 0,
+        "verdict": "unknown",
+        "failure": "network"
+      }
+    },
+    {
+      "mode": "auto",
+      "port": 6667,
+      "expected": {
+        "status": 0,
+        "verdict": "unknown",
+        "failure": "network"
+      }
+    },
+    {
+      "mode": "auto",
+      "port": 10080,
+      "expected": {
+        "status": 0,
+        "verdict": "unknown",
+        "failure": "network"
+      }
+    }
+  ],
+  "crawl": [
+    {
+      "name": "robots-filter-canonical",
+      "options": {
+        "urlFilter": {
+          "exclude": [
+            "/excluded/**"
+          ]
+        }
+      },
+      "routes": {
+        "/robots.txt": {
+          "body": "User-agent: *\nDisallow: /blocked\n"
+        },
+        "/": {
+          "body": "<link rel=\"canonical\" href=\"/canonical\"><a href=\"/a?utm_source=ignored&z=2&a=1\">A</a><a href=\"/blocked\">Blocked</a><a href=\"/excluded/x\">Excluded</a><a href=\"/nofollow\" rel=\"nofollow\">Nofollow</a><a href=\"/file.pdf\">PDF</a>"
+        },
+        "/canonical": {
+          "body": "Canonical"
+        },
+        "/a?a=1&z=2": {
+          "body": "A"
+        }
+      },
+      "expected": {
+        "pages": [
+          {
+            "url": "BASE/",
+            "statusCode": 200,
+            "rateLimited": false,
+            "error": false,
+            "depth": 0
+          },
+          {
+            "url": "BASE/a?a=1&z=2",
+            "statusCode": 200,
+            "rateLimited": false,
+            "error": false,
+            "depth": 1
+          },
+          {
+            "url": "BASE/canonical",
+            "statusCode": 200,
+            "rateLimited": false,
+            "error": false,
+            "depth": 0
+          }
+        ],
+        "report": {
+          "rateLimitedPages": [],
+          "rateLimitedHosts": [],
+          "notFetched": [],
+          "abandonedHosts": [],
+          "crawlDelay": null,
+          "stoppedByDeadline": false
+        },
+        "requests": [
+          "GET /robots.txt",
+          "GET /",
+          "GET /a?a=1&z=2",
+          "GET /canonical"
+        ]
+      }
+    },
+    {
+      "name": "http-errors-are-measured",
+      "options": {},
+      "routes": {
+        "/robots.txt": {
+          "body": "User-agent: *\nAllow: /\n"
+        },
+        "/": {
+          "body": "<a href=\"/missing\">Missing</a><a href=\"/error\">Error</a><a href=\"/gone\">Gone</a>"
+        },
+        "/missing": {
+          "status": 404
+        },
+        "/error": {
+          "status": 500
+        },
+        "/gone": {
+          "status": 410
+        }
+      },
+      "expected": {
+        "pages": [
+          {
+            "url": "BASE/",
+            "statusCode": 200,
+            "rateLimited": false,
+            "error": false,
+            "depth": 0
+          },
+          {
+            "url": "BASE/missing",
+            "statusCode": 404,
+            "rateLimited": false,
+            "error": false,
+            "depth": 1
+          },
+          {
+            "url": "BASE/error",
+            "statusCode": 500,
+            "rateLimited": false,
+            "error": false,
+            "depth": 1
+          },
+          {
+            "url": "BASE/gone",
+            "statusCode": 410,
+            "rateLimited": false,
+            "error": false,
+            "depth": 1
+          }
+        ],
+        "report": {
+          "rateLimitedPages": [],
+          "rateLimitedHosts": [],
+          "notFetched": [],
+          "abandonedHosts": [],
+          "crawlDelay": null,
+          "stoppedByDeadline": false
+        },
+        "requests": [
+          "GET /robots.txt",
+          "GET /",
+          "GET /missing",
+          "GET /error",
+          "GET /gone"
+        ]
+      }
+    },
+    {
+      "name": "persistent-503-is-not-measured",
+      "options": {},
+      "routes": {
+        "/robots.txt": {
+          "body": "User-agent: *\nAllow: /\n"
+        },
+        "/": {
+          "body": "<a href=\"/busy\">Busy</a>"
+        },
+        "/busy": {
+          "status": 503,
+          "headers": {
+            "Retry-After": "0"
+          }
+        }
+      },
+      "expected": {
+        "pages": [
+          {
+            "url": "BASE/",
+            "statusCode": 200,
+            "rateLimited": false,
+            "error": false,
+            "depth": 0
+          },
+          {
+            "url": "BASE/busy",
+            "statusCode": 503,
+            "rateLimited": true,
+            "error": true,
+            "depth": 1
+          }
+        ],
+        "report": {
+          "rateLimitedPages": [
+            "BASE/busy"
+          ],
+          "rateLimitedHosts": [
+            {
+              "host": "BASE_AUTHORITY",
+              "pages": 1,
+              "lastRetryAfterS": 0
+            }
+          ],
+          "notFetched": [],
+          "abandonedHosts": [],
+          "crawlDelay": null,
+          "stoppedByDeadline": false
+        },
+        "requests": [
+          "GET /robots.txt",
+          "GET /",
+          "GET /busy",
+          "GET /busy",
+          "GET /busy",
+          "GET /busy"
+        ]
+      }
+    }
+  ],
+  "filters": [
+    {
+      "options": {},
+      "input": "https://example.com/blog/?z=1&a=2&a=1&utm_source=x#fragment",
+      "expected": "https://example.com/blog/?a=2&a=1&z=1"
+    },
+    {
+      "options": {},
+      "input": "https://example.com/blog/?keep=1&drop=2",
+      "expected": "https://example.com/blog/?drop=2&keep=1"
+    },
+    {
+      "options": {},
+      "input": "https://example.com/blog/?q=hello%20world&mark=~",
+      "expected": "https://example.com/blog/?mark=%7E&q=hello+world"
+    },
+    {
+      "options": {},
+      "input": "https://example.com/a/?b=1",
+      "expected": "https://example.com/a/?b=1"
+    },
+    {
+      "options": {},
+      "input": "https://example.com/a/",
+      "expected": "https://example.com/a"
+    },
+    {
+      "options": {},
+      "input": "https://example.com/?",
+      "expected": "https://example.com/"
+    },
+    {
+      "options": {},
+      "input": "https://example.com/?%F0%9F%98%80=1&%EE%80%80=2",
+      "expected": "https://example.com/?%F0%9F%98%80=1&%EE%80%80=2"
+    },
+    {
+      "options": {},
+      "input": "/not-an-absolute-url",
+      "expected": "/not-an-absolute-url"
+    },
+    {
+      "options": {
+        "allowQueryParams": [
+          "keep",
+          "a"
+        ]
+      },
+      "input": "https://example.com/blog/?z=1&a=2&a=1&utm_source=x#fragment",
+      "expected": "https://example.com/blog/?a=2&a=1"
+    },
+    {
+      "options": {
+        "allowQueryParams": [
+          "keep",
+          "a"
+        ]
+      },
+      "input": "https://example.com/blog/?keep=1&drop=2",
+      "expected": "https://example.com/blog/?keep=1"
+    },
+    {
+      "options": {
+        "allowQueryParams": [
+          "keep",
+          "a"
+        ]
+      },
+      "input": "https://example.com/blog/?q=hello%20world&mark=~",
+      "expected": "https://example.com/blog"
+    },
+    {
+      "options": {
+        "allowQueryParams": [
+          "keep",
+          "a"
+        ]
+      },
+      "input": "https://example.com/a/?b=1",
+      "expected": "https://example.com/a"
+    },
+    {
+      "options": {
+        "allowQueryParams": [
+          "keep",
+          "a"
+        ]
+      },
+      "input": "https://example.com/a/",
+      "expected": "https://example.com/a"
+    },
+    {
+      "options": {
+        "allowQueryParams": [
+          "keep",
+          "a"
+        ]
+      },
+      "input": "https://example.com/?",
+      "expected": "https://example.com/"
+    },
+    {
+      "options": {
+        "allowQueryParams": [
+          "keep",
+          "a"
+        ]
+      },
+      "input": "https://example.com/?%F0%9F%98%80=1&%EE%80%80=2",
+      "expected": "https://example.com/"
+    },
+    {
+      "options": {
+        "allowQueryParams": [
+          "keep",
+          "a"
+        ]
+      },
+      "input": "/not-an-absolute-url",
+      "expected": "/not-an-absolute-url"
+    },
+    {
+      "options": {
+        "dropQueryPrefixes": [
+          "DROP",
+          "uTm_"
+        ]
+      },
+      "input": "https://example.com/blog/?z=1&a=2&a=1&utm_source=x#fragment",
+      "expected": "https://example.com/blog/?a=2&a=1&z=1"
+    },
+    {
+      "options": {
+        "dropQueryPrefixes": [
+          "DROP",
+          "uTm_"
+        ]
+      },
+      "input": "https://example.com/blog/?keep=1&drop=2",
+      "expected": "https://example.com/blog/?keep=1"
+    },
+    {
+      "options": {
+        "dropQueryPrefixes": [
+          "DROP",
+          "uTm_"
+        ]
+      },
+      "input": "https://example.com/blog/?q=hello%20world&mark=~",
+      "expected": "https://example.com/blog/?mark=%7E&q=hello+world"
+    },
+    {
+      "options": {
+        "dropQueryPrefixes": [
+          "DROP",
+          "uTm_"
+        ]
+      },
+      "input": "https://example.com/a/?b=1",
+      "expected": "https://example.com/a/?b=1"
+    },
+    {
+      "options": {
+        "dropQueryPrefixes": [
+          "DROP",
+          "uTm_"
+        ]
+      },
+      "input": "https://example.com/a/",
+      "expected": "https://example.com/a"
+    },
+    {
+      "options": {
+        "dropQueryPrefixes": [
+          "DROP",
+          "uTm_"
+        ]
+      },
+      "input": "https://example.com/?",
+      "expected": "https://example.com/"
+    },
+    {
+      "options": {
+        "dropQueryPrefixes": [
+          "DROP",
+          "uTm_"
+        ]
+      },
+      "input": "https://example.com/?%F0%9F%98%80=1&%EE%80%80=2",
+      "expected": "https://example.com/?%F0%9F%98%80=1&%EE%80%80=2"
+    },
+    {
+      "options": {
+        "dropQueryPrefixes": [
+          "DROP",
+          "uTm_"
+        ]
+      },
+      "input": "/not-an-absolute-url",
+      "expected": "/not-an-absolute-url"
+    }
+  ],
+  "robots": [
+    {
+      "content": "User-agent: *\nCrawl-delay: \nDisallow: /private\nAllow: /private/open$",
+      "expected": {
+        "delay": 0,
+        "decisions": [
+          {
+            "path": "/",
+            "allowed": true,
+            "pattern": null
+          },
+          {
+            "path": "/private",
+            "allowed": false,
+            "pattern": "/private"
+          },
+          {
+            "path": "/private/open",
+            "allowed": true,
+            "pattern": null
+          },
+          {
+            "path": "/private/open?x=1",
+            "allowed": false,
+            "pattern": "/private"
+          }
+        ]
+      }
+    },
+    {
+      "content": "User-agent: *\nCrawl-delay: 0x10\nDisallow: /private\nAllow: /private/open$",
+      "expected": {
+        "delay": 16,
+        "decisions": [
+          {
+            "path": "/",
+            "allowed": true,
+            "pattern": null
+          },
+          {
+            "path": "/private",
+            "allowed": false,
+            "pattern": "/private"
+          },
+          {
+            "path": "/private/open",
+            "allowed": true,
+            "pattern": null
+          },
+          {
+            "path": "/private/open?x=1",
+            "allowed": false,
+            "pattern": "/private"
+          }
+        ]
+      }
+    },
+    {
+      "content": "User-agent: *\nCrawl-delay: 0b10\nDisallow: /private\nAllow: /private/open$",
+      "expected": {
+        "delay": 2,
+        "decisions": [
+          {
+            "path": "/",
+            "allowed": true,
+            "pattern": null
+          },
+          {
+            "path": "/private",
+            "allowed": false,
+            "pattern": "/private"
+          },
+          {
+            "path": "/private/open",
+            "allowed": true,
+            "pattern": null
+          },
+          {
+            "path": "/private/open?x=1",
+            "allowed": false,
+            "pattern": "/private"
+          }
+        ]
+      }
+    },
+    {
+      "content": "User-agent: *\nCrawl-delay: 0o10\nDisallow: /private\nAllow: /private/open$",
+      "expected": {
+        "delay": 8,
+        "decisions": [
+          {
+            "path": "/",
+            "allowed": true,
+            "pattern": null
+          },
+          {
+            "path": "/private",
+            "allowed": false,
+            "pattern": "/private"
+          },
+          {
+            "path": "/private/open",
+            "allowed": true,
+            "pattern": null
+          },
+          {
+            "path": "/private/open?x=1",
+            "allowed": false,
+            "pattern": "/private"
+          }
+        ]
+      }
+    },
+    {
+      "content": "User-agent: *\nCrawl-delay: -1\nDisallow: /private\nAllow: /private/open$",
+      "expected": {
+        "delay": null,
+        "decisions": [
+          {
+            "path": "/",
+            "allowed": true,
+            "pattern": null
+          },
+          {
+            "path": "/private",
+            "allowed": false,
+            "pattern": "/private"
+          },
+          {
+            "path": "/private/open",
+            "allowed": true,
+            "pattern": null
+          },
+          {
+            "path": "/private/open?x=1",
+            "allowed": false,
+            "pattern": "/private"
+          }
+        ]
+      }
+    },
+    {
+      "content": "User-agent: *\nCrawl-delay: 1e2\nDisallow: /private\nAllow: /private/open$",
+      "expected": {
+        "delay": 100,
+        "decisions": [
+          {
+            "path": "/",
+            "allowed": true,
+            "pattern": null
+          },
+          {
+            "path": "/private",
+            "allowed": false,
+            "pattern": "/private"
+          },
+          {
+            "path": "/private/open",
+            "allowed": true,
+            "pattern": null
+          },
+          {
+            "path": "/private/open?x=1",
+            "allowed": false,
+            "pattern": "/private"
+          }
+        ]
+      }
+    },
+    {
+      "content": "User-agent: *\nCrawl-delay: Infinity\nDisallow: /private\nAllow: /private/open$",
+      "expected": {
+        "delay": null,
+        "decisions": [
+          {
+            "path": "/",
+            "allowed": true,
+            "pattern": null
+          },
+          {
+            "path": "/private",
+            "allowed": false,
+            "pattern": "/private"
+          },
+          {
+            "path": "/private/open",
+            "allowed": true,
+            "pattern": null
+          },
+          {
+            "path": "/private/open?x=1",
+            "allowed": false,
+            "pattern": "/private"
+          }
+        ]
+      }
+    },
+    {
+      "content": "User-agent: *\nCrawl-delay: invalid\nDisallow: /private\nAllow: /private/open$",
+      "expected": {
+        "delay": null,
+        "decisions": [
+          {
+            "path": "/",
+            "allowed": true,
+            "pattern": null
+          },
+          {
+            "path": "/private",
+            "allowed": false,
+            "pattern": "/private"
+          },
+          {
+            "path": "/private/open",
+            "allowed": true,
+            "pattern": null
+          },
+          {
+            "path": "/private/open?x=1",
+            "allowed": false,
+            "pattern": "/private"
+          }
+        ]
+      }
+    }
+  ],
+  "sitemapParsing": [
+    {
+      "xml": "<urlset><url><loc>https://example.com/a?a=1&amp;b=2</loc><lastmod>2025-01-01</lastmod><priority>0.5extra</priority></url></urlset>",
+      "expected": [
+        {
+          "loc": "https://example.com/a?a=1&b=2",
+          "lastmod": "2025-01-01",
+          "priority": 0.5
+        }
+      ]
+    },
+    {
+      "xml": "<urlset><loc><![CDATA[https://example.com/a?x=1&y=2]]></loc><loc>https://example.com/&#128512;</loc></urlset>",
+      "expected": [
+        {
+          "loc": "https://example.com/a?x=1&y=2"
+        },
+        {
+          "loc": "https://example.com/"
+        }
+      ]
+    },
+    {
+      "xml": "<urlset><url><loc>x</loc><priority>Infinity</priority></url><url><loc>y</loc><priority>1e999</priority></url></urlset>",
+      "expected": [
+        {
+          "loc": "x",
+          "priority": null
+        },
+        {
+          "loc": "y",
+          "priority": null
+        }
+      ]
+    }
+  ],
+  "retryAfter": [
+    {
+      "value": "1.5",
+      "now": 1445412479000,
+      "expected": 1500
+    },
+    {
+      "value": "Wed, 21 Oct 2015 07:28:00 GMT",
+      "now": 1445412479000,
+      "expected": 1000
+    },
+    {
+      "value": "Sunday, 06-Nov-94 08:49:37 GMT",
+      "now": 1445412479000,
+      "expected": 0
+    },
+    {
+      "value": "Sun Nov  6 08:49:37 1994",
+      "now": 1445412479000,
+      "expected": 0
+    },
+    {
+      "value": "2015-10-21T07:28:00Z",
+      "now": 1445412479000,
+      "expected": 1000
+    },
+    {
+      "value": "2015-10-21",
+      "now": 1445412479000,
+      "expected": 0
+    },
+    {
+      "value": "soon",
+      "now": 1445412479000,
+      "expected": null
+    },
+    {
+      "value": "",
+      "now": 1445412479000,
+      "expected": null
+    }
+  ],
+  "sitemaps": [
+    {
+      "name": "declared-index-nesting-and-duplicate-sources",
+      "robots": "Sitemap: BASE/index.xml\nSitemap: BASE/b.xml",
+      "routes": {
+        "/index.xml": {
+          "body": "<sitemapindex><sitemap><loc>BASE/a.xml</loc></sitemap><sitemap><loc>BASE/nested.xml</loc></sitemap></sitemapindex>"
+        },
+        "/a.xml": {
+          "body": "<urlset><url><loc>https://example.com/shared</loc><priority>0.5</priority></url><url><loc>https://example.com/shared</loc></url></urlset>"
+        },
+        "/nested.xml": {
+          "body": "<sitemapindex><sitemap><loc>BASE/never.xml</loc></sitemap></sitemapindex>"
+        },
+        "/b.xml": {
+          "body": "<urlset><url><loc>https://example.com/shared</loc></url><url><loc>https://example.com/b</loc><lastmod>2025-01-01</lastmod></url></urlset>"
+        }
+      },
+      "expected": {
+        "content": "<sitemapindex><sitemap><loc>BASE/a.xml</loc></sitemap><sitemap><loc>BASE/nested.xml</loc></sitemap></sitemapindex>",
+        "urls": [
+          "https://example.com/shared",
+          "https://example.com/shared",
+          "https://example.com/shared",
+          "https://example.com/b"
+        ],
+        "entries": [
+          {
+            "loc": "https://example.com/shared",
+            "priority": 0.5
+          },
+          {
+            "loc": "https://example.com/shared"
+          },
+          {
+            "loc": "https://example.com/shared"
+          },
+          {
+            "loc": "https://example.com/b",
+            "lastmod": "2025-01-01"
+          }
+        ],
+        "sources": [
+          "BASE/index.xml",
+          "BASE/a.xml",
+          "BASE/nested.xml",
+          "BASE/b.xml"
+        ],
+        "isIndex": true,
+        "skippedSitemaps": 0,
+        "documents": [
+          {
+            "url": "BASE/index.xml",
+            "urlCount": 0,
+            "bytes": 150,
+            "isIndex": true
+          },
+          {
+            "url": "BASE/a.xml",
+            "urlCount": 2,
+            "bytes": 137,
+            "isIndex": false
+          },
+          {
+            "url": "BASE/b.xml",
+            "urlCount": 2,
+            "bytes": 137,
+            "isIndex": false
+          }
+        ],
+        "urlSources": {
+          "https://example.com/shared": [
+            "BASE/a.xml",
+            "BASE/b.xml"
+          ],
+          "https://example.com/b": [
+            "BASE/b.xml"
+          ]
+        },
+        "complete": false,
+        "gaps": [
+          {
+            "kind": "invalid",
+            "url": "BASE/nested.xml"
+          }
+        ]
+      },
+      "requests": [
+        "GET /index.xml",
+        "GET /a.xml",
+        "GET /nested.xml",
+        "GET /b.xml"
+      ]
+    },
+    {
+      "name": "declared-failed-and-invalid-roots",
+      "robots": "Sitemap: BASE/busy.xml\nSitemap: BASE/invalid.xml",
+      "routes": {
+        "/busy.xml": {
+          "status": 503,
+          "headers": {
+            "Retry-After": "0"
+          }
+        },
+        "/invalid.xml": {
+          "body": "<html>Not a sitemap</html>"
+        }
+      },
+      "expected": {
+        "content": "<html>Not a sitemap</html>",
+        "urls": [],
+        "entries": [],
+        "sources": [
+          "BASE/invalid.xml"
+        ],
+        "isIndex": false,
+        "skippedSitemaps": 0,
+        "documents": [],
+        "urlSources": {},
+        "complete": false,
+        "gaps": [
+          {
+            "kind": "fetch-failed",
+            "url": "BASE/busy.xml",
+            "status": 503
+          },
+          {
+            "kind": "invalid",
+            "url": "BASE/invalid.xml"
+          }
+        ]
+      },
+      "requests": [
+        "GET /busy.xml",
+        "GET /invalid.xml"
+      ]
+    }
+  ],
+  "legacyRetryAfterUtc": [
+    {
+      "value": "-1",
+      "now": 0,
+      "expected": 978307200000
+    },
+    {
+      "value": "-1",
+      "now": 978307200001,
+      "expected": 0
+    },
+    {
+      "value": "-1",
+      "now": 1445412479000,
+      "expected": 0
+    },
+    {
+      "value": "+1",
+      "now": 0,
+      "expected": 978307200000
+    },
+    {
+      "value": "+1",
+      "now": 978307200001,
+      "expected": 0
+    },
+    {
+      "value": "+1",
+      "now": 1445412479000,
+      "expected": 0
+    },
+    {
+      "value": "1.",
+      "now": 0,
+      "expected": 978307200000
+    },
+    {
+      "value": "1.",
+      "now": 978307200001,
+      "expected": 0
+    },
+    {
+      "value": "1.",
+      "now": 1445412479000,
+      "expected": 0
+    }
+  ]
+}

@@ -22,6 +22,6 @@ computing gzip size...
 ../dist/assets/geist-latin-wght-normal-BgDaEnEv.woff2               29.40 kB
 ../dist/assets/audit-history-empty-light-BMLeKsbW.webp              60.03 kB
 ../dist/assets/audit-history-empty-dark-BQhwoqAK.webp              129.31 kB
-../dist/assets/index-BC8XsI_c.css                                   42.79 kB │ gzip:   9.11 kB
-../dist/assets/index-BeolhnFp.js                                   336.56 kB │ gzip: 104.13 kB
-✓ built in 2.13s
+../dist/assets/index-TZzQN7mN.css                                   43.34 kB │ gzip:   9.19 kB
+../dist/assets/index-CAZRijME.js                                   337.68 kB │ gzip: 104.44 kB
+✓ built in 1.89s

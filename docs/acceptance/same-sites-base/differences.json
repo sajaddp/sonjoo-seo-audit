@@ -1,0 +1,1133 @@
+[
+  {
+    "scenario": "healthy",
+    "ruleId": "perf-response-time",
+    "pageUrl": "http://127.0.0.1:45871/healthy",
+    "fields": [
+      "message",
+      "details"
+    ],
+    "reference": {
+      "ruleId": "perf-response-time",
+      "status": "pass",
+      "message": "Response time is 2ms \u2014 within optimal range",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 2,
+        "thresholds": {
+          "good": 500,
+          "warning": 1000
+        },
+        "pageUrl": "http://127.0.0.1:45871/healthy"
+      },
+      "weight": 7
+    },
+    "rust": {
+      "ruleId": "perf-response-time",
+      "status": "pass",
+      "message": "Response time is 1ms \u2014 within optimal range",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 1,
+        "thresholds": {
+          "good": 500,
+          "warning": 1000
+        },
+        "pageUrl": "http://127.0.0.1:45871/healthy"
+      },
+      "weight": 7
+    },
+    "expectedDynamic": true
+  },
+  {
+    "scenario": "healthy",
+    "ruleId": "technical-404-page",
+    "pageUrl": "http://127.0.0.1:45871/healthy",
+    "fields": [
+      "details"
+    ],
+    "reference": {
+      "ruleId": "technical-404-page",
+      "status": "fail",
+      "message": "404 page appears to be a default server error page",
+      "score": 0,
+      "details": {
+        "testUrl": "http://127.0.0.1:45871/seo-audit-test-nonexistent-page-pyfsmer5sh",
+        "statusCode": 404,
+        "isCustom": false,
+        "hasNavigation": false,
+        "hasHelpfulContent": false,
+        "indicators": [
+          "Has title tag"
+        ],
+        "issues": [
+          "Missing navigation elements",
+          "Limited content on error page",
+          "Appears to be a default server error page",
+          "Missing helpful content (search, suggestions, contact info)"
+        ],
+        "pageUrl": "http://127.0.0.1:45871/healthy"
+      },
+      "weight": 1
+    },
+    "rust": {
+      "ruleId": "technical-404-page",
+      "status": "fail",
+      "message": "404 page appears to be a default server error page",
+      "score": 0,
+      "details": {
+        "testUrl": "http://127.0.0.1:45871/seo-audit-test-nonexistent-page-82e5dae598e78743",
+        "statusCode": 404,
+        "isCustom": false,
+        "hasNavigation": false,
+        "hasHelpfulContent": false,
+        "indicators": [
+          "Has title tag"
+        ],
+        "issues": [
+          "Missing navigation elements",
+          "Limited content on error page",
+          "Appears to be a default server error page",
+          "Missing helpful content (search, suggestions, contact info)"
+        ],
+        "pageUrl": "http://127.0.0.1:45871/healthy"
+      },
+      "weight": 1
+    },
+    "expectedDynamic": true
+  },
+  {
+    "scenario": "healthy",
+    "ruleId": "technical-timeout",
+    "pageUrl": "http://127.0.0.1:45871/healthy",
+    "fields": [
+      "message",
+      "details"
+    ],
+    "reference": {
+      "ruleId": "technical-timeout",
+      "status": "pass",
+      "message": "Page response time is 2ms",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 2,
+        "pageUrl": "http://127.0.0.1:45871/healthy"
+      },
+      "weight": 8
+    },
+    "rust": {
+      "ruleId": "technical-timeout",
+      "status": "pass",
+      "message": "Page response time is 1ms",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 1.0,
+        "pageUrl": "http://127.0.0.1:45871/healthy"
+      },
+      "weight": 8
+    },
+    "expectedDynamic": true
+  },
+  {
+    "scenario": "broken",
+    "ruleId": "perf-response-time",
+    "pageUrl": "http://127.0.0.1:45871/broken",
+    "fields": [
+      "message",
+      "details"
+    ],
+    "reference": {
+      "ruleId": "perf-response-time",
+      "status": "pass",
+      "message": "Response time is 2ms \u2014 within optimal range",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 2,
+        "thresholds": {
+          "good": 500,
+          "warning": 1000
+        },
+        "pageUrl": "http://127.0.0.1:45871/broken"
+      },
+      "weight": 7
+    },
+    "rust": {
+      "ruleId": "perf-response-time",
+      "status": "pass",
+      "message": "Response time is 1ms \u2014 within optimal range",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 1,
+        "thresholds": {
+          "good": 500,
+          "warning": 1000
+        },
+        "pageUrl": "http://127.0.0.1:45871/broken"
+      },
+      "weight": 7
+    },
+    "expectedDynamic": true
+  },
+  {
+    "scenario": "broken",
+    "ruleId": "technical-404-page",
+    "pageUrl": "http://127.0.0.1:45871/broken",
+    "fields": [
+      "details"
+    ],
+    "reference": {
+      "ruleId": "technical-404-page",
+      "status": "fail",
+      "message": "404 page appears to be a default server error page",
+      "score": 0,
+      "details": {
+        "testUrl": "http://127.0.0.1:45871/seo-audit-test-nonexistent-page-0bmnzjantj",
+        "statusCode": 404,
+        "isCustom": false,
+        "hasNavigation": false,
+        "hasHelpfulContent": false,
+        "indicators": [
+          "Has title tag"
+        ],
+        "issues": [
+          "Missing navigation elements",
+          "Limited content on error page",
+          "Appears to be a default server error page",
+          "Missing helpful content (search, suggestions, contact info)"
+        ],
+        "pageUrl": "http://127.0.0.1:45871/broken"
+      },
+      "weight": 1
+    },
+    "rust": {
+      "ruleId": "technical-404-page",
+      "status": "fail",
+      "message": "404 page appears to be a default server error page",
+      "score": 0,
+      "details": {
+        "testUrl": "http://127.0.0.1:45871/seo-audit-test-nonexistent-page-c900aef84629d78f",
+        "statusCode": 404,
+        "isCustom": false,
+        "hasNavigation": false,
+        "hasHelpfulContent": false,
+        "indicators": [
+          "Has title tag"
+        ],
+        "issues": [
+          "Missing navigation elements",
+          "Limited content on error page",
+          "Appears to be a default server error page",
+          "Missing helpful content (search, suggestions, contact info)"
+        ],
+        "pageUrl": "http://127.0.0.1:45871/broken"
+      },
+      "weight": 1
+    },
+    "expectedDynamic": true
+  },
+  {
+    "scenario": "broken",
+    "ruleId": "technical-timeout",
+    "pageUrl": "http://127.0.0.1:45871/broken",
+    "fields": [
+      "message",
+      "details"
+    ],
+    "reference": {
+      "ruleId": "technical-timeout",
+      "status": "pass",
+      "message": "Page response time is 2ms",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 2,
+        "pageUrl": "http://127.0.0.1:45871/broken"
+      },
+      "weight": 8
+    },
+    "rust": {
+      "ruleId": "technical-timeout",
+      "status": "pass",
+      "message": "Page response time is 1ms",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 1.0,
+        "pageUrl": "http://127.0.0.1:45871/broken"
+      },
+      "weight": 8
+    },
+    "expectedDynamic": true
+  },
+  {
+    "scenario": "empty",
+    "ruleId": "perf-response-time",
+    "pageUrl": "http://127.0.0.1:45871/empty",
+    "fields": [
+      "message",
+      "details"
+    ],
+    "reference": {
+      "ruleId": "perf-response-time",
+      "status": "pass",
+      "message": "Response time is 3ms \u2014 within optimal range",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 3,
+        "thresholds": {
+          "good": 500,
+          "warning": 1000
+        },
+        "pageUrl": "http://127.0.0.1:45871/empty"
+      },
+      "weight": 7
+    },
+    "rust": {
+      "ruleId": "perf-response-time",
+      "status": "pass",
+      "message": "Response time is 1ms \u2014 within optimal range",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 1,
+        "thresholds": {
+          "good": 500,
+          "warning": 1000
+        },
+        "pageUrl": "http://127.0.0.1:45871/empty"
+      },
+      "weight": 7
+    },
+    "expectedDynamic": true
+  },
+  {
+    "scenario": "empty",
+    "ruleId": "technical-404-page",
+    "pageUrl": "http://127.0.0.1:45871/empty",
+    "fields": [
+      "details"
+    ],
+    "reference": {
+      "ruleId": "technical-404-page",
+      "status": "fail",
+      "message": "404 page appears to be a default server error page",
+      "score": 0,
+      "details": {
+        "testUrl": "http://127.0.0.1:45871/seo-audit-test-nonexistent-page-zz344bnolw",
+        "statusCode": 404,
+        "isCustom": false,
+        "hasNavigation": false,
+        "hasHelpfulContent": false,
+        "indicators": [
+          "Has title tag"
+        ],
+        "issues": [
+          "Missing navigation elements",
+          "Limited content on error page",
+          "Appears to be a default server error page",
+          "Missing helpful content (search, suggestions, contact info)"
+        ],
+        "pageUrl": "http://127.0.0.1:45871/empty"
+      },
+      "weight": 1
+    },
+    "rust": {
+      "ruleId": "technical-404-page",
+      "status": "fail",
+      "message": "404 page appears to be a default server error page",
+      "score": 0,
+      "details": {
+        "testUrl": "http://127.0.0.1:45871/seo-audit-test-nonexistent-page-dd022d706d4c365d",
+        "statusCode": 404,
+        "isCustom": false,
+        "hasNavigation": false,
+        "hasHelpfulContent": false,
+        "indicators": [
+          "Has title tag"
+        ],
+        "issues": [
+          "Missing navigation elements",
+          "Limited content on error page",
+          "Appears to be a default server error page",
+          "Missing helpful content (search, suggestions, contact info)"
+        ],
+        "pageUrl": "http://127.0.0.1:45871/empty"
+      },
+      "weight": 1
+    },
+    "expectedDynamic": true
+  },
+  {
+    "scenario": "empty",
+    "ruleId": "technical-timeout",
+    "pageUrl": "http://127.0.0.1:45871/empty",
+    "fields": [
+      "message",
+      "details"
+    ],
+    "reference": {
+      "ruleId": "technical-timeout",
+      "status": "pass",
+      "message": "Page response time is 3ms",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 3,
+        "pageUrl": "http://127.0.0.1:45871/empty"
+      },
+      "weight": 8
+    },
+    "rust": {
+      "ruleId": "technical-timeout",
+      "status": "pass",
+      "message": "Page response time is 1ms",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 1.0,
+        "pageUrl": "http://127.0.0.1:45871/empty"
+      },
+      "weight": 8
+    },
+    "expectedDynamic": true
+  },
+  {
+    "scenario": "noindex",
+    "ruleId": "perf-response-time",
+    "pageUrl": "http://127.0.0.1:45871/noindex",
+    "fields": [
+      "message",
+      "details"
+    ],
+    "reference": {
+      "ruleId": "perf-response-time",
+      "status": "pass",
+      "message": "Response time is 3ms \u2014 within optimal range",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 3,
+        "thresholds": {
+          "good": 500,
+          "warning": 1000
+        },
+        "pageUrl": "http://127.0.0.1:45871/noindex"
+      },
+      "weight": 7
+    },
+    "rust": {
+      "ruleId": "perf-response-time",
+      "status": "pass",
+      "message": "Response time is 1ms \u2014 within optimal range",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 1,
+        "thresholds": {
+          "good": 500,
+          "warning": 1000
+        },
+        "pageUrl": "http://127.0.0.1:45871/noindex"
+      },
+      "weight": 7
+    },
+    "expectedDynamic": true
+  },
+  {
+    "scenario": "noindex",
+    "ruleId": "technical-404-page",
+    "pageUrl": "http://127.0.0.1:45871/noindex",
+    "fields": [
+      "details"
+    ],
+    "reference": {
+      "ruleId": "technical-404-page",
+      "status": "fail",
+      "message": "404 page appears to be a default server error page",
+      "score": 0,
+      "details": {
+        "testUrl": "http://127.0.0.1:45871/seo-audit-test-nonexistent-page-3j3ld8ahtx",
+        "statusCode": 404,
+        "isCustom": false,
+        "hasNavigation": false,
+        "hasHelpfulContent": false,
+        "indicators": [
+          "Has title tag"
+        ],
+        "issues": [
+          "Missing navigation elements",
+          "Limited content on error page",
+          "Appears to be a default server error page",
+          "Missing helpful content (search, suggestions, contact info)"
+        ],
+        "pageUrl": "http://127.0.0.1:45871/noindex"
+      },
+      "weight": 1
+    },
+    "rust": {
+      "ruleId": "technical-404-page",
+      "status": "fail",
+      "message": "404 page appears to be a default server error page",
+      "score": 0,
+      "details": {
+        "testUrl": "http://127.0.0.1:45871/seo-audit-test-nonexistent-page-31eaa1ac3f903db6",
+        "statusCode": 404,
+        "isCustom": false,
+        "hasNavigation": false,
+        "hasHelpfulContent": false,
+        "indicators": [
+          "Has title tag"
+        ],
+        "issues": [
+          "Missing navigation elements",
+          "Limited content on error page",
+          "Appears to be a default server error page",
+          "Missing helpful content (search, suggestions, contact info)"
+        ],
+        "pageUrl": "http://127.0.0.1:45871/noindex"
+      },
+      "weight": 1
+    },
+    "expectedDynamic": true
+  },
+  {
+    "scenario": "noindex",
+    "ruleId": "technical-timeout",
+    "pageUrl": "http://127.0.0.1:45871/noindex",
+    "fields": [
+      "message",
+      "details"
+    ],
+    "reference": {
+      "ruleId": "technical-timeout",
+      "status": "pass",
+      "message": "Page response time is 3ms",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 3,
+        "pageUrl": "http://127.0.0.1:45871/noindex"
+      },
+      "weight": 8
+    },
+    "rust": {
+      "ruleId": "technical-timeout",
+      "status": "pass",
+      "message": "Page response time is 1ms",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 1.0,
+        "pageUrl": "http://127.0.0.1:45871/noindex"
+      },
+      "weight": 8
+    },
+    "expectedDynamic": true
+  },
+  {
+    "scenario": "redirect",
+    "ruleId": "technical-404-page",
+    "pageUrl": "http://127.0.0.1:45871/redirect",
+    "fields": [
+      "details"
+    ],
+    "reference": {
+      "ruleId": "technical-404-page",
+      "status": "fail",
+      "message": "404 page appears to be a default server error page",
+      "score": 0,
+      "details": {
+        "testUrl": "http://127.0.0.1:45871/seo-audit-test-nonexistent-page-dblxc6br8z",
+        "statusCode": 404,
+        "isCustom": false,
+        "hasNavigation": false,
+        "hasHelpfulContent": false,
+        "indicators": [
+          "Has title tag"
+        ],
+        "issues": [
+          "Missing navigation elements",
+          "Limited content on error page",
+          "Appears to be a default server error page",
+          "Missing helpful content (search, suggestions, contact info)"
+        ],
+        "pageUrl": "http://127.0.0.1:45871/redirect"
+      },
+      "weight": 1
+    },
+    "rust": {
+      "ruleId": "technical-404-page",
+      "status": "fail",
+      "message": "404 page appears to be a default server error page",
+      "score": 0,
+      "details": {
+        "testUrl": "http://127.0.0.1:45871/seo-audit-test-nonexistent-page-62132d8703608bb8",
+        "statusCode": 404,
+        "isCustom": false,
+        "hasNavigation": false,
+        "hasHelpfulContent": false,
+        "indicators": [
+          "Has title tag"
+        ],
+        "issues": [
+          "Missing navigation elements",
+          "Limited content on error page",
+          "Appears to be a default server error page",
+          "Missing helpful content (search, suggestions, contact info)"
+        ],
+        "pageUrl": "http://127.0.0.1:45871/redirect"
+      },
+      "weight": 1
+    },
+    "expectedDynamic": true
+  },
+  {
+    "scenario": "js-shell",
+    "ruleId": "perf-response-time",
+    "pageUrl": "http://127.0.0.1:45871/js-shell",
+    "fields": [
+      "message",
+      "details"
+    ],
+    "reference": {
+      "ruleId": "perf-response-time",
+      "status": "pass",
+      "message": "Response time is 2ms \u2014 within optimal range",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 2,
+        "thresholds": {
+          "good": 500,
+          "warning": 1000
+        },
+        "pageUrl": "http://127.0.0.1:45871/js-shell"
+      },
+      "weight": 7
+    },
+    "rust": {
+      "ruleId": "perf-response-time",
+      "status": "pass",
+      "message": "Response time is 1ms \u2014 within optimal range",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 1,
+        "thresholds": {
+          "good": 500,
+          "warning": 1000
+        },
+        "pageUrl": "http://127.0.0.1:45871/js-shell"
+      },
+      "weight": 7
+    },
+    "expectedDynamic": true
+  },
+  {
+    "scenario": "js-shell",
+    "ruleId": "technical-404-page",
+    "pageUrl": "http://127.0.0.1:45871/js-shell",
+    "fields": [
+      "details"
+    ],
+    "reference": {
+      "ruleId": "technical-404-page",
+      "status": "fail",
+      "message": "404 page appears to be a default server error page",
+      "score": 0,
+      "details": {
+        "testUrl": "http://127.0.0.1:45871/seo-audit-test-nonexistent-page-1p7n3mmux8",
+        "statusCode": 404,
+        "isCustom": false,
+        "hasNavigation": false,
+        "hasHelpfulContent": false,
+        "indicators": [
+          "Has title tag"
+        ],
+        "issues": [
+          "Missing navigation elements",
+          "Limited content on error page",
+          "Appears to be a default server error page",
+          "Missing helpful content (search, suggestions, contact info)"
+        ],
+        "pageUrl": "http://127.0.0.1:45871/js-shell"
+      },
+      "weight": 1
+    },
+    "rust": {
+      "ruleId": "technical-404-page",
+      "status": "fail",
+      "message": "404 page appears to be a default server error page",
+      "score": 0,
+      "details": {
+        "testUrl": "http://127.0.0.1:45871/seo-audit-test-nonexistent-page-e991fc6ddad63b01",
+        "statusCode": 404,
+        "isCustom": false,
+        "hasNavigation": false,
+        "hasHelpfulContent": false,
+        "indicators": [
+          "Has title tag"
+        ],
+        "issues": [
+          "Missing navigation elements",
+          "Limited content on error page",
+          "Appears to be a default server error page",
+          "Missing helpful content (search, suggestions, contact info)"
+        ],
+        "pageUrl": "http://127.0.0.1:45871/js-shell"
+      },
+      "weight": 1
+    },
+    "expectedDynamic": true
+  },
+  {
+    "scenario": "js-shell",
+    "ruleId": "technical-timeout",
+    "pageUrl": "http://127.0.0.1:45871/js-shell",
+    "fields": [
+      "message",
+      "details"
+    ],
+    "reference": {
+      "ruleId": "technical-timeout",
+      "status": "pass",
+      "message": "Page response time is 2ms",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 2,
+        "pageUrl": "http://127.0.0.1:45871/js-shell"
+      },
+      "weight": 8
+    },
+    "rust": {
+      "ruleId": "technical-timeout",
+      "status": "pass",
+      "message": "Page response time is 1ms",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 1.0,
+        "pageUrl": "http://127.0.0.1:45871/js-shell"
+      },
+      "weight": 8
+    },
+    "expectedDynamic": true
+  },
+  {
+    "scenario": "rich",
+    "ruleId": "perf-response-time",
+    "pageUrl": "http://127.0.0.1:45871/rich",
+    "fields": [
+      "message",
+      "details"
+    ],
+    "reference": {
+      "ruleId": "perf-response-time",
+      "status": "pass",
+      "message": "Response time is 2ms \u2014 within optimal range",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 2,
+        "thresholds": {
+          "good": 500,
+          "warning": 1000
+        },
+        "pageUrl": "http://127.0.0.1:45871/rich"
+      },
+      "weight": 7
+    },
+    "rust": {
+      "ruleId": "perf-response-time",
+      "status": "pass",
+      "message": "Response time is 1ms \u2014 within optimal range",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 1,
+        "thresholds": {
+          "good": 500,
+          "warning": 1000
+        },
+        "pageUrl": "http://127.0.0.1:45871/rich"
+      },
+      "weight": 7
+    },
+    "expectedDynamic": true
+  },
+  {
+    "scenario": "rich",
+    "ruleId": "technical-404-page",
+    "pageUrl": "http://127.0.0.1:45871/rich",
+    "fields": [
+      "details"
+    ],
+    "reference": {
+      "ruleId": "technical-404-page",
+      "status": "fail",
+      "message": "404 page appears to be a default server error page",
+      "score": 0,
+      "details": {
+        "testUrl": "http://127.0.0.1:45871/seo-audit-test-nonexistent-page-dif4x4e3ln",
+        "statusCode": 404,
+        "isCustom": false,
+        "hasNavigation": false,
+        "hasHelpfulContent": false,
+        "indicators": [
+          "Has title tag"
+        ],
+        "issues": [
+          "Missing navigation elements",
+          "Limited content on error page",
+          "Appears to be a default server error page",
+          "Missing helpful content (search, suggestions, contact info)"
+        ],
+        "pageUrl": "http://127.0.0.1:45871/rich"
+      },
+      "weight": 1
+    },
+    "rust": {
+      "ruleId": "technical-404-page",
+      "status": "fail",
+      "message": "404 page appears to be a default server error page",
+      "score": 0,
+      "details": {
+        "testUrl": "http://127.0.0.1:45871/seo-audit-test-nonexistent-page-bf9e30a2944279cd",
+        "statusCode": 404,
+        "isCustom": false,
+        "hasNavigation": false,
+        "hasHelpfulContent": false,
+        "indicators": [
+          "Has title tag"
+        ],
+        "issues": [
+          "Missing navigation elements",
+          "Limited content on error page",
+          "Appears to be a default server error page",
+          "Missing helpful content (search, suggestions, contact info)"
+        ],
+        "pageUrl": "http://127.0.0.1:45871/rich"
+      },
+      "weight": 1
+    },
+    "expectedDynamic": true
+  },
+  {
+    "scenario": "rich",
+    "ruleId": "technical-timeout",
+    "pageUrl": "http://127.0.0.1:45871/rich",
+    "fields": [
+      "message",
+      "details"
+    ],
+    "reference": {
+      "ruleId": "technical-timeout",
+      "status": "pass",
+      "message": "Page response time is 2ms",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 2,
+        "pageUrl": "http://127.0.0.1:45871/rich"
+      },
+      "weight": 8
+    },
+    "rust": {
+      "ruleId": "technical-timeout",
+      "status": "pass",
+      "message": "Page response time is 1ms",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 1.0,
+        "pageUrl": "http://127.0.0.1:45871/rich"
+      },
+      "weight": 8
+    },
+    "expectedDynamic": true
+  },
+  {
+    "scenario": "crawl",
+    "ruleId": "perf-response-time",
+    "pageUrl": "http://127.0.0.1:45871/broken",
+    "fields": [
+      "message",
+      "details"
+    ],
+    "reference": {
+      "ruleId": "perf-response-time",
+      "status": "pass",
+      "message": "Response time is 8ms \u2014 within optimal range",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 8,
+        "thresholds": {
+          "good": 500,
+          "warning": 1000
+        },
+        "pageUrl": "http://127.0.0.1:45871/broken"
+      },
+      "weight": 7
+    },
+    "rust": {
+      "ruleId": "perf-response-time",
+      "status": "pass",
+      "message": "Response time is 1ms \u2014 within optimal range",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 1,
+        "thresholds": {
+          "good": 500,
+          "warning": 1000
+        },
+        "pageUrl": "http://127.0.0.1:45871/broken"
+      },
+      "weight": 7
+    },
+    "expectedDynamic": true
+  },
+  {
+    "scenario": "crawl",
+    "ruleId": "technical-404-page",
+    "pageUrl": "http://127.0.0.1:45871/broken",
+    "fields": [
+      "details"
+    ],
+    "reference": {
+      "ruleId": "technical-404-page",
+      "status": "fail",
+      "message": "404 page appears to be a default server error page",
+      "score": 0,
+      "details": {
+        "testUrl": "http://127.0.0.1:45871/seo-audit-test-nonexistent-page-2tvyfx0ier",
+        "statusCode": 404,
+        "isCustom": false,
+        "hasNavigation": false,
+        "hasHelpfulContent": false,
+        "indicators": [
+          "Has title tag"
+        ],
+        "issues": [
+          "Missing navigation elements",
+          "Limited content on error page",
+          "Appears to be a default server error page",
+          "Missing helpful content (search, suggestions, contact info)"
+        ],
+        "pageUrl": "http://127.0.0.1:45871/broken"
+      },
+      "weight": 1
+    },
+    "rust": {
+      "ruleId": "technical-404-page",
+      "status": "fail",
+      "message": "404 page appears to be a default server error page",
+      "score": 0,
+      "details": {
+        "testUrl": "http://127.0.0.1:45871/seo-audit-test-nonexistent-page-559b38e446eea20f",
+        "statusCode": 404,
+        "isCustom": false,
+        "hasNavigation": false,
+        "hasHelpfulContent": false,
+        "indicators": [
+          "Has title tag"
+        ],
+        "issues": [
+          "Missing navigation elements",
+          "Limited content on error page",
+          "Appears to be a default server error page",
+          "Missing helpful content (search, suggestions, contact info)"
+        ],
+        "pageUrl": "http://127.0.0.1:45871/broken"
+      },
+      "weight": 1
+    },
+    "expectedDynamic": true
+  },
+  {
+    "scenario": "crawl",
+    "ruleId": "technical-404-page",
+    "pageUrl": "http://127.0.0.1:45871/crawl",
+    "fields": [
+      "details"
+    ],
+    "reference": {
+      "ruleId": "technical-404-page",
+      "status": "fail",
+      "message": "404 page appears to be a default server error page",
+      "score": 0,
+      "details": {
+        "testUrl": "http://127.0.0.1:45871/seo-audit-test-nonexistent-page-2tvyfx0ier",
+        "statusCode": 404,
+        "isCustom": false,
+        "hasNavigation": false,
+        "hasHelpfulContent": false,
+        "indicators": [
+          "Has title tag"
+        ],
+        "issues": [
+          "Missing navigation elements",
+          "Limited content on error page",
+          "Appears to be a default server error page",
+          "Missing helpful content (search, suggestions, contact info)"
+        ],
+        "pageUrl": "http://127.0.0.1:45871/crawl"
+      },
+      "weight": 1
+    },
+    "rust": {
+      "ruleId": "technical-404-page",
+      "status": "fail",
+      "message": "404 page appears to be a default server error page",
+      "score": 0,
+      "details": {
+        "testUrl": "http://127.0.0.1:45871/seo-audit-test-nonexistent-page-7b0cbf7167d3179f",
+        "statusCode": 404,
+        "isCustom": false,
+        "hasNavigation": false,
+        "hasHelpfulContent": false,
+        "indicators": [
+          "Has title tag"
+        ],
+        "issues": [
+          "Missing navigation elements",
+          "Limited content on error page",
+          "Appears to be a default server error page",
+          "Missing helpful content (search, suggestions, contact info)"
+        ],
+        "pageUrl": "http://127.0.0.1:45871/crawl"
+      },
+      "weight": 1
+    },
+    "expectedDynamic": true
+  },
+  {
+    "scenario": "crawl",
+    "ruleId": "technical-404-page",
+    "pageUrl": "http://127.0.0.1:45871/healthy",
+    "fields": [
+      "details"
+    ],
+    "reference": {
+      "ruleId": "technical-404-page",
+      "status": "fail",
+      "message": "404 page appears to be a default server error page",
+      "score": 0,
+      "details": {
+        "testUrl": "http://127.0.0.1:45871/seo-audit-test-nonexistent-page-2tvyfx0ier",
+        "statusCode": 404,
+        "isCustom": false,
+        "hasNavigation": false,
+        "hasHelpfulContent": false,
+        "indicators": [
+          "Has title tag"
+        ],
+        "issues": [
+          "Missing navigation elements",
+          "Limited content on error page",
+          "Appears to be a default server error page",
+          "Missing helpful content (search, suggestions, contact info)"
+        ],
+        "pageUrl": "http://127.0.0.1:45871/healthy"
+      },
+      "weight": 1
+    },
+    "rust": {
+      "ruleId": "technical-404-page",
+      "status": "fail",
+      "message": "404 page appears to be a default server error page",
+      "score": 0,
+      "details": {
+        "testUrl": "http://127.0.0.1:45871/seo-audit-test-nonexistent-page-5ad7a6d0918448cf",
+        "statusCode": 404,
+        "isCustom": false,
+        "hasNavigation": false,
+        "hasHelpfulContent": false,
+        "indicators": [
+          "Has title tag"
+        ],
+        "issues": [
+          "Missing navigation elements",
+          "Limited content on error page",
+          "Appears to be a default server error page",
+          "Missing helpful content (search, suggestions, contact info)"
+        ],
+        "pageUrl": "http://127.0.0.1:45871/healthy"
+      },
+      "weight": 1
+    },
+    "expectedDynamic": true
+  },
+  {
+    "scenario": "crawl",
+    "ruleId": "technical-404-page",
+    "pageUrl": "http://127.0.0.1:45871/noindex",
+    "fields": [
+      "details"
+    ],
+    "reference": {
+      "ruleId": "technical-404-page",
+      "status": "fail",
+      "message": "404 page appears to be a default server error page",
+      "score": 0,
+      "details": {
+        "testUrl": "http://127.0.0.1:45871/seo-audit-test-nonexistent-page-2tvyfx0ier",
+        "statusCode": 404,
+        "isCustom": false,
+        "hasNavigation": false,
+        "hasHelpfulContent": false,
+        "indicators": [
+          "Has title tag"
+        ],
+        "issues": [
+          "Missing navigation elements",
+          "Limited content on error page",
+          "Appears to be a default server error page",
+          "Missing helpful content (search, suggestions, contact info)"
+        ],
+        "pageUrl": "http://127.0.0.1:45871/noindex"
+      },
+      "weight": 1
+    },
+    "rust": {
+      "ruleId": "technical-404-page",
+      "status": "fail",
+      "message": "404 page appears to be a default server error page",
+      "score": 0,
+      "details": {
+        "testUrl": "http://127.0.0.1:45871/seo-audit-test-nonexistent-page-44c225d75a36b5f7",
+        "statusCode": 404,
+        "isCustom": false,
+        "hasNavigation": false,
+        "hasHelpfulContent": false,
+        "indicators": [
+          "Has title tag"
+        ],
+        "issues": [
+          "Missing navigation elements",
+          "Limited content on error page",
+          "Appears to be a default server error page",
+          "Missing helpful content (search, suggestions, contact info)"
+        ],
+        "pageUrl": "http://127.0.0.1:45871/noindex"
+      },
+      "weight": 1
+    },
+    "expectedDynamic": true
+  },
+  {
+    "scenario": "crawl",
+    "ruleId": "technical-timeout",
+    "pageUrl": "http://127.0.0.1:45871/broken",
+    "fields": [
+      "message",
+      "details"
+    ],
+    "reference": {
+      "ruleId": "technical-timeout",
+      "status": "pass",
+      "message": "Page response time is 8ms",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 8,
+        "pageUrl": "http://127.0.0.1:45871/broken"
+      },
+      "weight": 8
+    },
+    "rust": {
+      "ruleId": "technical-timeout",
+      "status": "pass",
+      "message": "Page response time is 1ms",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 1.0,
+        "pageUrl": "http://127.0.0.1:45871/broken"
+      },
+      "weight": 8
+    },
+    "expectedDynamic": true
+  }
+]

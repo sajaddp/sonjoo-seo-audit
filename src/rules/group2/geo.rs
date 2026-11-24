@@ -5,7 +5,15 @@ fn html(f: &crate::context::FetchedPage) -> bool {
         .is_some_and(|s| s.to_lowercase().contains("text/html"))
         || re(r"(?i)^\s*(?:<!doctype html|<html[\s>])").is_match(&f.html)
 }
-fn probe(ctx: &Context, url: &str, markdown: bool) -> Option<crate::context::FetchedPage> {
+fn probe(
+    ctx: &Context,
+    rule_id: &str,
+    url: &str,
+    markdown: bool,
+) -> Option<crate::context::FetchedPage> {
+    if !ctx.rule_enabled(rule_id) {
+        return None;
+    }
     let h: Vec<(&str, &str)> = if markdown {
         vec![("Accept", "text/markdown"), ("Range", "bytes=0-16383")]
     } else {
@@ -78,7 +86,12 @@ pub(super) fn run(ctx: &Context) -> Vec<Value> {
     let paths = ["/AGENTS.md", "/.well-known/AGENTS.md", "/docs/AGENTS.md"];
     let probes: Vec<_> = paths
         .iter()
-        .map(|p| (*p, probe(ctx, &format!("{origin}{p}"), false)))
+        .map(|p| {
+            (
+                *p,
+                probe(ctx, "geo-agents-md", &format!("{origin}{p}"), false),
+            )
+        })
         .collect();
     out.push(if let Some((path,_))=probes.iter().find(|(_,f)|f.as_ref().is_some_and(|f|f.status==200&&!html(f))){pass("geo-agents-md",format!("AGENTS.md found at {path}"),json!({"path":path}))}else if let Some((path,_))=probes.iter().find(|(_,f)|f.as_ref().is_some_and(|f|f.status==200&&html(f))){warn("geo-agents-md",format!("{path} returned an HTML document instead of the instructions file"),json!({"path":path,"recommendation":"Serve AGENTS.md as text or Markdown, not the site HTML fallback."}))}else{warn("geo-agents-md","No AGENTS.md at the usual paths",json!({"paths":paths,"recommendation":"Add /AGENTS.md describing how an agent should use this site."}))});
     let manifests = [
@@ -89,15 +102,16 @@ pub(super) fn run(ctx: &Context) -> Vec<Value> {
     let found: Vec<_> = manifests
         .iter()
         .filter(|p| {
-            probe(ctx, &format!("{origin}{p}"), false).is_some_and(|f| f.status == 200 && !html(&f))
+            probe(ctx, "geo-well-known", &format!("{origin}{p}"), false)
+                .is_some_and(|f| f.status == 200 && !html(&f))
         })
         .copied()
         .collect();
-    out.push(if !found.is_empty(){pass("geo-well-known",format!("Agent manifest found: {}",found.join(", ")),json!({"found":found}))}else if probe(ctx,&format!("{origin}/.well-known/ai-plugin.json"),false).is_some_and(|f|f.status==200&&!html(&f)){warn("geo-well-known","Only a legacy ai-plugin.json manifest was found",json!({"found":["/.well-known/ai-plugin.json"],"recommendation":"Replace the ChatGPT plugin file with an MCP server card or an agent card."}))}else{warn("geo-well-known","No MCP or agent-card manifest under .well-known",json!({"found":[],"recommendation":"Publish /.well-known/mcp.json or /.well-known/agent-card.json if agents should call this site."}))});
+    out.push(if !found.is_empty(){pass("geo-well-known",format!("Agent manifest found: {}",found.join(", ")),json!({"found":found}))}else if probe(ctx,"geo-well-known",&format!("{origin}/.well-known/ai-plugin.json"),false).is_some_and(|f|f.status==200&&!html(&f)){warn("geo-well-known","Only a legacy ai-plugin.json manifest was found",json!({"found":["/.well-known/ai-plugin.json"],"recommendation":"Replace the ChatGPT plugin file with an MCP server card or an agent card."}))}else{warn("geo-well-known","No MCP or agent-card manifest under .well-known",json!({"found":[],"recommendation":"Publish /.well-known/mcp.json or /.well-known/agent-card.json if agents should call this site."}))});
     out.push(license(ctx));
-    out.push(if probe(ctx,&format!("{origin}/"),true).is_some_and(|f|markdown(&f)){pass("geo-markdown-response","Root responds with Markdown",json!({"via":"accept"}))}else if probe(ctx,&format!("{origin}/index.md"),false).is_some_and(|f|f.status==200&&!html(&f)){pass("geo-markdown-response","index.md is available",json!({"via":"index.md"}))}else{warn("geo-markdown-response","The origin does not serve a Markdown representation of /",json!({"recommendation":"Answer Accept: text/markdown for /, or publish /index.md, so an agent can read the page without the HTML chrome."}))});
+    out.push(if probe(ctx,"geo-markdown-response",&format!("{origin}/"),true).is_some_and(|f|markdown(&f)){pass("geo-markdown-response","Root responds with Markdown",json!({"via":"accept"}))}else if probe(ctx,"geo-markdown-response",&format!("{origin}/index.md"),false).is_some_and(|f|f.status==200&&!html(&f)){pass("geo-markdown-response","index.md is available",json!({"via":"index.md"}))}else{warn("geo-markdown-response","The origin does not serve a Markdown representation of /",json!({"recommendation":"Answer Accept: text/markdown for /, or publish /index.md, so an agent can read the page without the HTML chrome."}))});
     let path = ctx.url.path();
-    out.push(if path=="/"||path.is_empty(){pass("geo-markdown-page","The origin root is checked by the Markdown response rule",json!({"root":true}))}else if probe(ctx,ctx.url.as_str(),true).is_some_and(|f|markdown(&f)){pass("geo-markdown-page","This URL responds with Markdown",json!({"via":"accept"}))}else{let sibling=format!("{origin}{}.md",path.trim_end_matches('/'));if probe(ctx,&sibling,false).is_some_and(|f|markdown(&f)){pass("geo-markdown-page",format!("{sibling} is available"),json!({"via":"sibling"}))}else{warn("geo-markdown-page","This URL has no Markdown representation",json!({"recommendation":"Answer Accept: text/markdown for this URL, or publish the same path with a .md suffix."}))}});
+    out.push(if path=="/"||path.is_empty(){pass("geo-markdown-page","The origin root is checked by the Markdown response rule",json!({"root":true}))}else if probe(ctx,"geo-markdown-page",ctx.url.as_str(),true).is_some_and(|f|markdown(&f)){pass("geo-markdown-page","This URL responds with Markdown",json!({"via":"accept"}))}else{let sibling=format!("{origin}{}.md",path.trim_end_matches('/'));if probe(ctx,"geo-markdown-page",&sibling,false).is_some_and(|f|markdown(&f)){pass("geo-markdown-page",format!("{sibling} is available"),json!({"via":"sibling"}))}else{warn("geo-markdown-page","This URL has no Markdown representation",json!({"recommendation":"Answer Accept: text/markdown for this URL, or publish the same path with a .md suffix."}))}});
     let terms = ["pay", "crawler-price", "x-crawler-price"]
         .iter()
         .any(|h| ctx.header(h).is_some_and(|s| !s.trim().is_empty()))
@@ -232,6 +246,14 @@ fn blocked(robots: &str, bots: &[String], split: bool) -> Vec<String> {
         .collect()
 }
 fn bots(ctx: &Context) -> Value {
+    if !ctx.rule_enabled("geo-ai-bot-access") {
+        return not_measured(
+            "geo-ai-bot-access",
+            "Rule is disabled",
+            Value::Null,
+            "not-applicable",
+        );
+    }
     let bots = constants("geo/ai-bot-access.ts", "AI_BOTS_BY_PURPOSE");
     let citation = strings(&bots["citation"]);
     let training = strings(&bots["training"]);
@@ -603,7 +625,7 @@ fn license(ctx: &Context) -> Value {
     let broken: Vec<_> = urls
         .iter()
         .filter(|u| {
-            !probe(ctx, u, false).is_some_and(|f| {
+            !probe(ctx, "geo-rsl-license", u, false).is_some_and(|f| {
                 f.status == 200
                     && !html(&f)
                     && re("(?i)rsl|license|permits|prohibitions|usage").is_match(&f.html)

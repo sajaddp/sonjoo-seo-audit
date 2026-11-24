@@ -12,6 +12,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { getHost, getReads } from '../lib/api-client.js';
+import { httpRuns } from '../lib/http-api.js';
 import { getAPI } from '../lib/ipc-client.js';
 import { useAsync } from '../lib/hooks.js';
 import { PageError } from '../components/PageError.js';
@@ -35,7 +36,7 @@ const EXPORT_FORMATS = [
   { format: 'llm', label: 'LLM text', hint: '.txt' },
 ] as const;
 
-export function AuditDetailPage() {
+export function AuditDetailPage({ retained = false }: { retained?: boolean }) {
   const { id = '' } = useParams();
   const navigate = useNavigate();
   const location = useLocation();
@@ -48,10 +49,10 @@ export function AuditDetailPage() {
   const [actionError, setActionError] = useState<string | null>(null);
   const [busyFormat, setBusyFormat] = useState<string | null>(null);
 
-  const detail = useAsync(() => reads.getAuditDetail(id), [id]);
+  const detail = useAsync(() => retained ? httpRuns.getResult(id) : reads.getAuditDetail(id), [id, retained]);
 
   // The first audit of a site has nothing to compare with; that is not an error.
-  const comparison = useAsync(() => reads.compare(id).catch(() => null), [id]);
+  const comparison = useAsync(() => retained ? Promise.resolve(null) : reads.compare(id).catch(() => null), [id, retained]);
   const [stripCategory, setStripCategory] = useState<string | null>(null);
   // Expand all / Collapse all over every category in All checks
   const [force, setForce] = useState<{ expanded: boolean; nonce: number }>({ expanded: false, nonce: 0 });
@@ -152,10 +153,10 @@ export function AuditDetailPage() {
       // is the whole complaint — clicking Markdown looked like nothing
       // happened, because on a fast download nothing visible does.
       setBusyFormat(format);
-      window.location.href = reads.exportUrl(id, format);
+      window.location.href = retained ? httpRuns.exportUrl(id, format) : reads.exportUrl(id, format);
       window.setTimeout(() => setBusyFormat(null), 1200);
     },
-    [id, reads]
+    [id, reads, retained]
   );
 
   const handleDelete = useCallback(async () => {
@@ -235,9 +236,7 @@ export function AuditDetailPage() {
         >
           ← {audit.domain} history
         </Link>
-        <Link to={`/compare/${audit.auditId}`} className="btn btn-ghost">
-          Compare with previous
-        </Link>
+        {retained ? <button type="button" className="btn" disabled={busy} onClick={() => {setBusy(true);setActionError(null);void httpRuns.retrySave(id).then(({auditId})=>navigate(`/audits/${auditId}`,{replace:true})).catch(error=>setActionError(error instanceof Error?error.message:'The audit could not be saved.')).finally(()=>setBusy(false));}}>{busy?'Saving…':'Save to history'}</button> : <Link to={`/compare/${audit.auditId}`} className="btn btn-ghost">Compare with previous</Link>}
         <Menu
           label="Export"
           button={
@@ -263,7 +262,7 @@ export function AuditDetailPage() {
             ...(getHost() === 'web'
               ? [{ label: 'Copy link', onSelect: () => void navigator.clipboard?.writeText(window.location.href).catch(() => {}) }]
               : []),
-            { label: 'Delete audit…', danger: true, onSelect: () => setConfirmingDelete(true) },
+            ...(!retained ? [{ label: 'Delete audit…', danger: true, onSelect: () => setConfirmingDelete(true) }] : []),
           ]}
         />
         <Link to={rerunHref(audit.startUrl, measured)} className="btn btn-primary">
@@ -271,6 +270,7 @@ export function AuditDetailPage() {
         </Link>
       </div>
 
+      {retained && <div role="status" className="tbl px-3 py-2 mb-3 text-[13px]">This audit has not been saved. Download the report or save it to history before starting another run.</div>}
       {confirmingDelete && (
         <div role="alertdialog" aria-label="Delete this audit" className="tbl flex flex-wrap items-center gap-3 px-3 py-2 mb-3">
           <span className="text-[13px] mr-auto">Delete this audit permanently? It cannot be undone.</span>

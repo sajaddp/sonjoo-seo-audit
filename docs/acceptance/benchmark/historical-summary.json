@@ -1,0 +1,71 @@
+{
+  "historical": true,
+  "currentValidation": false,
+  "referenceCommit": "f43ba12d65898cea8f043ec2d87fc413c4ca9e0c",
+  "nativeBinarySha256": "a6d116715d758a346f77582ede76cf15965d485fe90215ec62f20a4472fd4a04",
+  "nativeBuild": "debug",
+  "samplesPerToolScenario": 3,
+  "totalExecutions": 18,
+  "samplingIntervalMs": 10,
+  "node": "v24.22.3",
+  "rust": "rustc 1.100.0 (0ef1bc386 2026-11-09)",
+  "psutil": "7.2.2",
+  "provenance": "Values recorded from the completed prior-session benchmark before its executor became unavailable. Original raw outputs are not available in the current workspace. This is historical evidence only; a fresh benchmark must validate the current binary.",
+  "method": "Alternating tool order; fresh data homes and working directories; identical controlled URLs; default --no-save JSON; single page, crawl max4/concurrency3, rendered page; whole-process-tree RSS sampled10ms including Chromium. Shared pages counted per process, not PSS. Wall includes CLI startup.",
+  "summary": [
+    {
+      "scenario": "single",
+      "tool": "reference",
+      "runs": 3,
+      "medianWallSeconds": 0.716528,
+      "medianPeakTreeRssMiB": 119.715,
+      "minWallSeconds": 0.672645,
+      "maxWallSeconds": 0.839517
+    },
+    {
+      "scenario": "single",
+      "tool": "native",
+      "runs": 3,
+      "medianWallSeconds": 1.21447,
+      "medianPeakTreeRssMiB": 43.25,
+      "minWallSeconds": 1.188945,
+      "maxWallSeconds": 1.232139
+    },
+    {
+      "scenario": "crawl",
+      "tool": "reference",
+      "runs": 3,
+      "medianWallSeconds": 1.45521,
+      "medianPeakTreeRssMiB": 134.48,
+      "minWallSeconds": 1.429496,
+      "maxWallSeconds": 1.512939
+    },
+    {
+      "scenario": "crawl",
+      "tool": "native",
+      "runs": 3,
+      "medianWallSeconds": 3.854126,
+      "medianPeakTreeRssMiB": 56.82,
+      "minWallSeconds": 3.762828,
+      "maxWallSeconds": 3.983142
+    },
+    {
+      "scenario": "render",
+      "tool": "reference",
+      "runs": 3,
+      "medianWallSeconds": 1.838207,
+      "medianPeakTreeRssMiB": 524.832,
+      "minWallSeconds": 1.703399,
+      "maxWallSeconds": 1.857654
+    },
+    {
+      "scenario": "render",
+      "tool": "native",
+      "runs": 3,
+      "medianWallSeconds": 2.222573,
+      "medianPeakTreeRssMiB": 509.223,
+      "minWallSeconds": 2.158851,
+      "maxWallSeconds": 2.415875
+    }
+  ]
+}

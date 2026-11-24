@@ -1,0 +1,40 @@
+{
+  "native": true,
+  "base": "http://127.0.0.1:56955",
+  "target": "http://127.0.0.1:33933/healthy",
+  "steps": [
+    "Temporary HTTP start failure visible; Try again recovered",
+    "Export menu keyboard focus, End and Escape work",
+    "Two real saved audits compared in browser",
+    "Cancelled an in-flight network audit; Start over recovered",
+    "Unsaved report exported JSON, recovered save error, persisted and survived reload"
+  ],
+  "pageErrors": [],
+  "layout": [
+    {
+      "label": "URL form at 390px",
+      "width": 390,
+      "document": 390,
+      "header": 390
+    },
+    {
+      "label": "Saved report at 390px",
+      "width": 390,
+      "document": 390,
+      "header": 390
+    },
+    {
+      "label": "Comparison at 390px",
+      "width": 390,
+      "document": 390,
+      "header": 390
+    },
+    {
+      "label": "Retained unsaved report at 390px",
+      "width": 390,
+      "document": 390,
+      "header": 390
+    }
+  ],
+  "ok": true
+}

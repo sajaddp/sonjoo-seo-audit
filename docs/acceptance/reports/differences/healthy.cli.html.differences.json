@@ -1,0 +1,22 @@
+[
+  {
+    "path": "/cards/290/message",
+    "reference": "Response time is 3ms \u2014 within optimal range",
+    "rust": "Response time is 1ms \u2014 within optimal range"
+  },
+  {
+    "path": "/cards/380/message",
+    "reference": "Page response time is 3ms",
+    "rust": "Page response time is 1ms"
+  },
+  {
+    "path": "/footer",
+    "reference": "SEO Audit Open Source \u2022 20 categories \u2022 398 checks For more free SEO tools, visit seomator.com/free-seo-audit-tool",
+    "rust": "SEO Audit with Rust \u2022 20 categories \u2022 398 checks Created by Sajad Dehshiri \u00b7 Based on SEOmator (MIT), reference f43ba12."
+  },
+  {
+    "path": "/textFields/header-brand-product/0",
+    "reference": "SEO Audit",
+    "rust": "SEO Audit with Rust"
+  }
+]

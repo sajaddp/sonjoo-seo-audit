@@ -1,0 +1,4909 @@
+[
+  {
+    "scenario": "headers",
+    "ruleId": "perf-response-time",
+    "pageUrl": "http://127.0.0.1:37729/advanced/headers",
+    "fields": [
+      "message",
+      "details"
+    ],
+    "reference": {
+      "ruleId": "perf-response-time",
+      "status": "pass",
+      "message": "Response time is 3ms \u2014 within optimal range",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 3,
+        "thresholds": {
+          "good": 500,
+          "warning": 1000
+        },
+        "pageUrl": "http://127.0.0.1:37729/advanced/headers"
+      },
+      "weight": 7
+    },
+    "native": {
+      "ruleId": "perf-response-time",
+      "status": "pass",
+      "message": "Response time is 1ms \u2014 within optimal range",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 1,
+        "thresholds": {
+          "good": 500,
+          "warning": 1000
+        },
+        "pageUrl": "http://127.0.0.1:37729/advanced/headers"
+      },
+      "weight": 7
+    },
+    "expectedDynamic": true,
+    "intentionalImprovement": false
+  },
+  {
+    "scenario": "headers",
+    "ruleId": "technical-404-page",
+    "pageUrl": "http://127.0.0.1:37729/advanced/headers",
+    "fields": [
+      "details"
+    ],
+    "reference": {
+      "ruleId": "technical-404-page",
+      "status": "fail",
+      "message": "404 page appears to be a default server error page",
+      "score": 0,
+      "details": {
+        "testUrl": "http://127.0.0.1:37729/seo-audit-test-nonexistent-page-pkoj1so6o3",
+        "statusCode": 404,
+        "isCustom": false,
+        "hasNavigation": false,
+        "hasHelpfulContent": false,
+        "indicators": [
+          "Has title tag"
+        ],
+        "issues": [
+          "Missing navigation elements",
+          "Limited content on error page",
+          "Appears to be a default server error page",
+          "Missing helpful content (search, suggestions, contact info)"
+        ],
+        "pageUrl": "http://127.0.0.1:37729/advanced/headers"
+      },
+      "weight": 1
+    },
+    "native": {
+      "ruleId": "technical-404-page",
+      "status": "fail",
+      "message": "404 page appears to be a default server error page",
+      "score": 0,
+      "details": {
+        "testUrl": "http://127.0.0.1:37729/seo-audit-test-nonexistent-page-2c877a2f54921d40",
+        "statusCode": 404,
+        "isCustom": false,
+        "hasNavigation": false,
+        "hasHelpfulContent": false,
+        "indicators": [
+          "Has title tag"
+        ],
+        "issues": [
+          "Missing navigation elements",
+          "Limited content on error page",
+          "Appears to be a default server error page",
+          "Missing helpful content (search, suggestions, contact info)"
+        ],
+        "pageUrl": "http://127.0.0.1:37729/advanced/headers"
+      },
+      "weight": 1
+    },
+    "expectedDynamic": true,
+    "intentionalImprovement": false
+  },
+  {
+    "scenario": "headers",
+    "ruleId": "technical-timeout",
+    "pageUrl": "http://127.0.0.1:37729/advanced/headers",
+    "fields": [
+      "message",
+      "details"
+    ],
+    "reference": {
+      "ruleId": "technical-timeout",
+      "status": "pass",
+      "message": "Page response time is 3ms",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 3,
+        "pageUrl": "http://127.0.0.1:37729/advanced/headers"
+      },
+      "weight": 8
+    },
+    "native": {
+      "ruleId": "technical-timeout",
+      "status": "pass",
+      "message": "Page response time is 1ms",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 1.0,
+        "pageUrl": "http://127.0.0.1:37729/advanced/headers"
+      },
+      "weight": 8
+    },
+    "expectedDynamic": true,
+    "intentionalImprovement": false
+  },
+  {
+    "scenario": "unicode",
+    "ruleId": "perf-response-time",
+    "pageUrl": "http://127.0.0.1:37729/advanced/unicode",
+    "fields": [
+      "message",
+      "details"
+    ],
+    "reference": {
+      "ruleId": "perf-response-time",
+      "status": "pass",
+      "message": "Response time is 2ms \u2014 within optimal range",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 2,
+        "thresholds": {
+          "good": 500,
+          "warning": 1000
+        },
+        "pageUrl": "http://127.0.0.1:37729/advanced/unicode"
+      },
+      "weight": 7
+    },
+    "native": {
+      "ruleId": "perf-response-time",
+      "status": "pass",
+      "message": "Response time is 1ms \u2014 within optimal range",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 1,
+        "thresholds": {
+          "good": 500,
+          "warning": 1000
+        },
+        "pageUrl": "http://127.0.0.1:37729/advanced/unicode"
+      },
+      "weight": 7
+    },
+    "expectedDynamic": true,
+    "intentionalImprovement": false
+  },
+  {
+    "scenario": "unicode",
+    "ruleId": "technical-404-page",
+    "pageUrl": "http://127.0.0.1:37729/advanced/unicode",
+    "fields": [
+      "details"
+    ],
+    "reference": {
+      "ruleId": "technical-404-page",
+      "status": "fail",
+      "message": "404 page appears to be a default server error page",
+      "score": 0,
+      "details": {
+        "testUrl": "http://127.0.0.1:37729/seo-audit-test-nonexistent-page-4w0y7mmjzq",
+        "statusCode": 404,
+        "isCustom": false,
+        "hasNavigation": false,
+        "hasHelpfulContent": false,
+        "indicators": [
+          "Has title tag"
+        ],
+        "issues": [
+          "Missing navigation elements",
+          "Limited content on error page",
+          "Appears to be a default server error page",
+          "Missing helpful content (search, suggestions, contact info)"
+        ],
+        "pageUrl": "http://127.0.0.1:37729/advanced/unicode"
+      },
+      "weight": 1
+    },
+    "native": {
+      "ruleId": "technical-404-page",
+      "status": "fail",
+      "message": "404 page appears to be a default server error page",
+      "score": 0,
+      "details": {
+        "testUrl": "http://127.0.0.1:37729/seo-audit-test-nonexistent-page-3f4f7a5590292023",
+        "statusCode": 404,
+        "isCustom": false,
+        "hasNavigation": false,
+        "hasHelpfulContent": false,
+        "indicators": [
+          "Has title tag"
+        ],
+        "issues": [
+          "Missing navigation elements",
+          "Limited content on error page",
+          "Appears to be a default server error page",
+          "Missing helpful content (search, suggestions, contact info)"
+        ],
+        "pageUrl": "http://127.0.0.1:37729/advanced/unicode"
+      },
+      "weight": 1
+    },
+    "expectedDynamic": true,
+    "intentionalImprovement": false
+  },
+  {
+    "scenario": "unicode",
+    "ruleId": "technical-timeout",
+    "pageUrl": "http://127.0.0.1:37729/advanced/unicode",
+    "fields": [
+      "message",
+      "details"
+    ],
+    "reference": {
+      "ruleId": "technical-timeout",
+      "status": "pass",
+      "message": "Page response time is 2ms",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 2,
+        "pageUrl": "http://127.0.0.1:37729/advanced/unicode"
+      },
+      "weight": 8
+    },
+    "native": {
+      "ruleId": "technical-timeout",
+      "status": "pass",
+      "message": "Page response time is 1ms",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 1.0,
+        "pageUrl": "http://127.0.0.1:37729/advanced/unicode"
+      },
+      "weight": 8
+    },
+    "expectedDynamic": true,
+    "intentionalImprovement": false
+  },
+  {
+    "scenario": "network",
+    "ruleId": "perf-response-time",
+    "pageUrl": "http://127.0.0.1:37729/advanced/network",
+    "fields": [
+      "message",
+      "details"
+    ],
+    "reference": {
+      "ruleId": "perf-response-time",
+      "status": "pass",
+      "message": "Response time is 5ms \u2014 within optimal range",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 5,
+        "thresholds": {
+          "good": 500,
+          "warning": 1000
+        },
+        "pageUrl": "http://127.0.0.1:37729/advanced/network"
+      },
+      "weight": 7
+    },
+    "native": {
+      "ruleId": "perf-response-time",
+      "status": "pass",
+      "message": "Response time is 1ms \u2014 within optimal range",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 1,
+        "thresholds": {
+          "good": 500,
+          "warning": 1000
+        },
+        "pageUrl": "http://127.0.0.1:37729/advanced/network"
+      },
+      "weight": 7
+    },
+    "expectedDynamic": true,
+    "intentionalImprovement": false
+  },
+  {
+    "scenario": "network",
+    "ruleId": "technical-404-page",
+    "pageUrl": "http://127.0.0.1:37729/advanced/network",
+    "fields": [
+      "details"
+    ],
+    "reference": {
+      "ruleId": "technical-404-page",
+      "status": "fail",
+      "message": "404 page appears to be a default server error page",
+      "score": 0,
+      "details": {
+        "testUrl": "http://127.0.0.1:37729/seo-audit-test-nonexistent-page-z5xjmiudp4",
+        "statusCode": 404,
+        "isCustom": false,
+        "hasNavigation": false,
+        "hasHelpfulContent": false,
+        "indicators": [
+          "Has title tag"
+        ],
+        "issues": [
+          "Missing navigation elements",
+          "Limited content on error page",
+          "Appears to be a default server error page",
+          "Missing helpful content (search, suggestions, contact info)"
+        ],
+        "pageUrl": "http://127.0.0.1:37729/advanced/network"
+      },
+      "weight": 1
+    },
+    "native": {
+      "ruleId": "technical-404-page",
+      "status": "fail",
+      "message": "404 page appears to be a default server error page",
+      "score": 0,
+      "details": {
+        "testUrl": "http://127.0.0.1:37729/seo-audit-test-nonexistent-page-436d2c374e8c7e77",
+        "statusCode": 404,
+        "isCustom": false,
+        "hasNavigation": false,
+        "hasHelpfulContent": false,
+        "indicators": [
+          "Has title tag"
+        ],
+        "issues": [
+          "Missing navigation elements",
+          "Limited content on error page",
+          "Appears to be a default server error page",
+          "Missing helpful content (search, suggestions, contact info)"
+        ],
+        "pageUrl": "http://127.0.0.1:37729/advanced/network"
+      },
+      "weight": 1
+    },
+    "expectedDynamic": true,
+    "intentionalImprovement": false
+  },
+  {
+    "scenario": "network",
+    "ruleId": "technical-timeout",
+    "pageUrl": "http://127.0.0.1:37729/advanced/network",
+    "fields": [
+      "message",
+      "details"
+    ],
+    "reference": {
+      "ruleId": "technical-timeout",
+      "status": "pass",
+      "message": "Page response time is 5ms",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 5,
+        "pageUrl": "http://127.0.0.1:37729/advanced/network"
+      },
+      "weight": 8
+    },
+    "native": {
+      "ruleId": "technical-timeout",
+      "status": "pass",
+      "message": "Page response time is 1ms",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 1.0,
+        "pageUrl": "http://127.0.0.1:37729/advanced/network"
+      },
+      "weight": 8
+    },
+    "expectedDynamic": true,
+    "intentionalImprovement": false
+  },
+  {
+    "scenario": "gzip",
+    "ruleId": "perf-response-time",
+    "pageUrl": "http://127.0.0.1:37729/advanced/gzip",
+    "fields": [
+      "message",
+      "details"
+    ],
+    "reference": {
+      "ruleId": "perf-response-time",
+      "status": "pass",
+      "message": "Response time is 3ms \u2014 within optimal range",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 3,
+        "thresholds": {
+          "good": 500,
+          "warning": 1000
+        },
+        "pageUrl": "http://127.0.0.1:37729/advanced/gzip"
+      },
+      "weight": 7
+    },
+    "native": {
+      "ruleId": "perf-response-time",
+      "status": "pass",
+      "message": "Response time is 1ms \u2014 within optimal range",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 1,
+        "thresholds": {
+          "good": 500,
+          "warning": 1000
+        },
+        "pageUrl": "http://127.0.0.1:37729/advanced/gzip"
+      },
+      "weight": 7
+    },
+    "expectedDynamic": true,
+    "intentionalImprovement": false
+  },
+  {
+    "scenario": "gzip",
+    "ruleId": "technical-404-page",
+    "pageUrl": "http://127.0.0.1:37729/advanced/gzip",
+    "fields": [
+      "details"
+    ],
+    "reference": {
+      "ruleId": "technical-404-page",
+      "status": "fail",
+      "message": "404 page appears to be a default server error page",
+      "score": 0,
+      "details": {
+        "testUrl": "http://127.0.0.1:37729/seo-audit-test-nonexistent-page-8e9ah2if2e",
+        "statusCode": 404,
+        "isCustom": false,
+        "hasNavigation": false,
+        "hasHelpfulContent": false,
+        "indicators": [
+          "Has title tag"
+        ],
+        "issues": [
+          "Missing navigation elements",
+          "Limited content on error page",
+          "Appears to be a default server error page",
+          "Missing helpful content (search, suggestions, contact info)"
+        ],
+        "pageUrl": "http://127.0.0.1:37729/advanced/gzip"
+      },
+      "weight": 1
+    },
+    "native": {
+      "ruleId": "technical-404-page",
+      "status": "fail",
+      "message": "404 page appears to be a default server error page",
+      "score": 0,
+      "details": {
+        "testUrl": "http://127.0.0.1:37729/seo-audit-test-nonexistent-page-828ecdf2ff52a98b",
+        "statusCode": 404,
+        "isCustom": false,
+        "hasNavigation": false,
+        "hasHelpfulContent": false,
+        "indicators": [
+          "Has title tag"
+        ],
+        "issues": [
+          "Missing navigation elements",
+          "Limited content on error page",
+          "Appears to be a default server error page",
+          "Missing helpful content (search, suggestions, contact info)"
+        ],
+        "pageUrl": "http://127.0.0.1:37729/advanced/gzip"
+      },
+      "weight": 1
+    },
+    "expectedDynamic": true,
+    "intentionalImprovement": false
+  },
+  {
+    "scenario": "gzip",
+    "ruleId": "technical-timeout",
+    "pageUrl": "http://127.0.0.1:37729/advanced/gzip",
+    "fields": [
+      "message",
+      "details"
+    ],
+    "reference": {
+      "ruleId": "technical-timeout",
+      "status": "pass",
+      "message": "Page response time is 3ms",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 3,
+        "pageUrl": "http://127.0.0.1:37729/advanced/gzip"
+      },
+      "weight": 8
+    },
+    "native": {
+      "ruleId": "technical-timeout",
+      "status": "pass",
+      "message": "Page response time is 1ms",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 1.0,
+        "pageUrl": "http://127.0.0.1:37729/advanced/gzip"
+      },
+      "weight": 8
+    },
+    "expectedDynamic": true,
+    "intentionalImprovement": false
+  },
+  {
+    "scenario": "soft404-options",
+    "ruleId": "perf-response-time",
+    "pageUrl": "http://127.0.0.1:37729/advanced/soft404",
+    "fields": [
+      "message",
+      "details"
+    ],
+    "reference": {
+      "ruleId": "perf-response-time",
+      "status": "pass",
+      "message": "Response time is 2ms \u2014 within optimal range",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 2,
+        "thresholds": {
+          "good": 500,
+          "warning": 1000
+        },
+        "pageUrl": "http://127.0.0.1:37729/advanced/soft404"
+      },
+      "weight": 7
+    },
+    "native": {
+      "ruleId": "perf-response-time",
+      "status": "pass",
+      "message": "Response time is 1ms \u2014 within optimal range",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 1,
+        "thresholds": {
+          "good": 500,
+          "warning": 1000
+        },
+        "pageUrl": "http://127.0.0.1:37729/advanced/soft404"
+      },
+      "weight": 7
+    },
+    "expectedDynamic": true,
+    "intentionalImprovement": false
+  },
+  {
+    "scenario": "soft404-options",
+    "ruleId": "technical-404-page",
+    "pageUrl": "http://127.0.0.1:37729/advanced/soft404",
+    "fields": [
+      "details"
+    ],
+    "reference": {
+      "ruleId": "technical-404-page",
+      "status": "fail",
+      "message": "404 page appears to be a default server error page",
+      "score": 0,
+      "details": {
+        "testUrl": "http://127.0.0.1:37729/seo-audit-test-nonexistent-page-1gkz3i5n7z",
+        "statusCode": 404,
+        "isCustom": false,
+        "hasNavigation": false,
+        "hasHelpfulContent": false,
+        "indicators": [
+          "Has title tag"
+        ],
+        "issues": [
+          "Missing navigation elements",
+          "Limited content on error page",
+          "Appears to be a default server error page",
+          "Missing helpful content (search, suggestions, contact info)"
+        ],
+        "pageUrl": "http://127.0.0.1:37729/advanced/soft404"
+      },
+      "weight": 1
+    },
+    "native": {
+      "ruleId": "technical-404-page",
+      "status": "fail",
+      "message": "404 page appears to be a default server error page",
+      "score": 0,
+      "details": {
+        "testUrl": "http://127.0.0.1:37729/seo-audit-test-nonexistent-page-7744f8aa649a9063",
+        "statusCode": 404,
+        "isCustom": false,
+        "hasNavigation": false,
+        "hasHelpfulContent": false,
+        "indicators": [
+          "Has title tag"
+        ],
+        "issues": [
+          "Missing navigation elements",
+          "Limited content on error page",
+          "Appears to be a default server error page",
+          "Missing helpful content (search, suggestions, contact info)"
+        ],
+        "pageUrl": "http://127.0.0.1:37729/advanced/soft404"
+      },
+      "weight": 1
+    },
+    "expectedDynamic": true,
+    "intentionalImprovement": false
+  },
+  {
+    "scenario": "soft404-options",
+    "ruleId": "technical-timeout",
+    "pageUrl": "http://127.0.0.1:37729/advanced/soft404",
+    "fields": [
+      "message",
+      "details"
+    ],
+    "reference": {
+      "ruleId": "technical-timeout",
+      "status": "pass",
+      "message": "Page response time is 2ms",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 2,
+        "pageUrl": "http://127.0.0.1:37729/advanced/soft404"
+      },
+      "weight": 8
+    },
+    "native": {
+      "ruleId": "technical-timeout",
+      "status": "pass",
+      "message": "Page response time is 1ms",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 1.0,
+        "pageUrl": "http://127.0.0.1:37729/advanced/soft404"
+      },
+      "weight": 8
+    },
+    "expectedDynamic": true,
+    "intentionalImprovement": false
+  },
+  {
+    "scenario": "description-options",
+    "ruleId": "perf-response-time",
+    "pageUrl": "http://127.0.0.1:37729/healthy",
+    "fields": [
+      "message",
+      "details"
+    ],
+    "reference": {
+      "ruleId": "perf-response-time",
+      "status": "pass",
+      "message": "Response time is 3ms \u2014 within optimal range",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 3,
+        "thresholds": {
+          "good": 500,
+          "warning": 1000
+        },
+        "pageUrl": "http://127.0.0.1:37729/healthy"
+      },
+      "weight": 7
+    },
+    "native": {
+      "ruleId": "perf-response-time",
+      "status": "pass",
+      "message": "Response time is 1ms \u2014 within optimal range",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 1,
+        "thresholds": {
+          "good": 500,
+          "warning": 1000
+        },
+        "pageUrl": "http://127.0.0.1:37729/healthy"
+      },
+      "weight": 7
+    },
+    "expectedDynamic": true,
+    "intentionalImprovement": false
+  },
+  {
+    "scenario": "description-options",
+    "ruleId": "technical-404-page",
+    "pageUrl": "http://127.0.0.1:37729/healthy",
+    "fields": [
+      "details"
+    ],
+    "reference": {
+      "ruleId": "technical-404-page",
+      "status": "fail",
+      "message": "404 page appears to be a default server error page",
+      "score": 0,
+      "details": {
+        "testUrl": "http://127.0.0.1:37729/seo-audit-test-nonexistent-page-xeqe80mg7g",
+        "statusCode": 404,
+        "isCustom": false,
+        "hasNavigation": false,
+        "hasHelpfulContent": false,
+        "indicators": [
+          "Has title tag"
+        ],
+        "issues": [
+          "Missing navigation elements",
+          "Limited content on error page",
+          "Appears to be a default server error page",
+          "Missing helpful content (search, suggestions, contact info)"
+        ],
+        "pageUrl": "http://127.0.0.1:37729/healthy"
+      },
+      "weight": 1
+    },
+    "native": {
+      "ruleId": "technical-404-page",
+      "status": "fail",
+      "message": "404 page appears to be a default server error page",
+      "score": 0,
+      "details": {
+        "testUrl": "http://127.0.0.1:37729/seo-audit-test-nonexistent-page-fce48bc2edf72e28",
+        "statusCode": 404,
+        "isCustom": false,
+        "hasNavigation": false,
+        "hasHelpfulContent": false,
+        "indicators": [
+          "Has title tag"
+        ],
+        "issues": [
+          "Missing navigation elements",
+          "Limited content on error page",
+          "Appears to be a default server error page",
+          "Missing helpful content (search, suggestions, contact info)"
+        ],
+        "pageUrl": "http://127.0.0.1:37729/healthy"
+      },
+      "weight": 1
+    },
+    "expectedDynamic": true,
+    "intentionalImprovement": false
+  },
+  {
+    "scenario": "description-options",
+    "ruleId": "technical-timeout",
+    "pageUrl": "http://127.0.0.1:37729/healthy",
+    "fields": [
+      "message",
+      "details"
+    ],
+    "reference": {
+      "ruleId": "technical-timeout",
+      "status": "pass",
+      "message": "Page response time is 3ms",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 3,
+        "pageUrl": "http://127.0.0.1:37729/healthy"
+      },
+      "weight": 8
+    },
+    "native": {
+      "ruleId": "technical-timeout",
+      "status": "pass",
+      "message": "Page response time is 1ms",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 1.0,
+        "pageUrl": "http://127.0.0.1:37729/healthy"
+      },
+      "weight": 8
+    },
+    "expectedDynamic": true,
+    "intentionalImprovement": false
+  },
+  {
+    "scenario": "disable-network",
+    "ruleId": "perf-response-time",
+    "pageUrl": "http://127.0.0.1:37729/advanced/network",
+    "fields": [
+      "message",
+      "details"
+    ],
+    "reference": {
+      "ruleId": "perf-response-time",
+      "status": "pass",
+      "message": "Response time is 3ms \u2014 within optimal range",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 3,
+        "thresholds": {
+          "good": 500,
+          "warning": 1000
+        },
+        "pageUrl": "http://127.0.0.1:37729/advanced/network"
+      },
+      "weight": 7
+    },
+    "native": {
+      "ruleId": "perf-response-time",
+      "status": "pass",
+      "message": "Response time is 1ms \u2014 within optimal range",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 1,
+        "thresholds": {
+          "good": 500,
+          "warning": 1000
+        },
+        "pageUrl": "http://127.0.0.1:37729/advanced/network"
+      },
+      "weight": 7
+    },
+    "expectedDynamic": true,
+    "intentionalImprovement": false
+  },
+  {
+    "scenario": "custom",
+    "ruleId": "perf-response-time",
+    "pageUrl": "http://127.0.0.1:37729/advanced/custom",
+    "fields": [
+      "message",
+      "details"
+    ],
+    "reference": {
+      "ruleId": "perf-response-time",
+      "status": "pass",
+      "message": "Response time is 2ms \u2014 within optimal range",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 2,
+        "thresholds": {
+          "good": 500,
+          "warning": 1000
+        },
+        "pageUrl": "http://127.0.0.1:37729/advanced/custom"
+      },
+      "weight": 7
+    },
+    "native": {
+      "ruleId": "perf-response-time",
+      "status": "pass",
+      "message": "Response time is 1ms \u2014 within optimal range",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 1,
+        "thresholds": {
+          "good": 500,
+          "warning": 1000
+        },
+        "pageUrl": "http://127.0.0.1:37729/advanced/custom"
+      },
+      "weight": 7
+    },
+    "expectedDynamic": true,
+    "intentionalImprovement": false
+  },
+  {
+    "scenario": "custom",
+    "ruleId": "technical-404-page",
+    "pageUrl": "http://127.0.0.1:37729/advanced/custom",
+    "fields": [
+      "details"
+    ],
+    "reference": {
+      "ruleId": "technical-404-page",
+      "status": "fail",
+      "message": "404 page appears to be a default server error page",
+      "score": 0,
+      "details": {
+        "testUrl": "http://127.0.0.1:37729/seo-audit-test-nonexistent-page-zhtin18lr",
+        "statusCode": 404,
+        "isCustom": false,
+        "hasNavigation": false,
+        "hasHelpfulContent": false,
+        "indicators": [
+          "Has title tag"
+        ],
+        "issues": [
+          "Missing navigation elements",
+          "Limited content on error page",
+          "Appears to be a default server error page",
+          "Missing helpful content (search, suggestions, contact info)"
+        ],
+        "pageUrl": "http://127.0.0.1:37729/advanced/custom"
+      },
+      "weight": 1
+    },
+    "native": {
+      "ruleId": "technical-404-page",
+      "status": "fail",
+      "message": "404 page appears to be a default server error page",
+      "score": 0,
+      "details": {
+        "testUrl": "http://127.0.0.1:37729/seo-audit-test-nonexistent-page-b50356a3c02e1bbc",
+        "statusCode": 404,
+        "isCustom": false,
+        "hasNavigation": false,
+        "hasHelpfulContent": false,
+        "indicators": [
+          "Has title tag"
+        ],
+        "issues": [
+          "Missing navigation elements",
+          "Limited content on error page",
+          "Appears to be a default server error page",
+          "Missing helpful content (search, suggestions, contact info)"
+        ],
+        "pageUrl": "http://127.0.0.1:37729/advanced/custom"
+      },
+      "weight": 1
+    },
+    "expectedDynamic": true,
+    "intentionalImprovement": false
+  },
+  {
+    "scenario": "custom",
+    "ruleId": "technical-timeout",
+    "pageUrl": "http://127.0.0.1:37729/advanced/custom",
+    "fields": [
+      "message",
+      "details"
+    ],
+    "reference": {
+      "ruleId": "technical-timeout",
+      "status": "pass",
+      "message": "Page response time is 2ms",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 2,
+        "pageUrl": "http://127.0.0.1:37729/advanced/custom"
+      },
+      "weight": 8
+    },
+    "native": {
+      "ruleId": "technical-timeout",
+      "status": "pass",
+      "message": "Page response time is 1ms",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 1.0,
+        "pageUrl": "http://127.0.0.1:37729/advanced/custom"
+      },
+      "weight": 8
+    },
+    "expectedDynamic": true,
+    "intentionalImprovement": false
+  },
+  {
+    "scenario": "override",
+    "ruleId": "perf-response-time",
+    "pageUrl": "http://127.0.0.1:37729/advanced/soft404",
+    "fields": [
+      "message",
+      "details"
+    ],
+    "reference": {
+      "ruleId": "perf-response-time",
+      "status": "pass",
+      "message": "Response time is 2ms \u2014 within optimal range",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 2,
+        "thresholds": {
+          "good": 500,
+          "warning": 1000
+        },
+        "pageUrl": "http://127.0.0.1:37729/advanced/soft404"
+      },
+      "weight": 7
+    },
+    "native": {
+      "ruleId": "perf-response-time",
+      "status": "pass",
+      "message": "Response time is 1ms \u2014 within optimal range",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 1,
+        "thresholds": {
+          "good": 500,
+          "warning": 1000
+        },
+        "pageUrl": "http://127.0.0.1:37729/advanced/soft404"
+      },
+      "weight": 7
+    },
+    "expectedDynamic": true,
+    "intentionalImprovement": false
+  },
+  {
+    "scenario": "override",
+    "ruleId": "technical-404-page",
+    "pageUrl": "http://127.0.0.1:37729/advanced/soft404",
+    "fields": [
+      "details"
+    ],
+    "reference": {
+      "ruleId": "technical-404-page",
+      "status": "fail",
+      "message": "404 page appears to be a default server error page",
+      "score": 0,
+      "details": {
+        "testUrl": "http://127.0.0.1:37729/seo-audit-test-nonexistent-page-0qiqfj3ewd",
+        "statusCode": 404,
+        "isCustom": false,
+        "hasNavigation": false,
+        "hasHelpfulContent": false,
+        "indicators": [
+          "Has title tag"
+        ],
+        "issues": [
+          "Missing navigation elements",
+          "Limited content on error page",
+          "Appears to be a default server error page",
+          "Missing helpful content (search, suggestions, contact info)"
+        ],
+        "pageUrl": "http://127.0.0.1:37729/advanced/soft404"
+      },
+      "weight": 1
+    },
+    "native": {
+      "ruleId": "technical-404-page",
+      "status": "fail",
+      "message": "404 page appears to be a default server error page",
+      "score": 0,
+      "details": {
+        "testUrl": "http://127.0.0.1:37729/seo-audit-test-nonexistent-page-a2a857bb6d419700",
+        "statusCode": 404,
+        "isCustom": false,
+        "hasNavigation": false,
+        "hasHelpfulContent": false,
+        "indicators": [
+          "Has title tag"
+        ],
+        "issues": [
+          "Missing navigation elements",
+          "Limited content on error page",
+          "Appears to be a default server error page",
+          "Missing helpful content (search, suggestions, contact info)"
+        ],
+        "pageUrl": "http://127.0.0.1:37729/advanced/soft404"
+      },
+      "weight": 1
+    },
+    "expectedDynamic": true,
+    "intentionalImprovement": false
+  },
+  {
+    "scenario": "override",
+    "ruleId": "technical-timeout",
+    "pageUrl": "http://127.0.0.1:37729/advanced/soft404",
+    "fields": [
+      "message",
+      "details"
+    ],
+    "reference": {
+      "ruleId": "technical-timeout",
+      "status": "pass",
+      "message": "Page response time is 2ms",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 2,
+        "pageUrl": "http://127.0.0.1:37729/advanced/soft404"
+      },
+      "weight": 8
+    },
+    "native": {
+      "ruleId": "technical-timeout",
+      "status": "pass",
+      "message": "Page response time is 1ms",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 1.0,
+        "pageUrl": "http://127.0.0.1:37729/advanced/soft404"
+      },
+      "weight": 8
+    },
+    "expectedDynamic": true,
+    "intentionalImprovement": false
+  },
+  {
+    "scenario": "crawl-errors",
+    "ruleId": "perf-response-time",
+    "pageUrl": "http://127.0.0.1:37729/advanced/duplicate-a",
+    "fields": [
+      "message",
+      "details"
+    ],
+    "reference": {
+      "ruleId": "perf-response-time",
+      "status": "pass",
+      "message": "Response time is 2ms \u2014 within optimal range",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 2,
+        "thresholds": {
+          "good": 500,
+          "warning": 1000
+        },
+        "pageUrl": "http://127.0.0.1:37729/advanced/duplicate-a"
+      },
+      "weight": 7
+    },
+    "native": {
+      "ruleId": "perf-response-time",
+      "status": "pass",
+      "message": "Response time is 1ms \u2014 within optimal range",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 1,
+        "thresholds": {
+          "good": 500,
+          "warning": 1000
+        },
+        "pageUrl": "http://127.0.0.1:37729/advanced/duplicate-a"
+      },
+      "weight": 7
+    },
+    "expectedDynamic": true,
+    "intentionalImprovement": false
+  },
+  {
+    "scenario": "crawl-errors",
+    "ruleId": "perf-response-time",
+    "pageUrl": "http://127.0.0.1:37729/advanced/gone",
+    "fields": [
+      "message",
+      "details"
+    ],
+    "reference": {
+      "ruleId": "perf-response-time",
+      "status": "pass",
+      "message": "Response time is 1ms \u2014 within optimal range",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 1,
+        "thresholds": {
+          "good": 500,
+          "warning": 1000
+        },
+        "pageUrl": "http://127.0.0.1:37729/advanced/gone"
+      },
+      "weight": 7
+    },
+    "native": {
+      "ruleId": "perf-response-time",
+      "status": "pass",
+      "message": "Response time is 2ms \u2014 within optimal range",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 2,
+        "thresholds": {
+          "good": 500,
+          "warning": 1000
+        },
+        "pageUrl": "http://127.0.0.1:37729/advanced/gone"
+      },
+      "weight": 7
+    },
+    "expectedDynamic": true,
+    "intentionalImprovement": false
+  },
+  {
+    "scenario": "crawl-errors",
+    "ruleId": "perf-response-time",
+    "pageUrl": "http://127.0.0.1:37729/healthy",
+    "fields": [
+      "message",
+      "details"
+    ],
+    "reference": {
+      "ruleId": "perf-response-time",
+      "status": "pass",
+      "message": "Response time is 1ms \u2014 within optimal range",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 1,
+        "thresholds": {
+          "good": 500,
+          "warning": 1000
+        },
+        "pageUrl": "http://127.0.0.1:37729/healthy"
+      },
+      "weight": 7
+    },
+    "native": {
+      "ruleId": "perf-response-time",
+      "status": "pass",
+      "message": "Response time is 2ms \u2014 within optimal range",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 2,
+        "thresholds": {
+          "good": 500,
+          "warning": 1000
+        },
+        "pageUrl": "http://127.0.0.1:37729/healthy"
+      },
+      "weight": 7
+    },
+    "expectedDynamic": true,
+    "intentionalImprovement": false
+  },
+  {
+    "scenario": "crawl-errors",
+    "ruleId": "technical-404-page",
+    "pageUrl": "http://127.0.0.1:37729/advanced/crawl",
+    "fields": [
+      "details"
+    ],
+    "reference": {
+      "ruleId": "technical-404-page",
+      "status": "fail",
+      "message": "404 page appears to be a default server error page",
+      "score": 0,
+      "details": {
+        "testUrl": "http://127.0.0.1:37729/seo-audit-test-nonexistent-page-7nmweog91i",
+        "statusCode": 404,
+        "isCustom": false,
+        "hasNavigation": false,
+        "hasHelpfulContent": false,
+        "indicators": [
+          "Has title tag"
+        ],
+        "issues": [
+          "Missing navigation elements",
+          "Limited content on error page",
+          "Appears to be a default server error page",
+          "Missing helpful content (search, suggestions, contact info)"
+        ],
+        "pageUrl": "http://127.0.0.1:37729/advanced/crawl"
+      },
+      "weight": 1
+    },
+    "native": {
+      "ruleId": "technical-404-page",
+      "status": "fail",
+      "message": "404 page appears to be a default server error page",
+      "score": 0,
+      "details": {
+        "testUrl": "http://127.0.0.1:37729/seo-audit-test-nonexistent-page-a42ddb25da013676",
+        "statusCode": 404,
+        "isCustom": false,
+        "hasNavigation": false,
+        "hasHelpfulContent": false,
+        "indicators": [
+          "Has title tag"
+        ],
+        "issues": [
+          "Missing navigation elements",
+          "Limited content on error page",
+          "Appears to be a default server error page",
+          "Missing helpful content (search, suggestions, contact info)"
+        ],
+        "pageUrl": "http://127.0.0.1:37729/advanced/crawl"
+      },
+      "weight": 1
+    },
+    "expectedDynamic": true,
+    "intentionalImprovement": false
+  },
+  {
+    "scenario": "crawl-errors",
+    "ruleId": "technical-404-page",
+    "pageUrl": "http://127.0.0.1:37729/advanced/duplicate-a",
+    "fields": [
+      "details"
+    ],
+    "reference": {
+      "ruleId": "technical-404-page",
+      "status": "fail",
+      "message": "404 page appears to be a default server error page",
+      "score": 0,
+      "details": {
+        "testUrl": "http://127.0.0.1:37729/seo-audit-test-nonexistent-page-7nmweog91i",
+        "statusCode": 404,
+        "isCustom": false,
+        "hasNavigation": false,
+        "hasHelpfulContent": false,
+        "indicators": [
+          "Has title tag"
+        ],
+        "issues": [
+          "Missing navigation elements",
+          "Limited content on error page",
+          "Appears to be a default server error page",
+          "Missing helpful content (search, suggestions, contact info)"
+        ],
+        "pageUrl": "http://127.0.0.1:37729/advanced/duplicate-a"
+      },
+      "weight": 1
+    },
+    "native": {
+      "ruleId": "technical-404-page",
+      "status": "fail",
+      "message": "404 page appears to be a default server error page",
+      "score": 0,
+      "details": {
+        "testUrl": "http://127.0.0.1:37729/seo-audit-test-nonexistent-page-9c63535aa2873fef",
+        "statusCode": 404,
+        "isCustom": false,
+        "hasNavigation": false,
+        "hasHelpfulContent": false,
+        "indicators": [
+          "Has title tag"
+        ],
+        "issues": [
+          "Missing navigation elements",
+          "Limited content on error page",
+          "Appears to be a default server error page",
+          "Missing helpful content (search, suggestions, contact info)"
+        ],
+        "pageUrl": "http://127.0.0.1:37729/advanced/duplicate-a"
+      },
+      "weight": 1
+    },
+    "expectedDynamic": true,
+    "intentionalImprovement": false
+  },
+  {
+    "scenario": "crawl-errors",
+    "ruleId": "technical-404-page",
+    "pageUrl": "http://127.0.0.1:37729/advanced/duplicate-b",
+    "fields": [
+      "details"
+    ],
+    "reference": {
+      "ruleId": "technical-404-page",
+      "status": "fail",
+      "message": "404 page appears to be a default server error page",
+      "score": 0,
+      "details": {
+        "testUrl": "http://127.0.0.1:37729/seo-audit-test-nonexistent-page-7nmweog91i",
+        "statusCode": 404,
+        "isCustom": false,
+        "hasNavigation": false,
+        "hasHelpfulContent": false,
+        "indicators": [
+          "Has title tag"
+        ],
+        "issues": [
+          "Missing navigation elements",
+          "Limited content on error page",
+          "Appears to be a default server error page",
+          "Missing helpful content (search, suggestions, contact info)"
+        ],
+        "pageUrl": "http://127.0.0.1:37729/advanced/duplicate-b"
+      },
+      "weight": 1
+    },
+    "native": {
+      "ruleId": "technical-404-page",
+      "status": "fail",
+      "message": "404 page appears to be a default server error page",
+      "score": 0,
+      "details": {
+        "testUrl": "http://127.0.0.1:37729/seo-audit-test-nonexistent-page-5636d77c0dffb304",
+        "statusCode": 404,
+        "isCustom": false,
+        "hasNavigation": false,
+        "hasHelpfulContent": false,
+        "indicators": [
+          "Has title tag"
+        ],
+        "issues": [
+          "Missing navigation elements",
+          "Limited content on error page",
+          "Appears to be a default server error page",
+          "Missing helpful content (search, suggestions, contact info)"
+        ],
+        "pageUrl": "http://127.0.0.1:37729/advanced/duplicate-b"
+      },
+      "weight": 1
+    },
+    "expectedDynamic": true,
+    "intentionalImprovement": false
+  },
+  {
+    "scenario": "crawl-errors",
+    "ruleId": "technical-404-page",
+    "pageUrl": "http://127.0.0.1:37729/advanced/gone",
+    "fields": [
+      "details"
+    ],
+    "reference": {
+      "ruleId": "technical-404-page",
+      "status": "fail",
+      "message": "404 page appears to be a default server error page",
+      "score": 0,
+      "details": {
+        "testUrl": "http://127.0.0.1:37729/seo-audit-test-nonexistent-page-7nmweog91i",
+        "statusCode": 404,
+        "isCustom": false,
+        "hasNavigation": false,
+        "hasHelpfulContent": false,
+        "indicators": [
+          "Has title tag"
+        ],
+        "issues": [
+          "Missing navigation elements",
+          "Limited content on error page",
+          "Appears to be a default server error page",
+          "Missing helpful content (search, suggestions, contact info)"
+        ],
+        "pageUrl": "http://127.0.0.1:37729/advanced/gone"
+      },
+      "weight": 1
+    },
+    "native": {
+      "ruleId": "technical-404-page",
+      "status": "fail",
+      "message": "404 page appears to be a default server error page",
+      "score": 0,
+      "details": {
+        "testUrl": "http://127.0.0.1:37729/seo-audit-test-nonexistent-page-362fb7013c9cb5f6",
+        "statusCode": 404,
+        "isCustom": false,
+        "hasNavigation": false,
+        "hasHelpfulContent": false,
+        "indicators": [
+          "Has title tag"
+        ],
+        "issues": [
+          "Missing navigation elements",
+          "Limited content on error page",
+          "Appears to be a default server error page",
+          "Missing helpful content (search, suggestions, contact info)"
+        ],
+        "pageUrl": "http://127.0.0.1:37729/advanced/gone"
+      },
+      "weight": 1
+    },
+    "expectedDynamic": true,
+    "intentionalImprovement": false
+  },
+  {
+    "scenario": "crawl-errors",
+    "ruleId": "technical-404-page",
+    "pageUrl": "http://127.0.0.1:37729/advanced/hop1",
+    "fields": [
+      "details"
+    ],
+    "reference": {
+      "ruleId": "technical-404-page",
+      "status": "fail",
+      "message": "404 page appears to be a default server error page",
+      "score": 0,
+      "details": {
+        "testUrl": "http://127.0.0.1:37729/seo-audit-test-nonexistent-page-7nmweog91i",
+        "statusCode": 404,
+        "isCustom": false,
+        "hasNavigation": false,
+        "hasHelpfulContent": false,
+        "indicators": [
+          "Has title tag"
+        ],
+        "issues": [
+          "Missing navigation elements",
+          "Limited content on error page",
+          "Appears to be a default server error page",
+          "Missing helpful content (search, suggestions, contact info)"
+        ],
+        "pageUrl": "http://127.0.0.1:37729/advanced/hop1"
+      },
+      "weight": 1
+    },
+    "native": {
+      "ruleId": "technical-404-page",
+      "status": "fail",
+      "message": "404 page appears to be a default server error page",
+      "score": 0,
+      "details": {
+        "testUrl": "http://127.0.0.1:37729/seo-audit-test-nonexistent-page-cf521b70514dc5ff",
+        "statusCode": 404,
+        "isCustom": false,
+        "hasNavigation": false,
+        "hasHelpfulContent": false,
+        "indicators": [
+          "Has title tag"
+        ],
+        "issues": [
+          "Missing navigation elements",
+          "Limited content on error page",
+          "Appears to be a default server error page",
+          "Missing helpful content (search, suggestions, contact info)"
+        ],
+        "pageUrl": "http://127.0.0.1:37729/advanced/hop1"
+      },
+      "weight": 1
+    },
+    "expectedDynamic": true,
+    "intentionalImprovement": false
+  },
+  {
+    "scenario": "crawl-errors",
+    "ruleId": "technical-404-page",
+    "pageUrl": "http://127.0.0.1:37729/healthy",
+    "fields": [
+      "details"
+    ],
+    "reference": {
+      "ruleId": "technical-404-page",
+      "status": "fail",
+      "message": "404 page appears to be a default server error page",
+      "score": 0,
+      "details": {
+        "testUrl": "http://127.0.0.1:37729/seo-audit-test-nonexistent-page-7nmweog91i",
+        "statusCode": 404,
+        "isCustom": false,
+        "hasNavigation": false,
+        "hasHelpfulContent": false,
+        "indicators": [
+          "Has title tag"
+        ],
+        "issues": [
+          "Missing navigation elements",
+          "Limited content on error page",
+          "Appears to be a default server error page",
+          "Missing helpful content (search, suggestions, contact info)"
+        ],
+        "pageUrl": "http://127.0.0.1:37729/healthy"
+      },
+      "weight": 1
+    },
+    "native": {
+      "ruleId": "technical-404-page",
+      "status": "fail",
+      "message": "404 page appears to be a default server error page",
+      "score": 0,
+      "details": {
+        "testUrl": "http://127.0.0.1:37729/seo-audit-test-nonexistent-page-3a32a93f245c7586",
+        "statusCode": 404,
+        "isCustom": false,
+        "hasNavigation": false,
+        "hasHelpfulContent": false,
+        "indicators": [
+          "Has title tag"
+        ],
+        "issues": [
+          "Missing navigation elements",
+          "Limited content on error page",
+          "Appears to be a default server error page",
+          "Missing helpful content (search, suggestions, contact info)"
+        ],
+        "pageUrl": "http://127.0.0.1:37729/healthy"
+      },
+      "weight": 1
+    },
+    "expectedDynamic": true,
+    "intentionalImprovement": false
+  },
+  {
+    "scenario": "crawl-errors",
+    "ruleId": "technical-timeout",
+    "pageUrl": "http://127.0.0.1:37729/advanced/duplicate-a",
+    "fields": [
+      "message",
+      "details"
+    ],
+    "reference": {
+      "ruleId": "technical-timeout",
+      "status": "pass",
+      "message": "Page response time is 2ms",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 2,
+        "pageUrl": "http://127.0.0.1:37729/advanced/duplicate-a"
+      },
+      "weight": 8
+    },
+    "native": {
+      "ruleId": "technical-timeout",
+      "status": "pass",
+      "message": "Page response time is 1ms",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 1.0,
+        "pageUrl": "http://127.0.0.1:37729/advanced/duplicate-a"
+      },
+      "weight": 8
+    },
+    "expectedDynamic": true,
+    "intentionalImprovement": false
+  },
+  {
+    "scenario": "crawl-errors",
+    "ruleId": "technical-timeout",
+    "pageUrl": "http://127.0.0.1:37729/advanced/gone",
+    "fields": [
+      "message",
+      "details"
+    ],
+    "reference": {
+      "ruleId": "technical-timeout",
+      "status": "pass",
+      "message": "Page response time is 1ms",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 1,
+        "pageUrl": "http://127.0.0.1:37729/advanced/gone"
+      },
+      "weight": 8
+    },
+    "native": {
+      "ruleId": "technical-timeout",
+      "status": "pass",
+      "message": "Page response time is 2ms",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 2.0,
+        "pageUrl": "http://127.0.0.1:37729/advanced/gone"
+      },
+      "weight": 8
+    },
+    "expectedDynamic": true,
+    "intentionalImprovement": false
+  },
+  {
+    "scenario": "crawl-errors",
+    "ruleId": "technical-timeout",
+    "pageUrl": "http://127.0.0.1:37729/healthy",
+    "fields": [
+      "message",
+      "details"
+    ],
+    "reference": {
+      "ruleId": "technical-timeout",
+      "status": "pass",
+      "message": "Page response time is 1ms",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 1,
+        "pageUrl": "http://127.0.0.1:37729/healthy"
+      },
+      "weight": 8
+    },
+    "native": {
+      "ruleId": "technical-timeout",
+      "status": "pass",
+      "message": "Page response time is 2ms",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 2.0,
+        "pageUrl": "http://127.0.0.1:37729/healthy"
+      },
+      "weight": 8
+    },
+    "expectedDynamic": true,
+    "intentionalImprovement": false
+  },
+  {
+    "scenario": "crawl-filter",
+    "ruleId": "perf-response-time",
+    "pageUrl": "http://127.0.0.1:37729/advanced/duplicate-a",
+    "fields": [
+      "message",
+      "details"
+    ],
+    "reference": {
+      "ruleId": "perf-response-time",
+      "status": "pass",
+      "message": "Response time is 2ms \u2014 within optimal range",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 2,
+        "thresholds": {
+          "good": 500,
+          "warning": 1000
+        },
+        "pageUrl": "http://127.0.0.1:37729/advanced/duplicate-a"
+      },
+      "weight": 7
+    },
+    "native": {
+      "ruleId": "perf-response-time",
+      "status": "pass",
+      "message": "Response time is 3ms \u2014 within optimal range",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 3,
+        "thresholds": {
+          "good": 500,
+          "warning": 1000
+        },
+        "pageUrl": "http://127.0.0.1:37729/advanced/duplicate-a"
+      },
+      "weight": 7
+    },
+    "expectedDynamic": true,
+    "intentionalImprovement": false
+  },
+  {
+    "scenario": "crawl-filter",
+    "ruleId": "perf-response-time",
+    "pageUrl": "http://127.0.0.1:37729/advanced/duplicate-b",
+    "fields": [
+      "message",
+      "details"
+    ],
+    "reference": {
+      "ruleId": "perf-response-time",
+      "status": "pass",
+      "message": "Response time is 21ms \u2014 within optimal range",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 21,
+        "thresholds": {
+          "good": 500,
+          "warning": 1000
+        },
+        "pageUrl": "http://127.0.0.1:37729/advanced/duplicate-b"
+      },
+      "weight": 7
+    },
+    "native": {
+      "ruleId": "perf-response-time",
+      "status": "pass",
+      "message": "Response time is 2ms \u2014 within optimal range",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 2,
+        "thresholds": {
+          "good": 500,
+          "warning": 1000
+        },
+        "pageUrl": "http://127.0.0.1:37729/advanced/duplicate-b"
+      },
+      "weight": 7
+    },
+    "expectedDynamic": true,
+    "intentionalImprovement": false
+  },
+  {
+    "scenario": "crawl-filter",
+    "ruleId": "perf-response-time",
+    "pageUrl": "http://127.0.0.1:37729/advanced/hop1",
+    "fields": [
+      "message",
+      "details"
+    ],
+    "reference": {
+      "ruleId": "perf-response-time",
+      "status": "pass",
+      "message": "Response time is 5ms \u2014 within optimal range",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 5,
+        "thresholds": {
+          "good": 500,
+          "warning": 1000
+        },
+        "pageUrl": "http://127.0.0.1:37729/advanced/hop1"
+      },
+      "weight": 7
+    },
+    "native": {
+      "ruleId": "perf-response-time",
+      "status": "pass",
+      "message": "Response time is 4ms \u2014 within optimal range",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 4,
+        "thresholds": {
+          "good": 500,
+          "warning": 1000
+        },
+        "pageUrl": "http://127.0.0.1:37729/advanced/hop1"
+      },
+      "weight": 7
+    },
+    "expectedDynamic": true,
+    "intentionalImprovement": false
+  },
+  {
+    "scenario": "crawl-filter",
+    "ruleId": "technical-404-page",
+    "pageUrl": "http://127.0.0.1:37729/advanced/crawl",
+    "fields": [
+      "details"
+    ],
+    "reference": {
+      "ruleId": "technical-404-page",
+      "status": "fail",
+      "message": "404 page appears to be a default server error page",
+      "score": 0,
+      "details": {
+        "testUrl": "http://127.0.0.1:37729/seo-audit-test-nonexistent-page-cws2j5fo0o",
+        "statusCode": 404,
+        "isCustom": false,
+        "hasNavigation": false,
+        "hasHelpfulContent": false,
+        "indicators": [
+          "Has title tag"
+        ],
+        "issues": [
+          "Missing navigation elements",
+          "Limited content on error page",
+          "Appears to be a default server error page",
+          "Missing helpful content (search, suggestions, contact info)"
+        ],
+        "pageUrl": "http://127.0.0.1:37729/advanced/crawl"
+      },
+      "weight": 1
+    },
+    "native": {
+      "ruleId": "technical-404-page",
+      "status": "fail",
+      "message": "404 page appears to be a default server error page",
+      "score": 0,
+      "details": {
+        "testUrl": "http://127.0.0.1:37729/seo-audit-test-nonexistent-page-6a566de0360e3fc7",
+        "statusCode": 404,
+        "isCustom": false,
+        "hasNavigation": false,
+        "hasHelpfulContent": false,
+        "indicators": [
+          "Has title tag"
+        ],
+        "issues": [
+          "Missing navigation elements",
+          "Limited content on error page",
+          "Appears to be a default server error page",
+          "Missing helpful content (search, suggestions, contact info)"
+        ],
+        "pageUrl": "http://127.0.0.1:37729/advanced/crawl"
+      },
+      "weight": 1
+    },
+    "expectedDynamic": true,
+    "intentionalImprovement": false
+  },
+  {
+    "scenario": "crawl-filter",
+    "ruleId": "technical-404-page",
+    "pageUrl": "http://127.0.0.1:37729/advanced/duplicate-a",
+    "fields": [
+      "details"
+    ],
+    "reference": {
+      "ruleId": "technical-404-page",
+      "status": "fail",
+      "message": "404 page appears to be a default server error page",
+      "score": 0,
+      "details": {
+        "testUrl": "http://127.0.0.1:37729/seo-audit-test-nonexistent-page-cws2j5fo0o",
+        "statusCode": 404,
+        "isCustom": false,
+        "hasNavigation": false,
+        "hasHelpfulContent": false,
+        "indicators": [
+          "Has title tag"
+        ],
+        "issues": [
+          "Missing navigation elements",
+          "Limited content on error page",
+          "Appears to be a default server error page",
+          "Missing helpful content (search, suggestions, contact info)"
+        ],
+        "pageUrl": "http://127.0.0.1:37729/advanced/duplicate-a"
+      },
+      "weight": 1
+    },
+    "native": {
+      "ruleId": "technical-404-page",
+      "status": "fail",
+      "message": "404 page appears to be a default server error page",
+      "score": 0,
+      "details": {
+        "testUrl": "http://127.0.0.1:37729/seo-audit-test-nonexistent-page-2366300112d4f23b",
+        "statusCode": 404,
+        "isCustom": false,
+        "hasNavigation": false,
+        "hasHelpfulContent": false,
+        "indicators": [
+          "Has title tag"
+        ],
+        "issues": [
+          "Missing navigation elements",
+          "Limited content on error page",
+          "Appears to be a default server error page",
+          "Missing helpful content (search, suggestions, contact info)"
+        ],
+        "pageUrl": "http://127.0.0.1:37729/advanced/duplicate-a"
+      },
+      "weight": 1
+    },
+    "expectedDynamic": true,
+    "intentionalImprovement": false
+  },
+  {
+    "scenario": "crawl-filter",
+    "ruleId": "technical-404-page",
+    "pageUrl": "http://127.0.0.1:37729/advanced/duplicate-b",
+    "fields": [
+      "details"
+    ],
+    "reference": {
+      "ruleId": "technical-404-page",
+      "status": "fail",
+      "message": "404 page appears to be a default server error page",
+      "score": 0,
+      "details": {
+        "testUrl": "http://127.0.0.1:37729/seo-audit-test-nonexistent-page-cws2j5fo0o",
+        "statusCode": 404,
+        "isCustom": false,
+        "hasNavigation": false,
+        "hasHelpfulContent": false,
+        "indicators": [
+          "Has title tag"
+        ],
+        "issues": [
+          "Missing navigation elements",
+          "Limited content on error page",
+          "Appears to be a default server error page",
+          "Missing helpful content (search, suggestions, contact info)"
+        ],
+        "pageUrl": "http://127.0.0.1:37729/advanced/duplicate-b"
+      },
+      "weight": 1
+    },
+    "native": {
+      "ruleId": "technical-404-page",
+      "status": "fail",
+      "message": "404 page appears to be a default server error page",
+      "score": 0,
+      "details": {
+        "testUrl": "http://127.0.0.1:37729/seo-audit-test-nonexistent-page-9204f60e09ff82fd",
+        "statusCode": 404,
+        "isCustom": false,
+        "hasNavigation": false,
+        "hasHelpfulContent": false,
+        "indicators": [
+          "Has title tag"
+        ],
+        "issues": [
+          "Missing navigation elements",
+          "Limited content on error page",
+          "Appears to be a default server error page",
+          "Missing helpful content (search, suggestions, contact info)"
+        ],
+        "pageUrl": "http://127.0.0.1:37729/advanced/duplicate-b"
+      },
+      "weight": 1
+    },
+    "expectedDynamic": true,
+    "intentionalImprovement": false
+  },
+  {
+    "scenario": "crawl-filter",
+    "ruleId": "technical-404-page",
+    "pageUrl": "http://127.0.0.1:37729/advanced/gone",
+    "fields": [
+      "details"
+    ],
+    "reference": {
+      "ruleId": "technical-404-page",
+      "status": "fail",
+      "message": "404 page appears to be a default server error page",
+      "score": 0,
+      "details": {
+        "testUrl": "http://127.0.0.1:37729/seo-audit-test-nonexistent-page-cws2j5fo0o",
+        "statusCode": 404,
+        "isCustom": false,
+        "hasNavigation": false,
+        "hasHelpfulContent": false,
+        "indicators": [
+          "Has title tag"
+        ],
+        "issues": [
+          "Missing navigation elements",
+          "Limited content on error page",
+          "Appears to be a default server error page",
+          "Missing helpful content (search, suggestions, contact info)"
+        ],
+        "pageUrl": "http://127.0.0.1:37729/advanced/gone"
+      },
+      "weight": 1
+    },
+    "native": {
+      "ruleId": "technical-404-page",
+      "status": "fail",
+      "message": "404 page appears to be a default server error page",
+      "score": 0,
+      "details": {
+        "testUrl": "http://127.0.0.1:37729/seo-audit-test-nonexistent-page-77bf4b43fd732d3c",
+        "statusCode": 404,
+        "isCustom": false,
+        "hasNavigation": false,
+        "hasHelpfulContent": false,
+        "indicators": [
+          "Has title tag"
+        ],
+        "issues": [
+          "Missing navigation elements",
+          "Limited content on error page",
+          "Appears to be a default server error page",
+          "Missing helpful content (search, suggestions, contact info)"
+        ],
+        "pageUrl": "http://127.0.0.1:37729/advanced/gone"
+      },
+      "weight": 1
+    },
+    "expectedDynamic": true,
+    "intentionalImprovement": false
+  },
+  {
+    "scenario": "crawl-filter",
+    "ruleId": "technical-404-page",
+    "pageUrl": "http://127.0.0.1:37729/advanced/hop1",
+    "fields": [
+      "details"
+    ],
+    "reference": {
+      "ruleId": "technical-404-page",
+      "status": "fail",
+      "message": "404 page appears to be a default server error page",
+      "score": 0,
+      "details": {
+        "testUrl": "http://127.0.0.1:37729/seo-audit-test-nonexistent-page-cws2j5fo0o",
+        "statusCode": 404,
+        "isCustom": false,
+        "hasNavigation": false,
+        "hasHelpfulContent": false,
+        "indicators": [
+          "Has title tag"
+        ],
+        "issues": [
+          "Missing navigation elements",
+          "Limited content on error page",
+          "Appears to be a default server error page",
+          "Missing helpful content (search, suggestions, contact info)"
+        ],
+        "pageUrl": "http://127.0.0.1:37729/advanced/hop1"
+      },
+      "weight": 1
+    },
+    "native": {
+      "ruleId": "technical-404-page",
+      "status": "fail",
+      "message": "404 page appears to be a default server error page",
+      "score": 0,
+      "details": {
+        "testUrl": "http://127.0.0.1:37729/seo-audit-test-nonexistent-page-b56bfd6e25c831ff",
+        "statusCode": 404,
+        "isCustom": false,
+        "hasNavigation": false,
+        "hasHelpfulContent": false,
+        "indicators": [
+          "Has title tag"
+        ],
+        "issues": [
+          "Missing navigation elements",
+          "Limited content on error page",
+          "Appears to be a default server error page",
+          "Missing helpful content (search, suggestions, contact info)"
+        ],
+        "pageUrl": "http://127.0.0.1:37729/advanced/hop1"
+      },
+      "weight": 1
+    },
+    "expectedDynamic": true,
+    "intentionalImprovement": false
+  },
+  {
+    "scenario": "crawl-filter",
+    "ruleId": "technical-timeout",
+    "pageUrl": "http://127.0.0.1:37729/advanced/duplicate-a",
+    "fields": [
+      "message",
+      "details"
+    ],
+    "reference": {
+      "ruleId": "technical-timeout",
+      "status": "pass",
+      "message": "Page response time is 2ms",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 2,
+        "pageUrl": "http://127.0.0.1:37729/advanced/duplicate-a"
+      },
+      "weight": 8
+    },
+    "native": {
+      "ruleId": "technical-timeout",
+      "status": "pass",
+      "message": "Page response time is 3ms",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 3.0,
+        "pageUrl": "http://127.0.0.1:37729/advanced/duplicate-a"
+      },
+      "weight": 8
+    },
+    "expectedDynamic": true,
+    "intentionalImprovement": false
+  },
+  {
+    "scenario": "crawl-filter",
+    "ruleId": "technical-timeout",
+    "pageUrl": "http://127.0.0.1:37729/advanced/duplicate-b",
+    "fields": [
+      "message",
+      "details"
+    ],
+    "reference": {
+      "ruleId": "technical-timeout",
+      "status": "pass",
+      "message": "Page response time is 21ms",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 21,
+        "pageUrl": "http://127.0.0.1:37729/advanced/duplicate-b"
+      },
+      "weight": 8
+    },
+    "native": {
+      "ruleId": "technical-timeout",
+      "status": "pass",
+      "message": "Page response time is 2ms",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 2.0,
+        "pageUrl": "http://127.0.0.1:37729/advanced/duplicate-b"
+      },
+      "weight": 8
+    },
+    "expectedDynamic": true,
+    "intentionalImprovement": false
+  },
+  {
+    "scenario": "crawl-filter",
+    "ruleId": "technical-timeout",
+    "pageUrl": "http://127.0.0.1:37729/advanced/hop1",
+    "fields": [
+      "message",
+      "details"
+    ],
+    "reference": {
+      "ruleId": "technical-timeout",
+      "status": "pass",
+      "message": "Page response time is 5ms",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 5,
+        "pageUrl": "http://127.0.0.1:37729/advanced/hop1"
+      },
+      "weight": 8
+    },
+    "native": {
+      "ruleId": "technical-timeout",
+      "status": "pass",
+      "message": "Page response time is 4ms",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 4.0,
+        "pageUrl": "http://127.0.0.1:37729/advanced/hop1"
+      },
+      "weight": 8
+    },
+    "expectedDynamic": true,
+    "intentionalImprovement": false
+  },
+  {
+    "scenario": "near-options",
+    "ruleId": "perf-response-time",
+    "pageUrl": "http://127.0.0.1:37729/advanced/crawl",
+    "fields": [
+      "message",
+      "details"
+    ],
+    "reference": {
+      "ruleId": "perf-response-time",
+      "status": "pass",
+      "message": "Response time is 2ms \u2014 within optimal range",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 2,
+        "thresholds": {
+          "good": 500,
+          "warning": 1000
+        },
+        "pageUrl": "http://127.0.0.1:37729/advanced/crawl"
+      },
+      "weight": 7
+    },
+    "native": {
+      "ruleId": "perf-response-time",
+      "status": "pass",
+      "message": "Response time is 1ms \u2014 within optimal range",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 1,
+        "thresholds": {
+          "good": 500,
+          "warning": 1000
+        },
+        "pageUrl": "http://127.0.0.1:37729/advanced/crawl"
+      },
+      "weight": 7
+    },
+    "expectedDynamic": true,
+    "intentionalImprovement": false
+  },
+  {
+    "scenario": "near-options",
+    "ruleId": "perf-response-time",
+    "pageUrl": "http://127.0.0.1:37729/advanced/duplicate-b",
+    "fields": [
+      "message",
+      "details"
+    ],
+    "reference": {
+      "ruleId": "perf-response-time",
+      "status": "pass",
+      "message": "Response time is 14ms \u2014 within optimal range",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 14,
+        "thresholds": {
+          "good": 500,
+          "warning": 1000
+        },
+        "pageUrl": "http://127.0.0.1:37729/advanced/duplicate-b"
+      },
+      "weight": 7
+    },
+    "native": {
+      "ruleId": "perf-response-time",
+      "status": "pass",
+      "message": "Response time is 2ms \u2014 within optimal range",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 2,
+        "thresholds": {
+          "good": 500,
+          "warning": 1000
+        },
+        "pageUrl": "http://127.0.0.1:37729/advanced/duplicate-b"
+      },
+      "weight": 7
+    },
+    "expectedDynamic": true,
+    "intentionalImprovement": false
+  },
+  {
+    "scenario": "near-options",
+    "ruleId": "technical-404-page",
+    "pageUrl": "http://127.0.0.1:37729/advanced/crawl",
+    "fields": [
+      "details"
+    ],
+    "reference": {
+      "ruleId": "technical-404-page",
+      "status": "fail",
+      "message": "404 page appears to be a default server error page",
+      "score": 0,
+      "details": {
+        "testUrl": "http://127.0.0.1:37729/seo-audit-test-nonexistent-page-e8gfqeiqdh",
+        "statusCode": 404,
+        "isCustom": false,
+        "hasNavigation": false,
+        "hasHelpfulContent": false,
+        "indicators": [
+          "Has title tag"
+        ],
+        "issues": [
+          "Missing navigation elements",
+          "Limited content on error page",
+          "Appears to be a default server error page",
+          "Missing helpful content (search, suggestions, contact info)"
+        ],
+        "pageUrl": "http://127.0.0.1:37729/advanced/crawl"
+      },
+      "weight": 1
+    },
+    "native": {
+      "ruleId": "technical-404-page",
+      "status": "fail",
+      "message": "404 page appears to be a default server error page",
+      "score": 0,
+      "details": {
+        "testUrl": "http://127.0.0.1:37729/seo-audit-test-nonexistent-page-25c2f5409070bccf",
+        "statusCode": 404,
+        "isCustom": false,
+        "hasNavigation": false,
+        "hasHelpfulContent": false,
+        "indicators": [
+          "Has title tag"
+        ],
+        "issues": [
+          "Missing navigation elements",
+          "Limited content on error page",
+          "Appears to be a default server error page",
+          "Missing helpful content (search, suggestions, contact info)"
+        ],
+        "pageUrl": "http://127.0.0.1:37729/advanced/crawl"
+      },
+      "weight": 1
+    },
+    "expectedDynamic": true,
+    "intentionalImprovement": false
+  },
+  {
+    "scenario": "near-options",
+    "ruleId": "technical-404-page",
+    "pageUrl": "http://127.0.0.1:37729/advanced/duplicate-a",
+    "fields": [
+      "details"
+    ],
+    "reference": {
+      "ruleId": "technical-404-page",
+      "status": "fail",
+      "message": "404 page appears to be a default server error page",
+      "score": 0,
+      "details": {
+        "testUrl": "http://127.0.0.1:37729/seo-audit-test-nonexistent-page-e8gfqeiqdh",
+        "statusCode": 404,
+        "isCustom": false,
+        "hasNavigation": false,
+        "hasHelpfulContent": false,
+        "indicators": [
+          "Has title tag"
+        ],
+        "issues": [
+          "Missing navigation elements",
+          "Limited content on error page",
+          "Appears to be a default server error page",
+          "Missing helpful content (search, suggestions, contact info)"
+        ],
+        "pageUrl": "http://127.0.0.1:37729/advanced/duplicate-a"
+      },
+      "weight": 1
+    },
+    "native": {
+      "ruleId": "technical-404-page",
+      "status": "fail",
+      "message": "404 page appears to be a default server error page",
+      "score": 0,
+      "details": {
+        "testUrl": "http://127.0.0.1:37729/seo-audit-test-nonexistent-page-126855564511d77f",
+        "statusCode": 404,
+        "isCustom": false,
+        "hasNavigation": false,
+        "hasHelpfulContent": false,
+        "indicators": [
+          "Has title tag"
+        ],
+        "issues": [
+          "Missing navigation elements",
+          "Limited content on error page",
+          "Appears to be a default server error page",
+          "Missing helpful content (search, suggestions, contact info)"
+        ],
+        "pageUrl": "http://127.0.0.1:37729/advanced/duplicate-a"
+      },
+      "weight": 1
+    },
+    "expectedDynamic": true,
+    "intentionalImprovement": false
+  },
+  {
+    "scenario": "near-options",
+    "ruleId": "technical-404-page",
+    "pageUrl": "http://127.0.0.1:37729/advanced/duplicate-b",
+    "fields": [
+      "details"
+    ],
+    "reference": {
+      "ruleId": "technical-404-page",
+      "status": "fail",
+      "message": "404 page appears to be a default server error page",
+      "score": 0,
+      "details": {
+        "testUrl": "http://127.0.0.1:37729/seo-audit-test-nonexistent-page-e8gfqeiqdh",
+        "statusCode": 404,
+        "isCustom": false,
+        "hasNavigation": false,
+        "hasHelpfulContent": false,
+        "indicators": [
+          "Has title tag"
+        ],
+        "issues": [
+          "Missing navigation elements",
+          "Limited content on error page",
+          "Appears to be a default server error page",
+          "Missing helpful content (search, suggestions, contact info)"
+        ],
+        "pageUrl": "http://127.0.0.1:37729/advanced/duplicate-b"
+      },
+      "weight": 1
+    },
+    "native": {
+      "ruleId": "technical-404-page",
+      "status": "fail",
+      "message": "404 page appears to be a default server error page",
+      "score": 0,
+      "details": {
+        "testUrl": "http://127.0.0.1:37729/seo-audit-test-nonexistent-page-28f8ce2e5dc95e8b",
+        "statusCode": 404,
+        "isCustom": false,
+        "hasNavigation": false,
+        "hasHelpfulContent": false,
+        "indicators": [
+          "Has title tag"
+        ],
+        "issues": [
+          "Missing navigation elements",
+          "Limited content on error page",
+          "Appears to be a default server error page",
+          "Missing helpful content (search, suggestions, contact info)"
+        ],
+        "pageUrl": "http://127.0.0.1:37729/advanced/duplicate-b"
+      },
+      "weight": 1
+    },
+    "expectedDynamic": true,
+    "intentionalImprovement": false
+  },
+  {
+    "scenario": "near-options",
+    "ruleId": "technical-timeout",
+    "pageUrl": "http://127.0.0.1:37729/advanced/crawl",
+    "fields": [
+      "message",
+      "details"
+    ],
+    "reference": {
+      "ruleId": "technical-timeout",
+      "status": "pass",
+      "message": "Page response time is 2ms",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 2,
+        "pageUrl": "http://127.0.0.1:37729/advanced/crawl"
+      },
+      "weight": 8
+    },
+    "native": {
+      "ruleId": "technical-timeout",
+      "status": "pass",
+      "message": "Page response time is 1ms",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 1.0,
+        "pageUrl": "http://127.0.0.1:37729/advanced/crawl"
+      },
+      "weight": 8
+    },
+    "expectedDynamic": true,
+    "intentionalImprovement": false
+  },
+  {
+    "scenario": "near-options",
+    "ruleId": "technical-timeout",
+    "pageUrl": "http://127.0.0.1:37729/advanced/duplicate-b",
+    "fields": [
+      "message",
+      "details"
+    ],
+    "reference": {
+      "ruleId": "technical-timeout",
+      "status": "pass",
+      "message": "Page response time is 14ms",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 14,
+        "pageUrl": "http://127.0.0.1:37729/advanced/duplicate-b"
+      },
+      "weight": 8
+    },
+    "native": {
+      "ruleId": "technical-timeout",
+      "status": "pass",
+      "message": "Page response time is 2ms",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 2.0,
+        "pageUrl": "http://127.0.0.1:37729/advanced/duplicate-b"
+      },
+      "weight": 8
+    },
+    "expectedDynamic": true,
+    "intentionalImprovement": false
+  },
+  {
+    "scenario": "staging",
+    "ruleId": "perf-response-time",
+    "pageUrl": "http://127.0.0.1:37729/advanced/headers",
+    "fields": [
+      "message",
+      "details"
+    ],
+    "reference": {
+      "ruleId": "perf-response-time",
+      "status": "pass",
+      "message": "Response time is 7ms \u2014 within optimal range",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 7,
+        "thresholds": {
+          "good": 500,
+          "warning": 1000
+        },
+        "pageUrl": "http://127.0.0.1:37729/advanced/headers"
+      },
+      "weight": 7
+    },
+    "native": {
+      "ruleId": "perf-response-time",
+      "status": "pass",
+      "message": "Response time is 1ms \u2014 within optimal range",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 1,
+        "thresholds": {
+          "good": 500,
+          "warning": 1000
+        },
+        "pageUrl": "http://127.0.0.1:37729/advanced/headers"
+      },
+      "weight": 7
+    },
+    "expectedDynamic": true,
+    "intentionalImprovement": false
+  },
+  {
+    "scenario": "staging",
+    "ruleId": "technical-404-page",
+    "pageUrl": "http://127.0.0.1:37729/advanced/headers",
+    "fields": [
+      "details"
+    ],
+    "reference": {
+      "ruleId": "technical-404-page",
+      "status": "fail",
+      "message": "404 page appears to be a default server error page",
+      "score": 0,
+      "details": {
+        "testUrl": "http://127.0.0.1:37729/seo-audit-test-nonexistent-page-tdc0n85j97",
+        "statusCode": 404,
+        "isCustom": false,
+        "hasNavigation": false,
+        "hasHelpfulContent": false,
+        "indicators": [
+          "Has title tag"
+        ],
+        "issues": [
+          "Missing navigation elements",
+          "Limited content on error page",
+          "Appears to be a default server error page",
+          "Missing helpful content (search, suggestions, contact info)"
+        ],
+        "pageUrl": "http://127.0.0.1:37729/advanced/headers"
+      },
+      "weight": 1
+    },
+    "native": {
+      "ruleId": "technical-404-page",
+      "status": "fail",
+      "message": "404 page appears to be a default server error page",
+      "score": 0,
+      "details": {
+        "testUrl": "http://127.0.0.1:37729/seo-audit-test-nonexistent-page-1f96f8431cea8597",
+        "statusCode": 404,
+        "isCustom": false,
+        "hasNavigation": false,
+        "hasHelpfulContent": false,
+        "indicators": [
+          "Has title tag"
+        ],
+        "issues": [
+          "Missing navigation elements",
+          "Limited content on error page",
+          "Appears to be a default server error page",
+          "Missing helpful content (search, suggestions, contact info)"
+        ],
+        "pageUrl": "http://127.0.0.1:37729/advanced/headers"
+      },
+      "weight": 1
+    },
+    "expectedDynamic": true,
+    "intentionalImprovement": false
+  },
+  {
+    "scenario": "staging",
+    "ruleId": "technical-timeout",
+    "pageUrl": "http://127.0.0.1:37729/advanced/headers",
+    "fields": [
+      "message",
+      "details"
+    ],
+    "reference": {
+      "ruleId": "technical-timeout",
+      "status": "pass",
+      "message": "Page response time is 7ms",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 7,
+        "pageUrl": "http://127.0.0.1:37729/advanced/headers"
+      },
+      "weight": 8
+    },
+    "native": {
+      "ruleId": "technical-timeout",
+      "status": "pass",
+      "message": "Page response time is 1ms",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 1.0,
+        "pageUrl": "http://127.0.0.1:37729/advanced/headers"
+      },
+      "weight": 8
+    },
+    "expectedDynamic": true,
+    "intentionalImprovement": false
+  },
+  {
+    "scenario": "external-disabled",
+    "ruleId": "perf-response-time",
+    "pageUrl": "http://127.0.0.1:37729/advanced/network",
+    "fields": [
+      "message",
+      "details"
+    ],
+    "reference": {
+      "ruleId": "perf-response-time",
+      "status": "pass",
+      "message": "Response time is 5ms \u2014 within optimal range",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 5,
+        "thresholds": {
+          "good": 500,
+          "warning": 1000
+        },
+        "pageUrl": "http://127.0.0.1:37729/advanced/network"
+      },
+      "weight": 7
+    },
+    "native": {
+      "ruleId": "perf-response-time",
+      "status": "pass",
+      "message": "Response time is 1ms \u2014 within optimal range",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 1,
+        "thresholds": {
+          "good": 500,
+          "warning": 1000
+        },
+        "pageUrl": "http://127.0.0.1:37729/advanced/network"
+      },
+      "weight": 7
+    },
+    "expectedDynamic": true,
+    "intentionalImprovement": false
+  },
+  {
+    "scenario": "external-disabled",
+    "ruleId": "technical-404-page",
+    "pageUrl": "http://127.0.0.1:37729/advanced/network",
+    "fields": [
+      "details"
+    ],
+    "reference": {
+      "ruleId": "technical-404-page",
+      "status": "fail",
+      "message": "404 page appears to be a default server error page",
+      "score": 0,
+      "details": {
+        "testUrl": "http://127.0.0.1:37729/seo-audit-test-nonexistent-page-skptxg8bzb",
+        "statusCode": 404,
+        "isCustom": false,
+        "hasNavigation": false,
+        "hasHelpfulContent": false,
+        "indicators": [
+          "Has title tag"
+        ],
+        "issues": [
+          "Missing navigation elements",
+          "Limited content on error page",
+          "Appears to be a default server error page",
+          "Missing helpful content (search, suggestions, contact info)"
+        ],
+        "pageUrl": "http://127.0.0.1:37729/advanced/network"
+      },
+      "weight": 1
+    },
+    "native": {
+      "ruleId": "technical-404-page",
+      "status": "fail",
+      "message": "404 page appears to be a default server error page",
+      "score": 0,
+      "details": {
+        "testUrl": "http://127.0.0.1:37729/seo-audit-test-nonexistent-page-e725e2156dd86162",
+        "statusCode": 404,
+        "isCustom": false,
+        "hasNavigation": false,
+        "hasHelpfulContent": false,
+        "indicators": [
+          "Has title tag"
+        ],
+        "issues": [
+          "Missing navigation elements",
+          "Limited content on error page",
+          "Appears to be a default server error page",
+          "Missing helpful content (search, suggestions, contact info)"
+        ],
+        "pageUrl": "http://127.0.0.1:37729/advanced/network"
+      },
+      "weight": 1
+    },
+    "expectedDynamic": true,
+    "intentionalImprovement": false
+  },
+  {
+    "scenario": "external-disabled",
+    "ruleId": "technical-timeout",
+    "pageUrl": "http://127.0.0.1:37729/advanced/network",
+    "fields": [
+      "message",
+      "details"
+    ],
+    "reference": {
+      "ruleId": "technical-timeout",
+      "status": "pass",
+      "message": "Page response time is 5ms",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 5,
+        "pageUrl": "http://127.0.0.1:37729/advanced/network"
+      },
+      "weight": 8
+    },
+    "native": {
+      "ruleId": "technical-timeout",
+      "status": "pass",
+      "message": "Page response time is 1ms",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 1.0,
+        "pageUrl": "http://127.0.0.1:37729/advanced/network"
+      },
+      "weight": 8
+    },
+    "expectedDynamic": true,
+    "intentionalImprovement": false
+  },
+  {
+    "scenario": "selected-categories",
+    "ruleId": "technical-404-page",
+    "pageUrl": "http://127.0.0.1:37729/healthy",
+    "fields": [
+      "details"
+    ],
+    "reference": {
+      "ruleId": "technical-404-page",
+      "status": "fail",
+      "message": "404 page appears to be a default server error page",
+      "score": 0,
+      "details": {
+        "testUrl": "http://127.0.0.1:37729/seo-audit-test-nonexistent-page-5bey5mlsoo",
+        "statusCode": 404,
+        "isCustom": false,
+        "hasNavigation": false,
+        "hasHelpfulContent": false,
+        "indicators": [
+          "Has title tag"
+        ],
+        "issues": [
+          "Missing navigation elements",
+          "Limited content on error page",
+          "Appears to be a default server error page",
+          "Missing helpful content (search, suggestions, contact info)"
+        ],
+        "pageUrl": "http://127.0.0.1:37729/healthy"
+      },
+      "weight": 1
+    },
+    "native": {
+      "ruleId": "technical-404-page",
+      "status": "fail",
+      "message": "404 page appears to be a default server error page",
+      "score": 0,
+      "details": {
+        "testUrl": "http://127.0.0.1:37729/seo-audit-test-nonexistent-page-ac7642284799f221",
+        "statusCode": 404,
+        "isCustom": false,
+        "hasNavigation": false,
+        "hasHelpfulContent": false,
+        "indicators": [
+          "Has title tag"
+        ],
+        "issues": [
+          "Missing navigation elements",
+          "Limited content on error page",
+          "Appears to be a default server error page",
+          "Missing helpful content (search, suggestions, contact info)"
+        ],
+        "pageUrl": "http://127.0.0.1:37729/healthy"
+      },
+      "weight": 1
+    },
+    "expectedDynamic": true,
+    "intentionalImprovement": false
+  },
+  {
+    "scenario": "selected-categories",
+    "ruleId": "technical-timeout",
+    "pageUrl": "http://127.0.0.1:37729/healthy",
+    "fields": [
+      "message",
+      "details"
+    ],
+    "reference": {
+      "ruleId": "technical-timeout",
+      "status": "pass",
+      "message": "Page response time is 3ms",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 3,
+        "pageUrl": "http://127.0.0.1:37729/healthy"
+      },
+      "weight": 8
+    },
+    "native": {
+      "ruleId": "technical-timeout",
+      "status": "pass",
+      "message": "Page response time is 1ms",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 1.0,
+        "pageUrl": "http://127.0.0.1:37729/healthy"
+      },
+      "weight": 8
+    },
+    "expectedDynamic": true,
+    "intentionalImprovement": false
+  },
+  {
+    "scenario": "suppressed-mobile",
+    "ruleId": "perf-response-time",
+    "pageUrl": "http://127.0.0.1:37729/advanced/render",
+    "fields": [
+      "message",
+      "details"
+    ],
+    "reference": {
+      "ruleId": "perf-response-time",
+      "status": "pass",
+      "message": "Response time is 3ms \u2014 within optimal range",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 3,
+        "thresholds": {
+          "good": 500,
+          "warning": 1000
+        },
+        "pageUrl": "http://127.0.0.1:37729/advanced/render"
+      },
+      "weight": 7
+    },
+    "native": {
+      "ruleId": "perf-response-time",
+      "status": "pass",
+      "message": "Response time is 1ms \u2014 within optimal range",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 1,
+        "thresholds": {
+          "good": 500,
+          "warning": 1000
+        },
+        "pageUrl": "http://127.0.0.1:37729/advanced/render"
+      },
+      "weight": 7
+    },
+    "expectedDynamic": true,
+    "intentionalImprovement": false
+  },
+  {
+    "scenario": "suppressed-mobile",
+    "ruleId": "technical-404-page",
+    "pageUrl": "http://127.0.0.1:37729/advanced/render",
+    "fields": [
+      "details"
+    ],
+    "reference": {
+      "ruleId": "technical-404-page",
+      "status": "fail",
+      "message": "404 page appears to be a default server error page",
+      "score": 0,
+      "details": {
+        "testUrl": "http://127.0.0.1:37729/seo-audit-test-nonexistent-page-lnt5uapoa9",
+        "statusCode": 404,
+        "isCustom": false,
+        "hasNavigation": false,
+        "hasHelpfulContent": false,
+        "indicators": [
+          "Has title tag"
+        ],
+        "issues": [
+          "Missing navigation elements",
+          "Limited content on error page",
+          "Appears to be a default server error page",
+          "Missing helpful content (search, suggestions, contact info)"
+        ],
+        "pageUrl": "http://127.0.0.1:37729/advanced/render"
+      },
+      "weight": 1
+    },
+    "native": {
+      "ruleId": "technical-404-page",
+      "status": "fail",
+      "message": "404 page appears to be a default server error page",
+      "score": 0,
+      "details": {
+        "testUrl": "http://127.0.0.1:37729/seo-audit-test-nonexistent-page-136bf404e8ef94f0",
+        "statusCode": 404,
+        "isCustom": false,
+        "hasNavigation": false,
+        "hasHelpfulContent": false,
+        "indicators": [
+          "Has title tag"
+        ],
+        "issues": [
+          "Missing navigation elements",
+          "Limited content on error page",
+          "Appears to be a default server error page",
+          "Missing helpful content (search, suggestions, contact info)"
+        ],
+        "pageUrl": "http://127.0.0.1:37729/advanced/render"
+      },
+      "weight": 1
+    },
+    "expectedDynamic": true,
+    "intentionalImprovement": false
+  },
+  {
+    "scenario": "suppressed-mobile",
+    "ruleId": "technical-timeout",
+    "pageUrl": "http://127.0.0.1:37729/advanced/render",
+    "fields": [
+      "message",
+      "details"
+    ],
+    "reference": {
+      "ruleId": "technical-timeout",
+      "status": "pass",
+      "message": "Page response time is 3ms",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 3,
+        "pageUrl": "http://127.0.0.1:37729/advanced/render"
+      },
+      "weight": 8
+    },
+    "native": {
+      "ruleId": "technical-timeout",
+      "status": "pass",
+      "message": "Page response time is 1ms",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 1.0,
+        "pageUrl": "http://127.0.0.1:37729/advanced/render"
+      },
+      "weight": 8
+    },
+    "expectedDynamic": true,
+    "intentionalImprovement": false
+  },
+  {
+    "scenario": "cwv-last-enabled",
+    "ruleId": "cwv-fcp",
+    "pageUrl": "http://127.0.0.1:37729/advanced/render",
+    "fields": [
+      "message",
+      "details"
+    ],
+    "reference": {
+      "ruleId": "cwv-fcp",
+      "status": "pass",
+      "message": "FCP is 0.04s (good, under 1.8s)",
+      "score": 100,
+      "details": {
+        "metric": "FCP",
+        "value": 36,
+        "valueFormatted": "0.04s",
+        "threshold": {
+          "good": 1800,
+          "poor": 3000
+        },
+        "pageUrl": "http://127.0.0.1:37729/advanced/render"
+      },
+      "weight": 15
+    },
+    "native": {
+      "ruleId": "cwv-fcp",
+      "status": "pass",
+      "message": "FCP is 0.03s (good, under 1.8s)",
+      "score": 100,
+      "details": {
+        "metric": "FCP",
+        "value": 28,
+        "valueFormatted": "0.03s",
+        "threshold": {
+          "good": 1800,
+          "poor": 3000
+        },
+        "pageUrl": "http://127.0.0.1:37729/advanced/render"
+      },
+      "weight": 15
+    },
+    "expectedDynamic": true,
+    "intentionalImprovement": false
+  },
+  {
+    "scenario": "cwv-last-enabled",
+    "ruleId": "cwv-lcp",
+    "pageUrl": "http://127.0.0.1:37729/advanced/render",
+    "fields": [
+      "message",
+      "details"
+    ],
+    "reference": {
+      "ruleId": "cwv-lcp",
+      "status": "pass",
+      "message": "LCP is 0.04s (good, under 2.5s)",
+      "score": 100,
+      "details": {
+        "metric": "LCP",
+        "value": 36,
+        "valueFormatted": "0.04s",
+        "threshold": {
+          "good": 2500,
+          "poor": 4000
+        },
+        "pageUrl": "http://127.0.0.1:37729/advanced/render"
+      },
+      "weight": 25
+    },
+    "native": {
+      "ruleId": "cwv-lcp",
+      "status": "pass",
+      "message": "LCP is 0.03s (good, under 2.5s)",
+      "score": 100,
+      "details": {
+        "metric": "LCP",
+        "value": 28,
+        "valueFormatted": "0.03s",
+        "threshold": {
+          "good": 2500,
+          "poor": 4000
+        },
+        "pageUrl": "http://127.0.0.1:37729/advanced/render"
+      },
+      "weight": 25
+    },
+    "expectedDynamic": true,
+    "intentionalImprovement": false
+  },
+  {
+    "scenario": "cwv-last-enabled",
+    "ruleId": "cwv-ttfb",
+    "pageUrl": "http://127.0.0.1:37729/advanced/render",
+    "fields": [
+      "message",
+      "details"
+    ],
+    "reference": {
+      "ruleId": "cwv-ttfb",
+      "status": "pass",
+      "message": "TTFB is 2ms (good, under 800ms)",
+      "score": 100,
+      "details": {
+        "metric": "TTFB",
+        "value": 2,
+        "valueFormatted": "2ms",
+        "threshold": {
+          "good": 800,
+          "poor": 1800
+        },
+        "pageUrl": "http://127.0.0.1:37729/advanced/render"
+      },
+      "weight": 15
+    },
+    "native": {
+      "ruleId": "cwv-ttfb",
+      "status": "pass",
+      "message": "TTFB is 4ms (good, under 800ms)",
+      "score": 100,
+      "details": {
+        "metric": "TTFB",
+        "value": 4,
+        "valueFormatted": "4ms",
+        "threshold": {
+          "good": 800,
+          "poor": 1800
+        },
+        "pageUrl": "http://127.0.0.1:37729/advanced/render"
+      },
+      "weight": 15
+    },
+    "expectedDynamic": true,
+    "intentionalImprovement": false
+  },
+  {
+    "scenario": "cwv-last-enabled",
+    "ruleId": "perf-response-time",
+    "pageUrl": "http://127.0.0.1:37729/advanced/render",
+    "fields": [
+      "message",
+      "details"
+    ],
+    "reference": {
+      "ruleId": "perf-response-time",
+      "status": "pass",
+      "message": "Response time is 2ms \u2014 within optimal range",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 2,
+        "thresholds": {
+          "good": 500,
+          "warning": 1000
+        },
+        "pageUrl": "http://127.0.0.1:37729/advanced/render"
+      },
+      "weight": 7
+    },
+    "native": {
+      "ruleId": "perf-response-time",
+      "status": "pass",
+      "message": "Response time is 1ms \u2014 within optimal range",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 1,
+        "thresholds": {
+          "good": 500,
+          "warning": 1000
+        },
+        "pageUrl": "http://127.0.0.1:37729/advanced/render"
+      },
+      "weight": 7
+    },
+    "expectedDynamic": true,
+    "intentionalImprovement": false
+  },
+  {
+    "scenario": "cwv-last-enabled",
+    "ruleId": "technical-404-page",
+    "pageUrl": "http://127.0.0.1:37729/advanced/render",
+    "fields": [
+      "details"
+    ],
+    "reference": {
+      "ruleId": "technical-404-page",
+      "status": "fail",
+      "message": "404 page appears to be a default server error page",
+      "score": 0,
+      "details": {
+        "testUrl": "http://127.0.0.1:37729/seo-audit-test-nonexistent-page-9wrzoiz4os",
+        "statusCode": 404,
+        "isCustom": false,
+        "hasNavigation": false,
+        "hasHelpfulContent": false,
+        "indicators": [
+          "Has title tag"
+        ],
+        "issues": [
+          "Missing navigation elements",
+          "Limited content on error page",
+          "Appears to be a default server error page",
+          "Missing helpful content (search, suggestions, contact info)"
+        ],
+        "pageUrl": "http://127.0.0.1:37729/advanced/render"
+      },
+      "weight": 1
+    },
+    "native": {
+      "ruleId": "technical-404-page",
+      "status": "fail",
+      "message": "404 page appears to be a default server error page",
+      "score": 0,
+      "details": {
+        "testUrl": "http://127.0.0.1:37729/seo-audit-test-nonexistent-page-b9d3f2cdce785dd1",
+        "statusCode": 404,
+        "isCustom": false,
+        "hasNavigation": false,
+        "hasHelpfulContent": false,
+        "indicators": [
+          "Has title tag"
+        ],
+        "issues": [
+          "Missing navigation elements",
+          "Limited content on error page",
+          "Appears to be a default server error page",
+          "Missing helpful content (search, suggestions, contact info)"
+        ],
+        "pageUrl": "http://127.0.0.1:37729/advanced/render"
+      },
+      "weight": 1
+    },
+    "expectedDynamic": true,
+    "intentionalImprovement": false
+  },
+  {
+    "scenario": "cwv-last-enabled",
+    "ruleId": "technical-timeout",
+    "pageUrl": "http://127.0.0.1:37729/advanced/render",
+    "fields": [
+      "message",
+      "details"
+    ],
+    "reference": {
+      "ruleId": "technical-timeout",
+      "status": "pass",
+      "message": "Page response time is 2ms",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 2,
+        "pageUrl": "http://127.0.0.1:37729/advanced/render"
+      },
+      "weight": 8
+    },
+    "native": {
+      "ruleId": "technical-timeout",
+      "status": "pass",
+      "message": "Page response time is 1ms",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 1.0,
+        "pageUrl": "http://127.0.0.1:37729/advanced/render"
+      },
+      "weight": 8
+    },
+    "expectedDynamic": true,
+    "intentionalImprovement": false
+  },
+  {
+    "scenario": "cwv-last-disabled",
+    "ruleId": "perf-response-time",
+    "pageUrl": "http://127.0.0.1:37729/advanced/render",
+    "fields": [
+      "message",
+      "details"
+    ],
+    "reference": {
+      "ruleId": "perf-response-time",
+      "status": "pass",
+      "message": "Response time is 2ms \u2014 within optimal range",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 2,
+        "thresholds": {
+          "good": 500,
+          "warning": 1000
+        },
+        "pageUrl": "http://127.0.0.1:37729/advanced/render"
+      },
+      "weight": 7
+    },
+    "native": {
+      "ruleId": "perf-response-time",
+      "status": "pass",
+      "message": "Response time is 1ms \u2014 within optimal range",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 1,
+        "thresholds": {
+          "good": 500,
+          "warning": 1000
+        },
+        "pageUrl": "http://127.0.0.1:37729/advanced/render"
+      },
+      "weight": 7
+    },
+    "expectedDynamic": true,
+    "intentionalImprovement": false
+  },
+  {
+    "scenario": "cwv-last-disabled",
+    "ruleId": "technical-404-page",
+    "pageUrl": "http://127.0.0.1:37729/advanced/render",
+    "fields": [
+      "details"
+    ],
+    "reference": {
+      "ruleId": "technical-404-page",
+      "status": "fail",
+      "message": "404 page appears to be a default server error page",
+      "score": 0,
+      "details": {
+        "testUrl": "http://127.0.0.1:37729/seo-audit-test-nonexistent-page-jbx9ytfi4z",
+        "statusCode": 404,
+        "isCustom": false,
+        "hasNavigation": false,
+        "hasHelpfulContent": false,
+        "indicators": [
+          "Has title tag"
+        ],
+        "issues": [
+          "Missing navigation elements",
+          "Limited content on error page",
+          "Appears to be a default server error page",
+          "Missing helpful content (search, suggestions, contact info)"
+        ],
+        "pageUrl": "http://127.0.0.1:37729/advanced/render"
+      },
+      "weight": 1
+    },
+    "native": {
+      "ruleId": "technical-404-page",
+      "status": "fail",
+      "message": "404 page appears to be a default server error page",
+      "score": 0,
+      "details": {
+        "testUrl": "http://127.0.0.1:37729/seo-audit-test-nonexistent-page-968f1c64531e32e3",
+        "statusCode": 404,
+        "isCustom": false,
+        "hasNavigation": false,
+        "hasHelpfulContent": false,
+        "indicators": [
+          "Has title tag"
+        ],
+        "issues": [
+          "Missing navigation elements",
+          "Limited content on error page",
+          "Appears to be a default server error page",
+          "Missing helpful content (search, suggestions, contact info)"
+        ],
+        "pageUrl": "http://127.0.0.1:37729/advanced/render"
+      },
+      "weight": 1
+    },
+    "expectedDynamic": true,
+    "intentionalImprovement": false
+  },
+  {
+    "scenario": "cwv-last-disabled",
+    "ruleId": "technical-timeout",
+    "pageUrl": "http://127.0.0.1:37729/advanced/render",
+    "fields": [
+      "message",
+      "details"
+    ],
+    "reference": {
+      "ruleId": "technical-timeout",
+      "status": "pass",
+      "message": "Page response time is 2ms",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 2,
+        "pageUrl": "http://127.0.0.1:37729/advanced/render"
+      },
+      "weight": 8
+    },
+    "native": {
+      "ruleId": "technical-timeout",
+      "status": "pass",
+      "message": "Page response time is 1ms",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 1.0,
+        "pageUrl": "http://127.0.0.1:37729/advanced/render"
+      },
+      "weight": 8
+    },
+    "expectedDynamic": true,
+    "intentionalImprovement": false
+  },
+  {
+    "scenario": "implicit-mobile",
+    "ruleId": "cwv-fcp",
+    "pageUrl": "http://127.0.0.1:37729/advanced/render",
+    "fields": [
+      "message",
+      "details"
+    ],
+    "reference": {
+      "ruleId": "cwv-fcp",
+      "status": "pass",
+      "message": "FCP is 0.03s (good, under 1.8s)",
+      "score": 100,
+      "details": {
+        "metric": "FCP",
+        "value": 28,
+        "valueFormatted": "0.03s",
+        "threshold": {
+          "good": 1800,
+          "poor": 3000
+        },
+        "pageUrl": "http://127.0.0.1:37729/advanced/render"
+      },
+      "weight": 15
+    },
+    "native": {
+      "ruleId": "cwv-fcp",
+      "status": "pass",
+      "message": "FCP is 0.04s (good, under 1.8s)",
+      "score": 100,
+      "details": {
+        "metric": "FCP",
+        "value": 40,
+        "valueFormatted": "0.04s",
+        "threshold": {
+          "good": 1800,
+          "poor": 3000
+        },
+        "pageUrl": "http://127.0.0.1:37729/advanced/render"
+      },
+      "weight": 15
+    },
+    "expectedDynamic": true,
+    "intentionalImprovement": false
+  },
+  {
+    "scenario": "implicit-mobile",
+    "ruleId": "cwv-lcp",
+    "pageUrl": "http://127.0.0.1:37729/advanced/render",
+    "fields": [
+      "message",
+      "details"
+    ],
+    "reference": {
+      "ruleId": "cwv-lcp",
+      "status": "pass",
+      "message": "LCP is 0.03s (good, under 2.5s)",
+      "score": 100,
+      "details": {
+        "metric": "LCP",
+        "value": 28,
+        "valueFormatted": "0.03s",
+        "threshold": {
+          "good": 2500,
+          "poor": 4000
+        },
+        "pageUrl": "http://127.0.0.1:37729/advanced/render"
+      },
+      "weight": 25
+    },
+    "native": {
+      "ruleId": "cwv-lcp",
+      "status": "pass",
+      "message": "LCP is 0.04s (good, under 2.5s)",
+      "score": 100,
+      "details": {
+        "metric": "LCP",
+        "value": 40,
+        "valueFormatted": "0.04s",
+        "threshold": {
+          "good": 2500,
+          "poor": 4000
+        },
+        "pageUrl": "http://127.0.0.1:37729/advanced/render"
+      },
+      "weight": 25
+    },
+    "expectedDynamic": true,
+    "intentionalImprovement": false
+  },
+  {
+    "scenario": "implicit-mobile",
+    "ruleId": "cwv-ttfb",
+    "pageUrl": "http://127.0.0.1:37729/advanced/render",
+    "fields": [
+      "message",
+      "details"
+    ],
+    "reference": {
+      "ruleId": "cwv-ttfb",
+      "status": "pass",
+      "message": "TTFB is 2ms (good, under 800ms)",
+      "score": 100,
+      "details": {
+        "metric": "TTFB",
+        "value": 2,
+        "valueFormatted": "2ms",
+        "threshold": {
+          "good": 800,
+          "poor": 1800
+        },
+        "pageUrl": "http://127.0.0.1:37729/advanced/render"
+      },
+      "weight": 15
+    },
+    "native": {
+      "ruleId": "cwv-ttfb",
+      "status": "pass",
+      "message": "TTFB is 4ms (good, under 800ms)",
+      "score": 100,
+      "details": {
+        "metric": "TTFB",
+        "value": 4,
+        "valueFormatted": "4ms",
+        "threshold": {
+          "good": 800,
+          "poor": 1800
+        },
+        "pageUrl": "http://127.0.0.1:37729/advanced/render"
+      },
+      "weight": 15
+    },
+    "expectedDynamic": true,
+    "intentionalImprovement": false
+  },
+  {
+    "scenario": "implicit-mobile",
+    "ruleId": "perf-response-time",
+    "pageUrl": "http://127.0.0.1:37729/advanced/render",
+    "fields": [
+      "message",
+      "details"
+    ],
+    "reference": {
+      "ruleId": "perf-response-time",
+      "status": "pass",
+      "message": "Response time is 19ms \u2014 within optimal range",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 19,
+        "thresholds": {
+          "good": 500,
+          "warning": 1000
+        },
+        "pageUrl": "http://127.0.0.1:37729/advanced/render"
+      },
+      "weight": 7
+    },
+    "native": {
+      "ruleId": "perf-response-time",
+      "status": "pass",
+      "message": "Response time is 2ms \u2014 within optimal range",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 2,
+        "thresholds": {
+          "good": 500,
+          "warning": 1000
+        },
+        "pageUrl": "http://127.0.0.1:37729/advanced/render"
+      },
+      "weight": 7
+    },
+    "expectedDynamic": true,
+    "intentionalImprovement": false
+  },
+  {
+    "scenario": "implicit-mobile",
+    "ruleId": "technical-404-page",
+    "pageUrl": "http://127.0.0.1:37729/advanced/render",
+    "fields": [
+      "details"
+    ],
+    "reference": {
+      "ruleId": "technical-404-page",
+      "status": "fail",
+      "message": "404 page appears to be a default server error page",
+      "score": 0,
+      "details": {
+        "testUrl": "http://127.0.0.1:37729/seo-audit-test-nonexistent-page-r6mivjn94z",
+        "statusCode": 404,
+        "isCustom": false,
+        "hasNavigation": false,
+        "hasHelpfulContent": false,
+        "indicators": [
+          "Has title tag"
+        ],
+        "issues": [
+          "Missing navigation elements",
+          "Limited content on error page",
+          "Appears to be a default server error page",
+          "Missing helpful content (search, suggestions, contact info)"
+        ],
+        "pageUrl": "http://127.0.0.1:37729/advanced/render"
+      },
+      "weight": 1
+    },
+    "native": {
+      "ruleId": "technical-404-page",
+      "status": "fail",
+      "message": "404 page appears to be a default server error page",
+      "score": 0,
+      "details": {
+        "testUrl": "http://127.0.0.1:37729/seo-audit-test-nonexistent-page-f41012e258024e99",
+        "statusCode": 404,
+        "isCustom": false,
+        "hasNavigation": false,
+        "hasHelpfulContent": false,
+        "indicators": [
+          "Has title tag"
+        ],
+        "issues": [
+          "Missing navigation elements",
+          "Limited content on error page",
+          "Appears to be a default server error page",
+          "Missing helpful content (search, suggestions, contact info)"
+        ],
+        "pageUrl": "http://127.0.0.1:37729/advanced/render"
+      },
+      "weight": 1
+    },
+    "expectedDynamic": true,
+    "intentionalImprovement": false
+  },
+  {
+    "scenario": "implicit-mobile",
+    "ruleId": "technical-timeout",
+    "pageUrl": "http://127.0.0.1:37729/advanced/render",
+    "fields": [
+      "message",
+      "details"
+    ],
+    "reference": {
+      "ruleId": "technical-timeout",
+      "status": "pass",
+      "message": "Page response time is 19ms",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 19,
+        "pageUrl": "http://127.0.0.1:37729/advanced/render"
+      },
+      "weight": 8
+    },
+    "native": {
+      "ruleId": "technical-timeout",
+      "status": "pass",
+      "message": "Page response time is 2ms",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 2.0,
+        "pageUrl": "http://127.0.0.1:37729/advanced/render"
+      },
+      "weight": 8
+    },
+    "expectedDynamic": true,
+    "intentionalImprovement": false
+  },
+  {
+    "scenario": "render",
+    "ruleId": "cwv-fcp",
+    "pageUrl": "http://127.0.0.1:37729/advanced/render",
+    "fields": [
+      "message",
+      "details"
+    ],
+    "reference": {
+      "ruleId": "cwv-fcp",
+      "status": "pass",
+      "message": "FCP is 0.03s (good, under 1.8s)",
+      "score": 100,
+      "details": {
+        "metric": "FCP",
+        "value": 28,
+        "valueFormatted": "0.03s",
+        "threshold": {
+          "good": 1800,
+          "poor": 3000
+        },
+        "pageUrl": "http://127.0.0.1:37729/advanced/render"
+      },
+      "weight": 15
+    },
+    "native": {
+      "ruleId": "cwv-fcp",
+      "status": "pass",
+      "message": "FCP is 0.04s (good, under 1.8s)",
+      "score": 100,
+      "details": {
+        "metric": "FCP",
+        "value": 36,
+        "valueFormatted": "0.04s",
+        "threshold": {
+          "good": 1800,
+          "poor": 3000
+        },
+        "pageUrl": "http://127.0.0.1:37729/advanced/render"
+      },
+      "weight": 15
+    },
+    "expectedDynamic": true,
+    "intentionalImprovement": false
+  },
+  {
+    "scenario": "render",
+    "ruleId": "cwv-lcp",
+    "pageUrl": "http://127.0.0.1:37729/advanced/render",
+    "fields": [
+      "message",
+      "details"
+    ],
+    "reference": {
+      "ruleId": "cwv-lcp",
+      "status": "pass",
+      "message": "LCP is 0.03s (good, under 2.5s)",
+      "score": 100,
+      "details": {
+        "metric": "LCP",
+        "value": 28,
+        "valueFormatted": "0.03s",
+        "threshold": {
+          "good": 2500,
+          "poor": 4000
+        },
+        "pageUrl": "http://127.0.0.1:37729/advanced/render"
+      },
+      "weight": 25
+    },
+    "native": {
+      "ruleId": "cwv-lcp",
+      "status": "pass",
+      "message": "LCP is 0.04s (good, under 2.5s)",
+      "score": 100,
+      "details": {
+        "metric": "LCP",
+        "value": 36,
+        "valueFormatted": "0.04s",
+        "threshold": {
+          "good": 2500,
+          "poor": 4000
+        },
+        "pageUrl": "http://127.0.0.1:37729/advanced/render"
+      },
+      "weight": 25
+    },
+    "expectedDynamic": true,
+    "intentionalImprovement": false
+  },
+  {
+    "scenario": "render",
+    "ruleId": "cwv-ttfb",
+    "pageUrl": "http://127.0.0.1:37729/advanced/render",
+    "fields": [
+      "message",
+      "details"
+    ],
+    "reference": {
+      "ruleId": "cwv-ttfb",
+      "status": "pass",
+      "message": "TTFB is 3ms (good, under 800ms)",
+      "score": 100,
+      "details": {
+        "metric": "TTFB",
+        "value": 3,
+        "valueFormatted": "3ms",
+        "threshold": {
+          "good": 800,
+          "poor": 1800
+        },
+        "pageUrl": "http://127.0.0.1:37729/advanced/render"
+      },
+      "weight": 15
+    },
+    "native": {
+      "ruleId": "cwv-ttfb",
+      "status": "pass",
+      "message": "TTFB is 4ms (good, under 800ms)",
+      "score": 100,
+      "details": {
+        "metric": "TTFB",
+        "value": 4,
+        "valueFormatted": "4ms",
+        "threshold": {
+          "good": 800,
+          "poor": 1800
+        },
+        "pageUrl": "http://127.0.0.1:37729/advanced/render"
+      },
+      "weight": 15
+    },
+    "expectedDynamic": true,
+    "intentionalImprovement": false
+  },
+  {
+    "scenario": "render",
+    "ruleId": "perf-response-time",
+    "pageUrl": "http://127.0.0.1:37729/advanced/render",
+    "fields": [
+      "message",
+      "details"
+    ],
+    "reference": {
+      "ruleId": "perf-response-time",
+      "status": "pass",
+      "message": "Response time is 4ms \u2014 within optimal range",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 4,
+        "thresholds": {
+          "good": 500,
+          "warning": 1000
+        },
+        "pageUrl": "http://127.0.0.1:37729/advanced/render"
+      },
+      "weight": 7
+    },
+    "native": {
+      "ruleId": "perf-response-time",
+      "status": "pass",
+      "message": "Response time is 1ms \u2014 within optimal range",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 1,
+        "thresholds": {
+          "good": 500,
+          "warning": 1000
+        },
+        "pageUrl": "http://127.0.0.1:37729/advanced/render"
+      },
+      "weight": 7
+    },
+    "expectedDynamic": true,
+    "intentionalImprovement": false
+  },
+  {
+    "scenario": "render",
+    "ruleId": "technical-404-page",
+    "pageUrl": "http://127.0.0.1:37729/advanced/render",
+    "fields": [
+      "details"
+    ],
+    "reference": {
+      "ruleId": "technical-404-page",
+      "status": "fail",
+      "message": "404 page appears to be a default server error page",
+      "score": 0,
+      "details": {
+        "testUrl": "http://127.0.0.1:37729/seo-audit-test-nonexistent-page-5xkkhu3nc3",
+        "statusCode": 404,
+        "isCustom": false,
+        "hasNavigation": false,
+        "hasHelpfulContent": false,
+        "indicators": [
+          "Has title tag"
+        ],
+        "issues": [
+          "Missing navigation elements",
+          "Limited content on error page",
+          "Appears to be a default server error page",
+          "Missing helpful content (search, suggestions, contact info)"
+        ],
+        "pageUrl": "http://127.0.0.1:37729/advanced/render"
+      },
+      "weight": 1
+    },
+    "native": {
+      "ruleId": "technical-404-page",
+      "status": "fail",
+      "message": "404 page appears to be a default server error page",
+      "score": 0,
+      "details": {
+        "testUrl": "http://127.0.0.1:37729/seo-audit-test-nonexistent-page-f6d3f7b00b299d91",
+        "statusCode": 404,
+        "isCustom": false,
+        "hasNavigation": false,
+        "hasHelpfulContent": false,
+        "indicators": [
+          "Has title tag"
+        ],
+        "issues": [
+          "Missing navigation elements",
+          "Limited content on error page",
+          "Appears to be a default server error page",
+          "Missing helpful content (search, suggestions, contact info)"
+        ],
+        "pageUrl": "http://127.0.0.1:37729/advanced/render"
+      },
+      "weight": 1
+    },
+    "expectedDynamic": true,
+    "intentionalImprovement": false
+  },
+  {
+    "scenario": "render",
+    "ruleId": "technical-timeout",
+    "pageUrl": "http://127.0.0.1:37729/advanced/render",
+    "fields": [
+      "message",
+      "details"
+    ],
+    "reference": {
+      "ruleId": "technical-timeout",
+      "status": "pass",
+      "message": "Page response time is 4ms",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 4,
+        "pageUrl": "http://127.0.0.1:37729/advanced/render"
+      },
+      "weight": 8
+    },
+    "native": {
+      "ruleId": "technical-timeout",
+      "status": "pass",
+      "message": "Page response time is 1ms",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 1.0,
+        "pageUrl": "http://127.0.0.1:37729/advanced/render"
+      },
+      "weight": 8
+    },
+    "expectedDynamic": true,
+    "intentionalImprovement": false
+  },
+  {
+    "scenario": "mobile",
+    "ruleId": "cwv-fcp",
+    "pageUrl": "http://127.0.0.1:37729/advanced/render",
+    "fields": [
+      "details"
+    ],
+    "reference": {
+      "ruleId": "cwv-fcp",
+      "status": "pass",
+      "message": "FCP is 0.04s (good, under 1.8s)",
+      "score": 100,
+      "details": {
+        "metric": "FCP",
+        "value": 36,
+        "valueFormatted": "0.04s",
+        "threshold": {
+          "good": 1800,
+          "poor": 3000
+        },
+        "pageUrl": "http://127.0.0.1:37729/advanced/render"
+      },
+      "weight": 15
+    },
+    "native": {
+      "ruleId": "cwv-fcp",
+      "status": "pass",
+      "message": "FCP is 0.04s (good, under 1.8s)",
+      "score": 100,
+      "details": {
+        "metric": "FCP",
+        "value": 40,
+        "valueFormatted": "0.04s",
+        "threshold": {
+          "good": 1800,
+          "poor": 3000
+        },
+        "pageUrl": "http://127.0.0.1:37729/advanced/render"
+      },
+      "weight": 15
+    },
+    "expectedDynamic": true,
+    "intentionalImprovement": false
+  },
+  {
+    "scenario": "mobile",
+    "ruleId": "cwv-lcp",
+    "pageUrl": "http://127.0.0.1:37729/advanced/render",
+    "fields": [
+      "details"
+    ],
+    "reference": {
+      "ruleId": "cwv-lcp",
+      "status": "pass",
+      "message": "LCP is 0.04s (good, under 2.5s)",
+      "score": 100,
+      "details": {
+        "metric": "LCP",
+        "value": 36,
+        "valueFormatted": "0.04s",
+        "threshold": {
+          "good": 2500,
+          "poor": 4000
+        },
+        "pageUrl": "http://127.0.0.1:37729/advanced/render"
+      },
+      "weight": 25
+    },
+    "native": {
+      "ruleId": "cwv-lcp",
+      "status": "pass",
+      "message": "LCP is 0.04s (good, under 2.5s)",
+      "score": 100,
+      "details": {
+        "metric": "LCP",
+        "value": 40,
+        "valueFormatted": "0.04s",
+        "threshold": {
+          "good": 2500,
+          "poor": 4000
+        },
+        "pageUrl": "http://127.0.0.1:37729/advanced/render"
+      },
+      "weight": 25
+    },
+    "expectedDynamic": true,
+    "intentionalImprovement": false
+  },
+  {
+    "scenario": "mobile",
+    "ruleId": "perf-response-time",
+    "pageUrl": "http://127.0.0.1:37729/advanced/render",
+    "fields": [
+      "message",
+      "details"
+    ],
+    "reference": {
+      "ruleId": "perf-response-time",
+      "status": "pass",
+      "message": "Response time is 3ms \u2014 within optimal range",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 3,
+        "thresholds": {
+          "good": 500,
+          "warning": 1000
+        },
+        "pageUrl": "http://127.0.0.1:37729/advanced/render"
+      },
+      "weight": 7
+    },
+    "native": {
+      "ruleId": "perf-response-time",
+      "status": "pass",
+      "message": "Response time is 1ms \u2014 within optimal range",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 1,
+        "thresholds": {
+          "good": 500,
+          "warning": 1000
+        },
+        "pageUrl": "http://127.0.0.1:37729/advanced/render"
+      },
+      "weight": 7
+    },
+    "expectedDynamic": true,
+    "intentionalImprovement": false
+  },
+  {
+    "scenario": "mobile",
+    "ruleId": "technical-404-page",
+    "pageUrl": "http://127.0.0.1:37729/advanced/render",
+    "fields": [
+      "details"
+    ],
+    "reference": {
+      "ruleId": "technical-404-page",
+      "status": "fail",
+      "message": "404 page appears to be a default server error page",
+      "score": 0,
+      "details": {
+        "testUrl": "http://127.0.0.1:37729/seo-audit-test-nonexistent-page-r6kba4rzal",
+        "statusCode": 404,
+        "isCustom": false,
+        "hasNavigation": false,
+        "hasHelpfulContent": false,
+        "indicators": [
+          "Has title tag"
+        ],
+        "issues": [
+          "Missing navigation elements",
+          "Limited content on error page",
+          "Appears to be a default server error page",
+          "Missing helpful content (search, suggestions, contact info)"
+        ],
+        "pageUrl": "http://127.0.0.1:37729/advanced/render"
+      },
+      "weight": 1
+    },
+    "native": {
+      "ruleId": "technical-404-page",
+      "status": "fail",
+      "message": "404 page appears to be a default server error page",
+      "score": 0,
+      "details": {
+        "testUrl": "http://127.0.0.1:37729/seo-audit-test-nonexistent-page-8a81a4c05cf30c64",
+        "statusCode": 404,
+        "isCustom": false,
+        "hasNavigation": false,
+        "hasHelpfulContent": false,
+        "indicators": [
+          "Has title tag"
+        ],
+        "issues": [
+          "Missing navigation elements",
+          "Limited content on error page",
+          "Appears to be a default server error page",
+          "Missing helpful content (search, suggestions, contact info)"
+        ],
+        "pageUrl": "http://127.0.0.1:37729/advanced/render"
+      },
+      "weight": 1
+    },
+    "expectedDynamic": true,
+    "intentionalImprovement": false
+  },
+  {
+    "scenario": "mobile",
+    "ruleId": "technical-timeout",
+    "pageUrl": "http://127.0.0.1:37729/advanced/render",
+    "fields": [
+      "message",
+      "details"
+    ],
+    "reference": {
+      "ruleId": "technical-timeout",
+      "status": "pass",
+      "message": "Page response time is 3ms",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 3,
+        "pageUrl": "http://127.0.0.1:37729/advanced/render"
+      },
+      "weight": 8
+    },
+    "native": {
+      "ruleId": "technical-timeout",
+      "status": "pass",
+      "message": "Page response time is 1ms",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 1.0,
+        "pageUrl": "http://127.0.0.1:37729/advanced/render"
+      },
+      "weight": 8
+    },
+    "expectedDynamic": true,
+    "intentionalImprovement": false
+  },
+  {
+    "scenario": "interaction",
+    "ruleId": "cwv-inp",
+    "pageUrl": "http://127.0.0.1:37729/advanced/render",
+    "fields": [
+      "message",
+      "details"
+    ],
+    "reference": {
+      "ruleId": "cwv-inp",
+      "status": "not-measured",
+      "message": "INP not measured - it requires real user interaction, which an automated crawl does not perform. Use field data (CrUX or RUM) for INP, or --simulate-interaction for an indicative lab value.",
+      "score": 50,
+      "weight": 0,
+      "details": {
+        "metric": "INP",
+        "reason": "INP requires user interaction and cannot be measured in a lab crawl",
+        "pageUrl": "http://127.0.0.1:37729/advanced/render"
+      }
+    },
+    "native": {
+      "ruleId": "cwv-inp",
+      "status": "not-measured",
+      "message": "INP is 16ms from a synthetic interaction (indicative only - not real user data)",
+      "score": 50,
+      "details": {
+        "metric": "INP",
+        "value": 16,
+        "valueFormatted": "16ms",
+        "threshold": {
+          "good": 200,
+          "poor": 500
+        },
+        "synthetic": true,
+        "reason": "Measured from a crawler-generated interaction, which reflects one arbitrary element rather than real usage",
+        "pageUrl": "http://127.0.0.1:37729/advanced/render"
+      },
+      "weight": 0
+    },
+    "expectedDynamic": false,
+    "intentionalImprovement": true
+  },
+  {
+    "scenario": "interaction",
+    "ruleId": "cwv-ttfb",
+    "pageUrl": "http://127.0.0.1:37729/advanced/render",
+    "fields": [
+      "message",
+      "details"
+    ],
+    "reference": {
+      "ruleId": "cwv-ttfb",
+      "status": "pass",
+      "message": "TTFB is 2ms (good, under 800ms)",
+      "score": 100,
+      "details": {
+        "metric": "TTFB",
+        "value": 2,
+        "valueFormatted": "2ms",
+        "threshold": {
+          "good": 800,
+          "poor": 1800
+        },
+        "pageUrl": "http://127.0.0.1:37729/advanced/render"
+      },
+      "weight": 15
+    },
+    "native": {
+      "ruleId": "cwv-ttfb",
+      "status": "pass",
+      "message": "TTFB is 3ms (good, under 800ms)",
+      "score": 100,
+      "details": {
+        "metric": "TTFB",
+        "value": 3,
+        "valueFormatted": "3ms",
+        "threshold": {
+          "good": 800,
+          "poor": 1800
+        },
+        "pageUrl": "http://127.0.0.1:37729/advanced/render"
+      },
+      "weight": 15
+    },
+    "expectedDynamic": true,
+    "intentionalImprovement": false
+  },
+  {
+    "scenario": "interaction",
+    "ruleId": "perf-response-time",
+    "pageUrl": "http://127.0.0.1:37729/advanced/render",
+    "fields": [
+      "message",
+      "details"
+    ],
+    "reference": {
+      "ruleId": "perf-response-time",
+      "status": "pass",
+      "message": "Response time is 3ms \u2014 within optimal range",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 3,
+        "thresholds": {
+          "good": 500,
+          "warning": 1000
+        },
+        "pageUrl": "http://127.0.0.1:37729/advanced/render"
+      },
+      "weight": 7
+    },
+    "native": {
+      "ruleId": "perf-response-time",
+      "status": "pass",
+      "message": "Response time is 1ms \u2014 within optimal range",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 1,
+        "thresholds": {
+          "good": 500,
+          "warning": 1000
+        },
+        "pageUrl": "http://127.0.0.1:37729/advanced/render"
+      },
+      "weight": 7
+    },
+    "expectedDynamic": true,
+    "intentionalImprovement": false
+  },
+  {
+    "scenario": "interaction",
+    "ruleId": "technical-404-page",
+    "pageUrl": "http://127.0.0.1:37729/advanced/render",
+    "fields": [
+      "details"
+    ],
+    "reference": {
+      "ruleId": "technical-404-page",
+      "status": "fail",
+      "message": "404 page appears to be a default server error page",
+      "score": 0,
+      "details": {
+        "testUrl": "http://127.0.0.1:37729/seo-audit-test-nonexistent-page-k1xzabzqea",
+        "statusCode": 404,
+        "isCustom": false,
+        "hasNavigation": false,
+        "hasHelpfulContent": false,
+        "indicators": [
+          "Has title tag"
+        ],
+        "issues": [
+          "Missing navigation elements",
+          "Limited content on error page",
+          "Appears to be a default server error page",
+          "Missing helpful content (search, suggestions, contact info)"
+        ],
+        "pageUrl": "http://127.0.0.1:37729/advanced/render"
+      },
+      "weight": 1
+    },
+    "native": {
+      "ruleId": "technical-404-page",
+      "status": "fail",
+      "message": "404 page appears to be a default server error page",
+      "score": 0,
+      "details": {
+        "testUrl": "http://127.0.0.1:37729/seo-audit-test-nonexistent-page-d232a95a96d2cf4c",
+        "statusCode": 404,
+        "isCustom": false,
+        "hasNavigation": false,
+        "hasHelpfulContent": false,
+        "indicators": [
+          "Has title tag"
+        ],
+        "issues": [
+          "Missing navigation elements",
+          "Limited content on error page",
+          "Appears to be a default server error page",
+          "Missing helpful content (search, suggestions, contact info)"
+        ],
+        "pageUrl": "http://127.0.0.1:37729/advanced/render"
+      },
+      "weight": 1
+    },
+    "expectedDynamic": true,
+    "intentionalImprovement": false
+  },
+  {
+    "scenario": "interaction",
+    "ruleId": "technical-timeout",
+    "pageUrl": "http://127.0.0.1:37729/advanced/render",
+    "fields": [
+      "message",
+      "details"
+    ],
+    "reference": {
+      "ruleId": "technical-timeout",
+      "status": "pass",
+      "message": "Page response time is 3ms",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 3,
+        "pageUrl": "http://127.0.0.1:37729/advanced/render"
+      },
+      "weight": 8
+    },
+    "native": {
+      "ruleId": "technical-timeout",
+      "status": "pass",
+      "message": "Page response time is 1ms",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 1.0,
+        "pageUrl": "http://127.0.0.1:37729/advanced/render"
+      },
+      "weight": 8
+    },
+    "expectedDynamic": true,
+    "intentionalImprovement": false
+  },
+  {
+    "scenario": "render-crawl",
+    "ruleId": "cwv-fcp",
+    "pageUrl": "http://127.0.0.1:37729/advanced/crawl",
+    "fields": [
+      "message",
+      "details"
+    ],
+    "reference": {
+      "ruleId": "cwv-fcp",
+      "status": "pass",
+      "message": "FCP is 0.03s (good, under 1.8s)",
+      "score": 100,
+      "details": {
+        "metric": "FCP",
+        "value": 28,
+        "valueFormatted": "0.03s",
+        "threshold": {
+          "good": 1800,
+          "poor": 3000
+        },
+        "pageUrl": "http://127.0.0.1:37729/advanced/crawl"
+      },
+      "weight": 15
+    },
+    "native": {
+      "ruleId": "cwv-fcp",
+      "status": "pass",
+      "message": "FCP is 0.04s (good, under 1.8s)",
+      "score": 100,
+      "details": {
+        "metric": "FCP",
+        "value": 36,
+        "valueFormatted": "0.04s",
+        "threshold": {
+          "good": 1800,
+          "poor": 3000
+        },
+        "pageUrl": "http://127.0.0.1:37729/advanced/crawl"
+      },
+      "weight": 15
+    },
+    "expectedDynamic": true,
+    "intentionalImprovement": false
+  },
+  {
+    "scenario": "render-crawl",
+    "ruleId": "cwv-lcp",
+    "pageUrl": "http://127.0.0.1:37729/advanced/crawl",
+    "fields": [
+      "message",
+      "details"
+    ],
+    "reference": {
+      "ruleId": "cwv-lcp",
+      "status": "pass",
+      "message": "LCP is 0.03s (good, under 2.5s)",
+      "score": 100,
+      "details": {
+        "metric": "LCP",
+        "value": 28,
+        "valueFormatted": "0.03s",
+        "threshold": {
+          "good": 2500,
+          "poor": 4000
+        },
+        "pageUrl": "http://127.0.0.1:37729/advanced/crawl"
+      },
+      "weight": 25
+    },
+    "native": {
+      "ruleId": "cwv-lcp",
+      "status": "pass",
+      "message": "LCP is 0.04s (good, under 2.5s)",
+      "score": 100,
+      "details": {
+        "metric": "LCP",
+        "value": 36,
+        "valueFormatted": "0.04s",
+        "threshold": {
+          "good": 2500,
+          "poor": 4000
+        },
+        "pageUrl": "http://127.0.0.1:37729/advanced/crawl"
+      },
+      "weight": 25
+    },
+    "expectedDynamic": true,
+    "intentionalImprovement": false
+  },
+  {
+    "scenario": "render-crawl",
+    "ruleId": "cwv-ttfb",
+    "pageUrl": "http://127.0.0.1:37729/advanced/crawl",
+    "fields": [
+      "message",
+      "details"
+    ],
+    "reference": {
+      "ruleId": "cwv-ttfb",
+      "status": "pass",
+      "message": "TTFB is 2ms (good, under 800ms)",
+      "score": 100,
+      "details": {
+        "metric": "TTFB",
+        "value": 2,
+        "valueFormatted": "2ms",
+        "threshold": {
+          "good": 800,
+          "poor": 1800
+        },
+        "pageUrl": "http://127.0.0.1:37729/advanced/crawl"
+      },
+      "weight": 15
+    },
+    "native": {
+      "ruleId": "cwv-ttfb",
+      "status": "pass",
+      "message": "TTFB is 4ms (good, under 800ms)",
+      "score": 100,
+      "details": {
+        "metric": "TTFB",
+        "value": 4,
+        "valueFormatted": "4ms",
+        "threshold": {
+          "good": 800,
+          "poor": 1800
+        },
+        "pageUrl": "http://127.0.0.1:37729/advanced/crawl"
+      },
+      "weight": 15
+    },
+    "expectedDynamic": true,
+    "intentionalImprovement": false
+  },
+  {
+    "scenario": "render-crawl",
+    "ruleId": "cwv-ttfb",
+    "pageUrl": "http://127.0.0.1:37729/advanced/duplicate-a",
+    "fields": [
+      "message",
+      "details"
+    ],
+    "reference": {
+      "ruleId": "cwv-ttfb",
+      "status": "pass",
+      "message": "TTFB is 2ms (good, under 800ms)",
+      "score": 100,
+      "details": {
+        "metric": "TTFB",
+        "value": 2,
+        "valueFormatted": "2ms",
+        "threshold": {
+          "good": 800,
+          "poor": 1800
+        },
+        "pageUrl": "http://127.0.0.1:37729/advanced/duplicate-a"
+      },
+      "weight": 15
+    },
+    "native": {
+      "ruleId": "cwv-ttfb",
+      "status": "pass",
+      "message": "TTFB is 3ms (good, under 800ms)",
+      "score": 100,
+      "details": {
+        "metric": "TTFB",
+        "value": 3,
+        "valueFormatted": "3ms",
+        "threshold": {
+          "good": 800,
+          "poor": 1800
+        },
+        "pageUrl": "http://127.0.0.1:37729/advanced/duplicate-a"
+      },
+      "weight": 15
+    },
+    "expectedDynamic": true,
+    "intentionalImprovement": false
+  },
+  {
+    "scenario": "render-crawl",
+    "ruleId": "cwv-ttfb",
+    "pageUrl": "http://127.0.0.1:37729/advanced/duplicate-b",
+    "fields": [
+      "message",
+      "details"
+    ],
+    "reference": {
+      "ruleId": "cwv-ttfb",
+      "status": "pass",
+      "message": "TTFB is 2ms (good, under 800ms)",
+      "score": 100,
+      "details": {
+        "metric": "TTFB",
+        "value": 2,
+        "valueFormatted": "2ms",
+        "threshold": {
+          "good": 800,
+          "poor": 1800
+        },
+        "pageUrl": "http://127.0.0.1:37729/advanced/duplicate-b"
+      },
+      "weight": 15
+    },
+    "native": {
+      "ruleId": "cwv-ttfb",
+      "status": "pass",
+      "message": "TTFB is 3ms (good, under 800ms)",
+      "score": 100,
+      "details": {
+        "metric": "TTFB",
+        "value": 3,
+        "valueFormatted": "3ms",
+        "threshold": {
+          "good": 800,
+          "poor": 1800
+        },
+        "pageUrl": "http://127.0.0.1:37729/advanced/duplicate-b"
+      },
+      "weight": 15
+    },
+    "expectedDynamic": true,
+    "intentionalImprovement": false
+  },
+  {
+    "scenario": "render-crawl",
+    "ruleId": "perf-response-time",
+    "pageUrl": "http://127.0.0.1:37729/advanced/duplicate-a",
+    "fields": [
+      "message",
+      "details"
+    ],
+    "reference": {
+      "ruleId": "perf-response-time",
+      "status": "pass",
+      "message": "Response time is 1ms \u2014 within optimal range",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 1,
+        "thresholds": {
+          "good": 500,
+          "warning": 1000
+        },
+        "pageUrl": "http://127.0.0.1:37729/advanced/duplicate-a"
+      },
+      "weight": 7
+    },
+    "native": {
+      "ruleId": "perf-response-time",
+      "status": "pass",
+      "message": "Response time is 2ms \u2014 within optimal range",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 2,
+        "thresholds": {
+          "good": 500,
+          "warning": 1000
+        },
+        "pageUrl": "http://127.0.0.1:37729/advanced/duplicate-a"
+      },
+      "weight": 7
+    },
+    "expectedDynamic": true,
+    "intentionalImprovement": false
+  },
+  {
+    "scenario": "render-crawl",
+    "ruleId": "perf-response-time",
+    "pageUrl": "http://127.0.0.1:37729/advanced/duplicate-b",
+    "fields": [
+      "message",
+      "details"
+    ],
+    "reference": {
+      "ruleId": "perf-response-time",
+      "status": "pass",
+      "message": "Response time is 1ms \u2014 within optimal range",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 1,
+        "thresholds": {
+          "good": 500,
+          "warning": 1000
+        },
+        "pageUrl": "http://127.0.0.1:37729/advanced/duplicate-b"
+      },
+      "weight": 7
+    },
+    "native": {
+      "ruleId": "perf-response-time",
+      "status": "pass",
+      "message": "Response time is 2ms \u2014 within optimal range",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 2,
+        "thresholds": {
+          "good": 500,
+          "warning": 1000
+        },
+        "pageUrl": "http://127.0.0.1:37729/advanced/duplicate-b"
+      },
+      "weight": 7
+    },
+    "expectedDynamic": true,
+    "intentionalImprovement": false
+  },
+  {
+    "scenario": "render-crawl",
+    "ruleId": "technical-404-page",
+    "pageUrl": "http://127.0.0.1:37729/advanced/crawl",
+    "fields": [
+      "details"
+    ],
+    "reference": {
+      "ruleId": "technical-404-page",
+      "status": "fail",
+      "message": "404 page appears to be a default server error page",
+      "score": 0,
+      "details": {
+        "testUrl": "http://127.0.0.1:37729/seo-audit-test-nonexistent-page-5dy19xchmh",
+        "statusCode": 404,
+        "isCustom": false,
+        "hasNavigation": false,
+        "hasHelpfulContent": false,
+        "indicators": [
+          "Has title tag"
+        ],
+        "issues": [
+          "Missing navigation elements",
+          "Limited content on error page",
+          "Appears to be a default server error page",
+          "Missing helpful content (search, suggestions, contact info)"
+        ],
+        "pageUrl": "http://127.0.0.1:37729/advanced/crawl"
+      },
+      "weight": 1
+    },
+    "native": {
+      "ruleId": "technical-404-page",
+      "status": "fail",
+      "message": "404 page appears to be a default server error page",
+      "score": 0,
+      "details": {
+        "testUrl": "http://127.0.0.1:37729/seo-audit-test-nonexistent-page-fede042fb7acd6cf",
+        "statusCode": 404,
+        "isCustom": false,
+        "hasNavigation": false,
+        "hasHelpfulContent": false,
+        "indicators": [
+          "Has title tag"
+        ],
+        "issues": [
+          "Missing navigation elements",
+          "Limited content on error page",
+          "Appears to be a default server error page",
+          "Missing helpful content (search, suggestions, contact info)"
+        ],
+        "pageUrl": "http://127.0.0.1:37729/advanced/crawl"
+      },
+      "weight": 1
+    },
+    "expectedDynamic": true,
+    "intentionalImprovement": false
+  },
+  {
+    "scenario": "render-crawl",
+    "ruleId": "technical-404-page",
+    "pageUrl": "http://127.0.0.1:37729/advanced/duplicate-a",
+    "fields": [
+      "details"
+    ],
+    "reference": {
+      "ruleId": "technical-404-page",
+      "status": "fail",
+      "message": "404 page appears to be a default server error page",
+      "score": 0,
+      "details": {
+        "testUrl": "http://127.0.0.1:37729/seo-audit-test-nonexistent-page-5dy19xchmh",
+        "statusCode": 404,
+        "isCustom": false,
+        "hasNavigation": false,
+        "hasHelpfulContent": false,
+        "indicators": [
+          "Has title tag"
+        ],
+        "issues": [
+          "Missing navigation elements",
+          "Limited content on error page",
+          "Appears to be a default server error page",
+          "Missing helpful content (search, suggestions, contact info)"
+        ],
+        "pageUrl": "http://127.0.0.1:37729/advanced/duplicate-a"
+      },
+      "weight": 1
+    },
+    "native": {
+      "ruleId": "technical-404-page",
+      "status": "fail",
+      "message": "404 page appears to be a default server error page",
+      "score": 0,
+      "details": {
+        "testUrl": "http://127.0.0.1:37729/seo-audit-test-nonexistent-page-4c9e631a77d20b06",
+        "statusCode": 404,
+        "isCustom": false,
+        "hasNavigation": false,
+        "hasHelpfulContent": false,
+        "indicators": [
+          "Has title tag"
+        ],
+        "issues": [
+          "Missing navigation elements",
+          "Limited content on error page",
+          "Appears to be a default server error page",
+          "Missing helpful content (search, suggestions, contact info)"
+        ],
+        "pageUrl": "http://127.0.0.1:37729/advanced/duplicate-a"
+      },
+      "weight": 1
+    },
+    "expectedDynamic": true,
+    "intentionalImprovement": false
+  },
+  {
+    "scenario": "render-crawl",
+    "ruleId": "technical-404-page",
+    "pageUrl": "http://127.0.0.1:37729/advanced/duplicate-b",
+    "fields": [
+      "details"
+    ],
+    "reference": {
+      "ruleId": "technical-404-page",
+      "status": "fail",
+      "message": "404 page appears to be a default server error page",
+      "score": 0,
+      "details": {
+        "testUrl": "http://127.0.0.1:37729/seo-audit-test-nonexistent-page-5dy19xchmh",
+        "statusCode": 404,
+        "isCustom": false,
+        "hasNavigation": false,
+        "hasHelpfulContent": false,
+        "indicators": [
+          "Has title tag"
+        ],
+        "issues": [
+          "Missing navigation elements",
+          "Limited content on error page",
+          "Appears to be a default server error page",
+          "Missing helpful content (search, suggestions, contact info)"
+        ],
+        "pageUrl": "http://127.0.0.1:37729/advanced/duplicate-b"
+      },
+      "weight": 1
+    },
+    "native": {
+      "ruleId": "technical-404-page",
+      "status": "fail",
+      "message": "404 page appears to be a default server error page",
+      "score": 0,
+      "details": {
+        "testUrl": "http://127.0.0.1:37729/seo-audit-test-nonexistent-page-679348cdfec5daba",
+        "statusCode": 404,
+        "isCustom": false,
+        "hasNavigation": false,
+        "hasHelpfulContent": false,
+        "indicators": [
+          "Has title tag"
+        ],
+        "issues": [
+          "Missing navigation elements",
+          "Limited content on error page",
+          "Appears to be a default server error page",
+          "Missing helpful content (search, suggestions, contact info)"
+        ],
+        "pageUrl": "http://127.0.0.1:37729/advanced/duplicate-b"
+      },
+      "weight": 1
+    },
+    "expectedDynamic": true,
+    "intentionalImprovement": false
+  },
+  {
+    "scenario": "render-crawl",
+    "ruleId": "technical-timeout",
+    "pageUrl": "http://127.0.0.1:37729/advanced/duplicate-a",
+    "fields": [
+      "message",
+      "details"
+    ],
+    "reference": {
+      "ruleId": "technical-timeout",
+      "status": "pass",
+      "message": "Page response time is 1ms",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 1,
+        "pageUrl": "http://127.0.0.1:37729/advanced/duplicate-a"
+      },
+      "weight": 8
+    },
+    "native": {
+      "ruleId": "technical-timeout",
+      "status": "pass",
+      "message": "Page response time is 2ms",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 2.0,
+        "pageUrl": "http://127.0.0.1:37729/advanced/duplicate-a"
+      },
+      "weight": 8
+    },
+    "expectedDynamic": true,
+    "intentionalImprovement": false
+  },
+  {
+    "scenario": "render-crawl",
+    "ruleId": "technical-timeout",
+    "pageUrl": "http://127.0.0.1:37729/advanced/duplicate-b",
+    "fields": [
+      "message",
+      "details"
+    ],
+    "reference": {
+      "ruleId": "technical-timeout",
+      "status": "pass",
+      "message": "Page response time is 1ms",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 1,
+        "pageUrl": "http://127.0.0.1:37729/advanced/duplicate-b"
+      },
+      "weight": 8
+    },
+    "native": {
+      "ruleId": "technical-timeout",
+      "status": "pass",
+      "message": "Page response time is 2ms",
+      "score": 100,
+      "details": {
+        "responseTimeMs": 2.0,
+        "pageUrl": "http://127.0.0.1:37729/advanced/duplicate-b"
+      },
+      "weight": 8
+    },
+    "expectedDynamic": true,
+    "intentionalImprovement": false
+  }
+]

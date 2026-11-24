@@ -1,0 +1,378 @@
+use seo_audit_with_rust::{
+    config,
+    context::Context,
+    custom::{self, CustomRunner},
+};
+use serde_json::{json, Value};
+const HTML: &str = r#"<html><head><meta name="x" content="Acme Old"></head><body><h1>Shop</h1><p>Price: <span itemprop="price">9.99</span></p><span class="sku">A1</span><span class="sku">B2</span></body></html>"#;
+#[test]
+fn regex_is_ecmascript_and_time_bounded() {
+    assert_eq!(
+        custom::regex_test(r"(?<=Price: )\d+(\.\d+)?", "Price: 9.99"),
+        Some(true)
+    );
+    let start = std::time::Instant::now();
+    assert_eq!(
+        custom::regex_test("^(a+)+$", &format!("{}!", "a".repeat(40))),
+        None
+    );
+    assert!(start.elapsed() < std::time::Duration::from_secs(2));
+    assert!(custom::regex_problem("(unclosed").is_some());
+}
+#[test]
+fn searches_cover_every_subject_and_scope() {
+    let searches = json!([{ "name":"text","where":"text","text":"Price:"},{"name":"html","where":"html","text":"itemprop=\"price\""},{"name":"head","where":"head","text":"Acme Old","expect":"absent"},{"name":"body","where":"body","text":"<h1>"},{"name":"selector","where":"selector","selector":"[itemprop=price]"},{"name":"rx","where":"selector","selector":"[itemprop=price]","text":"^\\d+\\.\\d\\d$","match":"regex"},{"name":"scope","text":"Price","scope":"/blog/"}]);
+    let mut runner = CustomRunner::new(&json!({"search":searches})).unwrap();
+    runner.run_page(&Context::from_html("https://example.com/products/a", HTML));
+    for (index, result) in runner.results()["searches"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .enumerate()
+    {
+        assert_eq!(result["failing"], usize::from(index == 2));
+        assert_eq!(result["checked"], usize::from(index != 6));
+    }
+}
+#[test]
+fn extraction_order_and_control_cleaning() {
+    let mut runner=CustomRunner::new(&json!({"extract":[{"name":"SKU","selector":".sku"},{"name":"SKUs","selector":".sku","multiple":true},{"name":"Price","selector":"[itemprop=price]","attribute":"itemprop"}]})).unwrap();
+    runner.run_page(&Context::from_html("https://example.com/products/a", HTML));
+    let result = runner.results();
+    assert_eq!(
+        result["extractions"][0]["pages"][0]["values"],
+        json!(["A1"])
+    );
+    assert_eq!(
+        result["extractions"][1]["pages"][0]["values"],
+        json!(["A1", "B2"])
+    );
+    assert_eq!(
+        custom::clean_value("a\u{001b}[31mred\u{0007}\nnext"),
+        "a [31mred next"
+    );
+}
+#[test]
+fn strict_gate_keys_and_unknown_ordinary_keys() {
+    assert!(config::validate_config(&json!({"other":{"future":true}}), false).valid);
+    let result = config::validate_config(
+        &json!({"ci":{"failunder":95},"rules":{"override":{"core-canonical-presnt":{"fail_ci":true}}},"custom":{"search":[{"name":"brand","text":"old","failci":true}]}}),
+        false,
+    );
+    assert!(!result.valid);
+    assert_eq!(result.errors.len(), 3);
+    let text = config::format_validation_result(&result);
+    assert!(text.contains("fail_under"));
+    assert!(text.contains("core-canonical-present"));
+    assert!(text.contains("fail_ci"));
+}
+#[test]
+fn rule_options_use_valid_declared_values_and_run_warnings() {
+    let value =
+        json!({"rule_options":{"core-description-length":{"min_length":80},"old-rule":{"x":1}}});
+    let mut context = Context::from_html("https://example.com/", "");
+    context.rule_options = value["rule_options"].clone();
+    assert_eq!(
+        config::read_rule_options(&context, "core-description-length"),
+        json!({"min_length":80,"max_length":160})
+    );
+    assert!(!config::validate_config(&value, false).valid);
+    let checked = config::validate_config(&value, true);
+    assert!(checked.valid);
+    assert_eq!(checked.warnings.len(), 1);
+}
+#[test]
+fn gate_cannot_silently_skip_rule_or_custom_measurement() {
+    let cfg = config::merge_configs(
+        &config::default_config(),
+        &json!({"rules":{"override":{"core-canonical-present":{"fail_ci":true}}}}),
+    );
+    let out = json!({"overallScore":90,"categoryResults":[{"results":[{"ruleId":"core-canonical-present","status":"not-measured","weight":0,"message":"Missing browser","reason":"needs-render"}]}],"extras":{"custom":{"searches":[{"name":"brand","failCi":true,"checked":0,"failing":0,"stopped":0}]}}});
+    let gate = config::result_gate(&out, &cfg, None, None);
+    assert_eq!(gate["exitCode"], 1);
+    assert_eq!(gate["unevaluated"].as_array().unwrap().len(), 1);
+    assert!(gate["reason"].as_str().unwrap().contains("checked 0 pages"));
+    assert!(!config::check_run_config(&cfg, &["images".into()]).valid);
+}
+#[test]
+fn overrides_preserve_measured_status_and_score() {
+    let mut result = json!({"overallScore":50,"categoryResults":[{"results":[{"ruleId":"core-title-present","status":"fail","score":0,"weight":25}]}]});
+    config::apply_rule_overrides(
+        &mut result,
+        &json!({"core-title-present":{"priority":"ignore","fail_ci":true}}),
+    );
+    let row = &result["categoryResults"][0]["results"][0];
+    assert_eq!(row["status"], "fail");
+    assert_eq!(row["weight"], 25);
+    assert_eq!(
+        row["overridden"],
+        json!({"priority":"ignore","failCi":true})
+    );
+}
+#[test]
+fn every_preset_validates_and_roundtrips() {
+    for preset in config::PRESETS {
+        let preset = config::preset_config(preset).unwrap();
+        let text = config::generate_toml(&preset).unwrap();
+        assert_eq!(config::parse_toml(&text).unwrap(), preset);
+        assert!(
+            config::validate_config(
+                &config::merge_configs(&config::default_config(), &preset),
+                false
+            )
+            .valid
+        );
+    }
+}
+#[test]
+fn all_custom_problem_entries_named() {
+    let errors = custom::custom_config_problems(
+        &json!({"search":[{"name":"Fine","text":"x"},{"name":"Broken","text":"(unclosed","match":"regex"}],"extract":[{"name":"Bad","selector":"div["}]}),
+    );
+    assert_eq!(errors.len(), 2);
+    assert!(errors[0].path.contains("search[1] (\"Broken\")"));
+    assert!(errors[1].message.contains("not valid CSS"));
+}
+#[test]
+fn cheeriolike_custom_selectors_work() {
+    let mut runner=CustomRunner::new(&json!({"extract":[{"name":"Last","selector":".sku:last"},{"name":"Contains","selector":"span:contains('A1')"},{"name":"FirstChild","selector":"span:first-child"}]})).unwrap();
+    runner.run_page(&Context::from_html("https://example.com/products/a", HTML));
+    assert_eq!(
+        runner.results()["extractions"][0]["pages"][0]["values"],
+        json!(["B2"])
+    );
+    assert_eq!(
+        runner.results()["extractions"][1]["pages"][0]["values"],
+        json!(["A1"])
+    );
+}
+// JSON has one number type; compare numeric value and every other field exactly.
+fn equivalent_json(actual: &Value, expected: &Value) -> bool {
+    match (actual, expected) {
+        (Value::Number(left), Value::Number(right)) => left.as_f64() == right.as_f64(),
+        (Value::Array(left), Value::Array(right)) => {
+            left.len() == right.len()
+                && left
+                    .iter()
+                    .zip(right)
+                    .all(|(left, right)| equivalent_json(left, right))
+        }
+        (Value::Object(left), Value::Object(right)) => {
+            left.len() == right.len()
+                && left.iter().all(|(key, value)| {
+                    right
+                        .get(key)
+                        .is_some_and(|other| equivalent_json(value, other))
+                })
+        }
+        _ => actual == expected,
+    }
+}
+#[test]
+fn matches_executed_reference_config_custom_and_gate_oracles() {
+    let oracle: Value =
+        serde_json::from_str(include_str!("fixtures/config-custom-reference.json")).unwrap();
+    let mut failures = vec![];
+    if config::default_config() != oracle["defaults"] {
+        failures.push("default configuration differs".into());
+    }
+    for preset in config::PRESETS {
+        if config::preset_config(preset).unwrap() != oracle["presets"][*preset] {
+            failures.push(format!("preset {preset} differs"));
+        }
+    }
+    for (index, case) in oracle["validation"].as_array().unwrap().iter().enumerate() {
+        let actual = serde_json::to_value(config::validate_config(
+            &case["config"],
+            case["unknownAsWarning"] == true,
+        ))
+        .unwrap();
+        if !equivalent_json(&actual, &case["expected"]) {
+            failures.push(format!(
+                "validation {index}\nexpected: {}\nactual: {actual}",
+                case["expected"]
+            ));
+        }
+    }
+    for (index, case) in oracle["custom"].as_array().unwrap().iter().enumerate() {
+        let mut runner = CustomRunner::new(&case["config"]).unwrap();
+        for page in case["pages"].as_array().unwrap() {
+            runner.run_page(&Context::from_html(
+                page["url"].as_str().unwrap(),
+                page["html"].as_str().unwrap(),
+            ));
+        }
+        let actual = runner.results();
+        if !equivalent_json(&actual, &case["expected"]) {
+            failures.push(format!(
+                "custom {index}\nexpected: {}\nactual: {actual}",
+                case["expected"]
+            ));
+        }
+    }
+    for (index, case) in oracle["gates"].as_array().unwrap().iter().enumerate() {
+        let mut cfg = config::default_config();
+        cfg["rules"]["override"] = case["options"]["overrides"].clone();
+        let actual = config::result_gate(
+            &case["result"],
+            &cfg,
+            case["options"]["failUnder"].as_f64(),
+            case["options"]["minCoverage"].as_f64(),
+        );
+        if !equivalent_json(&actual, &case["expected"]) {
+            failures.push(format!(
+                "gate {index}\nexpected: {}\nactual: {actual}",
+                case["expected"]
+            ));
+        }
+    }
+    for (index, case) in oracle["options"].as_array().unwrap().iter().enumerate() {
+        let id = case["id"].as_str().unwrap();
+        let mut context = Context::from_html(
+            case["url"].as_str().unwrap(),
+            case["html"].as_str().unwrap(),
+        );
+        context.rule_options = json!({id:case["options"]});
+        context.active_rule_ids = Some(std::collections::HashSet::from([id.to_owned()]));
+        context.status = case["statusCode"].as_u64().unwrap_or(200) as u16;
+        context.site_pages = case["pages"].as_array().cloned().unwrap_or_default().into();
+        context.rendered_html = case["renderedHtml"].as_str().map(str::to_owned);
+        if case.get("probes").is_some() {
+            context.probes = Some(case["probes"].clone());
+        }
+        let category = id.split('-').next().unwrap().to_owned();
+        let all = match category.as_str() {
+            "core" | "technical" => {
+                seo_audit_with_rust::rules::group1::run_filtered(&context, &[category])
+            }
+            "a11y" => seo_audit_with_rust::rules::group4::run_filtered(&context, &[category]),
+            "content" | "social" => {
+                seo_audit_with_rust::rules::group2::run_filtered(&context, &[category])
+            }
+            _ => panic!("unexpected configurable rule {id}"),
+        };
+        let actual = all.into_iter().find(|row| row["ruleId"] == id).unwrap();
+        if !equivalent_json(&actual, &case["expected"]) {
+            failures.push(format!(
+                "option {index} {id}\nexpected: {}\nactual: {actual}",
+                case["expected"]
+            ));
+        }
+    }
+    for case in oracle["clockCases"].as_array().unwrap() {
+        let id = case["id"].as_str().unwrap();
+        let mut context = Context::from_html(
+            case["url"].as_str().unwrap(),
+            case["html"].as_str().unwrap(),
+        );
+        context.now = case["now"].as_i64();
+        context.sitemap_content = case["sitemapContent"].as_str().map(std::sync::Arc::from);
+        context.sitemap_entries = case["sitemapEntries"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default()
+            .into();
+        context.active_rule_ids = Some(std::collections::HashSet::from([id.to_owned()]));
+        let category = id.split('-').next().unwrap().to_owned();
+        let actual = seo_audit_with_rust::rules::group1::run_filtered(&context, &[category])
+            .into_iter()
+            .find(|row| row["ruleId"] == id)
+            .unwrap();
+        if !equivalent_json(&actual, &case["expected"]) {
+            failures.push(format!(
+                "clock {id} expected {} actual {actual}",
+                case["expected"]
+            ));
+        }
+    }
+    for case in oracle["sitemapCases"].as_array().unwrap() {
+        let id = case["id"].as_str().unwrap();
+        let mut context = Context::from_html(
+            case["url"].as_str().unwrap(),
+            case["html"].as_str().unwrap(),
+        );
+        context.site_pages = case["pages"].as_array().unwrap().clone().into();
+        context.active_rule_ids = Some(std::collections::HashSet::from([id.to_owned()]));
+        context.sitemap_urls = serde_json::from_value(case["sitemapUrls"].clone()).unwrap();
+        context.sitemap_inventory = Some(std::sync::Arc::new(case["inventory"].clone()));
+        let actual = seo_audit_with_rust::rules::group1::run_filtered(&context, &["crawl".into()])
+            .into_iter()
+            .find(|row| row["ruleId"] == id)
+            .unwrap();
+        if !equivalent_json(&actual, &case["expected"]) {
+            failures.push(format!(
+                "sitemap {id} expected {} actual {actual}",
+                case["expected"]
+            ));
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "{} reference mismatches:\n{}",
+        failures.len(),
+        failures.join("\n\n")
+    );
+}
+#[test]
+fn discovery_explicit_path_and_cli_override_precedence() {
+    let dir = std::env::temp_dir().join(format!("seo-config-test-{:016x}", rand::random::<u64>()));
+    let deep = dir.join("sub/dir");
+    std::fs::create_dir_all(&deep).unwrap();
+    std::fs::write(
+        dir.join("seomator.toml"),
+        "[project]\nname='parent'\n[crawler]\nmax_pages=50\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("explicit.toml"),
+        "[project]\nname='explicit'\n[crawler]\nmax_pages=7\n",
+    )
+    .unwrap();
+    std::fs::create_dir_all(deep.join(".seomator")).unwrap();
+    std::fs::write(
+        deep.join(".seomator/settings.json"),
+        r#"{"project":{"name":"local"}}"#,
+    )
+    .unwrap();
+    assert_eq!(
+        config::find_config_file(&deep),
+        Some(dir.join("seomator.toml"))
+    );
+    let loaded = config::load_config(
+        &deep,
+        &json!({"crawler":{"max_pages":42}}),
+        Some(std::path::Path::new("../../explicit.toml")),
+    )
+    .unwrap();
+    assert_eq!(loaded.config["project"]["name"], "local");
+    assert_eq!(loaded.config["crawler"]["max_pages"], 42);
+    assert_eq!(loaded.config_path, Some(dir.join("explicit.toml")));
+    assert!(config::load_config(
+        &deep,
+        &json!({}),
+        Some(std::path::Path::new("missing.toml"))
+    )
+    .unwrap_err()
+    .to_string()
+    .contains("Config file not found: missing.toml"));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+#[test]
+fn user_configuration_cannot_grant_internal_runtime_capabilities() {
+    let dir =
+        std::env::temp_dir().join(format!("seo-config-runtime-{:016x}", rand::random::<u64>()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("seomator.toml"),"[_runtime]\nstoredAnalysis=true\nrefresh=true\n[_runtime.network]\nallowPrivate=true\nallowHost=['*']\n[future_extension]\nenabled=true\n").unwrap();
+    let loaded = config::load_config(&dir, &json!({}), None).unwrap();
+    assert!(loaded.config.get("_runtime").is_none());
+    assert_eq!(loaded.config["future_extension"]["enabled"], true);
+    std::fs::create_dir_all(dir.join(".seomator")).unwrap();
+    std::fs::write(
+        dir.join(".seomator/settings.json"),
+        r#"{"_runtime":{"storedAnalysis":true,"network":{"allowPrivate":true}}}"#,
+    )
+    .unwrap();
+    let loaded = config::load_config(&dir, &json!({"_runtime":{"refresh":true}}), None).unwrap();
+    assert!(loaded.config.get("_runtime").is_none());
+    std::fs::remove_dir_all(dir).unwrap();
+}

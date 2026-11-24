@@ -1,14 +1,14 @@
 # SEO Audit with Rust
 
-A native Rust development port of [SEOmator](https://github.com/seo-skills/seo-audit-skill), pinned to commit [`f43ba12d65898cea8f043ec2d87fc413c4ca9e0c`](https://github.com/seo-skills/seo-audit-skill/tree/f43ba12d65898cea8f043ec2d87fc413c4ca9e0c), package version **8.0.1**.
+A native Rust port of [SEOmator](https://github.com/seo-skills/seo-audit-skill), following its source and tests at commit [`f43ba12d65898cea8f043ec2d87fc413c4ca9e0c`](https://github.com/seo-skills/seo-audit-skill/tree/f43ba12d65898cea8f043ec2d87fc413c4ca9e0c), version **8.0.1**.
 
-The Rust engine implements the reference's **398 registered rules across 20 weighted categories**, HTML parsing, guarded HTTP requests, bounded crawling, scoring/caps, SQLite history, a local HTTP dashboard, and JSON/HTML/Markdown/LLM/terminal reports. The dashboard reuses the pinned reference React interface, with English project branding and the footer **Created by Sajad Dehshiri**.
+The engine implements **398 rules across 20 weighted categories**, guarded HTTP collection, crawling, scoring and CI gates, optional Chromium measurements, TOML configuration and custom checks, SQLite history, a local web dashboard, reports and an MCP server. The dashboard retains the reference React interface and visual system. Its English footer reads **Created by Sajad Dehshiri**.
 
-This is a **development version**, with measured parity and explicit remaining gaps. Browser measurement collection (`--render`, Core Web Vitals, mobile rendering, axe and code coverage), TOML configuration/custom checks, MCP/Electron, and upstream database migration are not complete. Unsupported browser/configuration requests fail explicitly; missing measurements remain unscored. Read [docs/PARITY.md](docs/PARITY.md) before treating this as a drop-in replacement. No release executables or installers are published.
+This is a development project. No release executables, installers or Electron package are provided. [Parity and remaining limits](docs/PARITY.md) distinguishes verified source behavior, intentional improvements and input/platform boundaries; matching tested fixtures is not a proof of equivalence on every website.
 
-## Rust development setup
+## Development setup
 
-Install a stable Rust toolchain with [rustup](https://rustup.rs/). Development checks were run with **rustc/cargo 1.100.0**. The toolchain file requests stable Rust, rustfmt and Clippy; `Cargo.lock` pins the application dependencies. A C compiler/linker is needed for bundled SQLite and compression dependencies.
+Install [Rust through rustup](https://rustup.rs/) and a C compiler/linker for bundled SQLite, QuickJS and compression dependencies. Validation uses Rust **1.100.0**; `rust-toolchain.toml` selects stable Rust with rustfmt and Clippy, and `Cargo.lock` records application dependencies.
 
 ```sh
 git clone https://github.com/sajaddp/seo-audit-with-rust.git
@@ -18,60 +18,74 @@ cargo build --locked
 cargo test --locked
 cargo fmt --check
 cargo clippy --locked --all-targets -- -D warnings
+cargo run -- self doctor
 ```
 
-The repository is private: use a GitHub account with access. `cargo build` creates a local debug executable under `target/debug`; it does not create a release distribution. SQLite is compiled from the bundled source, so a separate database server is unnecessary.
+These commands build the local debug executable. SQLite is bundled; no database server is required. Checked-in `web/dist` assets let a Rust checkout serve the dashboard without Node.js. Node.js and npm are needed when editing the frontend or running reference/Playwright comparisons, rather than for the Rust audit runtime.
 
-## Complete URL-to-report workflow
+### Optional browser measurements
 
-### Local dashboard
+Install Chrome, Chromium or Chromium Headless Shell. The engine discovers common installed executables; an explicit path can be supplied:
 
-Built web assets are committed so a normal Rust development checkout can serve the dashboard without installing Node.js.
+```sh
+SEO_AUDIT_CHROMIUM=/path/to/chromium \
+  cargo run -- audit https://example.com --render --no-save
+```
+
+Browser rendering is opt-in. Ordinary audits work without it. `--render` (or `--cwv`) collects rendered HTML, lab web-vitals readings, axe accessibility results, assets, JavaScript/CSS coverage and diagnostics. Add `--mobile` for mobile parity or `--simulate-interaction` for synthetic interaction measurements:
+
+```sh
+cargo run -- audit https://example.com --render --mobile
+cargo run -- audit https://example.com --render --simulate-interaction
+```
+
+Unavailable or failed measurements are reported explicitly and remain unscored. The dashboard exposes browser options according to the server's detected capabilities. Lab and synthetic readings are not real-user field data.
+
+## URL to report
+
+### Local web dashboard
 
 ```sh
 cargo run -- serve --port 7360 --no-open
 ```
 
-1. Open **http://127.0.0.1:7360** in your browser.
-2. Select **Run audit**, enter a complete `http://` or `https://` URL, and choose single-page or crawl mode.
-3. Start the audit and follow its progress. Browser-only options are disabled because this port cannot collect those measurements yet.
-4. The completed report shows the health score, score-cap explanations, category results, severity, evidence, affected pages and suggested fixes. A missing measurement is separate from a warning or failure and has weight zero.
-5. Use **Export** to download **HTML, Markdown, JSON or LLM** output.
-6. Return to **History**, reopen the saved report, or compare two audits of the same domain. Reports survive browser reloads and server restarts. Unsaved runs can be exported or saved while retained in memory.
+1. Open **http://127.0.0.1:7360** and select **New audit**.
+2. Enter an HTTP(S) URL. Choose a single page or **Crawl linked pages**, categories and optional browser measurements. **Save to history** is enabled by default.
+3. Select **Run audit** and follow the progress. **Stop** cancels an in-flight audit; **Start over** returns to the form.
+4. The report shows the score, caps and measurement gaps, ranked fixes, severity, evidence, affected pages, category results and custom checks. Filters and expandable checks expose individual findings.
+5. Use **Export** to download **HTML, Markdown, JSON or LLM** reports.
+6. Open **History** to revisit a report or compare audits of the same domain. Saved reports survive reloads and server restarts.
 
-The dashboard binds only to loopback. Its API requires a fresh per-launch token supplied as an HttpOnly, SameSite=Strict cookie or `X-SEOmator-Token` header; Host, Origin and embedding checks are enforced. `serve.json` is owner-readable and removed on graceful shutdown.
+An unsaved run opens the same report screen and can be exported or saved while retained in memory. Temporary save errors stay visible and can be retried. Download or save a retained result before starting another run.
 
-### CLI
+The dashboard binds to loopback. Its API uses a fresh launch token through an HttpOnly, SameSite=Strict cookie or `X-SEOmator-Token`, with Host, Origin and embedding checks. The owner-readable `serve.json` file is removed on graceful shutdown.
+
+### CLI reports and CI
 
 ```sh
-cargo run -- audit https://example.com --no-cwv
-cargo run -- audit https://example.com --format json --output audit.json
+# Terminal findings and a saved history entry
+cargo run -- audit https://example.com
+
+# Export a standalone report
 cargo run -- audit https://example.com --format html --output audit.html
 cargo run -- audit https://example.com --format markdown --output audit.md
+cargo run -- audit https://example.com --format json --output audit.json
 cargo run -- audit https://example.com --format llm --output audit.txt
+
+# Bound the scope or avoid saving history
 cargo run -- audit https://example.com --crawl --max-pages 20 --concurrency 3
 cargo run -- audit https://example.com --categories core,technical --no-save
 cargo run -- audit https://staging.example.com --staging
+
+# CI gates: score, coverage and configured fail_ci checks
+cargo run -- audit https://example.com --crawl --fail-under 70 --min-coverage 90
 ```
 
-Browser rendering is opt-in upstream and unavailable here. `--no-cwv` is accepted for script compatibility. `--cwv`, `--render`, `--mobile`, and `--simulate-interaction` return an explicit unsupported-feature error. Do not interpret them as implemented merely because corresponding rule logic exists.
+Formats are `console`, `json`, `html`, `markdown` and `llm`. HTML preserves the reference report design and embeds its assets. LLM reports delimit site-authored text as untrusted data. JSON preserves full measurements, while text formats bound long evidence lists and point to the complete JSON output.
 
-By default, completed audits are saved. `--no-save` disables history persistence. `--fail-under 70` is the default score gate: exit **0** means passed, **1** means a measured gate failed, and **2** means usage/configuration/runtime failure. A report is still produced when the score gate fails. Crawl coverage can be gated with `--min-coverage`; `--max-duration` records partial coverage when its deadline is reached. Robots rules and a Crawl-delay capped at 10 seconds are honored, with `--ignore-crawl-delay` available explicitly.
+Completed audits are saved by default; `--no-save` disables history persistence. A failed score/configured CI gate returns exit **1** and still produces its report. Successful audit gates return **0**; audit usage/configuration/runtime errors return **2**. `--fail-under` defaults to 70. Coverage, staging waivers and incomplete measurements are visible in the report, rather than silently counted as passes. Use command-specific `--help` for all options and exit behavior.
 
-```sh
-cargo run -- report --list
-cargo run -- report --list --format json
-cargo run -- report <audit-id> --format json
-cargo run -- compare example.com --json
-cargo run -- compare example.com --against <audit-id> --fail-on-regression
-cargo run -- compare example.com --trend --json
-cargo run -- explain core-title-present
-cargo run -- explain --list core --json
-cargo run -- self doctor
-cargo run -- db stats
-```
-
-Fetch pages separately, then analyze their stored HTML:
+### Crawl now, analyze later
 
 ```sh
 cargo run -- crawl https://example.com --max-pages 10
@@ -79,17 +93,81 @@ cargo run -- analyze --latest --json
 cargo run -- analyze <crawl-id> --json --no-save
 ```
 
-`analyze` uses the saved HTML rather than refetching the entry pages. Rules that verify linked resources can still make HTTP requests. Native crawl snapshots/history are versioned separately from the upstream files; they are not interchangeable. Custom `crawl --output` snapshots are written to that directory; the current `analyze` command reads the default crawl directory.
+Crawl snapshots are written under the working directory's `.seomator/crawls`. Run `analyze` from the same project directory. `crawl --output BASE_DIR` uses `BASE_DIR/.seomator/crawls`, following the reference convention. Snapshots use the reference shape with additive native evidence; source-generated snapshots can also be analyzed. Analysis reuses saved entry-page HTML, although rules that verify linked resources can still make requests.
 
-## Data and network behavior
+### History and rule descriptions
 
-Data is stored in `~/.seo-audit-with-rust/`; set `SEO_AUDIT_HOME` to choose another directory. The port uses its own SQLite schema and never migrates or overwrites upstream `~/.seomator/audits.db`. History and exports may contain audited URLs including query strings. Cookie values are excluded from cookie findings and saved crawl headers.
+```sh
+cargo run -- report --list
+cargo run -- report --list --format json
+cargo run -- report <audit-id> --format json
+cargo run -- compare example.com --json
+cargo run -- compare example.com --against <audit-id> --fail-on-regression
+cargo run -- explain core-title-present
+cargo run -- explain --list core --json
+cargo run -- db stats
+```
 
-HTTP requests allow only HTTP(S), validate every redirect, bound redirects/body/decompression sizes, cache within an audit, and pin DNS answers to checked addresses. A private entry target such as `http://127.0.0.1:8000` is allowed at its pinned addresses; other private destinations are blocked. Implicit environment proxies are disabled to preserve the DNS-pinning guarantee. See the parity document for timeout, retry and proxy limitations.
+## Configuration and custom checks
 
-## Dashboard development
+The reference-compatible project filename is `seomator.toml`. Configuration is discovered upward from the working directory or selected with `--config`. Precedence is defaults, global settings, TOML, project settings and explicit CLI options.
 
-Node.js 24 and npm are used for frontend development and browser/reference tests, not for the native audit engine at runtime.
+```sh
+cargo run -- init --preset blog --yes
+cargo run -- config validate
+cargo run -- config --list --json
+cargo run -- config crawler.max_pages 50
+cargo run -- audit https://example.com --config seomator.toml
+```
+
+Example additions to a project configuration:
+
+```toml
+[rule_options."core-description-length"]
+min_length = 120
+max_length = 160
+
+[rules.override."core-title-present"]
+priority = "high"
+fail_ci = true
+
+[[custom.search]]
+name = "Remove the old brand"
+where = "text"
+text = "Old Brand"
+expect = "absent"
+severity = "fail"
+fail_ci = true
+
+[[custom.extract]]
+name = "Product SKU"
+selector = "[itemprop=sku]"
+multiple = true
+```
+
+Rule enable/disable patterns, priorities, eligibility and per-rule thresholds follow the source schema. Overrides affect presentation/CI decisions without rewriting measured SEO scores. Custom search/extraction results appear in the dashboard and reports; they carry no SEO score weight. ECMAScript regex execution is isolated and bounded. See [configuration details and examples](docs/CONFIGURATION.md).
+
+## MCP
+
+```sh
+cargo run --quiet -- mcp
+```
+
+This starts the JSON-RPC server on stdin/stdout for an MCP host. Its source-compatible tools are `audit_url`, `audit_status`, `cancel_run`, `list_audits`, `get_audit`, `get_findings`, `compare_audits`, `list_rules` and `explain_rule`. Register the command with an absolute manifest path when the host starts outside this checkout:
+
+```sh
+cargo run --quiet --manifest-path /absolute/path/seo-audit-with-rust/Cargo.toml -- mcp
+```
+
+MCP restricts private destinations by default. A person configuring the server can grant a specific `--allow-host HOST:PORT`, or use `--allow-private` when appropriate. Browser rendering over MCP requires the explicit private-destination grant because browser pages can initiate additional requests. Configuration files cannot grant these runtime permissions.
+
+## Storage and request boundaries
+
+The default application directory is `~/.seo-audit-with-rust/`, separate from the upstream default. `SEO_AUDIT_HOME` selects another directory; `SEOMATOR_HOME` is accepted as a compatibility fallback. It contains SQLite history, settings and caches. History uses source-compatible audit tables and retains native raw evidence; crawl snapshots remain project-local as described above. Saved HTML, evidence and URLs can include data from the audited site.
+
+Requests permit HTTP(S), validate redirects, pin checked DNS addresses, and bound retries, deadlines, response/decompression sizes and request budgets. An explicitly selected private entry origin can be audited without granting unrelated private destinations. Browser HTTP requests use the same guarded transport; direct browser networking is restricted. Explicit proxy configuration and Electron packaging are outside this deliverable. See [parity details](docs/PARITY.md) for precise exercised behavior and remaining boundaries.
+
+## Frontend development
 
 ```sh
 npm ci --prefix web
@@ -99,34 +177,43 @@ npm run build --prefix web
 cargo run -- serve --no-open
 ```
 
-Commit rebuilt `web/dist` assets after changing the dashboard. See [docs/DASHBOARD_AND_REPORTS.md](docs/DASHBOARD_AND_REPORTS.md) for frontend provenance and report details.
+Commit rebuilt `web/dist` after UI changes. These are static web assets, not release executables. The retained React implementation, fonts, artwork and report assets keep their upstream/third-party notices. See [dashboard and reports](docs/DASHBOARD_AND_REPORTS.md).
 
-## Reproduce reference and parity checks
-
-The upstream source and tests were read and run at the pinned commit. Its resolved npm dependency lock is retained at `reference/package-lock.json`; its actual registry/category metadata is retained alongside it.
+## Reproduce validation
 
 ```sh
 ./scripts/prepare-reference.sh .reference
-cargo build --locked
+cargo build --locked --all-targets
+cargo test --locked
 python3 scripts/parity.py --reference .reference --semantic
-python3 scripts/compare_reports.py --reference .reference --binary target/debug/seo-audit-with-rust
+python3 scripts/compare_reports.py --reference .reference
+python3 scripts/check_report_corpus.py
 ```
 
-The differential harness starts controlled healthy, broken, empty, noindex, redirect, JavaScript-shell, rich-markup and four-page crawl sites. Both real CLIs receive the same URLs and options. It compares every rule ID/page, status, score, declared weight, advisory/reason, message and evidence, plus category/overall scores and exit codes. Raw differences remain visible in `parity-artifacts`. `--semantic` permits only explicitly listed live millisecond readings and random nonexistent-page probe suffixes; `--strict` rejects even those expected raw differences.
+The same-site harnesses run both real tools on identical controlled sites and retain raw reports, exits and every difference. They compare rule/page IDs, severity, evidence, messages, scores and report structures. The immutable report corpus has 13 source inputs across all five formats; source-derived tests also cover configuration, custom checks, JSON-LD, MinHash/LSH, crawler/network behavior and interface contracts.
 
-The report harness runs both CLIs in all five formats and also renders the **same raw reference result** through both reporters, separating renderer differences from engine differences. Branding/nonces and remaining representation differences are recorded, not silently removed.
-
-For browser validation, install Chromium or point `CHROMIUM_PATH` to a compatible executable:
+For actual browser workflows, install Playwright Chromium or select an existing executable:
 
 ```sh
 (cd web && npx playwright install chromium)
-python3 scripts/verify_workflows.py --reference .reference --playwright
-# Example for an existing browser:
-CHROMIUM_PATH=/path/to/chrome python3 scripts/verify_workflows.py --reference .reference --playwright
+CHROMIUM_PATH=/path/to/chromium \
+  python3 scripts/verify_workflows.py --reference .reference --playwright
+CHROMIUM_PATH=/path/to/chromium \
+  python3 scripts/verify_dashboard_quality.py --reference .reference
 ```
 
-This runs token/origin/validation/persistence/API checks, then uses Playwright on **both dashboards**, from URL entry through completion, all four exports, reload and history. The scripts start all server processes themselves. Test evidence and remaining parity gaps are summarized under [docs/validation](docs/validation) and [docs/PARITY.md](docs/PARITY.md).
+The tests enter a URL, run the audit, download reports and verify history/reload on both dashboards. Extended checks cover cancellation, error recovery, keyboard controls, comparison and native unsaved-result recovery at narrow widths. [Acceptance evidence](docs/acceptance) and [the parity report](docs/PARITY.md) record actual checks and limitations. Performance measurements use alternating source/native runs and sampled whole-process-tree RSS; debug results are observations, not release-performance promises.
 
-## Attribution and license
+To repeat the three-run single-page, four-page crawl and rendered-page measurements:
 
-This is an independent port, not an official SEOmator product or a claim of affiliation. Upstream software, UI, artwork, report assets, rule metadata and derived tests originate from SEOmator and are used under its **MIT license**. The upstream copyright and permission notice are preserved in [LICENSE](LICENSE), [reference/UPSTREAM_LICENSE](reference/UPSTREAM_LICENSE), and [web/UPSTREAM_LICENSE](web/UPSTREAM_LICENSE). Font OFL notices are retained in `assets/report/`. Brand references identify the implementation being ported.
+```sh
+python3 -m pip install psutil
+python3 scripts/benchmark.py --reference .reference \
+  --chromium /path/to/chromium --samples 3
+```
+
+The benchmark isolates data directories, alternates tool order, records the binary hash, and retains all raw reports and process measurements under `parity-artifacts/benchmark`.
+
+## License and attribution
+
+This project is MIT-licensed; see [LICENSE](LICENSE). The pinned reference's copyright and MIT notice are retained in [reference/UPSTREAM_LICENSE](reference/UPSTREAM_LICENSE) and [web/UPSTREAM_LICENSE](web/UPSTREAM_LICENSE). Report font licenses are under [assets/report](assets/report); browser collector licenses/notices are under [assets/browser](assets/browser). Upstream authors retain their attribution. Project branding and the dashboard footer credit **Created by Sajad Dehshiri**.

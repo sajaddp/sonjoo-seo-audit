@@ -1,0 +1,39 @@
+{
+  "base": "http://127.0.0.1:38445",
+  "target": "http://127.0.0.1:54447/healthy",
+  "steps": [
+    "URL entry form loaded",
+    "Audit completed and navigated to persisted report",
+    "Downloaded HTML, Markdown, JSON and LLM reports",
+    "Report survived a page reload",
+    "Saved audit appeared in history"
+  ],
+  "consoleErrors": [],
+  "pageErrors": [],
+  "auditId": "2026-11-24-490b4e",
+  "score": 89,
+  "ruleCount": 398,
+  "exports": [
+    {
+      "format": "html",
+      "filename": "seo-report-2026-11-24-490b4e.html",
+      "bytes": 378891
+    },
+    {
+      "format": "markdown",
+      "filename": "seo-report-2026-11-24-490b4e.md",
+      "bytes": 21255
+    },
+    {
+      "format": "json",
+      "filename": "seo-report-2026-11-24-490b4e.json",
+      "bytes": 485399
+    },
+    {
+      "format": "llm",
+      "filename": "seo-report-2026-11-24-490b4e.txt",
+      "bytes": 37264
+    }
+  ],
+  "ok": true
+}

@@ -10,7 +10,7 @@ use axum::{
     extract::{Request, State},
     http::{header, HeaderMap, HeaderValue, StatusCode},
     response::{
-        sse::{Event, KeepAlive, Sse},
+        sse::{Event, Sse},
         IntoResponse, Response,
     },
     routing::any,
@@ -27,8 +27,68 @@ use std::{
     },
     time::{Duration, Instant},
 };
-use tokio::sync::watch;
-use tokio_stream::{wrappers::WatchStream, StreamExt};
+use tokio::sync::{mpsc, watch};
+use tokio_stream::{wrappers::ReceiverStream, Stream};
+struct StreamLease {
+    count: Arc<std::sync::atomic::AtomicUsize>,
+    released: AtomicBool,
+}
+impl StreamLease {
+    fn release(&self) {
+        if !self.released.swap(true, Ordering::SeqCst) {
+            self.count.fetch_sub(1, Ordering::SeqCst);
+        }
+    }
+}
+struct EventStream {
+    receiver: ReceiverStream<Result<Event, Infallible>>,
+    producer: tokio::task::JoinHandle<()>,
+    lease: Arc<StreamLease>,
+}
+impl Stream for EventStream {
+    type Item = Result<Event, Infallible>;
+    fn poll_next(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<Option<Self::Item>> {
+        std::pin::Pin::new(&mut self.receiver).poll_next(cx)
+    }
+}
+impl Drop for EventStream {
+    fn drop(&mut self) {
+        self.producer.abort();
+        self.lease.release();
+    }
+}
+fn event_stream(app: &App, heartbeat: Duration) -> EventStream {
+    let (sender, receiver) = mpsc::channel(8);
+    let mut states = app.sender.subscribe();
+    let mut shutdown = app.stream_shutdown.subscribe();
+    let lease = Arc::new(StreamLease {
+        count: app.streams.clone(),
+        released: AtomicBool::new(false),
+    });
+    let producer_lease = lease.clone();
+    let initial = states.borrow_and_update().clone();
+    let _ = sender.try_send(Ok(Event::default()
+        .event("snapshot")
+        .json_data(initial)
+        .unwrap()));
+    let producer = tokio::spawn(async move {
+        let mut interval =
+            tokio::time::interval_at(tokio::time::Instant::now() + heartbeat, heartbeat);
+        let mut missed = 0;
+        loop {
+            tokio::select! {_=sender.closed()=>break,_=shutdown.changed()=>break,changed=states.changed()=>{if changed.is_err(){break}let state=states.borrow_and_update().clone();if sender.is_closed(){break}let _=sender.try_send(Ok(Event::default().event("state").json_data(state).unwrap()));},_=interval.tick()=>match sender.try_send(Ok(Event::default().event("heartbeat").data("{}"))){Ok(())=>missed=0,Err(mpsc::error::TrySendError::Closed(_))=>break,Err(mpsc::error::TrySendError::Full(_))=>{missed+=1;if missed>=3{break}}}}
+        }
+        producer_lease.release();
+    });
+    EventStream {
+        receiver: ReceiverStream::new(receiver),
+        producer,
+        lease,
+    }
+}
 #[derive(Clone)]
 struct App {
     store: Store,
@@ -40,6 +100,8 @@ struct App {
     assets: PathBuf,
     active: Arc<AtomicBool>,
     streams: Arc<std::sync::atomic::AtomicUsize>,
+    stream_shutdown: watch::Sender<bool>,
+    verbose: bool,
 }
 struct Session {
     state: Value,
@@ -48,26 +110,33 @@ struct Session {
     cancel: Arc<AtomicBool>,
 }
 fn routes() -> Value {
-    json!([
-     {"method":"GET","path":"/api","purpose":"Route index"},
-     {"method":"GET","path":"/api/info","purpose":"Build facts and capabilities"},
-     {"method":"GET","path":"/api/audits","purpose":"List saved audits"},
-     {"method":"GET","path":"/api/audits/:id","purpose":"Saved audit detail"},
-     {"method":"DELETE","path":"/api/audits/:id","purpose":"Delete a saved audit"},
-     {"method":"GET","path":"/api/audits/:id/rules/:ruleId/pages","purpose":"Per-page rule evidence"},
-     {"method":"GET","path":"/api/audits/:id/export","purpose":"Download a saved report"},
-     {"method":"GET","path":"/api/audits/:id/compare","purpose":"Compare audit findings"},
-     {"method":"GET","path":"/api/domains","purpose":"Domain summaries"},
-     {"method":"GET","path":"/api/domains/:domain/trend","purpose":"Domain score history"},
-     {"method":"POST","path":"/api/runs","purpose":"Start an audit"},
-     {"method":"GET","path":"/api/runs/current","purpose":"Current run state"},
-     {"method":"DELETE","path":"/api/runs/current","purpose":"Cancel the current run"},
-     {"method":"GET","path":"/api/runs/:runId","purpose":"Run state by identifier"},
-     {"method":"GET","path":"/api/runs/:runId/result","purpose":"Retained run result"},
-     {"method":"GET","path":"/api/runs/:runId/export","purpose":"Download a retained report"},
-     {"method":"POST","path":"/api/runs/:runId/save","purpose":"Save an unsaved completed run"},
-     {"method":"GET","path":"/api/events","purpose":"Live audit progress"}
-    ])
+    let mut routes = json!([
+     {"method":"GET","path":"/api","purpose":"This route index"},
+     {"method":"GET","path":"/api/info","purpose":"Build facts: version, rule and category counts, capabilities, database path"},
+     {"method":"GET","path":"/api/audits","purpose":"List stored audits, newest first"},
+     {"method":"GET","path":"/api/audits/:id","purpose":"One stored audit, aggregated to one row per rule"},
+     {"method":"DELETE","path":"/api/audits/:id","purpose":"Delete one stored audit and everything under it"},
+     {"method":"GET","path":"/api/audits/:id/rules/:ruleId/pages","purpose":"Every page one rule ran on, for the per-rule drill-down"},
+     {"method":"GET","path":"/api/audits/:id/export","purpose":"Download an audit as html, markdown, json or llm text"},
+     {"method":"GET","path":"/api/audits/:id/compare","purpose":"Compare an audit with the one before it, or with ?against=<id>"},
+     {"method":"GET","path":"/api/domains","purpose":"One row per audited domain: latest score, movement, sparkline"},
+     {"method":"GET","path":"/api/domains/:domain/trend","purpose":"A domain's score history, oldest first"},
+     {"method":"POST","path":"/api/runs","purpose":"Start an audit; 409 when one is already running"},
+     {"method":"GET","path":"/api/runs/current","purpose":"The run in progress, or null"},
+     {"method":"DELETE","path":"/api/runs/current","purpose":"Cancel the run in progress"},
+     {"method":"GET","path":"/api/runs/:runId","purpose":"The state of a run, current or just finished"},
+     {"method":"GET","path":"/api/runs/:runId/result","purpose":"A finished run's detail from memory, for a result that was not saved"},
+     {"method":"GET","path":"/api/runs/:runId/export","purpose":"Download an unsaved run as a report"},
+     {"method":"POST","path":"/api/runs/:runId/save","purpose":"Store a finished run that could not be saved the first time"},
+     {"method":"GET","path":"/api/events","purpose":"Live run progress as Server-Sent Events"}
+    ]);
+    routes.as_array_mut().unwrap().sort_by(|a, b| {
+        a["path"]
+            .as_str()
+            .cmp(&b["path"].as_str())
+            .then_with(|| a["method"].as_str().cmp(&b["method"].as_str()))
+    });
+    routes
 }
 fn allowed_methods(path: &str) -> Vec<String> {
     let path_parts = path.split('/').collect::<Vec<_>>();
@@ -135,52 +204,62 @@ fn constant_token(a: &str, b: &str) -> bool {
         == 0
 }
 fn guard(app: &App, h: &HeaderMap) -> Result<(), Box<Response>> {
-    let host = h.get("host").and_then(|h| h.to_str().ok()).unwrap_or("");
-    let hosts = [
-        format!("127.0.0.1:{}", app.port),
-        format!("localhost:{}", app.port),
-        format!("[::1]:{}", app.port),
-    ];
-    if !hosts.iter().any(|s| s == host) {
-        return Err(Box::new(fail(
-            StatusCode::FORBIDDEN,
-            "bad-origin",
-            "Invalid Host header",
-        )));
-    }
-    if let Some(origin) = h.get("origin").and_then(|v| v.to_str().ok()) {
-        if origin != "null" && !hosts.iter().any(|s| format!("http://{s}") == origin) {
-            return Err(Box::new(fail(
-                StatusCode::FORBIDDEN,
-                "bad-origin",
-                "Invalid Origin header",
-            )));
-        }
-    }
-    if h.get("sec-fetch-site")
+    let hosts = ["127.0.0.1", "localhost", "[::1]", "::1"];
+    let host = h.get("host").and_then(|v| v.to_str().ok()).unwrap_or("");
+    let suffix = regex::Regex::new(r":\d+$").unwrap();
+    let hostname = suffix.replace(host, "");
+    let details = if !hosts.contains(&hostname.as_ref()) {
+        Some(json!({"rejectedHost":host,"allowedHosts":hosts}))
+    } else if suffix.is_match(host) && !host.ends_with(&format!(":{}", app.port)) {
+        Some(json!({"rejectedHost":host,"expectedPort":app.port}))
+    } else if let Some(origin) = h
+        .get("origin")
         .and_then(|v| v.to_str().ok())
-        .is_some_and(|v| v != "none" && v != "same-origin")
+        .filter(|v| *v != "null")
     {
-        return Err(Box::new(fail(
+        let allowed = hosts
+            .iter()
+            .map(|h| format!("http://{h}:{}", app.port))
+            .collect::<Vec<_>>();
+        (!allowed.iter().any(|v| v == origin))
+            .then(|| json!({"rejectedOrigin":origin,"allowedOrigins":allowed}))
+    } else {
+        None
+    };
+    let details = details.or_else(|| {
+        h.get("sec-fetch-site")
+            .and_then(|v| v.to_str().ok())
+            .filter(|v| *v != "same-origin" && *v != "none")
+            .map(|v| json!({"rejectedSecFetchSite":v}))
+    });
+    if let Some(details) = details {
+        return Err(Box::new(api_error(
             StatusCode::FORBIDDEN,
             "bad-origin",
-            "Cross-site requests are refused",
+            "This request did not come from the local dashboard.",
+            Some("The dashboard only answers same-origin requests from 127.0.0.1."),
+            Some(details),
         )));
     }
     if h.get("sec-fetch-dest")
         .and_then(|v| v.to_str().ok())
         .is_some_and(|v| matches!(v, "iframe" | "embed" | "object" | "frame"))
     {
-        return Err(Box::new(fail(
+        return Err(Box::new(api_error(
             StatusCode::FORBIDDEN,
             "bad-origin",
-            "Embedding the dashboard is refused",
+            "This request did not come from the local dashboard.",
+            Some("The dashboard only answers same-origin requests from 127.0.0.1."),
+            None,
         )));
     }
     Ok(())
 }
 fn authenticated(app: &App, h: &HeaderMap) -> bool {
-    let header = h.get("x-seomator-token").and_then(|v| v.to_str().ok());
+    let header = h
+        .get("x-seomator-token")
+        .and_then(|v| v.to_str().ok())
+        .filter(|v| !v.is_empty());
     let cookie = h.get("cookie").and_then(|v| v.to_str().ok()).and_then(|v| {
         v.split(';')
             .find_map(|c| c.trim().strip_prefix("seomator_token="))
@@ -191,6 +270,14 @@ fn authenticated(app: &App, h: &HeaderMap) -> bool {
 }
 fn secured(mut r: Response) -> Response {
     let h = r.headers_mut();
+    if h.get(header::CONTENT_TYPE)
+        .is_some_and(|v| v == "application/json")
+    {
+        h.insert(
+            header::CONTENT_TYPE,
+            HeaderValue::from_static("application/json; charset=utf-8"),
+        );
+    }
     if !h.contains_key("cache-control") {
         h.insert("cache-control", HeaderValue::from_static("no-store"));
     }
@@ -201,6 +288,22 @@ fn secured(mut r: Response) -> Response {
     h.insert("referrer-policy", HeaderValue::from_static("no-referrer"));
     r
 }
+fn api_error(
+    status: StatusCode,
+    code: &str,
+    message: impl Into<String>,
+    hint: Option<&str>,
+    details: Option<Value>,
+) -> Response {
+    let mut error = json!({"code":code,"message":message.into()});
+    if let Some(h) = hint {
+        error["hint"] = json!(h)
+    }
+    if let Some(d) = details {
+        error["details"] = d
+    }
+    (status, axum::Json(json!({"error":error}))).into_response()
+}
 fn bounded(
     q: &[(String, String)],
     key: &str,
@@ -208,18 +311,164 @@ fn bounded(
     min: usize,
     max: usize,
 ) -> Result<usize, Box<Response>> {
-    let Some((_, s)) = q.iter().find(|(k, _)| k == key) else {
+    let Some(raw) = field(q, key).filter(|s| !s.is_empty()) else {
         return Ok(default);
     };
-    let n = s
-        .parse::<usize>()
-        .map_err(|_| option_error(format!("{key} must be an integer")))?;
-    if !(min..=max).contains(&n) {
-        return Err(Box::new(option_error(format!(
-            "{key} must be between {min} and {max}"
-        ))));
+    let raw_trim = raw.trim();
+    let number = if raw_trim.is_empty() {
+        0.
+    } else if let Some(hex) = raw_trim
+        .strip_prefix("0x")
+        .or_else(|| raw_trim.strip_prefix("0X"))
+    {
+        u64::from_str_radix(hex, 16)
+            .map(|n| n as f64)
+            .unwrap_or(f64::NAN)
+    } else if let Some(binary) = raw_trim
+        .strip_prefix("0b")
+        .or_else(|| raw_trim.strip_prefix("0B"))
+    {
+        u64::from_str_radix(binary, 2)
+            .map(|n| n as f64)
+            .unwrap_or(f64::NAN)
+    } else if let Some(octal) = raw_trim
+        .strip_prefix("0o")
+        .or_else(|| raw_trim.strip_prefix("0O"))
+    {
+        u64::from_str_radix(octal, 8)
+            .map(|n| n as f64)
+            .unwrap_or(f64::NAN)
+    } else {
+        raw_trim.parse::<f64>().unwrap_or(f64::NAN)
+    };
+    if !number.is_finite() || number.fract() != 0. || number < min as f64 || number > max as f64 {
+        return Err(Box::new(api_error(
+            StatusCode::BAD_REQUEST,
+            "invalid-option",
+            format!("\"{key}\" must be an integer between {min} and {max}."),
+            None,
+            Some(json!({"option":key,"allowed":format!("{min}–{max}"),"received":raw})),
+        )));
     }
-    Ok(n)
+    Ok(number as usize)
+}
+const RUN_OPTIONS: [&str; 13] = [
+    "crawl",
+    "maxPages",
+    "concurrency",
+    "measureCwv",
+    "mobile",
+    "simulateInteraction",
+    "categories",
+    "timeout",
+    "save",
+    "staging",
+    "refresh",
+    "ignoreCrawlDelay",
+    "maxDuration",
+];
+fn invalid_run_option(option: &str, allowed: Value, received: &Value) -> Box<Response> {
+    Box::new(api_error(
+        StatusCode::BAD_REQUEST,
+        "invalid-option",
+        format!("\"{option}\" is not valid."),
+        None,
+        Some(json!({"option":option,"allowed":allowed,"received":received})),
+    ))
+}
+fn parse_run_args(body: &Value) -> Result<AuditOptions, Box<Response>> {
+    let object = body
+        .as_object()
+        .ok_or_else(|| Box::new(option_error("The request body must be a JSON object.")))?;
+    let url = object
+        .get("url")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| {
+            Box::new(api_error(
+                StatusCode::BAD_REQUEST,
+                "invalid-option",
+                "A \"url\" is required.",
+                Some("POST { \"url\": \"https://example.com\" }"),
+                Some(json!({"option":"url"})),
+            ))
+        })?;
+    if url.encode_utf16().count() > 2048 {
+        return Err(invalid_run_option(
+            "url",
+            json!("at most 2048 characters"),
+            &json!(format!("{} characters", url.encode_utf16().count())),
+        ));
+    }
+    let nested = object.get("options").and_then(Value::as_object);
+    let raw = nested.unwrap_or(object);
+    for (k, v) in raw {
+        if nested.is_none() && k == "url" {
+            continue;
+        }
+        if !RUN_OPTIONS.contains(&k.as_str()) {
+            return Err(invalid_run_option(k, json!(RUN_OPTIONS), v));
+        }
+    }
+    for k in [
+        "crawl",
+        "measureCwv",
+        "mobile",
+        "simulateInteraction",
+        "save",
+        "staging",
+        "refresh",
+        "ignoreCrawlDelay",
+    ] {
+        if let Some(v) = raw.get(k) {
+            if !v.is_boolean() {
+                return Err(invalid_run_option(k, json!("true or false"), v));
+            }
+        }
+    }
+    let mut merged = Value::Object(raw.clone());
+    for (k, min, max) in [
+        ("maxPages", 1, 1000),
+        ("concurrency", 1, 20),
+        ("timeout", 1000, 120000),
+        ("maxDuration", 10, 3600),
+    ] {
+        if let Some(v) = raw.get(k) {
+            if !v.as_f64().is_some_and(|n| {
+                n.is_finite() && n.fract() == 0. && n >= min as f64 && n <= max as f64
+            }) {
+                return Err(invalid_run_option(
+                    k,
+                    json!(format!("an integer between {min} and {max}")),
+                    v,
+                ));
+            }
+            merged[k] = json!(v.as_f64().unwrap() as u64);
+        }
+    }
+    if let Some(v) = raw.get("categories") {
+        if !v.as_array().is_some_and(|a| a.iter().all(Value::is_string)) {
+            return Err(invalid_run_option(
+                "categories",
+                json!("an array of category ids"),
+                v,
+            ));
+        }
+    }
+    merged["url"] = json!(url);
+    let mut opts: AuditOptions =
+        serde_json::from_value(merged).map_err(|e| Box::new(option_error(e)))?;
+    if !raw.contains_key("measureCwv") {
+        opts.measure_cwv = opts.mobile || opts.simulate_interaction;
+    }
+    if !opts.measure_cwv {
+        opts.mobile = false;
+        opts.simulate_interaction = false;
+    }
+    opts.url = crate::context::validate_url(&opts.url)
+        .map_err(|e| Box::new(option_error(e)))?
+        .to_string();
+    Ok(opts)
 }
 fn field<'a>(q: &'a [(String, String)], key: &str) -> Option<&'a str> {
     q.iter().find(|(k, _)| k == key).map(|(_, v)| v.as_str())
@@ -230,10 +479,19 @@ fn valid_id(id: &str) -> bool {
         .is_match(id)
 }
 fn export(result: &Value, format: &str, id: &str) -> Response {
+    if !["html", "markdown", "json", "llm"].contains(&format) {
+        return api_error(
+            StatusCode::BAD_REQUEST,
+            "invalid-option",
+            format!("\"{format}\" is not an export format."),
+            None,
+            Some(json!({"option":"format","allowed":["html","markdown","json","llm"]})),
+        );
+    }
     match reports::render(result, format) {
         Ok(text) => {
             let (ext, mime) = match format {
-                "json" => ("json", "application/json"),
+                "json" => ("json", "application/json; charset=utf-8"),
                 "html" => ("html", "text/html; charset=utf-8"),
                 "markdown" => ("md", "text/markdown; charset=utf-8"),
                 "llm" => ("txt", "text/plain; charset=utf-8"),
@@ -263,11 +521,21 @@ fn start_run(app: App, mut opts: AuditOptions) -> Result<Value, Box<Response>> {
         .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
         .is_err()
     {
-        return Err(Box::new(fail(
+        let state = app.inner.lock().unwrap().state.clone();
+        let mut r = api_error(
             StatusCode::CONFLICT,
             "run-in-progress",
-            "An audit is already running",
-        )));
+            "An audit is already running.",
+            Some("Cancel it with DELETE /api/runs/current, or wait for it to finish."),
+            Some(
+                json!({"currentRun":{"runId":state["runId"],"url":state["url"],"phase":state["phase"]}}),
+            ),
+        );
+        r.headers_mut().insert(
+            header::LOCATION,
+            HeaderValue::from_static("/api/runs/current"),
+        );
+        return Err(Box::new(r));
     }
     let run_id = storage::id();
     let cancel = Arc::new(AtomicBool::new(false));
@@ -276,6 +544,11 @@ fn start_run(app: App, mut opts: AuditOptions) -> Result<Value, Box<Response>> {
     s["runId"] = json!(run_id);
     s["url"] = json!(opts.url);
     s["args"] = serde_json::to_value(&opts).unwrap();
+    s["phase"] = json!(if opts.crawl { "crawling" } else { "auditing" });
+    s["pages"] = json!({"completed":0,"total":if opts.crawl{0}else{1},"currentUrl":null});
+    if opts.crawl {
+        s["crawl"] = json!({"crawled":0,"total":0,"discovered":0,"maxPages":opts.max_pages,"currentUrl":"","done":false});
+    }
     s["startedAt"] = json!(engine::now());
     let initial = s.clone();
     {
@@ -335,21 +608,7 @@ fn start_run(app: App, mut opts: AuditOptions) -> Result<Value, Box<Response>> {
                 }
                 Err(e) => {
                     session.state["status"] = json!("error");
-                    let text = e.to_string();
-                    let code = if text.contains("DNS") {
-                        "dns"
-                    } else if text.contains("private-address") {
-                        "private-address"
-                    } else if text.contains("timed out") {
-                        "timeout"
-                    } else if text.contains("non-html") {
-                        "non-html"
-                    } else if text.contains("http-error") {
-                        "http-error"
-                    } else {
-                        "unreachable"
-                    };
-                    session.state["error"] = json!({"code":code,"message":text});
+                    session.state["error"] = crate::errors::classify_message(&e.to_string());
                 }
             }
         }
@@ -359,7 +618,18 @@ fn start_run(app: App, mut opts: AuditOptions) -> Result<Value, Box<Response>> {
     Ok(json!({"runId":initial["runId"],"run":initial}))
 }
 async fn dispatch(State(app): State<App>, req: Request) -> Response {
+    let verbose = app.verbose;
+    let method = req.method().to_string();
+    let path = req.uri().to_string();
+    let started = Instant::now();
     let response = dispatch_inner(app, req).await;
+    if verbose {
+        eprintln!(
+            "{method} {path} {} {}ms",
+            response.status().as_u16(),
+            started.elapsed().as_millis()
+        );
+    }
     secured(response)
 }
 async fn dispatch_inner(app: App, req: Request) -> Response {
@@ -373,22 +643,26 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
         .collect::<Vec<_>>();
     if path == "/api" || path.starts_with("/api/") {
         if !authenticated(&app, req.headers()) {
-            return fail(
-                StatusCode::UNAUTHORIZED,
-                "unauthorized",
-                "Dashboard token required",
-            );
+            return api_error(StatusCode::UNAUTHORIZED,"unauthorized","This request carried no valid dashboard token.",Some("Read the token from $SEOMATOR_HOME/serve.json (or the serve output) and send it as the X-SEOmator-Token header."),None);
         }
         let seg = path.trim_start_matches('/').split('/').collect::<Vec<_>>();
         let allowed = allowed_methods(&path);
         if allowed.is_empty() {
-            return fail(StatusCode::NOT_FOUND, "unknown-route", "Unknown API route");
+            return api_error(
+                StatusCode::NOT_FOUND,
+                "unknown-route",
+                format!("No route matches {path}."),
+                Some("GET /api lists the routes."),
+                None,
+            );
         }
         if !allowed.is_empty() && !allowed.iter().any(|m| m == &method) {
-            let mut r = fail(
+            let mut r = api_error(
                 StatusCode::METHOD_NOT_ALLOWED,
                 "method-not-allowed",
-                "This method is not supported for this route",
+                format!("{method} is not allowed on {path}."),
+                Some("GET /api lists every route and its method."),
+                None,
             );
             r.headers_mut().insert(
                 header::ALLOW,
@@ -399,41 +673,30 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
         if method == "GET" && path == "/api/events" {
             if app.streams.fetch_add(1, Ordering::SeqCst) >= 8 {
                 app.streams.fetch_sub(1, Ordering::SeqCst);
-                return fail(
+                return api_error(
                     StatusCode::TOO_MANY_REQUESTS,
                     "too-many-streams",
-                    "At most 8 event streams",
+                    "This server streams to at most 8 dashboards.",
+                    Some("Close another dashboard tab and reload."),
+                    None,
                 );
             }
-            struct StreamGuard(Arc<std::sync::atomic::AtomicUsize>);
-            impl Drop for StreamGuard {
-                fn drop(&mut self) {
-                    self.0.fetch_sub(1, Ordering::SeqCst);
-                }
-            }
-            let counter = StreamGuard(app.streams.clone());
-            let mut first = true;
-            let stream = WatchStream::new(app.sender.subscribe()).map(move |state| {
-                let _ = &counter;
-                let name = if first {
-                    first = false;
-                    "snapshot"
-                } else {
-                    "state"
-                };
-                Ok::<_, Infallible>(Event::default().event(name).json_data(state).unwrap())
-            });
-            return Sse::new(stream)
-                .keep_alive(
-                    KeepAlive::new()
-                        .interval(Duration::from_secs(15))
-                        .text("heartbeat"),
-                )
-                .into_response();
+            let mut response =
+                Sse::new(event_stream(&app, Duration::from_secs(15))).into_response();
+            response
+                .headers_mut()
+                .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+            response
+                .headers_mut()
+                .insert(header::CONNECTION, HeaderValue::from_static("keep-alive"));
+            response
+                .headers_mut()
+                .insert("x-accel-buffering", HeaderValue::from_static("no"));
+            return response;
         }
         if method == "GET" && path == "/api/info" {
             return good(
-                json!({"name":"SEO Audit with Rust","version":env!("CARGO_PKG_VERSION"),"ruleCount":engine::registry().len(),"categoryCount":20,"categories":engine::categories(),"dbPath":app.store.path.to_string_lossy(),"capabilities":{"browserRender":false,"mobileParity":false,"simulateInteraction":false,"persistence":true,"imageSizing":false,"accessibilityEngine":false,"codeCoverage":false},"invocation":"global","uptimeSeconds":app.started.elapsed().as_secs()}),
+                json!({"name":"SEO Audit with Rust","version":env!("CARGO_PKG_VERSION"),"ruleCount":engine::registry().len(),"categoryCount":20,"categories":engine::categories().iter().map(|c|json!({"id":c["id"],"name":c["name"],"weight":c["weight"]})).collect::<Vec<_>>(),"dbPath":std::env::var("HOME").ok().and_then(|home|app.store.path.to_str().and_then(|p|p.strip_prefix(&home)).map(|p|format!("~{p}"))).unwrap_or_else(||app.store.path.to_string_lossy().into_owned()),"capabilities":{"browserRender":crate::browser::available(),"mobileParity":crate::browser::available(),"simulateInteraction":crate::browser::available(),"persistence":true,"imageSizing":crate::browser::available(),"accessibilityEngine":crate::browser::available(),"codeCoverage":crate::browser::available()},"invocation":"global","uptimeSeconds":app.started.elapsed().as_secs()}),
             );
         }
         if method == "GET" && path == "/api" {
@@ -446,35 +709,76 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
                 .headers()
                 .get(header::CONTENT_TYPE)
                 .and_then(|v| v.to_str().ok())
-                .is_some_and(|s| s.split(';').next().unwrap_or("").trim() == "application/json")
+                .is_some_and(|s| {
+                    s.split(';')
+                        .next()
+                        .unwrap_or("")
+                        .trim()
+                        .eq_ignore_ascii_case("application/json")
+                })
             {
-                return fail(
+                let kind = req
+                    .headers()
+                    .get(header::CONTENT_TYPE)
+                    .and_then(|v| v.to_str().ok())
+                    .unwrap_or("")
+                    .split(';')
+                    .next()
+                    .unwrap_or("")
+                    .trim()
+                    .to_ascii_lowercase();
+                return api_error(
                     StatusCode::UNSUPPORTED_MEDIA_TYPE,
                     "unsupported-media-type",
-                    "Use application/json",
+                    format!(
+                        "Expected application/json, got \"{}\".",
+                        if kind.is_empty() { "nothing" } else { &kind }
+                    ),
+                    Some("Send Content-Type: application/json."),
+                    None,
                 );
             }
             let bytes = match to_bytes(req.into_body(), 65536).await {
                 Ok(b) => b,
                 Err(_) => {
-                    return fail(
+                    return api_error(
                         StatusCode::PAYLOAD_TOO_LARGE,
                         "payload-too-large",
-                        "Run body exceeds 65536 bytes",
+                        "The request body is larger than 65536 bytes.",
+                        Some("Audit options are a small object; check the request body."),
+                        None,
                     )
                 }
             };
-            let value: Value = match serde_json::from_slice(&bytes) {
+            let mut value: Value = match if bytes.iter().all(u8::is_ascii_whitespace) {
+                Ok(json!({}))
+            } else {
+                serde_json::from_slice(&bytes)
+            } {
                 Ok(v) => v,
-                Err(e) => return option_error(e),
+                Err(_) => return option_error("The request body is not valid JSON."),
             };
-            let value = value
-                .get("options")
-                .filter(|v| v.is_object())
-                .unwrap_or(&value);
-            let opts: AuditOptions = match serde_json::from_value(value.clone()) {
-                Ok(o) => o,
-                Err(e) => return option_error(e),
+            fn strip_keys(v: &mut Value) {
+                match v {
+                    Value::Object(o) => {
+                        o.remove("__proto__");
+                        o.remove("constructor");
+                        for v in o.values_mut() {
+                            strip_keys(v);
+                        }
+                    }
+                    Value::Array(a) => {
+                        for v in a {
+                            strip_keys(v)
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            strip_keys(&mut value);
+            let opts = match parse_run_args(&value) {
+                Ok(v) => v,
+                Err(e) => return *e,
             };
             return match start_run(app, opts) {
                 Ok(v) => {
@@ -492,7 +796,7 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
             let mut s = app.inner.lock().unwrap();
             if method == "GET" {
                 return good(
-                    json!({"run":if s.state["runId"].is_null(){Value::Null}else{s.state.clone()}}),
+                    json!({"run":if app.active.load(Ordering::SeqCst){s.state.clone()}else{Value::Null}}),
                 );
             }
             if method == "DELETE" {
@@ -508,12 +812,15 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
         }
         if seg.len() >= 3 && seg[1] == "runs" {
             let id = seg[2];
-            if !valid_id(id) {
-                return fail(StatusCode::BAD_REQUEST, "invalid-id", "Malformed run id");
-            }
             let mut s = app.inner.lock().unwrap();
             if s.state["runId"] != id {
-                return fail(StatusCode::NOT_FOUND, "not-found", "Run not found");
+                return api_error(
+                    StatusCode::NOT_FOUND,
+                    "not-found",
+                    format!("Run {id} was not found."),
+                    Some("Only the current or most recent run is kept."),
+                    None,
+                );
             }
             if seg.len() == 3 && method == "GET" {
                 return good(s.state.clone());
@@ -524,21 +831,44 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
                 s.result = None;
             }
             let Some(result) = s.result.as_ref() else {
-                return fail(
+                return api_error(
                     StatusCode::NOT_FOUND,
                     "not-found",
-                    "Run has no retained result",
+                    format!("The result of run {id} was not found."),
+                    if seg.get(3) == Some(&"result") {
+                        Some("Finished runs are kept for 15 minutes or until the next one.")
+                    } else {
+                        None
+                    },
+                    None,
                 );
             };
             if seg.get(3) == Some(&"result") && method == "GET" {
-                return good(storage::transient_detail(result.clone(), id));
+                return good(storage::transient_detail_with_state(
+                    result.clone(),
+                    id,
+                    &s.state,
+                ));
             }
             if seg.get(3) == Some(&"export") && method == "GET" {
-                return export(result, field(&query, "format").unwrap_or("html"), id);
+                let mut response = export(result, field(&query, "format").unwrap_or("html"), id);
+                if response.status().is_success() {
+                    response.headers_mut().insert(
+                        header::CONTENT_TYPE,
+                        HeaderValue::from_static("application/octet-stream"),
+                    );
+                }
+                return response;
             }
             if seg.get(3) == Some(&"save") && method == "POST" {
                 if !s.state["auditId"].is_null() {
-                    return fail(StatusCode::NOT_FOUND, "not-found", "Run already saved");
+                    return api_error(
+                        StatusCode::NOT_FOUND,
+                        "not-found",
+                        format!("An unsaved result for run {id} was not found."),
+                        Some("It was already saved, or it is no longer retained."),
+                        None,
+                    );
                 }
                 return match app.store.save(result, "dashboard") {
                     Ok(audit_id) => {
@@ -564,10 +894,12 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
                 Ok(v) => v,
                 Err(e) => return *e,
             };
-            if field(&query, "status").is_some_and(|s| s != "completed") {
-                return good(json!([]));
-            }
-            return match app.store.list(field(&query, "domain"), limit, offset) {
+            return match app.store.list_with_status(
+                field(&query, "domain").filter(|s| !s.is_empty()),
+                field(&query, "status").filter(|s| !s.is_empty()),
+                limit,
+                offset,
+            ) {
                 Ok(v) => good(json!(v)),
                 Err(e) => fail(StatusCode::INTERNAL_SERVER_ERROR, "internal", e.to_string()),
             };
@@ -575,11 +907,29 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
         if seg.len() >= 3 && seg[1] == "audits" {
             let id = seg[2];
             if !valid_id(id) {
-                return fail(StatusCode::BAD_REQUEST, "invalid-id", "Malformed audit id");
+                return api_error(
+                    StatusCode::BAD_REQUEST,
+                    "invalid-id",
+                    format!("\"{id}\" is not an audit id."),
+                    Some("Audit ids look like 2026-09-03-a1b2c3. GET /api/audits lists them."),
+                    None,
+                );
             }
             let detail = match app.store.detail(id) {
                 Ok(v) => v,
-                Err(_) => return fail(StatusCode::NOT_FOUND, "not-found", "Audit not found"),
+                Err(_) => {
+                    return api_error(
+                        StatusCode::NOT_FOUND,
+                        "not-found",
+                        format!("Audit {id} was not found."),
+                        if seg.len() == 3 && method == "GET" {
+                            Some("GET /api/audits lists the stored audits.")
+                        } else {
+                            None
+                        },
+                        None,
+                    )
+                }
             };
             if seg.len() == 3 {
                 if method == "GET" {
@@ -602,6 +952,11 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
                 return export(&detail["result"], format, id);
             }
             if seg.get(3) == Some(&"compare") && method == "GET" {
+                if let Some(against) = field(&query, "against") {
+                    if !valid_id(against) {
+                        return api_error(StatusCode::BAD_REQUEST,"invalid-id",format!("\"{against}\" is not an audit id."),Some("Audit ids look like 2026-09-03-a1b2c3. GET /api/audits lists them."),None);
+                    }
+                }
                 return match app.store.compare(id, field(&query, "against")) {
                     Ok(v) => good(v),
                     Err(e) => fail(StatusCode::NOT_FOUND, "not-found", e.to_string()),
@@ -639,7 +994,13 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
                 Err(e) => fail(StatusCode::INTERNAL_SERVER_ERROR, "internal", e.to_string()),
             };
         }
-        return fail(StatusCode::NOT_FOUND, "unknown-route", "Unknown API route");
+        return api_error(
+            StatusCode::NOT_FOUND,
+            "unknown-route",
+            format!("No route matches {path}."),
+            Some("GET /api lists the routes."),
+            None,
+        );
     }
     if method != "GET" && method != "HEAD" {
         return fail(
@@ -727,6 +1088,14 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
     r
 }
 pub async fn serve(port: u16, no_open: bool) -> Result<()> {
+    serve_with(port, no_open, false, None).await
+}
+pub async fn serve_with(
+    port: u16,
+    no_open: bool,
+    verbose: bool,
+    initial: Option<AuditOptions>,
+) -> Result<()> {
     let assets = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("web/dist");
     if !assets.join("index.html").is_file() {
         bail!("Dashboard assets missing; run npm ci --prefix web && npm run build --prefix web");
@@ -751,7 +1120,13 @@ pub async fn serve(port: u16, no_open: bool) -> Result<()> {
         assets,
         active: Arc::new(AtomicBool::new(false)),
         streams: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+        stream_shutdown: watch::channel(false).0,
+        verbose,
     };
+    if let Some(opts) = initial {
+        start_run(app.clone(), opts)
+            .map_err(|_| anyhow::anyhow!("The initial audit options are not valid"))?;
+    }
     let file = storage::home().join("serve.json");
     let content = serde_json::to_vec_pretty(
         &json!({"port":port,"token":token,"pid":std::process::id(),"startedAt":engine::now()}),
@@ -797,6 +1172,7 @@ pub async fn serve(port: u16, no_open: bool) -> Result<()> {
     )
     .with_graceful_shutdown(async move {
         termination_signal().await;
+        shutdown_app.stream_shutdown.send_replace(true);
         shutdown_app
             .inner
             .lock()
@@ -862,5 +1238,141 @@ mod contract_regressions {
         assert!(token
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_'));
+    }
+}
+#[cfg(test)]
+mod interface_tests {
+    use super::*;
+    fn app() -> App {
+        let store =
+            Store::at(std::env::temp_dir().join(format!("seo-http-{}.db", storage::id()))).unwrap();
+        let (sender, _) = watch::channel(idle());
+        App {
+            store,
+            inner: Arc::new(Mutex::new(Session {
+                state: idle(),
+                result: None,
+                finished: None,
+                cancel: Arc::new(AtomicBool::new(false)),
+            })),
+            sender,
+            token: "testing-token".into(),
+            port: 7360,
+            started: Instant::now(),
+            assets: PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/web/dist")),
+            active: Arc::new(AtomicBool::new(false)),
+            streams: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+            stream_shutdown: watch::channel(false).0,
+            verbose: false,
+        }
+    }
+    fn request(path: &str) -> Request {
+        Request::builder()
+            .uri(path)
+            .header("host", "127.0.0.1:7360")
+            .header("x-seomator-token", "testing-token")
+            .body(Body::empty())
+            .unwrap()
+    }
+    #[test]
+    fn nested_run_args_retain_top_level_url_and_types() {
+        let opts=parse_run_args(&json!({"url":"https://example.com","ignored":"top-level ignored when nested","options":{"crawl":true,"maxPages":3}})).unwrap();
+        assert_eq!(opts.url, "https://example.com/");
+        assert!(opts.crawl);
+        assert_eq!(opts.max_pages, 3);
+        for v in [
+            json!({"url":"https://example.com","maxPages":"3"}),
+            json!({"url":"https://example.com","maxDuration":9}),
+            json!({"url":"https://example.com","categories":[1]}),
+            json!({"url":"https://example.com","maxpages":3}),
+            json!([]),
+        ] {
+            assert!(parse_run_args(&v).is_err());
+        }
+        assert_eq!(
+            parse_run_args(&json!({"url":"https://example.com","maxPages":3.0}))
+                .unwrap()
+                .max_pages,
+            3
+        );
+    }
+    #[tokio::test]
+    async fn auth_and_integer_errors_match_source() {
+        let app = app();
+        let missing = Request::builder()
+            .uri("/api")
+            .header("host", "127.0.0.1:7360")
+            .body(Body::empty())
+            .unwrap();
+        let r = dispatch_inner(app.clone(), missing).await;
+        assert_eq!(r.status(), 401);
+        let v: Value =
+            serde_json::from_slice(&to_bytes(r.into_body(), 65536).await.unwrap()).unwrap();
+        assert_eq!(
+            v["error"]["message"],
+            "This request carried no valid dashboard token."
+        );
+        assert!(v["error"]["hint"].is_string());
+        let r = dispatch_inner(app.clone(), request("/api/audits?limit=201")).await;
+        assert_eq!(r.status(), 400);
+        let v: Value =
+            serde_json::from_slice(&to_bytes(r.into_body(), 65536).await.unwrap()).unwrap();
+        assert_eq!(
+            v["error"]["details"],
+            json!({"option":"limit","allowed":"1–200","received":"201"})
+        );
+        let r = dispatch_inner(app, request("/api/runs/current")).await;
+        let v: Value =
+            serde_json::from_slice(&to_bytes(r.into_body(), 65536).await.unwrap()).unwrap();
+        assert_eq!(v, json!({"run":null}));
+    }
+    #[tokio::test]
+    async fn event_stream_cap_and_disconnect_cleanup() {
+        let app = app();
+        let mut streams = Vec::new();
+        for _ in 0..8 {
+            let response = dispatch_inner(app.clone(), request("/api/events")).await;
+            assert_eq!(response.status(), 200);
+            streams.push(response);
+        }
+        assert_eq!(
+            dispatch_inner(app.clone(), request("/api/events"))
+                .await
+                .status(),
+            429
+        );
+        drop(streams);
+        assert_eq!(app.streams.load(Ordering::SeqCst), 0);
+        assert_eq!(
+            dispatch_inner(app, request("/api/events")).await.status(),
+            200
+        );
+    }
+    #[tokio::test]
+    async fn stalled_consumer_and_shutdown_release_slots() {
+        let app = app();
+        app.streams.store(1, Ordering::SeqCst);
+        let stream = event_stream(&app, Duration::from_millis(1));
+        tokio::time::timeout(Duration::from_secs(1), async {
+            while !stream.producer.is_finished() {
+                tokio::task::yield_now().await
+            }
+        })
+        .await
+        .unwrap();
+        assert_eq!(app.streams.load(Ordering::SeqCst), 0);
+        drop(stream);
+        assert_eq!(app.streams.load(Ordering::SeqCst), 0);
+        app.streams.store(1, Ordering::SeqCst);
+        let stream = event_stream(&app, Duration::from_secs(15));
+        app.stream_shutdown.send_replace(true);
+        tokio::time::timeout(Duration::from_secs(1), async {
+            while !stream.producer.is_finished() {
+                tokio::task::yield_now().await
+            }
+        })
+        .await
+        .unwrap();
+        assert_eq!(app.streams.load(Ordering::SeqCst), 0);
     }
 }

@@ -56,8 +56,11 @@ def main():
                 for key in sorted(ai.keys()|bi.keys()):
                     x=ai.get(key);y=bi.get(key);fields=[]
                     if x is None or y is None:fields=['missing-rule']
-                    else:fields=[k for k in ['status','score','weight','advisory','reason','message','details'] if x.get(k)!=y.get(k)]
+                    else:fields=[k for k in ['status','score','weight','advisory','reason','message','details','overridden'] if x.get(k)!=y.get(k)]
                     if fields:rows.append({'scenario':scenario,'ruleId':key[0],'pageUrl':key[1],'fields':fields,'reference':x,'rust':y,'expectedDynamic':expected_dynamic_difference(key[0],x,y)})
+                for field in sorted((a.keys()|b.keys())-{'categoryResults','timestamp'}):
+                    if a.get(field)!=b.get(field):rows.append(dict(scenario=scenario,field=field,reference=a.get(field),rust=b.get(field),expectedDynamic=False))
+                if [{k:v for k,v in c.items() if k!='results'} for c in a['categoryResults']] != [{k:v for k,v in c.items() if k!='results'} for c in b['categoryResults']]:rows.append(dict(scenario=scenario,field='categorySummaries',reference=[{k:v for k,v in c.items() if k!='results'} for c in a['categoryResults']],rust=[{k:v for k,v in c.items() if k!='results'} for c in b['categoryResults']],expectedDynamic=False))
                 status_match=sum(ai[k].get('status')==bi.get(k,{}).get('status') for k in ai)
                 r={'scenario':scenario,'url':url,'referenceScore':a['overallScore'],'rustScore':b['overallScore'],'referenceExit':ref_code,'rustExit':rust_code,'referenceResults':len(ai),'rustResults':len(bi),'statusMatches':status_match,'statusDifferences':len(ai)-status_match,'messageMatches':sum(ai[k].get('message')==bi.get(k,{}).get('message') for k in ai),'evidenceMatches':sum(ai[k].get('details')==bi.get(k,{}).get('details') for k in ai),'exactRuleMatches':len(ai)-len(rows),'differenceRows':len(rows),'referenceTopLevelKeys':sorted(a),'rustTopLevelKeys':sorted(b),'categoryScoreDifferences':[{'categoryId':c['categoryId'],'reference':c['score'],'rust':next((d['score'] for d in b['categoryResults'] if d['categoryId']==c['categoryId']),None)} for c in a['categoryResults'] if c['score']!=next((d['score'] for d in b['categoryResults'] if d['categoryId']==c['categoryId']),None)]}
                 summary.append(r);differences+=rows;print(json.dumps(r),flush=True)

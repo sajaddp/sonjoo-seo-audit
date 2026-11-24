@@ -1,0 +1,60 @@
+{
+  "checks": {
+    "coverage": true,
+    "completionState": true,
+    "crawl": true,
+    "overallScore": true
+  },
+  "runs": {
+    "native": {
+      "exitCode": 0,
+      "elapsedMs": 1855,
+      "coverage": {
+        "pages": [
+          "http://127.0.0.1:46519/crawl-render"
+        ],
+        "detail": "per-page",
+        "attempted": 3,
+        "measured": 1,
+        "failed": 0,
+        "notFetched": 2,
+        "rateLimited": 0
+      },
+      "completionState": "completed-with-gaps",
+      "crawl": {
+        "rateLimitedPages": 0,
+        "rateLimitedHosts": [],
+        "notFetched": 2,
+        "abandonedHosts": [],
+        "stoppedByDeadline": true,
+        "crawlDelayApplied": null
+      },
+      "overallScore": 73
+    },
+    "reference": {
+      "exitCode": 0,
+      "elapsedMs": 2166,
+      "coverage": {
+        "pages": [
+          "http://127.0.0.1:46519/crawl-render"
+        ],
+        "detail": "per-page",
+        "attempted": 3,
+        "measured": 1,
+        "rateLimited": 0,
+        "failed": 0,
+        "notFetched": 2
+      },
+      "completionState": "completed-with-gaps",
+      "crawl": {
+        "rateLimitedPages": 0,
+        "rateLimitedHosts": [],
+        "notFetched": 2,
+        "abandonedHosts": [],
+        "stoppedByDeadline": true,
+        "crawlDelayApplied": null
+      },
+      "overallScore": 73
+    }
+  }
+}

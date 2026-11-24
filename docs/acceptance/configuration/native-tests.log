@@ -1,0 +1,20 @@
+   Compiling seo-audit-with-rust v0.1.0 (/workspace/scratch/560372077149/seo-audit-with-rust)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.98s
+     Running tests/config_custom.rs (target/debug/build/seo-audit-with-rust/1af1af166815caa5/out/config_custom-1af1af166815caa5)
+
+running 13 tests
+test overrides_preserve_measured_status_and_score ... ok
+test discovery_explicit_path_and_cli_override_precedence ... ok
+test all_custom_problem_entries_named ... ok
+test gate_cannot_silently_skip_rule_or_custom_measurement ... ok
+test user_configuration_cannot_grant_internal_runtime_capabilities ... ok
+test extraction_order_and_control_cleaning ... ok
+test cheeriolike_custom_selectors_work ... ok
+test every_preset_validates_and_roundtrips ... ok
+test searches_cover_every_subject_and_scope ... ok
+test rule_options_use_valid_declared_values_and_run_warnings ... ok
+test strict_gate_keys_and_unknown_ordinary_keys ... ok
+test regex_is_ecmascript_and_time_bounded ... ok
+test matches_executed_reference_config_custom_and_gate_oracles ... ok
+
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.23s

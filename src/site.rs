@@ -46,6 +46,14 @@ fn normalize_url(raw: &str) -> String {
     normalized
 }
 
+/// Every graph URL uses the same configured normalizer as crawl discovery.
+fn normalize_for(contexts: &[Context], raw: &str) -> String {
+    contexts.first().map_or_else(
+        || normalize_url(raw),
+        |context| context.normalize_site_url(raw),
+    )
+}
+
 /// Upstream folds at most ten recorded redirect hops, including cyclic aliases.
 fn resolve_redirect(raw: &str, redirects: &HashMap<String, String>) -> String {
     let mut current = raw;
@@ -118,11 +126,11 @@ fn pages_from_contexts(contexts: &[Context]) -> Vec<Page<'_>> {
         } else {
             context.url.as_str()
         };
-        let key = normalize_url(requested);
+        let key = normalize_for(contexts, requested);
         let recorded = context.site_pages.iter().find(|page| {
             page["url"]
                 .as_str()
-                .is_some_and(|url| normalize_url(url) == key)
+                .is_some_and(|url| normalize_for(contexts, url) == key)
         });
         let rate_limited = recorded.is_some_and(|page| page["rateLimited"] == true);
         let canonical = canonical(context, requested);
@@ -145,7 +153,7 @@ fn pages_from_contexts(contexts: &[Context]) -> Vec<Page<'_>> {
             && !blocked
             && canonical
                 .as_ref()
-                .is_none_or(|url| normalize_url(url) == key)
+                .is_none_or(|url| normalize_for(contexts, url) == key)
             && !pagination.is_match(requested)
             && context.count("link[rel=prev]") == 0
             && !recorded.is_some_and(|page| page["isPaginated"] == true);
@@ -256,7 +264,7 @@ pub fn link_score_summary(contexts: &[Context]) -> Value {
                 .last()
                 .and_then(|hop| hop["url"].as_str())
             {
-                let final_url = normalize_url(final_url);
+                let final_url = normalize_for(contexts, final_url);
                 if final_url != page.key {
                     redirects.insert(page.key.clone(), final_url);
                 }
@@ -287,7 +295,10 @@ pub fn link_score_summary(contexts: &[Context]) -> Value {
             continue;
         };
         let Some(target) = index
-            .get(&resolve_redirect(&normalize_url(canonical), &redirects))
+            .get(&resolve_redirect(
+                &normalize_for(contexts, canonical),
+                &redirects,
+            ))
             .copied()
         else {
             continue;
@@ -311,7 +322,7 @@ pub fn link_score_summary(contexts: &[Context]) -> Value {
             if !link.is_internal {
                 continue;
             }
-            let target = normalize_url(&link.href);
+            let target = normalize_for(contexts, &link.href);
             if target == page.key
                 || !Url::parse(&target).is_ok_and(|url| url.host_str() == hostname)
             {
@@ -1581,7 +1592,7 @@ mod tests {
             html.push_str("</body></html>");
             let mut context=Context::from_html(url.as_str(),&html);
             context.status=spec["status"][key].as_u64().unwrap_or(200) as u16;
-            context.site_pages=vec![json!({"url":url,"rateLimited":listed("rateLimited",key),"isPaginated":listed("isPaginated",key),"disallowed":listed("disallowed",key)})];
+            context.site_pages=vec![json!({"url":url,"rateLimited":listed("rateLimited",key),"isPaginated":listed("isPaginated",key),"disallowed":listed("disallowed",key)})].into();
             if let Some(target)=spec["redirects"][key].as_str(){context.redirect_chain=vec![json!({"url":url,"statusCode":302}),json!({"url":root.join(target).unwrap(),"statusCode":200})];}
             if let Some(target)=spec["headerCanonical"][key].as_str(){context.headers.insert("link".into(),format!("<{}>; rel=\"canonical\"",root.join(target).unwrap()));}
             context
@@ -1607,6 +1618,40 @@ mod tests {
             differences.len(),
             differences.join("\n\n")
         );
+    }
+
+    #[test]
+    fn configured_normalization_matches_the_actual_crawler_graph() {
+        let oracle: Value = serde_json::from_str(include_str!(
+            "../tests/fixtures/link-score-filter-reference.json"
+        ))
+        .unwrap();
+        for case in oracle["cases"].as_array().unwrap() {
+            let contexts = case["pages"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|page| {
+                    let mut context = Context::from_html(
+                        page["url"].as_str().unwrap(),
+                        page["html"].as_str().unwrap(),
+                    );
+                    context.url_filter_options =
+                        serde_json::from_value(case["options"].clone()).unwrap();
+                    context.redirect_chain = page["redirectChain"]
+                        .as_array()
+                        .cloned()
+                        .unwrap_or_default();
+                    context
+                })
+                .collect::<Vec<_>>();
+            assert_eq!(
+                link_score_summary(&contexts),
+                case["expected"],
+                "{}",
+                case["name"]
+            );
+        }
     }
 
     #[test]

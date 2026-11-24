@@ -1,0 +1,462 @@
+{
+  "referenceCommit": "f43ba12d65898cea8f043ec2d87fc413c4ca9e0c",
+  "cases": 13,
+  "checks": [
+    {
+      "case": "all-not-measured",
+      "format": "json",
+      "semanticEqual": true,
+      "differences": 0,
+      "rawBytesEqual": true
+    },
+    {
+      "case": "all-not-measured",
+      "format": "html",
+      "semanticEqual": true,
+      "differences": 0,
+      "rawBytesEqual": false
+    },
+    {
+      "case": "all-not-measured",
+      "format": "markdown",
+      "semanticEqual": true,
+      "differences": 0,
+      "rawBytesEqual": false
+    },
+    {
+      "case": "all-not-measured",
+      "format": "llm",
+      "semanticEqual": true,
+      "differences": 0,
+      "rawBytesEqual": false
+    },
+    {
+      "case": "all-not-measured",
+      "format": "console",
+      "semanticEqual": true,
+      "differences": 0,
+      "rawBytesEqual": true
+    },
+    {
+      "case": "all-pass",
+      "format": "json",
+      "semanticEqual": true,
+      "differences": 0,
+      "rawBytesEqual": true
+    },
+    {
+      "case": "all-pass",
+      "format": "html",
+      "semanticEqual": true,
+      "differences": 0,
+      "rawBytesEqual": false
+    },
+    {
+      "case": "all-pass",
+      "format": "markdown",
+      "semanticEqual": true,
+      "differences": 0,
+      "rawBytesEqual": false
+    },
+    {
+      "case": "all-pass",
+      "format": "llm",
+      "semanticEqual": true,
+      "differences": 0,
+      "rawBytesEqual": false
+    },
+    {
+      "case": "all-pass",
+      "format": "console",
+      "semanticEqual": true,
+      "differences": 0,
+      "rawBytesEqual": true
+    },
+    {
+      "case": "baseline",
+      "format": "json",
+      "semanticEqual": true,
+      "differences": 0,
+      "rawBytesEqual": true
+    },
+    {
+      "case": "baseline",
+      "format": "html",
+      "semanticEqual": true,
+      "differences": 0,
+      "rawBytesEqual": false
+    },
+    {
+      "case": "baseline",
+      "format": "markdown",
+      "semanticEqual": true,
+      "differences": 0,
+      "rawBytesEqual": false
+    },
+    {
+      "case": "baseline",
+      "format": "llm",
+      "semanticEqual": true,
+      "differences": 0,
+      "rawBytesEqual": false
+    },
+    {
+      "case": "baseline",
+      "format": "console",
+      "semanticEqual": true,
+      "differences": 0,
+      "rawBytesEqual": true
+    },
+    {
+      "case": "broken-external-bounds-and-asides",
+      "format": "json",
+      "semanticEqual": true,
+      "differences": 0,
+      "rawBytesEqual": true
+    },
+    {
+      "case": "broken-external-bounds-and-asides",
+      "format": "html",
+      "semanticEqual": true,
+      "differences": 0,
+      "rawBytesEqual": false
+    },
+    {
+      "case": "broken-external-bounds-and-asides",
+      "format": "markdown",
+      "semanticEqual": true,
+      "differences": 0,
+      "rawBytesEqual": false
+    },
+    {
+      "case": "broken-external-bounds-and-asides",
+      "format": "llm",
+      "semanticEqual": true,
+      "differences": 0,
+      "rawBytesEqual": false
+    },
+    {
+      "case": "broken-external-bounds-and-asides",
+      "format": "console",
+      "semanticEqual": true,
+      "differences": 0,
+      "rawBytesEqual": true
+    },
+    {
+      "case": "coverage-and-score-caps",
+      "format": "json",
+      "semanticEqual": true,
+      "differences": 0,
+      "rawBytesEqual": true
+    },
+    {
+      "case": "coverage-and-score-caps",
+      "format": "html",
+      "semanticEqual": true,
+      "differences": 0,
+      "rawBytesEqual": false
+    },
+    {
+      "case": "coverage-and-score-caps",
+      "format": "markdown",
+      "semanticEqual": true,
+      "differences": 0,
+      "rawBytesEqual": false
+    },
+    {
+      "case": "coverage-and-score-caps",
+      "format": "llm",
+      "semanticEqual": true,
+      "differences": 0,
+      "rawBytesEqual": false
+    },
+    {
+      "case": "coverage-and-score-caps",
+      "format": "console",
+      "semanticEqual": true,
+      "differences": 0,
+      "rawBytesEqual": true
+    },
+    {
+      "case": "custom-searches-and-extractions",
+      "format": "json",
+      "semanticEqual": true,
+      "differences": 0,
+      "rawBytesEqual": true
+    },
+    {
+      "case": "custom-searches-and-extractions",
+      "format": "html",
+      "semanticEqual": true,
+      "differences": 0,
+      "rawBytesEqual": false
+    },
+    {
+      "case": "custom-searches-and-extractions",
+      "format": "markdown",
+      "semanticEqual": true,
+      "differences": 0,
+      "rawBytesEqual": false
+    },
+    {
+      "case": "custom-searches-and-extractions",
+      "format": "llm",
+      "semanticEqual": true,
+      "differences": 0,
+      "rawBytesEqual": false
+    },
+    {
+      "case": "custom-searches-and-extractions",
+      "format": "console",
+      "semanticEqual": true,
+      "differences": 0,
+      "rawBytesEqual": true
+    },
+    {
+      "case": "hostile-site-text",
+      "format": "json",
+      "semanticEqual": true,
+      "differences": 0,
+      "rawBytesEqual": true
+    },
+    {
+      "case": "hostile-site-text",
+      "format": "html",
+      "semanticEqual": true,
+      "differences": 0,
+      "rawBytesEqual": false
+    },
+    {
+      "case": "hostile-site-text",
+      "format": "markdown",
+      "semanticEqual": true,
+      "differences": 0,
+      "rawBytesEqual": false
+    },
+    {
+      "case": "hostile-site-text",
+      "format": "llm",
+      "semanticEqual": true,
+      "differences": 0,
+      "rawBytesEqual": false
+    },
+    {
+      "case": "hostile-site-text",
+      "format": "console",
+      "semanticEqual": true,
+      "differences": 0,
+      "rawBytesEqual": true
+    },
+    {
+      "case": "internal-link-score",
+      "format": "json",
+      "semanticEqual": true,
+      "differences": 0,
+      "rawBytesEqual": true
+    },
+    {
+      "case": "internal-link-score",
+      "format": "html",
+      "semanticEqual": true,
+      "differences": 0,
+      "rawBytesEqual": false
+    },
+    {
+      "case": "internal-link-score",
+      "format": "markdown",
+      "semanticEqual": true,
+      "differences": 0,
+      "rawBytesEqual": false
+    },
+    {
+      "case": "internal-link-score",
+      "format": "llm",
+      "semanticEqual": true,
+      "differences": 0,
+      "rawBytesEqual": false
+    },
+    {
+      "case": "internal-link-score",
+      "format": "console",
+      "semanticEqual": true,
+      "differences": 0,
+      "rawBytesEqual": true
+    },
+    {
+      "case": "link-score-rounding",
+      "format": "json",
+      "semanticEqual": true,
+      "differences": 0,
+      "rawBytesEqual": true
+    },
+    {
+      "case": "link-score-rounding",
+      "format": "html",
+      "semanticEqual": true,
+      "differences": 0,
+      "rawBytesEqual": false
+    },
+    {
+      "case": "link-score-rounding",
+      "format": "markdown",
+      "semanticEqual": true,
+      "differences": 0,
+      "rawBytesEqual": false
+    },
+    {
+      "case": "link-score-rounding",
+      "format": "llm",
+      "semanticEqual": true,
+      "differences": 0,
+      "rawBytesEqual": false
+    },
+    {
+      "case": "link-score-rounding",
+      "format": "console",
+      "semanticEqual": true,
+      "differences": 0,
+      "rawBytesEqual": true
+    },
+    {
+      "case": "live-undefined-evidence",
+      "format": "json",
+      "semanticEqual": true,
+      "differences": 0,
+      "rawBytesEqual": true
+    },
+    {
+      "case": "live-undefined-evidence",
+      "format": "html",
+      "semanticEqual": true,
+      "differences": 0,
+      "rawBytesEqual": false
+    },
+    {
+      "case": "live-undefined-evidence",
+      "format": "markdown",
+      "semanticEqual": true,
+      "differences": 0,
+      "rawBytesEqual": false
+    },
+    {
+      "case": "live-undefined-evidence",
+      "format": "llm",
+      "semanticEqual": true,
+      "differences": 0,
+      "rawBytesEqual": false
+    },
+    {
+      "case": "live-undefined-evidence",
+      "format": "console",
+      "semanticEqual": true,
+      "differences": 0,
+      "rawBytesEqual": true
+    },
+    {
+      "case": "mixed-crawl-rule-status-and-scope",
+      "format": "json",
+      "semanticEqual": true,
+      "differences": 0,
+      "rawBytesEqual": true
+    },
+    {
+      "case": "mixed-crawl-rule-status-and-scope",
+      "format": "html",
+      "semanticEqual": true,
+      "differences": 0,
+      "rawBytesEqual": false
+    },
+    {
+      "case": "mixed-crawl-rule-status-and-scope",
+      "format": "markdown",
+      "semanticEqual": true,
+      "differences": 0,
+      "rawBytesEqual": false
+    },
+    {
+      "case": "mixed-crawl-rule-status-and-scope",
+      "format": "llm",
+      "semanticEqual": true,
+      "differences": 0,
+      "rawBytesEqual": false
+    },
+    {
+      "case": "mixed-crawl-rule-status-and-scope",
+      "format": "console",
+      "semanticEqual": true,
+      "differences": 0,
+      "rawBytesEqual": true
+    },
+    {
+      "case": "page-snapshot",
+      "format": "json",
+      "semanticEqual": true,
+      "differences": 0,
+      "rawBytesEqual": true
+    },
+    {
+      "case": "page-snapshot",
+      "format": "html",
+      "semanticEqual": true,
+      "differences": 0,
+      "rawBytesEqual": false
+    },
+    {
+      "case": "page-snapshot",
+      "format": "markdown",
+      "semanticEqual": true,
+      "differences": 0,
+      "rawBytesEqual": false
+    },
+    {
+      "case": "page-snapshot",
+      "format": "llm",
+      "semanticEqual": true,
+      "differences": 0,
+      "rawBytesEqual": false
+    },
+    {
+      "case": "page-snapshot",
+      "format": "console",
+      "semanticEqual": true,
+      "differences": 0,
+      "rawBytesEqual": true
+    },
+    {
+      "case": "rule-priority-and-ignore",
+      "format": "json",
+      "semanticEqual": true,
+      "differences": 0,
+      "rawBytesEqual": true
+    },
+    {
+      "case": "rule-priority-and-ignore",
+      "format": "html",
+      "semanticEqual": true,
+      "differences": 0,
+      "rawBytesEqual": false
+    },
+    {
+      "case": "rule-priority-and-ignore",
+      "format": "markdown",
+      "semanticEqual": true,
+      "differences": 0,
+      "rawBytesEqual": false
+    },
+    {
+      "case": "rule-priority-and-ignore",
+      "format": "llm",
+      "semanticEqual": true,
+      "differences": 0,
+      "rawBytesEqual": false
+    },
+    {
+      "case": "rule-priority-and-ignore",
+      "format": "console",
+      "semanticEqual": true,
+      "differences": 0,
+      "rawBytesEqual": true
+    }
+  ],
+  "ok": true
+}

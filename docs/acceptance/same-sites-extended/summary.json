@@ -1,0 +1,433 @@
+{
+  "referenceCommit": "f43ba12d65898cea8f043ec2d87fc413c4ca9e0c",
+  "scenarios": [
+    {
+      "scenario": "headers",
+      "referenceResults": 398,
+      "nativeResults": 398,
+      "statusDifferences": 0,
+      "referenceScore": 20,
+      "nativeScore": 20,
+      "exits": [
+        1,
+        1
+      ],
+      "categoryDifferences": [],
+      "differences": 3,
+      "unexpected": 0
+    },
+    {
+      "scenario": "unicode",
+      "referenceResults": 398,
+      "nativeResults": 398,
+      "statusDifferences": 0,
+      "referenceScore": 49,
+      "nativeScore": 49,
+      "exits": [
+        1,
+        1
+      ],
+      "categoryDifferences": [],
+      "differences": 3,
+      "unexpected": 0
+    },
+    {
+      "scenario": "network",
+      "referenceResults": 398,
+      "nativeResults": 398,
+      "statusDifferences": 0,
+      "referenceScore": 86,
+      "nativeScore": 86,
+      "exits": [
+        0,
+        0
+      ],
+      "categoryDifferences": [],
+      "differences": 3,
+      "unexpected": 0
+    },
+    {
+      "scenario": "gzip",
+      "referenceResults": 398,
+      "nativeResults": 398,
+      "statusDifferences": 0,
+      "referenceScore": 90,
+      "nativeScore": 90,
+      "exits": [
+        0,
+        0
+      ],
+      "categoryDifferences": [],
+      "differences": 3,
+      "unexpected": 0
+    },
+    {
+      "scenario": "soft404-options",
+      "referenceResults": 398,
+      "nativeResults": 398,
+      "statusDifferences": 0,
+      "referenceScore": 49,
+      "nativeScore": 49,
+      "exits": [
+        1,
+        1
+      ],
+      "categoryDifferences": [],
+      "differences": 3,
+      "unexpected": 0
+    },
+    {
+      "scenario": "description-options",
+      "referenceResults": 398,
+      "nativeResults": 398,
+      "statusDifferences": 0,
+      "referenceScore": 89,
+      "nativeScore": 89,
+      "exits": [
+        0,
+        0
+      ],
+      "categoryDifferences": [],
+      "differences": 3,
+      "unexpected": 0
+    },
+    {
+      "scenario": "enable-title",
+      "referenceResults": 3,
+      "nativeResults": 3,
+      "statusDifferences": 0,
+      "referenceScore": 100,
+      "nativeScore": 100,
+      "exits": [
+        0,
+        0
+      ],
+      "categoryDifferences": [],
+      "differences": 0,
+      "unexpected": 0
+    },
+    {
+      "scenario": "disable-network",
+      "referenceResults": 337,
+      "nativeResults": 337,
+      "statusDifferences": 0,
+      "referenceScore": 88,
+      "nativeScore": 88,
+      "exits": [
+        0,
+        0
+      ],
+      "categoryDifferences": [],
+      "differences": 1,
+      "unexpected": 0
+    },
+    {
+      "scenario": "custom",
+      "referenceResults": 398,
+      "nativeResults": 398,
+      "statusDifferences": 0,
+      "referenceScore": 89,
+      "nativeScore": 89,
+      "exits": [
+        1,
+        1
+      ],
+      "categoryDifferences": [],
+      "differences": 3,
+      "unexpected": 0
+    },
+    {
+      "scenario": "override",
+      "referenceResults": 398,
+      "nativeResults": 398,
+      "statusDifferences": 0,
+      "referenceScore": 49,
+      "nativeScore": 49,
+      "exits": [
+        1,
+        1
+      ],
+      "categoryDifferences": [],
+      "differences": 3,
+      "unexpected": 0
+    },
+    {
+      "scenario": "crawl-errors",
+      "referenceResults": 2388,
+      "nativeResults": 2388,
+      "statusDifferences": 0,
+      "referenceScore": 88,
+      "nativeScore": 88,
+      "exits": [
+        0,
+        0
+      ],
+      "categoryDifferences": [],
+      "differences": 12,
+      "unexpected": 0
+    },
+    {
+      "scenario": "crawl-filter",
+      "referenceResults": 1990,
+      "nativeResults": 1990,
+      "statusDifferences": 0,
+      "referenceScore": 88,
+      "nativeScore": 88,
+      "exits": [
+        0,
+        0
+      ],
+      "categoryDifferences": [],
+      "differences": 11,
+      "unexpected": 0
+    },
+    {
+      "scenario": "near-options",
+      "referenceResults": 1194,
+      "nativeResults": 1194,
+      "statusDifferences": 0,
+      "referenceScore": 89,
+      "nativeScore": 89,
+      "exits": [
+        0,
+        0
+      ],
+      "categoryDifferences": [],
+      "differences": 7,
+      "unexpected": 0
+    },
+    {
+      "scenario": "fractional-capacity",
+      "referenceResults": 6,
+      "nativeResults": 6,
+      "statusDifferences": 0,
+      "referenceScore": 10,
+      "nativeScore": 10,
+      "exits": [
+        1,
+        1
+      ],
+      "categoryDifferences": [],
+      "differences": 0,
+      "unexpected": 0
+    },
+    {
+      "scenario": "config-upper-bounds",
+      "referenceResults": 3,
+      "nativeResults": 3,
+      "statusDifferences": 0,
+      "referenceScore": 11,
+      "nativeScore": 11,
+      "exits": [
+        1,
+        1
+      ],
+      "categoryDifferences": [],
+      "differences": 0,
+      "unexpected": 0
+    },
+    {
+      "scenario": "advisory-only-category",
+      "referenceResults": 27,
+      "nativeResults": 27,
+      "statusDifferences": 0,
+      "referenceScore": 91,
+      "nativeScore": 91,
+      "exits": [
+        0,
+        0
+      ],
+      "categoryDifferences": [],
+      "differences": 0,
+      "unexpected": 0
+    },
+    {
+      "scenario": "advisory-only-crawl",
+      "referenceResults": 81,
+      "nativeResults": 81,
+      "statusDifferences": 0,
+      "referenceScore": 4,
+      "nativeScore": 4,
+      "exits": [
+        1,
+        1
+      ],
+      "categoryDifferences": [],
+      "differences": 0,
+      "unexpected": 0
+    },
+    {
+      "scenario": "staging",
+      "referenceResults": 398,
+      "nativeResults": 398,
+      "statusDifferences": 0,
+      "referenceScore": 88,
+      "nativeScore": 88,
+      "exits": [
+        0,
+        0
+      ],
+      "categoryDifferences": [],
+      "differences": 3,
+      "unexpected": 0
+    },
+    {
+      "scenario": "external-disabled",
+      "referenceResults": 398,
+      "nativeResults": 398,
+      "statusDifferences": 0,
+      "referenceScore": 86,
+      "nativeScore": 86,
+      "exits": [
+        0,
+        0
+      ],
+      "categoryDifferences": [],
+      "differences": 3,
+      "unexpected": 0
+    },
+    {
+      "scenario": "selected-categories",
+      "referenceResults": 46,
+      "nativeResults": 46,
+      "statusDifferences": 0,
+      "referenceScore": 100,
+      "nativeScore": 100,
+      "exits": [
+        0,
+        0
+      ],
+      "categoryDifferences": [],
+      "differences": 2,
+      "unexpected": 0
+    },
+    {
+      "scenario": "suppressed-mobile",
+      "referenceResults": 398,
+      "nativeResults": 398,
+      "statusDifferences": 0,
+      "referenceScore": 89,
+      "nativeScore": 89,
+      "exits": [
+        0,
+        0
+      ],
+      "categoryDifferences": [],
+      "differences": 3,
+      "unexpected": 0
+    },
+    {
+      "scenario": "cwv-last-enabled",
+      "referenceResults": 398,
+      "nativeResults": 398,
+      "statusDifferences": 0,
+      "referenceScore": 89,
+      "nativeScore": 89,
+      "exits": [
+        0,
+        0
+      ],
+      "categoryDifferences": [],
+      "differences": 6,
+      "unexpected": 0
+    },
+    {
+      "scenario": "cwv-last-disabled",
+      "referenceResults": 398,
+      "nativeResults": 398,
+      "statusDifferences": 0,
+      "referenceScore": 89,
+      "nativeScore": 89,
+      "exits": [
+        0,
+        0
+      ],
+      "categoryDifferences": [],
+      "differences": 3,
+      "unexpected": 0
+    },
+    {
+      "scenario": "implicit-mobile",
+      "referenceResults": 398,
+      "nativeResults": 398,
+      "statusDifferences": 0,
+      "referenceScore": 89,
+      "nativeScore": 89,
+      "exits": [
+        0,
+        0
+      ],
+      "categoryDifferences": [],
+      "differences": 6,
+      "unexpected": 0
+    },
+    {
+      "scenario": "render",
+      "referenceResults": 398,
+      "nativeResults": 398,
+      "statusDifferences": 0,
+      "referenceScore": 89,
+      "nativeScore": 89,
+      "exits": [
+        0,
+        0
+      ],
+      "categoryDifferences": [],
+      "differences": 6,
+      "unexpected": 0
+    },
+    {
+      "scenario": "mobile",
+      "referenceResults": 398,
+      "nativeResults": 398,
+      "statusDifferences": 0,
+      "referenceScore": 89,
+      "nativeScore": 89,
+      "exits": [
+        0,
+        0
+      ],
+      "categoryDifferences": [],
+      "differences": 5,
+      "unexpected": 0
+    },
+    {
+      "scenario": "interaction",
+      "referenceResults": 398,
+      "nativeResults": 398,
+      "statusDifferences": 0,
+      "referenceScore": 89,
+      "nativeScore": 89,
+      "exits": [
+        0,
+        0
+      ],
+      "categoryDifferences": [],
+      "differences": 5,
+      "unexpected": 0
+    },
+    {
+      "scenario": "render-crawl",
+      "referenceResults": 1194,
+      "nativeResults": 1194,
+      "statusDifferences": 0,
+      "referenceScore": 89,
+      "nativeScore": 89,
+      "exits": [
+        0,
+        0
+      ],
+      "categoryDifferences": [],
+      "differences": 12,
+      "unexpected": 0
+    }
+  ],
+  "ruleRows": 14035,
+  "unexpectedDifferenceRows": 0,
+  "rawDifferenceRows": 109,
+  "intentionalImprovementRows": 1,
+  "normalizations": [
+    "Only live elapsed/request/navigation/paint/event timings; statuses, scores, thresholds and other evidence stay exact.",
+    "INP EventTiming fallback is an explicit measured synthetic improvement and remains not-measured/unscored."
+  ]
+}

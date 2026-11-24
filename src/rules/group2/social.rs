@@ -351,7 +351,7 @@ fn duplicate_og(ctx: &Context) -> Value {
             "needs-crawl",
         );
     }
-    if let Some(reason) = own_eligibility(ctx) {
+    if let Some(reason) = own_eligibility(ctx, id) {
         return not_measured(
             id,
             format!("Not compared: {reason}"),
@@ -371,18 +371,12 @@ fn duplicate_og(ctx: &Context) -> Value {
     }
     let mut same_title = vec![];
     let mut same_desc = vec![];
-    for page in &ctx.site_pages {
+    for page in ctx.site_pages.iter() {
         let url = page["url"].as_str().unwrap_or("");
-        if url == ctx.url.as_str() || crate::rules::group1::eligibility(ctx, page).is_some() {
+        if url == ctx.url.as_str() || crate::config::page_eligibility(ctx, page, id).is_some() {
             continue;
         }
         let p = Context::from_html(url, page["html"].as_str().unwrap_or(""));
-        if p.attr("meta[name=robots]", "content")
-            .unwrap_or_default()
-            .contains("noindex")
-        {
-            continue;
-        }
         if !title.is_empty()
             && og(&p, "og:title").is_some_and(|v| normalize(&v.0) == normalize(&title))
         {
@@ -505,6 +499,22 @@ fn image_header(b: &[u8]) -> (&'static str, Option<(u32, u32)>) {
     ("unknown", None)
 }
 fn share_images(ctx: &Context) -> Vec<Value> {
+    let reachable = ctx.rule_enabled("social-og-image-reachable");
+    let size_enabled = ctx.rule_enabled("social-og-image-size");
+    if !reachable && !size_enabled {
+        return vec![];
+    }
+    let dimensions = [og(ctx, "og:image:width"), og(ctx, "og:image:height")]
+        .into_iter()
+        .flatten()
+        .map(|v| v.0)
+        .filter(|s| !s.is_empty())
+        .collect::<Vec<_>>();
+    let need_size = size_enabled
+        && !dimensions.is_empty()
+        && dimensions
+            .iter()
+            .all(|v| v.parse::<u32>().is_ok_and(|n| n > 0));
     let mut images = vec![];
     if let Some((s, _)) = og(ctx, "og:image") {
         if let Some(u) = ctx
@@ -538,6 +548,9 @@ fn share_images(ctx: &Context) -> Vec<Value> {
     let mut first_error = None;
     let mut og_size = None;
     for (role, url, square) in &images {
+        if !reachable && (!need_size || *role != "og:image") {
+            continue;
+        }
         match ctx.fetch_url_with_headers(url, &[("Range", "bytes=0-65535")]) {
             Ok(f) => {
                 let ct = f.headers.get("content-type").cloned().unwrap_or_default();

@@ -1,97 +1,54 @@
-# Parity status
+# Reference parity and measured improvements
 
-Reference: SEOmator 8.0.1 at `f43ba12d65898cea8f043ec2d87fc413c4ca9e0c` (MIT).
-Development port: SEO Audit with Rust 0.1.0. Validation date: 2026-11-23.
+Reference: [SEOmator 8.0.1](https://github.com/seo-skills/seo-audit-skill/tree/f43ba12d65898cea8f043ec2d87fc413c4ca9e0c), pinned to `f43ba12d65898cea8f043ec2d87fc413c4ca9e0c` (MIT).
+Project: SEO Audit with Rust 0.1.0. Validation date: 2026-11-24.
 
-This is measured development parity, **not a complete drop-in replacement**.
-The upstream source/tests were read and executed. The source-derived plan and
-five agent assignments are retained in [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md).
+The implementation follows the reference source, command contracts, rule registry, dashboard and report design. It contains 398 registered rules across 20 weighted categories. The original task breakdown and five agent assignments are in [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md). This document distinguishes exercised parity from deliberate changes and remaining limits; finite tests cannot establish equality on every website.
 
-## Observed CLI parity
+## Implemented surfaces
 
-Both real CLIs ran on the same controlled HTTP sites with browser rendering off.
-Each rule/page comparison includes ID, status, score, weight, advisory/reason,
-message and evidence. All category scores, overall scores and exit codes matched
-in these exercised cases.
+- Native Rust collection, HTML/context extraction, rule execution, category/overall scoring, advisory and not-measured handling, score caps, crawl coverage and CI gates.
+- Actual Chromium/CDP rendering, desktop/mobile HTML, web-vitals attribution, trusted synthetic interaction, axe, assets, JavaScript/CSS coverage and page/console/request diagnostics. Browser availability is probed rather than inferred from an executable name.
+- Cancellable HTTP/DNS, guarded redirects and browser fulfillment, rate-limit retries, host scheduling, robots, configured URL filtering, sitemap provenance and partial inventories, persistent external-link cache and bounded crawl deadlines.
+- TOML discovery and validation, presets/init/config, rule enable/disable/options/overrides, custom search/extraction and source-compatible regular-expression behavior.
+- CLI audit/crawl/analyze/report/compare/explain/serve, configuration and database commands, MCP, saved history and compatible source database/crawl records. Stored-page analysis preserves the source's behavior instead of inventing a graph analysis that its analyze command does not perform.
+- Authenticated local dashboard/API/SSE, run/cancel, evidence pagination, history/comparison, save/delete and exports. The reference React UI and report structure are retained with English project branding.
+- JSON, HTML, Markdown, LLM XML and terminal reports, generated natively. No Node.js audit-engine subprocess is used; Node.js is only needed for frontend development and reference/browser acceptance tests.
 
-| Scenario | Rule/page results | Status matches | Reference/Rust score | Exit code |
-|---|---:|---:|---:|---:|
-| healthy | 398 | 398 | 89/89 | 0/0 |
-| broken | 398 | 398 | 49/49 | 1/1 |
-| empty | 398 | 398 | 30/30 | 1/1 |
-| noindex | 398 | 398 | 20/20 | 1/1 |
-| redirect | 398 | 398 | 89/89 | 0/0 |
-| js-shell | 398 | 398 | 85/85 | 0/0 |
-| rich | 398 | 398 | 90/90 | 0/0 |
-| crawl | 1592 | 1592 | 87/87 | 0/0 |
+## Acceptance evidence
 
-Total: **4,378 rule/page results**,
-**4,378 matching statuses**.
-The final run retained **29 raw rule-level differences**;
-all 29 were live elapsed-millisecond readings or the
-random nonexistent-page probe URL. No unexpected rule-level differences remained.
-These raw differences are preserved in [validation/parity-differences.json](validation/parity-differences.json).
-The only semantic normalizations are explicitly enumerated in the
-[summary](validation/parity-summary.json); status, threshold and scoring differences
-are never normalized away. `--strict` still reports these raw differences.
+Final same-site and interface results are retained under [acceptance](acceptance). The harnesses execute the pinned tool and Rust tool against the same local fixtures and compare rule/page IDs, severity/status, score, declared/advisory weight, reason, messages, evidence, category/overall scores, stable result fields and CLI exit/error behavior. Every raw difference is retained; only named live timings and randomized probe suffixes are classified as variable.
 
-The golden suites execute actual pinned upstream rule functions: 624 core/URL/
-redirect results, 48 content/social/schema/E-E-A-T/GEO results, 658 image/link/
-performance/security results, 3,030 accessibility/mobile/i18n/HTML/JS results and
-20 complete link-graph results. Golden comparisons retain status, messages and
-all evidence fields. These 4,380 comparisons cover concrete branches, not every
-possible website or configuration.
+The resumed final run passed **186 Rust tests**, **55 frontend tests**, and **2,600 reference tests** (seven existing upstream skips), formatting, strict Clippy and debug/frontend/reference builds. Eight base plus 28 extended same-site scenarios compared **18,413 rule/page results** with **zero unexpected differences**. The raw ledger retains 134 observations: 133 named timing/random probe differences and one explicit synthetic INP evidence improvement. The interface matrix passed **89 paired checks**, the entry/error matrix **24 cases**, and four live-DevTools interruption cases left no live Chromium processes. Four additional executed-source comparison goldens cover imported history and changing findings.
 
-## Browser and report verification
+The report corpus uses 13 actual-reference inputs across five formats (65 comparisons), including crawl scope, score caps, snapshot, override/ignore and missing-measurement cases. Identical-input JSON and terminal output are checked separately from live audit differences. HTML branding/footer and escaped Markdown/LLM nonces are explicitly accounted for. Live report checks run both real CLIs on healthy and broken pages.
 
-The actual reference React dashboard is reused. Playwright verified both servers
-on the same target: URL entry → run progress → persisted report → HTML/Markdown/
-JSON/LLM downloads → reload → history. Both had 398 rule rows and zero console or
-uncaught page errors. API checks also covered tokens/origins/Host/frame guards,
-invalid options, persistence, unsaved-run save, comparison, evidence pagination
-and deletion. CLI checks exercised help, invalid input, CI exit 1, explain,
-stored crawl/analyze, report and compare. Evidence: [validation/workflows.json](validation/workflows.json).
+Playwright drives both actual dashboards from URL entry through audit completion, report details, four downloads, history and reload. Additional dashboard checks cover narrow mobile widths, overflow, keyboard/focus state, double submission, filtering and navigation. The required creator footer is checked. Browser lifecycle tests execute real Chromium, validate measured HTML/diagnostics against the actual reference, test cancellation and private-origin sentinels, and check context/process/profile disposal.
 
-Both CLIs were also compared in all five output formats on healthy and broken
-sites. A second test rendered the same raw reference input through both report
-implementations: JSON was byte-identical; Markdown, LLM and terminal semantic
-comparisons matched; the expanded HTML comparison differed only in its two
-intentional branding fields. HTML names/descriptions/fixes, scope, 398 cards,
-queue text/points, next-grade wording, fonts and filters were checked. A separate
-Playwright test exercised both HTML reports' filters, quiet sections and theme.
-See [validation/report-summary.json](validation/report-summary.json).
+Source-derived fixtures additionally cover the individual rule groups, configuration, custom checks, JSON-LD parser behavior, near duplicates, transport/crawler/robots/sitemap normalization, snapshot clipping and Node/ICU collation. These are concrete branch tests, not a claim of an exhaustive proof of all HTML, JavaScript, HTTP or CSS inputs.
 
-The terminal layout is native and not byte-identical. Generated HTML preserves
-the reference design system but is not a byte-identical serialization. Markdown
-uses escaped page URLs and an attribution footer. XML uses a fresh untrusted-data
-nonce. Actual-CLI differences additionally include integral-float JSON encoding,
-timestamps and two optional JavaScript `undefined` evidence keys that disappear
-when the upstream object is serialized; native reports do not invent them.
+## Improvements and intentional differences
 
-## Remaining gaps
-
-| Area | Remaining behavior |
+| Area | Behavior |
 |---|---|
-| Browser measurements | Native browser collection is unavailable. `--render`/`--cwv`, mobile rendering and synthetic interactions fail explicitly; browser-only UI options are disabled. Their rule logic can consume injected fixture measurements, but that is not live-browser support. Default no-render rows preserve upstream not-measured behavior. |
-| Configuration/custom checks | No TOML configuration, presets/init/config editing, rule overrides/options or custom searches/extractions. Explicit/discovered local `seomator.toml` is rejected for audit instead of silently ignored. |
-| Other CLI surfaces | No MCP server, Electron packaging, upstream DB migrate/restore, or release packaging. Doctor/help/terminal text, some auxiliary flags and machine-error details are not exact upstream equivalents. |
-| Network scheduling | No upstream 429/503 retry/backoff, adaptive host abandonment or persistent external-link cache. Blocking OS DNS and in-flight reads obey system/request limits but cannot always cancel immediately. Implicit proxies are disabled to keep checked DNS addresses tied to sockets; explicit proxy configuration is unsupported. Some older checks still use GET where upstream uses HEAD, so unusual servers can differ. |
-| Crawling | Inclusion/exclusion configuration, all upstream URL-filter normalization and crawler resume behavior are incomplete. Native crawl snapshots are not upstream-compatible. Custom `crawl --output` snapshots currently require moving to the default crawl directory before `analyze` can find them. |
-| Sitemaps | Traversal is bounded to 20 documents and 50,000 URLs; depth/partial-read coverage metadata differs in complex or truncated sitemap trees. XML metadata, duplicates, CDATA/entities and document provenance are retained, without external entity expansion. |
-| Rule edges | Invalid JSON-LD syntax uses serde_json error wording. Near-duplicate content uses exact word-trigram Jaccard rather than upstream MinHash/LSH candidate pruning, affecting large-crawl behavior. Transport failures can have platform-specific evidence wording. See [GROUP2_PARITY.md](GROUP2_PARITY.md). |
-| Storage/API | Native SQLite schema/home is separate; upstream histories are not imported. IDs, engine identity and timestamps differ. Some API error details and SSE heartbeat encoding differ (comment keepalive versus named upstream heartbeat event). |
-| Reports | Intentional project branding/attribution, terminal layout, safe Markdown escaping, numeric representation and optional in-memory `undefined` fields prevent byte-level interchangeability. |
+| Identity | English project name, creator attribution, native version and a separate default application home. Upstream copyright and third-party license notices remain intact. |
+| Dashboard recovery | Unsaved runs use the complete report view with export/save/retry. Transient start/save errors stay actionable. The retained layout is tested at 390 px and native recovery/overflow also at 320 px. |
+| Browser INP | When the pinned attribution collector omits a real interaction reading on newer Chromium, native Event Timing evidence can be retained with explicit synthetic/provenance metadata. The rule remains not-measured and unscored when the reference would not score it; an observation is never silently promoted to a pass. |
+| Resource use | Shared crawl, sitemap and external-link inventories avoid per-page copies. Compiled regexes are bounded and cached. Requests, response/decompression sizes, parser/regex execution, queues and browser resources are bounded. Performance is measured, not assumed from the implementation language. |
+| Network isolation | Browser requests use checked Rust HTTP fulfillment and a rejecting direct-network proxy. Unrelated private browser origins, workers and WebSockets are restricted. Explicit HTTP(S) network modes and host allowlists remain available as documented. |
+| Unsafe parser inputs | Pathologically deep JSON-LD, non-finite numeric literals and unrepresentable escaped surrogate strings are reported with explicit unscored diagnostics rather than false syntax failures. Ordinary valid deep JSON and JavaScript numeric rounding are reference-tested. |
+| Fractional TOML timeouts | Valid fractional timeout settings are safely converted to native clock resolution instead of reproducing the reference's AbortSignal integer exception. Fractional capacity settings preserve source ceiling behavior and the raw run profile. |
+| Reports | Deliberate branding, safe Markdown URL escaping, LLM untrusted-data nonces, JSON integral-number representation and serialized JavaScript undefined fields can prevent byte equality. Semantic differences remain visible in the comparison artifacts. |
 
-Public live smoke audits of `https://example.com` were attempted in both tools;
-both failed because the execution environment could not resolve the host.
-Successful network parity claims therefore refer to the controlled local sites,
-not unrestricted public-site validation.
+## Remaining limits
 
-## Reproduction and checks
+- Live elapsed times, paints, event timings, generated IDs/nonces, native engine identity and timestamps are inherently different. Timings are not normalized when they change status, scoring or other stable evidence.
+- Standard Retry-After values, HTTP dates and known legacy Date.parse cases are tested. Every malformed string accepted by V8's permissive historical date parser is not exhaustively reproduced.
+- Browser-native exotic protocols and every CSS selector/JavaScript grammar combination are not exhaustively verified. Native request/response/parser limits can reject unusually large inputs that the source would attempt to retain.
+- Explicit proxy configuration and Electron desktop/release packaging are outside this local Rust CLI/dashboard deliverable. Source command warning/no-op behavior is preserved where the pinned CLI itself does not implement an advertised crawler switch; native library resume support is tested separately.
+- Low-level operating-system/DNS/TLS library error wording can differ outside exercised cases; typed categories and source hints are retained.
+- Debug benchmark results show lower sampled native memory but slower wall time on the exercised workloads; this is a remaining performance limitation, not a speed improvement. See [benchmark](acceptance/benchmark/README.md).
+- Linux is the exercised development platform. No release executables, installers or platform certification are provided.
+- Both tools attempted a public `https://example.com` smoke audit and both encountered environment DNS failure. Successful same-site network parity results therefore refer to controlled HTTP test sites, including actual Chromium rendering, rather than unrestricted public-site validation.
 
-See README for Rust setup, cargo commands, reference preparation and the complete
-URL-to-report flow. The final checks passed: 81 Rust tests, 55 frontend tests,
-Rust formatting, Clippy with warnings denied, debug build, frontend typecheck/build,
-reference typecheck/build and 2,600 upstream tests (7 upstream skips), differential
-site/report harnesses and Playwright workflows. Logs are retained in
-[validation](validation). No release executable or installer was produced.
+See [README](../README.md) for setup, commands and the complete URL-to-report workflow, [CONFIGURATION.md](CONFIGURATION.md) for configuration details, and [DASHBOARD_AND_REPORTS.md](DASHBOARD_AND_REPORTS.md) for UI/report acceptance.

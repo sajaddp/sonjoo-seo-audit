@@ -9,7 +9,7 @@ use std::collections::{HashMap, HashSet};
 use url::Url;
 
 fn re(p: &str, s: &str) -> bool {
-    Regex::new(p).expect("static rule regex").is_match(s)
+    crate::rules::compiled_regex(p).is_match(s)
 }
 fn len(s: &str) -> usize {
     s.encode_utf16().count()
@@ -236,6 +236,7 @@ fn images(c: &Context) -> Vec<Value> {
         r.push(if non.is_empty(){pass("images-responsive",format!("Good responsive image usage ({pics} picture element(s), {srcsets} srcset attribute(s))"),json!({"totalImages":total,"pictureElements":pics,"imagesWithSrcset":srcsets,"imagesWithSizes":sizes,"sourceElements":c.count("picture source")}))}else if pics+srcsets==0{warn("images-responsive",format!("No responsive image techniques detected ({:.1}% of images could benefit)",non.len()as f64/total as f64*100.),json!({"nonResponsiveCount":non.len(),"totalImages":total,"pictureElements":0,"imagesWithSrcset":0,"images":non.iter().take(10).collect::<Vec<_>>(),"suggestion":"Use srcset attribute or picture element to serve appropriately sized images for different screen sizes"}))}else{warn("images-responsive",format!("Found {} image(s) not using responsive techniques ({:.1}%)",non.len(),non.len()as f64/total as f64*100.),json!({"nonResponsiveCount":non.len(),"totalImages":total,"pictureElements":pics,"imagesWithSrcset":srcsets,"imagesWithSizes":sizes,"images":non.iter().take(10).collect::<Vec<_>>(),"suggestion":"Consider adding srcset or picture element for larger images to improve performance on various devices"}))});
         let broken: Vec<_> = imgs
             .iter()
+            .filter(|_| c.rule_enabled("images-broken"))
             .take(20)
             .filter_map(|i| {
                 c.fetch_status(&i.src)
@@ -843,7 +844,10 @@ fn security_tls(c: &Context) -> Vec<Value> {
     let _ = http.set_scheme("http");
     http.set_fragment(None);
     let expected = http.as_str().replacen("http:", "https:", 1);
-    let page = c.fetch_raw_head(http.as_str()).ok();
+    let page = c
+        .rule_enabled("security-https-redirect")
+        .then(|| c.fetch_raw_head(http.as_str()).ok())
+        .flatten();
     let code = page.as_ref().map(|p| p.status).unwrap_or(0);
     let loc = page
         .as_ref()
@@ -1223,7 +1227,10 @@ fn links(c: &Context) -> Vec<Value> {
         .collect::<Vec<_>>();
     let mut broken = vec![];
     let mut unchecked = vec![];
-    for href in &targets {
+    for href in targets
+        .iter()
+        .filter(|_| c.rule_enabled("links-broken-internal"))
+    {
         match c.fetch_status(href) {
             Ok(p) if p.status == 429 || p.status == 503 => unchecked.push(href.clone()),
             Ok(p) if p.status == 404 || p.status == 410 || p.status >= 500 => {
@@ -1239,79 +1246,9 @@ fn links(c: &Context) -> Vec<Value> {
         d["uncheckedLinks"] = json!(unchecked.iter().take(10).collect::<Vec<_>>());
     }
     r.push(if internal.is_empty(){pass("links-broken-internal","No internal links found to check",json!({"totalLinks":0}))}else if !broken.is_empty(){d["brokenCount"]=json!(broken.len());d["brokenLinks"]=json!(broken.iter().take(10).collect::<Vec<_>>());fail("links-broken-internal",format!("Found {} broken internal link(s) out of {}",broken.len(),targets.len()),d)}else if !unchecked.is_empty(){warn("links-broken-internal",format!("No broken internal links found, but {} of {} could not be checked (timeout or network error)",unchecked.len(),targets.len()),d)}else{pass("links-broken-internal",format!("All {} internal link(s) are accessible",targets.len()),d)});
-    let ext_targets = uniq(
-        external
-            .iter()
-            .filter(|l| re(r"(?i)^https?://", &l.href))
-            .map(|l| normalized(&l.href)),
-    );
-    let mut extbroken = vec![];
-    let mut unverified = vec![];
-    let mut reachable = 0;
-    let budget = std::time::Instant::now();
-    let mut skipped = 0;
-    for href in &ext_targets {
-        if budget.elapsed().as_secs() > 15 {
-            skipped += 1;
-            continue;
-        }
-        match c.fetch_status(href){Ok(p)if (200..400).contains(&p.status)=>reachable+=1,Ok(p)if p.status==404||p.status==410||(p.status>=500&&p.status!=503)=>extbroken.push(json!({"href":href,"statusCode":p.status,"reason":format!("HTTP {}",p.status)})),Ok(p)=>unverified.push(json!({"href":href,"reason":if p.status==429||p.status==503{format!("rate-limited (HTTP {})",p.status)}else{format!("refused (HTTP {})",p.status)}})),Err(e)=>{let msg=e.to_string();let reason=if msg.contains("private-address"){"private address"}else if msg.contains("timed out"){"timed out"}else{"no response"};unverified.push(json!({"href":href,"reason":reason}));}}
+    if c.rule_enabled("links-external-valid") {
+        r.push(crate::external::rule_result(c));
     }
-    let verified = reachable + extbroken.len();
-    let mut d = json!({"totalExternal":ext_targets.len(),"totalChecked":verified});
-    if !extbroken.is_empty() {
-        d["brokenCount"] = json!(extbroken.len());
-        d["brokenLinks"] = json!(extbroken.iter().take(10).collect::<Vec<_>>());
-    }
-    if !unverified.is_empty() {
-        d["couldNotVerifyCount"] = json!(unverified.len());
-        d["couldNotVerify"] = json!(unverified.iter().take(10).collect::<Vec<_>>());
-    }
-    if skipped > 0 {
-        d["notChecked"] = json!(skipped)
-    }
-    let mut aside = vec![];
-    if !unverified.is_empty() {
-        aside.push(format!("{} could not be verified", unverified.len()))
-    }
-    if skipped > 0 {
-        aside.push(format!("{skipped} not checked"))
-    }
-    let suffix = if aside.is_empty() {
-        String::new()
-    } else {
-        format!(" ({})", aside.join(", "))
-    };
-    r.push(if ext_targets.is_empty() {
-        pass(
-            "links-external-valid",
-            "No external links found to check",
-            json!({"totalLinks":0}),
-        )
-    } else if verified == 0 {
-        not_measured(
-            "links-external-valid",
-            format!("No external link could be verified{suffix}"),
-            d,
-            "could-not-verify",
-        )
-    } else if !extbroken.is_empty() {
-        d["recommendation"] = json!("Update or remove links to pages that no longer exist.");
-        warn(
-            "links-external-valid",
-            format!(
-                "Found {} broken external link(s) out of {verified} checked{suffix}",
-                extbroken.len()
-            ),
-            d,
-        )
-    } else {
-        pass(
-            "links-external-valid",
-            format!("All {verified} checked external link(s) are reachable{suffix}"),
-            d,
-        )
-    });
     let unique_internal: Vec<_> = internal
         .iter()
         .filter(|l| normalized(&l.href) != normalized(c.url.as_str()))
@@ -1511,7 +1448,11 @@ fn links(c: &Context) -> Vec<Value> {
     }
     r.push(if special.is_empty(){pass("links-tel-mailto","No tel: or mailto: links found",json!({"totalSpecialLinks":0}))}else if invalid.is_empty(){pass("links-tel-mailto",format!("All {} tel:/mailto: link(s) have valid formats",special.len()),json!({"totalSpecialLinks":special.len(),"telCount":special.iter().filter(|v|v["type"]=="tel").count(),"mailtoCount":special.iter().filter(|v|v["type"]=="mailto").count()}))}else{warn("links-tel-mailto",format!("Found {} invalid special link(s): {}",invalid.len(),issues.join(", ")),json!({"totalSpecialLinks":special.len(),"invalidCount":invalid.len(),"invalidTelCount":tel,"invalidMailtoCount":mail,"invalidLinks":invalid.iter().take(10).collect::<Vec<_>>(),"recommendation":"Use E.164 format for phone numbers (+1234567890), use valid email format for mailto"}))});
     let mut redirects = vec![];
-    for u in targets.iter().take(20) {
+    for u in targets
+        .iter()
+        .filter(|_| c.rule_enabled("links-redirect-chains"))
+        .take(20)
+    {
         let mut current = u.clone();
         let mut chain = vec![u.clone()];
         let mut count = 0;
@@ -1729,7 +1670,7 @@ fn inbound(c: &Context) -> Vec<Value> {
     let current = normalized(c.url.as_str());
     let entry = c.site_pages[0]["url"].as_str().unwrap_or("");
     let count = c.site_pages.len();
-    for p in &c.site_pages {
+    for p in c.site_pages.iter() {
         let from = p["url"].as_str().unwrap_or("");
         let Ok(base) = Url::parse(from) else { continue };
         let doc = scraper::Html::parse_document(p["html"].as_str().unwrap_or(""));
@@ -1776,6 +1717,12 @@ fn inbound(c: &Context) -> Vec<Value> {
                     queue.push_back(to.clone());
                 }
             }
+        }
+    }
+    // Discovery depth also covers redirect/canonical paths absent from anchor edges.
+    for page in c.site_pages.iter() {
+        if let (Some(url), Some(depth)) = (page["url"].as_str(), page["depth"].as_u64()) {
+            depths.insert(normalized(url), depth as usize);
         }
     }
     r.push(if let Some(depth)=depths.get(&current){let mut d=json!({"depth":depth,"entryUrl":entry,"maxRecommended":3,"pagesCrawled":count});if *depth==0{pass("links-depth","Crawl entry point (depth 0)",d)}else if *depth>5{d["impact"]=json!("Deeply buried pages are crawled less often and inherit little internal link equity. Link to them from a hub or category page closer to the entry point.");fail("links-depth",format!("Page is {depth} clicks from the entry point, well beyond the 3-click guideline"),d)}else if *depth>3{warn("links-depth",format!("Page is {depth} clicks from the entry point (more than the recommended 3)"),d)}else{pass("links-depth",format!("Page is {depth} click(s) from the entry point"),d)}}else{not_measured("links-depth","Page was not reached by following links from the entry point",json!({"url":current}),"")});
@@ -3412,7 +3359,7 @@ mod tests {
         c.site_pages = vec![
             json!({"url":"http://127.0.0.1:1/","html":"<main><a href='/deep/nested/page'>Detailed article</a></main>"}),
             json!({"url":c.url.as_str(),"html":c.html}),
-        ];
+        ].into();
         let rows = inbound(&c);
         assert_eq!(result(&rows, "links-depth")["details"]["depth"], 1);
         assert_eq!(result(&rows, "links-orphan-pages")["status"], "warn");
@@ -3476,7 +3423,7 @@ fn oversized_delivery(c: &Context) -> Value {
             .filter(|s| re(r"^\d+$", s.trim()))
             .and_then(|s| s.trim().parse::<u64>().ok())
             .or_else(|| {
-                if re("(?i)^https?:", src) {
+                if c.rule_enabled("images-oversized-delivery") && re("(?i)^https?:", src) {
                     c.fetch_status(src)
                         .ok()
                         .and_then(|p| p.headers.get("content-length").and_then(|s| s.parse().ok()))

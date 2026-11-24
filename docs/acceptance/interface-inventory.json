@@ -1,0 +1,602 @@
+{
+  "referenceCommit": "f43ba12d65898cea8f043ec2d87fc413c4ca9e0c",
+  "counts": {
+    "commands": 16,
+    "topLevelOptions": 72,
+    "nestedOptions": 5,
+    "totalOptions": 77,
+    "httpRoutes": 18,
+    "mcpTools": 9
+  },
+  "commands": [
+    {
+      "command": "audit",
+      "implementation": "src/main.rs",
+      "options": [
+        {
+          "flags": "-c, --categories <list>",
+          "hidden": false,
+          "registrationAndParseCheck": "interface_tests::every_pinned_command_and_option_registers_and_parses"
+        },
+        {
+          "flags": "-j, --json",
+          "hidden": false,
+          "registrationAndParseCheck": "interface_tests::every_pinned_command_and_option_registers_and_parses"
+        },
+        {
+          "flags": "-f, --format <type>",
+          "hidden": false,
+          "registrationAndParseCheck": "interface_tests::every_pinned_command_and_option_registers_and_parses"
+        },
+        {
+          "flags": "-o, --output <path>",
+          "hidden": false,
+          "registrationAndParseCheck": "interface_tests::every_pinned_command_and_option_registers_and_parses"
+        },
+        {
+          "flags": "--crawl",
+          "hidden": false,
+          "registrationAndParseCheck": "interface_tests::every_pinned_command_and_option_registers_and_parses"
+        },
+        {
+          "flags": "-m, --max-pages <n>",
+          "hidden": false,
+          "registrationAndParseCheck": "interface_tests::every_pinned_command_and_option_registers_and_parses"
+        },
+        {
+          "flags": "--concurrency <n>",
+          "hidden": false,
+          "registrationAndParseCheck": "interface_tests::every_pinned_command_and_option_registers_and_parses"
+        },
+        {
+          "flags": "--timeout <ms>",
+          "hidden": false,
+          "registrationAndParseCheck": "interface_tests::every_pinned_command_and_option_registers_and_parses"
+        },
+        {
+          "flags": "-v, --verbose",
+          "hidden": false,
+          "registrationAndParseCheck": "interface_tests::every_pinned_command_and_option_registers_and_parses"
+        },
+        {
+          "flags": "--render",
+          "hidden": false,
+          "registrationAndParseCheck": "interface_tests::every_pinned_command_and_option_registers_and_parses"
+        },
+        {
+          "flags": "--cwv",
+          "hidden": false,
+          "registrationAndParseCheck": "interface_tests::every_pinned_command_and_option_registers_and_parses"
+        },
+        {
+          "flags": "--no-cwv",
+          "hidden": true,
+          "registrationAndParseCheck": "interface_tests::every_pinned_command_and_option_registers_and_parses"
+        },
+        {
+          "flags": "--mobile",
+          "hidden": false,
+          "registrationAndParseCheck": "interface_tests::every_pinned_command_and_option_registers_and_parses"
+        },
+        {
+          "flags": "--simulate-interaction",
+          "hidden": false,
+          "registrationAndParseCheck": "interface_tests::every_pinned_command_and_option_registers_and_parses"
+        },
+        {
+          "flags": "--staging",
+          "hidden": false,
+          "registrationAndParseCheck": "interface_tests::every_pinned_command_and_option_registers_and_parses"
+        },
+        {
+          "flags": "-r, --refresh",
+          "hidden": false,
+          "registrationAndParseCheck": "interface_tests::every_pinned_command_and_option_registers_and_parses"
+        },
+        {
+          "flags": "--resume",
+          "hidden": true,
+          "registrationAndParseCheck": "interface_tests::every_pinned_command_and_option_registers_and_parses"
+        },
+        {
+          "flags": "--config <path>",
+          "hidden": false,
+          "registrationAndParseCheck": "interface_tests::every_pinned_command_and_option_registers_and_parses"
+        },
+        {
+          "flags": "--no-save",
+          "hidden": false,
+          "registrationAndParseCheck": "interface_tests::every_pinned_command_and_option_registers_and_parses"
+        },
+        {
+          "flags": "--save",
+          "hidden": false,
+          "registrationAndParseCheck": "interface_tests::every_pinned_command_and_option_registers_and_parses"
+        },
+        {
+          "flags": "--json-report",
+          "hidden": false,
+          "registrationAndParseCheck": "interface_tests::every_pinned_command_and_option_registers_and_parses"
+        },
+        {
+          "flags": "--fail-under <n>",
+          "hidden": false,
+          "registrationAndParseCheck": "interface_tests::every_pinned_command_and_option_registers_and_parses"
+        },
+        {
+          "flags": "--min-coverage <pct>",
+          "hidden": false,
+          "registrationAndParseCheck": "interface_tests::every_pinned_command_and_option_registers_and_parses"
+        },
+        {
+          "flags": "--max-duration <s>",
+          "hidden": false,
+          "registrationAndParseCheck": "interface_tests::every_pinned_command_and_option_registers_and_parses"
+        },
+        {
+          "flags": "--ignore-crawl-delay",
+          "hidden": false,
+          "registrationAndParseCheck": "interface_tests::every_pinned_command_and_option_registers_and_parses"
+        }
+      ],
+      "behaviorEvidence": "same-site rule/browser matrix, CI gates, output-target flows and signal cleanup"
+    },
+    {
+      "command": "serve",
+      "implementation": "src/main.rs",
+      "options": [
+        {
+          "flags": "-p, --port <n>",
+          "hidden": false,
+          "registrationAndParseCheck": "interface_tests::every_pinned_command_and_option_registers_and_parses"
+        },
+        {
+          "flags": "--no-open",
+          "hidden": false,
+          "registrationAndParseCheck": "interface_tests::every_pinned_command_and_option_registers_and_parses"
+        },
+        {
+          "flags": "-v, --verbose",
+          "hidden": false,
+          "registrationAndParseCheck": "interface_tests::every_pinned_command_and_option_registers_and_parses"
+        },
+        {
+          "flags": "--audit <url>",
+          "hidden": false,
+          "registrationAndParseCheck": "interface_tests::every_pinned_command_and_option_registers_and_parses"
+        },
+        {
+          "flags": "--crawl",
+          "hidden": false,
+          "registrationAndParseCheck": "interface_tests::every_pinned_command_and_option_registers_and_parses"
+        },
+        {
+          "flags": "-m, --max-pages <n>",
+          "hidden": false,
+          "registrationAndParseCheck": "interface_tests::every_pinned_command_and_option_registers_and_parses"
+        },
+        {
+          "flags": "--cwv",
+          "hidden": false,
+          "registrationAndParseCheck": "interface_tests::every_pinned_command_and_option_registers_and_parses"
+        },
+        {
+          "flags": "--no-cwv",
+          "hidden": true,
+          "registrationAndParseCheck": "interface_tests::every_pinned_command_and_option_registers_and_parses"
+        },
+        {
+          "flags": "-c, --categories <list>",
+          "hidden": false,
+          "registrationAndParseCheck": "interface_tests::every_pinned_command_and_option_registers_and_parses"
+        },
+        {
+          "flags": "--mobile",
+          "hidden": false,
+          "registrationAndParseCheck": "interface_tests::every_pinned_command_and_option_registers_and_parses"
+        },
+        {
+          "flags": "--simulate-interaction",
+          "hidden": false,
+          "registrationAndParseCheck": "interface_tests::every_pinned_command_and_option_registers_and_parses"
+        }
+      ],
+      "behaviorEvidence": "strict HTTP contract, initial states and Playwright workflow"
+    },
+    {
+      "command": "init",
+      "implementation": "src/main.rs",
+      "options": [
+        {
+          "flags": "--name <name>",
+          "hidden": false,
+          "registrationAndParseCheck": "interface_tests::every_pinned_command_and_option_registers_and_parses"
+        },
+        {
+          "flags": "--preset <type>",
+          "hidden": false,
+          "registrationAndParseCheck": "interface_tests::every_pinned_command_and_option_registers_and_parses"
+        },
+        {
+          "flags": "-y, --yes",
+          "hidden": false,
+          "registrationAndParseCheck": "interface_tests::every_pinned_command_and_option_registers_and_parses"
+        }
+      ],
+      "behaviorEvidence": "source presets/config writer oracles and complete flag registration"
+    },
+    {
+      "command": "crawl",
+      "implementation": "src/main.rs",
+      "options": [
+        {
+          "flags": "-m, --max-pages <n>",
+          "hidden": false,
+          "registrationAndParseCheck": "interface_tests::every_pinned_command_and_option_registers_and_parses"
+        },
+        {
+          "flags": "-r, --refresh",
+          "hidden": true,
+          "registrationAndParseCheck": "interface_tests::every_pinned_command_and_option_registers_and_parses"
+        },
+        {
+          "flags": "--resume",
+          "hidden": true,
+          "registrationAndParseCheck": "interface_tests::every_pinned_command_and_option_registers_and_parses"
+        },
+        {
+          "flags": "--output <path>",
+          "hidden": false,
+          "registrationAndParseCheck": "interface_tests::every_pinned_command_and_option_registers_and_parses"
+        },
+        {
+          "flags": "-v, --verbose",
+          "hidden": false,
+          "registrationAndParseCheck": "interface_tests::every_pinned_command_and_option_registers_and_parses"
+        }
+      ],
+      "behaviorEvidence": "actual StoredCrawl loading, both analyzers and upstream ProjectDatabase HTML hydration"
+    },
+    {
+      "command": "analyze",
+      "implementation": "src/main.rs",
+      "options": [
+        {
+          "flags": "-c, --categories <list>",
+          "hidden": false,
+          "registrationAndParseCheck": "interface_tests::every_pinned_command_and_option_registers_and_parses"
+        },
+        {
+          "flags": "--latest",
+          "hidden": false,
+          "registrationAndParseCheck": "interface_tests::every_pinned_command_and_option_registers_and_parses"
+        },
+        {
+          "flags": "--no-save",
+          "hidden": false,
+          "registrationAndParseCheck": "interface_tests::every_pinned_command_and_option_registers_and_parses"
+        },
+        {
+          "flags": "--save",
+          "hidden": false,
+          "registrationAndParseCheck": "interface_tests::every_pinned_command_and_option_registers_and_parses"
+        },
+        {
+          "flags": "--json-report",
+          "hidden": false,
+          "registrationAndParseCheck": "interface_tests::every_pinned_command_and_option_registers_and_parses"
+        },
+        {
+          "flags": "-j, --json",
+          "hidden": false,
+          "registrationAndParseCheck": "interface_tests::every_pinned_command_and_option_registers_and_parses"
+        },
+        {
+          "flags": "-v, --verbose",
+          "hidden": false,
+          "registrationAndParseCheck": "interface_tests::every_pinned_command_and_option_registers_and_parses"
+        },
+        {
+          "flags": "--staging",
+          "hidden": false,
+          "registrationAndParseCheck": "interface_tests::every_pinned_command_and_option_registers_and_parses"
+        },
+        {
+          "flags": "--config <path>",
+          "hidden": false,
+          "registrationAndParseCheck": "interface_tests::every_pinned_command_and_option_registers_and_parses"
+        },
+        {
+          "flags": "--fail-under <n>",
+          "hidden": false,
+          "registrationAndParseCheck": "interface_tests::every_pinned_command_and_option_registers_and_parses"
+        }
+      ],
+      "behaviorEvidence": "both actual analyzers consuming source/native snapshots"
+    },
+    {
+      "command": "report",
+      "implementation": "src/main.rs",
+      "options": [
+        {
+          "flags": "--list",
+          "hidden": false,
+          "registrationAndParseCheck": "interface_tests::every_pinned_command_and_option_registers_and_parses"
+        },
+        {
+          "flags": "--project <name>",
+          "hidden": false,
+          "registrationAndParseCheck": "interface_tests::every_pinned_command_and_option_registers_and_parses"
+        },
+        {
+          "flags": "--since <date>",
+          "hidden": false,
+          "registrationAndParseCheck": "interface_tests::every_pinned_command_and_option_registers_and_parses"
+        },
+        {
+          "flags": "--format <type>",
+          "hidden": false,
+          "registrationAndParseCheck": "interface_tests::every_pinned_command_and_option_registers_and_parses"
+        }
+      ],
+      "behaviorEvidence": "bidirectional SQLite hydration, list filters and plain Unicode tables"
+    },
+    {
+      "command": "compare",
+      "implementation": "src/main.rs",
+      "options": [
+        {
+          "flags": "--against <auditId>",
+          "hidden": false,
+          "registrationAndParseCheck": "interface_tests::every_pinned_command_and_option_registers_and_parses"
+        },
+        {
+          "flags": "--trend",
+          "hidden": false,
+          "registrationAndParseCheck": "interface_tests::every_pinned_command_and_option_registers_and_parses"
+        },
+        {
+          "flags": "-j, --json",
+          "hidden": false,
+          "registrationAndParseCheck": "interface_tests::every_pinned_command_and_option_registers_and_parses"
+        },
+        {
+          "flags": "--fail-on-regression",
+          "hidden": false,
+          "registrationAndParseCheck": "interface_tests::every_pinned_command_and_option_registers_and_parses"
+        }
+      ],
+      "behaviorEvidence": "paired JSON/plain comparison/trend and run-profile gates"
+    },
+    {
+      "command": "mcp",
+      "implementation": "src/main.rs",
+      "options": [
+        {
+          "flags": "--allow-private",
+          "hidden": false,
+          "registrationAndParseCheck": "interface_tests::every_pinned_command_and_option_registers_and_parses"
+        },
+        {
+          "flags": "--allow-host <host:port>",
+          "hidden": false,
+          "registrationAndParseCheck": "interface_tests::every_pinned_command_and_option_registers_and_parses"
+        },
+        {
+          "flags": "--config <path>",
+          "hidden": false,
+          "registrationAndParseCheck": "interface_tests::every_pinned_command_and_option_registers_and_parses"
+        }
+      ],
+      "behaviorEvidence": "nine SDK descriptors, errors, findings/LLM, signed cursors, completion, busy/cancel and signals"
+    },
+    {
+      "command": "explain",
+      "implementation": "src/main.rs",
+      "options": [
+        {
+          "flags": "--list [category]",
+          "hidden": false,
+          "registrationAndParseCheck": "interface_tests::every_pinned_command_and_option_registers_and_parses"
+        },
+        {
+          "flags": "--json",
+          "hidden": false,
+          "registrationAndParseCheck": "interface_tests::every_pinned_command_and_option_registers_and_parses"
+        }
+      ],
+      "behaviorEvidence": "shared CLI/MCP metadata/list/formatter and actual MCP calls"
+    },
+    {
+      "command": "config",
+      "implementation": "src/main.rs",
+      "options": [
+        {
+          "flags": "--global",
+          "hidden": false,
+          "registrationAndParseCheck": "interface_tests::every_pinned_command_and_option_registers_and_parses"
+        },
+        {
+          "flags": "--local",
+          "hidden": false,
+          "registrationAndParseCheck": "interface_tests::every_pinned_command_and_option_registers_and_parses"
+        },
+        {
+          "flags": "--list",
+          "hidden": false,
+          "registrationAndParseCheck": "interface_tests::every_pinned_command_and_option_registers_and_parses"
+        },
+        {
+          "flags": "--config <path>",
+          "hidden": false,
+          "registrationAndParseCheck": "interface_tests::every_pinned_command_and_option_registers_and_parses"
+        },
+        {
+          "flags": "--json",
+          "hidden": false,
+          "registrationAndParseCheck": "interface_tests::every_pinned_command_and_option_registers_and_parses"
+        }
+      ],
+      "behaviorEvidence": "source validation/defaults/options/gate oracles and complete flag registration"
+    },
+    {
+      "command": "db",
+      "implementation": "src/main.rs",
+      "options": [],
+      "behaviorEvidence": "migration/upstream ProjectDatabase reads and source SQL deletion cleanup regression"
+    },
+    {
+      "command": "db migrate",
+      "implementation": "src/main.rs",
+      "options": [
+        {
+          "flags": "--dry-run",
+          "hidden": false,
+          "registrationAndParseCheck": "interface_tests::every_pinned_command_and_option_registers_and_parses"
+        },
+        {
+          "flags": "--archive",
+          "hidden": false,
+          "registrationAndParseCheck": "interface_tests::every_pinned_command_and_option_registers_and_parses"
+        },
+        {
+          "flags": "--no-backup",
+          "hidden": false,
+          "registrationAndParseCheck": "interface_tests::every_pinned_command_and_option_registers_and_parses"
+        }
+      ],
+      "behaviorEvidence": "migration/upstream ProjectDatabase reads and source SQL deletion cleanup regression"
+    },
+    {
+      "command": "db stats",
+      "implementation": "src/main.rs",
+      "options": [
+        {
+          "flags": "-v, --verbose",
+          "hidden": false,
+          "registrationAndParseCheck": "interface_tests::every_pinned_command_and_option_registers_and_parses"
+        }
+      ],
+      "behaviorEvidence": "migration/upstream ProjectDatabase reads and source SQL deletion cleanup regression"
+    },
+    {
+      "command": "db restore",
+      "implementation": "src/main.rs",
+      "options": [],
+      "behaviorEvidence": "migration/upstream ProjectDatabase reads and source SQL deletion cleanup regression"
+    },
+    {
+      "command": "self",
+      "implementation": "src/main.rs",
+      "options": [],
+      "behaviorEvidence": "Rust/SQLite/browser/dashboard dependency diagnosis and complete flag registration"
+    },
+    {
+      "command": "self doctor",
+      "implementation": "src/main.rs",
+      "options": [
+        {
+          "flags": "-v, --verbose",
+          "hidden": false,
+          "registrationAndParseCheck": "interface_tests::every_pinned_command_and_option_registers_and_parses"
+        }
+      ],
+      "behaviorEvidence": "Rust/SQLite/browser/dashboard dependency diagnosis and complete flag registration"
+    }
+  ],
+  "httpRoutes": [
+    {
+      "method": "GET",
+      "path": "/api",
+      "purpose": "This route index"
+    },
+    {
+      "method": "GET",
+      "path": "/api/info",
+      "purpose": "Build facts: version, rule and category counts, capabilities, database path"
+    },
+    {
+      "method": "GET",
+      "path": "/api/audits",
+      "purpose": "List stored audits, newest first"
+    },
+    {
+      "method": "GET",
+      "path": "/api/audits/:id",
+      "purpose": "One stored audit, aggregated to one row per rule"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/audits/:id",
+      "purpose": "Delete one stored audit and everything under it"
+    },
+    {
+      "method": "GET",
+      "path": "/api/audits/:id/rules/:ruleId/pages",
+      "purpose": "Every page one rule ran on, for the per-rule drill-down"
+    },
+    {
+      "method": "GET",
+      "path": "/api/audits/:id/export",
+      "purpose": "Download an audit as html, markdown, json or llm text"
+    },
+    {
+      "method": "GET",
+      "path": "/api/audits/:id/compare",
+      "purpose": "Compare an audit with the one before it, or with ?against=<id>"
+    },
+    {
+      "method": "GET",
+      "path": "/api/domains",
+      "purpose": "One row per audited domain: latest score, movement, sparkline"
+    },
+    {
+      "method": "GET",
+      "path": "/api/domains/:domain/trend",
+      "purpose": "A domain's score history, oldest first"
+    },
+    {
+      "method": "POST",
+      "path": "/api/runs",
+      "purpose": "Start an audit; 409 when one is already running"
+    },
+    {
+      "method": "GET",
+      "path": "/api/runs/current",
+      "purpose": "The run in progress, or null"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/runs/current",
+      "purpose": "Cancel the run in progress"
+    },
+    {
+      "method": "GET",
+      "path": "/api/runs/:runId",
+      "purpose": "The state of a run, current or just finished"
+    },
+    {
+      "method": "GET",
+      "path": "/api/runs/:runId/result",
+      "purpose": "A finished run's detail from memory, for a result that was not saved"
+    },
+    {
+      "method": "GET",
+      "path": "/api/runs/:runId/export",
+      "purpose": "Download an unsaved run as a report"
+    },
+    {
+      "method": "POST",
+      "path": "/api/runs/:runId/save",
+      "purpose": "Store a finished run that could not be saved the first time"
+    },
+    {
+      "method": "GET",
+      "path": "/api/events",
+      "purpose": "Live run progress as Server-Sent Events"
+    }
+  ],
+  "registrationCheck": "cargo test --bin seo-audit-with-rust interface_tests",
+  "pairedRuntimeCheck": "python3 scripts/verify_interfaces.py",
+  "signalCheck": "python3 scripts/verify_signal_cleanup.py --chromium <working executable>"
+}

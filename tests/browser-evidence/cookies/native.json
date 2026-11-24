@@ -1,0 +1,45 @@
+{
+  "url": "http://127.0.0.1:44423/cookie-redirect",
+  "html": "<!DOCTYPE html><html lang=\"en\"><head><title>Cookie initialization</title></head><body><main><h1>Cookie initialization</h1><p id=\"state\">Cookie authenticated initialization</p></main><script>fetch(\"/cookie-boot\").then(r=>r.text()).then(v=>document.querySelector(\"#state\").textContent=v)</script></body></html>",
+  "mobileHtml": "<!DOCTYPE html><html lang=\"en\"><head><title>Cookie initialization</title></head><body><main><h1>Cookie initialization</h1><p id=\"state\">Cookie authenticated initialization</p></main><script>fetch(\"/cookie-boot\").then(r=>r.text()).then(v=>document.querySelector(\"#state\").textContent=v)</script></body></html>",
+  "cwv": {
+    "lcp": 92,
+    "lcpElement": "html>body>main>h1",
+    "fcp": 92,
+    "ttfb": 21,
+    "cls": 0,
+    "inp": 0,
+    "tbt": 0,
+    "inpSynthetic": true
+  },
+  "probes": {
+    "imageSizing": [],
+    "axe": {
+      "version": "4.14.1",
+      "violations": []
+    }
+  },
+  "assets": [
+    {
+      "url": "http://127.0.0.1:44423/cookie-boot",
+      "resourceType": "fetch",
+      "statusCode": 200,
+      "headers": {
+        "content-type": "text/plain",
+        "cache-control": "public,max-age=3600",
+        "content-length": "35"
+      },
+      "redirectChain": [],
+      "redirectLoop": false
+    }
+  ],
+  "coverage": {
+    "js": [],
+    "css": []
+  },
+  "diagnostics": {
+    "pageErrors": [],
+    "consoleMessages": [],
+    "failedRequests": []
+  }
+}

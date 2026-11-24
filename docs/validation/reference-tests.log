@@ -6,216 +6,216 @@ npm warn Unknown env config "http-proxy". This will stop working in the next maj
 
  RUN  v2.1.9 /workspace/scratch/560372077149/reference
 
- ✓ src/rules/i18n/i18n.test.ts (36 tests) 43ms
  ✓ src/rules/crawl/crawl-crossref.test.ts (45 tests) 24ms
- ✓ src/rules/core/core.test.ts (58 tests) 83ms
- ✓ src/rules/eeat/eeat.test.ts (43 tests) 104ms
- ✓ src/rules/content/content.test.ts (58 tests) 142ms
- ✓ src/rules/mobile/mobile.test.ts (29 tests) 31ms
- ✓ src/rules/links/links.test.ts (32 tests) 21ms
- ✓ src/crawler/crawler.test.ts (20 tests) 424ms
-   ✓ discovery sources > keeps every worker busy when the start page is slow 378ms
- ✓ src/rules/a11y/lighthouse-parity.test.ts (55 tests) 33ms
- ✓ src/rules/technical/technical.test.ts (25 tests) 24ms
- ✓ src/dashboard/audit-session.test.ts (21 tests) 19ms
- ✓ src/cancel.test.ts (15 tests) 151ms
- ✓ src/dashboard/server.test.ts (31 tests) 174ms
- ✓ src/net/url-service.test.ts (18 tests) 2394ms
-   ✓ a pause set while a request waits for a shared slot > is honoured: the waiting request does not reach the host inside the pause 2063ms
+ ✓ src/rules/i18n/i18n.test.ts (36 tests) 34ms
+ ✓ src/rules/eeat/eeat.test.ts (43 tests) 78ms
+ ✓ src/rules/content/content.test.ts (58 tests) 161ms
+ ✓ src/rules/core/core.test.ts (58 tests) 149ms
+ ✓ src/rules/mobile/mobile.test.ts (29 tests) 35ms
+ ✓ src/rules/links/links.test.ts (32 tests) 20ms
+ ✓ src/crawler/crawler.test.ts (20 tests) 450ms
+   ✓ discovery sources > keeps every worker busy when the start page is slow 379ms
+ ✓ src/rules/a11y/lighthouse-parity.test.ts (55 tests) 54ms
+ ✓ src/rules/technical/technical.test.ts (25 tests) 25ms
+ ✓ src/dashboard/audit-session.test.ts (21 tests) 21ms
+ ✓ src/cancel.test.ts (15 tests) 160ms
+ ✓ src/net/url-service.test.ts (18 tests) 2468ms
+   ✓ a pause set while a request waits for a shared slot > is honoured: the waiting request does not reach the host inside the pause 2068ms
+ ✓ src/dashboard/server.test.ts (31 tests) 146ms
  ✓ src/scoring.test.ts (25 tests) 7ms
- ✓ src/rules/legal/legal.test.ts (22 tests) 26ms
- ✓ src/score-caps.test.ts (45 tests) 46ms
- ✓ src/config/validator.test.ts (34 tests) 16ms
- ✓ src/rules/social/social.test.ts (21 tests) 37ms
- ✓ src/net/net.test.ts (73 tests) 176ms
- ✓ src/mcp/server.test.ts (10 tests) 687ms
-   ✓ seomator-audit MCP server > runs with the config file: crawl filters, rule overrides and save = false all apply 333ms
- ✓ src/rules/crawl/crawl-sitemap.test.ts (25 tests) 16ms
- ✓ src/site/site-analysis.test.ts (14 tests | 1 skipped) 1491ms
-   ✓ near-duplicate detection > finds at least 99% of the pairs an exhaustive comparison finds at 0.6 and above 1369ms
- ✓ src/rules/perf/asset-rules.test.ts (23 tests) 23ms
- ✓ src/rules/social/share-image.test.ts (20 tests) 59ms
- ✓ src/crawler/sitemap.test.ts (20 tests) 397ms
- ✓ src/rules/phase-b-structure.test.ts (17 tests) 45ms
- ✓ src/reporters/llm-reporter.test.ts (16 tests) 35ms
- ✓ src/crawler/url-filter.test.ts (24 tests) 10ms
- ✓ src/rules/crawl/crawl-isolated.test.ts (16 tests) 14ms
- ✓ src/rules/pattern-matcher.test.ts (24 tests) 8ms
- ✓ src/rules/crawl/crawlability.test.ts (13 tests) 23ms
- ✓ src/auditor.test.ts (11 tests) 72ms
- ✓ src/rules/url/url-structure.test.ts (23 tests) 26ms
- ✓ src/custom/custom-checks.test.ts (10 tests) 183ms
- ✓ src/engine-contracts.test.ts (11 tests) 267ms
- ✓ src/reporters/html-reporter.test.ts (16 tests) 34ms
- ✓ src/rules/perf/asset-size.regression-1.test.ts (16 tests) 15ms
- ✓ src/dashboard/aggregate.test.ts (6 tests) 26ms
- ✓ src/score-ladder.test.ts (8 tests) 460ms
- ✓ src/storage/save-audit.test.ts (12 tests) 43ms
- ✓ ui/lib/fixes.test.ts (16 tests) 17ms
- ✓ src/rules/crawl/crawl-hreflang-graph.test.ts (14 tests) 17ms
- ✓ src/rules/crawl/crawl.regression-1.test.ts (7 tests) 282ms
- ✓ src/auditor.baseline.test.ts (1 test) 182ms
- ✓ src/rules/registry.test.ts (18 tests) 14ms
- ✓ src/rules/js/js.test.ts (15 tests) 20ms
- ✓ src/site/link-score.test.ts (10 tests) 1273ms
-   ✓ computeLinkScores > computes 10,000 pages in under 2 seconds 305ms
-   ✓ Link Score in a crawl, a stored audit and a report > comes with a crawl, is stored in its own table, and renders 953ms
- ✓ src/rules/mobile/parity.test.ts (18 tests) 41ms
- ✓ src/rules/htmlval/htmlval.test.ts (16 tests) 344ms
- ✓ src/rules/redirect/redirect.test.ts (11 tests) 11ms
- ✓ src/storage/link-cache.test.ts (14 tests) 30ms
- ✓ src/rules/coverage-phase.test.ts (18 tests) 36ms
- ✓ src/rules/security/best-practices.test.ts (23 tests) 21ms
- ✓ src/rules/coverage-rest.test.ts (13 tests) 35ms
- ✓ src/rules/i18n/language-tags.test.ts (25 tests) 28ms
+ ✓ src/rules/legal/legal.test.ts (22 tests) 30ms
+ ✓ src/score-caps.test.ts (45 tests) 39ms
+ ✓ src/config/validator.test.ts (34 tests) 20ms
+ ✓ src/net/net.test.ts (73 tests) 154ms
+ ✓ src/rules/crawl/crawl-sitemap.test.ts (25 tests) 20ms
+ ✓ src/rules/social/social.test.ts (21 tests) 32ms
+ ✓ src/mcp/server.test.ts (10 tests) 676ms
+ ✓ src/site/site-analysis.test.ts (14 tests | 1 skipped) 1552ms
+   ✓ near-duplicate detection > finds at least 99% of the pairs an exhaustive comparison finds at 0.6 and above 1378ms
+ ✓ src/rules/perf/asset-rules.test.ts (23 tests) 18ms
+ ✓ src/crawler/sitemap.test.ts (20 tests) 434ms
+ ✓ src/rules/social/share-image.test.ts (20 tests) 67ms
+ ✓ src/reporters/llm-reporter.test.ts (16 tests) 28ms
+ ✓ src/rules/phase-b-structure.test.ts (17 tests) 56ms
+ ✓ src/crawler/url-filter.test.ts (24 tests) 12ms
+ ✓ src/rules/pattern-matcher.test.ts (24 tests) 11ms
+ ✓ src/rules/crawl/crawl-isolated.test.ts (16 tests) 10ms
+ ✓ src/rules/crawl/crawlability.test.ts (13 tests) 16ms
+ ✓ src/auditor.test.ts (11 tests) 53ms
+ ✓ src/reporters/html-reporter.test.ts (16 tests) 29ms
+ ✓ src/rules/url/url-structure.test.ts (23 tests) 43ms
+ ✓ src/engine-contracts.test.ts (11 tests) 274ms
+ ✓ src/custom/custom-checks.test.ts (10 tests) 226ms
+ ✓ src/rules/perf/asset-size.regression-1.test.ts (16 tests) 18ms
+ ✓ src/score-ladder.test.ts (8 tests) 359ms
+ ✓ src/dashboard/aggregate.test.ts (6 tests) 27ms
+ ✓ src/storage/save-audit.test.ts (12 tests) 39ms
+ ✓ ui/lib/fixes.test.ts (16 tests) 9ms
+ ✓ src/rules/crawl/crawl.regression-1.test.ts (7 tests) 210ms
+ ✓ src/rules/crawl/crawl-hreflang-graph.test.ts (14 tests) 16ms
+ ✓ src/rules/registry.test.ts (18 tests) 11ms
+ ✓ src/auditor.baseline.test.ts (1 test) 174ms
+ ✓ src/rules/js/js.test.ts (15 tests) 30ms
+ ✓ src/rules/htmlval/htmlval.test.ts (16 tests) 319ms
+ ✓ src/site/link-score.test.ts (10 tests) 1421ms
+   ✓ computeLinkScores > computes 10,000 pages in under 2 seconds 308ms
+   ✓ Link Score in a crawl, a stored audit and a report > comes with a crawl, is stored in its own table, and renders 1095ms
+ ✓ src/rules/mobile/parity.test.ts (18 tests) 30ms
+ ✓ src/storage/link-cache.test.ts (14 tests) 36ms
+ ✓ src/rules/coverage-phase.test.ts (18 tests) 35ms
+ ✓ src/rules/redirect/redirect.test.ts (11 tests) 19ms
+ ✓ src/rules/security/best-practices.test.ts (23 tests) 26ms
+ ✓ src/rules/coverage-rest.test.ts (13 tests) 28ms
+ ✓ src/rules/i18n/language-tags.test.ts (25 tests) 29ms
  ✓ src/crawler/playwright-fetcher.test.ts (5 tests) 7ms
- ✓ src/commands/unimplemented-flags.test.ts (15 tests) 14ms
- ✓ src/rules/links/links.regression-1.test.ts (8 tests) 13ms
- ✓ src/crawl-ladder.test.ts (11 tests) 1584ms
- ✓ src/rules/content/shipped-text.test.ts (19 tests) 25ms
- ✓ src/rules/security/cookies.test.ts (18 tests) 16ms
- ✓ src/rules/a11y/axe-rules.test.ts (10 tests | 3 skipped) 14ms
- ✓ src/storage/audits-db/comparisons.test.ts (7 tests) 39ms
- ✓ src/config/loader.test.ts (14 tests) 11ms
- ✓ src/commands/audit.regression-2.test.ts (15 tests) 9ms
- ✓ src/commands/machine-error.test.ts (11 tests) 9ms
- ✓ src/rules/content/content.regression-1.test.ts (9 tests) 20ms
- ✓ src/rules/images/oversized-delivery.test.ts (6 tests | 1 skipped) 12ms
- ✓ src/rules/core/phase-b-core.test.ts (16 tests) 32ms
- ✓ src/gate.test.ts (16 tests) 10ms
- ✓ src/rules/points.test.ts (6 tests) 6ms
+ ✓ src/commands/unimplemented-flags.test.ts (15 tests) 18ms
+ ✓ src/rules/links/links.regression-1.test.ts (8 tests) 23ms
+ ✓ src/rules/content/shipped-text.test.ts (19 tests) 31ms
+ ✓ src/crawl-ladder.test.ts (11 tests) 2059ms
+   ✓ a crawl is capped by its start page > leaves a healthy site uncapped 310ms
+   ✓ a crawl is capped by its start page > fails a site that is noindex on every page 308ms
+ ✓ src/rules/a11y/axe-rules.test.ts (10 tests | 3 skipped) 13ms
+ ✓ src/rules/security/cookies.test.ts (18 tests) 12ms
+ ✓ src/storage/audits-db/comparisons.test.ts (7 tests) 42ms
+ ✓ src/commands/machine-error.test.ts (11 tests) 10ms
+ ✓ src/config/loader.test.ts (14 tests) 12ms
+ ✓ src/commands/audit.regression-2.test.ts (15 tests) 12ms
+ ✓ src/rules/content/content.regression-1.test.ts (9 tests) 26ms
+ ✓ src/rules/images/oversized-delivery.test.ts (6 tests | 1 skipped) 10ms
+ ✓ src/rules/core/phase-b-core.test.ts (16 tests) 24ms
+ ✓ src/gate.test.ts (16 tests) 12ms
+ ✓ src/rules/points.test.ts (6 tests) 5ms
  ✓ src/reporters/html-reporter.regression-1.test.ts (7 tests) 8ms
  ✓ src/render/coverage.test.ts (6 tests | 2 skipped) 9ms
- ✓ src/dashboard/queries.test.ts (4 tests) 48ms
- ✓ src/rules/geo/geo.test.ts (12 tests) 23ms
- ✓ src/site/external-links.test.ts (11 tests) 7581ms
-   ✓ the budget > stops at max_seconds and keeps what it learned 5017ms
-   ✓ [external_links] keys, end to end > timeout_ms turns a slow target into could not verify, never broken 2014ms
- ✓ src/rules/content/content.regression-2.test.ts (5 tests) 101ms
- ✓ src/design/tokens.test.ts (8 tests) 6ms
- ✓ src/reporters/findings.test.ts (11 tests) 12ms
- ✓ src/reporters/report-shape.test.ts (7 tests) 11ms
- ✓ src/rules/rule-filter.regression-2.test.ts (9 tests) 148ms
- ✓ src/dashboard/events.test.ts (6 tests) 10ms
+ ✓ src/rules/geo/geo.test.ts (12 tests) 22ms
+ ✓ src/dashboard/queries.test.ts (4 tests) 32ms
+ ✓ src/site/external-links.test.ts (11 tests) 7595ms
+   ✓ the budget > stops at max_seconds and keeps what it learned 5019ms
+   ✓ [external_links] keys, end to end > timeout_ms turns a slow target into could not verify, never broken 2021ms
+ ✓ src/rules/content/content.regression-2.test.ts (5 tests) 97ms
+ ✓ src/design/tokens.test.ts (8 tests) 7ms
+ ✓ src/reporters/findings.test.ts (11 tests) 16ms
+ ✓ src/reporters/report-shape.test.ts (7 tests) 14ms
+ ✓ src/rules/rule-filter.regression-2.test.ts (9 tests) 129ms
+ ✓ src/dashboard/events.test.ts (6 tests) 8ms
  ✓ src/rules/priority.test.ts (9 tests) 7ms
- ✓ src/reporters/terminal-order.test.ts (6 tests) 16ms
- ✓ src/storage/audits-db/encodings.test.ts (6 tests) 34ms
- ✓ src/crawler/politeness.regression-1.test.ts (5 tests) 539ms
- ✓ src/commands/audit-gate.test.ts (5 tests) 368ms
- ✓ src/commands/crawl.test.ts (6 tests) 1808ms
-   ✓ a crawl cut short > reports the time limit, and the pages it left 1533ms
- ✓ src/storage/migrations/json-to-sqlite.regression-1.test.ts (6 tests) 31ms
- ✓ src/crawler/polite.test.ts (20 tests) 12177ms
-   ✓ rate limits > waits out two 429s and scores the page as the 200 it became 2085ms
-   ✓ Crawl-delay > spaces requests by the delay and says what it will cost 2004ms
-   ✓ per-host concurrency > never has more requests in flight to one host than the limit 449ms
-   ✓ time limit > stops starting requests at the deadline and keeps what was fetched 536ms
-   ✓ a run cancelled before it starts > sends no request to a local target, not even to follow its redirects 918ms
-   ✓ not fetched, when the crawl is cut short > counts no more pages than the page budget had left 521ms
-   ✓ robots.txt that never finishes > is given up after its 5 s timeout, body included, and the audit goes on 5036ms
+ ✓ src/reporters/terminal-order.test.ts (6 tests) 24ms
+ ✓ src/storage/audits-db/encodings.test.ts (6 tests) 31ms
+ ✓ src/crawler/polite.test.ts (20 tests) 12127ms
+   ✓ rate limits > waits out two 429s and scores the page as the 200 it became 2064ms
+   ✓ Crawl-delay > spaces requests by the delay and says what it will cost 2007ms
+   ✓ per-host concurrency > never has more requests in flight to one host than the limit 451ms
+   ✓ time limit > stops starting requests at the deadline and keeps what was fetched 620ms
+   ✓ a run cancelled before it starts > sends no request to a local target, not even to follow its redirects 916ms
+   ✓ not fetched, when the crawl is cut short > counts no more pages than the page budget had left 406ms
+   ✓ robots.txt that never finishes > is given up after its 5 s timeout, body included, and the audit goes on 5029ms
    ✓ cancelling during a rate-limit wait > ends a crawl at once, not after the Retry-After 302ms
- ✓ src/reporters/scale.test.ts (8 tests) 2325ms
-   ✓ a 1,000-page crawl stays within budget > renders HTML under 5 MB 446ms
-   ✓ a 1,000-page crawl stays within budget > renders the agent report under 250 KB 361ms
-   ✓ a 1,000-page crawl stays within budget > scales sub-linearly: ten times the pages is not ten times the report 373ms
- ✓ src/storage/save-audit.regression-1.test.ts (5 tests) 24ms
+ ✓ src/commands/crawl.test.ts (6 tests) 1833ms
+   ✓ a crawl cut short > reports the time limit, and the pages it left 1566ms
+ ✓ src/crawler/politeness.regression-1.test.ts (5 tests) 551ms
+ ✓ src/commands/audit-gate.test.ts (5 tests) 467ms
+ ✓ src/storage/migrations/json-to-sqlite.regression-1.test.ts (6 tests) 38ms
+ ✓ src/reporters/scale.test.ts (8 tests) 2141ms
+   ✓ a 1,000-page crawl stays within budget > renders HTML under 5 MB 300ms
+   ✓ a 1,000-page crawl stays within budget > scales sub-linearly: ten times the pages is not ten times the report 452ms
  ✓ ui/lib/eta.test.ts (14 tests) 7ms
- ✓ src/rules/links/site-graph.test.ts (12 tests) 10ms
- ✓ src/crawler/fetcher.regression-1.test.ts (9 tests) 38ms
- ✓ src/storage/crawl-store.test.ts (8 tests) 9ms
- ✓ src/rules/a11y/a11y.regression-1.test.ts (7 tests) 20ms
- ✓ src/config/rule-filter.regression-1.test.ts (9 tests) 9ms
- ✓ src/config/url-filter-options.test.ts (8 tests) 8ms
- ✓ src/storage/extras.test.ts (5 tests) 73ms
- ✓ src/crawler/robots.test.ts (17 tests) 7ms
+ ✓ src/storage/save-audit.regression-1.test.ts (5 tests) 30ms
+ ✓ src/rules/links/site-graph.test.ts (12 tests) 11ms
+ ✓ src/crawler/fetcher.regression-1.test.ts (9 tests) 35ms
+ ✓ src/rules/a11y/a11y.regression-1.test.ts (7 tests) 23ms
+ ✓ src/config/rule-filter.regression-1.test.ts (9 tests) 7ms
+ ✓ src/storage/crawl-store.test.ts (8 tests) 8ms
+ ✓ src/config/url-filter-options.test.ts (8 tests) 9ms
+ ✓ src/crawler/robots.test.ts (17 tests) 12ms
+ ✓ src/storage/extras.test.ts (5 tests) 82ms
  ✓ src/config/explicit-path.regression-1.test.ts (8 tests) 10ms
  ✓ src/storage/audits-db/schema.test.ts (4 tests) 20ms
- ✓ src/rules/social/social.regression-1.test.ts (9 tests) 53ms
- ✓ src/config/unhonoured-keys.test.ts (9 tests) 11ms
- ✓ src/reporters/score-cap.test.ts (8 tests) 42ms
- ✓ src/verdict.test.ts (7 tests) 7ms
- ✓ src/render/probes.test.ts (7 tests) 93ms
- ✓ src/reporters/coverage.test.ts (5 tests) 24ms
- ✓ src/storage/audits-db/results.test.ts (3 tests) 53ms
- ✓ ui/lib/audit-state.test.ts (9 tests) 6ms
- ✓ src/dashboard/counts.test.ts (5 tests) 22ms
- ✓ src/rules/crawl/crawl-blocked-images.test.ts (7 tests) 10ms
+ ✓ src/rules/social/social.regression-1.test.ts (9 tests) 26ms
+ ✓ src/reporters/score-cap.test.ts (8 tests) 27ms
+ ✓ src/config/unhonoured-keys.test.ts (9 tests) 20ms
+ ✓ src/verdict.test.ts (7 tests) 9ms
+ ✓ src/storage/audits-db/results.test.ts (3 tests) 44ms
+ ✓ src/reporters/coverage.test.ts (5 tests) 38ms
+ ✓ src/render/probes.test.ts (7 tests) 199ms
+ ✓ src/dashboard/counts.test.ts (5 tests) 26ms
+ ✓ ui/lib/audit-state.test.ts (9 tests) 9ms
+ ✓ src/rules/crawl/crawl-blocked-images.test.ts (7 tests) 7ms
+ ✓ src/rules/technical/soft-404.test.ts (16 tests) 42ms
+ ✓ src/auditor.regression-1.test.ts (9 tests) 63ms
  ✓ src/commands/analyze.regression-1.test.ts (5 tests) 7ms
- ✓ src/rules/technical/soft-404.test.ts (16 tests) 47ms
- ✓ src/auditor.regression-1.test.ts (9 tests) 73ms
- ✓ src/rules/document-title.regression-1.test.ts (8 tests) 21ms
- ✓ src/rules/redirect/redirect.regression-1.test.ts (7 tests) 15ms
- ✓ src/commands/compare.regression-2.test.ts (3 tests) 26ms
- ✓ src/rules/perf/perf.test.ts (10 tests) 13ms
- ✓ src/storage/save-audit.regression-2.test.ts (4 tests) 42ms
- ✓ src/reporters/llm-surrogate.test.ts (7 tests) 7ms
- ✓ src/net/entry-redirects.test.ts (4 tests) 44ms
- ✓ src/rules/overrides.test.ts (6 tests) 11ms
- ✓ src/storage/audits-db/run-profile.test.ts (8 tests) 6ms
- ✓ src/rules/technical/technical.regression-1.test.ts (3 tests) 18ms
- ✓ src/rules/nothing-to-grade.regression-1.test.ts (11 tests) 18ms
- ✓ src/rules/i18n/i18n.regression-1.test.ts (5 tests) 14ms
+ ✓ src/rules/document-title.regression-1.test.ts (8 tests) 19ms
+ ✓ src/rules/redirect/redirect.regression-1.test.ts (7 tests) 12ms
+ ✓ src/commands/compare.regression-2.test.ts (3 tests) 25ms
+ ✓ src/rules/perf/perf.test.ts (10 tests) 12ms
+ ✓ src/storage/save-audit.regression-2.test.ts (4 tests) 36ms
+ ✓ src/reporters/llm-surrogate.test.ts (7 tests) 9ms
+ ✓ src/net/entry-redirects.test.ts (4 tests) 51ms
+ ✓ src/storage/audits-db/run-profile.test.ts (8 tests) 8ms
+ ✓ src/rules/technical/technical.regression-1.test.ts (3 tests) 12ms
+ ✓ src/rules/nothing-to-grade.regression-1.test.ts (11 tests) 17ms
+ ✓ src/rules/overrides.test.ts (6 tests) 13ms
  ✓ src/storage/paths.test.ts (12 tests) 8ms
- ✓ src/rules/core/presence-weights.test.ts (14 tests) 7ms
- ✓ src/dashboard/static.test.ts (7 tests) 9ms
- ✓ src/config/rule-overrides.test.ts (9 tests) 14ms
- ✓ src/reporters/progress.regression-1.test.ts (2 tests) 10ms
- ✓ src/crawler/crawler-render.test.ts (5 tests) 18ms
- ✓ src/reporters/verdict-contract.test.ts (5 tests) 48ms
- ✓ src/rules/crawl/form-drift.test.ts (6 tests) 14ms
+ ✓ src/rules/i18n/i18n.regression-1.test.ts (5 tests) 12ms
+ ✓ src/dashboard/static.test.ts (7 tests) 10ms
+ ✓ src/rules/core/presence-weights.test.ts (14 tests) 8ms
+ ✓ src/config/rule-overrides.test.ts (9 tests) 9ms
+ ✓ src/reporters/verdict-contract.test.ts (5 tests) 27ms
+ ✓ src/reporters/progress.regression-1.test.ts (2 tests) 9ms
+ ✓ src/crawler/crawler-render.test.ts (5 tests) 20ms
+ ✓ src/rules/crawl/form-drift.test.ts (6 tests) 13ms
  ✓ src/rules/schema/entity-graph.test.ts (5 tests) 9ms
  ✓ src/rules/htmlval/htmlval.regression-1.test.ts (6 tests) 13ms
- ✓ ui/lib/http-error.test.ts (11 tests) 6ms
- ✓ src/rules/cross-page.regression-1.test.ts (8 tests) 58ms
- ✓ src/rules/schema/schema.regression-1.test.ts (4 tests) 18ms
- ✓ src/browser-render.test.ts (32 tests) 12ms
- ✓ src/dashboard/run-api.test.ts (10 tests) 7ms
- ✓ src/rules/schema/schema.test.ts (8 tests) 18ms
- ✓ src/site/run-requests.test.ts (2 tests) 4048ms
-   ✓ site-wide questions are asked once per run > requests each probe once across a 20-page crawl, not once per page 975ms
-   ✓ pages are scored a few at a time > overlaps pages, and gives the same result whichever page finishes first 3072ms
+ ✓ src/rules/cross-page.regression-1.test.ts (8 tests) 40ms
+ ✓ ui/lib/http-error.test.ts (11 tests) 9ms
+ ✓ src/browser-render.test.ts (32 tests) 6ms
+ ✓ src/rules/schema/schema.regression-1.test.ts (4 tests) 12ms
+ ✓ src/rules/schema/schema.test.ts (8 tests) 16ms
+ ✓ src/dashboard/run-api.test.ts (10 tests) 10ms
+ ✓ src/design/no-var-alpha.test.ts (3 tests) 87ms
+ ✓ src/site/run-requests.test.ts (2 tests) 3591ms
+   ✓ site-wide questions are asked once per run > requests each probe once across a 20-page crawl, not once per page 486ms
+   ✓ pages are scored a few at a time > overlaps pages, and gives the same result whichever page finishes first 3104ms
  ✓ src/page-snapshot.test.ts (6 tests) 6ms
- ✓ src/reporters/external-links-section.test.ts (4 tests) 33ms
- ✓ src/design/no-var-alpha.test.ts (3 tests) 132ms
- ✓ src/storage/audits-db/scoring-version.test.ts (6 tests) 6ms
- ✓ src/commands/audit.regression-1.test.ts (8 tests) 7ms
- ✓ src/design/no-hardcoded-colour.test.ts (2 tests) 9ms
- ✓ src/rules/site-status-reads.test.ts (440 tests) 88ms
+ ✓ src/reporters/external-links-section.test.ts (4 tests) 28ms
+ ✓ src/storage/audits-db/scoring-version.test.ts (6 tests) 5ms
+ ✓ src/commands/audit.regression-1.test.ts (8 tests) 8ms
+ ✓ src/design/no-hardcoded-colour.test.ts (2 tests) 7ms
+ ✓ src/rules/site-status-reads.test.ts (440 tests) 68ms
  ✓ src/storage/sqlite-time.test.ts (7 tests) 4ms
- ✓ src/crawler/fetcher.test.ts (12 tests) 6ms
- ✓ src/rules/schema/schema.regression-2.test.ts (3 tests) 18ms
- ✓ src/rules/reasons.regression-1.test.ts (3 tests) 215ms
- ✓ src/rules/crawl/crawl.regression-2.test.ts (2 tests) 15ms
- ✓ src/rules/links/inbound-shape.test.ts (5 tests) 12ms
+ ✓ src/rules/schema/schema.regression-2.test.ts (3 tests) 15ms
+ ✓ src/crawler/fetcher.test.ts (12 tests) 5ms
+ ✓ src/rules/reasons.regression-1.test.ts (3 tests) 238ms
+ ✓ src/rules/links/inbound-shape.test.ts (5 tests) 7ms
+ ✓ src/rules/crawl/crawl.regression-2.test.ts (2 tests) 12ms
+ ✓ src/config/validator.regression-1.test.ts (3 tests) 13ms
  ✓ src/errors.regression-1.test.ts (8 tests) 6ms
- ✓ src/config/validator.regression-1.test.ts (3 tests) 24ms
- ✓ src/reporters/progress.test.ts (2 tests) 7ms
- ✓ src/rules/eeat/eeat.regression-1.test.ts (2 tests) 19ms
+ ✓ src/reporters/progress.test.ts (2 tests) 8ms
+ ✓ src/rules/eeat/eeat.regression-1.test.ts (2 tests) 15ms
  ✓ src/rules/security/security.regression-1.test.ts (4 tests) 9ms
- ✓ src/commands/persistence.test.ts (6 tests) 3ms
- ✓ ui/no-raw-html.test.ts (2 tests) 5ms
- ✓ src/explain.test.ts (5 tests) 32ms
+ ✓ src/commands/persistence.test.ts (6 tests) 4ms
+ ✓ ui/no-raw-html.test.ts (2 tests) 7ms
+ ✓ src/explain.test.ts (5 tests) 27ms
  ✓ src/commands/compare.regression-1.test.ts (4 tests) 3ms
- ✓ src/commands/audit.regression-3.test.ts (2 tests) 2ms
- ✓ src/reporters/findings.regression-1.test.ts (2 tests) 6ms
- ✓ src/reporters/fix-suggestions.test.ts (6 tests) 7ms
- ✓ src/rules/perf/legacy-javascript.test.ts (5 tests) 15ms
- ✓ src/crawler/crawler.regression-1.test.ts (2 tests) 51ms
- ✓ src/commands/analyze.regression-2.test.ts (3 tests) 4ms
- ✓ src/rules/js/document-write.test.ts (5 tests) 13ms
- ✓ ui/verdict-parity.test.ts (3 tests) 4ms
- ✓ src/config/init-examples.test.ts (2 tests) 28ms
- ✓ src/config/defaults.test.ts (2 tests) 5ms
- ✓ src/commands/audit-config-flags.test.ts (2 tests) 1031ms
-   ✓ audit reads [crawler] from seomator.toml > uses max_pages from the file when -m is not typed 779ms
- ✓ src/cli.regression-1.test.ts (6 tests) 3681ms
-   ✓ the browser render is opt-in > seomator audit https://example.com → cwv undefined 1219ms
-   ✓ the browser render is opt-in > seomator audit https://example.com --cwv → cwv true 579ms
-   ✓ the browser render is opt-in > seomator audit https://example.com --no-cwv → cwv false 512ms
-   ✓ the browser render is opt-in > seomator serve --no-open --audit https://example.com → cwv undefined 577ms
-   ✓ the browser render is opt-in > seomator serve --no-open --audit https://example.com --cwv → cwv true 524ms
+ ✓ src/commands/audit.regression-3.test.ts (2 tests) 3ms
+ ✓ src/reporters/fix-suggestions.test.ts (6 tests) 6ms
+ ✓ src/reporters/findings.regression-1.test.ts (2 tests) 7ms
+ ✓ src/rules/perf/legacy-javascript.test.ts (5 tests) 9ms
+ ✓ src/crawler/crawler.regression-1.test.ts (2 tests) 56ms
+ ✓ src/commands/analyze.regression-2.test.ts (3 tests) 3ms
+ ✓ src/rules/js/document-write.test.ts (5 tests) 12ms
+ ✓ src/config/init-examples.test.ts (2 tests) 13ms
+ ✓ ui/verdict-parity.test.ts (3 tests) 5ms
+ ✓ src/config/defaults.test.ts (2 tests) 8ms
+ ✓ src/cli.regression-1.test.ts (6 tests) 3683ms
+   ✓ the browser render is opt-in > seomator audit https://example.com → cwv undefined 1431ms
+   ✓ the browser render is opt-in > seomator audit https://example.com --cwv → cwv true 626ms
+   ✓ the browser render is opt-in > seomator audit https://example.com --no-cwv → cwv false 570ms
+   ✓ the browser render is opt-in > seomator serve --no-open --audit https://example.com → cwv undefined 389ms
+   ✓ the browser render is opt-in > seomator serve --no-open --audit https://example.com --cwv → cwv true 479ms
+ ✓ src/commands/audit-config-flags.test.ts (2 tests) 978ms
+   ✓ audit reads [crawler] from seomator.toml > uses max_pages from the file when -m is not typed 752ms
 
  Test Files  180 passed (180)
       Tests  2600 passed | 7 skipped (2607)
-   Start at  23:20:42
-   Duration  20.63s (transform 7.15s, setup 0ms, collect 71.77s, tests 48.08s, environment 40ms, prepare 11.69s)
+   Start at  23:46:14
+   Duration  20.69s (transform 7.74s, setup 0ms, collect 70.69s, tests 48.11s, environment 44ms, prepare 11.19s)

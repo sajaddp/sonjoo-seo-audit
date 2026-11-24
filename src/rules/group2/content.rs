@@ -940,7 +940,7 @@ fn cross_page(ctx: &Context) -> Vec<Value> {
             "needs-crawl",
         ));
     } else {
-        let urls = other_pages(ctx, |p| {
+        let urls = other_pages(ctx, "content-duplicate-description", |p| {
             normalize(
                 &p.attr("meta[name=description]", "content")
                     .unwrap_or_default(),
@@ -986,7 +986,7 @@ fn cross_page(ctx: &Context) -> Vec<Value> {
         for(id,msg)in [("content-duplicate-exact","Duplicate content detection needs other pages to compare against - run with --crawl"),("content-duplicate-near","Near-duplicate detection needs other pages to compare against - run with --crawl"),("content-duplicate-h1","Cross-page H1 comparison needs the crawl page inventory - run with --crawl to build it")]{out.push(not_measured(id,msg,Value::Null,"needs-crawl"));}
     } else {
         let main = ctx.body_text();
-        let urls = other_pages(ctx, |p| p.body_text() == main);
+        let urls = other_pages(ctx, "content-duplicate-exact", |p| p.body_text() == main);
         let mut d = json!({"url":ctx.url.as_str()});
         if main.len() < 50 {
             d["reason"] = json!("skipped");
@@ -1027,7 +1027,7 @@ fn cross_page(ctx: &Context) -> Vec<Value> {
                 "not-applicable",
             ));
         } else {
-            let urls = other_pages(ctx, |p| p.text("h1") == h1);
+            let urls = other_pages(ctx, "content-duplicate-h1", |p| p.text("h1") == h1);
             let mut d = json!({"url":ctx.url.as_str(),"h1":h1,"pagesCrawled":ctx.site_pages.len()});
             if !urls.is_empty() {
                 d["duplicateCount"] = json!(urls.len());
@@ -1052,9 +1052,12 @@ fn cross_page(ctx: &Context) -> Vec<Value> {
             }
         }
     }
-    if let Some(reason) = own_eligibility(ctx) {
-        for r in &mut out {
-            let id = r["ruleId"].as_str().unwrap_or("").to_owned();
+    for r in &mut out {
+        let id = r["ruleId"].as_str().unwrap_or("").to_owned();
+        if id == "content-duplicate-near" {
+            continue;
+        }
+        if let Some(reason) = own_eligibility(ctx, &id) {
             if id == "content-duplicate-description" && !desc.is_empty() {
                 *r = not_measured(
                     &id,
@@ -1062,7 +1065,7 @@ fn cross_page(ctx: &Context) -> Vec<Value> {
                     json!({"description":desc}),
                     "not-compared",
                 );
-            } else if id == "content-duplicate-exact" || id == "content-duplicate-near" {
+            } else if id == "content-duplicate-exact" {
                 *r = not_measured(
                     &id,
                     format!("Not compared: {reason}"),
@@ -1083,13 +1086,13 @@ fn cross_page(ctx: &Context) -> Vec<Value> {
     out.push(title_pattern(ctx));
     out
 }
-fn other_pages(ctx: &Context, predicate: impl Fn(&Context) -> bool) -> Vec<String> {
+fn other_pages(ctx: &Context, rule_id: &str, predicate: impl Fn(&Context) -> bool) -> Vec<String> {
     let mut urls = vec![];
-    for p in &ctx.site_pages {
+    for p in ctx.site_pages.iter() {
         let Some(url) = p["url"].as_str() else {
             continue;
         };
-        if url == ctx.url.as_str() || crate::rules::group1::eligibility(ctx, p).is_some() {
+        if url == ctx.url.as_str() || crate::config::page_eligibility(ctx, p, rule_id).is_some() {
             continue;
         }
         let page = Context::from_html(url, p["html"].as_str().unwrap_or(""));
@@ -1101,81 +1104,147 @@ fn other_pages(ctx: &Context, predicate: impl Fn(&Context) -> bool) -> Vec<Strin
     urls
 }
 fn near(ctx: &Context) -> Value {
-    let shingles = |s: &str| -> HashSet<String> {
-        re(r"[\p{L}\p{N}]+")
-            .find_iter(&s.to_lowercase())
-            .take(500)
-            .map(|m| m.as_str().to_owned())
-            .collect::<Vec<_>>()
-            .windows(3)
-            .map(|w| w.join(" "))
-            .collect()
-    };
-    let own = shingles(&ctx.main_text());
-    if length(&ctx.main_text()) < 100 || own.len() < 5 {
-        return pass(
-            "content-duplicate-near",
-            "Page has insufficient content for near-duplicate detection",
-            json!({"url":ctx.url.as_str(),"reason":"skipped"}),
+    let id = "content-duplicate-near";
+    let options = crate::config::read_rule_options(ctx, id);
+    let fail_above = options["fail_threshold"].as_f64().unwrap_or(0.8);
+    let warn_above = options["warn_threshold"]
+        .as_f64()
+        .unwrap_or(0.6)
+        .min(fail_above);
+    let own_key = ctx.normalize_site_url(ctx.url.as_str());
+    let own = ctx
+        .site_pages
+        .iter()
+        .find(|p| {
+            p["url"]
+                .as_str()
+                .is_some_and(|u| ctx.normalize_site_url(u) == own_key)
+        })
+        .cloned()
+        .unwrap_or_else(|| json!({"url":ctx.url,"html":ctx.html,"statusCode":ctx.status}));
+    if let Some(reason) = crate::config::page_eligibility(ctx, &own, id) {
+        return not_measured(
+            id,
+            format!("Not compared: {reason}"),
+            Value::Null,
+            "not-compared",
         );
     }
-    let mut similar = vec![];
-    for p in &ctx.site_pages {
-        let Some(url) = p["url"].as_str() else {
-            continue;
-        };
-        if url == ctx.url.as_str() || crate::rules::group1::eligibility(ctx, p).is_some() {
-            continue;
-        }
-        let page = Context::from_html(url, p["html"].as_str().unwrap_or(""));
-        if length(&page.main_text()) < 100 {
-            continue;
-        }
-        let theirs = shingles(&page.main_text());
-        let intersection = own.intersection(&theirs).count();
-        let union = own.union(&theirs).count();
-        let ratio = if union == 0 {
-            0.
-        } else {
-            intersection as f64 / union as f64
-        };
-        if ratio > 0.6 {
-            similar.push((url.to_owned(), ratio))
-        }
+    let shingles = |page: &Value| -> Vec<u32> {
+        page["shingles"]
+            .as_array()
+            .map(|a| {
+                a.iter()
+                    .filter_map(|v| v.as_u64().map(|n| n as u32))
+                    .collect()
+            })
+            .unwrap_or_else(|| {
+                near_duplicates::shingles_for_html(page["html"].as_str().unwrap_or(""))
+            })
+    };
+    if shingles(&own).len() < 5 {
+        return pass(
+            id,
+            "Page has insufficient content for near-duplicate detection",
+            json!({"url":ctx.url,"reason":"skipped"}),
+        );
     }
-    similar.sort_by(|a, b| b.1.total_cmp(&a.1));
-    let mut d = json!({"url":ctx.url.as_str(),"highestSimilarity":similar.first().map(|p|(p.1*100.).round()/100.).unwrap_or(0.),"mostSimilarUrl":similar.first().map(|p|p.0.clone()),"similarUrls":similar.iter().map(|p|p.0.clone()).collect::<Vec<_>>(),"similarCount":similar.len(),"thresholds":{"duplicate":0.8,"similar":0.6}});
-    if let Some((url, score)) = similar.first() {
-        if *score > 0.8 {
-            d["impact"]=json!("Near-duplicate pages compete for the same queries, and a search engine may rank a different one than you intend");
-            d["recommendation"]=json!("Consolidate similar pages, differentiate their content significantly, or use canonical tags to indicate the preferred version.");
+    let key = format!("near:{}:{warn_above}", options);
+    let cached = ctx
+        .site_analysis_cache
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(&key)
+        .cloned();
+    let analysis = cached
+        .and_then(|v| serde_json::from_value::<near_duplicates::Analysis>(v).ok())
+        .unwrap_or_else(|| {
+            let pages = ctx
+                .site_pages
+                .iter()
+                .filter(|p| crate::config::page_eligibility(ctx, p, id).is_none())
+                .filter_map(|p| {
+                    let url = p["url"].as_str()?;
+                    let shingles = shingles(p);
+                    (shingles.len() >= 5).then(|| near_duplicates::ShingledPage {
+                        url: ctx.normalize_site_url(url),
+                        shingles,
+                    })
+                })
+                .collect();
+            let analysis = near_duplicates::find_near_duplicates(
+                pages,
+                warn_above,
+                near_duplicates::MAX_CANDIDATE_PAIRS,
+            );
+            ctx.site_analysis_cache
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .insert(
+                    key,
+                    serde_json::to_value(&analysis).expect("finite near-duplicate result"),
+                );
+            analysis
+        });
+    let list = match analysis {
+        near_duplicates::Analysis::Compared { similar, .. } => similar
+            .get(&own_key)
+            .cloned()
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|p| p.similarity > warn_above)
+            .collect::<Vec<_>>(),
+        near_duplicates::Analysis::TooManyCandidates { candidate_pairs } => {
+            let raw = candidate_pairs.to_string();
+            let grouped = raw
+                .chars()
+                .rev()
+                .enumerate()
+                .map(|(i, c)| {
+                    if i > 0 && i % 3 == 0 {
+                        format!("{c},")
+                    } else {
+                        c.to_string()
+                    }
+                })
+                .collect::<String>()
+                .chars()
+                .rev()
+                .collect::<String>();
+            return not_measured(id,format!("Too many similar pages to compare ({grouped} candidate pairs); run a smaller crawl or narrow it with include/exclude"),json!({"url":ctx.url}),"could-not-verify");
+        }
+    };
+    let highest = list.first();
+    let mut details = json!({"url":ctx.url,"highestSimilarity":highest.map(|p|(p.similarity*100.).round()/100.).unwrap_or(0.),"mostSimilarUrl":highest.map(|p|p.url.clone()),"similarUrls":list.iter().take(20).map(|p|p.url.clone()).collect::<Vec<_>>(),"similarCount":list.len(),"thresholds":{"duplicate":fail_above,"similar":warn_above}});
+    if let Some(highest) = highest {
+        if highest.similarity > fail_above {
+            details["impact"]=json!("Near-duplicate pages compete for the same queries, and a search engine may rank a different one than you intend");
+            details["recommendation"]=json!("Consolidate similar pages, differentiate their content significantly, or use canonical tags to indicate the preferred version.");
             fail(
-                "content-duplicate-near",
+                id,
                 format!(
-                    "Near-duplicate content detected: {}% similar to {url}",
-                    (score * 100.).round()
+                    "Near-duplicate content detected: {}% similar to {}",
+                    (highest.similarity * 100.).round(),
+                    highest.url
                 ),
-                d,
+                details,
             )
         } else {
-            d["impact"] =
+            details["impact"] =
                 json!("Highly similar content may compete with itself in search rankings");
-            d["recommendation"]=json!("Review both pages and differentiate their content, titles, and meta descriptions to target different search intents.");
+            details["recommendation"]=json!("Review both pages and differentiate their content, titles, and meta descriptions to target different search intents.");
             warn(
-                "content-duplicate-near",
+                id,
                 format!(
-                    "Similar content detected: {}% similar to {url}",
-                    (score * 100.).round()
+                    "Similar content detected: {}% similar to {}",
+                    (highest.similarity * 100.).round(),
+                    highest.url
                 ),
-                d,
+                details,
             )
         }
     } else {
-        pass(
-            "content-duplicate-near",
-            "Content is sufficiently unique",
-            d,
-        )
+        pass(id, "Content is sufficiently unique", details)
     }
 }
 fn page_kind(ctx: &Context) -> &'static str {
@@ -1212,7 +1281,7 @@ fn thin_site(ctx: &Context) -> Value {
     let kind = page_kind(ctx);
     let words = js_tokens(&ctx.main_text()).len();
     let mut sample = vec![];
-    for p in &ctx.site_pages {
+    for p in ctx.site_pages.iter() {
         let page = Context::from_html(
             p["url"].as_str().unwrap_or(ctx.url.as_str()),
             p["html"].as_str().unwrap_or(""),

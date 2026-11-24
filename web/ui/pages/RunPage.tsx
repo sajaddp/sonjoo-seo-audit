@@ -37,10 +37,10 @@ export function RunPage() {
   // A finished run belongs in the history, so send the user to the audit they
   // just produced rather than leaving them on a form with a stale result.
   useEffect(() => {
-    if (status !== 'complete' || !run.auditId || run.runId !== watching) return;
+    if (status !== 'complete' || !run.runId || run.runId !== watching || (run.error && !run.auditId)) return;
     setWatching(null);
     // The report greets a fresh run once (the agent's alert or delighted state)
-    navigate(`/audits/${run.auditId}`, { replace: true, state: { fromRun: true } });
+    navigate(run.auditId ? `/audits/${run.auditId}` : `/runs/${run.runId}`, { replace: true, state: { fromRun: true } });
   }, [status, run.auditId, run.runId, watching, navigate]);
 
   // The document title carries progress, so a backgrounded tab still says how
@@ -70,6 +70,8 @@ export function RunPage() {
     setSavingAgain(true);
     try {
       await retrySave();
+    } catch {
+      // The store retains the visible save error for recovery.
     } finally {
       setSavingAgain(false);
     }

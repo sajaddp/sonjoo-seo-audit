@@ -1,15 +1,7 @@
-# Validation evidence
+# Validation logs
 
-Executed against reference f43ba12d65898cea8f043ec2d87fc413c4ca9e0c.
+Current acceptance results, reproduction and limitations are indexed in [../acceptance/README.md](../acceptance/README.md). These are logs from the resumed execution. The exact source checkpoint and its 270 file hashes were restored before applying and verifying post-checkpoint changes.
 
-- Rust: cargo fmt --check, cargo clippy --locked --all-targets -- -D warnings, cargo test --locked, cargo build --locked.
-- Frontend: npm typecheck, Vitest and Vite build.
-- Reference: npm typecheck, Vitest (2,600 passed / 7 skipped) and build.
-- Differential: python3 scripts/parity.py --reference ../reference --semantic (exit 0; 4,378 matching statuses/category scores/overall scores/exit codes; only 29 declared dynamic raw rows).
-- API, CLI and both dashboards: python3 scripts/verify_workflows.py --reference ../reference --playwright (exit 0).
-- Both-CLI and same-input reports: python3 scripts/compare_reports.py --reference ../reference --binary target/debug/seo-audit-with-rust (observational exit 0; actual differences retained).
-- Standalone HTML reports: Playwright filters, quiet sections and theme; zero exceptions.
+An initially incomplete temporary Chromium installation lacked its matching ICU resources; that test setup was repaired and actual browser tests were rerun. No browser test was disabled or weakened to obtain a pass. The signal test also requires a live DevTools handshake before interruption.
 
-Playwright used an official Debian Chromium headless-shell 156.0.8078.79 extracted temporarily because the system Chromium launcher required a Unix socket denied by this execution environment. No privileged install was used and no browser executable is committed. Set CHROMIUM_PATH to your Chromium executable when reproducing.
-
-The report differential's strict mode intentionally fails on recorded branding/dynamic/representation differences. See ../PARITY.md for boundaries and remaining feature gaps. Raw full HTML/report artifacts can be regenerated; only summaries, differences and check logs are retained here.
+Full raw reports and transient browser files can be regenerated with the acceptance scripts. Chromium and local debug executables are not distributed.

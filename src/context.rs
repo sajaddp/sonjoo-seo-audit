@@ -1,17 +1,14 @@
 //! Parsed page and a per-audit, bounded HTTP cache. Requests pin DNS and validate every redirect.
-use anyhow::{anyhow, bail, Context as _, Result};
-use reqwest::blocking::Client;
+use anyhow::{bail, Context as _, Result};
 use scraper::{ElementRef, Html, Selector};
 use serde_json::{json, Value};
 use std::{
-    collections::HashMap,
-    io::Read,
-    net::{IpAddr, ToSocketAddrs},
+    collections::{HashMap, HashSet},
+    net::IpAddr,
     sync::{
         atomic::{AtomicBool, Ordering},
         Arc, Mutex,
     },
-    time::{Duration, Instant},
 };
 use url::Url;
 
@@ -43,19 +40,23 @@ pub struct FetchedPage {
     pub redirect_chain: Vec<Value>,
 }
 impl FetchedPage {
+    pub fn content_length(&self) -> Option<u64> {
+        self.header("content-range")
+            .and_then(|v| v.rsplit_once('/'))
+            .and_then(|(_, n)| n.parse().ok())
+            .or_else(|| self.header("content-length").and_then(|n| n.parse().ok()))
+    }
     pub fn header(&self, name: &str) -> Option<&str> {
         self.headers
             .get(&name.to_ascii_lowercase())
             .map(String::as_str)
     }
 }
-#[derive(Clone)]
-pub struct Fetcher {
-    pub timeout_ms: u64,
-    pinned_host: String,
-    pinned_ips: Vec<IpAddr>,
-    cache: Arc<Mutex<HashMap<String, Result<FetchedPage, String>>>>,
-    cancel: Arc<AtomicBool>,
+#[path = "context_transport.rs"]
+mod transport;
+pub use transport::{parse_retry_after, Fetcher, RequestOptions, StatusCache, TransportOptions};
+pub fn is_blocked_address(ip: IpAddr) -> bool {
+    private_ip(ip)
 }
 fn private_ip(ip: IpAddr) -> bool {
     match ip {
@@ -116,68 +117,17 @@ fn check_cancellation(cancel: Option<&AtomicBool>) -> Result<()> {
     }
     Ok(())
 }
-fn read_capped_checked(mut reader: impl Read, cancel: Option<&AtomicBool>) -> Result<Vec<u8>> {
-    let mut bytes = Vec::new();
-    let mut buffer = [0; 65536];
-    loop {
-        check_cancellation(cancel)?;
-        let count = reader.read(&mut buffer)?;
-        check_cancellation(cancel)?;
-        if count == 0 {
-            return Ok(bytes);
-        }
-        if bytes.len() + count > MAX_BODY_BYTES {
-            bail!("Response exceeded 10 MiB limit");
-        }
-        bytes.extend_from_slice(&buffer[..count]);
-    }
-}
-/// Retain wire headers while bounding both transfer size and every decoded layer.
 #[cfg(test)]
 fn decode_body(bytes: Vec<u8>, encoding: &str) -> Result<Vec<u8>> {
-    decode_body_checked(bytes, encoding, None)
-}
-fn decode_body_checked(
-    mut bytes: Vec<u8>,
-    encoding: &str,
-    cancel: Option<&AtomicBool>,
-) -> Result<Vec<u8>> {
-    for coding in encoding
-        .split(',')
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .rev()
-    {
-        bytes = match coding.to_ascii_lowercase().as_str() {
-            "identity" => bytes,
-            "gzip" | "x-gzip" => {
-                read_capped_checked(flate2::read::MultiGzDecoder::new(bytes.as_slice()), cancel)?
-            }
-            "br" => read_capped_checked(brotli::Decompressor::new(bytes.as_slice(), 4096), cancel)?,
-            "deflate" => {
-                read_capped_checked(flate2::read::ZlibDecoder::new(bytes.as_slice()), cancel)
-                    .or_else(|_| {
-                        read_capped_checked(
-                            flate2::read::DeflateDecoder::new(bytes.as_slice()),
-                            cancel,
-                        )
-                    })?
-            }
-            other => bail!("Unsupported content encoding: {other}"),
-        };
-    }
-    Ok(bytes)
-}
-
-fn addresses(url: &Url) -> Result<Vec<std::net::SocketAddr>> {
-    let host = url
-        .host_str()
-        .ok_or_else(|| anyhow!("URL has no host"))?
-        .trim_matches(['[', ']']);
-    (host, url.port_or_known_default().unwrap_or(80))
-        .to_socket_addrs()
-        .map(|a| a.collect())
-        .context("DNS lookup failed")
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?
+        .block_on(transport::decode_reader(
+            Box::new(std::io::Cursor::new(bytes)),
+            encoding,
+            MAX_BODY_BYTES,
+            None,
+        ))
 }
 pub fn validate_url(input: &str) -> Result<Url> {
     let u = Url::parse(input).context("Invalid URL; use an absolute http:// or https:// URL")?;
@@ -192,199 +142,6 @@ pub fn validate_url(input: &str) -> Result<Url> {
     }
     Ok(u)
 }
-impl Fetcher {
-    pub fn new(target: &Url, timeout_ms: u64) -> Self {
-        let ips = addresses(target)
-            .unwrap_or_default()
-            .into_iter()
-            .map(|a| a.ip())
-            .collect::<Vec<_>>();
-        let pinned_ips = if !ips.is_empty() && ips.iter().all(|i| private_ip(*i)) {
-            ips
-        } else {
-            vec![]
-        };
-        Self {
-            timeout_ms,
-            pinned_host: target.host_str().unwrap_or("").to_string(),
-            pinned_ips,
-            cache: Arc::new(Mutex::new(HashMap::new())),
-            cancel: Arc::new(AtomicBool::new(false)),
-        }
-    }
-    pub fn with_cancel(mut self, cancel: Arc<AtomicBool>) -> Self {
-        self.cancel = cancel;
-        self
-    }
-    pub fn fetch(&self, input: &str) -> Result<FetchedPage> {
-        self.fetch_headers(input, &[])
-    }
-    pub fn fetch_headers(&self, input: &str, extra: &[(&str, &str)]) -> Result<FetchedPage> {
-        self.cached_request(input, extra, false, true, true)
-    }
-    pub fn fetch_raw_head(&self, input: &str) -> Result<FetchedPage> {
-        self.cached_request(input, &[], true, false, false)
-    }
-    /// A status probe uses HEAD first; only an unsuccessful HEAD is confirmed with GET.
-    /// Both paths discard the body, independently of cached page-body requests.
-    pub fn fetch_status(&self, input: &str) -> Result<FetchedPage> {
-        let head = self.cached_request(input, &[], true, true, false);
-        if head.as_ref().is_ok_and(|p| p.status != 0 && p.status < 400) {
-            return head;
-        }
-        self.cached_request(input, &[], false, true, false).or(head)
-    }
-    fn cached_request(
-        &self,
-        input: &str,
-        extra: &[(&str, &str)],
-        head: bool,
-        follow: bool,
-        read_body: bool,
-    ) -> Result<FetchedPage> {
-        check_cancellation(Some(&self.cancel))?;
-        let mut canonical = validate_url(input)?;
-        canonical.set_fragment(None);
-        let input = canonical.as_str();
-        let key = format!("{input}{extra:?}{head}{follow}{read_body}");
-        if let Some(v) = self
-            .cache
-            .lock()
-            .map_err(|_| anyhow!("HTTP cache poisoned"))?
-            .get(&key)
-        {
-            return v.clone().map_err(|e| anyhow!(e));
-        }
-        if self
-            .cache
-            .lock()
-            .map_err(|_| anyhow!("HTTP cache poisoned"))?
-            .len()
-            >= 512
-        {
-            bail!("Per-audit request budget exhausted");
-        }
-        let out = self.request(input, extra, head, follow, read_body);
-        self.cache
-            .lock()
-            .map_err(|_| anyhow!("HTTP cache poisoned"))?
-            .insert(key, out.as_ref().cloned().map_err(|e| e.to_string()));
-        out
-    }
-    fn request(
-        &self,
-        input: &str,
-        extra: &[(&str, &str)],
-        head: bool,
-        follow: bool,
-        read_body: bool,
-    ) -> Result<FetchedPage> {
-        let mut url = validate_url(input)?;
-        url.set_fragment(None);
-        let start = Instant::now();
-        let mut chain = vec![];
-        for _ in 0..=20 {
-            check_cancellation(Some(&self.cancel))?;
-            let addr = addresses(&url)?;
-            if addr.is_empty() {
-                bail!("DNS returned no addresses");
-            }
-            let pinned =
-                url.host_str() == Some(self.pinned_host.as_str()) && !self.pinned_ips.is_empty();
-            if addr
-                .iter()
-                .any(|a| private_ip(a.ip()) && !(pinned && self.pinned_ips.contains(&a.ip())))
-            {
-                bail!("private-address: destination is not the pinned audit target");
-            }
-            let remaining = Duration::from_millis(self.timeout_ms)
-                .checked_sub(start.elapsed())
-                .filter(|d| !d.is_zero())
-                .ok_or_else(|| anyhow!("Request timed out after {} ms", self.timeout_ms))?;
-            let client = Client::builder()
-                .no_proxy()
-                .gzip(false)
-                .brotli(false)
-                .deflate(false)
-                .timeout(remaining)
-                .redirect(reqwest::redirect::Policy::none())
-                .resolve_to_addrs(url.host_str().unwrap(), &addr)
-                .user_agent("SEOmatorBot/3.0 (+https://github.com/seo-skills/seo-audit-skill)")
-                .build()?;
-            let mut request = if head {
-                client.head(url.clone())
-            } else {
-                client.get(url.clone())
-            };
-            request = request
-                .header(
-                    "Accept",
-                    "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-                )
-                .header("Accept-Language", "en-US,en;q=0.5")
-                .header("Accept-Encoding", "gzip, deflate, br");
-            for (k, v) in extra {
-                request = request.header(*k, *v);
-            }
-            check_cancellation(Some(&self.cancel))?;
-            let response = request.send()?;
-            check_cancellation(Some(&self.cancel))?;
-            let status = response.status().as_u16();
-            if follow && matches!(status, 301 | 302 | 303 | 307 | 308) {
-                if let Some(loc) = response.headers().get("location") {
-                    let next = validate_url(url.join(loc.to_str()?)?.as_str())?;
-                    chain.push(json!({"url":url.as_str(),"statusCode":status}));
-                    if chain.iter().any(|h| h["url"] == next.as_str()) {
-                        bail!("Redirect loop");
-                    }
-                    url = next;
-                    continue;
-                }
-            }
-            let mut headers = HashMap::new();
-            for (k, v) in response.headers() {
-                headers
-                    .entry(k.as_str().to_owned())
-                    .and_modify(|s: &mut String| {
-                        s.push_str(if k.as_str() == "set-cookie" {
-                            "\n"
-                        } else {
-                            ", "
-                        });
-                        s.push_str(v.to_str().unwrap_or(""));
-                    })
-                    .or_insert_with(|| v.to_str().unwrap_or("").to_owned());
-            }
-            // Fetch timing ends at response headers, as in upstream fetchPage.
-            let response_time_ms = start.elapsed().as_secs_f64().mul_add(1000.0, 0.0).round();
-            let bytes = if read_body {
-                let wire_bytes = read_capped_checked(response, Some(&self.cancel))?;
-                decode_body_checked(
-                    wire_bytes,
-                    headers
-                        .get("content-encoding")
-                        .map(String::as_str)
-                        .unwrap_or(""),
-                    Some(&self.cancel),
-                )?
-            } else {
-                Vec::new()
-            };
-            chain.push(json!({"url":url.as_str(),"statusCode":status}));
-            return Ok(FetchedPage {
-                url,
-                html: String::from_utf8_lossy(&bytes).into_owned(),
-                bytes,
-                headers,
-                status,
-                response_time_ms,
-                redirect_chain: chain,
-            });
-        }
-        bail!("Too many redirects")
-    }
-}
-
 fn parse_cookie(header: &str) -> Option<Value> {
     let mut segments = header.split(';');
     let pair = segments.next()?;
@@ -425,6 +182,13 @@ fn parse_cookie(header: &str) -> Option<Value> {
     Some(c)
 }
 
+/// Match JavaScript whitespace used by the pinned visible-text normalizer.
+pub fn normalize_whitespace(value: &str) -> String {
+    static SPACE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(r"[\t\n\r\x0B\x0C \x{00A0}\x{1680}\x{2000}-\x{200A}\x{2028}\x{2029}\x{202F}\x{205F}\x{3000}\x{FEFF}]+").unwrap()
+    });
+    SPACE.replace_all(value, " ").trim_matches(' ').to_owned()
+}
 pub struct Context {
     pub url: Url,
     pub html: String,
@@ -435,10 +199,11 @@ pub struct Context {
     pub links: Vec<LinkInfo>,
     pub images: Vec<ImageInfo>,
     pub robots_txt: Option<String>,
-    pub sitemap_content: Option<String>,
-    pub sitemap_urls: Vec<String>,
+    pub sitemap_content: Option<Arc<str>>,
+    pub sitemap_urls: Arc<Vec<String>>,
     pub redirect_chain: Vec<Value>,
-    pub site_pages: Vec<Value>,
+    /// Shared immutable crawl records; all pages in a run reference one allocation.
+    pub site_pages: Arc<Vec<Value>>,
     pub rendered_html: Option<String>,
     pub mobile_html: Option<String>,
     pub cwv: Option<Value>,
@@ -447,14 +212,21 @@ pub struct Context {
     pub probes: Option<Value>,
     pub cookies: Option<Vec<Value>>,
     pub render_diagnostics: Option<Value>,
-    pub sitemap_entries: Vec<Value>,
-    pub sitemap_documents: Vec<Value>,
+    pub sitemap_entries: Arc<Vec<Value>>,
+    pub sitemap_documents: Arc<Vec<Value>>,
     pub fetcher: Fetcher,
+    pub rule_options: Value,
+    pub active_rule_ids: Option<HashSet<String>>,
+    pub now: Option<i64>,
+    pub url_filter_options: crate::url_filter::UrlFilterOptions,
+    pub site_analysis_cache: Arc<Mutex<HashMap<String, Value>>>,
+    pub external_link_check: Arc<Value>,
+    pub sitemap_inventory: Option<Arc<Value>>,
 }
 impl Context {
     pub fn from_html(url: &str, html: &str) -> Self {
         let url = Url::parse(url).expect("test URL must parse");
-        let fetcher = Fetcher::new(&url, 30000);
+        let fetcher = Fetcher::offline(&url, 30000);
         Self::from_page(
             FetchedPage {
                 url,
@@ -480,9 +252,9 @@ impl Context {
             images: vec![],
             robots_txt: None,
             sitemap_content: None,
-            sitemap_urls: vec![],
+            sitemap_urls: Arc::new(vec![]),
             redirect_chain: p.redirect_chain,
-            site_pages: vec![],
+            site_pages: Arc::new(vec![]),
             rendered_html: None,
             mobile_html: None,
             cwv: None,
@@ -491,9 +263,16 @@ impl Context {
             probes: None,
             cookies: Some(vec![]),
             render_diagnostics: None,
-            sitemap_entries: vec![],
-            sitemap_documents: vec![],
+            sitemap_entries: Arc::new(vec![]),
+            sitemap_documents: Arc::new(vec![]),
             fetcher,
+            rule_options: json!({}),
+            active_rule_ids: None,
+            now: None,
+            url_filter_options: Default::default(),
+            site_analysis_cache: Arc::new(Mutex::new(HashMap::new())),
+            external_link_check: Arc::new(Value::Null),
+            sitemap_inventory: None,
         };
         ctx.links = ctx
             .select("a[href]")
@@ -571,6 +350,25 @@ impl Context {
             .collect();
         ctx
     }
+    pub fn rule_enabled(&self, id: &str) -> bool {
+        self.active_rule_ids
+            .as_ref()
+            .is_none_or(|ids| ids.contains(id))
+    }
+    pub fn any_rule_enabled(&self, ids: &[&str]) -> bool {
+        ids.iter().any(|id| self.rule_enabled(id))
+    }
+    pub fn category_enabled(&self, category: &str) -> bool {
+        self.active_rule_ids.as_ref().is_none_or(|ids| {
+            ids.iter().any(|id| {
+                id.starts_with(&format!("{category}-"))
+                    || category == "perf" && id.starts_with("cwv-")
+            })
+        })
+    }
+    pub fn normalize_site_url(&self, url: &str) -> String {
+        crate::url_filter::UrlFilter::normalize_with_options(url, &self.url_filter_options)
+    }
     pub fn select(&self, s: &str) -> Vec<ElementRef<'_>> {
         Selector::parse(s)
             .map(|s| self.document.select(&s).collect())
@@ -629,7 +427,7 @@ impl Context {
         if main {
             out.trim().to_string()
         } else {
-            out.split_whitespace().collect::<Vec<_>>().join(" ")
+            normalize_whitespace(&out)
         }
     }
     pub fn fetch_raw_head(&self, u: &str) -> Result<FetchedPage> {
@@ -639,7 +437,7 @@ impl Context {
         self.fetcher.fetch_status(u)
     }
     pub fn fetch_url(&self, u: &str) -> Result<FetchedPage> {
-        self.fetcher.fetch(u)
+        self.fetcher.fetch_rule_body(u)
     }
     pub fn fetch_url_with_headers(&self, u: &str, h: &[(&str, &str)]) -> Result<FetchedPage> {
         self.fetcher.fetch_headers(u, h)
@@ -676,7 +474,7 @@ mod tests {
 #[cfg(test)]
 mod transport_audit_tests {
     use super::*;
-    use std::io::Write;
+    use std::io::{Read, Write};
     use std::net::TcpListener;
 
     #[test]
@@ -727,7 +525,7 @@ mod transport_audit_tests {
         assert!(decode_body(bomb.finish().unwrap(), "gzip")
             .unwrap_err()
             .to_string()
-            .contains("10 MiB"));
+            .contains("10485760 byte"));
         assert!(decode_body(b"bad stream".to_vec(), "gzip").is_err());
     }
     #[test]
@@ -808,7 +606,10 @@ mod transport_audit_tests {
 #[cfg(test)]
 mod status_probe_tests {
     use super::*;
-    use std::{io::Write, net::TcpListener};
+    use std::{
+        io::{Read, Write},
+        net::TcpListener,
+    };
     #[test]
     fn head_failure_is_confirmed_without_downloading_and_page_cache_is_separate() {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -847,24 +648,18 @@ mod status_probe_tests {
             .unwrap_err()
             .to_string()
             .contains("aborted"));
-        assert!(read_capped_checked(b"fixture".as_slice(), Some(&cancel))
-            .unwrap_err()
-            .to_string()
-            .contains("aborted"));
-        struct CancelDuringRead(Arc<AtomicBool>);
-        impl Read for CancelDuringRead {
-            fn read(&mut self, b: &mut [u8]) -> std::io::Result<usize> {
-                self.0.store(true, Ordering::Relaxed);
-                b[0] = b'a';
-                Ok(1)
-            }
-        }
-        cancel.store(false, Ordering::Relaxed);
-        assert!(
-            read_capped_checked(CancelDuringRead(cancel.clone()), Some(&cancel))
-                .unwrap_err()
-                .to_string()
-                .contains("aborted")
+    }
+}
+
+#[cfg(test)]
+mod whitespace_regressions {
+    use super::*;
+    #[test]
+    fn whitespace_matches_javascript_including_bom_but_not_next_line() {
+        assert_eq!(
+            normalize_whitespace("\u{0085}alpha\u{FEFF}beta\u{00A0} gamma\u{2028}"),
+            "\u{0085}alpha beta gamma"
         );
+        assert_eq!(normalize_whitespace("\u{FEFF}\t  "), "");
     }
 }

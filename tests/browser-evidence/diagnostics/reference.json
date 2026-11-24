@@ -1,0 +1,125 @@
+{
+  "referenceCommit": "f43ba12d65898cea8f043ec2d87fc413c4ca9e0c",
+  "chromiumVersion": "156.0.8078.79",
+  "url": "http://127.0.0.1:38413/diagnostics",
+  "html": "<!DOCTYPE html><html lang=\"en\"><head><title>Rendered diagnostic fixture</title><link rel=\"stylesheet\" href=\"/style.css\"></head><body><main><h1>Diagnostic fixture</h1><img src=\"/missing.png\" alt=\"Missing image\"><script src=\"/resource-redirect.js\"></script></main></body></html>",
+  "statusCode": 200,
+  "responseTime": 48,
+  "cwv": {
+    "lcp": 48,
+    "lcpElement": "html>body>main>h1",
+    "fcp": 48,
+    "ttfb": 7,
+    "cls": 0,
+    "inp": 8,
+    "tbt": 0,
+    "inpSynthetic": true
+  },
+  "diagnostics": {
+    "pageErrors": [
+      "fixture boom"
+    ],
+    "consoleMessages": [
+      {
+        "level": "error",
+        "text": "Failed to load resource: the server responded with a status of 404 (Not Found)",
+        "sourceUrl": "http://127.0.0.1:38413/missing.png",
+        "line": 0
+      },
+      {
+        "level": "error",
+        "text": "resource says 42 true null undefined {a: 1} [1, empty, 3] undefined 0 NaN Infinity",
+        "sourceUrl": "http://127.0.0.1:38413/resource-redirect.js",
+        "line": 0
+      }
+    ],
+    "failedRequests": [
+      {
+        "url": "http://127.0.0.1:38413/missing.png",
+        "resourceType": "image",
+        "method": "GET",
+        "failure": "HTTP 404",
+        "statusCode": 404
+      }
+    ]
+  },
+  "assets": [
+    {
+      "url": "http://127.0.0.1:38413/resource-redirect.js",
+      "resourceType": "script",
+      "statusCode": 302,
+      "headers": {
+        "cache-control": "public,max-age=3600",
+        "content-length": "0",
+        "content-type": "application/javascript"
+      },
+      "redirectChain": [],
+      "redirectLoop": false
+    },
+    {
+      "url": "http://127.0.0.1:38413/style.css",
+      "resourceType": "stylesheet",
+      "statusCode": 200,
+      "headers": {
+        "cache-control": "public,max-age=3600",
+        "content-length": "100",
+        "content-type": "text/css"
+      },
+      "redirectChain": [],
+      "redirectLoop": false
+    },
+    {
+      "url": "http://127.0.0.1:38413/missing.png",
+      "resourceType": "image",
+      "statusCode": 404,
+      "headers": {
+        "cache-control": "public,max-age=3600",
+        "content-length": "75",
+        "content-type": "text/html; charset=utf-8"
+      },
+      "redirectChain": [],
+      "redirectLoop": false
+    },
+    {
+      "url": "http://127.0.0.1:38413/resource-final.js",
+      "resourceType": "script",
+      "statusCode": 200,
+      "headers": {
+        "cache-control": "public,max-age=3600",
+        "content-length": "122",
+        "content-type": "application/javascript"
+      },
+      "redirectChain": [
+        {
+          "url": "http://127.0.0.1:38413/resource-redirect.js",
+          "statusCode": 302
+        }
+      ],
+      "redirectLoop": false
+    }
+  ],
+  "probes": {
+    "imageSizing": [],
+    "axe": {
+      "version": "4.14.1",
+      "violations": []
+    }
+  },
+  "coverage": {
+    "js": [
+      {
+        "url": "http://127.0.0.1:38413/resource-redirect.js",
+        "totalBytes": 122,
+        "unusedBytes": 0
+      }
+    ],
+    "css": [
+      {
+        "url": "http://127.0.0.1:38413/style.css",
+        "totalBytes": 100,
+        "unusedBytes": 44
+      }
+    ]
+  },
+  "mobileHtml": "<!DOCTYPE html><html lang=\"en\"><head><title>Rendered diagnostic fixture</title><link rel=\"stylesheet\" href=\"/style.css\"></head><body><main><h1>Diagnostic fixture</h1><img src=\"/missing.png\" alt=\"Missing image\"><script src=\"/resource-redirect.js\"></script></main></body></html>"
+}

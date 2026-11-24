@@ -1,0 +1,50 @@
+{
+  "checks": {
+    "renderedHtml": true,
+    "mobileHtml": true,
+    "axe": true,
+    "imageSizing": true,
+    "javascriptCoverage": true,
+    "cssCoverage": true,
+    "assetMetadata": true,
+    "pageErrors": true,
+    "consoleMessages": true,
+    "failedRequests": true
+  },
+  "chromiumVersion": "156.0.8078.79",
+  "nativeCwv": {
+    "lcp": 52,
+    "lcpElement": "html>body>main>h1",
+    "fcp": 52,
+    "ttfb": 18,
+    "cls": 0,
+    "inp": 0,
+    "tbt": 0,
+    "inpSynthetic": true
+  },
+  "referenceCwv": {
+    "lcp": 24,
+    "lcpElement": "html>body>main>h1",
+    "fcp": 24,
+    "ttfb": 4,
+    "cls": 0,
+    "inp": 0,
+    "tbt": 12,
+    "inpSynthetic": true
+  },
+  "nativeDiagnostics": {
+    "pageErrors": [],
+    "consoleMessages": [],
+    "failedRequests": []
+  },
+  "referenceDiagnostics": {
+    "pageErrors": [],
+    "consoleMessages": [],
+    "failedRequests": []
+  },
+  "intentionalDifferences": [
+    "Live navigation/paint/event timings vary between runs.",
+    "When pinned web-vitals 4 attribution omits INP on newer Chromium, the native driver reports real Event Timing interactions and records metricSources.inp=event-timing-fallback.",
+    "Native browser networking uses DNS-pinned Rust fulfillment. Live sentinel tests cover unrelated private-origin iframe, fetch, WebSocket and blob-worker attempts; unusual native browser protocols have not been exhaustively audited."
+  ]
+}

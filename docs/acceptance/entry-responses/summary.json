@@ -1,0 +1,273 @@
+{
+  "referenceCommit": "f43ba12d65898cea8f043ec2d87fc413c4ca9e0c",
+  "nativeBinarySha256": "a0192798d61db271447ec541c98d00aefb8e327797e576a7609753779d3c2f18",
+  "scenarios": [
+    {
+      "case": "recover-429-missing-retry-after",
+      "referenceExit": 0,
+      "nativeExit": 0,
+      "referenceCode": null,
+      "nativeCode": null,
+      "expectedPageAttempts": 3,
+      "referencePageAttempts": 3,
+      "nativePageAttempts": 3,
+      "differences": []
+    },
+    {
+      "case": "exhaust-429-missing-retry-after",
+      "referenceExit": 2,
+      "nativeExit": 2,
+      "referenceCode": "rate-limited",
+      "nativeCode": "rate-limited",
+      "expectedPageAttempts": 4,
+      "referencePageAttempts": 4,
+      "nativePageAttempts": 4,
+      "differences": []
+    },
+    {
+      "case": "recover-429-zero-retry-after",
+      "referenceExit": 0,
+      "nativeExit": 0,
+      "referenceCode": null,
+      "nativeCode": null,
+      "expectedPageAttempts": 3,
+      "referencePageAttempts": 3,
+      "nativePageAttempts": 3,
+      "differences": []
+    },
+    {
+      "case": "exhaust-429-zero-retry-after",
+      "referenceExit": 2,
+      "nativeExit": 2,
+      "referenceCode": "rate-limited",
+      "nativeCode": "rate-limited",
+      "expectedPageAttempts": 4,
+      "referencePageAttempts": 4,
+      "nativePageAttempts": 4,
+      "differences": []
+    },
+    {
+      "case": "recover-503-missing-retry-after",
+      "referenceExit": 0,
+      "nativeExit": 0,
+      "referenceCode": null,
+      "nativeCode": null,
+      "expectedPageAttempts": 3,
+      "referencePageAttempts": 3,
+      "nativePageAttempts": 3,
+      "differences": []
+    },
+    {
+      "case": "exhaust-503-missing-retry-after",
+      "referenceExit": 2,
+      "nativeExit": 2,
+      "referenceCode": "rate-limited",
+      "nativeCode": "rate-limited",
+      "expectedPageAttempts": 4,
+      "referencePageAttempts": 4,
+      "nativePageAttempts": 4,
+      "differences": []
+    },
+    {
+      "case": "recover-503-zero-retry-after",
+      "referenceExit": 0,
+      "nativeExit": 0,
+      "referenceCode": null,
+      "nativeCode": null,
+      "expectedPageAttempts": 3,
+      "referencePageAttempts": 3,
+      "nativePageAttempts": 3,
+      "differences": []
+    },
+    {
+      "case": "exhaust-503-zero-retry-after",
+      "referenceExit": 2,
+      "nativeExit": 2,
+      "referenceCode": "rate-limited",
+      "nativeCode": "rate-limited",
+      "expectedPageAttempts": 4,
+      "referencePageAttempts": 4,
+      "nativePageAttempts": 4,
+      "differences": []
+    },
+    {
+      "case": "empty-200",
+      "referenceExit": 2,
+      "nativeExit": 2,
+      "referenceCode": "non-html",
+      "nativeCode": "non-html",
+      "expectedPageAttempts": 1,
+      "referencePageAttempts": 1,
+      "nativePageAttempts": 1,
+      "differences": []
+    },
+    {
+      "case": "whitespace-200",
+      "referenceExit": 2,
+      "nativeExit": 2,
+      "referenceCode": "non-html",
+      "nativeCode": "non-html",
+      "expectedPageAttempts": 1,
+      "referencePageAttempts": 1,
+      "nativePageAttempts": 1,
+      "differences": []
+    },
+    {
+      "case": "unicode-whitespace-200",
+      "referenceExit": 2,
+      "nativeExit": 2,
+      "referenceCode": "non-html",
+      "nativeCode": "non-html",
+      "expectedPageAttempts": 1,
+      "referencePageAttempts": 1,
+      "nativePageAttempts": 1,
+      "differences": []
+    },
+    {
+      "case": "empty-204",
+      "referenceExit": 2,
+      "nativeExit": 2,
+      "referenceCode": "non-html",
+      "nativeCode": "non-html",
+      "expectedPageAttempts": 1,
+      "referencePageAttempts": 1,
+      "nativePageAttempts": 1,
+      "differences": []
+    },
+    {
+      "case": "empty-404",
+      "referenceExit": 2,
+      "nativeExit": 2,
+      "referenceCode": "non-html",
+      "nativeCode": "non-html",
+      "expectedPageAttempts": 1,
+      "referencePageAttempts": 1,
+      "nativePageAttempts": 1,
+      "differences": []
+    },
+    {
+      "case": "missing-type-html",
+      "referenceExit": 0,
+      "nativeExit": 0,
+      "referenceCode": null,
+      "nativeCode": null,
+      "expectedPageAttempts": 1,
+      "referencePageAttempts": 1,
+      "nativePageAttempts": 1,
+      "differences": []
+    },
+    {
+      "case": "missing-type-plain",
+      "referenceExit": 2,
+      "nativeExit": 2,
+      "referenceCode": "non-html",
+      "nativeCode": "non-html",
+      "expectedPageAttempts": 1,
+      "referencePageAttempts": 1,
+      "nativePageAttempts": 1,
+      "differences": []
+    },
+    {
+      "case": "missing-type-uppercase-html",
+      "referenceExit": 0,
+      "nativeExit": 0,
+      "referenceCode": null,
+      "nativeCode": null,
+      "expectedPageAttempts": 1,
+      "referencePageAttempts": 1,
+      "nativePageAttempts": 1,
+      "differences": []
+    },
+    {
+      "case": "uppercase-html-type",
+      "referenceExit": 0,
+      "nativeExit": 0,
+      "referenceCode": null,
+      "nativeCode": null,
+      "expectedPageAttempts": 1,
+      "referencePageAttempts": 1,
+      "nativePageAttempts": 1,
+      "differences": []
+    },
+    {
+      "case": "missing-type-nonascii-tag-boundary",
+      "referenceExit": 0,
+      "nativeExit": 0,
+      "referenceCode": null,
+      "nativeCode": null,
+      "expectedPageAttempts": 1,
+      "referencePageAttempts": 1,
+      "nativePageAttempts": 1,
+      "differences": []
+    },
+    {
+      "case": "missing-type-ascii-tag-suffix",
+      "referenceExit": 2,
+      "nativeExit": 2,
+      "referenceCode": "non-html",
+      "nativeCode": "non-html",
+      "expectedPageAttempts": 1,
+      "referencePageAttempts": 1,
+      "nativePageAttempts": 1,
+      "differences": []
+    },
+    {
+      "case": "json-200",
+      "referenceExit": 2,
+      "nativeExit": 2,
+      "referenceCode": "non-html",
+      "nativeCode": "non-html",
+      "expectedPageAttempts": 1,
+      "referencePageAttempts": 1,
+      "nativePageAttempts": 1,
+      "differences": []
+    },
+    {
+      "case": "json-404",
+      "referenceExit": 2,
+      "nativeExit": 2,
+      "referenceCode": "non-html",
+      "nativeCode": "non-html",
+      "expectedPageAttempts": 1,
+      "referencePageAttempts": 1,
+      "nativePageAttempts": 1,
+      "differences": []
+    },
+    {
+      "case": "html-403",
+      "referenceExit": 2,
+      "nativeExit": 2,
+      "referenceCode": "http-error",
+      "nativeCode": "http-error",
+      "expectedPageAttempts": 1,
+      "referencePageAttempts": 1,
+      "nativePageAttempts": 1,
+      "differences": []
+    },
+    {
+      "case": "html-404",
+      "referenceExit": 2,
+      "nativeExit": 2,
+      "referenceCode": "http-error",
+      "nativeCode": "http-error",
+      "expectedPageAttempts": 1,
+      "referencePageAttempts": 1,
+      "nativePageAttempts": 1,
+      "differences": []
+    },
+    {
+      "case": "redirect-404",
+      "referenceExit": 2,
+      "nativeExit": 2,
+      "referenceCode": "http-error",
+      "nativeCode": "http-error",
+      "expectedPageAttempts": 1,
+      "referencePageAttempts": 1,
+      "nativePageAttempts": 1,
+      "differences": []
+    }
+  ],
+  "cases": 24,
+  "mismatches": 0,
+  "normalization": "Only the top-level report/error timestamp is omitted; request counts, codes, hints, messages and all other report fields remain exact."
+}

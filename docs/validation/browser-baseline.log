@@ -1,0 +1,70 @@
+{"chromiumVersion":"156.0.8078.79","cwv":{"lcp":72,"lcpElement":"html>body>h1","fcp":72,"ttfb":9,"cls":0,"clsLargestShiftTarget":"html>body>img","inp":96,"tbt":42,"inpSynthetic":true},"assets":5,"probes":["imageSizing","axe"]}
+{
+  "checks": {
+    "renderedHtml": true,
+    "mobileHtml": true,
+    "axe": true,
+    "imageSizing": true,
+    "javascriptCoverage": true,
+    "cssCoverage": true,
+    "assetMetadata": true,
+    "pageErrors": true,
+    "consoleMessages": true,
+    "failedRequests": true
+  },
+  "chromiumVersion": "156.0.8078.79",
+  "nativeCwv": {
+    "lcp": 140,
+    "lcpElement": "html>body>h1",
+    "fcp": 140,
+    "ttfb": 31,
+    "cls": 0,
+    "clsLargestShiftTarget": "html>body>img",
+    "tbt": 41,
+    "inp": 96,
+    "inpSynthetic": true
+  },
+  "referenceCwv": {
+    "lcp": 72,
+    "lcpElement": "html>body>h1",
+    "fcp": 72,
+    "ttfb": 9,
+    "cls": 0,
+    "clsLargestShiftTarget": "html>body>img",
+    "inp": 96,
+    "tbt": 42,
+    "inpSynthetic": true
+  },
+  "nativeDiagnostics": {
+    "pageErrors": [],
+    "consoleMessages": [
+      {
+        "level": "warning",
+        "text": "fixture warning",
+        "sourceUrl": "http://127.0.0.1:43977/browser",
+        "line": 0
+      }
+    ],
+    "failedRequests": [],
+    "metricSources": {
+      "inp": "event-timing-fallback"
+    }
+  },
+  "referenceDiagnostics": {
+    "pageErrors": [],
+    "consoleMessages": [
+      {
+        "level": "warning",
+        "text": "fixture warning",
+        "sourceUrl": "http://127.0.0.1:43977/browser",
+        "line": 0
+      }
+    ],
+    "failedRequests": []
+  },
+  "intentionalDifferences": [
+    "Live navigation/paint/event timings vary between runs.",
+    "When pinned web-vitals 4 attribution omits INP on newer Chromium, the native driver reports real Event Timing interactions and records metricSources.inp=event-timing-fallback.",
+    "Native browser networking uses DNS-pinned Rust fulfillment. Live sentinel tests cover unrelated private-origin iframe, fetch, WebSocket and blob-worker attempts; unusual native browser protocols have not been exhaustively audited."
+  ]
+}

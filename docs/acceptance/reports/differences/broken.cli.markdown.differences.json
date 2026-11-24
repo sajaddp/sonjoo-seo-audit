@@ -1,0 +1,7 @@
+[
+  {
+    "path": "/issues/21/details/0",
+    "reference": "testUrl: `http://127.0.0.1:44069/seo-audit-test-nonexistent-page-dz81p4uev9`",
+    "rust": "testUrl: `http://127.0.0.1:44069/seo-audit-test-nonexistent-page-abc72852fa1e845b`"
+  }
+]

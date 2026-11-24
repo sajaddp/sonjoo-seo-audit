@@ -9,6 +9,8 @@ use std::collections::HashSet;
 mod content;
 mod eeat;
 mod geo;
+pub mod jsonld;
+pub mod near_duplicates;
 mod schema;
 mod social;
 
@@ -43,10 +45,11 @@ pub fn run_filtered(ctx: &Context, categories: &[String]) -> Vec<Value> {
     if enabled("geo") {
         results.extend(geo::run(ctx));
     }
+    results.retain(|rule| ctx.rule_enabled(rule["ruleId"].as_str().unwrap_or("")));
     results
 }
 fn re(pattern: &str) -> Regex {
-    Regex::new(pattern).expect("static rule pattern")
+    crate::rules::compiled_regex(pattern)
 }
 fn text(el: ElementRef<'_>) -> String {
     el.text().collect::<String>().trim().to_owned()
@@ -146,16 +149,10 @@ fn visible(ctx: &Context, extra: &str) -> String {
 fn json_scripts(ctx: &Context) -> Vec<Result<Value, String>> {
     ctx.select("script[type=\"application/ld+json\"]")
         .iter()
-        .map(|e| {
-            let raw = e.inner_html();
-            if raw.trim().is_empty() {
-                Err("Empty JSON-LD script".to_owned())
-            } else {
-                serde_json::from_str(raw.trim()).map_err(|e| e.to_string())
-            }
-        })
+        .map(|e| jsonld::parse(&e.inner_html()))
         .collect()
 }
+
 #[derive(Clone)]
 struct Item {
     kind: String,
@@ -221,7 +218,7 @@ fn first_match(patterns: &Value, text: &str) -> Option<String> {
         .find_map(|p| rx(p).find(text).map(|m| m.as_str().to_owned()))
 }
 
-fn own_eligibility(ctx: &Context) -> Option<String> {
+fn own_eligibility(ctx: &Context, rule_id: &str) -> Option<String> {
     if ctx.site_pages.is_empty() {
         return None;
     }
@@ -229,7 +226,7 @@ fn own_eligibility(ctx: &Context) -> Option<String> {
         .site_pages
         .iter()
         .find(|p| p["url"].as_str() == Some(ctx.url.as_str()))?;
-    crate::rules::group1::eligibility(ctx, page)
+    crate::config::page_eligibility(ctx, page, rule_id)
 }
 
 // A crawl retains at most forty distinct identity nodes per page, as the reference does.

@@ -1,0 +1,367 @@
+{
+  "referenceCommit": "f43ba12d65898cea8f043ec2d87fc413c4ca9e0c",
+  "checks": [
+    {
+      "check": "source SQLite -> native full detail",
+      "differences": 0
+    },
+    {
+      "check": "native SQLite -> source full detail",
+      "differences": 0
+    },
+    {
+      "check": "report list all",
+      "differences": 0
+    },
+    {
+      "check": "report list project",
+      "differences": 0
+    },
+    {
+      "check": "report list since",
+      "differences": 0
+    },
+    {
+      "check": "report list none",
+      "differences": 0
+    },
+    {
+      "check": "CLI report list plain",
+      "differences": 0
+    },
+    {
+      "check": "CLI compare JSON",
+      "differences": 0
+    },
+    {
+      "check": "CLI compare plain",
+      "differences": 0
+    },
+    {
+      "check": "CLI trend JSON",
+      "differences": 0
+    },
+    {
+      "check": "CLI trend plain",
+      "differences": 0
+    },
+    {
+      "check": "native crawl -> source loadCrawl",
+      "differences": 0
+    },
+    {
+      "check": "native snapshot -> both analyzers core evidence",
+      "differences": 0
+    },
+    {
+      "check": "native ProjectDatabase -> source HTML",
+      "differences": 0
+    },
+    {
+      "check": "source snapshot -> both analyzers core evidence",
+      "differences": 0
+    },
+    {
+      "check": "MCP descriptor schemas []",
+      "differences": 0
+    },
+    {
+      "check": "MCP audit_url {'url': 'invalid'} []",
+      "differences": 0
+    },
+    {
+      "check": "MCP audit_url {'url': 'ftp://example.com/'} []",
+      "differences": 0
+    },
+    {
+      "check": "MCP audit_url {'url': 'http://127.0.0.1:34269', 'categories': ['unknown']} []",
+      "differences": 0
+    },
+    {
+      "check": "MCP audit_status {'runId': 'missing'} []",
+      "differences": 0
+    },
+    {
+      "check": "MCP cancel_run {'runId': 'missing'} []",
+      "differences": 0
+    },
+    {
+      "check": "MCP explain_rule {'ruleId': 'core-title-present'} []",
+      "differences": 0
+    },
+    {
+      "check": "MCP list_rules {'category': 'core'} []",
+      "differences": 0
+    },
+    {
+      "check": "MCP list_audits {'domain': '127.0.0.1'} []",
+      "differences": 0
+    },
+    {
+      "check": "MCP get_audit {'id': '2026-11-24-69eea9'} []",
+      "differences": 0
+    },
+    {
+      "check": "MCP get_findings {'id': '2026-11-24-69eea9'} []",
+      "differences": 0
+    },
+    {
+      "check": "MCP get_findings {'id': '2026-11-24-69eea9', 'limit': 1, 'status': 'fail'} []",
+      "differences": 0
+    },
+    {
+      "check": "MCP get_findings {'id': '2026-11-24-69eea9', 'limit': 1, 'cursor': '-1'} []",
+      "differences": 0
+    },
+    {
+      "check": "MCP get_findings {'id': '2026-11-24-69eea9', 'limit': 1, 'cursor': '1junk'} []",
+      "differences": 0
+    },
+    {
+      "check": "MCP audit_url {'url': 'http://127.0.0.1:34269', 'render': True} []",
+      "differences": 0
+    },
+    {
+      "check": "MCP audit_url {'url': 'http://127.0.0.1:34269'} []",
+      "differences": 0
+    },
+    {
+      "check": "MCP descriptor schemas ['--allow-private']",
+      "differences": 0
+    },
+    {
+      "check": "MCP audit_url {'url': 'invalid'} ['--allow-private']",
+      "differences": 0
+    },
+    {
+      "check": "MCP audit_url {'url': 'ftp://example.com/'} ['--allow-private']",
+      "differences": 0
+    },
+    {
+      "check": "MCP audit_url {'url': 'http://127.0.0.1:34269', 'categories': ['unknown']} ['--allow-private']",
+      "differences": 0
+    },
+    {
+      "check": "MCP audit_status {'runId': 'missing'} ['--allow-private']",
+      "differences": 0
+    },
+    {
+      "check": "MCP cancel_run {'runId': 'missing'} ['--allow-private']",
+      "differences": 0
+    },
+    {
+      "check": "MCP explain_rule {'ruleId': 'core-title-present'} ['--allow-private']",
+      "differences": 0
+    },
+    {
+      "check": "MCP list_rules {'category': 'core'} ['--allow-private']",
+      "differences": 0
+    },
+    {
+      "check": "MCP list_audits {'domain': '127.0.0.1'} ['--allow-private']",
+      "differences": 0
+    },
+    {
+      "check": "MCP get_audit {'id': '2026-11-24-69eea9'} ['--allow-private']",
+      "differences": 0
+    },
+    {
+      "check": "MCP get_findings {'id': '2026-11-24-69eea9'} ['--allow-private']",
+      "differences": 0
+    },
+    {
+      "check": "MCP get_findings {'id': '2026-11-24-69eea9', 'limit': 1, 'status': 'fail'} ['--allow-private']",
+      "differences": 0
+    },
+    {
+      "check": "MCP get_findings {'id': '2026-11-24-69eea9', 'limit': 1, 'cursor': '-1'} ['--allow-private']",
+      "differences": 0
+    },
+    {
+      "check": "MCP get_findings {'id': '2026-11-24-69eea9', 'limit': 1, 'cursor': '1junk'} ['--allow-private']",
+      "differences": 0
+    },
+    {
+      "check": "MCP audit_url {'url': 'http://127.0.0.1:34269', 'crawl': True, 'maxPages': 10, 'maxDurationS': 1} ['--allow-private']",
+      "differences": 0
+    },
+    {
+      "check": "MCP actual completion summary",
+      "differences": 0
+    },
+    {
+      "check": "MCP busy rejection",
+      "differences": 0
+    },
+    {
+      "check": "MCP cancel acknowledgement",
+      "differences": 0
+    },
+    {
+      "check": "MCP retained cancelled state",
+      "differences": 0
+    },
+    {
+      "check": "HTTP GET /api",
+      "differences": 0
+    },
+    {
+      "check": "HTTP GET /api/missing",
+      "differences": 0
+    },
+    {
+      "check": "HTTP PUT /api/audits",
+      "differences": 0
+    },
+    {
+      "check": "HTTP GET /api",
+      "differences": 0
+    },
+    {
+      "check": "HTTP GET /api/audits?limit=201",
+      "differences": 0
+    },
+    {
+      "check": "HTTP GET /api/audits?limit=0x10",
+      "differences": 0
+    },
+    {
+      "check": "HTTP GET /api/audits?offset=%20%20",
+      "differences": 0
+    },
+    {
+      "check": "HTTP GET /api/audits?limit=1e2",
+      "differences": 0
+    },
+    {
+      "check": "HTTP GET /api/audits?limit=NaN",
+      "differences": 0
+    },
+    {
+      "check": "HTTP GET /api/audits?status=failed",
+      "differences": 0
+    },
+    {
+      "check": "HTTP GET /api/audits?status=completed&limit=1&offset=1",
+      "differences": 0
+    },
+    {
+      "check": "HTTP GET /api/audits/not-valid",
+      "differences": 0
+    },
+    {
+      "check": "HTTP GET /api/audits/2026-11-23-unknown",
+      "differences": 0
+    },
+    {
+      "check": "HTTP GET /api/runs/missing",
+      "differences": 0
+    },
+    {
+      "check": "HTTP GET /api/runs/current",
+      "differences": 0
+    },
+    {
+      "check": "HTTP DELETE /api/runs/current",
+      "differences": 0
+    },
+    {
+      "check": "HTTP POST /api/runs",
+      "differences": 0
+    },
+    {
+      "check": "HTTP POST /api/runs",
+      "differences": 0
+    },
+    {
+      "check": "HTTP POST /api/runs",
+      "differences": 0
+    },
+    {
+      "check": "HTTP POST /api/runs",
+      "differences": 0
+    },
+    {
+      "check": "HTTP POST /api/runs",
+      "differences": 0
+    },
+    {
+      "check": "HTTP GET /api/audits/2026-11-24-69eea9",
+      "differences": 0
+    },
+    {
+      "check": "HTTP GET /api/audits/2026-11-24-69eea9/export?format=bad",
+      "differences": 0
+    },
+    {
+      "check": "HTTP GET /api/audits/2026-11-24-69eea9/export?format=json",
+      "differences": 0
+    },
+    {
+      "check": "HTTP GET /api/audits/2026-11-24-69eea9/rules/core-description-present/pages?limit=1",
+      "differences": 0
+    },
+    {
+      "check": "HTTP GET /api/domains",
+      "differences": 0
+    },
+    {
+      "check": "HTTP GET /api/domains/127.0.0.1/trend",
+      "differences": 0
+    },
+    {
+      "check": "HTTP actual initial False state",
+      "differences": 0
+    },
+    {
+      "check": "HTTP actual initial True state",
+      "differences": 0
+    },
+    {
+      "check": "HTTP18method/path/purpose inventory",
+      "differences": 0
+    },
+    {
+      "check": "HTTP category/rule inventory",
+      "differences": 0
+    },
+    {
+      "check": "CLI output target configured-file",
+      "differences": 0
+    },
+    {
+      "check": "CLI output target explicit-json",
+      "differences": 0
+    },
+    {
+      "check": "CLI output target json-alias",
+      "differences": 0
+    },
+    {
+      "check": "CLI output target explicit-markdown",
+      "differences": 0
+    },
+    {
+      "check": "CLI output target explicit-file",
+      "differences": 0
+    },
+    {
+      "check": "CLI output target console-ignores-output",
+      "differences": 0
+    },
+    {
+      "check": "CLI output target text-alias",
+      "differences": 0
+    },
+    {
+      "check": "native audit dual-write -> source full detail",
+      "differences": 0
+    }
+  ],
+  "unexpectedDifferences": 0,
+  "normalizations": [
+    "Fresh report security nonces.",
+    "Independent local server ports in origin error details.",
+    "HTTP/MCP run IDs and wall-clock startedAt/finishedAt only; findings, progress, summaries and error bodies remain exact."
+  ]
+}
