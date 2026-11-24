@@ -1,5 +1,5 @@
 //! Audit report rendering.
-//! The HTML CSS, fonts, and interaction script are preserved from the reference.
+//! Standalone HTML, Markdown, JSON, terminal and structured text output.
 use anyhow::{bail, Result};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
@@ -142,19 +142,9 @@ fn category_weight(id: &str) -> f64 {
         _ => 0.,
     }
 }
-fn fixes() -> &'static Value {
-    static FIXES: OnceLock<Value> = OnceLock::new();
-    FIXES.get_or_init(|| {
-        serde_json::from_str(include_str!("../assets/report/fixes.json"))
-            .expect("checked reference fix metadata")
-    })
-}
 fn registry() -> &'static [Value] {
     static REGISTRY: OnceLock<Vec<Value>> = OnceLock::new();
-    REGISTRY.get_or_init(|| {
-        serde_json::from_str(include_str!("../assets/audit/rules.json"))
-            .expect("checked reference rule metadata")
-    })
+    REGISTRY.get_or_init(crate::engine::registry)
 }
 fn rule_metadata(id: &str, field: &str) -> &'static str {
     registry()
@@ -180,11 +170,19 @@ fn local_timestamp(result: &Value) -> String {
         })
         .unwrap_or_else(|_| s(result, "timestamp").to_owned())
 }
-fn fix(id: &str) -> &str {
-    fixes()
-        .get(id)
-        .and_then(Value::as_str)
-        .unwrap_or("Review and fix this issue based on SEO best practices")
+pub(crate) fn fix(id: &str) -> &str {
+    match id {
+        "core-title-present" | "core-title-length" => {
+            "Set a descriptive title that identifies this page and fits a search result."
+        }
+        "core-description-present" | "core-description-length" => {
+            "Write a page-specific description that summarizes what a visitor will find."
+        }
+        "core-canonical-present" => "Declare the preferred indexable URL in the head.",
+        "core-h1-present" => "Add a heading that names the main topic.",
+        "images-alt-present" => "Describe meaningful images in their alt attributes.",
+        _ => "",
+    }
 }
 fn status(v: &Value) -> &str {
     if s(v, "status") == "not-measured" || v.get("weight").and_then(Value::as_f64) == Some(0.) {
@@ -241,7 +239,6 @@ struct Finding {
     page_count: u64,
     measured_pages: u64,
     priority: f64,
-    points: f64,
 }
 impl Finding {
     fn id(&self) -> &str {
@@ -272,7 +269,6 @@ fn normalize_message(message: &str) -> String {
 fn findings(result: &Value, include_pass: bool) -> Vec<Finding> {
     let mut groups: Vec<Finding> = vec![];
     let mut indices: HashMap<String, usize> = HashMap::new();
-    let points_by_rule = points_by_rule(result);
     for cat in array(result, "categoryResults") {
         let cid = s(cat, "categoryId");
         let rows = array(cat, "results");
@@ -308,7 +304,6 @@ fn findings(result: &Value, include_pass: bool) -> Vec<Finding> {
                 } else {
                     0.
                 };
-                let points = points_by_rule.get(id).copied().unwrap_or(0.);
                 let measured_pages = r
                     .get("measuredPages")
                     .and_then(Value::as_u64)
@@ -345,7 +340,6 @@ fn findings(result: &Value, include_pass: bool) -> Vec<Finding> {
                         .and_then(Value::as_u64)
                         .unwrap_or(*measured.get(id).unwrap_or(&0)),
                     priority,
-                    points,
                 });
                 indices.insert(key, i);
                 i
@@ -925,7 +919,7 @@ fn console_report(result: &Value) -> String {
     let mut lines = vec![
         String::new(),
         separator.clone(),
-        "SEOMATOR REPORT".into(),
+        "SEO AUDIT REPORT".into(),
         format!(
             "{domain} • {pages} page{} • {score}/100 ({})",
             if pages > 1 { "s" } else { "" },
@@ -1183,347 +1177,94 @@ fn console_extras_lines(result: &Value) -> Vec<String> {
     lines
 }
 
-fn html_status(st: &str) -> String {
-    let (shape, word) = match st {
-        "fail" => ("<rect x=\"1\" y=\"1\" width=\"8\" height=\"8\"/>", "Failed"),
-        "warn" => ("<path d=\"M5 0L10 9H0z\"/>", "Warning"),
-        "pass" => ("<circle cx=\"5\" cy=\"5\" r=\"4\"/>", "Passed"),
-        _ => (
-            "<path d=\"M1 5h8\" stroke=\"currentColor\"/>",
-            "Not measured",
-        ),
-    };
-    format!("<span class=\"fb-status\"><svg viewBox=\"0 0 10 10\" aria-hidden=\"true\">{shape}</svg><span>{word}</span></span>")
-}
-fn display_status(st: &str) -> &str {
-    if st == "not-measured" {
-        "notmeasured"
-    } else {
-        st
-    }
-}
-fn safe_url(url: &str) -> String {
-    url::Url::parse(url)
-        .ok()
-        .filter(|u| matches!(u.scheme(), "http" | "https"))
-        .map(|u| xml(u.as_str()))
-        .unwrap_or_else(|| "#".into())
-}
-fn short_url(url: &str) -> String {
-    url::Url::parse(url)
-        .map(|u| {
-            if u.path() == "/" {
-                "Homepage".into()
-            } else {
-                u.path().to_owned()
-            }
-        })
-        .unwrap_or_else(|_| url.to_owned())
-}
 fn html_report(result: &Value) -> String {
-    let score = n(result, "overallScore");
-    let all = findings(result, true);
-    let mut totals = [0u64; 4];
-    for f in &all {
-        totals[match f.status.as_str() {
-            "pass" => 0,
-            "warn" => 1,
-            "fail" => 2,
-            _ => 3,
-        }] += 1;
+    use std::fmt::Write as _;
+
+    let url = s(result, "url");
+    let [passed, warned, failed, unmeasured] = counts(result);
+    let mut html = format!(
+        r#"<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>SEO Audit Report</title>
+<style>
+:root{{color-scheme:light dark;font:16px/1.55 system-ui,sans-serif}}
+body{{max-width:70rem;padding:1.25rem;margin:auto}}
+header,section,footer{{padding:1rem 0;border-bottom:1px solid GrayText}}
+h1,h2,p{{margin:.35rem 0}} .address,li,pre{{overflow-wrap:anywhere}}
+.metrics{{display:flex;flex-wrap:wrap;gap:.75rem 1.5rem}} .metrics div{{min-width:6rem}}
+.metrics dt{{font-size:.85rem;color:GrayText}} .metrics dd{{font-size:1.4rem;margin:0}}
+.group{{border:1px solid GrayText;border-radius:.6rem;padding:1rem;margin:1rem 0}}
+summary{{cursor:pointer}} li{{margin:.65rem 0}} pre{{white-space:pre-wrap;padding:.5rem}}
+</style></head><body><header>
+<p>SEO Audit with Rust</p><h1>SEO Audit Report</h1><p class="address">{}</p>
+<dl class="metrics"><div><dt>Score</dt><dd>{}/100</dd></div>
+<div><dt>Pages checked</dt><dd>{}</dd></div>
+<div><dt>Passed</dt><dd>{passed}</dd></div><div><dt>Warnings</dt><dd>{warned}</dd></div>
+<div><dt>Failed</dt><dd>{failed}</dd></div><div><dt>Not measured</dt><dd>{unmeasured}</dd></div></dl>
+"#,
+        xml(url),
+        n(result, "overallScore"),
+        n(result, "crawledPages")
+    );
+    if let Some(text) = coverage(result) {
+        let _ = write!(html, "<p>{}</p>", xml(&text));
     }
-    let mut queue: Vec<Finding> = vec![];
-    for f in all.iter().filter(|f| {
-        matches!(f.status.as_str(), "fail" | "warn")
-            && f.rule.get("advisory") != Some(&Value::Bool(true))
-            && override_factor(&f.rule) != 0.
-    }) {
-        if let Some(existing) = queue.iter_mut().find(|q| q.id() == f.id()) {
-            existing.page_count += f.page_count;
-            for page in &f.pages {
-                if !existing.pages.contains(page) {
-                    existing.pages.push(page.clone());
-                }
-            }
-        } else {
-            queue.push(f.clone());
-        }
+    if let Some(cap) = result.get("scoreCap").filter(|cap| !cap.is_null()) {
+        let _ = write!(html, "<p>Score limit: {}</p>", xml(&display(cap)));
     }
-    queue.sort_by(|a, b| {
-        (b.points * override_factor(&b.rule))
-            .total_cmp(&(a.points * override_factor(&a.rule)))
-            .then_with(|| b.priority.total_cmp(&a.priority))
-            .then_with(|| a.id().cmp(b.id()))
-    });
-    let missing_points: f64 = points_by_rule(result).values().sum();
-    let exact_score = if result.get("scoreCap").is_some() {
-        score as f64
-    } else {
-        100. - missing_points
-    };
-    let mut report_pages: Vec<String> = array(&result["coverage"], "pages")
-        .iter()
-        .filter_map(Value::as_str)
-        .map(String::from)
-        .collect();
-    if report_pages.is_empty() {
-        let mut seen = HashSet::new();
-        report_pages = all
-            .iter()
-            .flat_map(|f| f.pages.clone())
-            .filter(|p| seen.insert(p.clone()))
-            .collect();
-        report_pages.sort();
-    }
-    let is_multi = report_pages.len() > 1;
-    let can_filter = result.get("coverage").is_none()
-        || result.pointer("/coverage/detail").and_then(Value::as_str) == Some("per-page");
-    let color = if score >= 80 {
-        "var(--color-ink)"
-    } else if score >= 70 {
-        "var(--color-warn)"
-    } else {
-        "var(--color-fail)"
-    };
-    let mut out=format!("<!DOCTYPE html>\n<html lang=\"en\"><head><meta charset=\"UTF-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\"><meta name=\"referrer\" content=\"no-referrer\"><title>SEO Audit Report - {}</title><style>{}</style></head><body><header class=\"header\"><a class=\"header-brand\" href=\"https://github.com/sajaddp/seo-audit-with-rust\" target=\"_blank\" rel=\"noopener\"><span class=\"header-brand-product\">SEO Audit with Rust</span><span class=\"header-brand-tag\">Open Source</span></a><div class=\"header-url\"><a href=\"{}\" target=\"_blank\" rel=\"noopener\">{}</a></div><div class=\"header-meta\"><div class=\"header-meta-item\">{} pages</div><div class=\"header-meta-item\">{}</div><button class=\"theme-toggle\" title=\"Toggle dark mode\">◐</button></div></header><nav class=\"sidebar\">",xml(s(result,"url")),include_str!("../assets/report/styles.css"),safe_url(s(result,"url")),xml(s(result,"url")),n(result,"crawledPages"),xml(&local_timestamp(result)));
-    if is_multi {
-        if can_filter {
-            out+="<div class=\"url-filter\"><label class=\"url-filter-label\" for=\"url-filter\">Filter by page</label><select id=\"url-filter\" class=\"url-filter-select\">";
-            out += &format!(
-                "<option value=\"all\">All pages ({})</option>",
-                report_pages.len()
-            );
-            for page in &report_pages {
-                out += &format!(
-                    "<option value=\"{}\">{}</option>",
-                    xml(page),
-                    xml(&short_url(page))
-                );
-            }
-            out += "</select></div>";
-        } else {
-            out += &format!(
-                "<details class=\"pages-covered\"><summary>{} pages audited</summary><ul>",
-                report_pages.len()
-            );
-            for page in &report_pages {
-                out += &format!(
-                    "<li><a href=\"{}\" target=\"_blank\" rel=\"noopener\">{}</a></li>",
-                    safe_url(page),
-                    xml(&short_url(page))
-                );
-            }
-            out += "</ul></details>";
-        }
-    }
-    out+="<div class=\"sidebar-section\"><div class=\"sidebar-title\">Categories</div><ul class=\"sidebar-nav\">";
-    for c in array(result, "categoryResults") {
-        let id = s(c, "categoryId");
-        out+=&format!("<li><a class=\"sidebar-link\" data-category=\"{}\"><span class=\"sidebar-link-icon\">•</span>{}<span class=\"sidebar-link-count {}\">{}</span></a></li>",xml(id),xml(category_name(id)),if n(c,"failCount")>0{"fail"}else if n(c,"warnCount")>0{"warn"}else{"pass"},n(c,"failCount")+n(c,"warnCount"));
-    }
-    let ticks = [50, 70, 80, 90]
-        .iter()
-        .map(|t| format!("<span class=\"score-meter-tick\" style=\"left:{t}%\"></span>"))
-        .collect::<String>();
-    let scale = [50, 70, 80, 90]
-        .iter()
-        .map(|t| format!("<span style=\"left:{t}%;transform:translateX(-50%)\">{t}</span>"))
-        .collect::<String>();
-    let next = if result.get("scoreCap").is_some() {
-        String::new()
-    } else {
-        format!(
-            "<p class=\"score-next\">{}</p>",
-            xml(&next_grade_line(exact_score, &queue))
-        )
-    };
-    out+=&format!("</ul></div></nav><main class=\"main\"><div class=\"content\"><div class=\"score-overview\"><div class=\"score-figure\"><div class=\"fb-label\">Score</div><div><span class=\"score-value\" style=\"color:{color}\">{score}</span><span class=\"score-of\">/100</span></div><div class=\"score-verdict\">{}</div><div class=\"score-meter\" role=\"img\" aria-label=\"Score {score} of 100\"><div class=\"score-meter-track\"><span class=\"score-meter-fill\" style=\"width:{:.2}%;background:{color}\"></span>{ticks}</div><div class=\"score-meter-scale\" aria-hidden=\"true\">{scale}</div></div>{next}</div><div class=\"score-details\"><div class=\"score-status {}\">{} (threshold: 70)</div>",grade(score).1,exact_score.clamp(0.,100.),if score>=70{"pass"}else{"fail"},if score>=70{"✓ Audit Passed"}else{"✕ Audit Failed"});
-    if let Some(cap) = result.get("scoreCap") {
-        out += &format!(
-            "<div class=\"score-cap\">Capped from {}, the category average: <ul>",
-            n(cap, "uncappedScore")
+    html.push_str("</header><main><section><h2>Findings</h2>");
+    for category in array(result, "categoryResults") {
+        let name = category_name(s(category, "categoryId"));
+        let _ = write!(
+            html,
+            "<details class=\"group\" open><summary>{} · {}/100</summary><ul>",
+            xml(name),
+            n(category, "score")
         );
-        for c in array(cap, "caps") {
-            out += &format!("<li>{}</li>", xml(s(c, "reason")));
-        }
-        out += "</ul></div>";
-    }
-    if let Some(caps) = result["waivedCaps"].as_array() {
-        out +=
-            "<div class=\"score-cap\">Waived for staging, would cap the score in production: <ul>";
-        for c in caps {
-            out += &format!("<li>{} (cap {})</li>", xml(s(c, "reason")), n(c, "ceiling"));
-        }
-        out += "</ul></div>";
-    }
-    let nm = if totals[3] > 0 {
-        format!(" <dt>Not measured</dt><dd>{}</dd>", totals[3])
-    } else {
-        String::new()
-    };
-    out+=&format!("<dl class=\"score-facts\"><dt>Missing</dt><dd>{} pts</dd> <dt>Failures</dt><dd>{}</dd> <dt>Warnings</dt><dd>{}</dd> <dt>Passed</dt><dd>{}</dd>{nm} <dt>Total</dt><dd>{}</dd></dl></div></div>",fixed_one(missing_points),totals[2],totals[1],totals[0],totals.iter().sum::<u64>());
-    out += &html_snapshot(result);
-    if !queue.is_empty() {
-        let heading = if queue.len() > 10 {
-            format!(
-                "Fix queue: the first 10 of {}, by score points returned",
-                queue.len()
-            )
-        } else {
-            format!("Fix queue ({}), by score points returned", queue.len())
-        };
-        out+=&format!("<div class=\"issues-summary\"><div class=\"issues-summary-header\"><span class=\"issues-summary-title\">{heading}</span><div class=\"fb-dock\">{}<span class=\"fb-say\">{}</span></div></div><table class=\"issues-table\"><thead><tr><th>Fix</th>{}<th>Status</th><th class=\"fb-num\">Points</th></tr></thead><tbody>",include_str!("../assets/report/agent.svg"),xml(&agent_line(&queue,result,missing_points)),if is_multi{"<th>Page</th>"}else{""});
-        for f in queue.iter().take(10) {
-            let headline = fix_headline(fix(f.id()));
-            let bits = encode_pages(&f.pages, &report_pages);
-            let page_display = if f.pages.is_empty() {
-                "-".into()
-            } else if f.pages.len() == 1 {
-                format!(
-                    "<span class=\"issue-row-url\" title=\"{}\">{}</span>",
-                    xml(&f.pages[0]),
-                    xml(&short_url(&f.pages[0]))
-                )
-            } else {
-                format!(
-                    "<span class=\"issue-row-url\">{} pages</span>",
-                    f.pages.len()
-                )
+        for row in array(category, "results") {
+            let id = s(row, "ruleId");
+            let name = row["ruleName"]
+                .as_str()
+                .unwrap_or_else(|| rule_metadata(id, "name"));
+            let name = if name.is_empty() { id } else { name };
+            let label = match status(row) {
+                "fail" => "Failed",
+                "warn" => "Warning",
+                "pass" => "Passed",
+                _ => "Not measured",
             };
-            let page_column = if is_multi {
-                format!("<td>{page_display}</td>")
-            } else {
-                String::new()
-            };
-            out+=&format!("<tr class=\"issue-row\" data-rule-id=\"{}\" data-status=\"{}\" data-pages=\"{bits}\"><td><div class=\"issue-row-name\"><div><div class=\"issue-row-text\">{}</div><div class=\"issue-row-category\">{} · {}</div></div></div></td>{page_column}<td>{}</td><td class=\"fb-num\">{}</td></tr>",xml(f.id()),display_status(&f.status),xml(&headline),xml(s(&f.rule,"ruleName")),xml(category_name(&f.category)),html_status(&f.status),format_points(f.points));
+            let _ = write!(
+                html,
+                "<li><details><summary><strong>{label}</strong> · {}</summary><p>{}</p>",
+                xml(name),
+                xml(s(row, "message"))
+            );
+            if let Some(reason) = row["reason"].as_str() {
+                let _ = write!(html, "<p>{}</p>", xml(reason));
+            }
+            if let Some(details) = row.get("details").filter(|details| !details.is_null()) {
+                let _ = write!(html, "<pre>{}</pre>", xml(&format!("{details:#}")));
+            }
+            html.push_str("</details></li>");
         }
-        out += "</tbody></table></div>";
+        html.push_str("</ul></details>");
     }
-    out += "<div class=\"filter-bar\"><div class=\"filter-tabs\">";
-    for (key, label, count) in [
-        ("all", "All", totals.iter().sum()),
-        ("fail", "Failures", totals[2]),
-        ("warn", "Warnings", totals[1]),
-        ("pass", "Passed", totals[0]),
-        ("notmeasured", "Not measured", totals[3]),
-    ] {
-        if key == "notmeasured" && count == 0 {
-            continue;
+    html.push_str("</section>");
+    for (title, field) in [("Page snapshot", "page"), ("Additional evidence", "extras")] {
+        if let Some(value) = result.get(field).filter(|value| !value.is_null()) {
+            let _ = write!(
+                html,
+                "<section><details><summary>{title}</summary><pre>{}</pre></details></section>",
+                xml(&format!("{value:#}"))
+            );
         }
-        out+=&format!("<button class=\"filter-tab{}\" data-filter=\"{key}\">{label} <span class=\"filter-tab-count\">{count}</span></button>",if key=="all"{" active"}else{""});
     }
-    out+="</div></div><div class=\"category-progress-section\"><div class=\"category-progress-title\">Category Scores</div><div class=\"category-progress-list\">";
-    for c in array(result, "categoryResults") {
-        out+=&format!("<a href=\"#category-{}\" class=\"category-progress-item\"><span class=\"category-progress-name\">{}</span><div class=\"category-progress-bar\"><div class=\"category-progress-fill\" style=\"width:{}%;background:var(--color-ink)\"></div></div><span class=\"category-progress-value\">{}%</span></a>",xml(s(c,"categoryId")),xml(category_name(s(c,"categoryId"))),n(c,"score").min(100),n(c,"score"));
-    }
-    out += "</div></div>";
-    for c in array(result, "categoryResults") {
-        let id = s(c, "categoryId");
-        out+=&format!("<section class=\"category-section\" id=\"category-{}\"><div class=\"category-header\"><div class=\"category-title\"><span class=\"category-name\">{}</span><span class=\"category-score\">{}/100</span></div><div class=\"category-stats\"><span class=\"category-stat pass\">{} passed</span><span class=\"category-stat warn\">{} warnings</span><span class=\"category-stat fail\">{} failed</span><span class=\"category-stat not-measured\">{} not measured</span></div></div><div class=\"category-rules\">",xml(id),xml(category_name(id)),n(c,"score"),n(c,"passCount"),n(c,"warnCount"),n(c,"failCount"),n(c,"notMeasuredCount"));
-        for section_kind in 0..3 {
-            let quiet = section_kind != 0;
-            let mut rows = all
-                .iter()
-                .filter(|f| {
-                    if f.category != id {
-                        return false;
-                    }
-                    let ignored = override_factor(&f.rule) == 0. && f.status != "pass";
-                    match section_kind {
-                        0 => !ignored && matches!(f.status.as_str(), "fail" | "warn"),
-                        1 => !ignored && matches!(f.status.as_str(), "pass" | "not-measured"),
-                        _ => ignored,
-                    }
-                })
-                .collect::<Vec<_>>();
-            if quiet {
-                rows.sort_by_key(|f| {
-                    array(c, "results")
-                        .iter()
-                        .position(|r| s(r, "ruleId") == f.id() && status(r) == f.status)
-                        .unwrap_or(usize::MAX)
-                });
-            } else {
-                rows.sort_by(|a, b| {
-                    (b.points * override_factor(&b.rule))
-                        .total_cmp(&(a.points * override_factor(&a.rule)))
-                        .then_with(|| b.priority.total_cmp(&a.priority))
-                        .then_with(|| b.page_count.cmp(&a.page_count))
-                        .then_with(|| a.id().cmp(b.id()))
-                });
-            }
-            if quiet && !rows.is_empty() {
-                let heading = if section_kind == 2 {
-                    format!("Ignored by config ({})", rows.len())
-                } else {
-                    format!(
-                        "{} {} no action",
-                        rows.len(),
-                        if rows.len() == 1 {
-                            "check that needs"
-                        } else {
-                            "checks that need"
-                        }
-                    )
-                };
-                out+=&format!("<details class=\"quiet-rules\"><summary>{heading}</summary><div class=\"quiet-rules-body\">");
-            }
-            for f in &rows {
-                let st = display_status(&f.status);
-                let bits = encode_pages(&f.pages, &report_pages);
-                let description = s(&f.rule, "ruleDescription");
-                let description_html = if description.is_empty() || description == f.message() {
-                    String::new()
-                } else {
-                    format!("<div class=\"rule-description\">{}</div>", xml(description))
-                };
-                let name = if s(&f.rule, "ruleName").is_empty() {
-                    f.id()
-                } else {
-                    s(&f.rule, "ruleName")
-                };
-                out+=&format!("<div class=\"rule-card\" data-status=\"{st}\" data-rule-id=\"{}\" data-pages=\"{bits}\"><div class=\"rule-header\"><div class=\"rule-status-icon {st}\">{}</div><div class=\"rule-content\"><div class=\"rule-title-row\"><span class=\"rule-title\">{}</span><span class=\"rule-id\">{}</span></div>{}<div class=\"rule-message\">{}</div>",xml(f.id()),match f.status.as_str(){"fail"=>"✕","warn"=>"!","pass"=>"✓",_=>"–"},xml(name),xml(f.id()),if st=="notmeasured"{"<div class=\"rule-notmeasured-tag\">Not measured</div>"}else{""},xml(f.message()));
-                if is_multi && !f.pages.is_empty() {
-                    out += "<div class=\"pages-inline\">";
-                    for p in f.pages.iter().take(10) {
-                        out += &format!(
-                            "<a href=\"{}\" target=\"_blank\" rel=\"noopener\">{}</a>",
-                            safe_url(p),
-                            xml(&short_url(p))
-                        );
-                    }
-                    out += "</div>";
-                }
-                if matches!(f.status.as_str(), "fail" | "warn") {
-                    out+=&format!("<details class=\"rule-fix\"><summary class=\"rule-fix-header\"><span>How to fix</span></summary>{description_html}<div class=\"rule-fix-text\">{}</div></details>",xml(fix(f.id())));
-                } else {
-                    out += &description_html;
-                }
-                out += "</div></div></div>";
-            }
-            if quiet && !rows.is_empty() {
-                out += "</div></details>";
-            }
-        }
-        out += "</div></section>";
-    }
-    out += &html_extras(result);
-    out+=&format!("<footer class=\"footer\"><div class=\"footer-primary\">SEO Audit with Rust • {} categories • {} checks</div><div class=\"footer-secondary\">Created by Sajad Dehshiri</div></footer></div></main>",array(result,"categoryResults").len(),totals.iter().sum::<u64>());
-    // JSON inside a script must escape HTML delimiters, including a malicious </script> in URLs.
-    let pages_json = serde_json::to_string(&report_pages)
-        .unwrap_or_else(|_| "[]".into())
-        .replace('<', "\\u003c")
-        .replace('>', "\\u003e")
-        .replace('&', "\\u0026");
-    out += "<script>";
-    out +=
-        &include_str!("../assets/report/script.js").replace("__REPORT_PAGES_JSON__", &pages_json);
-    out += "</script></body></html>";
-    out
+    html.push_str("</main><footer>Created by Sajad Dehshiri</footer></body></html>");
+    html
 }
 
-/// Render a raw audit result or the `result` member of a saved detail object.
-/// JSON preserves the caller's object exactly; other formats use the audit result.
 pub fn render(result: &Value, format: &str) -> Result<String> {
     if format == "json" {
         return Ok(serde_json::to_string_pretty(result)?);
@@ -1631,193 +1372,6 @@ mod tests {
     }
 }
 
-fn html_snapshot(result: &Value) -> String {
-    let Some(page) = result.get("page") else {
-        return String::new();
-    };
-    let metrics = &page["metrics"];
-    let headings = array(page, "headings");
-    let mut out = String::from("<div class=\"snapshot-metrics\">");
-    for (value, label) in [
-        (n(metrics, "wordCount").to_string(), "Words"),
-        (n(metrics, "internalLinks").to_string(), "Internal Links"),
-        (n(metrics, "externalLinks").to_string(), "External Links"),
-        (n(metrics, "images").to_string(), "Images"),
-        (format!("{}%", display(&metrics["textRatio"])), "Text Ratio"),
-        (headings.len().to_string(), "Headings"),
-    ] {
-        out+=&format!("<div class=\"snapshot-metric\"><span class=\"snapshot-metric-value\">{}</span><span class=\"snapshot-metric-label\">{label}</span></div>",xml(&value));
-    }
-    out += "</div>";
-    let value_or_missing = |value: &str, what: &str| {
-        if value.is_empty() {
-            format!("<span class=\"snapshot-missing\">No {}</span>", xml(what))
-        } else {
-            xml(value)
-        }
-    };
-    let canonical = page
-        .get("canonical")
-        .and_then(Value::as_str)
-        .unwrap_or(s(result, "url"));
-    out+=&format!("<div class=\"snapshot-panels\"><section class=\"snapshot-panel\"><h2 class=\"snapshot-panel-title\">Search &amp; Social Preview</h2><div class=\"snapshot-subtitle\">Google result</div><div class=\"serp-preview\"><div class=\"serp-url\">{}</div><div class=\"serp-title\">{}</div><div class=\"serp-description\">{}</div></div><div class=\"snapshot-subtitle\">Social card{}</div>",xml(canonical),value_or_missing(s(page,"title"),"title tag"),value_or_missing(s(page,"description"),"meta description"),if s(page,"twitterCard").is_empty(){String::new()}else{format!(" (twitter:card = {})",xml(s(page,"twitterCard")))});
-    let og = &page["og"];
-    let title = og
-        .get("title")
-        .and_then(Value::as_str)
-        .unwrap_or(s(page, "title"));
-    let description = og
-        .get("description")
-        .and_then(Value::as_str)
-        .unwrap_or(s(page, "description"));
-    let host = url::Url::parse(s(result, "url"))
-        .ok()
-        .and_then(|u| u.host_str().map(String::from))
-        .unwrap_or_default();
-    let site = og.get("siteName").and_then(Value::as_str).unwrap_or(&host);
-    out += "<div class=\"social-card\">";
-    if !s(og, "image").is_empty() {
-        out += &format!(
-            "<img class=\"social-card-image\" src=\"{}\" alt=\"\" loading=\"lazy\">",
-            safe_url(s(og, "image"))
-        );
-    }
-    out+=&format!("<div class=\"social-card-body\"><div class=\"social-card-site\">{}</div><div class=\"social-card-title\">{}</div><div class=\"social-card-description\">{}</div></div></div></section><section class=\"snapshot-panel\"><h2 class=\"snapshot-panel-title\">Heading Outline</h2>",xml(site),value_or_missing(title,"og:title or title"),value_or_missing(description,"og:description or meta description"));
-    if headings.is_empty() {
-        out += "<p class=\"snapshot-missing\">No headings found on the page</p>";
-    } else {
-        out += "<ol class=\"heading-outline\">";
-        for h in headings {
-            let level = n(h, "level").clamp(1, 6);
-            out+=&format!("<li style=\"padding-left:{}px\"><span class=\"heading-level h{level}\">H{level}</span><span class=\"heading-text\">{}</span></li>",(level-1)*14,xml(s(h,"text")));
-        }
-        out += "</ol>";
-    }
-    out += "</section></div>";
-    out
-}
-fn html_extras(result: &Value) -> String {
-    let mut out = String::new();
-    if let Some(section) = external_section(result, 100, 5) {
-        out+=&format!("<section class=\"category-progress-section\" id=\"broken-external-links\"><div class=\"category-progress-title\">Broken external links ({})</div><table class=\"issues-table\"><thead><tr><th>Target</th><th>Answer</th><th>Linked from</th></tr></thead><tbody>",section.targets.len()as u64+section.more_targets);
-        for t in section.targets {
-            let mut pages = t
-                .pages
-                .iter()
-                .map(|p| {
-                    format!(
-                        "<span class=\"issue-row-url\" title=\"{}\">{}</span>",
-                        xml(p),
-                        xml(&short_url(p))
-                    )
-                })
-                .collect::<Vec<_>>()
-                .join("<br>");
-            if t.more_pages > 0 {
-                pages += &format!("<br>+{} more", t.more_pages);
-            }
-            out+=&format!("<tr class=\"issue-row\"><td><span class=\"issue-row-url\" title=\"{}\">{}</span></td><td>{}</td><td>{pages}</td></tr>",xml(&t.url),xml(&t.url),xml(&t.reason));
-        }
-        out += "</tbody></table>";
-        if section.more_targets > 0 {
-            out += &format!("<p>+{} more in the JSON report.</p>", section.more_targets);
-        }
-        if !section.aside.is_empty() {
-            out += &format!("<p>Also: {}.</p>", xml(&section.aside));
-        }
-        out += "</section>";
-    }
-    if let Some(summary) = result
-        .pointer("/extras/linkScoreSummary")
-        .filter(|s| n(s, "pages") > 1)
-    {
-        out+="<section class=\"category-progress-section\" id=\"link-score\"><div class=\"category-progress-title\">Link Score (internal links, 0-100; changes no score)</div>";
-        for (key, label) in [
-            ("top", "Best linked"),
-            ("lowestIndexable", "Weakest indexable pages"),
-        ] {
-            let rows = array(summary, key);
-            if rows.is_empty() {
-                continue;
-            }
-            out+=&format!("<div class=\"category-progress-title\">{label}</div><table class=\"issues-table\"><thead><tr><th>Page</th><th>Link Score</th></tr></thead><tbody>");
-            for row in rows {
-                out+=&format!("<tr class=\"issue-row\"><td><span class=\"issue-row-url\" title=\"{}\">{}</span></td><td>{}</td></tr>",xml(s(row,"url")),xml(&short_url(s(row,"url"))),fixed_one(row.get("score").and_then(Value::as_f64).unwrap_or(0.)));
-            }
-            out += "</tbody></table>";
-        }
-        out += "</section>";
-    }
-    out += &html_custom(result);
-    out
-}
-
-/// Same closed-form score-point return as upstream rules/points.ts for raw or stored rows.
-fn points_by_rule(result: &Value) -> HashMap<String, f64> {
-    #[derive(Default)]
-    struct Scored {
-        measured: f64,
-        affected: f64,
-        failed: f64,
-        advisory: bool,
-        stored: Option<f64>,
-    }
-    let mut out = HashMap::new();
-    let total_category_weight: f64 = array(result, "categoryResults")
-        .iter()
-        .map(|c| category_weight(s(c, "categoryId")))
-        .sum();
-    for category in array(result, "categoryResults") {
-        let mut rules: HashMap<String, Scored> = HashMap::new();
-        for r in array(category, "results") {
-            let scored = rules.entry(s(r, "ruleId").to_owned()).or_default();
-            scored.advisory |= r.get("advisory") == Some(&Value::Bool(true));
-            if r.get("measuredPages").is_some() && r.get("affectedPages").is_some() {
-                scored.measured = n(r, "measuredPages") as f64;
-                scored.affected = n(r, "affectedPages") as f64;
-                scored.failed = r
-                    .get("failedPages")
-                    .and_then(Value::as_f64)
-                    .unwrap_or_else(|| {
-                        if status(r) == "fail" {
-                            scored.affected
-                        } else {
-                            0.
-                        }
-                    });
-                scored.stored = r.get("points").and_then(Value::as_f64);
-            } else if status(r) != "not-measured" {
-                scored.measured += 1.;
-                if status(r) != "pass" {
-                    scored.affected += 1.;
-                }
-                if status(r) == "fail" {
-                    scored.failed += 1.;
-                }
-            }
-        }
-        let denominator: f64 = rules
-            .iter()
-            .filter(|(_, r)| !r.advisory)
-            .map(|(id, r)| rule_weight(id) * r.measured)
-            .sum();
-        for (id, r) in rules {
-            let value = r.stored.unwrap_or_else(|| {
-                if r.advisory || denominator == 0. || total_category_weight == 0. {
-                    0.
-                } else {
-                    rule_weight(&id) * (r.failed * 100. + (r.affected - r.failed).max(0.) * 50.)
-                        / denominator
-                        * category_weight(s(category, "categoryId"))
-                        / total_category_weight
-                }
-            });
-            out.insert(id, value);
-        }
-    }
-    out
-}
-
 #[cfg(test)]
 mod scoring_report_regressions {
     use super::*;
@@ -1827,149 +1381,7 @@ mod scoring_report_regressions {
         let rows=[("pass","/"),("fail","/a"),("fail","/b"),("fail","/c")].into_iter().map(|(status,path)|json!({"ruleId":"core-canonical-present","status":status,"score":if status=="pass"{100}else{0},"weight":20,"message":"No canonical link","details":{"pageUrl":format!("https://example.com{path}")}})).collect::<Vec<_>>();
         let result = json!({"url":"https://example.com/","overallScore":25,"timestamp":"2026-05-08T00:00:00.000Z","crawledPages":4,"categoryResults":[{"categoryId":"core","score":25,"passCount":1,"failCount":3,"warnCount":0,"results":rows}]});
         assert!(llm_report(&result).contains("pages=\"3\" of=\"4\""));
-        assert_eq!(points_by_rule(&result)["core-canonical-present"], 75.);
     }
-    #[test]
-    fn html_ranks_by_score_points_and_deduplicates_mixed_status_rules() {
-        let result = json!({"url":"https://example.com/","overallScore":50,"timestamp":"2026-05-08T00:00:00.000Z","crawledPages":2,"categoryResults":[
-          {"categoryId":"perf","score":50,"passCount":0,"warnCount":1,"failCount":1,"results":[{"ruleId":"perf-render-blocking","status":"warn","score":50,"message":"Blocking","weight":20,"details":{"pageUrl":"https://example.com/a"}},{"ruleId":"perf-render-blocking","status":"fail","score":0,"message":"Blocking","weight":20,"details":{"pageUrl":"https://example.com/b"}}]},
-          {"categoryId":"legal","score":0,"passCount":0,"warnCount":0,"failCount":1,"results":[{"ruleId":"legal-cookie-consent","status":"fail","score":0,"message":"No consent","weight":15}]}
-        ]});
-        let html = html_report(&result);
-        let queue = html
-            .split("<div class=\"issues-summary\">")
-            .nth(1)
-            .unwrap()
-            .split("<div class=\"filter-bar\">")
-            .next()
-            .unwrap();
-        assert_eq!(
-            queue
-                .matches("data-rule-id=\"perf-render-blocking\"")
-                .count(),
-            1
-        );
-        assert!(
-            queue.find("data-rule-id=\"perf-render-blocking\"").unwrap()
-                < queue.find("data-rule-id=\"legal-cookie-consent\"").unwrap()
-        );
-        assert!(queue.contains("data-status=\"fail\""));
-    }
-}
-
-fn format_points(points: f64) -> String {
-    if points > 0. && points < 0.05 {
-        "+<0.1".into()
-    } else {
-        format!("+{}", fixed_one(points))
-    }
-}
-fn fix_headline(fix: &str) -> String {
-    let text = fix.trim().trim_end_matches('.');
-    let split = text.find(": ").into_iter().chain(text.find("; ")).min();
-    split
-        .map(|at| text[..at].to_owned())
-        .unwrap_or_else(|| text.to_owned())
-}
-fn encode_pages(pages: &[String], all: &[String]) -> String {
-    if pages.is_empty() {
-        return String::new();
-    }
-    if pages.len() >= all.len() {
-        return "*".into();
-    }
-    let mut indices = pages
-        .iter()
-        .filter_map(|page| all.iter().position(|p| p == page))
-        .collect::<Vec<_>>();
-    indices.sort();
-    indices.dedup();
-    if indices.len() >= all.len() {
-        "*".into()
-    } else {
-        indices
-            .iter()
-            .map(usize::to_string)
-            .collect::<Vec<_>>()
-            .join(",")
-    }
-}
-fn agent_line(queue: &[Finding], result: &Value, total: f64) -> String {
-    if result.get("scoreCap").is_some() {
-        return "Lift the score cap first. Nothing in this queue moves the score until it is gone."
-            .into();
-    }
-    if queue.is_empty() {
-        return "Nothing to fix in what we measured.".into();
-    }
-    let where_ = if n(result, "crawledPages") > 1 {
-        "this site"
-    } else {
-        "this page"
-    };
-    let visible = queue.iter().map(|f| f.points).sum::<f64>();
-    let total_display = fixed_one(total);
-    let visible_display = fixed_one(visible);
-    if queue.len() >= 5 && queue[0].points > queue[1..].iter().take(4).map(|f| f.points).sum() {
-        return format!("Work from the top. 01 alone returns more than the next four together, of the {total_display} points {where_} is missing.");
-    }
-    if queue.len() <= 5 {
-        if (total - visible).abs() > 0.0001 {
-            return if queue.len() == 1 {
-                format!("One fix in the queue returns {visible_display} of the {total_display} points {where_} is missing.")
-            } else {
-                format!("These {} fixes return {visible_display} of the {total_display} points {where_} is missing.",queue.len())
-            };
-        }
-        return if queue.len() == 1 {
-            format!("One fix left, worth all {total_display} missing points.")
-        } else {
-            format!(
-                "These {} fixes return all {total_display} points {where_} is missing.",
-                queue.len()
-            )
-        };
-    }
-    format!("Work from the top. The first five return {} of the {total_display} points {where_} is missing.",fixed_one(queue.iter().take(5).map(|f|f.points).sum::<f64>()))
-}
-fn next_grade_line(exact: f64, queue: &[Finding]) -> String {
-    let next = [
-        (50., "Needs Work"),
-        (70., "Fair"),
-        (80., "Good"),
-        (90., "Excellent"),
-    ]
-    .into_iter()
-    .find(|(min, _)| exact.round() < *min);
-    let Some((minimum, label)) = next else {
-        let gap = (100. - exact).max(0.);
-        return if gap < 0.05 {
-            "Top grade, nothing left to fix.".into()
-        } else {
-            format!("Top grade. {} points left to 100.", fixed_one(gap))
-        };
-    };
-    let gap = (minimum - 0.5 - exact).max(0.);
-    let mut covered = 0.;
-    let mut fixes = 0;
-    for f in queue {
-        if covered >= gap {
-            break;
-        }
-        covered += f.points;
-        fixes += 1;
-    }
-    let points = if gap < 0.05 {
-        "Under 0.1 points".into()
-    } else {
-        format!("{} points", fixed_one(gap))
-    };
-    let who = if fixes <= 1 {
-        "the first fix gets you there".into()
-    } else {
-        format!("the first {fixes} fixes get you there")
-    };
-    format!("{points} to {label}: {who}.")
 }
 
 fn override_factor(rule: &Value) -> f64 {
@@ -2496,48 +1908,5 @@ fn llm_extras(result: &Value, nonce: &str) -> String {
                 .join(", "))
         );
     }
-    out
-}
-fn html_custom(result: &Value) -> String {
-    let Some(c) = custom_results(result) else {
-        return String::new();
-    };
-    let mut out="<section class=\"category-progress-section\" id=\"custom-checks\"><div class=\"category-progress-title\">Custom checks (not scored)</div>".to_owned();
-    let rows = custom_rows(c);
-    if !rows.is_empty() {
-        out+="<table class=\"issues-table\"><thead><tr><th>Search</th><th>Result</th><th>Pages</th></tr></thead><tbody>";
-        for r in rows {
-            let pages = r
-                .failing_pages
-                .iter()
-                .take(10)
-                .map(|p| {
-                    format!(
-                        "<span class=\"issue-row-url\" title=\"{}\">{}</span>",
-                        xml(p),
-                        xml(&short_url(p))
-                    )
-                })
-                .collect::<Vec<_>>()
-                .join("<br>");
-            out += &format!(
-                "<tr class=\"issue-row\"><td>{}</td><td>{}</td><td>{}{}{pages}</td></tr>",
-                xml(&r.name),
-                r.outcome,
-                xml(&r.summary),
-                if pages.is_empty() { "" } else { "<br>" }
-            );
-        }
-        out += "</tbody></table>";
-    }
-    let values = extraction_values(c);
-    if !values.is_empty() {
-        out+="<table class=\"issues-table\"><thead><tr><th>Extraction</th><th>Page</th><th>Value</th></tr></thead><tbody>";
-        for (name, url, value) in values {
-            out+=&format!("<tr class=\"issue-row\"><td>{}</td><td><span class=\"issue-row-url\" title=\"{}\">{}</span></td><td>{}</td></tr>",xml(&name),xml(&url),xml(&short_url(&url)),xml(&value));
-        }
-        out += "</tbody></table>";
-    }
-    out += "</section>";
     out
 }

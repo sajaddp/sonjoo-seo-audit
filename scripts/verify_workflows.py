@@ -19,14 +19,14 @@ def main():
                 log=open(args.output/f'{name}-server.log','w');logs.append(log);processes.append(subprocess.Popen(command,cwd=cwd,env=env,stdout=log,stderr=log))
             wait(target,processes[0]);wait(base,processes[1]);token=json.loads((pathlib.Path(tmp)/'serve.json').read_text())['token'];checks=[]
             def request(path,method='GET',body=None,status=200,headers=None,auth=True):
-                h={'X-SEOmator-Token':token} if auth else {}
+                h={'X-SEO-Audit-Token':token} if auth else {}
                 if body is not None:h['Content-Type']='application/json';body=json.dumps(body).encode()
                 h.update(headers or {});req=urllib.request.Request(base+path,data=body,headers=h,method=method)
                 try:r=urllib.request.urlopen(req,timeout=120);data=r.read();actual=r.status;rh=r.headers
                 except urllib.error.HTTPError as e:data=e.read();actual=e.code;rh=e.headers
                 assert actual==status,(path,actual,status,data[:500]);return (json.loads(data) if 'application/json' in rh.get('Content-Type','') else data),rh
             request('/api/info',status=401,auth=False);checks.append('API rejects missing token')
-            request('/api/info',headers={'X-SEOmator-Token':'wrong'},status=401);checks.append('API rejects wrong token')
+            request('/api/info',headers={'X-SEO-Audit-Token':'wrong'},status=401);checks.append('API rejects wrong token')
             request('/api/info',headers={'Origin':'https://attacker.example'},status=403);request('/api/info',headers={'Host':'attacker.example'},status=403);request('/',headers={'Sec-Fetch-Dest':'iframe'},status=403);checks.append('Origin, Host and frame guards reject cross-origin requests')
             info,_=request('/api/info');assert info['ruleCount']==398 and info['categoryCount']==20;assert isinstance(info['capabilities']['browserRender'],bool);checks.append('398-rule registry, 20 categories and honest capabilities')
             request('/api/audits?limit=0',status=400);request('/api/runs','POST',{'url':'file:///etc/passwd'},status=400);request('/api/runs','POST',{'url':target,'maxpages':5},status=400);request('/api/runs','POST',{'url':target,'timeout':1},status=400);checks.append('Invalid URLs, unknown options and out-of-range limits reject')
@@ -69,8 +69,12 @@ def main():
             compared=json.loads(cli(['compare','127.0.0.1','--json']).stdout);assert compared['current'] and compared['previous']
             checks.append('CLI help, invalid options/URLs, CI exit1, explain, stored crawl/analyze, report and compare')
             if args.playwright:
-                pw_env=dict(env,BASE_URL=base,TARGET_URL=target,CHROMIUM_PATH=os.environ.get('CHROMIUM_PATH','/usr/bin/chromium'),PLAYWRIGHT_REPORT=str((args.output/'dashboard-rust.json').resolve()),PLAYWRIGHT_DETAIL=str((args.output/'dashboard-rust-detail.json').resolve()))
-                subprocess.run(['node','tests/dashboard.mjs'],cwd=ROOT,env=pw_env,check=True,timeout=240);checks.append('Playwright native dashboard URL entry → report → 4 exports → reload → history')
+                pw_env = dict(env, BASE_URL=base, TARGET_URL=target)
+                subprocess.run(
+                    ['node', 'tests/browser/dashboard.mjs'], cwd=ROOT,
+                    env=pw_env, check=True, timeout=180,
+                )
+                checks.append('Browser dashboard: repeat, exports, reload, filters, retention and history')
             report={'ok':True,'checks':checks};(args.output/'workflows.json').write_text(json.dumps(report,indent=2)+'\n');print(json.dumps(report),flush=True)
         finally:
             for p in reversed(processes):

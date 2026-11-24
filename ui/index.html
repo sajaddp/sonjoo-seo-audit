@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SEO Audit with Rust</title>
+  <link rel="stylesheet" href="/ui.css">
+  <script src="/ui.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="shell bar">
+      <a class="brand" href="/"><span class="mark" aria-hidden="true">↗</span> SEO Audit with Rust</a>
+      <nav aria-label="Main navigation">
+        <a href="/run" data-tab="run">New audit</a>
+        <a href="/history" data-tab="history">History</a>
+      </nav>
+    </div>
+  </header>
+  <main class="shell" id="main">
+    <section id="start" aria-labelledby="start-title" hidden>
+      <p class="eyebrow">SITE AUDIT</p>
+      <h1 id="start-title">Check a website</h1>
+      <form id="audit-form" class="panel form">
+        <label for="address">Website URL</label>
+        <div class="entry">
+          <input type="url" id="address" name="url" placeholder="https://example.com" required>
+          <button type="submit" class="primary">Run audit</button>
+        </div>
+        <div class="settings">
+          <label><input id="crawl" type="checkbox"> Crawl linked pages</label>
+          <label id="page-limit" hidden>Page limit <input id="max-pages" type="number" min="1" max="1000" value="10"></label>
+          <label id="render-option" hidden><input id="render" type="checkbox"> Render with Chromium</label>
+          <label><input id="save" type="checkbox" checked> Save to history</label>
+        </div>
+      </form>
+      <div id="activity" class="panel activity" hidden>
+        <p id="progress" role="status"></p>
+        <button type="button" id="stop">Cancel audit</button>
+      </div>
+    </section>
+    <section id="report" aria-labelledby="report-title" hidden>
+      <p class="eyebrow">AUDIT REPORT</p>
+      <h1 id="report-title">Audit report</h1>
+      <p id="report-url" class="site-url"></p>
+      <div class="score-strip">
+        <div class="panel metric"><span>Score</span><strong id="score"></strong></div>
+        <div class="panel metric"><span>Pages checked</span><strong id="pages"></strong></div>
+        <div class="panel metric"><span>Failed checks</span><strong id="failures"></strong></div>
+        <div class="panel metric"><span>Warnings</span><strong id="warnings"></strong></div>
+      </div>
+      <p id="coverage" class="muted" hidden></p>
+      <div class="actions">
+        <a id="repeat" class="button primary" href="/run">Audit again</a>
+        <button type="button" id="save-result" hidden>Save result</button>
+        <details id="exports" class="exports">
+          <summary>Export report</summary>
+          <div class="panel export-items" id="export-links"></div>
+        </details>
+      </div>
+      <div class="findings-head">
+        <h2>Findings</h2>
+        <label for="status-filter">Status</label>
+        <select id="status-filter">
+          <option value="issues">Failures and warnings</option>
+          <option value="all">All checks</option>
+          <option value="fail">Failures</option>
+          <option value="warn">Warnings</option>
+          <option value="pass">Passed</option>
+          <option value="not-measured">Not measured</option>
+        </select>
+      </div>
+      <div id="findings"></div>
+    </section>
+    <section id="history" aria-labelledby="history-title" hidden>
+      <p class="eyebrow">SAVED RESULTS</p>
+      <h1 id="history-title">Audit history</h1>
+      <div id="history-items" class="panel history"></div>
+      <button id="more-history" type="button" hidden>Load more</button>
+    </section>
+    <p id="error" class="panel error" role="alert" hidden></p>
+    <noscript><p>The dashboard needs JavaScript. You can also run an audit from the terminal.</p></noscript>
+  </main>
+  <footer class="shell">Created by Sajad Dehshiri</footer>
+</body>
+</html>

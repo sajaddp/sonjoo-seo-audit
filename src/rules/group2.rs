@@ -1,5 +1,5 @@
 //! Content, social, schema, E-E-A-T, GEO and legal checks.
-//! Upstream MIT copyright is retained in assets/audit/UPSTREAM_LICENSE.
+//! Upstream MIT copyright is retained in LICENSE.
 use crate::context::Context;
 use crate::rules::{fail, not_measured, pass, warn};
 use regex::Regex;

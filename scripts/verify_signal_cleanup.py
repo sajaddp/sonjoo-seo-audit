@@ -48,7 +48,7 @@ def main():
  ap=argparse.ArgumentParser();ap.add_argument('--chromium',default=os.environ.get('SEO_AUDIT_CHROMIUM','/usr/bin/chromium'));ap.add_argument('--output',type=pathlib.Path,default=ROOT/'parity-artifacts/interfaces/signals.json');args=ap.parse_args();spec=importlib.util.spec_from_file_location('sites',ROOT/'tests/fixtures/sites.py');sites=importlib.util.module_from_spec(spec);spec.loader.exec_module(sites);server=ThreadingHTTPServer(('127.0.0.1',0),sites.Handler);server.handle_error=lambda *_:None;threading.Thread(target=server.serve_forever,daemon=True).start();url=f'http://127.0.0.1:{server.server_port}/js-shell';checks=[]
  try:
   with tempfile.TemporaryDirectory(prefix='seo-signal-')as temp:
-   env=dict(os.environ,SEO_AUDIT_CHROMIUM=str(pathlib.Path(args.chromium).resolve()),SEO_AUDIT_CHROMIUM_NO_SANDBOX='1',SEO_AUDIT_HOME=temp,SEOMATOR_HOME=temp)
+   env=dict(os.environ,SEO_AUDIT_CHROMIUM=str(pathlib.Path(args.chromium).resolve()),SEO_AUDIT_CHROMIUM_NO_SANDBOX='1',SEO_AUDIT_HOME=temp)
    for mode in['audit','mcp']:
     for sig in[signal.SIGINT,signal.SIGTERM]:
      command=[str(ROOT/'target/debug/seo-audit-with-rust')];command+=['audit',url,'--render','--categories','perf','--no-save','--format','json','--fail-under','0']if mode=='audit'else['mcp','--allow-private'];p=subprocess.Popen(command,cwd=temp,env=env,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True)

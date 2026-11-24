@@ -1,4 +1,4 @@
-//! Real Chromium integration tests, opt in with SEO_AUDIT_BROWSER_TESTS=1.
+//! Chromium integration tests. Run explicitly with `--test browser_live -- --ignored`.
 use seo_audit_with_rust::{
     browser::{render, BrowserOptions, BrowserSession},
     context::Fetcher,
@@ -20,9 +20,6 @@ impl Drop for Fixture {
         let _ = self.0.kill();
         let _ = self.0.wait();
     }
-}
-fn enabled() -> bool {
-    std::env::var("SEO_AUDIT_BROWSER_TESTS").as_deref() == Ok("1")
 }
 fn fixture() -> (Fixture, u16) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -51,10 +48,8 @@ fn save(name: &str, url: &str, r: &seo_audit_with_rust::browser::BrowserResult) 
     }
 }
 #[test]
+#[ignore = "requires a Chromium executable"]
 fn actual_javascript_mobile_metrics_axe_and_coverage() {
-    if !enabled() {
-        return;
-    }
     let (_f, p) = fixture();
     let u = url::Url::parse(&format!("http://127.0.0.1:{p}/browser")).unwrap();
     let cancel = Arc::new(AtomicBool::new(false));
@@ -91,10 +86,8 @@ fn actual_javascript_mobile_metrics_axe_and_coverage() {
     save("SEO_AUDIT_BROWSER_CAPTURE", u.as_str(), &r);
 }
 #[test]
+#[ignore = "requires a Chromium executable"]
 fn browser_cannot_escape_rust_guard_using_workers_frames_or_websockets() {
-    if !enabled() {
-        return;
-    }
     let (_f, p) = fixture();
     let sentinel = TcpListener::bind("127.0.0.1:0").unwrap();
     sentinel.set_nonblocking(true).unwrap();
@@ -126,10 +119,8 @@ fn browser_cannot_escape_rust_guard_using_workers_frames_or_websockets() {
             .is_some_and(|u| u.contains(&s.to_string()))));
 }
 #[test]
+#[ignore = "requires a Chromium executable"]
 fn cancellation_kills_browser_and_returns_promptly() {
-    if !enabled() {
-        return;
-    }
     let (_f, p) = fixture();
     let u = url::Url::parse(&format!("http://127.0.0.1:{p}/slow")).unwrap();
     let c = Arc::new(AtomicBool::new(false));
@@ -146,10 +137,8 @@ fn cancellation_kills_browser_and_returns_promptly() {
     assert!(start.elapsed() < Duration::from_secs(5));
 }
 #[test]
+#[ignore = "requires a Chromium executable"]
 fn three_parallel_pages_keep_contexts_isolated() {
-    if !enabled() {
-        return;
-    }
     let (_f, p) = fixture();
     let u = url::Url::parse(&format!("http://127.0.0.1:{p}/browser")).unwrap();
     let c = Arc::new(AtomicBool::new(false));
@@ -189,10 +178,8 @@ fn three_parallel_pages_keep_contexts_isolated() {
     }
 }
 #[test]
+#[ignore = "requires a Chromium executable"]
 fn redirected_assets_and_javascript_errors_match_observed_responses() {
-    if !enabled() {
-        return;
-    }
     let (_f, p) = fixture();
     let u = url::Url::parse(&format!("http://127.0.0.1:{p}/diagnostics")).unwrap();
     let c = Arc::new(AtomicBool::new(false));
@@ -229,10 +216,8 @@ fn redirected_assets_and_javascript_errors_match_observed_responses() {
     save("SEO_AUDIT_BROWSER_REDIRECT_CAPTURE", u.as_str(), &r);
 }
 #[test]
+#[ignore = "requires a Chromium executable"]
 fn mobile_failure_preserves_desktop_measurements() {
-    if !enabled() {
-        return;
-    }
     let (_f, p) = fixture();
     let u = url::Url::parse(&format!("http://127.0.0.1:{p}/mobile-failure")).unwrap();
     let c = Arc::new(AtomicBool::new(false));
@@ -255,10 +240,8 @@ fn mobile_failure_preserves_desktop_measurements() {
     assert!(r.diagnostics["mobileRenderError"].is_string());
 }
 #[test]
+#[ignore = "requires a Chromium executable"]
 fn redirect_and_multiple_response_cookies_initialize_the_page() {
-    if !enabled() {
-        return;
-    }
     let (_f, p) = fixture();
     let u = url::Url::parse(&format!("http://127.0.0.1:{p}/cookie-redirect")).unwrap();
     let c = Arc::new(AtomicBool::new(false));
@@ -290,10 +273,8 @@ fn redirect_and_multiple_response_cookies_initialize_the_page() {
     save("SEO_AUDIT_BROWSER_COOKIE_CAPTURE", u.as_str(), &r);
 }
 #[test]
+#[ignore = "requires a Chromium executable"]
 fn slow_render_is_inside_crawler_deadline_and_scheduler_slot() {
-    if !enabled() {
-        return;
-    }
     use seo_audit_with_rust::crawler::{crawl_with_renderer, CrawlOptions};
     let (_f, p) = fixture();
     let u = url::Url::parse(&format!("http://127.0.0.1:{p}/crawl-render")).unwrap();

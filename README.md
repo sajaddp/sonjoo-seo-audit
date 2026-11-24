@@ -12,7 +12,7 @@ cargo run --locked -- serve --port 7360 --no-open
 
 Open [http://127.0.0.1:7360](http://127.0.0.1:7360). Click **New audit**, enter a URL such as `https://example.com`, and click **Run audit**. When it finishes, review the findings or use **Export** to download the report. Press Ctrl+C in the terminal to stop the dashboard.
 
-The dashboard is included. Rust and a C compiler are enough for a basic audit.
+The dashboard is built into the Rust program. Chromium is optional for browser measurements.
 
 ## Run the tests
 
@@ -20,4 +20,4 @@ The dashboard is included. Rust and a C compiler are enough for a basic audit.
 cargo test --locked
 ```
 
-MIT license. See [LICENSE](LICENSE).
+[Development checks](docs/DEVELOPMENT.md) · [MIT license](LICENSE)

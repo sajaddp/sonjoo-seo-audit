@@ -1,4 +1,4 @@
-//! SQLite persistence owned by this port; does not overwrite SEOmator's database.
+//! Persistence for audit measurements, history and comparisons.
 use crate::engine::{self, registry};
 use anyhow::{anyhow, Result};
 use rusqlite::{params, Connection, OptionalExtension};
@@ -408,8 +408,6 @@ pub fn detail(mut raw: Value, meta: Value) -> Value {
         }
     }
     raw["coverage"]["detail"] = json!("aggregated");
-    let fixes: Value = serde_json::from_str(include_str!("../assets/report/fixes.json"))
-        .unwrap_or_else(|_| json!({}));
     let selected = raw["categoryResults"]
         .as_array()
         .unwrap()
@@ -422,7 +420,7 @@ pub fn detail(mut raw: Value, meta: Value) -> Value {
                 .filter_map(|r| r["ruleId"].as_str())
         })
         .collect::<std::collections::HashSet<_>>();
-    let rule_metadata=metadata.iter().filter(|(id,_)|selected.contains(id.as_str())).map(|(id,m)|(id.clone(),json!({"name":m["name"],"description":m["description"],"fix":fixes.get(id).cloned().unwrap_or_else(||json!("Review this check and address the reported issue."))}))).collect::<Map<_,_>>();
+    let rule_metadata=metadata.iter().filter(|(id,_)|selected.contains(id.as_str())).map(|(id,m)|(id.clone(),json!({"name":m["name"],"description":m["description"],"fix":crate::reports::fix(id)}))).collect::<Map<_,_>>();
     json!({"audit":meta,"result":raw,"ruleMetadata":rule_metadata,"categoryWeights":cat_weights})
 }
 fn compare_details(a: Value, b: Value, current: Value, previous: Value) -> Value {
@@ -1258,7 +1256,7 @@ pub fn unknown_rule(id: &str) -> String {
         .map(|s| s.0)
         .collect::<Vec<_>>();
     format!(
-        "Unknown rule id \"{id}\".{} Run `seomator explain --list` for every id.",
+        "Unknown rule id \"{id}\".{} Run `seo-audit-with-rust explain --list` for every id.",
         if close.is_empty() {
             String::new()
         } else {
@@ -1274,9 +1272,8 @@ pub fn explain_rule(id: &str) -> Result<Value> {
     let category = engine::categories()
         .into_iter()
         .find(|c| c["id"] == rule["category"]);
-    let fixes: Value = serde_json::from_str(include_str!("../assets/report/fixes.json"))?;
     let options=rule["options"].as_object().map(|o|o.iter().map(|(key,spec)|{let mut v=json!({"key":key,"type":spec["type"],"default":spec["default"],"description":spec["description"]});for key in["min","max"]{if let Some(value)=spec.get(key){v[key]=value.clone();}}v}).collect::<Vec<_>>()).unwrap_or_default();
-    let mut out = json!({"id":id,"name":rule["name"],"category":rule["category"],"categoryName":category.as_ref().map(|c|c["name"].clone()).unwrap_or_else(||rule["category"].clone()),"weight":rule["weight"],"categoryWeight":category.as_ref().map(|c|c["weight"].clone()).unwrap_or(json!(0)),"description":rule["description"],"fix":fixes.get(id).cloned().unwrap_or_else(||json!("Review this check and address the reported issue.")),"advisory":rule["advisory"]==true,"requiresRender":rule["requiresRender"]==true,"options":options,"overrideExample":format!("[rules.override]\n\"{id}\" = {{ priority = \"low\" }}    # high | normal | low | ignore\n# \"{id}\" = {{ fail_ci = true }}  # exit 1 when it fails, at any score")});
+    let mut out = json!({"id":id,"name":rule["name"],"category":rule["category"],"categoryName":category.as_ref().map(|c|c["name"].clone()).unwrap_or_else(||rule["category"].clone()),"weight":rule["weight"],"categoryWeight":category.as_ref().map(|c|c["weight"].clone()).unwrap_or(json!(0)),"description":rule["description"],"fix":crate::reports::fix(id),"advisory":rule["advisory"]==true,"requiresRender":rule["requiresRender"]==true,"options":options,"overrideExample":format!("[rules.override]\n\"{id}\" = {{ priority = \"low\" }}    # high | normal | low | ignore\n# \"{id}\" = {{ fail_ci = true }}  # exit 1 when it fails, at any score")});
     if !options.is_empty() {
         let mut lines = vec![format!("[rule_options.\"{id}\"]")];
         for option in options {

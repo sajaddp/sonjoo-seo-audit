@@ -1,10 +1,10 @@
-//! Loopback-only dashboard preserving the reference HTTP contract and React UI.
+//! Loopback-only audit dashboard and HTTP API.
 use crate::{
     engine::{self, AuditOptions},
     reports,
     storage::{self, Store},
 };
-use anyhow::{bail, Result};
+use anyhow::Result;
 use axum::{
     body::{to_bytes, Body},
     extract::{Request, State},
@@ -20,7 +20,6 @@ use base64::Engine as _;
 use serde_json::{json, Value};
 use std::{
     convert::Infallible,
-    path::PathBuf,
     sync::{
         atomic::{AtomicBool, Ordering},
         Arc, Mutex,
@@ -97,7 +96,6 @@ struct App {
     token: String,
     port: u16,
     started: Instant,
-    assets: PathBuf,
     active: Arc<AtomicBool>,
     streams: Arc<std::sync::atomic::AtomicUsize>,
     stream_shutdown: watch::Sender<bool>,
@@ -257,12 +255,12 @@ fn guard(app: &App, h: &HeaderMap) -> Result<(), Box<Response>> {
 }
 fn authenticated(app: &App, h: &HeaderMap) -> bool {
     let header = h
-        .get("x-seomator-token")
+        .get("x-seo-audit-token")
         .and_then(|v| v.to_str().ok())
         .filter(|v| !v.is_empty());
     let cookie = h.get("cookie").and_then(|v| v.to_str().ok()).and_then(|v| {
         v.split(';')
-            .find_map(|c| c.trim().strip_prefix("seomator_token="))
+            .find_map(|c| c.trim().strip_prefix("seo_audit_token="))
     });
     header
         .or(cookie)
@@ -643,7 +641,7 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
         .collect::<Vec<_>>();
     if path == "/api" || path.starts_with("/api/") {
         if !authenticated(&app, req.headers()) {
-            return api_error(StatusCode::UNAUTHORIZED,"unauthorized","This request carried no valid dashboard token.",Some("Read the token from $SEOMATOR_HOME/serve.json (or the serve output) and send it as the X-SEOmator-Token header."),None);
+            return api_error(StatusCode::UNAUTHORIZED,"unauthorized","This request carried no valid dashboard token.",Some("Read the token from $SEO_AUDIT_HOME/serve.json (or the serve output) and send it as the X-SEO-Audit-Token header."),None);
         }
         let seg = path.trim_start_matches('/').split('/').collect::<Vec<_>>();
         let allowed = allowed_methods(&path);
@@ -1009,81 +1007,58 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
             "Static assets require GET or HEAD",
         );
     }
-    let lower = path.to_lowercase();
-    if lower.contains("%2e")
-        || lower.contains("%2f")
-        || lower.contains("%5c")
-        || lower.contains("%00")
-        || path.contains('\\')
-        || path.split('/').any(|p| p == "..")
-    {
-        return StatusCode::NOT_FOUND.into_response();
-    }
-    let relative = path.trim_start_matches('/');
-    let file = app.assets.join(relative);
-    let file = if file.is_file() {
-        file
-    } else if std::path::Path::new(relative).extension().is_none() {
-        app.assets.join("index.html")
-    } else {
-        return StatusCode::NOT_FOUND.into_response();
-    };
-    let data =
-        match tokio::fs::read(&file).await {
-            Ok(b) => b,
-            Err(_) => return (
-                StatusCode::SERVICE_UNAVAILABLE,
-                "Dashboard assets missing; run npm ci --prefix web && npm run build --prefix web",
+    let dashboard_route = path.split('/').collect::<Vec<_>>();
+    let (content, mime, is_page) = match path.as_str() {
+        "/ui.css" => (
+            include_str!("../ui/ui.css"),
+            "text/css; charset=utf-8",
+            false,
+        ),
+        "/ui.js" => (
+            include_str!("../ui/ui.js"),
+            "text/javascript; charset=utf-8",
+            false,
+        ),
+        "/" | "/run" | "/history" => (
+            include_str!("../ui/index.html"),
+            "text/html; charset=utf-8",
+            true,
+        ),
+        _ if dashboard_route.len() == 3
+            && matches!(dashboard_route[1], "audits" | "runs")
+            && valid_id(dashboard_route[2]) =>
+        {
+            (
+                include_str!("../ui/index.html"),
+                "text/html; charset=utf-8",
+                true,
             )
-                .into_response(),
-        };
-    let mime = match file.extension().and_then(|e| e.to_str()).unwrap_or("") {
-        "html" => "text/html; charset=utf-8",
-        "js" => "application/javascript",
-        "css" => "text/css",
-        "svg" => "image/svg+xml",
-        "png" => "image/png",
-        "webp" => "image/webp",
-        "woff2" => "font/woff2",
-        _ => "application/octet-stream",
+        }
+        _ => return StatusCode::NOT_FOUND.into_response(),
     };
     let mut r = Response::new(if method == "HEAD" {
         Body::empty()
     } else {
-        Body::from(data)
+        Body::from(content)
     });
     r.headers_mut()
         .insert(header::CONTENT_TYPE, HeaderValue::from_static(mime));
-    let is_index = file.file_name().is_some_and(|name| name == "index.html");
-    let hashed = regex::Regex::new(r"-[A-Za-z0-9_-]{8,}\.[^.]+$")
-        .expect("static asset hash expression")
-        .is_match(
-            file.file_name()
-                .and_then(|name| name.to_str())
-                .unwrap_or(""),
-        );
-    r.headers_mut().insert(
-        header::CACHE_CONTROL,
-        HeaderValue::from_static(if is_index {
-            "no-store"
-        } else if hashed {
-            "public, max-age=31536000, immutable"
-        } else {
-            "no-cache"
-        }),
-    );
-    if file.file_name().is_some_and(|n| n == "index.html") {
+    r.headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    if is_page {
         r.headers_mut().insert(
             header::SET_COOKIE,
             HeaderValue::from_str(&format!(
-                "seomator_token={}; HttpOnly; SameSite=Strict; Path=/",
+                "seo_audit_token={}; HttpOnly; SameSite=Strict; Path=/",
                 app.token
             ))
             .unwrap(),
         );
         r.headers_mut()
             .insert("x-frame-options", HeaderValue::from_static("DENY"));
-        r.headers_mut().insert("content-security-policy",HeaderValue::from_static("default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'"));
+        r.headers_mut().insert("content-security-policy", HeaderValue::from_static(
+            "default-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+        ));
     }
     r
 }
@@ -1096,10 +1071,6 @@ pub async fn serve_with(
     verbose: bool,
     initial: Option<AuditOptions>,
 ) -> Result<()> {
-    let assets = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("web/dist");
-    if !assets.join("index.html").is_file() {
-        bail!("Dashboard assets missing; run npm ci --prefix web && npm run build --prefix web");
-    }
     let store = Store::open()?;
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", port)).await?;
     let port = listener.local_addr()?.port();
@@ -1117,7 +1088,6 @@ pub async fn serve_with(
         token: token.clone(),
         port,
         started: Instant::now(),
-        assets,
         active: Arc::new(AtomicBool::new(false)),
         streams: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
         stream_shutdown: watch::channel(false).0,
@@ -1223,7 +1193,6 @@ mod interface_tests {
             token: "testing-token".into(),
             port: 7360,
             started: Instant::now(),
-            assets: PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/web/dist")),
             active: Arc::new(AtomicBool::new(false)),
             streams: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
             stream_shutdown: watch::channel(false).0,
@@ -1234,7 +1203,7 @@ mod interface_tests {
         Request::builder()
             .uri(path)
             .header("host", "127.0.0.1:7360")
-            .header("x-seomator-token", "testing-token")
+            .header("x-seo-audit-token", "testing-token")
             .body(Body::empty())
             .unwrap()
     }

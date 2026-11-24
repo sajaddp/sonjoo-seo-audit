@@ -484,7 +484,7 @@
         "errors": [
           {
             "path": "rules.override.\"core-canonical-presnt\"",
-            "message": "unknown rule id \"core-canonical-presnt\". Did you mean \"core-canonical-present\"? Run `seomator explain --list` for every id."
+            "message": "unknown rule id \"core-canonical-presnt\". Did you mean \"core-canonical-present\"? Run `seo-audit-with-rust explain --list` for every id."
           }
         ],
         "warnings": []

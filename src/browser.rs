@@ -19,8 +19,8 @@ use std::{
     time::{Duration, Instant},
 };
 use tungstenite::{protocol::Message, stream::MaybeTlsStream, WebSocket};
-const DEFAULT_UA: &str = "SEOmatorBot/3.0";
-const MOBILE_UA:&str="Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36 SEOmatorBot/3.0";
+const DEFAULT_UA: &str = crate::AUDIT_USER_AGENT;
+const MOBILE_UA: &str = concat!("Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 Chrome/120.0.0.0 Mobile Safari/537.36 SeoAuditRust/", env!("CARGO_PKG_VERSION"));
 #[derive(Clone, Debug)]
 pub struct BrowserOptions {
     pub timeout_ms: u64,
@@ -955,7 +955,7 @@ fn capture(
         let init = format!(
             "{}\n{}",
             include_str!("../assets/browser/web-vitals.attribution.iife.js"),
-            include_str!("../assets/browser/init.js")
+            include_str!("../assets/browser/collect.js")
         );
         c.page(
             "Page.addScriptToEvaluateOnNewDocument",
@@ -999,25 +999,25 @@ fn capture(
         if options.simulate_interaction && !mobile {
             synthetic_interaction(&mut c)?;
         }
-        let mut cwv = c.eval(include_str!("../assets/browser/metrics.js"), false)?;
-        if cwv.get("inp").is_some()
-            && c.eval("window.__inpMetricSource || null", false)?.as_str()
-                == Some("event-timing-fallback")
+        let mut cwv = c.eval(include_str!("../assets/browser/summary.js"), false)?;
+        if let Some(source) = cwv
+            .as_object_mut()
+            .and_then(|metrics| metrics.remove("inpSource"))
         {
-            c.diagnostics["metricSources"] = json!({"inp":"event-timing-fallback"});
+            c.diagnostics["metricSources"] = json!({"inp":source});
         }
         if options.simulate_interaction && cwv.get("inp").is_some() {
             cwv["inpSynthetic"] = json!(true)
         }
         let mut probes = json!({});
         if !mobile {
-            if let Ok(images) = c.eval(include_str!("../assets/browser/image-sizing.js"), false) {
+            if let Ok(images) = c.eval(include_str!("../assets/browser/images.js"), false) {
                 probes["imageSizing"] = images
             }
             let axe = format!(
                 "{}\n{}",
                 include_str!("../assets/browser/axe.min.js"),
-                include_str!("../assets/browser/axe-result.js")
+                include_str!("../assets/browser/accessibility.js")
             );
             match c.eval(&axe, true) {
                 Ok(axe) => probes["axe"] = axe,
@@ -1355,10 +1355,8 @@ mod tests {
         server.join().unwrap();
     }
     #[test]
+    #[ignore = "requires a Chromium executable"]
     fn cancelled_page_disposes_its_context_in_a_shared_browser() {
-        if std::env::var("SEO_AUDIT_BROWSER_TESTS").as_deref() != Ok("1") {
-            return;
-        }
         use std::io::Read;
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         listener.set_nonblocking(true).unwrap();
@@ -1409,10 +1407,8 @@ mod tests {
     }
     #[cfg(target_os = "linux")]
     #[test]
+    #[ignore = "requires a Chromium executable"]
     fn actual_chromium_process_tree_exits_and_profile_is_removed() {
-        if std::env::var("SEO_AUDIT_BROWSER_TESTS").as_deref() != Ok("1") {
-            return;
-        }
         let (chrome, _) =
             Chrome::launch(&BrowserOptions::default(), &AtomicBool::new(false)).unwrap();
         let pid = chrome.child.id();
@@ -1456,10 +1452,8 @@ mod tests {
         assert!(!profile.exists());
     }
     #[test]
+    #[ignore = "100-page Chromium stress test"]
     fn hundred_page_browser_contexts_and_process_are_cleaned() {
-        if std::env::var("SEO_AUDIT_BROWSER_STRESS_TESTS").as_deref() != Ok("1") {
-            return;
-        }
         use std::io::Read;
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         listener.set_nonblocking(true).unwrap();

@@ -11,7 +11,7 @@ use std::{
 };
 pub const PRESETS: &[&str] = &["default", "blog", "ecommerce", "ci"];
 pub const RULE_FILTER_NOTICE:&str="a rule filter is in force, so this score is not comparable to an unfiltered audit. `compare` reports the difference rather than calling it a regression.";
-pub const INIT_EXAMPLES: &str = include_str!("../assets/audit/config-examples.txt");
+pub const INIT_EXAMPLES: &str = "# Limit crawling to a section:\n# [crawler]\n# include = [\"/docs/*\"]\n#\n# Require individual checks in CI:\n# [rules.override]\n# core-title-present = { fail_ci = true }";
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LoadedConfig {
@@ -497,7 +497,7 @@ pub fn validate_config(config: &Value, unknown_rule_option_ids_warning: bool) ->
             for (id, entry) in overrides {
                 let path = format!("rules.override.\"{id}\"");
                 if !ids.contains(id) {
-                    errors.push(issue(path,format!("unknown rule id \"{id}\".{} Run `seomator explain --list` for every id.",did_you_mean(id,&ids)),None));
+                    errors.push(issue(path,format!("unknown rule id \"{id}\".{} Run `seo-audit-with-rust explain --list` for every id.",did_you_mean(id,&ids)),None));
                     continue;
                 }
                 let Some(entry) = entry.as_object() else {
@@ -786,7 +786,8 @@ pub fn assert_runnable_config(
             .skip(1)
             .map(|issue| format!("- {}: {}", issue.path, issue.message))
             .chain(std::iter::once(
-                "Run `seomator config validate` to check the config without auditing.".into(),
+                "Run `seo-audit-with-rust config validate` to check the config without auditing."
+                    .into(),
             ))
             .collect::<Vec<_>>()
             .join("\n");
@@ -855,7 +856,7 @@ pub fn page_eligibility(context: &Context, page: &Value, rule_id: &str) -> Optio
             || !crate::engine::robots_allowed(
                 context.robots_txt.as_deref().unwrap_or(""),
                 &document.url,
-                "seomatorbot",
+                crate::AUDIT_USER_AGENT,
             )
         {
             return Some("blocked by robots.txt".into());

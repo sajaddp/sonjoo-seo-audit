@@ -95,21 +95,21 @@
         "categoryDeltas": [
           {
             "categoryId": "core",
-            "categoryName": "Core",
+            "categoryName": "Page basics",
             "previousScore": 40,
             "currentScore": 90,
             "delta": 50
           },
           {
             "categoryId": "perf",
-            "categoryName": "Performance",
+            "categoryName": "Speed and loading",
             "previousScore": 40,
             "currentScore": 90,
             "delta": 50
           },
           {
             "categoryId": "security",
-            "categoryName": "Security",
+            "categoryName": "Connection and security",
             "previousScore": 40,
             "currentScore": 90,
             "delta": 50
@@ -180,7 +180,7 @@
         "categoryDeltas": [
           {
             "categoryId": "core",
-            "categoryName": "Core",
+            "categoryName": "Page basics",
             "previousScore": 40,
             "currentScore": 90,
             "delta": 50
@@ -251,7 +251,7 @@
         "categoryDeltas": [
           {
             "categoryId": "core",
-            "categoryName": "Core",
+            "categoryName": "Page basics",
             "previousScore": 40,
             "currentScore": 90,
             "delta": 50
@@ -362,7 +362,7 @@
         "categoryDeltas": [
           {
             "categoryId": "core",
-            "categoryName": "Core",
+            "categoryName": "Page basics",
             "previousScore": 40,
             "currentScore": 90,
             "delta": 50

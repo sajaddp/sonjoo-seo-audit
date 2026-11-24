@@ -144,7 +144,7 @@ fn pages_from_contexts(contexts: &[Context]) -> Vec<Page<'_>> {
                 !robots_allowed(
                     context.robots_txt.as_deref().unwrap_or(""),
                     &url,
-                    "seomatorbot",
+                    crate::AUDIT_USER_AGENT,
                 )
             });
         let eligible = !rate_limited

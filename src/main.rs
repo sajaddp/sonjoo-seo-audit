@@ -427,7 +427,9 @@ fn persist(
                         .ok()
                         .and_then(|u| u.host_str().map(str::to_owned))
                         .unwrap_or_default();
-                    println!("  Saved as {id} — compare with: seomator compare {domain}");
+                    println!(
+                        "  Saved as {id} — compare with: seo-audit-with-rust compare {domain}"
+                    );
                 }
             }
             Err(e) => {
@@ -435,7 +437,7 @@ fn persist(
                     "  Could not store this audit in {}: {e}",
                     storage::home().join("audits.db").display()
                 );
-                eprintln!("  The report below is complete. Run `seomator self doctor` to check the data directory.");
+                eprintln!("  The report below is complete. Run `seo-audit-with-rust self doctor` to check the data directory.");
             }
         }
     }
@@ -667,7 +669,7 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
             })?;
             let (id, _) =
                 crawl_store::save_with_config(&opts, &collected, &config, output.as_deref())?;
-            println!("\nCrawl complete!\n  Pages crawled: {}\n  Errors: {}\n  Duration: {:.1}s\n  Crawl ID: {id}\n\nRun analysis with:\n  seomator analyze {id}\n",collected.pages.len(),collected.failures,started.elapsed().as_secs_f64());
+            println!("\nCrawl complete!\n  Pages crawled: {}\n  Errors: {}\n  Duration: {:.1}s\n  Crawl ID: {id}\n\nRun analysis with:\n  seo-audit-with-rust analyze {id}\n",collected.pages.len(),collected.failures,started.elapsed().as_secs_f64());
             Ok(0)
         }
         Commands::Analyze {
@@ -686,12 +688,12 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
             let cats = categories(cats)?;
             let mut config = loaded(config_path.as_deref(), &json!({}), &cats)?.config;
             config["_runtime"]["storedAnalysis"] = json!(true);
-            let(mut opts,collected)=crawl_store::load(if latest{None}else{crawl_id.as_deref()}).map_err(|_|failure(if latest||crawl_id.is_none(){"no-crawls"}else{"crawl-not-found"},if latest||crawl_id.is_none(){"No crawls found.".into()}else{format!("Crawl not found: {}",crawl_id.as_deref().unwrap())},Some(if latest||crawl_id.is_none(){"Run `seomator crawl <url>` first.".into()}else{"List stored crawls with: seomator analyze (no id) or check .seomator/crawls/".into()})))?;
+            let(mut opts,collected)=crawl_store::load(if latest{None}else{crawl_id.as_deref()}).map_err(|_|failure(if latest||crawl_id.is_none(){"no-crawls"}else{"crawl-not-found"},if latest||crawl_id.is_none(){"No crawls found.".into()}else{format!("Crawl not found: {}",crawl_id.as_deref().unwrap())},Some(if latest||crawl_id.is_none(){"Run `seo-audit-with-rust crawl <url>` first.".into()}else{"List stored crawls with: seo-audit-with-rust analyze (no id) or check .seomator/crawls/".into()})))?;
             if collected.pages.is_empty() {
                 return Err(failure(
                     "empty-crawl",
                     "No pages in crawl data.",
-                    Some("Re-run the crawl: seomator crawl <url>".into()),
+                    Some("Re-run the crawl: seo-audit-with-rust crawl <url>".into()),
                 ));
             }
             eprintln!(
@@ -823,7 +825,7 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
             let mut config = config::preset_config(&preset)?;
             config["project"] = json!({"name":name,"domains":[]});
             config::write_config_file(&path, &config)?;
-            println!("\nCreated seomator.toml\n\nNext steps:\n  1. Edit seomator.toml to customize settings\n  2. Run: seomator audit <url>\n");
+            println!("\nCreated seomator.toml\n\nNext steps:\n  1. Edit seomator.toml to customize settings\n  2. Run: seo-audit-with-rust audit <url>\n");
             Ok(0)
         }
         Commands::Config {
@@ -1401,7 +1403,7 @@ fn report_command(
                             &rows
                         )
                     );
-                    println!("  Showing legacy JSON reports. Run `seomator db migrate` to move them into the audits database.");
+                    println!("  Showing legacy JSON reports. Run `seo-audit-with-rust db migrate` to move them into the audits database.");
                 }
                 return Ok(0);
             }
@@ -1414,7 +1416,7 @@ fn report_command(
                 if project.is_some() || since.is_some() {
                     "No audits match that filter."
                 } else {
-                    "No audits stored yet. Run `seomator audit <url>` to create one."
+                    "No audits stored yet. Run `seo-audit-with-rust audit <url>` to create one."
                 }
             );
         } else {
@@ -1447,7 +1449,7 @@ fn report_command(
         return Ok(0);
     }
     let id = query.unwrap();
-    let detail=store.detail(&id).or_else(|_|{if !id.bytes().all(|b|b.is_ascii_alphanumeric()||b==b'-'){bail!("invalid report id")}let raw:Value=serde_json::from_slice(&std::fs::read(std::env::current_dir()?.join(".seomator/reports").join(format!("{id}.json")))?)?;Ok(json!({"legacy":true,"result":{"url":raw["url"],"overallScore":raw["overallScore"],"categoryResults":raw["categoryResults"],"timestamp":raw["timestamp"],"crawledPages":1}}))}).map_err(|_|failure("audit-not-found",format!("Audit not found: {id}"),Some("List what is stored with: seomator report --list".into())))?;
+    let detail=store.detail(&id).or_else(|_|{if !id.bytes().all(|b|b.is_ascii_alphanumeric()||b==b'-'){bail!("invalid report id")}let raw:Value=serde_json::from_slice(&std::fs::read(std::env::current_dir()?.join(".seomator/reports").join(format!("{id}.json")))?)?;Ok(json!({"legacy":true,"result":{"url":raw["url"],"overallScore":raw["overallScore"],"categoryResults":raw["categoryResults"],"timestamp":raw["timestamp"],"crawledPages":1}}))}).map_err(|_|failure("audit-not-found",format!("Audit not found: {id}"),Some("List what is stored with: seo-audit-with-rust report --list".into())))?;
     if format == "json" {
         println!(
             "{}",
@@ -1473,7 +1475,7 @@ fn compare_command(
         failure(
             "no-target",
             "Specify a domain or URL to compare.",
-            Some("seomator compare example.com".into()),
+            Some("seo-audit-with-rust compare example.com".into()),
         )
     })?;
     let url = url::Url::parse(&if target.contains("://") {
@@ -1491,7 +1493,7 @@ fn compare_command(
             failure(
                 "no-audits",
                 format!("No stored audits for {domain}."),
-                Some(format!("Run: seomator audit https://{domain}")),
+                Some(format!("Run: seo-audit-with-rust audit https://{domain}")),
             )
         })?;
     if trend {
@@ -1521,7 +1523,7 @@ fn compare_command(
         }
         return Ok(0);
     }
-    let cmp=s.compare(current["auditId"].as_str().unwrap(),against.as_deref()).map_err(|_|if let Some(id)=&against{failure("audit-not-found",format!("Audit not found: {id}"),Some("List what is stored with: seomator report --list".into()))}else{failure("nothing-to-compare",format!("Only one stored audit for {domain}, so there is nothing to compare against."),Some(format!("Run another: seomator audit https://{domain}")))})?;
+    let cmp=s.compare(current["auditId"].as_str().unwrap(),against.as_deref()).map_err(|_|if let Some(id)=&against{failure("audit-not-found",format!("Audit not found: {id}"),Some("List what is stored with: seo-audit-with-rust report --list".into()))}else{failure("nothing-to-compare",format!("Only one stored audit for {domain}, so there is nothing to compare against."),Some(format!("Run another: seo-audit-with-rust audit https://{domain}")))})?;
     let a = s.raw(cmp["current"]["auditId"].as_str().unwrap())?;
     let b = s.raw(cmp["previous"]["auditId"].as_str().unwrap())?;
     let differences = storage::compare_run_profiles(&b["run"], &a["run"]);
@@ -1552,7 +1554,19 @@ fn compare_command(
 fn doctor(verbose: bool) -> Result<u8> {
     let store = Store::open()?;
     let browser = seo_audit_with_rust::browser::discover_executable().ok();
-    println!("SEO Audit with Rust Doctor\nChecking system setup...\n  ✓ Rust engine {}\n  ✓ SQLite history: {}\n  {} Chromium: {}\n  {} Dashboard assets\n  ✓ {} rules across {} categories",env!("CARGO_PKG_VERSION"),store.path.display(),if browser.is_some(){"✓"}else{"⚠"},browser.map(|p|p.display().to_string()).unwrap_or_else(||"Install Chrome/Chromium for browser measurements".into()),if Path::new(concat!(env!("CARGO_MANIFEST_DIR"),"/web/dist/index.html")).is_file(){"✓"}else{"⚠"},engine::registry().len(),engine::categories().len());
+    println!("SEO Audit with Rust Doctor");
+    println!("  ✓ Rust engine {}", env!("CARGO_PKG_VERSION"));
+    println!("  ✓ SQLite history: {}", store.path.display());
+    println!("  ✓ Dashboard embedded in the executable");
+    match browser {
+        Some(path) => println!("  ✓ Chromium: {}", path.display()),
+        None => println!("  ⚠ Install Chromium to enable browser measurements"),
+    }
+    println!(
+        "  ✓ {} rules across {} categories",
+        engine::registry().len(),
+        engine::categories().len()
+    );
     if verbose {
         println!("{}", serde_json::to_string_pretty(&store.stats()?)?);
     }
@@ -1660,7 +1674,7 @@ fn db_command(command: DbCommands) -> Result<u8> {
             let (crawls, reports) = (count("crawls"), count("reports"));
             println!();
             if crawls + reports > 0 {
-                println!("Pending Migration:\n  Crawl files to migrate: {crawls}\n  Report files to migrate: {reports}\n\nRun: seomator db migrate\n");
+                println!("Pending Migration:\n  Crawl files to migrate: {crawls}\n  Report files to migrate: {reports}\n\nRun: seo-audit-with-rust db migrate\n");
             }
         }
         DbCommands::Migrate {
@@ -1749,7 +1763,7 @@ fn db_command(command: DbCommands) -> Result<u8> {
             }
             println!("Migration complete!\n\nResults:\n  Crawls migrated: {}\n  Crawls skipped: {}\n  Reports migrated: {}\n  Reports skipped: {}",migrated[0],skipped[0],migrated[1],skipped[1]);
             if archived {
-                println!("\nOriginal JSON files moved to .bak directories\n`analyze` and `report` read those files. Run `seomator db restore` to undo.");
+                println!("\nOriginal JSON files moved to .bak directories\n`analyze` and `report` read those files. Run `seo-audit-with-rust db restore` to undo.");
             } else if migrated.iter().sum::<usize>() > 0 {
                 println!(
                     "\nOriginal JSON files left in place: analyze and report still read them."

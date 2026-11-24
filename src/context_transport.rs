@@ -35,7 +35,7 @@ impl Default for TransportOptions {
             max_retry_after_ms: 120000,
             backoff_base_ms: 5000,
             refresh: false,
-            user_agent: "SEOmatorBot/3.0".into(),
+            user_agent: crate::AUDIT_USER_AGENT.into(),
         }
     }
 }

@@ -53,7 +53,7 @@ impl Default for CrawlOptions {
             max_retry_after_ms: 120000,
             backoff_base_ms: 5000,
             deadline: None,
-            user_agent: "SEOmatorBot/3.0".into(),
+            user_agent: crate::AUDIT_USER_AGENT.into(),
             collect_sitemap: false,
             resume: None,
         }
@@ -434,7 +434,7 @@ pub fn rate_limited_message(host: &str, status: u16, last: Option<u64>) -> Strin
     if status == 503 {
         format!("{host} answered 503 Service Unavailable to all 4 requests{wait}. The site may be down or shedding load. Nothing was saved.")
     } else {
-        format!("{host} is limiting how fast SEOmator can request pages (HTTP {status} to all 4 requests{wait}). Nothing was saved.")
+        format!("{host} is limiting how fast the auditor can request pages (HTTP {status} to all 4 requests{wait}). Nothing was saved.")
     }
 }
 pub fn crawl(
