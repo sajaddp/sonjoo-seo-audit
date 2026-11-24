@@ -1,0 +1,39 @@
+{
+  "referenceCommit": "f43ba12d65898cea8f043ec2d87fc413c4ca9e0c",
+  "referenceVersion": "8.0.1",
+  "nativeTests": {
+    "configCustom": 13,
+    "group1": 12,
+    "collation": 1
+  },
+  "sourceOracleCases": {
+    "configurationValidation": 798,
+    "customCorpora": 6,
+    "gates": 8,
+    "ruleOptions": 255,
+    "sitemapProvenanceAndCompleteness": 7,
+    "frozenClockRules": 7
+  },
+  "collation": {
+    "strings": 188,
+    "pairwiseComparisons": 35344,
+    "stableSortMatches": true,
+    "sourceLocale": "en-US",
+    "sourceIcu": "78.3"
+  },
+  "sourceOracleMismatches": 0,
+  "entryResponseCases": 24,
+  "entryResponseMismatches": 0,
+  "intentionalDifferences": [
+    "Loaded files/settings cannot grant the reserved _runtime capability object.",
+    "Regex VM execution is also bounded to 64 MiB memory.",
+    "Fractional timeouts floor milliseconds and retain preflight/robots checks; source AbortSignal.timeout rejects fractions and silently skips those checks."
+  ],
+  "commands": [
+    "node scripts/generate-config-oracle.mjs ../reference",
+    "cargo test --locked --test config_custom",
+    "node scripts/generate-collation-oracle.mjs ../reference",
+    "cargo test --locked --lib collation::tests",
+    "python3 scripts/verify_entry_responses.py --reference ../reference --output parity-artifacts/entry-responses"
+  ]
+}

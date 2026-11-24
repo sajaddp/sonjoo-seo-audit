@@ -1,0 +1,376 @@
+{
+  "referenceCommit": "f43ba12d65898cea8f043ec2d87fc413c4ca9e0c",
+  "source": "src/storage/audits-db/comparisons.ts",
+  "cases": [
+    {
+      "name": "category-order",
+      "before": {
+        "url": "https://comparison.test/",
+        "timestamp": "2026-11-23T00:00:00.000Z",
+        "overallScore": 40,
+        "crawledPages": 1,
+        "categoryResults": [
+          {
+            "categoryId": "security",
+            "score": 40,
+            "passCount": 1,
+            "warnCount": 0,
+            "failCount": 0,
+            "results": []
+          },
+          {
+            "categoryId": "perf",
+            "score": 40,
+            "passCount": 1,
+            "warnCount": 0,
+            "failCount": 0,
+            "results": []
+          },
+          {
+            "categoryId": "core",
+            "score": 40,
+            "passCount": 1,
+            "warnCount": 0,
+            "failCount": 0,
+            "results": [
+              {
+                "ruleId": "core-title-present",
+                "status": "pass",
+                "score": 100,
+                "weight": 25,
+                "message": "pass",
+                "details": {
+                  "pageUrl": "https://comparison.test/0"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "after": {
+        "url": "https://comparison.test/",
+        "timestamp": "2026-11-24T00:00:00.000Z",
+        "overallScore": 90,
+        "crawledPages": 1,
+        "categoryResults": [
+          {
+            "categoryId": "security",
+            "score": 90,
+            "passCount": 0,
+            "warnCount": 0,
+            "failCount": 1,
+            "results": []
+          },
+          {
+            "categoryId": "perf",
+            "score": 90,
+            "passCount": 0,
+            "warnCount": 0,
+            "failCount": 1,
+            "results": []
+          },
+          {
+            "categoryId": "core",
+            "score": 90,
+            "passCount": 0,
+            "warnCount": 0,
+            "failCount": 1,
+            "results": [
+              {
+                "ruleId": "core-title-present",
+                "status": "fail",
+                "score": 0,
+                "weight": 25,
+                "message": "fail",
+                "details": {
+                  "pageUrl": "https://comparison.test/0"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "scoreDelta": 50,
+        "categoryDeltas": [
+          {
+            "categoryId": "core",
+            "categoryName": "Core",
+            "previousScore": 40,
+            "currentScore": 90,
+            "delta": 50
+          },
+          {
+            "categoryId": "perf",
+            "categoryName": "Performance",
+            "previousScore": 40,
+            "currentScore": 90,
+            "delta": 50
+          },
+          {
+            "categoryId": "security",
+            "categoryName": "Security",
+            "previousScore": 40,
+            "currentScore": 90,
+            "delta": 50
+          }
+        ],
+        "newIssuesCount": 1,
+        "fixedIssuesCount": 0
+      }
+    },
+    {
+      "name": "fixed-failure",
+      "before": {
+        "url": "https://comparison.test/",
+        "timestamp": "2026-11-23T00:00:00.000Z",
+        "overallScore": 40,
+        "crawledPages": 1,
+        "categoryResults": [
+          {
+            "categoryId": "core",
+            "score": 40,
+            "passCount": 0,
+            "warnCount": 0,
+            "failCount": 1,
+            "results": [
+              {
+                "ruleId": "core-title-present",
+                "status": "fail",
+                "score": 0,
+                "weight": 25,
+                "message": "fail",
+                "details": {
+                  "pageUrl": "https://comparison.test/0"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "after": {
+        "url": "https://comparison.test/",
+        "timestamp": "2026-11-24T00:00:00.000Z",
+        "overallScore": 90,
+        "crawledPages": 1,
+        "categoryResults": [
+          {
+            "categoryId": "core",
+            "score": 90,
+            "passCount": 1,
+            "warnCount": 0,
+            "failCount": 0,
+            "results": [
+              {
+                "ruleId": "core-title-present",
+                "status": "pass",
+                "score": 100,
+                "weight": 25,
+                "message": "pass",
+                "details": {
+                  "pageUrl": "https://comparison.test/0"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "scoreDelta": 50,
+        "categoryDeltas": [
+          {
+            "categoryId": "core",
+            "categoryName": "Core",
+            "previousScore": 40,
+            "currentScore": 90,
+            "delta": 50
+          }
+        ],
+        "newIssuesCount": 0,
+        "fixedIssuesCount": 1
+      }
+    },
+    {
+      "name": "new-failure",
+      "before": {
+        "url": "https://comparison.test/",
+        "timestamp": "2026-11-23T00:00:00.000Z",
+        "overallScore": 40,
+        "crawledPages": 1,
+        "categoryResults": [
+          {
+            "categoryId": "core",
+            "score": 40,
+            "passCount": 1,
+            "warnCount": 0,
+            "failCount": 0,
+            "results": [
+              {
+                "ruleId": "core-title-present",
+                "status": "pass",
+                "score": 100,
+                "weight": 25,
+                "message": "pass",
+                "details": {
+                  "pageUrl": "https://comparison.test/0"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "after": {
+        "url": "https://comparison.test/",
+        "timestamp": "2026-11-24T00:00:00.000Z",
+        "overallScore": 90,
+        "crawledPages": 1,
+        "categoryResults": [
+          {
+            "categoryId": "core",
+            "score": 90,
+            "passCount": 0,
+            "warnCount": 0,
+            "failCount": 1,
+            "results": [
+              {
+                "ruleId": "core-title-present",
+                "status": "fail",
+                "score": 0,
+                "weight": 25,
+                "message": "fail",
+                "details": {
+                  "pageUrl": "https://comparison.test/0"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "scoreDelta": 50,
+        "categoryDeltas": [
+          {
+            "categoryId": "core",
+            "categoryName": "Core",
+            "previousScore": 40,
+            "currentScore": 90,
+            "delta": 50
+          }
+        ],
+        "newIssuesCount": 1,
+        "fixedIssuesCount": 0
+      }
+    },
+    {
+      "name": "mixed-pages-and-missing-rules",
+      "before": {
+        "url": "https://comparison.test/",
+        "timestamp": "2026-11-23T00:00:00.000Z",
+        "overallScore": 40,
+        "crawledPages": 3,
+        "categoryResults": [
+          {
+            "categoryId": "core",
+            "score": 40,
+            "passCount": 1,
+            "warnCount": 0,
+            "failCount": 2,
+            "results": [
+              {
+                "ruleId": "core-title-present",
+                "status": "fail",
+                "score": 0,
+                "weight": 25,
+                "message": "fail",
+                "details": {
+                  "pageUrl": "https://comparison.test/0"
+                }
+              },
+              {
+                "ruleId": "core-title-present",
+                "status": "pass",
+                "score": 100,
+                "weight": 25,
+                "message": "pass",
+                "details": {
+                  "pageUrl": "https://comparison.test/1"
+                }
+              },
+              {
+                "ruleId": "core-description-present",
+                "status": "fail",
+                "score": 0,
+                "weight": 25,
+                "message": "fail",
+                "details": {
+                  "pageUrl": "https://comparison.test/2"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "after": {
+        "url": "https://comparison.test/",
+        "timestamp": "2026-11-24T00:00:00.000Z",
+        "overallScore": 90,
+        "crawledPages": 3,
+        "categoryResults": [
+          {
+            "categoryId": "core",
+            "score": 90,
+            "passCount": 1,
+            "warnCount": 0,
+            "failCount": 2,
+            "results": [
+              {
+                "ruleId": "core-title-present",
+                "status": "fail",
+                "score": 0,
+                "weight": 25,
+                "message": "fail",
+                "details": {
+                  "pageUrl": "https://comparison.test/0"
+                }
+              },
+              {
+                "ruleId": "core-title-present",
+                "status": "pass",
+                "score": 100,
+                "weight": 25,
+                "message": "pass",
+                "details": {
+                  "pageUrl": "https://comparison.test/1"
+                }
+              },
+              {
+                "ruleId": "core-canonical-present",
+                "status": "fail",
+                "score": 0,
+                "weight": 25,
+                "message": "fail",
+                "details": {
+                  "pageUrl": "https://comparison.test/2"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "scoreDelta": 50,
+        "categoryDeltas": [
+          {
+            "categoryId": "core",
+            "categoryName": "Core",
+            "previousScore": 40,
+            "currentScore": 90,
+            "delta": 50
+          }
+        ],
+        "newIssuesCount": 2,
+        "fixedIssuesCount": 2
+      }
+    }
+  ]
+}

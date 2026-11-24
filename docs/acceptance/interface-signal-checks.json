@@ -1,0 +1,48 @@
+{
+  "checks": [
+    {
+      "mode": "audit",
+      "signal": "SIGINT",
+      "exitCode": 130,
+      "cancelToExitMs": 42,
+      "observedChromiumProcesses": 4,
+      "browserReady": true,
+      "devToolsVersionEndpointChecked": true,
+      "browserVersion": "HeadlessChrome/156.0.8078.79",
+      "remainingLiveChromium": 0
+    },
+    {
+      "mode": "audit",
+      "signal": "SIGTERM",
+      "exitCode": 130,
+      "cancelToExitMs": 778,
+      "observedChromiumProcesses": 5,
+      "browserReady": true,
+      "devToolsVersionEndpointChecked": true,
+      "browserVersion": "HeadlessChrome/156.0.8078.79",
+      "remainingLiveChromium": 0
+    },
+    {
+      "mode": "mcp",
+      "signal": "SIGINT",
+      "exitCode": 130,
+      "cancelToExitMs": 788,
+      "observedChromiumProcesses": 3,
+      "browserReady": true,
+      "devToolsVersionEndpointChecked": true,
+      "browserVersion": "HeadlessChrome/156.0.8078.79",
+      "remainingLiveChromium": 0
+    },
+    {
+      "mode": "mcp",
+      "signal": "SIGTERM",
+      "exitCode": 130,
+      "cancelToExitMs": 788,
+      "observedChromiumProcesses": 4,
+      "browserReady": true,
+      "devToolsVersionEndpointChecked": true,
+      "browserVersion": "HeadlessChrome/156.0.8078.79",
+      "remainingLiveChromium": 0
+    }
+  ]
+}

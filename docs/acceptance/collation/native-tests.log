@@ -1,0 +1,10 @@
+    Blocking waiting for file lock on package cache
+   Compiling seo-audit-with-rust v0.1.0 (/workspace/scratch/560372077149/seo-audit-with-rust)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.91s
+     Running unittests src/lib.rs (target/debug/build/seo-audit-with-rust/c10e78871f9b79a9/out/seo_audit_with_rust-c10e78871f9b79a9)
+
+running 1 test
+test collation::tests::every_pair_and_stable_sort_match_executed_source_locale_compare ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 100 filtered out; finished in 0.14s
+

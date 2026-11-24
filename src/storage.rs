@@ -242,39 +242,40 @@ impl Store {
     }
     pub fn domains(&self) -> Result<Vec<Value>> {
         let mut groups: HashMap<String, Vec<Value>> = HashMap::new();
-        for s in self.list(None, 1000000, 0)? {
+        for s in self.list_with_status(None, Some("completed"), 1000000, 0)? {
             groups
                 .entry(s["domain"].as_str().unwrap().into())
                 .or_default()
                 .push(s);
         }
+        let c = self.connection()?;
         let mut out = vec![];
         for (domain, ss) in groups {
-            let previous = ss.get(1);
             let mut sparkline = ss
                 .iter()
                 .take(10)
                 .map(|s| s["overallScore"].clone())
                 .collect::<Vec<_>>();
             sparkline.reverse();
-            let cmp = previous.and_then(|p| {
-                self.compare(
-                    ss[0]["auditId"].as_str().unwrap(),
-                    Some(p["auditId"].as_str().unwrap()),
-                )
-                .ok()
-            });
-            out.push(json!({"domain":domain,"auditCount":ss.len(),"latest":ss[0],"scoreDelta":previous.map(|p|ss[0]["overallScore"].as_i64().unwrap()-p["overallScore"].as_i64().unwrap()),"regressedRules":cmp.as_ref().map(|c|c["rules"]["regressed"].as_array().unwrap().len()),"improvedRules":cmp.as_ref().map(|c|c["rules"]["improved"].as_array().unwrap().len()),"sparkline":sparkline}));
+            // The source dashboard presents the comparison saved with this audit,
+            // not a comparison recomputed against subsequently imported history.
+            let comparison = c.query_row(
+                "SELECT score_delta,new_issues_count,fixed_issues_count FROM audit_comparisons WHERE current_audit_id=?1 ORDER BY id DESC LIMIT 1",
+                [ss[0]["id"].as_i64().unwrap()],
+                |r| Ok((r.get::<_, Option<i64>>(0)?, r.get::<_, Option<i64>>(1)?, r.get::<_, Option<i64>>(2)?)),
+            ).optional()?;
+            out.push(json!({"domain":domain,"auditCount":ss.len(),"latest":ss[0],"scoreDelta":comparison.as_ref().and_then(|v|v.0),"regressedRules":comparison.as_ref().and_then(|v|v.1),"improvedRules":comparison.as_ref().and_then(|v|v.2),"sparkline":sparkline}));
         }
         out.sort_by(|a, b| {
             b["latest"]["startedAt"]
                 .as_str()
                 .cmp(&a["latest"]["startedAt"].as_str())
+                .then_with(|| b["latest"]["id"].as_i64().cmp(&a["latest"]["id"].as_i64()))
         });
         Ok(out)
     }
     pub fn trend(&self, domain: &str, limit: usize) -> Result<Vec<Value>> {
-        let mut out=self.list(Some(domain),limit,0)?.into_iter().map(|s|json!({"auditId":s["auditId"],"score":s["overallScore"],"date":s["startedAt"],"engineVersion":s["engineVersion"]})).collect::<Vec<_>>();
+        let mut out=self.list_with_status(Some(domain),Some("completed"),limit,0)?.into_iter().map(|s|json!({"auditId":s["auditId"],"score":s["overallScore"],"date":s["startedAt"],"engineVersion":s["engineVersion"]})).collect::<Vec<_>>();
         out.reverse();
         Ok(out)
     }
@@ -504,7 +505,28 @@ fn compare_details(a: Value, b: Value, current: Value, previous: Value) -> Value
             .unwrap_or_else(|| c["categoryId"].clone());
         deltas.push(json!({"categoryId":c["categoryId"],"categoryName":name,"previousScore":before,"currentScore":after,"delta":after-before}));
     }
-    json!({"scoreDelta":current["overallScore"].as_i64().unwrap()-previous["overallScore"].as_i64().unwrap(),"engineChanged":current["engineVersion"]!=previous["engineVersion"],"current":current,"previous":previous,"categoryDeltas":deltas,"rules":{"regressed":regressed,"improved":improved,"added":added,"removed":removed}})
+    sort_category_deltas(&mut deltas);
+    json!({"scoreDelta":current["overallScore"].as_i64().unwrap()-previous["overallScore"].as_i64().unwrap(),"engineChanged":!current["engineVersion"].is_null()&&!previous["engineVersion"].is_null()&&current["engineVersion"]!=previous["engineVersion"],"current":current,"previous":previous,"categoryDeltas":deltas,"rules":{"regressed":regressed,"improved":improved,"added":added,"removed":removed}})
+}
+
+fn sort_category_deltas(deltas: &mut [Value]) {
+    let weights = engine::categories()
+        .into_iter()
+        .map(|c| {
+            (
+                c["id"].as_str().unwrap().to_owned(),
+                c["weight"].as_i64().unwrap_or(0),
+            )
+        })
+        .collect::<HashMap<_, _>>();
+    deltas.sort_by_key(|c| {
+        std::cmp::Reverse(
+            weights
+                .get(c["categoryId"].as_str().unwrap_or(""))
+                .copied()
+                .unwrap_or(0),
+        )
+    });
 }
 
 const REFERENCE_SCHEMA: &str = r###"PRAGMA foreign_keys=ON;
@@ -908,7 +930,30 @@ fn insert_reference(
             }
         }
     }
-    if let Some((previous,before))=c.query_row("SELECT a.id,a.overall_score FROM audits a JOIN audits b ON b.id=?2 WHERE a.domain=?1 AND a.status='completed' AND a.id!=b.id AND(a.started_at<b.started_at OR(a.started_at=b.started_at AND a.id<b.id))ORDER BY a.started_at DESC,a.id DESC LIMIT 1",params![domain,row],|r|Ok((r.get::<_,i64>(0)?,r.get::<_,i64>(1)?))).optional()?{let mut deltas=Vec::new();for category in categories{let cid=category["categoryId"].as_str().unwrap_or("");let old=c.query_row("SELECT score FROM audit_categories WHERE audit_id=?1 AND category_id=?2",params![previous,cid],|r|r.get::<_,i64>(0)).optional()?.unwrap_or(0);deltas.push(json!({"categoryId":cid,"previousScore":old,"currentScore":category["score"],"delta":category["score"].as_i64().unwrap_or(0)-old}));}c.execute("INSERT INTO audit_comparisons(current_audit_id,previous_audit_id,domain,score_delta,category_deltas_json)VALUES(?1,?2,?3,?4,?5)",params![row,previous,domain,result["overallScore"].as_i64().unwrap_or(0)-before,serde_json::to_string(&deltas)?])?;}
+    if let Some((previous, before)) = c.query_row(
+        "SELECT a.id,a.overall_score FROM audits a JOIN audits b ON b.id=?2 WHERE a.domain=?1 AND a.status='completed' AND a.id!=b.id AND(a.started_at<b.started_at OR(a.started_at=b.started_at AND a.id<b.id))ORDER BY a.started_at DESC,a.id DESC LIMIT 1",
+        params![domain, row],
+        |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)),
+    ).optional()? {
+        let mut deltas = Vec::new();
+        for category in categories {
+            let cid = category["categoryId"].as_str().unwrap_or("");
+            let old = c.query_row("SELECT score FROM audit_categories WHERE audit_id=?1 AND category_id=?2", params![previous,cid], |r| r.get::<_, i64>(0)).optional()?.unwrap_or(0);
+            deltas.push(json!({"categoryId":cid,"categoryName":defs.iter().find(|d|d["id"]==cid).and_then(|d|d["name"].as_str()).unwrap_or(cid),"previousScore":old,"currentScore":category["score"],"delta":category["score"].as_i64().unwrap_or(0)-old}));
+        }
+        sort_category_deltas(&mut deltas);
+        // Match upstream's distinct-rule joins, including rules missing from one
+        // run and per-page mixtures of failing and non-failing observations.
+        let new_issues = c.query_row(
+            "SELECT COUNT(DISTINCT c.rule_id) FROM audit_results c LEFT JOIN audit_results p ON c.rule_id=p.rule_id AND p.audit_id=?1 WHERE c.audit_id=?2 AND c.status='fail' AND(p.id IS NULL OR p.status!='fail')",
+            params![previous, row], |r| r.get::<_, i64>(0),
+        )?;
+        let fixed_issues = c.query_row(
+            "SELECT COUNT(DISTINCT p.rule_id) FROM audit_results p LEFT JOIN audit_results c ON p.rule_id=c.rule_id AND c.audit_id=?1 WHERE p.audit_id=?2 AND p.status='fail' AND(c.id IS NULL OR c.status!='fail')",
+            params![row, previous], |r| r.get::<_, i64>(0),
+        )?;
+        c.execute("INSERT INTO audit_comparisons(current_audit_id,previous_audit_id,domain,score_delta,category_deltas_json,new_issues_count,fixed_issues_count)VALUES(?1,?2,?3,?4,?5,?6,?7)", params![row,previous,domain,result["overallScore"].as_i64().unwrap_or(0)-before,serde_json::to_string(&deltas)?,new_issues,fixed_issues])?;
+    }
     Ok(())
 }
 fn hydrate_reference(c: &Connection, id: &str) -> Result<Value> {
@@ -1398,6 +1443,94 @@ mod tests {
         assert!(store.list(None, 100, 0).unwrap().is_empty());
         assert!(store.raw(&audit).is_err());
         let _ = std::fs::remove_file(path);
+    }
+    #[test]
+    fn domains_uses_saved_comparison_and_completed_history() {
+        let path = std::env::temp_dir().join(format!("seo-domains-{}.db", id()));
+        let store = Store::at(path.clone()).unwrap();
+        let mut latest = audit_for(vec![result_for("pass", "Present", "https://example.com/")]);
+        latest["timestamp"] = json!("2026-11-24T00:00:00.000Z");
+        let latest_id = store.save(&latest, "cli").unwrap();
+        let mut older = latest.clone();
+        older["timestamp"] = json!("2026-11-23T00:00:00.000Z");
+        older["overallScore"] = json!(25);
+        store
+            .import_result("older-import", &older, "cli", None)
+            .unwrap();
+        let domain = &store.domains().unwrap()[0];
+        assert_eq!(domain["auditCount"], 2);
+        assert_eq!(domain["latest"]["auditId"], latest_id);
+        for key in ["scoreDelta", "regressedRules", "improvedRules"] {
+            assert!(
+                domain[key].is_null(),
+                "{key} must stay null without a saved comparison"
+            );
+        }
+        let c = store.connection().unwrap();
+        c.execute("INSERT INTO audit_comparisons(current_audit_id,previous_audit_id,domain,score_delta,new_issues_count,fixed_issues_count)SELECT a.id,b.id,a.domain,7,3,2 FROM audits a,audits b WHERE a.audit_id=?1 AND b.audit_id='older-import'", [&latest_id]).unwrap();
+        let mut incomplete = latest.clone();
+        incomplete["timestamp"] = json!("2026-11-25T00:00:00.000Z");
+        store
+            .import_result("incomplete", &incomplete, "cli", None)
+            .unwrap();
+        c.execute(
+            "UPDATE audits SET status='failed' WHERE audit_id='incomplete'",
+            [],
+        )
+        .unwrap();
+        let domain = &store.domains().unwrap()[0];
+        assert_eq!(domain["auditCount"], 2);
+        assert_eq!(domain["latest"]["auditId"], latest_id);
+        assert_eq!(domain["scoreDelta"], 7);
+        assert_eq!(domain["regressedRules"], 3);
+        assert_eq!(domain["improvedRules"], 2);
+        assert_eq!(domain["sparkline"], json!([25, 75]));
+        assert_eq!(store.trend("example.com", 10).unwrap().len(), 2);
+        drop(c);
+        let _ = std::fs::remove_file(path);
+    }
+    #[test]
+    fn saved_comparisons_match_executed_source_goldens() {
+        let golden: Value =
+            serde_json::from_str(include_str!("../tests/fixtures/comparison-reference.json"))
+                .unwrap();
+        for case in golden["cases"].as_array().unwrap() {
+            let path = std::env::temp_dir().join(format!("seo-comparison-{}.db", id()));
+            let store = Store::at(path.clone()).unwrap();
+            store
+                .import_result("before", &case["before"], "cli", None)
+                .unwrap();
+            store
+                .import_result("after", &case["after"], "cli", None)
+                .unwrap();
+            let c = store.connection().unwrap();
+            let actual = c.query_row("SELECT score_delta,category_deltas_json,new_issues_count,fixed_issues_count FROM audit_comparisons ORDER BY id DESC LIMIT 1", [], |r| Ok(json!({"scoreDelta":r.get::<_,i64>(0)?,"categoryDeltas":serde_json::from_str::<Value>(&r.get::<_,String>(1)?).unwrap(),"newIssuesCount":r.get::<_,i64>(2)?,"fixedIssuesCount":r.get::<_,i64>(3)?}))).unwrap();
+            assert_eq!(actual, case["expected"], "{}", case["name"]);
+            let before = c
+                .query_row("SELECT count(*) FROM audit_comparisons", [], |r| {
+                    r.get::<_, i64>(0)
+                })
+                .unwrap();
+            let mut first = store.compare("after", Some("before")).unwrap();
+            assert!(!first["engineChanged"].as_bool().unwrap());
+            c.execute(
+                "UPDATE audits SET engine_version=NULL WHERE audit_id='before'",
+                [],
+            )
+            .unwrap();
+            first = store.compare("after", Some("before")).unwrap();
+            assert!(!first["engineChanged"].as_bool().unwrap());
+            assert_eq!(first["categoryDeltas"], case["expected"]["categoryDeltas"]);
+            assert_eq!(
+                c.query_row("SELECT count(*) FROM audit_comparisons", [], |r| r
+                    .get::<_, i64>(0))
+                    .unwrap(),
+                before,
+                "comparison reads must not store rows"
+            );
+            drop(c);
+            let _ = std::fs::remove_file(path);
+        }
     }
     #[test]
     fn storage_round_trip_and_delete() {
