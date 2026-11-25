@@ -4,19 +4,35 @@ use anyhow::{anyhow, Result};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
-use std::{collections::HashMap, path::PathBuf};
+use std::{
+    collections::HashMap,
+    path::{Path, PathBuf},
+};
 #[derive(Clone)]
 pub struct Store {
     pub path: PathBuf,
 }
 pub fn home() -> PathBuf {
-    std::env::var_os("SEO_AUDIT_HOME")
+    std::env::var_os("SONJOO_HOME")
+        .or_else(|| std::env::var_os("SEO_AUDIT_HOME"))
         .or_else(|| std::env::var_os("SEOMATOR_HOME"))
         .map(PathBuf::from)
         .unwrap_or_else(|| {
-            PathBuf::from(std::env::var_os("HOME").unwrap_or_else(|| ".".into()))
-                .join(".seo-audit-with-rust")
+            let user_home = PathBuf::from(std::env::var_os("HOME").unwrap_or_else(|| ".".into()));
+            let current = user_home.join(".sonjoo");
+            [
+                current.clone(),
+                user_home.join(".site-bearings"),
+                user_home.join(".seo-audit-with-rust"),
+            ]
+            .into_iter()
+            .find(|directory| directory.is_dir())
+            .unwrap_or(current)
         })
+}
+pub fn project_roots(directory: &Path) -> [PathBuf; 2] {
+    // Keep existing project data readable while using the new directory for writes.
+    [directory.join(".sonjoo"), directory.join(".seomator")]
 }
 pub fn id() -> String {
     format!(
@@ -1256,7 +1272,7 @@ pub fn unknown_rule(id: &str) -> String {
         .map(|s| s.0)
         .collect::<Vec<_>>();
     format!(
-        "Unknown rule id \"{id}\".{} Run `seo-audit-with-rust explain --list` for every id.",
+        "Unknown rule id \"{id}\".{} Run `sonjoo explain --list` for every id.",
         if close.is_empty() {
             String::new()
         } else {
@@ -1338,7 +1354,7 @@ pub fn format_explanation(e: &Value) -> String {
     }
     lines.extend([
         String::new(),
-        "Configure it in seomator.toml:".into(),
+        "Configure it in sonjoo.toml:".into(),
         text("overrideExample").into(),
     ]);
     if let Some(example) = e["optionsExample"].as_str() {

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Deterministic sites shared by the pinned reference and native implementation."""
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
+from time import sleep
 from urllib.parse import urlsplit
 import argparse
 
@@ -31,9 +32,18 @@ class Handler(BaseHTTPRequestHandler):
         if path == '/robots.txt': content_type='text/plain'; body=f'User-agent: *\nAllow: /\nSitemap: http://127.0.0.1:{self.server.server_port}/sitemap.xml\n'
         elif path == '/sitemap.xml': content_type='application/xml'; body=f'<?xml version="1.0" encoding="utf-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>http://127.0.0.1:{self.server.server_port}/healthy</loc></url></urlset>'
         elif path == '/redirect': status=301; extra['Location']='/healthy'; body='Moved'
+        elif path == '/crawl-redirect': status=302; extra['Location']='/crawl-branch/'; body='Moved'
+        elif path == '/crawl-branch/':
+            body='<!doctype html><html><head><title>Crawl branch</title></head><body><a href="first">First</a><a href="second">Second</a><img src="/crawl-fixture.png" alt="Fixture"></body></html>'
+        elif path in ['/crawl-branch/first', '/crawl-branch/second']:
+            if not head:
+                sleep(.8)
+            body=page(self.server.server_port,path)
         elif path in ['/healthy','/broken','/empty','/noindex','/js-shell','/rich','/crawl','/']: body=page(self.server.server_port,path)
-        elif path == '/image.png':
+        elif path in ['/image.png', '/crawl-fixture.png']:
             import base64
+            if head and path == '/crawl-fixture.png':
+                sleep(.8)
             content_type='image/png'; body=base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aX1sAAAAASUVORK5CYII=')
         else: status=404; body='<!doctype html><html><head><title>404 Page not found</title></head><body><h1>Page not found</h1></body></html>'
         data=body.encode() if isinstance(body,str) else body;self.send_response(status);self.send_header('Content-Type',content_type);self.send_header('Content-Length',str(len(data)));self.send_header('Cache-Control','public, max-age=3600');self.send_header('X-Content-Type-Options','nosniff');self.send_header('Referrer-Policy','strict-origin-when-cross-origin')

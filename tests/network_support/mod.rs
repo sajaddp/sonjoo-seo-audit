@@ -60,6 +60,7 @@ impl Server {
             while !worker_stop.load(Ordering::Relaxed) {
                 match listener.accept() {
                     Ok((stream, _)) => {
+                        stream.set_nonblocking(false).unwrap();
                         let handler = handler.clone();
                         let requests = worker_requests.clone();
                         clients.push(thread::spawn(move || serve(stream, handler, requests)));

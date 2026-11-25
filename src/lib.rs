@@ -1,4 +1,5 @@
-pub const AUDIT_USER_AGENT: &str = concat!("SeoAuditRust/", env!("CARGO_PKG_VERSION"));
+pub const PRODUCT_NAME: &str = "Sonjoo";
+pub const AUDIT_USER_AGENT: &str = concat!("Sonjoo/", env!("CARGO_PKG_VERSION"));
 
 pub mod context;
 pub mod engine;

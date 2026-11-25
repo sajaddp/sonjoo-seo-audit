@@ -1,7 +1,7 @@
 //! Regressions ported from upstream content/shipped-text, schema/entity-graph,
 //! social/share-image, eeat and geo tests at the pinned reference commit.
-use seo_audit_with_rust::{context::Context, rules::group2};
 use serde_json::{json, Value};
+use sonjoo::{context::Context, rules::group2};
 fn result(html: &str, id: &str) -> Value {
     group2::run(&Context::from_html("https://example.com/page", html))
         .into_iter()

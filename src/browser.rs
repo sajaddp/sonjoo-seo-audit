@@ -20,7 +20,7 @@ use std::{
 };
 use tungstenite::{protocol::Message, stream::MaybeTlsStream, WebSocket};
 const DEFAULT_UA: &str = crate::AUDIT_USER_AGENT;
-const MOBILE_UA: &str = concat!("Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 Chrome/120.0.0.0 Mobile Safari/537.36 SeoAuditRust/", env!("CARGO_PKG_VERSION"));
+const MOBILE_UA: &str = concat!("Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 Chrome/120.0.0.0 Mobile Safari/537.36 Sonjoo/", env!("CARGO_PKG_VERSION"));
 #[derive(Clone, Debug)]
 pub struct BrowserOptions {
     pub timeout_ms: u64,
@@ -53,12 +53,14 @@ pub struct BrowserResult {
     pub mobile_html: Option<String>,
 }
 pub fn discover_executable() -> Result<PathBuf> {
-    if let Some(p) = std::env::var_os("SEO_AUDIT_CHROMIUM") {
+    if let Some(p) =
+        std::env::var_os("SONJOO_CHROMIUM").or_else(|| std::env::var_os("SEO_AUDIT_CHROMIUM"))
+    {
         let p = PathBuf::from(p);
         if p.is_file() {
             return Ok(p);
         }
-        bail!("SEO_AUDIT_CHROMIUM does not name a browser executable")
+        bail!("The configured Chromium executable does not exist")
     }
     for p in [
         "/usr/bin/chromium-headless-shell",
@@ -88,7 +90,7 @@ pub fn discover_executable() -> Result<PathBuf> {
             }
         }
     }
-    bail!("playwright-missing: Chromium is required for --render; install Chromium or set SEO_AUDIT_CHROMIUM")
+    bail!("playwright-missing: Chromium is required for --render; install Chromium or set SONJOO_CHROMIUM")
 }
 pub fn available() -> bool {
     discover_executable().is_ok()
@@ -173,7 +175,7 @@ impl Chrome {
             .map(Ok)
             .unwrap_or_else(discover_executable)?;
         let profile = std::env::temp_dir().join(format!(
-            "seo-audit-browser-{}-{:016x}",
+            "sonjoo-browser-{}-{:016x}",
             std::process::id(),
             rand::random::<u64>()
         ));
@@ -231,7 +233,11 @@ impl Chrome {
             .arg(format!("--user-data-dir={}", profile.display()))
             .arg(format!("--proxy-server=http://{proxy_address}"))
             .args(
-                if std::env::var("SEO_AUDIT_CHROMIUM_NO_SANDBOX").as_deref() == Ok("1") {
+                if std::env::var("SONJOO_CHROMIUM_NO_SANDBOX")
+                    .or_else(|_| std::env::var("SEO_AUDIT_CHROMIUM_NO_SANDBOX"))
+                    .as_deref()
+                    == Ok("1")
+                {
                     vec!["--no-sandbox", "--disable-setuid-sandbox"]
                 } else {
                     vec![]

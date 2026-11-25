@@ -159,7 +159,7 @@ def run_tool(command, cwd, env, output):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--binary", type=pathlib.Path, default=ROOT / "target/debug/seo-audit-with-rust")
+    parser.add_argument("--binary", type=pathlib.Path, default=ROOT / "target/debug/sonjoo")
     parser.add_argument("--output", type=pathlib.Path, default=ROOT / "parity-artifacts/entry-responses")
     parser.add_argument("--case", action="append", dest="cases")
     args = parser.parse_args()
@@ -181,7 +181,7 @@ def main():
                               "delay_ms=0\nper_host_delay_ms=0\n"
                               "[rules]\nenable=['core-title-present']\n"
                               "[external_links]\nenabled=false\n[output]\nsave=false\n")
-            environment = dict(os.environ, SEO_AUDIT_HOME=str(temporary / "native"))
+            environment = dict(os.environ, SONJOO_HOME=str(temporary / "native"))
             for case in CASES:
                 name = case["name"]
                 if args.cases and name not in args.cases:

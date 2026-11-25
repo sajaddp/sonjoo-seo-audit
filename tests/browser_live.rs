@@ -1,9 +1,9 @@
 //! Chromium integration tests. Run explicitly with `--test browser_live -- --ignored`.
-use seo_audit_with_rust::{
+use serde_json::json;
+use sonjoo::{
     browser::{render, BrowserOptions, BrowserSession},
     context::Fetcher,
 };
-use serde_json::json;
 use std::{
     net::{TcpListener, TcpStream},
     path::PathBuf,
@@ -42,7 +42,7 @@ fn fixture() -> (Fixture, u16) {
     }
     panic!("fixture server did not start")
 }
-fn save(name: &str, url: &str, r: &seo_audit_with_rust::browser::BrowserResult) {
+fn save(name: &str, url: &str, r: &sonjoo::browser::BrowserResult) {
     if let Some(path) = std::env::var_os(name) {
         std::fs::write(path,serde_json::to_vec_pretty(&json!({"url":url,"html":r.html,"mobileHtml":r.mobile_html,"cwv":r.cwv,"probes":r.probes,"assets":r.assets,"coverage":r.coverage,"diagnostics":r.diagnostics})).unwrap()).unwrap();
     }
@@ -275,7 +275,7 @@ fn redirect_and_multiple_response_cookies_initialize_the_page() {
 #[test]
 #[ignore = "requires a Chromium executable"]
 fn slow_render_is_inside_crawler_deadline_and_scheduler_slot() {
-    use seo_audit_with_rust::crawler::{crawl_with_renderer, CrawlOptions};
+    use sonjoo::crawler::{crawl_with_renderer, CrawlOptions};
     let (_f, p) = fixture();
     let u = url::Url::parse(&format!("http://127.0.0.1:{p}/crawl-render")).unwrap();
     let c = Arc::new(AtomicBool::new(false));

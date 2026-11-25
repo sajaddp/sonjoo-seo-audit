@@ -327,7 +327,7 @@ impl Service {
                     }
                 };
                 if args["render"] == true && !self.options.allow_private {
-                    return Ok(fail("render-unavailable","Browser renders are not available over MCP unless the server allows private destinations.",Some("Audit without render, or re-register the server with `seo-audit-with-rust mcp --allow-private`.")));
+                    return Ok(fail("render-unavailable","Browser renders are not available over MCP unless the server allows private destinations.",Some("Audit without render, or re-register the server with `sonjoo mcp --allow-private`.")));
                 }
                 let cats = args["categories"]
                     .as_array()
@@ -397,7 +397,7 @@ impl Service {
                             Err(_) => Some(host.trim_matches(['[', ']']).to_owned()),
                         };
                         if let Some(address) = refused {
-                            return Ok(fail("private-address",format!("{host} resolves to {address}, a private, loopback or link-local address, which this server may not reach."),Some(&format!("A person must re-register the server to allow it: `claude mcp add seo-audit-with-rust -- npx -y @seomator/seo-audit mcp --allow-private` (or `--allow-host {host}:{port}` for this host only)."))));
+                            return Ok(fail("private-address",format!("{host} resolves to {address}, a private, loopback or link-local address, which this server may not reach."),Some(&format!("To allow only this host, register the local executable with `sonjoo mcp --allow-host {host}:{port}`."))));
                         }
                     }
                 }
@@ -708,7 +708,7 @@ pub fn serve(options: Options) -> Result<()> {
     }
     let _guard = Guard(signal_handle, Some(worker));
     eprintln!(
-        "seo-audit-with-rust MCP server ready (network: {})",
+        "sonjoo MCP server ready (network: {})",
         if service.options.allow_private {
             "private destinations allowed"
         } else {
@@ -771,7 +771,7 @@ pub fn serve(options: Options) -> Result<()> {
         }
         let mut response = match method {
             "initialize" => {
-                json!({"result":{"protocolVersion":request["params"]["protocolVersion"].as_str().filter(|v|["2024-11-05","2025-03-26","2025-06-18"].contains(v)).unwrap_or("2025-06-18"),"capabilities":{"tools":{"listChanged":true}},"serverInfo":{"name":"seo-audit-with-rust","version":env!("CARGO_PKG_VERSION")}}})
+                json!({"result":{"protocolVersion":request["params"]["protocolVersion"].as_str().filter(|v|["2024-11-05","2025-03-26","2025-06-18"].contains(v)).unwrap_or("2025-06-18"),"capabilities":{"tools":{"listChanged":true}},"serverInfo":{"name":env!("CARGO_PKG_NAME"),"version":env!("CARGO_PKG_VERSION")}}})
             }
             "ping" => json!({"result":{}}),
             "tools/list" => json!({"result":{"tools":tools()}}),

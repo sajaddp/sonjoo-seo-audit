@@ -332,7 +332,7 @@ impl Discovery<'_> {
             queue.push_back(normalized);
         }
         if let Some(href) = context.attr("link[rel=\"canonical\"]", "href") {
-            if let Ok(url) = context.url.join(&href) {
+            if let Ok(url) = context.document_url().join(&href) {
                 let normalized = filter.normalize_url(url.as_str());
                 if eligible_resource(&normalized, hostname) {
                     source(sources, &normalized, "canonical");
@@ -360,6 +360,7 @@ impl Discovery<'_> {
     }
 }
 struct CrawlCounts {
+    pages: usize,
     records: usize,
     queue: usize,
     active: usize,
@@ -368,6 +369,7 @@ struct CrawlCounts {
 }
 fn progress(callback: &mut impl FnMut(Value), counts: CrawlCounts, url: &str, done: bool) {
     let CrawlCounts {
+        pages,
         records,
         queue,
         active,
@@ -375,7 +377,7 @@ fn progress(callback: &mut impl FnMut(Value), counts: CrawlCounts, url: &str, do
         max,
     } = counts;
     callback(
-        json!({"phase":"crawling","crawl":{"crawled":records,"total":records.max((records+queue+active).min(max)),"currentUrl":url,"discovered":visited,"maxPages":max,"done":done}}),
+        json!({"phase":"crawling","crawl":{"crawled":pages,"total":records.max((records+queue+active).min(max)),"currentUrl":url,"discovered":visited,"maxPages":max,"done":done}}),
     );
 }
 fn wait_turn(
@@ -427,6 +429,27 @@ fn load_robots(fetcher: &Fetcher, start: &Url, timeout_ms: u64) -> Result<Option
         _ => Ok(None),
     }
 }
+fn apply_crawl_delay(
+    options: &CrawlOptions,
+    robots: Option<&RobotsMatcher>,
+    start: &Url,
+    report: &mut Value,
+    callback: &mut impl FnMut(Value),
+) -> u64 {
+    report["crawlDelay"] = Value::Null;
+    let Some(seconds) = robots
+        .filter(|_| options.respect_crawl_delay)
+        .and_then(|r| r.crawl_delay_seconds)
+        .filter(|s| *s > 0.)
+    else {
+        return 0;
+    };
+    let requested = (seconds * 1000.).round() as u64;
+    let delay = requested.min(MAX_CRAWL_DELAY_MS);
+    report["crawlDelay"] = json!({"host":host(start.as_str()),"delayMs":delay,"requestedMs":requested,"capped":requested>delay,"projectedMs":delay.max(options.per_host_delay_ms)*options.max_pages.saturating_sub(1)as u64});
+    callback(json!({"event":"crawl-delay","notice":report["crawlDelay"]}));
+    delay
+}
 pub fn rate_limited_message(host: &str, status: u16, last: Option<u64>) -> String {
     let wait = last
         .map(|s| format!("; it last asked to wait {s} s"))
@@ -461,34 +484,52 @@ pub fn crawl_with_renderer(
     stopped(&cancel)?;
     let started = Instant::now();
     let start = crate::context::validate_url(start_url)?;
-    let hostname = start
-        .host_str()
-        .ok_or_else(|| anyhow!("Invalid start URL"))?
-        .to_owned();
     let filter = UrlFilter::new(options.filter.clone())?;
-    let robots_txt = if options.respect_robots || options.collect_sitemap {
-        load_robots(&fetcher, &start, options.timeout_ms)?
+    let entry = filter.normalize_url(start_url);
+    let mut effective_start = options
+        .resume
+        .as_ref()
+        .and_then(|snapshot| snapshot["pages"].as_array())
+        .and_then(|pages| {
+            pages.iter().find(|page| {
+                page["url"]
+                    .as_str()
+                    .is_some_and(|url| filter.normalize_url(url) == entry)
+            })
+        })
+        .filter(|page| {
+            page["status"]
+                .as_u64()
+                .is_some_and(|code| (200..300).contains(&code))
+        })
+        .and_then(|page| page["redirectChain"].as_array())
+        .filter(|chain| {
+            chain
+                .first()
+                .and_then(|hop| hop["url"].as_str())
+                .is_some_and(|url| filter.normalize_url(url) == entry)
+        })
+        .and_then(|chain| chain.last())
+        .and_then(|hop| hop["url"].as_str())
+        .and_then(|url| crate::context::validate_url(url).ok())
+        .unwrap_or(start);
+    let mut hostname = effective_start.host_str().unwrap().to_owned();
+    let mut robots_txt = if options.respect_robots || options.collect_sitemap {
+        load_robots(&fetcher, &effective_start, options.timeout_ms)?
     } else {
         None
     };
-    let robots = options
+    let mut robots = options
         .respect_robots
         .then(|| RobotsMatcher::new(robots_txt.as_deref().unwrap_or(""), &options.user_agent));
     let mut report = json!({"rateLimitedPages":[],"rateLimitedHosts":[],"notFetched":[],"abandonedHosts":[],"crawlDelay":null,"stoppedByDeadline":false});
-    let mut crawl_delay = 0;
-    if options.respect_crawl_delay {
-        if let Some(seconds) = robots
-            .as_ref()
-            .and_then(|r| r.crawl_delay_seconds)
-            .filter(|s| *s > 0.)
-        {
-            let requested = (seconds * 1000.).round() as u64;
-            crawl_delay = requested.min(MAX_CRAWL_DELAY_MS);
-            report["crawlDelay"] = json!({"host":host(start_url),"delayMs":crawl_delay,"requestedMs":requested,"capped":requested>crawl_delay,"projectedMs":crawl_delay.max(options.per_host_delay_ms)*options.max_pages.saturating_sub(1)as u64});
-            callback(json!({"event":"crawl-delay","notice":report["crawlDelay"]}));
-        }
-    }
-    let entry = filter.normalize_url(start_url);
+    let mut crawl_delay = apply_crawl_delay(
+        options,
+        robots.as_ref(),
+        &effective_start,
+        &mut report,
+        &mut callback,
+    );
     let mut queue = VecDeque::new();
     let mut visited = HashSet::new();
     let mut depths = HashMap::new();
@@ -502,7 +543,8 @@ pub fn crawl_with_renderer(
                 continue;
             };
             let url = filter.normalize_url(raw);
-            if !eligible_resource(&url, &hostname) || !visited.insert(url.clone()) {
+            if (url != entry && !eligible_resource(&url, &hostname)) || !visited.insert(url.clone())
+            {
                 continue;
             }
             let parsed = Url::parse(&url)?;
@@ -524,10 +566,14 @@ pub fn crawl_with_renderer(
                     headers,
                     status,
                     response_time_ms: p["loadTime"].as_f64().unwrap_or(0.),
-                    redirect_chain: vec![],
+                    redirect_chain: p["redirectChain"].as_array().cloned().unwrap_or_default(),
                 },
                 fetcher.clone(),
             );
+            context.url_filter_options = options.filter.clone();
+            if url == entry && (200..300).contains(&status) {
+                visited.insert(filter.normalize_url(context.document_url().as_str()));
+            }
             context.cwv = p.get("cwv").cloned();
             if let Some(cookies) = p.get("cookies") {
                 context.cookies = cookies.as_array().cloned();
@@ -624,7 +670,11 @@ pub fn crawl_with_renderer(
                 let host_delay =
                     options
                         .per_host_delay_ms
-                        .max(if h == host(&entry) { crawl_delay } else { 0 })
+                        .max(if h == host(effective_start.as_str()) {
+                            crawl_delay
+                        } else {
+                            0
+                        })
                         + state.extra_delay_ms;
                 let until = {
                     let mut p = pacing
@@ -688,6 +738,7 @@ pub fn crawl_with_renderer(
                 Ok(Event::Started(url)) => progress(
                     &mut callback,
                     CrawlCounts {
+                        pages: pages.len(),
                         records: records.len(),
                         queue: queue.len(),
                         active,
@@ -797,6 +848,33 @@ pub fn crawl_with_renderer(
                                 state.consecutive_failures = 0;
                                 state.consecutive_backoffs = 0;
                             }
+                            if url == entry && (200..300).contains(&page.status) {
+                                if page.url.origin() != effective_start.origin() {
+                                    effective_start = page.url.clone();
+                                    hostname = effective_start.host_str().unwrap().to_owned();
+                                    if options.respect_robots || options.collect_sitemap {
+                                        robots_txt = load_robots(
+                                            &fetcher,
+                                            &effective_start,
+                                            options.timeout_ms,
+                                        )?;
+                                        robots = options.respect_robots.then(|| {
+                                            RobotsMatcher::new(
+                                                robots_txt.as_deref().unwrap_or(""),
+                                                &options.user_agent,
+                                            )
+                                        });
+                                        crawl_delay = apply_crawl_delay(
+                                            options,
+                                            robots.as_ref(),
+                                            &effective_start,
+                                            &mut report,
+                                            &mut callback,
+                                        );
+                                    }
+                                }
+                                visited.insert(filter.normalize_url(page.url.as_str()));
+                            }
                             page.url = Url::parse(&url)?;
                             let mut context = Context::from_page(page, fetcher.clone());
                             context.url_filter_options = options.filter.clone();
@@ -874,6 +952,7 @@ pub fn crawl_with_renderer(
     progress(
         &mut callback,
         CrawlCounts {
+            pages: pages.len(),
             records: records.len(),
             queue: 0,
             active: 0,
@@ -884,7 +963,8 @@ pub fn crawl_with_renderer(
         true,
     );
     let inventory = if options.collect_sitemap {
-        sitemap::fetch_sitemap(&fetcher, start_url, robots_txt.as_deref())?
+        callback(json!({"activity":"Checking sitemap…"}));
+        sitemap::fetch_sitemap(&fetcher, effective_start.as_str(), robots_txt.as_deref())?
     } else {
         Default::default()
     };
@@ -897,7 +977,37 @@ pub fn crawl_with_renderer(
             sitemap::apply_inventory(context, inventory);
         }
     }
-    let snapshot_pages=pages.iter().map(|context|{let headers=context.headers.iter().filter(|(name,_)|!matches!(name.to_ascii_lowercase().as_str(),"set-cookie"|"cookie"|"authorization"|"proxy-authorization")).collect::<HashMap<_,_>>();let mut page=json!({"url":context.url.as_str(),"status":context.status,"html":context.html,"headers":headers,"cookies":context.cookies,"depth":depths.get(context.url.as_str()).copied().unwrap_or(0),"loadTime":context.response_time_ms});if let Some(cwv)=&context.cwv{page["cwv"]=cwv.clone();}page}).collect::<Vec<_>>();
+    let snapshot_pages = pages
+        .iter()
+        .map(|context| {
+            let headers = context
+                .headers
+                .iter()
+                .filter(|(name, _)| {
+                    !matches!(
+                        name.to_ascii_lowercase().as_str(),
+                        "set-cookie" | "cookie" | "authorization" | "proxy-authorization"
+                    )
+                })
+                .collect::<HashMap<_, _>>();
+            let mut page = json!({
+                "url": context.url.as_str(),
+                "status": context.status,
+                "html": context.html,
+                "headers": headers,
+                "cookies": context.cookies,
+                "depth": depths.get(context.url.as_str()).copied().unwrap_or(0),
+                "loadTime": context.response_time_ms
+            });
+            if context.redirect_chain.len() > 1 {
+                page["redirectChain"] = json!(context.redirect_chain);
+            }
+            if let Some(cwv) = &context.cwv {
+                page["cwv"] = cwv.clone();
+            }
+            page
+        })
+        .collect::<Vec<_>>();
     let snapshot = json!({"id":options.resume.as_ref().and_then(|p|p["id"].as_str()).map(str::to_owned).unwrap_or_else(||format!("{}-{:06x}",chrono::Utc::now().format("%Y-%m-%d"),rand::random::<u32>()&0xffffff)),"url":start_url,"project":options.resume.as_ref().and_then(|p|p["project"].as_str()).unwrap_or("default"),"timestamp":chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis,true),"config":options.resume.as_ref().and_then(|p|p.get("config")).cloned().unwrap_or_else(||json!({})),"pages":snapshot_pages,"stats":{"totalPages":pages.len(),"duration":started.elapsed().as_millis()as u64,"errorCount":errors.len()},"_frontier":frontier,"_depthByUrl":depths,"_discoverySources":sources});
     Ok(CrawlOutcome {
         pages,

@@ -13,23 +13,33 @@ def wait(url,process):
 def main():
     parser=argparse.ArgumentParser();parser.add_argument('--playwright',action='store_true');parser.add_argument('--output',type=pathlib.Path,default=ROOT/'parity-artifacts');args=parser.parse_args();args.output.mkdir(parents=True,exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='seo-workflow-') as tmp:
-        target_port=port();api_port=port();base=f'http://127.0.0.1:{api_port}';target=f'http://127.0.0.1:{target_port}/healthy';env=dict(os.environ,SEO_AUDIT_HOME=tmp,BROWSER='none');processes=[];logs=[]
+        target_port=port();api_port=port();base=f'http://127.0.0.1:{api_port}';target=f'http://127.0.0.1:{target_port}/healthy';env=dict(os.environ,SONJOO_HOME=tmp,BROWSER='none');processes=[];logs=[]
         try:
-            for name,command,cwd in [('fixtures',[sys.executable,str(ROOT/'tests/fixtures/sites.py'),'--port',str(target_port)],ROOT),('rust',[str(ROOT/'target/debug/seo-audit-with-rust'),'serve','--port',str(api_port),'--no-open'],ROOT)]:
+            for name,command,cwd in [('fixtures',[sys.executable,str(ROOT/'tests/fixtures/sites.py'),'--port',str(target_port)],ROOT),('rust',[str(ROOT/'target/debug/sonjoo'),'serve','--port',str(api_port),'--no-open'],ROOT)]:
                 log=open(args.output/f'{name}-server.log','w');logs.append(log);processes.append(subprocess.Popen(command,cwd=cwd,env=env,stdout=log,stderr=log))
             wait(target,processes[0]);wait(base,processes[1]);token=json.loads((pathlib.Path(tmp)/'serve.json').read_text())['token'];checks=[]
             def request(path,method='GET',body=None,status=200,headers=None,auth=True):
-                h={'X-SEO-Audit-Token':token} if auth else {}
+                h={'X-Sonjoo-Token':token} if auth else {}
                 if body is not None:h['Content-Type']='application/json';body=json.dumps(body).encode()
                 h.update(headers or {});req=urllib.request.Request(base+path,data=body,headers=h,method=method)
                 try:r=urllib.request.urlopen(req,timeout=120);data=r.read();actual=r.status;rh=r.headers
                 except urllib.error.HTTPError as e:data=e.read();actual=e.code;rh=e.headers
                 assert actual==status,(path,actual,status,data[:500]);return (json.loads(data) if 'application/json' in rh.get('Content-Type','') else data),rh
             request('/api/info',status=401,auth=False);checks.append('API rejects missing token')
-            request('/api/info',headers={'X-SEO-Audit-Token':'wrong'},status=401);checks.append('API rejects wrong token')
+            request('/api/info',headers={'X-Sonjoo-Token':'wrong'},status=401);checks.append('API rejects wrong token')
             request('/api/info',headers={'Origin':'https://attacker.example'},status=403);request('/api/info',headers={'Host':'attacker.example'},status=403);request('/',headers={'Sec-Fetch-Dest':'iframe'},status=403);checks.append('Origin, Host and frame guards reject cross-origin requests')
-            info,_=request('/api/info');assert info['ruleCount']==398 and info['categoryCount']==20;assert isinstance(info['capabilities']['browserRender'],bool);checks.append('398-rule registry, 20 categories and honest capabilities')
+            info,_=request('/api/info');assert info['name']=='Sonjoo' and info['ruleCount']==398 and info['categoryCount']==20;assert isinstance(info['capabilities']['browserRender'],bool);checks.append('Product name, 398-rule registry, 20 categories and honest capabilities')
             request('/api/audits?limit=0',status=400);request('/api/runs','POST',{'url':'file:///etc/passwd'},status=400);request('/api/runs','POST',{'url':target,'maxpages':5},status=400);request('/api/runs','POST',{'url':target,'timeout':1},status=400);checks.append('Invalid URLs, unknown options and out-of-range limits reject')
+            for path, expected in [('/missing-audit-entry', 'http-error'), ('/robots.txt', 'non-html')]:
+                started,_=request('/api/runs','POST',{'url':f'http://127.0.0.1:{target_port}{path}','crawl':True,'maxPages':1,'save':True,'timeout':1000},status=202)
+                deadline=time.monotonic()+20
+                while time.monotonic()<deadline:
+                    state,_=request(f'/api/runs/{started["runId"]}')
+                    if state['status']!='running':break
+                    time.sleep(.05)
+                assert state['status']=='error' and state['error']['code']==expected, state
+                assert state['auditId'] is None
+            checks.append('Crawl audits refuse HTTP error and non-HTML entry pages before scoring or saving')
             ids=[]
             for save in [True,True,False]:
                 started,_=request('/api/runs','POST',{'url':target,'save':save,'timeout':1000,**({'categories':['unknown-category']} if not save else {})},status=202);run_id=started['runId']
@@ -54,12 +64,12 @@ def main():
             pages,_=request(f'/api/audits/{ids[0]}/rules/core-title-present/pages');assert pages['total']==1
             checks.append('Persistence, comparison, domain history and per-rule page evidence')
             request(f'/api/audits/{ids[2]}','DELETE',status=204);request(f'/api/audits/{ids[2]}',status=404);checks.append('Delete removes the selected saved audit')
-            binary=str(ROOT/'target/debug/seo-audit-with-rust')
+            binary=str(ROOT/'target/debug/sonjoo')
             def cli(arguments,code=0):
                 completed=subprocess.run([binary,*arguments],cwd=tmp,env=env,capture_output=True,text=True,timeout=120)
                 assert completed.returncode==code,(arguments,completed.returncode,completed.stdout[-400:],completed.stderr[-400:])
                 return completed
-            cli(['--help']);cli(['audit','file:///etc/passwd','--no-save'],2);cli(['audit',target,'--categories','invalid','--no-save'],2)
+            assert 'Sonjoo' in cli(['--help']).stdout;cli(['audit','file:///etc/passwd','--no-save'],2);cli(['audit',target,'--categories','invalid','--no-save'],2)
             gated=cli(['audit',target,'--no-save','--timeout','1000','--fail-under','100','--format','json'],1)
             assert json.loads(gated.stdout)['gate']['exitCode']==1
             explained=json.loads(cli(['explain','core-title-present','--json']).stdout);assert explained['id']=='core-title-present'

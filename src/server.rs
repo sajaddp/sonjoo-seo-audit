@@ -124,6 +124,7 @@ fn routes() -> Value {
      {"method":"DELETE","path":"/api/runs/current","purpose":"Cancel the run in progress"},
      {"method":"GET","path":"/api/runs/:runId","purpose":"The state of a run, current or just finished"},
      {"method":"GET","path":"/api/runs/:runId/result","purpose":"A finished run's detail from memory, for a result that was not saved"},
+     {"method":"GET","path":"/api/runs/:runId/rules/:ruleId/pages","purpose":"Every page one rule ran on in a retained report"},
      {"method":"GET","path":"/api/runs/:runId/export","purpose":"Download an unsaved run as a report"},
      {"method":"POST","path":"/api/runs/:runId/save","purpose":"Store a finished run that could not be saved the first time"},
      {"method":"GET","path":"/api/events","purpose":"Live run progress as Server-Sent Events"}
@@ -255,12 +256,14 @@ fn guard(app: &App, h: &HeaderMap) -> Result<(), Box<Response>> {
 }
 fn authenticated(app: &App, h: &HeaderMap) -> bool {
     let header = h
-        .get("x-seo-audit-token")
+        .get("x-sonjoo-token")
+        .or_else(|| h.get("x-seo-audit-token"))
         .and_then(|v| v.to_str().ok())
         .filter(|v| !v.is_empty());
     let cookie = h.get("cookie").and_then(|v| v.to_str().ok()).and_then(|v| {
-        v.split(';')
-            .find_map(|c| c.trim().strip_prefix("seo_audit_token="))
+        ["sonjoo_token=", "seo_audit_token="]
+            .into_iter()
+            .find_map(|name| v.split(';').find_map(|c| c.trim().strip_prefix(name)))
     });
     header
         .or(cookie)
@@ -509,6 +512,38 @@ fn export(result: &Value, format: &str, id: &str) -> Response {
 fn notify(app: &App, state: Value) {
     app.sender.send_replace(state);
 }
+fn rule_pages(result: &Value, id: &str, query: &[(String, String)]) -> Response {
+    let limit = match bounded(query, "limit", 100, 1, 200) {
+        Ok(value) => value,
+        Err(error) => return *error,
+    };
+    let offset = match bounded(query, "offset", 0, 0, 1000000) {
+        Ok(value) => value,
+        Err(error) => return *error,
+    };
+    let rows = result["categoryResults"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .flat_map(|category| category["results"].as_array().into_iter().flatten())
+        .filter(|row| row["ruleId"] == id)
+        .collect::<Vec<_>>();
+    let pages = rows
+        .iter()
+        .skip(offset)
+        .take(limit)
+        .map(|row| {
+            json!({
+                "pageUrl": row["details"]["pageUrl"],
+                "status": row["status"],
+                "score": row["score"],
+                "message": row["message"],
+                "notMeasured": row["status"] == "not-measured"
+            })
+        })
+        .collect::<Vec<_>>();
+    good(json!({"total":rows.len(),"pages":pages}))
+}
 fn start_run(app: App, mut opts: AuditOptions) -> Result<Value, Box<Response>> {
     let categories = engine::categories();
     opts.categories
@@ -586,6 +621,7 @@ fn start_run(app: App, mut opts: AuditOptions) -> Result<Value, Box<Response>> {
                 Ok(mut result) => {
                     result["run"]["maxPages"] = json!(opts.max_pages);
                     result["run"]["concurrency"] = json!(opts.concurrency);
+                    result["run"]["save"] = json!(opts.save);
                     result["run"]["enableRules"] = json!([]);
                     let saved = if opts.save {
                         app.store.save(&result, "dashboard").map(Some)
@@ -641,7 +677,7 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
         .collect::<Vec<_>>();
     if path == "/api" || path.starts_with("/api/") {
         if !authenticated(&app, req.headers()) {
-            return api_error(StatusCode::UNAUTHORIZED,"unauthorized","This request carried no valid dashboard token.",Some("Read the token from $SEO_AUDIT_HOME/serve.json (or the serve output) and send it as the X-SEO-Audit-Token header."),None);
+            return api_error(StatusCode::UNAUTHORIZED,"unauthorized","This request carried no valid dashboard token.",Some("Read the token from Sonjoo's serve.json and send it as the X-Sonjoo-Token header."),None);
         }
         let seg = path.trim_start_matches('/').split('/').collect::<Vec<_>>();
         let allowed = allowed_methods(&path);
@@ -694,12 +730,12 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
         }
         if method == "GET" && path == "/api/info" {
             return good(
-                json!({"name":"SEO Audit with Rust","version":env!("CARGO_PKG_VERSION"),"ruleCount":engine::registry().len(),"categoryCount":20,"categories":engine::categories().iter().map(|c|json!({"id":c["id"],"name":c["name"],"weight":c["weight"]})).collect::<Vec<_>>(),"dbPath":std::env::var("HOME").ok().and_then(|home|app.store.path.to_str().and_then(|p|p.strip_prefix(&home)).map(|p|format!("~{p}"))).unwrap_or_else(||app.store.path.to_string_lossy().into_owned()),"capabilities":{"browserRender":crate::browser::available(),"mobileParity":crate::browser::available(),"simulateInteraction":crate::browser::available(),"persistence":true,"imageSizing":crate::browser::available(),"accessibilityEngine":crate::browser::available(),"codeCoverage":crate::browser::available()},"invocation":"global","uptimeSeconds":app.started.elapsed().as_secs()}),
+                json!({"name":crate::PRODUCT_NAME,"version":env!("CARGO_PKG_VERSION"),"ruleCount":engine::registry().len(),"categoryCount":20,"categories":engine::categories().iter().map(|c|json!({"id":c["id"],"name":c["name"],"weight":c["weight"]})).collect::<Vec<_>>(),"dbPath":std::env::var("HOME").ok().and_then(|home|app.store.path.to_str().and_then(|p|p.strip_prefix(&home)).map(|p|format!("~{p}"))).unwrap_or_else(||app.store.path.to_string_lossy().into_owned()),"capabilities":{"browserRender":crate::browser::available(),"mobileParity":crate::browser::available(),"simulateInteraction":crate::browser::available(),"persistence":true,"imageSizing":crate::browser::available(),"accessibilityEngine":crate::browser::available(),"codeCoverage":crate::browser::available()},"invocation":"global","uptimeSeconds":app.started.elapsed().as_secs()}),
             );
         }
         if method == "GET" && path == "/api" {
             return good(
-                json!({"name":"SEO Audit with Rust","version":env!("CARGO_PKG_VERSION"),"routes":routes()}),
+                json!({"name":crate::PRODUCT_NAME,"version":env!("CARGO_PKG_VERSION"),"routes":routes()}),
             );
         }
         if path == "/api/runs" && method == "POST" {
@@ -848,6 +884,9 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
                     &s.state,
                 ));
             }
+            if seg.len() == 6 && seg[3] == "rules" && seg[5] == "pages" && method == "GET" {
+                return rule_pages(result, seg[4], &query);
+            }
             if seg.get(3) == Some(&"export") && method == "GET" {
                 let mut response = export(result, field(&query, "format").unwrap_or("html"), id);
                 if response.status().is_success() {
@@ -913,6 +952,16 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
                     None,
                 );
             }
+            if seg.len() == 6 && seg[3] == "rules" && seg[5] == "pages" && method == "GET" {
+                return match app.store.raw(id) {
+                    Ok(result) => rule_pages(&result, seg[4], &query),
+                    Err(_) => fail(
+                        StatusCode::NOT_FOUND,
+                        "not-found",
+                        format!("Audit {id} was not found."),
+                    ),
+                };
+            }
             let detail = match app.store.detail(id) {
                 Ok(v) => v,
                 Err(_) => {
@@ -960,21 +1009,6 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
                     Err(e) => fail(StatusCode::NOT_FOUND, "not-found", e.to_string()),
                 };
             }
-            if seg.len() == 6 && seg[3] == "rules" && seg[5] == "pages" && method == "GET" {
-                let limit = match bounded(&query, "limit", 100, 1, 200) {
-                    Ok(v) => v,
-                    Err(r) => return *r,
-                };
-                let offset = match bounded(&query, "offset", 0, 0, 1000000) {
-                    Ok(v) => v,
-                    Err(r) => return *r,
-                };
-                let raw = app.store.raw(id).unwrap();
-                let rows=raw["categoryResults"].as_array().unwrap().iter().flat_map(|c|c["results"].as_array().unwrap()).filter(|r|r["ruleId"]==seg[4]).map(|r|json!({"pageUrl":r["details"]["pageUrl"],"status":r["status"],"score":r["score"],"message":r["message"],"notMeasured":r["status"]=="not-measured"})).collect::<Vec<_>>();
-                return good(
-                    json!({"total":rows.len(),"pages":rows.into_iter().skip(offset).take(limit).collect::<Vec<_>>()}),
-                );
-            }
         }
         if path == "/api/domains" && method == "GET" {
             return match app.store.domains() {
@@ -1008,19 +1042,24 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
         );
     }
     let dashboard_route = path.split('/').collect::<Vec<_>>();
-    let (content, mime, is_page) = match path.as_str() {
+    let (content, mime, is_page): (&[u8], _, _) = match path.as_str() {
         "/ui.css" => (
-            include_str!("../ui/ui.css"),
+            include_bytes!("../ui/ui.css"),
             "text/css; charset=utf-8",
             false,
         ),
         "/ui.js" => (
-            include_str!("../ui/ui.js"),
+            include_bytes!("../ui/ui.js"),
             "text/javascript; charset=utf-8",
             false,
         ),
+        "/dm-sans.woff2" => (
+            include_bytes!("../ui/fonts/dm-sans.woff2"),
+            "font/woff2",
+            false,
+        ),
         "/" | "/run" | "/history" => (
-            include_str!("../ui/index.html"),
+            include_bytes!("../ui/index.html"),
             "text/html; charset=utf-8",
             true,
         ),
@@ -1029,7 +1068,7 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
             && valid_id(dashboard_route[2]) =>
         {
             (
-                include_str!("../ui/index.html"),
+                include_bytes!("../ui/index.html"),
                 "text/html; charset=utf-8",
                 true,
             )
@@ -1049,7 +1088,7 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
         r.headers_mut().insert(
             header::SET_COOKIE,
             HeaderValue::from_str(&format!(
-                "seo_audit_token={}; HttpOnly; SameSite=Strict; Path=/",
+                "sonjoo_token={}; HttpOnly; SameSite=Strict; Path=/",
                 app.token
             ))
             .unwrap(),
@@ -1118,7 +1157,7 @@ pub async fn serve_with(
         }
         handle.write_all(&content)?;
     }
-    println!("SEO Audit with Rust — http://127.0.0.1:{port}");
+    println!("{} — http://127.0.0.1:{port}", crate::PRODUCT_NAME);
     if !no_open && std::env::var("BROWSER").unwrap_or_default() != "none" {
         let url = format!("http://127.0.0.1:{port}");
         #[cfg(target_os = "macos")]
@@ -1203,7 +1242,7 @@ mod interface_tests {
         Request::builder()
             .uri(path)
             .header("host", "127.0.0.1:7360")
-            .header("x-seo-audit-token", "testing-token")
+            .header("x-sonjoo-token", "testing-token")
             .body(Body::empty())
             .unwrap()
     }

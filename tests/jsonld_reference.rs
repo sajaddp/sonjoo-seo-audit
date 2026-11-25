@@ -1,9 +1,9 @@
-use seo_audit_with_rust::{
+use serde::Deserialize;
+use serde_json::Value;
+use sonjoo::{
     context::Context,
     rules::group2::{self, jsonld},
 };
-use serde::Deserialize;
-use serde_json::Value;
 use std::{io::Read, sync::OnceLock};
 fn fixture() -> &'static Value {
     static DATA: OnceLock<Value> = OnceLock::new();

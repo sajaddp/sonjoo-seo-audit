@@ -38,8 +38,8 @@ jobs:
       - run: python3 scripts/verify_workflows.py --playwright
       - name: Exercise browser rendering
         env:
-          SEO_AUDIT_CHROMIUM_NO_SANDBOX: '1'
+          SONJOO_CHROMIUM_NO_SANDBOX: '1'
         run: |
-          export SEO_AUDIT_CHROMIUM="$CHROMIUM_PATH"
+          export SONJOO_CHROMIUM="$CHROMIUM_PATH"
           cargo test --locked --test browser_live -- --ignored
           cargo test --locked --lib browser::tests -- --ignored --skip hundred_page
