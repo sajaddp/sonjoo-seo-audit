@@ -1,6 +1,6 @@
 # Sonjoo SEO Test Lab — Independent Rule Validation Specification
 
-Status: Complete (P0 release gate enabled)
+Status: Open for independent audit remediation (P0 release gate enabled)
 Scope: Built-in SEO audit rules and their observable results
 Baseline: 398 rule IDs across 20 categories
 
@@ -339,10 +339,11 @@ certificate expiry, negotiated TLS version, and selected ALPN protocol. The
 lab exercises these measurements with a scoped loopback CA. HSTS and
 `Alt-Svc` remain header observations with their own evidence.
 
-The initial complete run qualified 398 of 398 registered rules across 20
-categories. All 2,477 local cases passed, including 140 real Chromium cases.
-The browser job requires complete coverage and publishes the per-rule JSON
-and text summary as the `rule-validation` artifact.
+The initial gate reported 398 of 398 registered rules across 20 categories
+and 2,477 passing cases, including 140 Chromium cases. P0 completion also
+requires resolution of blocking independent review findings. The browser job
+requires complete coverage and publishes the per-rule JSON and text summary
+as the `rule-validation` artifact.
 
 ## 9. Implementation milestones
 
