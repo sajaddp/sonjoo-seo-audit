@@ -290,3 +290,21 @@ footer a:hover { color: var(--accent); }
 @media (max-width: 350px) {
   .setting-grid { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* Crawl Explorer and comparison tables share the report panel. */
+textarea { width: 100%; min-width: 0; border: 1px solid var(--line); border-radius: 8px; padding: 10px; background: var(--soft); color: inherit; font: inherit; resize: vertical; }
+#url-list-mode .filter-control, #advanced .setting-grid { margin-top: 10px; }
+.explorer-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 145px), 1fr)); gap: 12px; margin: 12px 0; }
+.explorer-filters .actions { grid-column: 1 / -1; }
+.table-scroll { max-width: 100%; overflow: auto; margin: 10px 0; }
+.table-scroll table { border-collapse: collapse; width: 100%; font-size: .875rem; }
+.table-scroll th, .table-scroll td { padding: 8px 10px; text-align: start; vertical-align: top; border-bottom: 1px solid var(--line); }
+.table-scroll th { white-space: nowrap; }
+.table-scroll td { min-width: 55px; max-width: 250px; overflow-wrap: anywhere; }
+.table-scroll td small { display: block; color: var(--muted); }
+.table-scroll .table-link { text-align: start; color: var(--accent); border: 0; padding: 0; background: none; overflow-wrap: anywhere; }
+#crawl-url-title, #crawl-url-facts, #crawl-changes { overflow-wrap: anywhere; }
+#crawl-url-facts { display: grid; grid-template-columns: minmax(90px, auto) minmax(0, 1fr); gap: 8px 12px; }
+#crawl-url-facts dt { font-weight: 650; }
+#crawl-url-facts dd { margin: 0; }
+#history-chart meter { min-width: 80px; width: 100%; }

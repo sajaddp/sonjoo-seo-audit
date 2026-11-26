@@ -99,11 +99,8 @@ pub fn find_config_file(start: &Path) -> Option<PathBuf> {
     let home = std::env::var_os("HOME").map(PathBuf::from);
     let mut current = absolute(start);
     while current.parent().is_some() {
-        if let Some(path) = [CONFIG_FILE, "seomator.toml"]
-            .into_iter()
-            .map(|name| current.join(name))
-            .find(|path| path.exists())
-        {
+        let path = current.join(CONFIG_FILE);
+        if path.exists() {
             return Some(path);
         }
         if home.as_ref() == Some(&current) {

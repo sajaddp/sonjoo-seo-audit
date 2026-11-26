@@ -76,6 +76,10 @@ pub struct AuditOptions {
     pub url: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub question: Option<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub seed_urls: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub invalid_seeds: Vec<Value>,
     pub crawl: bool,
     pub max_pages: usize,
     pub concurrency: usize,
@@ -95,6 +99,8 @@ impl Default for AuditOptions {
         Self {
             url: String::new(),
             question: None,
+            seed_urls: vec![],
+            invalid_seeds: vec![],
             crawl: false,
             max_pages: 10,
             concurrency: 3,
@@ -114,6 +120,14 @@ impl Default for AuditOptions {
 impl AuditOptions {
     pub fn validate(&self) -> Result<()> {
         validate_url(&self.url)?;
+        if !self.seed_urls.is_empty() {
+            if !self.crawl || self.seed_urls.len() > self.max_pages || self.seed_urls.len() > 1000 {
+                bail!("List mode needs a crawl with capacity for all seeds (up to 1,000).");
+            }
+            for url in &self.seed_urls {
+                validate_url(url)?;
+            }
+        }
         if self
             .question
             .as_ref()
@@ -145,6 +159,9 @@ impl AuditOptions {
         }
         if let Some(question) = &self.question {
             profile["question"] = json!(question);
+        }
+        if let Some(seconds) = self.max_duration {
+            profile["maxDuration"] = json!(seconds);
         }
         profile
     }

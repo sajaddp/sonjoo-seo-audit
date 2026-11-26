@@ -1,7 +1,6 @@
 /target/
 /web/node_modules/
 /node_modules/
-.seomator/
 .sonjoo/
 *.db
 *.db-shm
@@ -14,3 +13,4 @@ __pycache__/
 *.pyc
 
 /tests/browser/node_modules/
+.DS_Store

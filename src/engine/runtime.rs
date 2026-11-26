@@ -120,28 +120,14 @@ pub fn collect_pages_configured(
         config,
         cancel.clone(),
     )?;
-    fetcher.pin_entry_redirects(url.as_str())?;
+    if opts.seed_urls.is_empty() {
+        fetcher.pin_entry_redirects(url.as_str())?;
+    }
     if opts.crawl {
         progress(
             json!({"phase":"crawling","pages":{"completed":0,"total":opts.max_pages,"currentUrl":opts.url}}),
         );
-        let array = |key: &str| {
-            config["crawler"][key]
-                .as_array()
-                .map(|v| {
-                    v.iter()
-                        .filter_map(Value::as_str)
-                        .map(str::to_owned)
-                        .collect::<Vec<_>>()
-                })
-                .unwrap_or_default()
-        };
-        let filter = crate::url_filter::UrlFilterOptions {
-            include: array("include"),
-            exclude: array("exclude"),
-            allow_query_params: array("allow_query_params"),
-            drop_query_prefixes: array("drop_query_prefixes"),
-        };
+        let filter = crate::url_filter::UrlFilterOptions::from_crawler_config(&config["crawler"]);
         let options = crate::crawler::CrawlOptions {
             max_pages: opts.max_pages,
             concurrency: opts.concurrency,
@@ -178,6 +164,7 @@ pub fn collect_pages_configured(
                 .unwrap_or(crate::AUDIT_USER_AGENT)
                 .into(),
             collect_sitemap: true,
+            seed_urls: opts.seed_urls.clone(),
             resume: config["_runtime"]["resume"]
                 .as_object()
                 .map(|_| config["_runtime"]["resume"].clone()),
@@ -229,11 +216,12 @@ pub fn collect_pages_configured(
             .as_array()
             .map(Vec::len)
             .unwrap_or(0);
-        let report = json!({"rateLimitedPages":outcome.report["rateLimitedPages"].as_array().map(Vec::len).unwrap_or(0),"rateLimitedHosts":outcome.report["rateLimitedHosts"],"notFetched":not_fetched,"abandonedHosts":outcome.report["abandonedHosts"],"stoppedByDeadline":outcome.report["stoppedByDeadline"],"crawlDelayApplied":outcome.report["crawlDelay"]});
+        let blocked = records.iter().filter(|row| row["blocked"] == true).count();
+        let report = json!({"rateLimitedPages":outcome.report["rateLimitedPages"].as_array().map(Vec::len).unwrap_or(0),"rateLimitedHosts":outcome.report["rateLimitedHosts"],"notFetched":not_fetched+blocked,"abandonedHosts":outcome.report["abandonedHosts"],"stoppedByDeadline":outcome.report["stoppedByDeadline"],"crawlDelayApplied":outcome.report["crawlDelay"]});
         return Ok(Collected {
             pages: outcome.pages,
             attempted: records.len() + not_fetched,
-            failures: outcome.errors.len() + not_fetched,
+            failures: outcome.errors.len() + not_fetched + blocked,
             crawl_report: report,
             page_records: records,
             crawl_snapshot: Some(outcome.snapshot),
@@ -375,7 +363,7 @@ pub fn audit_configured(
     mut progress: impl FnMut(Value),
 ) -> Result<Value> {
     let mut collected = collect_pages_configured(opts, config, cancel.clone(), &mut progress)?;
-    if opts.crawl {
+    if opts.crawl && opts.seed_urls.is_empty() {
         if let Some(entry) = collected
             .pages
             .iter()
@@ -415,7 +403,7 @@ pub fn analyze_contexts_configured(
         failures,
         crawl_report,
         page_records,
-        crawl_snapshot: _,
+        crawl_snapshot,
     } = collected;
     if pages.is_empty() && page_records.is_empty() {
         bail!("no-pages: The crawl found no pages to audit");
@@ -583,6 +571,19 @@ pub fn analyze_contexts_configured(
             json!((failures as u64).saturating_sub(not_fetched + rate_limited));
         result["coverage"]["notFetched"] = json!(not_fetched);
         result["coverage"]["rateLimited"] = json!(rate_limited);
+        if let Some(snapshot) = crawl_snapshot.as_ref() {
+            result["extras"]["crawlIndex"] = crate::explorer::capture(
+                opts,
+                &pages,
+                &page_records,
+                snapshot,
+                &result["coverage"],
+            );
+        }
+        let filters = pages.first().map(|p| &p.url_filter_options);
+        if let Some(filters) = filters {
+            result["run"]["crawlFilters"] = json!(filters);
+        }
     } else {
         result["page"] = snapshot(&pages[0]);
         result.as_object_mut().unwrap().remove("completionState");
@@ -601,10 +602,7 @@ pub fn analyze_contexts_configured(
     }
     if let Some(question) = opts.question.as_deref() {
         let entry = pages.iter().find(|page| {
-            page.url == url
-                || page_records
-                    .iter()
-                    .any(|record| record["url"] == page.url.as_str() && record["depth"] == 0)
+            page.url == url || page.url.as_str() == page.normalize_site_url(&opts.url)
         });
         result["extras"]["aeo"] = aeo::assess(question, &opts.url, entry);
     }
@@ -646,12 +644,10 @@ pub fn analyze_contexts_configured(
         result["warnings"] = json!(warnings);
     }
     crate::config::apply_rule_overrides(&mut result, &config["rules"]["override"]);
-    if let Some(start) = pages.iter().find(|p| {
-        !opts.crawl
-            || page_records
-                .iter()
-                .any(|r| r["url"] == p.url.as_str() && r["depth"] == 0)
-    }) {
+    if let Some(start) = pages
+        .iter()
+        .find(|p| !opts.crawl || p.url.as_str() == p.normalize_site_url(&opts.url))
+    {
         apply_caps(&mut result, start, opts);
     }
     result["ruleCoverage"] =

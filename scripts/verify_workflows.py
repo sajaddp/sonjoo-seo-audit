@@ -75,6 +75,8 @@ def main():
             explained=json.loads(cli(['explain','core-title-present','--json']).stdout);assert explained['id']=='core-title-present'
             crawled=cli(['crawl',target,'--max-pages','1']);assert '1' in crawled.stdout and 'crawl' in crawled.stdout.lower()
             analyzed=json.loads(cli(['analyze','--latest','--json','--no-save']).stdout);assert analyzed['crawledPages']==1;assert sum(len(c['results']) for c in analyzed['categoryResults'])==398
+            assert any(row['url'] == target and row['status'] == 200
+                       for row in analyzed['extras']['crawlIndex']['rows'])
             history=json.loads(cli(['report','--list','--format','json']).stdout);assert len(history)==2
             saved_report = json.loads(cli(['report', ids[0], '--format', 'json']).stdout)['result']
             assert saved_report['ruleCoverage'] == detail['result']['ruleCoverage']
@@ -90,7 +92,7 @@ def main():
                     ['node', 'tests/browser/dashboard.mjs'], cwd=ROOT,
                     env=pw_env, check=True, timeout=180,
                 )
-                checks.append('Browser dashboard: history and report parity for E-E-A-T, AEO, GEO, coverage and the fix queue')
+                checks.append('Browser dashboard: P0 report parity and P1 Crawl Explorer, CSV, list mode, comparisons, settings and finding links')
             report={'ok':True,'checks':checks};(args.output/'workflows.json').write_text(json.dumps(report,indent=2)+'\n');print(json.dumps(report),flush=True)
         finally:
             for p in reversed(processes):

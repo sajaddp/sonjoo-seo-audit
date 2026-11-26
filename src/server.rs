@@ -116,6 +116,7 @@ fn routes() -> Value {
      {"method":"DELETE","path":"/api/audits/:id","purpose":"Delete one stored audit and everything under it"},
      {"method":"GET","path":"/api/audits/:id/rules/:ruleId/pages","purpose":"Every page one rule ran on, for the per-rule drill-down"},
      {"method":"GET","path":"/api/audits/:id/export","purpose":"Download an audit as html, markdown, json or llm text"},
+     {"method":"GET","path":"/api/audits/:id/crawl","purpose":"Filter crawl URLs, inspect links, export CSV, or compare against another saved crawl"},
      {"method":"GET","path":"/api/audits/:id/compare","purpose":"Compare an audit with the one before it, or with ?against=<id>"},
      {"method":"GET","path":"/api/domains","purpose":"One row per audited domain: latest score, movement, sparkline"},
      {"method":"GET","path":"/api/domains/:domain/trend","purpose":"A domain's score history, oldest first"},
@@ -126,6 +127,7 @@ fn routes() -> Value {
      {"method":"GET","path":"/api/runs/:runId/result","purpose":"A finished run's detail from memory, for a result that was not saved"},
      {"method":"GET","path":"/api/runs/:runId/rules/:ruleId/pages","purpose":"Every page one rule ran on in a retained report"},
      {"method":"GET","path":"/api/runs/:runId/export","purpose":"Download an unsaved run as a report"},
+     {"method":"GET","path":"/api/runs/:runId/crawl","purpose":"Inspect or export the crawl from a retained run"},
      {"method":"POST","path":"/api/runs/:runId/save","purpose":"Store a finished run that could not be saved the first time"},
      {"method":"GET","path":"/api/events","purpose":"Live run progress as Server-Sent Events"}
     ]);
@@ -353,7 +355,9 @@ fn bounded(
     }
     Ok(number as usize)
 }
-const RUN_OPTIONS: [&str; 14] = [
+const RUN_OPTIONS: [&str; 16] = [
+    "urlList",
+    "listFormat",
     "question",
     "crawl",
     "maxPages",
@@ -382,10 +386,48 @@ fn parse_run_args(body: &Value) -> Result<AuditOptions, Box<Response>> {
     let object = body
         .as_object()
         .ok_or_else(|| Box::new(option_error("The request body must be a JSON object.")))?;
-    let url = object
-        .get("url")
-        .and_then(Value::as_str)
-        .filter(|s| !s.is_empty())
+    let nested = object.get("options").and_then(Value::as_object);
+    let raw = nested.unwrap_or(object);
+    let list = if let Some(input) = raw.get("urlList") {
+        let input = input
+            .as_str()
+            .ok_or_else(|| invalid_run_option("urlList", json!("URL list text"), input))?;
+        let csv = match raw.get("listFormat") {
+            None => false,
+            Some(format) if format == "text" => false,
+            Some(format) if format == "csv" => true,
+            Some(format) => {
+                return Err(invalid_run_option(
+                    "listFormat",
+                    json!(["text", "csv"]),
+                    format,
+                ))
+            }
+        };
+        let (valid, invalid) =
+            crate::explorer::parse_seeds(input, csv).map_err(|e| Box::new(option_error(e)))?;
+        if valid.is_empty() {
+            return Err(Box::new(api_error(
+                StatusCode::BAD_REQUEST,
+                "invalid-option",
+                "The list has no valid URLs.",
+                None,
+                Some(json!({"invalidRows":invalid})),
+            )));
+        }
+        Some((valid, invalid))
+    } else {
+        None
+    };
+    let url = list
+        .as_ref()
+        .map(|(seeds, _)| seeds[0].as_str())
+        .or_else(|| {
+            object
+                .get("url")
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+        })
         .ok_or_else(|| {
             Box::new(api_error(
                 StatusCode::BAD_REQUEST,
@@ -402,8 +444,6 @@ fn parse_run_args(body: &Value) -> Result<AuditOptions, Box<Response>> {
             &json!(format!("{} characters", url.encode_utf16().count())),
         ));
     }
-    let nested = object.get("options").and_then(Value::as_object);
-    let raw = nested.unwrap_or(object);
     for (k, v) in raw {
         if nested.is_none() && k == "url" {
             continue;
@@ -457,13 +497,21 @@ fn parse_run_args(body: &Value) -> Result<AuditOptions, Box<Response>> {
             ));
         }
     }
+    merged.as_object_mut().unwrap().remove("urlList");
+    merged.as_object_mut().unwrap().remove("listFormat");
     merged["url"] = json!(url);
+    if let Some((valid, invalid)) = list.as_ref() {
+        merged["crawl"] = json!(true);
+        merged["maxPages"] = json!(valid.len());
+        merged["seedUrls"] = json!(valid);
+        merged["invalidSeeds"] = json!(invalid);
+    }
     let mut opts: AuditOptions =
         serde_json::from_value(merged).map_err(|e| Box::new(option_error(e)))?;
     if !raw.contains_key("measureCwv") {
         opts.measure_cwv = opts.mobile || opts.simulate_interaction;
     }
-    if !opts.measure_cwv {
+    if !opts.measure_cwv || opts.crawl {
         opts.mobile = false;
         opts.simulate_interaction = false;
     }
@@ -552,6 +600,77 @@ fn rule_pages(result: &Value, id: &str, query: &[(String, String)]) -> Response 
         .collect::<Vec<_>>();
     good(json!({"total":rows.len(),"pages":pages}))
 }
+fn crawl_unavailable() -> Response {
+    fail(
+        StatusCode::NOT_FOUND,
+        "crawl-unavailable",
+        "No Crawl Explorer data is available for this report.",
+    )
+}
+fn crawl_inventory(inventory: &Value, id: &str, query: &[(String, String)]) -> Response {
+    if !inventory["rows"].is_array() {
+        return crawl_unavailable();
+    }
+    if let Some(url) = field(query, "url") {
+        return crate::explorer::page(inventory, url)
+            .map(good)
+            .unwrap_or_else(|| {
+                fail(
+                    StatusCode::NOT_FOUND,
+                    "not-found",
+                    "That URL is not in this crawl.",
+                )
+            });
+    }
+    let rows = crate::explorer::filtered(inventory, |key| field(query, key));
+    if let Some(kind) = field(query, "export") {
+        if !matches!(kind, "urls" | "broken-inlinks") {
+            return option_error("Choose urls or broken-inlinks for CSV export.");
+        }
+        return match crate::explorer::csv(inventory, &rows, kind == "broken-inlinks") {
+            Ok(bytes) => (
+                [
+                    (header::CONTENT_TYPE, "text/csv; charset=utf-8".to_owned()),
+                    (
+                        header::CONTENT_DISPOSITION,
+                        format!("attachment; filename=\"crawl-{id}-{kind}.csv\""),
+                    ),
+                ],
+                bytes,
+            )
+                .into_response(),
+            Err(error) => fail(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "export-error",
+                error.to_string(),
+            ),
+        };
+    }
+    let limit = match bounded(query, "limit", 25, 1, 200) {
+        Ok(value) => value,
+        Err(error) => return *error,
+    };
+    let offset = match bounded(query, "offset", 0, 0, 1_000_000) {
+        Ok(value) => value,
+        Err(error) => return *error,
+    };
+    let sources = inventory["rows"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .flat_map(|row| {
+            row["sources"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+        })
+        .collect::<std::collections::BTreeSet<_>>();
+    good(
+        json!({"rows":rows.iter().skip(offset).take(limit).collect::<Vec<_>>(),"total":rows.len(),
+        "sources":sources,"scope":inventory["scope"],"coverage":inventory["coverage"],"invalidRows":inventory["invalidRows"]}),
+    )
+}
 fn start_run(app: App, mut opts: AuditOptions) -> Result<Value, Box<Response>> {
     let categories = engine::categories();
     opts.categories
@@ -627,8 +746,6 @@ fn start_run(app: App, mut opts: AuditOptions) -> Result<Value, Box<Response>> {
         } else {
             match outcome {
                 Ok(mut result) => {
-                    result["run"]["maxPages"] = json!(opts.max_pages);
-                    result["run"]["concurrency"] = json!(opts.concurrency);
                     result["run"]["save"] = json!(opts.save);
                     result["run"]["enableRules"] = json!([]);
                     let saved = if opts.save {
@@ -780,14 +897,14 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
                     None,
                 );
             }
-            let bytes = match to_bytes(req.into_body(), 65536).await {
+            let bytes = match to_bytes(req.into_body(), 2 * 1024 * 1024).await {
                 Ok(b) => b,
                 Err(_) => {
                     return api_error(
                         StatusCode::PAYLOAD_TOO_LARGE,
                         "payload-too-large",
-                        "The request body is larger than 65536 bytes.",
-                        Some("Audit options are a small object; check the request body."),
+                        "The request body is larger than 2 MiB.",
+                        Some("Use a smaller URL list or CSV file."),
                         None,
                     )
                 }
@@ -895,6 +1012,9 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
             if seg.len() == 6 && seg[3] == "rules" && seg[5] == "pages" && method == "GET" {
                 return rule_pages(result, seg[4], &query);
             }
+            if seg.get(3) == Some(&"crawl") {
+                return crawl_inventory(&result["extras"]["crawlIndex"], id, &query);
+            }
             if seg.get(3) == Some(&"export") && method == "GET" {
                 let mut response = export(result, field(&query, "format").unwrap_or("html"), id);
                 if response.status().is_success() {
@@ -970,6 +1090,36 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
                     ),
                 };
             }
+            if seg.get(3) == Some(&"crawl") {
+                let (inventory, run) = match app.store.crawl_inventory(id) {
+                    Ok(Some(value)) => value,
+                    Ok(None) => return crawl_unavailable(),
+                    Err(error) => {
+                        return fail(
+                            StatusCode::INTERNAL_SERVER_ERROR,
+                            "internal",
+                            error.to_string(),
+                        )
+                    }
+                };
+                if let Some(against) = field(&query, "against") {
+                    if !valid_id(against) || against == id {
+                        return option_error("Choose a different saved crawl to compare.");
+                    }
+                    return match app.store.crawl_inventory(against) {
+                        Ok(Some((before, prior_run))) => good(crate::explorer::comparison(
+                            &before, &inventory, &prior_run, &run,
+                        )),
+                        Ok(None) => crawl_unavailable(),
+                        Err(error) => fail(
+                            StatusCode::INTERNAL_SERVER_ERROR,
+                            "internal",
+                            error.to_string(),
+                        ),
+                    };
+                }
+                return crawl_inventory(&inventory, id, &query);
+            }
             let exporting = seg.get(3) == Some(&"export") && method == "GET";
             let detail = match if exporting {
                 app.store.report(id)
@@ -1017,7 +1167,7 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
                         return api_error(StatusCode::BAD_REQUEST,"invalid-id",format!("\"{against}\" is not an audit id."),Some("Audit ids look like 2026-09-03-a1b2c3. GET /api/audits lists them."),None);
                     }
                 }
-                return match app.store.compare(id, field(&query, "against")) {
+                return match app.store.compare_dashboard(id, field(&query, "against")) {
                     Ok(v) => good(v),
                     Err(e) => fail(StatusCode::NOT_FOUND, "not-found", e.to_string()),
                 };
@@ -1063,6 +1213,11 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
         ),
         "/ui.js" => (
             include_bytes!("../ui/ui.js"),
+            "text/javascript; charset=utf-8",
+            false,
+        ),
+        "/explorer.js" => (
+            include_bytes!("../ui/explorer.js"),
             "text/javascript; charset=utf-8",
             false,
         ),

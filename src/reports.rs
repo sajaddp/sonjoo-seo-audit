@@ -1299,6 +1299,9 @@ section{{margin-block:1.5rem}}
 summary{{cursor:pointer;min-height:44px;padding-block:.6rem;font-weight:650}}
 .jump ul{{display:flex;flex-wrap:wrap;gap:.45rem 1.125rem;padding-inline-start:1.1rem}}
 ul.rows{{padding:0;list-style:none;margin:0}}
+.crawl-table{{overflow:auto}}
+.crawl-table table{{width:100%;border-collapse:collapse}}
+.crawl-table th,.crawl-table td{{padding:.4em .6em;text-align:start;vertical-align:top;border-bottom:1px solid #d9e1ef;overflow-wrap:anywhere}}
 .rows li{{border-block-start:1px solid #d9e1ef;padding-inline:.2rem}}
 .rows li p{{max-width:70ch}}
 .rows li details[open]{{padding-block-end:.5rem}}
@@ -1336,6 +1339,40 @@ footer{{border-block-start:1px solid #d9e1ef;padding-block:1rem;color:#4d5b76}}
         })
         .collect::<Vec<_>>();
     html.push_str("</header><main>");
+    let crawl = &result["extras"]["crawlIndex"];
+    if let Some(pages) = crawl["rows"].as_array() {
+        let _ = write!(html, "<section><details><summary>Crawl Explorer · {} URLs</summary><p>{} pages checked</p><div class=\"crawl-table\" tabindex=\"0\" role=\"region\" aria-label=\"Crawl URLs\"><table><thead><tr><th>URL</th><th>HTTP</th><th>Final URL</th><th>Final HTTP</th><th>Canonical</th><th>Indexability</th><th>Discovery</th><th>Depth</th><th>Inlinks</th><th>Orphan candidate</th></tr></thead><tbody>",
+            pages.len(), n(&crawl["coverage"], "measured"));
+        for page in pages {
+            html.push_str("<tr>");
+            for key in [
+                "url",
+                "status",
+                "finalUrl",
+                "finalStatus",
+                "canonical",
+                "indexability",
+                "sources",
+                "depth",
+                "inlinkCount",
+                "orphanCandidate",
+            ] {
+                let value = &page[key];
+                let cell = match value {
+                    Value::Null => "—".to_owned(),
+                    Value::Array(values) => values
+                        .iter()
+                        .filter_map(Value::as_str)
+                        .collect::<Vec<_>>()
+                        .join(", "),
+                    value => display(value),
+                };
+                let _ = write!(html, "<td>{}</td>", xml(&cell));
+            }
+            html.push_str("</tr>");
+        }
+        html.push_str("</tbody></table></div></details></section>");
+    }
     for (title, lines) in summary::sections(result, usize::MAX) {
         let _ = write!(html, "<section><h2>{}</h2><ul>", xml(title));
         for line in lines {

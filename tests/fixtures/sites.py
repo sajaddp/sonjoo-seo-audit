@@ -30,6 +30,15 @@ def page(port, path):
         return f'<!doctype html><html lang="en"><head>{head}</head><body><header><nav><a href="/healthy">Guide</a></nav></header><main><h1>A practical audit guide</h1><p>{COPY}</p><img src="/image.png" alt="Website audit overview" width="800" height="600" loading="lazy"><form><label for="email">Email address</label><input id="email" type="email" autocomplete="email"><button type="submit">Subscribe</button></form></main><footer><a href="/privacy">Privacy policy</a><a href="/about">About us</a><a href="/contact">Contact</a></footer></body></html>'
     if path == '/crawl':
         return f'<!doctype html><html lang="en"><head>{head}</head><body><main><h1>Website audit hub</h1><p>{COPY}</p><a href="/healthy">Read guide</a><a href="/broken">Broken page</a><a href="/noindex">Staging guide</a></main></body></html>'
+    if path.startswith('/inventory'):
+        links = {
+            '/inventory': '<a href="/inventory/a">First article</a><a href="/inventory/b">Second article</a>',
+            '/inventory/a': '<a href="/inventory/missing">=SUM(1,2) فارسی &quot;guide&quot;</a>',
+            '/inventory/b': '<a href="/inventory/missing" rel="nofollow">Second reference</a>' +
+                ''.join(f'<a href="/inventory/extra-{i:02}" rel="nofollow">Extra {i}</a>' for i in range(28)),
+            '/inventory/landing': '<a href="/inventory/should-not-expand">Outside the imported list</a>',
+        }.get(path, '')
+        return f'<!doctype html><html lang="en"><head>{head}</head><body><main><h1>Crawl inventory</h1><p>{COPY}</p>{links}</main></body></html>'
     if path == '/broken':
         return '<html><head><title>x</title></head><body><h1>First</h1><h1>Second</h1><img src="/missing.png"><a href="/gone">click here</a><a href="javascript:void(0)">bad</a><p>Thin content.</p></body></html>'
     if path == '/empty': return '<!doctype html><html><head></head><body></body></html>'
@@ -55,6 +64,7 @@ class Handler(BaseHTTPRequestHandler):
             body='<!doctype html><html><body>HTML fallback</body></html>'
         elif path == '/sitemap.xml': content_type='application/xml'; body=f'<?xml version="1.0" encoding="utf-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>http://127.0.0.1:{self.server.server_port}/healthy</loc></url></urlset>'
         elif path == '/redirect': status=301; extra['Location']='/healthy'; body='Moved'
+        elif path == '/inventory/redirect': status=302; extra['Location']='/inventory/landing'; body='Moved'
         elif path == '/crawl-redirect': status=302; extra['Location']='/crawl-branch/'; body='Moved'
         elif path == '/crawl-branch/':
             body='<!doctype html><html><head><title>Crawl branch</title></head><body><a href="first">First</a><a href="second">Second</a><img src="/crawl-fixture.png" alt="Fixture"></body></html>'
@@ -62,7 +72,7 @@ class Handler(BaseHTTPRequestHandler):
             if not head:
                 sleep(.8)
             body=page(self.server.server_port,path)
-        elif path in ['/healthy','/broken','/empty','/noindex','/js-shell','/rich','/crawl','/answers','/answers/plan','/']: body=page(self.server.server_port,path)
+        elif path in ['/healthy','/broken','/empty','/noindex','/js-shell','/rich','/crawl','/answers','/answers/plan','/','/inventory','/inventory/a','/inventory/b','/inventory/landing']: body=page(self.server.server_port,path)
         elif path in ['/image.png', '/crawl-fixture.png']:
             import base64
             if head and path == '/crawl-fixture.png':

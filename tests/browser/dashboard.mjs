@@ -248,8 +248,129 @@ try {
   const llms = fallback.categoryResults.flatMap((category) => category.results)
     .find((row) => row.ruleId === 'geo-llms-txt');
   assert.equal(llms.details.direct.state, 'html-fallback');
+
+  const inventoryUrl = new URL('/inventory', target).href;
+  const address = (path) => new URL('/inventory/' + path, target).href;
+  const missing = address('missing');
+  const baseline = new URL(await audit(true, inventoryUrl, '', 4)).pathname;
+  const inventoryApi = base + '/api' + baseline + '/crawl';
+  const explorer = page.locator('#crawl-explorer');
+  await page.getByText('Crawl Explorer', { exact: true }).click();
+  await page.getByText(/1–25 of \d+ URLs/).waitFor();
+  await page.getByRole('button', { name: 'Next URLs' }).click();
+  await page.getByText(/26–\d+ of \d+ URLs/).waitFor();
+  await page.getByRole('button', { name: 'Previous URLs' }).click();
+  await page.getByText(/1–25 of \d+ URLs/).waitFor();
+
+  await explorer.getByRole('textbox', { name: 'HTTP status', exact: true }).fill('404');
+  await explorer.getByLabel('URL path').fill('/inventory');
+  await explorer.getByLabel('Discovery source').selectOption('link');
+  await explorer.getByRole('button', { name: 'Apply filters' }).click();
+  await explorer.getByText(/1–1 of 1 URLs/).waitFor();
+  const urlRows = await page.request.get(base + await explorer.getByRole('link', { name: 'URL rows CSV' }).getAttribute('href'));
+  assert(urlRows.ok());
+  assert.match(urlRows.headers()['content-type'], /^text\/csv/);
+  assert.match(await urlRows.text(), new RegExp(missing + ',404'));
+  assert.equal((await urlRows.text()).trim().split('\n').length, 2);
+  const brokenLinks = await page.request.get(base + await explorer.getByRole('link', { name: 'Broken-link inlinks CSV' }).getAttribute('href'));
+  assert(brokenLinks.ok());
+  const links = await brokenLinks.text();
+  assert(links.includes(`${address('a')},${missing},"'=SUM(1,2) فارسی ""guide""",follow`));
+  assert(links.includes(`${address('b')},${missing},Second reference,nofollow`));
+  await explorer.getByRole('button', { name: missing, exact: true }).click();
+  await explorer.getByRole('heading', { name: 'Internal inlinks (2)' }).waitFor();
+  assert.equal(await explorer.locator('#crawl-url-title').innerText(), missing);
+  await explorer.getByRole('button', { name: 'Back to URL list' }).click();
+  assert.equal(await explorer.getByRole('textbox', { name: 'HTTP status', exact: true }).inputValue(), '404');
+  assert.equal(await explorer.getByLabel('Discovery source').inputValue(), 'link');
+  await explorer.getByText(/1–1 of 1 URLs/).waitFor();
+  const canonicals = await (await page.request.get(inventoryApi + '?canonical=' + encodeURIComponent(address('a')) + '&indexability=indexable')).json();
+  assert.deepEqual(canonicals.rows.map((row) => row.url), [address('a')]);
+  const orphans = await (await page.request.get(inventoryApi + '?orphans=true&source=sitemap')).json();
+  assert(orphans.rows.some((row) => row.url === target && row.orphanCandidate && row.indexability === 'not-fetched'));
+  await explorer.getByRole('button', { name: 'Clear', exact: true }).click();
+  await explorer.getByText(/1–25 of \d+ URLs/).waitFor();
+  await explorer.getByLabel('Discovery source').selectOption('sitemap');
+  await explorer.getByLabel('Orphan candidates').check();
+  await explorer.getByRole('button', { name: 'Apply filters' }).click();
+  await explorer.getByRole('button', { name: target, exact: true }).click();
+  await explorer.getByText(/Orphan candidate\. No inlinks found in 4 of 4/).waitFor();
+  assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+
+  const stored = await (await page.request.get(base + '/api' + baseline + '/export?format=json')).json();
+  assert.deepEqual(stored.result.extras.crawlIndex.links.filter((link) => link.targetUrl === missing).map((link) => link.sourceUrl).sort(), [address('a'), address('b')]);
+  const inventoryHtml = await (await page.request.get(base + '/api' + baseline + '/export?format=html')).text();
+  const inventoryOffline = await context.newPage();
+  await inventoryOffline.setContent(inventoryHtml);
+  await inventoryOffline.getByText(/Crawl Explorer · \d+ URLs/).click();
+  assert.match(await inventoryOffline.getByRole('row').filter({ hasText: missing }).innerText(), /404/);
+  assert(await inventoryOffline.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await inventoryOffline.close();
+
+  await page.getByRole('link', { name: 'New audit' }).click();
+  await page.getByText('Audit a URL list', { exact: true }).click();
+  await page.getByLabel('Or import a CSV').setInputFiles({
+    name: 'urls.csv', mimeType: 'text/csv',
+    buffer: Buffer.from(`Label,URL\nFirst,${address('a')}\nRedirect,${address('redirect')}\nDuplicate,${address('a')}#same\nInvalid,not-a-url\nMissing,${missing}\n`),
+  });
+  await page.getByText('Advanced settings', { exact: true }).click();
+  await page.getByLabel('Crawl concurrency').fill('2');
+  await page.getByLabel('Request timeout').fill('5000');
+  await page.getByLabel('Crawl time limit').fill('30');
+  await page.getByRole('button', { name: 'Run audit' }).click();
+  await page.waitForURL('**/audits/*');
+  const listPath = new URL(page.url()).pathname;
+  const listApi = base + '/api' + listPath;
+  const listReport = (await (await page.request.get(listApi + '/export?format=json')).json()).result;
+  assert.deepEqual(new Set(listReport.coverage.pages), new Set([address('a'), address('redirect'), missing]));
+  assert.deepEqual(listReport.extras.crawlIndex.invalidRows.map((row) => row.row), [5]);
+  const redirectRow = listReport.extras.crawlIndex.rows.find((row) => row.url === address('redirect'));
+  assert.equal(redirectRow.status, 302);
+  assert.equal(redirectRow.finalStatus, 200);
+  assert.equal(redirectRow.finalUrl, address('landing'));
+  assert.equal(redirectRow.indexability, 'redirect');
+  assert.equal(listReport.run.timeout, 5000);
+  assert.equal(listReport.run.concurrency, 2);
+  assert.equal(listReport.run.maxDuration, 30);
+  await page.getByText('Crawl Explorer', { exact: true }).click();
+  await page.getByText('Invalid input rows', { exact: true }).click();
+  await page.getByText(/Row 5 · not-a-url/).waitFor();
+  await page.getByText('Compare crawls', { exact: true }).click();
+  await page.getByLabel('Baseline crawl').selectOption(baseline.split('/').at(-1));
+  await page.getByText(/Crawl scope differs/).waitFor();
+  const changed = await (await page.request.get(listApi + '/crawl?against=' + baseline.split('/').at(-1))).json();
+  const changedMissing = changed.changed.find((row) => row.url === missing);
+  assert.equal(changedMissing.fields.inlinks.before.length, 2);
+  assert.equal(changedMissing.fields.inlinks.after.length, 1);
+  assert(changed.added.includes(address('redirect')));
+  assert(changed.removed.includes(address('b')));
+  await page.getByText('Compare audits', { exact: true }).click();
+  await page.getByLabel('Baseline audit').selectOption(baseline.split('/').at(-1));
+  await page.getByText(/Score change/).waitFor();
+  await page.locator('#audit-changes').getByRole('columnheader', { name: 'Previous' }).waitFor();
+  await page.getByRole('heading', { name: 'Measurement differences' }).waitFor();
+
+  await page.goto(base + listPath + '#finding-core-title-present');
+  const finding = page.locator('#finding-core-title-present');
+  await finding.getByRole('link', { name: 'Link to this finding' }).waitFor();
+  assert.equal(await finding.evaluate((element) => element.open && document.activeElement === element.querySelector('summary')), true);
+  await page.getByRole('link', { name: 'Audit again' }).click();
+  assert.equal(await page.getByLabel('URLs, one per line').inputValue(), [address('a'), address('redirect'), missing].join('\n'));
+  await page.getByText('Advanced settings', { exact: true }).click();
+  assert.equal(await page.getByLabel('Crawl concurrency').inputValue(), '2');
+  assert.equal(await page.getByLabel('Request timeout').inputValue(), '5000');
+  assert.equal(await page.getByLabel('Crawl time limit').inputValue(), '30');
+
+  await page.getByRole('link', { name: 'Reports' }).click();
+  await page.getByText('Domain score history', { exact: true }).click();
+  await page.locator('#history-chart meter').first().waitFor();
+  await page.setViewportSize({ width: 1280, height: 850 });
+  await page.goto(base + baseline);
+  await page.getByText('Crawl Explorer', { exact: true }).click();
+  await page.getByText(/1–25 of \d+ URLs/).waitFor();
+  assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   assert.deepEqual(errors, []);
-  console.log('Dashboard: crawl, filters, history, download and P0 E-E-A-T/AEO/GEO, coverage and evidence parity passed at 320 px.');
+  console.log('Dashboard: P0 reports and P1 Crawl Explorer, CSV, list mode, comparisons, settings and finding links passed at 320 px.');
 } finally {
   await browser.close();
 }

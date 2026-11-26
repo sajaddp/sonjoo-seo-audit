@@ -55,6 +55,18 @@ pub fn save_with_config(
         value["project"] = json!(project);
         value["config"] = config.clone();
         value["nativeOptions"] = json!(opts);
+        value["attempted"] = json!(collected.attempted);
+        value["failed"] = json!(collected.failures);
+        value["crawlReport"] = collected.crawl_report.clone();
+        value["pageRecords"] = json!(collected.page_records);
+        if let Some(entry) = collected
+            .pages
+            .iter()
+            .find(|page| page.url.as_str() == page.normalize_site_url(&opts.url))
+        {
+            value["robotsTxtContent"] = json!(entry.robots_txt);
+            value["sitemapUrls"] = json!(entry.sitemap_urls);
+        }
     }
     let path = dir.join(format!("{id}.json"));
     let temporary = dir.join(format!(".{id}.tmp"));
@@ -128,6 +140,13 @@ pub fn load_value(v: &Value) -> Result<(AuditOptions, Collected)> {
     opts.crawl = true;
     let target = validate_url(&opts.url)?;
     let fetcher = Fetcher::new(&target, opts.timeout);
+    let filters = v["config"]
+        .get("crawler")
+        .map(crate::url_filter::UrlFilterOptions::from_crawler_config)
+        .unwrap_or_default();
+    let sitemap_urls = std::sync::Arc::new(serde_json::from_value::<Vec<String>>(
+        v.get("sitemapUrls").cloned().unwrap_or_else(|| json!([])),
+    )?);
     let mut pages = Vec::new();
     for p in v["pages"]
         .as_array()
@@ -156,11 +175,18 @@ pub fn load_value(v: &Value) -> Result<(AuditOptions, Collected)> {
             redirect_chain: p["redirectChain"].as_array().cloned().unwrap_or_default(),
         };
         let mut c = Context::from_page(fetched, fetcher.clone());
+        c.url_filter_options = filters.clone();
         c.cookies = p["cookies"].as_array().cloned();
-        c.robots_txt = p["robotsTxtContent"].as_str().map(str::to_owned);
+        c.robots_txt = p["robotsTxtContent"]
+            .as_str()
+            .or_else(|| v["robotsTxtContent"].as_str())
+            .map(str::to_owned);
         c.sitemap_content = p["sitemapContent"].as_str().map(std::sync::Arc::from);
-        c.sitemap_urls =
-            serde_json::from_value(p.get("sitemapUrls").cloned().unwrap_or_else(|| json!([])))?;
+        c.sitemap_urls = if let Some(urls) = p.get("sitemapUrls") {
+            serde_json::from_value(urls.clone())?
+        } else {
+            sitemap_urls.clone()
+        };
         c.sitemap_entries = p["sitemapEntries"]
             .as_array()
             .cloned()
@@ -189,20 +215,22 @@ pub fn load_value(v: &Value) -> Result<(AuditOptions, Collected)> {
         .as_u64()
         .or_else(|| v["stats"]["errorCount"].as_u64())
         .unwrap_or(0) as usize;
-    let records = v["pages"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .map(|p| {
-            let mut p = p.clone();
-            p["statusCode"] = p
-                .get("statusCode")
-                .or_else(|| p.get("status"))
-                .cloned()
-                .unwrap_or(json!(200));
-            p
-        })
-        .collect();
+    let records = v["pageRecords"].as_array().cloned().unwrap_or_else(|| {
+        v["pages"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|p| {
+                let mut p = p.clone();
+                p["statusCode"] = p
+                    .get("statusCode")
+                    .or_else(|| p.get("status"))
+                    .cloned()
+                    .unwrap_or(json!(200));
+                p
+            })
+            .collect()
+    });
     Ok((
         opts,
         Collected {

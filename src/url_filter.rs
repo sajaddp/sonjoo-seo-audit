@@ -24,6 +24,25 @@ impl Default for UrlFilterOptions {
         }
     }
 }
+impl UrlFilterOptions {
+    pub(crate) fn from_crawler_config(config: &serde_json::Value) -> Self {
+        let array = |key: &str| {
+            config[key]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(serde_json::Value::as_str)
+                .map(str::to_owned)
+                .collect()
+        };
+        Self {
+            include: array("include"),
+            exclude: array("exclude"),
+            allow_query_params: array("allow_query_params"),
+            drop_query_prefixes: array("drop_query_prefixes"),
+        }
+    }
+}
 #[derive(Clone, Debug)]
 pub struct UrlFilter {
     options: UrlFilterOptions,

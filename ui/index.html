@@ -6,6 +6,7 @@
   <meta name="theme-color" content="#f2f5fb">
   <title>Sonjoo — Free SEO Audit</title>
   <link rel="stylesheet" href="/ui.css">
+  <script src="/explorer.js" defer></script>
   <script src="/ui.js" defer></script>
 </head>
 <body>
@@ -34,23 +35,44 @@
       <div class="workspace-grid">
         <div class="workspace-form">
           <form id="audit-form" class="panel form">
-            <label class="field-label" for="address">Website URL</label>
+            <label class="field-label" id="address-label" for="address">Website URL</label>
             <div class="entry">
               <input type="url" id="address" name="url" placeholder="https://example.com" required>
               <button type="submit" class="primary" id="run-audit">Run audit</button>
             </div>
+            <details id="url-list-mode" class="settings">
+              <summary>Audit a URL list</summary>
+              <label class="filter-control">URLs, one per line
+                <textarea id="url-list" rows="4" placeholder="https://example.com/page"></textarea>
+              </label>
+              <label class="filter-control">Or import a CSV
+                <input id="url-file" type="file" accept=".csv,text/csv">
+              </label>
+              <p class="muted">CSV files can use a URL header. Sonjoo follows redirects for each submitted URL.</p>
+              <div id="list-run" class="actions"></div>
+            </details>
             <label class="question-option">AEO question <span class="muted">(optional)</span>
               <input type="text" id="question" maxlength="500" placeholder="What should this page answer?">
             </label>
             <fieldset class="settings">
               <legend>Audit settings</legend>
               <div class="setting-grid">
-                <label class="setting-choice"><input id="crawl" type="checkbox" checked> <span>Crawl linked pages</span></label>
+                <label class="setting-choice" id="crawl-choice"><input id="crawl" type="checkbox" checked> <span>Crawl linked pages</span></label>
                 <label class="limit-setting" id="page-limit"><span>Page limit</span> <input id="max-pages" type="number" min="1" max="1000" value="10" required></label>
                 <label class="setting-choice" id="render-option" hidden><input id="render" type="checkbox"> <span>Render with Chromium</span></label>
                 <label class="setting-choice"><input id="save" type="checkbox" checked> <span>Save to history</span></label>
               </div>
             </fieldset>
+            <details id="advanced" class="settings">
+              <summary>Advanced settings</summary>
+              <div class="setting-grid">
+                <label class="filter-control" id="concurrency-option">Crawl concurrency<input id="concurrency" type="number" min="1" max="20" value="3"></label>
+                <label class="filter-control">Request timeout (ms)<input id="request-timeout" type="number" min="1000" max="120000" value="30000"></label>
+                <label class="filter-control" id="duration-option">Crawl time limit (seconds)<input id="max-duration" type="number" min="10" max="3600" placeholder="No limit"></label>
+                <label class="setting-choice" id="mobile-option" hidden><input id="mobile" type="checkbox"> <span>Mobile parity</span></label>
+                <label class="setting-choice" id="interaction-option" hidden><input id="interaction" type="checkbox"> <span>Simulate interaction</span></label>
+              </div>
+            </details>
           </form>
           <div id="activity" class="panel activity" hidden>
             <p id="progress" role="status"></p>
@@ -117,6 +139,61 @@
         <div id="fix-losses"></div>
         <ol id="fix-items"></ol>
       </details>
+      <details class="report-panel panel" id="crawl-explorer" hidden>
+        <summary>Crawl Explorer</summary>
+        <p id="crawl-notice" class="muted" role="status"></p>
+        <div id="crawl-list-view">
+          <form class="explorer-filters" id="crawl-filters">
+            <label class="filter-control">HTTP status<input name="status" inputmode="numeric" pattern="[1-5][0-9]{2}" placeholder="All"></label>
+            <div class="filter-control">
+              <label for="crawl-indexability">Indexability</label>
+              <select name="indexability" id="crawl-indexability">
+                <option value="">All</option><option value="indexable">Indexable</option>
+                <option value="noindex">Noindex</option><option value="robots-blocked">Blocked by robots.txt</option>
+                <option value="canonical-elsewhere">Canonical elsewhere</option><option value="redirect">Redirect</option>
+                <option value="http-status">HTTP status</option><option value="non-html">Non-HTML or empty</option>
+                <option value="not-fetched">Not fetched</option>
+              </select>
+            </div>
+            <label class="filter-control">Canonical target<input name="canonical" type="search" placeholder="Any canonical"></label>
+            <label class="filter-control">URL path<input name="path" type="search" placeholder="Any path"></label>
+            <div class="filter-control"><label for="crawl-source">Discovery source</label><select name="source" id="crawl-source"><option value="">All</option></select></div>
+            <label class="setting-choice"><input name="orphans" type="checkbox" value="true"> <span>Orphan candidates</span></label>
+            <div class="actions"><button type="submit">Apply filters</button><button type="reset">Clear</button></div>
+          </form>
+          <div class="actions" id="crawl-exports" hidden>
+            <a class="button" id="crawl-urls-csv">URL rows CSV</a>
+            <a class="button" id="crawl-broken-csv">Broken-link inlinks CSV</a>
+          </div>
+          <div class="table-scroll" tabindex="0" role="region" aria-label="Crawl URLs">
+            <table id="crawl-table">
+              <thead><tr><th scope="col">URL</th><th scope="col">HTTP</th><th scope="col">Final URL</th><th scope="col">Canonical</th><th scope="col">Indexability</th><th scope="col">Discovery</th><th scope="col">Depth</th></tr></thead>
+              <tbody></tbody>
+            </table>
+          </div>
+          <nav class="actions" aria-label="Crawl pages">
+            <button type="button" id="crawl-previous" disabled>Previous URLs</button>
+            <button type="button" id="crawl-next" disabled>Next URLs</button>
+          </nav>
+          <details id="crawl-invalid" hidden><summary>Invalid input rows</summary><ul></ul></details>
+          <details id="crawl-comparison" hidden>
+            <summary>Compare crawls</summary>
+            <div class="filter-control"><label for="crawl-against">Baseline crawl</label><select id="crawl-against"><option value="">Choose a saved crawl</option></select></div>
+            <div id="crawl-changes" aria-live="polite"></div>
+          </details>
+        </div>
+        <div id="crawl-url-view" hidden>
+          <button type="button" id="crawl-return">Back to URL list</button>
+          <h3 id="crawl-url-title" tabindex="-1"></h3>
+          <dl id="crawl-url-facts"></dl>
+          <div id="crawl-url-links"></div>
+        </div>
+      </details>
+      <details class="report-panel panel" id="audit-comparison" hidden>
+        <summary>Compare audits</summary>
+        <div class="filter-control"><label for="audit-against">Baseline audit</label><select id="audit-against"><option value="">Choose a saved audit</option></select></div>
+        <div id="audit-changes" aria-live="polite"></div>
+      </details>
       <div class="findings-head">
         <h2>Findings</h2>
         <p id="findings-count" role="status"></p>
@@ -152,6 +229,11 @@
         <h1 id="history-title">Audit history</h1>
       </header>
       <p id="history-loading" class="route-status" role="status" hidden>Loading saved reports…</p>
+      <details class="report-panel panel" id="score-history" hidden>
+        <summary>Domain score history</summary>
+        <div class="filter-control"><label for="history-domain">Domain</label><select id="history-domain"></select></div>
+        <div id="history-chart" aria-live="polite"></div>
+      </details>
       <div class="panel history">
         <div id="history-head" class="history-head" hidden><span>Website</span><span class="history-pages">Pages</span><span>Audit score</span></div>
         <div id="history-items"></div>

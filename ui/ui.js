@@ -25,6 +25,7 @@ async function api(path, options) {
   if (!response.ok) {
     const failure = new Error(data.error?.message ?? `Request failed (HTTP ${response.status}).`);
     failure.status = response.status;
+    failure.details = data.error?.details;
     throw failure;
   }
   return data;
@@ -194,6 +195,7 @@ function addPageResults(content, row) {
 
 function buildFinding({ row, name, metadata }) {
   const finding = node('details', undefined, 'finding');
+  finding.id = `finding-${row.ruleId}`;
   const title = node('summary');
   const status = reportStatus(row);
   title.append(
@@ -209,6 +211,11 @@ function buildFinding({ row, name, metadata }) {
     if (!finding.open || finding.childElementCount > 1) return;
     const content = node('div', undefined, 'finding-content');
     content.append(node('p', row.message ?? ''));
+    if (reportBase.startsWith('/api/audits/')) {
+      const direct = node('a', 'Link to this finding');
+      direct.href = '#' + finding.id;
+      content.append(direct);
+    }
     const recommendation = row.details?.recommendation ?? row.details?.suggestion ?? metadata?.fix;
     if (recommendation && row.status !== 'pass') {
       content.append(node('p', 'How to fix it', 'finding-label'), node('p', recommendation));
@@ -445,6 +452,25 @@ function searchText(value) {
   return value.toLocaleLowerCase().replace(/e[- ]+e[- ]+a[- ]+t/g, 'eeat');
 }
 
+function openFinding() {
+  if (!location.hash.startsWith('#finding-')) return;
+  const id = location.hash.slice(1);
+  if (!reportGroups.some((group) => group.rows.some(({ row }) => `finding-${row.ruleId}` === id))) return;
+  let finding = byId(id);
+  if (!finding) {
+    byId('status-filter').value = 'all';
+    byId('category-filter').value = '';
+    byId('finding-search').value = '';
+    renderFindings();
+    finding = byId(id);
+  }
+  finding.closest('.category').open = true;
+  finding.open = true;
+  finding.querySelector('summary').focus();
+  finding.scrollIntoView({ block: 'start' });
+}
+window.addEventListener('hashchange', openFinding);
+
 function showReport(detail, base, retained) {
   const report = detail.result;
   const metadata = detail.ruleMetadata ?? {};
@@ -493,6 +519,10 @@ function showReport(detail, base, retained) {
   repeatOptions.set('save', run.save ?? !retained);
   if (run.question) repeatOptions.set('question', run.question);
   if (run.crawl && Number.isInteger(run.maxPages)) repeatOptions.set('maxPages', run.maxPages);
+  for (const key of ['concurrency', 'timeout', 'maxDuration', 'mobile', 'simulateInteraction']) {
+    if (run[key] != null) repeatOptions.set(key, run[key]);
+  }
+  if (report.extras?.crawlIndex?.scope?.mode === 'list') repeatOptions.set('fromList', base);
   byId('repeat').href = `/run?${repeatOptions}`;
   byId('save-result').hidden = !retained;
   byId('save-result').onclick = async () => {
@@ -519,6 +549,9 @@ function showReport(detail, base, retained) {
   renderFindings();
   document.title = 'Audit report — Sonjoo';
   show('report');
+  mountExplorer(base, report.extras?.crawlIndex, retained);
+  if (!retained) mountComparison('audit-comparison', 'audit-against', 'audit-changes', base, false, auditComparison);
+  openFinding();
 }
 
 async function loadHistory() {
@@ -613,19 +646,42 @@ function drawCrawlScope(pageLimit) {
 }
 
 function syncCrawlScope() {
-  const crawl = byId('crawl').checked;
+  const list = byId('url-list-mode').open;
+  const crawl = list || byId('crawl').checked;
+  byId('address').hidden = list;
+  byId('address').disabled = list;
+  byId('address-label').hidden = list;
+  const button = byId('run-audit');
+  if (list && button.parentElement.id !== 'list-run') byId('list-run').append(button);
+  else if (!list && button.parentElement.id === 'list-run') byId('address').after(button);
+  byId('crawl-choice').hidden = list;
   const input = byId('max-pages');
-  byId('page-limit').hidden = !crawl;
-  input.disabled = !crawl;
+  byId('page-limit').hidden = !crawl || list;
+  input.disabled = !crawl || list;
+  for (const [control, field] of [['concurrency-option', 'concurrency'], ['duration-option', 'max-duration']]) {
+    byId(control).hidden = !crawl;
+    byId(field).disabled = !crawl;
+  }
+  const singleRender = !crawl && !byId('render-option').hidden && byId('render').checked;
+  for (const [control, field] of [['mobile-option', 'mobile'], ['interaction-option', 'interaction']]) {
+    byId(control).hidden = !singleRender;
+    byId(field).disabled = !singleRender;
+  }
   const pageLimit = !crawl ? 1 : input.validity.valid ? input.valueAsNumber : 0;
-  byId('scope-mode').textContent = crawl ? 'Linked pages' : 'Single page';
-  byId('scope-limit').textContent = pageLimit || '—';
-  byId('scope-unit').textContent = crawl ? 'page limit' : 'page';
-  byId('scope-description').textContent = crawl ? 'Follows links on the same site.' : 'Checks the URL you enter.';
+  byId('scope-mode').textContent = list ? 'URL list' : crawl ? 'Linked pages' : 'Single page';
+  byId('scope-limit').textContent = list ? 'URL list' : pageLimit || '—';
+  byId('scope-unit').textContent = list ? 'submitted URLs' : crawl ? 'page limit' : 'page';
+  byId('scope-description').textContent = list ? 'Checks each submitted URL.' : crawl ? 'Follows links on the same site.' : 'Checks the URL you enter.';
   drawCrawlScope(Math.max(1, pageLimit));
 }
 
 byId('crawl').addEventListener('change', syncCrawlScope);
+byId('render').addEventListener('change', syncCrawlScope);
+byId('url-list-mode').addEventListener('toggle', syncCrawlScope);
+byId('url-list').addEventListener('input', () => { byId('url-file').value = ''; });
+byId('url-file').addEventListener('change', () => {
+  if (byId('url-file').files.length) byId('url-list').value = '';
+});
 byId('max-pages').addEventListener('input', syncCrawlScope);
 byId('audit-form').addEventListener('submit', async (event) => {
   event.preventDefault();
@@ -638,11 +694,28 @@ byId('audit-form').addEventListener('submit', async (event) => {
     crawl: byId('crawl').checked,
     measureCwv: byId('render').checked,
     save: byId('save').checked,
+    timeout: byId('request-timeout').valueAsNumber || 30000,
   };
   const question = byId('question').value.trim();
   if (question) options.question = question;
   if (options.crawl) options.maxPages = byId('max-pages').valueAsNumber;
   try {
+    if (byId('url-list-mode').open) {
+      const file = byId('url-file').files[0];
+      if (file?.size > 2 * 1024 * 1024) throw new Error('Choose a CSV file smaller than 2 MiB.');
+      options.urlList = file ? await file.text() : byId('url-list').value;
+      options.listFormat = file ? 'csv' : 'text';
+      options.crawl = true;
+      delete options.maxPages;
+    }
+    if (options.crawl) {
+      options.concurrency = byId('concurrency').valueAsNumber || 3;
+      const duration = byId('max-duration').valueAsNumber;
+      if (duration) options.maxDuration = duration;
+    } else if (options.measureCwv) {
+      options.mobile = byId('mobile').checked;
+      options.simulateInteraction = byId('interaction').checked;
+    }
     const { runId } = await api('/api/runs', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -650,7 +723,8 @@ byId('audit-form').addEventListener('submit', async (event) => {
     });
     await watchRun(runId);
   } catch (failure) {
-    error(failure.message);
+    const rows = failure.details?.invalidRows ?? [];
+    error([failure.message, ...rows.slice(0, 5).map((row) => `Row ${row.row} · ${row.value}`)].join(' '));
   } finally {
     submit.disabled = false;
   }
@@ -676,6 +750,7 @@ async function initialize() {
     document.title = 'Reports — Sonjoo';
     show('history');
     await loadHistory();
+    mountScoreHistory().catch((failure) => error(failure.message));
     return;
   }
   const match = path.match(/^\/(audits|runs)\/([a-z0-9-]+)\/?$/);
@@ -710,6 +785,21 @@ async function initialize() {
   byId('question').value = options.get('question') ?? '';
   byId('crawl').checked = options.get('crawl') !== 'false';
   byId('save').checked = options.get('save') !== 'false';
+  for (const [key, id] of [['concurrency', 'concurrency'], ['timeout', 'request-timeout'], ['maxDuration', 'max-duration']]) {
+    if (options.has(key)) byId(id).value = options.get(key);
+  }
+  byId('mobile').checked = options.get('mobile') === 'true';
+  byId('interaction').checked = options.get('simulateInteraction') === 'true';
+  const source = options.get('fromList');
+  if (source && /^\/api\/(audits|runs)\/[0-9-]+-[a-z0-9]+$/.test(source)) {
+    try {
+      const { scope } = await api(source + '/crawl?limit=1');
+      byId('url-list-mode').open = true;
+      byId('url-list').value = scope.seeds.join('\n');
+    } catch (failure) {
+      error(failure.message);
+    }
+  }
   const maxPages = Number(options.get('maxPages'));
   if (Number.isInteger(maxPages) && maxPages >= 1 && maxPages <= 1000) {
     byId('max-pages').value = maxPages;
@@ -725,6 +815,7 @@ async function initialize() {
   const canRender = info.capabilities?.browserRender === true;
   byId('render-option').hidden = !canRender;
   byId('render').checked = canRender && options.get('render') === 'true';
+  syncCrawlScope();
   const current = await api('/api/runs/current');
   if (current.run?.runId) await watchRun(current.run.runId);
 }

@@ -37,6 +37,7 @@ pub struct CrawlOptions {
     pub user_agent: String,
     pub collect_sitemap: bool,
     pub resume: Option<Value>,
+    pub seed_urls: Vec<String>,
 }
 impl Default for CrawlOptions {
     fn default() -> Self {
@@ -56,6 +57,7 @@ impl Default for CrawlOptions {
             user_agent: crate::AUDIT_USER_AGENT.into(),
             collect_sitemap: false,
             resume: None,
+            seed_urls: vec![],
         }
     }
 }
@@ -564,6 +566,7 @@ pub fn crawl_with_renderer(
     let start = crate::context::validate_url(start_url)?;
     let filter = UrlFilter::new(options.filter.clone())?;
     let entry = filter.normalize_url(start_url);
+    let list = !options.seed_urls.is_empty();
     let mut effective_start = options
         .resume
         .as_ref()
@@ -615,6 +618,7 @@ pub fn crawl_with_renderer(
     let mut pages = vec![];
     let mut records = vec![];
     let mut errors = vec![];
+    let mut list_policies = HashMap::new();
     if let Some(snapshot) = &options.resume {
         for p in snapshot["pages"].as_array().into_iter().flatten() {
             let Some(raw) = p["url"].as_str() else {
@@ -684,12 +688,48 @@ pub fn crawl_with_renderer(
             }
         }
     }
-    if !visited.contains(&entry) {
+    if list {
+        for seed in &options.seed_urls {
+            let url = filter.normalize_url(seed);
+            if !visited.insert(url.clone()) {
+                continue;
+            }
+            depths.insert(url.clone(), 0);
+            source(&mut sources, &url, "import");
+            let parsed = crate::context::validate_url(&url)?;
+            let origin = parsed.origin().ascii_serialization();
+            if options.respect_robots && !list_policies.contains_key(&origin) {
+                stopped(&cancel)?;
+                if options.deadline.is_some_and(|d| Instant::now() >= d) {
+                    report["stoppedByDeadline"] = json!(true);
+                } else {
+                    let body = if parsed.origin() == effective_start.origin() {
+                        robots_txt.clone()
+                    } else {
+                        load_robots(&fetcher, &parsed, options.timeout_ms)?
+                    };
+                    let matcher =
+                        RobotsMatcher::new(body.as_deref().unwrap_or(""), &options.user_agent);
+                    list_policies.insert(origin.clone(), (body, matcher));
+                }
+            }
+            if list_policies
+                .get(&origin)
+                .is_some_and(|(_, robots)| !robots.is_allowed(&url))
+            {
+                records.push(json!({"url":url,"blocked":true,"depth":0}));
+            } else {
+                queue.push_back(url);
+            }
+        }
+    } else if !visited.contains(&entry) {
         visited.insert(entry.clone());
         depths.insert(entry.clone(), 0);
         queue.push_front(entry.clone());
     }
-    source(&mut sources, &entry, "entry");
+    if !list {
+        source(&mut sources, &entry, "entry");
+    }
     let pacing = Arc::new(Mutex::new(Pacing {
         next_global: Instant::now(),
         next_host: HashMap::new(),
@@ -844,7 +884,7 @@ pub fn crawl_with_renderer(
                     stopped(&cancel)?;
                     match *result {
                         Err(error) => {
-                            if url == entry {
+                            if url == entry && !list {
                                 fatal = Some(error);
                                 break;
                             }
@@ -906,7 +946,7 @@ pub fn crawl_with_renderer(
                                 let error = json!({"url":url,"error":format!("rate-limited (HTTP {}) after 3 retries",page.status),"rateLimited":true,"statusCode":page.status,"depth":depths.get(&url).copied().unwrap_or(0)});
                                 errors.push(error.clone());
                                 records.push(error);
-                                if url == entry {
+                                if url == entry && !list {
                                     fatal = Some(anyhow!(
                                         "rate-limited: {}",
                                         rate_limited_message(
@@ -926,7 +966,7 @@ pub fn crawl_with_renderer(
                                 state.consecutive_failures = 0;
                                 state.consecutive_backoffs = 0;
                             }
-                            if url == entry && (200..300).contains(&page.status) {
+                            if !list && url == entry && (200..300).contains(&page.status) {
                                 if page.url.origin() != effective_start.origin() {
                                     effective_start = page.url.clone();
                                     hostname = effective_start.host_str().unwrap().to_owned();
@@ -969,16 +1009,18 @@ pub fn crawl_with_renderer(
                                 }
                             }
                             records.push(json!({"url":url,"statusCode":context.status,"depth":depths.get(&url).copied().unwrap_or(0)}));
-                            Discovery {
-                                hostname: &hostname,
-                                filter: &filter,
-                                robots: robots.as_ref(),
-                                visited: &mut visited,
-                                queue: &mut queue,
-                                depth: &mut depths,
-                                sources: &mut sources,
+                            if !list {
+                                Discovery {
+                                    hostname: &hostname,
+                                    filter: &filter,
+                                    robots: robots.as_ref(),
+                                    visited: &mut visited,
+                                    queue: &mut queue,
+                                    depth: &mut depths,
+                                    sources: &mut sources,
+                                }
+                                .discover(&context);
                             }
-                            .discover(&context);
                             pages.push(context);
                         }
                     }
@@ -1050,8 +1092,17 @@ pub fn crawl_with_renderer(
         .collect_sitemap
         .then(|| sitemap::share_inventory(inventory.clone()));
     for context in &mut pages {
-        context.robots_txt = robots_txt.clone();
-        if let Some(inventory) = &shared_inventory {
+        context.robots_txt = if list && context.url.origin() != effective_start.origin() {
+            list_policies
+                .get(&context.url.origin().ascii_serialization())
+                .and_then(|(body, _)| body.clone())
+        } else {
+            robots_txt.clone()
+        };
+        if let Some(inventory) = shared_inventory
+            .as_ref()
+            .filter(|_| !list || context.url.origin() == effective_start.origin())
+        {
             sitemap::apply_inventory(context, inventory);
         }
     }

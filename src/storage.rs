@@ -15,7 +15,6 @@ pub struct Store {
 pub fn home() -> PathBuf {
     std::env::var_os("SONJOO_HOME")
         .or_else(|| std::env::var_os("SEO_AUDIT_HOME"))
-        .or_else(|| std::env::var_os("SEOMATOR_HOME"))
         .map(PathBuf::from)
         .unwrap_or_else(|| {
             let user_home = PathBuf::from(std::env::var_os("HOME").unwrap_or_else(|| ".".into()));
@@ -30,9 +29,8 @@ pub fn home() -> PathBuf {
             .unwrap_or(current)
         })
 }
-pub fn project_roots(directory: &Path) -> [PathBuf; 2] {
-    // Keep existing project data readable while using the new directory for writes.
-    [directory.join(".sonjoo"), directory.join(".seomator")]
+pub fn project_roots(directory: &Path) -> [PathBuf; 1] {
+    [directory.join(".sonjoo")]
 }
 pub fn id() -> String {
     format!(
@@ -130,6 +128,22 @@ impl Store {
         }
         hydrate_reference(&c, id)
     }
+    pub(crate) fn crawl_inventory(&self, id: &str) -> Result<Option<(Value, Value)>> {
+        let c = self.connection()?;
+        let row = c.query_row(
+            "SELECT json_extract(extras_json, '$.crawlIndex'), run_json FROM audits WHERE audit_id=?1",
+            [id],
+            |r| Ok((r.get::<_, Option<String>>(0)?, r.get::<_, Option<String>>(1)?)),
+        ).optional()?;
+        row.and_then(|(inventory, run)| inventory.map(|data| (data, run)))
+            .map(|(data, run)| {
+                Ok((
+                    serde_json::from_str(&data)?,
+                    serde_json::from_str(run.as_deref().unwrap_or("null"))?,
+                ))
+            })
+            .transpose()
+    }
     pub fn list(&self, domain: Option<&str>, limit: usize, offset: usize) -> Result<Vec<Value>> {
         self.list_filtered(domain, None, None, limit, offset)
     }
@@ -186,8 +200,8 @@ impl Store {
             )?;
             tx.commit()?;
         }
-        let mut q=c.prepare("SELECT id,audit_id,domain,project_name,start_url,overall_score,pages_audited,passed_count,warning_count,failed_count,started_at,completed_at,status,source,engine_version FROM audits WHERE (?1 IS NULL OR domain=?1)AND(?2 IS NULL OR project_name=?2)AND(?3 IS NULL OR started_at>=?3)AND(?4 IS NULL OR status=?4)ORDER BY started_at DESC,id DESC LIMIT ?5 OFFSET ?6")?;
-        let rows=q.query_map(params![domain,project,since,status,limit.min(i64::MAX as usize)as i64,offset.min(i64::MAX as usize)as i64],|r|Ok(json!({"id":r.get::<_,i64>(0)?,"auditId":r.get::<_,String>(1)?,"domain":r.get::<_,String>(2)?,"projectName":r.get::<_,Option<String>>(3)?,"startUrl":r.get::<_,String>(4)?,"overallScore":r.get::<_,i64>(5)?,"pagesAudited":r.get::<_,i64>(6)?,"passedCount":r.get::<_,i64>(7)?,"warningCount":r.get::<_,i64>(8)?,"failedCount":r.get::<_,i64>(9)?,"startedAt":iso(&r.get::<_,String>(10)?),"completedAt":r.get::<_,Option<String>>(11)?.map(|s|iso(&s)),"status":r.get::<_,String>(12)?,"source":r.get::<_,Option<String>>(13)?,"engineVersion":r.get::<_,Option<String>>(14)?})))?;
+        let mut q=c.prepare("SELECT id,audit_id,domain,project_name,start_url,overall_score,pages_audited,passed_count,warning_count,failed_count,started_at,completed_at,status,source,engine_version,json_type(extras_json,'$.crawlIndex')='object' FROM audits WHERE (?1 IS NULL OR domain=?1)AND(?2 IS NULL OR project_name=?2)AND(?3 IS NULL OR started_at>=?3)AND(?4 IS NULL OR status=?4)ORDER BY started_at DESC,id DESC LIMIT ?5 OFFSET ?6")?;
+        let rows=q.query_map(params![domain,project,since,status,limit.min(i64::MAX as usize)as i64,offset.min(i64::MAX as usize)as i64],|r|{let mut row=json!({"id":r.get::<_,i64>(0)?,"auditId":r.get::<_,String>(1)?,"domain":r.get::<_,String>(2)?,"projectName":r.get::<_,Option<String>>(3)?,"startUrl":r.get::<_,String>(4)?,"overallScore":r.get::<_,i64>(5)?,"pagesAudited":r.get::<_,i64>(6)?,"passedCount":r.get::<_,i64>(7)?,"warningCount":r.get::<_,i64>(8)?,"failedCount":r.get::<_,i64>(9)?,"startedAt":iso(&r.get::<_,String>(10)?),"completedAt":r.get::<_,Option<String>>(11)?.map(|s|iso(&s)),"status":r.get::<_,String>(12)?,"source":r.get::<_,Option<String>>(13)?,"engineVersion":r.get::<_,Option<String>>(14)?});if r.get::<_,Option<bool>>(15)?.unwrap_or(false){row["hasCrawlInventory"]=json!(true);}Ok(row)})?;
         Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
     }
     pub fn delete(&self, id: &str) -> Result<bool> {
@@ -305,6 +319,17 @@ impl Store {
         Ok(out)
     }
     pub fn compare(&self, current: &str, against: Option<&str>) -> Result<Value> {
+        self.compare_audits(current, against, false)
+    }
+    pub(crate) fn compare_dashboard(&self, current: &str, against: Option<&str>) -> Result<Value> {
+        self.compare_audits(current, against, true)
+    }
+    fn compare_audits(
+        &self,
+        current: &str,
+        against: Option<&str>,
+        profiles: bool,
+    ) -> Result<Value> {
         let current_meta = self
             .list(None, 1000000, 0)?
             .into_iter()
@@ -320,7 +345,13 @@ impl Store {
         .ok_or_else(|| anyhow!("No earlier audit of this domain"))?;
         let a = self.detail(current)?;
         let b = self.detail(baseline["auditId"].as_str().unwrap())?;
-        Ok(compare_details(a, b, current_meta, baseline))
+        let differences =
+            profiles.then(|| compare_run_profiles(&b["audit"]["run"], &a["audit"]["run"]));
+        let mut result = compare_details(a, b, current_meta, baseline);
+        if let Some(differences) = differences {
+            result["measurementDifferences"] = json!(differences);
+        }
+        Ok(result)
     }
 }
 fn summary(n: i64, id: &str, domain: &str, source: &str, result: &Value) -> Value {
@@ -375,6 +406,9 @@ fn audit_data(mut raw: Value, meta: Value, aggregate: bool) -> Value {
         .collect::<HashMap<_, _>>();
     if aggregate {
         crate::reports::summary::prepare(&mut raw);
+        if let Some(index) = raw.pointer_mut("/extras/crawlIndex") {
+            *index = json!({"available":true,"coverage":index["coverage"],"scope":{"mode":index["scope"]["mode"]}});
+        }
         let cats = raw["categoryResults"].as_array_mut().unwrap();
         let total_cat_weight = cats
             .iter()
@@ -831,7 +865,7 @@ fn domain_for_url(raw: &str) -> Result<String> {
         .to_ascii_lowercase();
     Ok(host.strip_prefix("www.").unwrap_or(&host).to_owned())
 }
-fn scrub_url(raw: &str) -> String {
+pub(crate) fn scrub_url(raw: &str) -> String {
     if let Ok(mut url) = url::Url::parse(raw) {
         if !url.username().is_empty() || url.password().is_some() {
             let _ = url.set_username("");
@@ -1217,6 +1251,10 @@ pub fn compare_run_profiles(previous: &Value, current: &Value) -> Vec<Value> {
         ("enableRules", "enabled rules", true),
         ("disableRules", "disabled rules", true),
         ("maxPages", "page limit", false),
+        ("concurrency", "crawl concurrency", false),
+        ("timeout", "request timeout", false),
+        ("maxDuration", "crawl time limit", false),
+        ("crawlFilters", "crawl URL filters", false),
         ("staging", "staging mode", true),
         ("ruleOptions", "rule options", true),
     ]

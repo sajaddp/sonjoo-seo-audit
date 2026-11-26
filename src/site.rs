@@ -45,7 +45,7 @@ fn resolve_redirect(raw: &str, redirects: &HashMap<String, String>) -> String {
     current.to_owned()
 }
 
-fn canonical(context: &Context) -> Option<String> {
+pub(crate) fn canonical(context: &Context) -> Option<String> {
     let base = context.document_url();
     if let Some(raw) = context.attr("link[rel=canonical]", "href") {
         return base.join(&raw).ok().map(|url| url.to_string());

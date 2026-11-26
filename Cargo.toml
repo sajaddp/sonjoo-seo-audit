@@ -38,6 +38,7 @@ unicode-width = "0.2"
 
 icu_collator = "2"
 icu_locale = "2"
+csv = "1"
 
 [dev-dependencies]
 brotli = "8"

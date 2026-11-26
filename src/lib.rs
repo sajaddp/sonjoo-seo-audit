@@ -3,6 +3,7 @@ pub const AUDIT_USER_AGENT: &str = concat!("Sonjoo/", env!("CARGO_PKG_VERSION"))
 
 pub mod context;
 pub mod engine;
+mod explorer;
 pub mod reports;
 pub mod rules;
 pub mod server;
