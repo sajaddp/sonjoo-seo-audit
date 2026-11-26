@@ -45,10 +45,10 @@
 - [ ] Implement the **Sonjoo Crawl Benchmark Lab** as specified in
   [CRAWL_BENCHMARK.md](CRAWL_BENCHMARK.md). Generate deterministic local sites,
   measure production crawl and audit throughput, resource consumption,
-  correctness and recovery, and publish reproducible supported-scale baselines.
-  Add opt-in stress benchmarks and regression comparisons; keep unsupported
-  capacity tiers explicit and validate them after the required frontier and
-  product-limit changes.
+  correctness and recovery, and publish reproducible baselines for the fixed
+  100-, 1,000- and 10,000-page tiers. Enforce a hard maximum of 10,000 page
+  records per run, reject out-of-range workloads, and add opt-in benchmark
+  execution and regression comparisons.
 
 ## P1 — Crawl Explorer
 
@@ -101,9 +101,10 @@
 - [ ] Add optional local crawl schedules for saved sites. Record the schedule,
   prevent overlapping runs for one site, and surface missed runs and regressions
   in history.
-- [ ] Support large, resumable crawls with a disk-backed frontier. Verify a local
-  crawl above 1,000 URLs can stop and resume without losing completed URLs or
-  duplicating requests for completed pages.
+- [ ] Support resumable crawls with a disk-backed frontier within the
+  10,000-page maximum crawl budget. Verify a 10,000-page local crawl can stop
+  and resume without losing durably completed URLs or duplicating their page
+  collection requests.
 - [ ] Add light and dark dashboard themes with a system preference default and
   a manual override. Check contrast and keyboard focus in both themes.
 
