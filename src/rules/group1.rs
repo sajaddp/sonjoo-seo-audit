@@ -2939,16 +2939,28 @@ fn page_restricts_indexing(p: &Value, restriction: &str) -> bool {
             })
 }
 fn target_robots_permission(c: &Context, url: &str) -> Option<bool> {
-    let policy = c.robots_txt.as_deref()?;
     let target = Url::parse(url).ok()?;
-    (target.origin() == c.document_url().origin())
-        .then(|| crate::engine::robots_allowed(policy, &target, "Googlebot"))
+    if target.origin() != c.document_url().origin() {
+        return None;
+    }
+    if let Some(policy) = c.robots_txt.as_deref() {
+        return Some(crate::engine::robots_allowed(policy, &target, "Googlebot"));
+    }
+    // Google treats a 4xx response other than rate limiting as absent robots policy.
+    matches!(c.robots_response_status, Some(400..=428 | 430..=499)).then_some(true)
+}
+
+fn page_response_is_observed(page: &Value) -> bool {
+    page["blocked"] != true
+        && page["error"].is_null()
+        && page["statusCode"].as_u64().map_or_else(
+            || page["html"].is_string(),
+            |status| (200..300).contains(&status),
+        )
 }
 
 fn page_is_observed(page: &Value) -> bool {
-    page["statusCode"]
-        .as_u64()
-        .is_none_or(|status| (200..300).contains(&status))
+    page_response_is_observed(page)
         && page["html"]
             .as_str()
             .is_some_and(|html| !html.trim().is_empty())
@@ -3463,7 +3475,7 @@ fn crawl_cross(c: &Context, o: &mut Vec<Value>) {
                 let blocked = if check_robots {
                     target_robots_permission(c, target).map(|allowed| !allowed)
                 } else {
-                    find_page(c, target).filter(|page| page_is_observed(page)).map(page_ni)
+                    find_page(c, target).filter(|page| page_response_is_observed(page)).map(page_ni)
                 };
                 match blocked {
                     Some(true) => {
@@ -3546,7 +3558,7 @@ fn crawl_cross(c: &Context, o: &mut Vec<Value>) {
                 target_robots_permission(c, u).map(|allowed| !allowed)
             } else {
                 find_page(c, u)
-                    .filter(|page| page_is_observed(page))
+                    .filter(|page| page_response_is_observed(page))
                     .map(|page| {
                         if id.ends_with("noindex") {
                             page_ni(page)

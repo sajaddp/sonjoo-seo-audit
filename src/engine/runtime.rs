@@ -268,11 +268,9 @@ pub fn collect_pages_with_journal(
     validate_entry(&context)?;
     context.now = Some(started_at);
     context.collect_tls = true;
-    context.robots_txt = context
-        .fetch_url(url.join("/robots.txt")?.as_str())
-        .ok()
-        .filter(|p| p.status == 200)
-        .map(|p| p.html);
+    let robots = context.fetch_url(url.join("/robots.txt")?.as_str()).ok();
+    context.robots_response_status = robots.as_ref().map(|page| page.status);
+    context.robots_txt = robots.filter(|p| p.status == 200).map(|p| p.html);
     aborted(&cancel)?;
     let sitemap = crate::sitemap::fetch_sitemap(
         &context.fetcher,

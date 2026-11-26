@@ -88,7 +88,7 @@ impl Default for RequestOptions {
 }
 
 /// A traversal error with enough evidence to diagnose a loop in a crawl.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct RedirectLoop(pub Vec<Value>);
 
 impl std::fmt::Display for RedirectLoop {
@@ -99,12 +99,41 @@ impl std::fmt::Display for RedirectLoop {
 
 impl std::error::Error for RedirectLoop {}
 
+#[derive(Clone)]
+enum MemoError {
+    RedirectLoop(RedirectLoop),
+    BodyLimitExceeded(BodyLimitExceeded),
+    Message(String),
+}
+
+impl From<&anyhow::Error> for MemoError {
+    fn from(error: &anyhow::Error) -> Self {
+        if let Some(loop_error) = error.downcast_ref::<RedirectLoop>() {
+            Self::RedirectLoop(loop_error.clone())
+        } else if let Some(limit) = BodyLimitExceeded::from_error(error) {
+            Self::BodyLimitExceeded(limit.clone())
+        } else {
+            Self::Message(error.to_string())
+        }
+    }
+}
+
+impl From<MemoError> for anyhow::Error {
+    fn from(error: MemoError) -> Self {
+        match error {
+            MemoError::RedirectLoop(error) => Self::new(error),
+            MemoError::BodyLimitExceeded(error) => Self::new(error),
+            MemoError::Message(message) => Self::msg(message),
+        }
+    }
+}
+
 pub trait StatusCache: Send + Sync {
     fn get(&self, url: &str) -> Option<u16>;
     fn set(&self, url: &str, status: u16);
 }
 struct MemoEntry<T> {
-    value: Mutex<Option<std::result::Result<T, String>>>,
+    value: Mutex<Option<std::result::Result<T, MemoError>>>,
     ready: Condvar,
 }
 type Memo<T> = Mutex<HashMap<String, Arc<MemoEntry<T>>>>;
@@ -636,7 +665,7 @@ impl Fetcher {
                 .value
                 .lock()
                 .map_err(|_| anyhow!("HTTP memo poisoned"))? =
-                Some(result.as_ref().cloned().map_err(|e| e.to_string()));
+                Some(result.as_ref().cloned().map_err(MemoError::from));
             entry.ready.notify_all();
             if result.as_ref().is_err_and(|e| {
                 e.to_string().contains("aborted:") || e.to_string().contains("abandoned:")
@@ -654,7 +683,7 @@ impl Fetcher {
             loop {
                 self.check(deadline)?;
                 if let Some(value) = &*value {
-                    return value.clone().map_err(anyhow::Error::msg);
+                    return value.clone().map_err(anyhow::Error::from);
                 }
                 value = entry
                     .ready
@@ -1344,10 +1373,23 @@ async fn resolve_addresses(
         .map(|ip| SocketAddr::new(ip, port))
         .collect())
 }
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct BodyLimitExceeded {
     pub limit: usize,
     pub decoded: bool,
+}
+
+impl BodyLimitExceeded {
+    pub(crate) fn from_error(error: &anyhow::Error) -> Option<&Self> {
+        error.chain().find_map(|cause| {
+            cause.downcast_ref::<Self>().or_else(|| {
+                cause
+                    .downcast_ref::<std::io::Error>()?
+                    .get_ref()?
+                    .downcast_ref::<Self>()
+            })
+        })
+    }
 }
 
 impl std::fmt::Display for BodyLimitExceeded {

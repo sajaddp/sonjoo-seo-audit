@@ -495,7 +495,13 @@ fn wait_turn(
         std::thread::sleep((allowed - now).min(Duration::from_millis(20)));
     }
 }
-fn load_robots(fetcher: &Fetcher, start: &Url, timeout_ms: u64) -> Result<Option<String>> {
+#[derive(Clone, Default)]
+struct RobotsResource {
+    body: Option<String>,
+    status: Option<u16>,
+}
+
+fn load_robots(fetcher: &Fetcher, start: &Url, timeout_ms: u64) -> Result<RobotsResource> {
     match fetcher.request(
         start.join("/robots.txt")?.as_str(),
         RequestOptions {
@@ -505,9 +511,12 @@ fn load_robots(fetcher: &Fetcher, start: &Url, timeout_ms: u64) -> Result<Option
             ..Default::default()
         },
     ) {
-        Ok(page) if (200..300).contains(&page.status) => Ok(Some(page.html)),
+        Ok(page) => Ok(RobotsResource {
+            body: (200..300).contains(&page.status).then_some(page.html),
+            status: Some(page.status),
+        }),
         Err(error) if fetcher.cancelled() => Err(error),
-        _ => Ok(None),
+        Err(_) => Ok(RobotsResource::default()),
     }
 }
 fn apply_crawl_delay(
@@ -646,14 +655,17 @@ pub(crate) fn crawl_with_journal(
         .and_then(|url| crate::context::validate_url(url).ok())
         .unwrap_or(start);
     let mut hostname = effective_start.host_str().unwrap().to_owned();
-    let mut robots_txt = if options.respect_robots || options.collect_sitemap {
+    let mut robots_resource = if options.respect_robots || options.collect_sitemap {
         load_robots(&fetcher, &effective_start, options.timeout_ms)?
     } else {
-        None
+        RobotsResource::default()
     };
-    let mut robots = options
-        .respect_robots
-        .then(|| RobotsMatcher::new(robots_txt.as_deref().unwrap_or(""), &options.user_agent));
+    let mut robots = options.respect_robots.then(|| {
+        RobotsMatcher::new(
+            robots_resource.body.as_deref().unwrap_or(""),
+            &options.user_agent,
+        )
+    });
     let mut report = json!({"rateLimitedPages":[],"rateLimitedHosts":[],"notFetched":[],"abandonedHosts":[],"crawlDelay":null,"stoppedByDeadline":false});
     let mut crawl_delay = apply_crawl_delay(
         options,
@@ -781,14 +793,16 @@ pub(crate) fn crawl_with_journal(
                 if options.deadline.is_some_and(|d| Instant::now() >= d) {
                     report["stoppedByDeadline"] = json!(true);
                 } else {
-                    let body = if parsed.origin() == effective_start.origin() {
-                        robots_txt.clone()
+                    let resource = if parsed.origin() == effective_start.origin() {
+                        robots_resource.clone()
                     } else {
                         load_robots(&fetcher, &parsed, options.timeout_ms)?
                     };
-                    let matcher =
-                        RobotsMatcher::new(body.as_deref().unwrap_or(""), &options.user_agent);
-                    list_policies.insert(origin.clone(), (body, matcher));
+                    let matcher = RobotsMatcher::new(
+                        resource.body.as_deref().unwrap_or(""),
+                        &options.user_agent,
+                    );
+                    list_policies.insert(origin.clone(), (resource, matcher));
                 }
             }
             if list_policies
@@ -1076,14 +1090,14 @@ pub(crate) fn crawl_with_journal(
                                     if (options.respect_robots || options.collect_sitemap)
                                         && !cancel.load(Ordering::Relaxed)
                                     {
-                                        robots_txt = load_robots(
+                                        robots_resource = load_robots(
                                             &fetcher,
                                             &effective_start,
                                             options.timeout_ms,
                                         )?;
                                         robots = options.respect_robots.then(|| {
                                             RobotsMatcher::new(
-                                                robots_txt.as_deref().unwrap_or(""),
+                                                robots_resource.body.as_deref().unwrap_or(""),
                                                 &options.user_agent,
                                             )
                                         });
@@ -1194,7 +1208,11 @@ pub(crate) fn crawl_with_journal(
     );
     let inventory = if options.collect_sitemap {
         callback(json!({"activity":"Checking sitemap…"}));
-        sitemap::fetch_sitemap(&fetcher, effective_start.as_str(), robots_txt.as_deref())?
+        sitemap::fetch_sitemap(
+            &fetcher,
+            effective_start.as_str(),
+            robots_resource.body.as_deref(),
+        )?
     } else {
         Default::default()
     };
@@ -1202,13 +1220,15 @@ pub(crate) fn crawl_with_journal(
         .collect_sitemap
         .then(|| sitemap::share_inventory(inventory.clone()));
     for context in &mut pages {
-        context.robots_txt = if list && context.url.origin() != effective_start.origin() {
+        let policy = if list && context.url.origin() != effective_start.origin() {
             list_policies
                 .get(&context.url.origin().ascii_serialization())
-                .and_then(|(body, _)| body.clone())
+                .map(|(resource, _)| resource)
         } else {
-            robots_txt.clone()
+            Some(&robots_resource)
         };
+        context.robots_txt = policy.and_then(|p| p.body.clone());
+        context.robots_response_status = policy.and_then(|p| p.status);
         if let Some(inventory) = shared_inventory
             .as_ref()
             .filter(|_| !list || context.url.origin() == effective_start.origin())
@@ -1251,7 +1271,7 @@ pub(crate) fn crawl_with_journal(
         records,
         report,
         snapshot,
-        robots_txt,
+        robots_txt: robots_resource.body,
         sitemap: inventory,
         depth_by_url: depths,
         discovery_sources: sources,
@@ -1282,6 +1302,9 @@ pub(crate) fn snapshot_page(context: &Context, depth: usize) -> Value {
     }
     if let Some(cwv) = &context.cwv {
         page["cwv"] = cwv.clone();
+    }
+    if let Some(status) = context.robots_response_status {
+        page["robotsTxtStatus"] = json!(status);
     }
     page
 }

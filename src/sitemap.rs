@@ -145,14 +145,7 @@ fn fetch_document(fetcher: &Fetcher, url: &str, gaps: &mut Vec<Value>) -> Result
             if fetcher.cancelled() {
                 return Err(error);
             }
-            let exceeded = error.chain().find_map(|cause| {
-                cause.downcast_ref::<BodyLimitExceeded>().or_else(|| {
-                    cause
-                        .downcast_ref::<std::io::Error>()?
-                        .get_ref()?
-                        .downcast_ref::<BodyLimitExceeded>()
-                })
-            });
+            let exceeded = BodyLimitExceeded::from_error(&error);
             let opaque_gzip = Url::parse(url)
                 .is_ok_and(|candidate| candidate.path().to_ascii_lowercase().ends_with(".gz"));
             if let Some(exceeded) = exceeded.filter(|limit| limit.decoded && !opaque_gzip) {

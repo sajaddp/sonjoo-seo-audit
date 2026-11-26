@@ -441,6 +441,72 @@ fn crawl_uses_the_redirect_destination_for_links_and_keeps_it_on_resume() {
     assert_eq!(destination.count("/nested/blocked"), 0);
     assert_eq!(entry.count("/child"), 0);
 }
+
+#[test]
+fn canonical_checks_use_observed_http_evidence_without_an_html_body() {
+    use serde_json::json;
+    use sonjoo::{
+        config,
+        engine::{audit_configured, AuditOptions},
+    };
+
+    for (robots_status, expected_status) in [(404, "pass"), (503, "not-measured")] {
+        let site = Server::new(move |request| {
+            match request.path.as_str() {
+            "/" => Response::html(
+                "<title>Entry</title><link rel='canonical' href='/target'><a href='/target'>Target</a>",
+            ),
+            "/target" => Response::html("").header("X-Robots-Tag", "noindex"),
+            "/robots.txt" => Response::new(robots_status, ""),
+            _ => Response::new(404, ""),
+        }
+        });
+        let entry = site.url("/");
+        let target = site.url("/target");
+        let config = config::merge_configs(
+            &config::default_config(),
+            &json!({
+                "rules": {"enable": ["crawl-canonical-to-disallowed", "crawl-canonical-to-noindex"]},
+                "crawler": {"delay_ms": 0, "per_host_delay_ms": 0},
+            }),
+        );
+        let report = audit_configured(
+            &AuditOptions {
+                url: entry.clone(),
+                crawl: true,
+                max_pages: 2,
+                save: false,
+                ..Default::default()
+            },
+            &config,
+            Arc::new(AtomicBool::new(false)),
+            |_| {},
+        )
+        .unwrap();
+        let categories = report["categoryResults"].as_array().unwrap();
+        let finding = |id: &str| {
+            categories
+                .iter()
+                .flat_map(|category| category["results"].as_array().unwrap())
+                .find(|row| row["ruleId"] == id && row["details"]["pageUrl"] == entry)
+                .unwrap()
+        };
+        let robots = finding("crawl-canonical-to-disallowed");
+        assert_eq!(
+            robots["status"], expected_status,
+            "robots.txt HTTP {robots_status}"
+        );
+        assert_eq!(robots["details"]["canonical"], target);
+        if robots_status == 503 {
+            assert_eq!(robots["reason"], "could-not-verify");
+        }
+        let noindex = finding("crawl-canonical-to-noindex");
+        assert_eq!(noindex["status"], "fail");
+        assert_eq!(noindex["details"]["canonical"], target);
+        assert_eq!(site.count("/target"), 1);
+    }
+}
+
 #[test]
 fn audit_reports_live_crawl_counts_and_retry_events_separately() {
     use sonjoo::engine::{self, AuditOptions};
@@ -1011,6 +1077,27 @@ fn sitemap_uses_fifty_megabyte_document_limit_instead_of_page_limit() {
     assert!(result.complete);
     assert_eq!(result.urls, vec!["https://example.com/page"]);
     assert!(result.documents[0]["bytes"].as_u64().unwrap() > 10 * 1024 * 1024);
+}
+#[test]
+fn repeated_sitemap_reads_preserve_the_decoded_size_limit_evidence() {
+    let sitemap_body = include_bytes!("fixtures/rule_validation/sites/sitemap-over-limit.xml.gz");
+    let site = Server::new(|_| {
+        Response::new(200, sitemap_body.to_vec())
+            .header("Content-Type", "application/xml")
+            .header("Content-Encoding", "gzip")
+    });
+    let client = fetcher(&site);
+    let expected = serde_json::json!({
+        "kind": "too-large",
+        "url": site.url("/sitemap.xml"),
+        "bytesAtLeast": sitemap::MAX_SITEMAP_BYTES + 1,
+    });
+    for read in 1..=2 {
+        let result = sitemap::fetch_sitemap(&client, &site.url("/"), None).unwrap();
+        assert!(!result.complete);
+        assert_eq!(result.gaps, vec![expected.clone()], "read {read}");
+    }
+    assert_eq!(site.count("/sitemap.xml"), 1);
 }
 #[test]
 fn sitemap_url_limit_preserves_duplicates_and_reports_unread_roots() {
