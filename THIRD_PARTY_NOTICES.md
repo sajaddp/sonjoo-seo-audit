@@ -1,0 +1,16 @@
+# Third-party notices
+
+The Sonjoo Use License applies to Sonjoo contributions as defined in
+[LICENSE](LICENSE). The following notices accompany separate material.
+
+| Material | Terms |
+| --- | --- |
+| Upstream material retained in the project | [Original MIT license and copyright notice](LICENSES/upstream-mit.txt) |
+| axe-core browser probe | [MPL-2.0](assets/browser/AXE_LICENSE) and [source attribution](assets/browser/NOTICE.md) |
+| web-vitals browser probe | [Apache-2.0](assets/browser/WEB_VITALS_LICENSE) and [attribution](assets/browser/NOTICE.md) |
+| DM Sans variable font | [SIL Open Font License 1.1](ui/fonts/OFL-DM-Sans.txt) |
+| Impeccable development skill | [License](.agents/skills/impeccable/LICENSE) and [third-party notices](.agents/skills/impeccable/NOTICE.md) |
+
+Build dependencies carry their own licenses. Distributions that bundle
+third-party material must include the applicable notices and satisfy the
+terms of that material's license.

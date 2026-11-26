@@ -1226,6 +1226,34 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
             "font/woff2",
             false,
         ),
+        "/license" => (
+            include_bytes!("../LICENSE"),
+            "text/plain; charset=utf-8",
+            false,
+        ),
+        "/support" => (
+            include_bytes!("../SUPPORT.md"),
+            "text/plain; charset=utf-8",
+            false,
+        ),
+        "/third-party-notices" => (
+            concat!(
+                include_str!("../THIRD_PARTY_NOTICES.md"),
+                "\n--- Upstream material ---\n\n",
+                include_str!("../LICENSES/upstream-mit.txt"),
+                "\n--- Browser probe attributions ---\n\n",
+                include_str!("../assets/browser/NOTICE.md"),
+                "\n--- axe-core ---\n\n",
+                include_str!("../assets/browser/AXE_LICENSE"),
+                "\n--- web-vitals ---\n\n",
+                include_str!("../assets/browser/WEB_VITALS_LICENSE"),
+                "\n--- DM Sans ---\n\n",
+                include_str!("../ui/fonts/OFL-DM-Sans.txt"),
+            )
+            .as_bytes(),
+            "text/plain; charset=utf-8",
+            false,
+        ),
         "/" | "/run" | "/history" => (
             include_bytes!("../ui/index.html"),
             "text/html; charset=utf-8",

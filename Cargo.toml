@@ -3,7 +3,7 @@ name = "sonjoo"
 version = "0.1.0"
 edition = "2021"
 description = "Local website audits for technical SEO and AI search readiness"
-license = "MIT"
+license-file = "LICENSE"
 
 [dependencies]
 anyhow = "1"

@@ -1,0 +1,54 @@
+Sonjoo Use License 1.0
+
+Copyright (c) 2026 Sajad Dehshiri for the contributions he owns.
+
+1. Scope
+
+This license applies to copyrightable contributions to Sonjoo that the
+licensor owns or has authority to license under these terms (Covered
+Material). Upstream material and third-party components remain under their
+own licenses. Their notices accompany the distribution. This license does
+not take away permissions granted under those licenses or earlier grants.
+
+2. Individual use
+
+An individual may install, run, and make copies and private modifications
+of the Covered Material at no charge for personal use, their own commercial
+projects, and independent freelance work. An independent freelancer may
+deliver audit reports to a company under this grant when the freelancer
+operates Sonjoo independently and the company receives the reports without
+access to the software. Operation by employees as part of their duties and
+operation of a company-controlled installation are company use.
+
+3. Company use
+
+A company or other incorporated business may install, run, and make copies
+and private modifications of the Covered Material for its internal use,
+including shared access for its personnel, after making a one-time payment
+of 5 to 100 USDT, inclusive. The company chooses the amount in that range.
+The full amount must be received as USDT on Ethereum Mainnet (ERC-20,
+chain ID 1), using the recipient and token details in the SUPPORT.md
+document supplied with this distribution. Network fees are paid separately.
+
+The payment covers one legal entity and its internal users for versions
+distributed under this edition of the license. A company should retain the
+transaction hash and a record identifying the paying legal entity. An
+optional contribution does not replace the required company payment.
+
+4. Reports, copies, and redistribution
+
+You may use and share audit reports generated through permitted use. Any
+rights in content obtained from audited sites continue to apply to that
+content. Copies of the Covered Material made under this license must retain
+this license and the applicable copyright and third-party notices. Obtain
+separate permission from the licensor to redistribute or sublicense the
+Covered Material itself.
+
+5. Termination and liability
+
+The permissions under this license end if you materially breach these
+terms. Rights under separate licenses are governed by those licenses.
+To the extent permitted by law, the Covered Material is provided as is,
+without warranties. The licensor is not liable for loss or damage arising
+from the Covered Material or its use. Mandatory legal rights remain in
+effect.

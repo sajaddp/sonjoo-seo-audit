@@ -355,6 +355,7 @@ try {
   await finding.getByRole('link', { name: 'Link to this finding' }).waitFor();
   assert.equal(await finding.evaluate((element) => element.open && document.activeElement === element.querySelector('summary')), true);
   await page.getByRole('link', { name: 'Audit again' }).click();
+  await page.getByLabel('URLs, one per line').waitFor();
   assert.equal(await page.getByLabel('URLs, one per line').inputValue(), [address('a'), address('redirect'), missing].join('\n'));
   await page.getByText('Advanced settings', { exact: true }).click();
   assert.equal(await page.getByLabel('Crawl concurrency').inputValue(), '2');

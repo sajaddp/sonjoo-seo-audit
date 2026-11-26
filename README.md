@@ -35,6 +35,14 @@ Use `sonjoo init --yes` to create a `sonjoo.toml` file for project settings such
 cargo test --locked --all-targets
 ```
 
-[Development checks](docs/DEVELOPMENT.md) · [MIT license](LICENSE)
+[Development checks](docs/DEVELOPMENT.md)
+
+## License and support
+
+Eligible individual use, including independent commercial work, is free.
+Internal company use requires a one-time payment of 5 to 100 USDT per
+legal entity on Ethereum Mainnet.
+
+[Sonjoo Use License](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md) · [Support and transfer details](SUPPORT.md)
 
 [Created by Sajad Dehshiri](https://sajaddehshiri.ir/)

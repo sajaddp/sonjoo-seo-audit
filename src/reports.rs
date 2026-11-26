@@ -1490,8 +1490,10 @@ footer{{border-block-start:1px solid #d9e1ef;padding-block:1rem;color:#4d5b76}}
             );
         }
     }
-    html.push_str(
-        r#"</main><footer><a href="https://sajaddehshiri.ir/">Created by Sajad Dehshiri</a></footer></body></html>"#,
+    let _ = write!(
+        html,
+        r#"</main><footer><a href="https://sajaddehshiri.ir/">Created by Sajad Dehshiri</a><details><summary>DM Sans font license</summary><pre tabindex="0">{}</pre></details></footer></body></html>"#,
+        xml(include_str!("../ui/fonts/OFL-DM-Sans.txt")),
     );
     html
 }
