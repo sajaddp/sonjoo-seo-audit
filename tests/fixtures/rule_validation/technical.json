@@ -53,6 +53,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "c3377553696cde397582219a2d80eedaa8d9361584a7c3e79c75fb4cc7d6f9a0",
         "reviewer": "browser_rules",
         "date": "2026-11-26",
         "note": "Checked RFC 9309’s top-level policy path, redirect behavior and unavailable status distinction. Local probes verify a direct policy, redirect, definite missing response and temporary lookup failure.",
@@ -117,6 +118,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "226d08ea82337e02db0920d16e1be69b776907536f8e65cfae934fed25726441",
         "reviewer": "browser_rules",
         "date": "2026-11-26",
         "note": "Checked RFC 9309 group structure and allowances for no rules. Local HTTP controls evaluate valid groups, invalid syntax and access records before a User-agent line, comments, group-only content, and missing evidence.",
@@ -183,6 +185,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "978ef0373a19a1c831b262594a6bd7087c79048183bb5025a6954cb003941f72",
         "reviewer": "browser_rules",
         "date": "2026-11-26",
         "note": "Checked Sitemaps protocol discovery and the documented default path policy. Fixtures separate default and declared candidates, identical locations, definite absence, an unavailable policy source and an unavailable sitemap response.",
@@ -252,6 +255,7 @@
       ],
       "policy": "This structural diagnostic does not perform full XML schema validation. A wrong root or missing entry set fails; localized structural issues with entries warn.",
       "review": {
+        "content_digest": "1d7112cd49831a5cf629a1ef46ebf942dc743f7595cb88c6266a7be86c28566e",
         "reviewer": "browser_rules",
         "date": "2026-11-26",
         "note": "Checked the Sitemaps protocol root, namespace and location shapes against lexical fixtures. Cases verify URL and index roots, namespace bindings, absolute and unique entry locations, lookalike markup, incomplete closure, alternate discovery and absent input.",
@@ -325,6 +329,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "0fee91c3ec0deb8854d2ad66675482d1bc80e03284b9c124eef56c951dea5732",
         "reviewer": "browser_rules",
         "date": "2026-11-26",
         "note": "Checked Google’s URL readability guidance separately from Sonjoo thresholds. Cases verify uppercase and underscore signals, punctuation, Unicode encoding, real and apparent extensions, adjacent path/query boundaries and the reachable audit URL limit.",
@@ -395,6 +400,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "8b63b1b949f92421977cfbcf4eeead4c2a911fb54bb7d0873c53f99b4e40e2bc",
         "reviewer": "browser_rules",
         "date": "2026-11-26",
         "note": "Reviewed Sonjoo’s per-path consistency policy against HTTP URI path identity. Mixed conventions across different resources remain allowed. A pair sharing the same unslashed path yields specific evidence.",
@@ -459,6 +465,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "46f4dfacd3b810383847dcb27f81334d6ada003fdd46c5ab7c3d679ad149c217",
         "reviewer": "browser_rules",
         "date": "2026-11-26",
         "note": "Checked permanent HTTP redirect semantics and documented hostname policy. Loopback Host routing exercises both preferred directions, temporary redirects, independent 200 responses, a redirect loop and a literal IP without a hostname counterpart.",
@@ -528,6 +535,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "e3c8d3570daeea1ac6b5cd65552292b61919820478134d589721ad9f983e9d3c",
         "reviewer": "browser_rules",
         "date": "2026-11-26",
         "note": "Checked RFC 9110 404 semantics and Google’s soft-404 guidance. Local routes distinguish an actionable 404, a 200 error template, a bare server error template and a redirect to a different page.",
@@ -590,6 +598,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "39f24aae8d12a16eb902193e309c9a5281dc574ef5503f33f5d76a62dca7f5a0",
         "reviewer": "browser_rules",
         "date": "2026-11-26",
         "note": "Checked Google soft-404 guidance and the explicitly heuristic Sonjoo size cutoffs. Local healthy and missing pages establish the observed response status, and separate context fixtures assert both boundary bands, a proper 404 and a custom Persian phrase.",
@@ -657,6 +666,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "6f3b7add13d5af6170e8cb4df586de917e0c95cead8a863e8b2aadff160a75c5",
         "reviewer": "browser_rules",
         "date": "2026-11-26",
         "note": "Checked RFC 9110’s server-error class boundary. The fixture asserts actual crawl responses for 200 and 500 and deterministic adjacent 499, 500 and 501 interpretations.",
@@ -722,6 +732,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "e1cae8b2959cdd6702327bb0e83d1d07e0bb73b159c4ff66c8077cfafd1981fe",
         "reviewer": "browser_rules",
         "date": "2026-11-26",
         "note": "Checked RFC 9110’s client-error class boundary and Sonjoo’s explicit severity choice. The cases distinguish 404, intentional 410, temporary 429 and generic client/server boundary statuses in addition to real crawl evidence.",
@@ -790,6 +801,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "0f24a18ddad5a605002e5d148a0f4ab3ecf00bab5c8284ae9856e2979ffcca5d",
         "reviewer": "browser_rules",
         "date": "2026-11-26",
         "note": "Reviewed the contract as response duration classification rather than a claim of a network timeout. Exact adjacent 3,000 ms and 10,000 ms cases accompany an actual, bounded, local fetch sample.",
@@ -856,6 +868,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "84d12b9e481aeaa55b01226d29d5ad7a25abdb6bdff30579a85c7c53d93a93bb",
         "reviewer": "browser_rules",
         "date": "2026-11-26",
         "note": "Checked RFC 9110 media type semantics. An actual HTML response supplies a charset parameter, and context controls cover XHTML, wrong media type and a missing declaration without requiring audit entry acceptance of non-HTML.",
@@ -925,6 +938,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "38207bece6bf3198d7d6a36cfcf831781d7a370c4aebabe22803909684ee9e3b",
         "reviewer": "browser_rules",
         "date": "2026-11-26",
         "note": "Reviewed the HTTP success/error distinction and Sonjoo’s nonempty source expectation. Local HTTP tests distinguish a document with content from a structure-only document. Separate cases cover empty payload and a 404 excluded by scope.",
@@ -984,6 +998,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "40ae94af842e0dbc13a071f44352e78c5d368113ab3ce8a6cd72e5a3d06f5b1a",
         "reviewer": "browser_rules",
         "date": "2026-11-26",
         "note": "Checked WHATWG’s default GET method and explicit Sonjoo review policy. Fixtures isolate POST, explicit GET at a declared action and omitted method/action defaults.",
@@ -1042,6 +1057,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "3b36ca0b833553599b1164fcdef70ca60ff55f04d472bdfae27c48b6f147b8fa",
         "reviewer": "browser_rules",
         "date": "2026-11-26",
         "note": "Checked the Google Analytics tag-identifier scope. Fixtures use inert markup and isolate one property ID, two distinct IDs and identical repeated declarations without making a claim about analytics events.",
@@ -1100,6 +1116,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "f34ba8c42f439ed7f7a41afb3003ef77a0a474f15689794781d73be893956e17",
         "reviewer": "browser_rules",
         "date": "2026-11-26",
         "note": "Checked the Google Tag Manager container-identifier scope. One ID, two distinct IDs and repeated identical IDs verify the documented static deduplication policy.",
@@ -1159,6 +1176,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "952b73af2a407bf6e67b364ea17bd2331a8750f58d1cb874e165bd6279f2bc98",
         "reviewer": "browser_rules",
         "date": "2026-11-26",
         "note": "Checked Google’s consent configuration guidance and the explicit observable-only limit. Cases separate a page with a Google tag and consent setup, a tag without it and the absence of a Google tag.",
@@ -1225,6 +1243,7 @@
       ],
       "policy": "A temporary lookup failure is unmeasured. A missing or incorrect reciprocal declaration fails. An indexable self-canonical AMP page and a reciprocal AMP target with noindex warrant review.",
       "review": {
+        "content_digest": "a64b5d26695b72b012f24d03eefeabe1ae2471384ed677cf58363eed4ed80b2d",
         "reviewer": "browser_rules",
         "date": "2026-11-26",
         "note": "Checked Google’s reciprocal link guidance against HTTP fixtures. The cases distinguish correct links, self-canonical review, missing or incorrect links, case-sensitive paths, canonical scope, noindex and temporarily unavailable collection.",

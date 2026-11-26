@@ -57,6 +57,7 @@
       ],
       "policy": "A recognized type declaration and a noindex directive fail the Sonjoo consistency check. This inventories declarations and does not determine Google eligibility, whether a specific search feature is active, or whether an intentional exclusion is wrong.",
       "review": {
+        "content_digest": "e19b17ddd5b909d39a20a78c90cc373b72bddd2302f275c0a1245998b2b9d4f4",
         "reviewer": "Independent crawl standards reviewer",
         "date": "2026-11-26",
         "note": "Checked Google structured-data access guidance and the distinction between recognized markup and actual feature eligibility. The graph case checks accessible types inside nested JSON-LD; an unrelated vocabulary URL cannot create this conflict.",
@@ -125,6 +126,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "a6331a3787dd3e53b3b52b8870cdb209070da32a6c957233f4373cf1d040bfe2",
         "reviewer": "Independent crawl standards reviewer",
         "date": "2026-11-26",
         "note": "Checked Google's pagination guidance and RFC 6596. Relative self-canonical and HTTP Link headers exercise equivalent positive declarations, while canonicalizing later content to page one produces the conflict.",
@@ -197,6 +199,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "bb3a72318878370a1a4fd00253ef5a2bb8cccc1d41a623e1e981323b49ca851f",
         "reviewer": "Independent crawl standards reviewer",
         "date": "2026-11-26",
         "note": "Checked HTTP final response classes and resolution of pagination targets. Missing 404, chunked crawl reachability, and unavailable targets have separate expectations; absent declarations do not create a fetch defect.",
@@ -269,6 +272,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "415267bc396e7bb765184692f13ae02d7af915a2cbe96e8ca4b2ac4b757a2efa",
         "reviewer": "Independent crawl standards reviewer",
         "date": "2026-11-26",
         "note": "Checked WHATWG URL resolution and rel-token semantics. A resolved self-reference and paths returning to a previously visited page exercise distinct loop controls.",
@@ -337,6 +341,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "eb885c7b88b9043fca44ecd13ab4960e55bda7021c54dcd1f80a28f470ca69d1",
         "reviewer": "coverage_ci",
         "date": "2026-11-26",
         "note": "Reviewed pagination link semantics and fixture URLs. Matching previous and next destinations conflict, distinct previous and next destinations do not, and a one-direction page cannot establish a conflict.",
@@ -405,6 +410,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "5c634c11b64b020beaa4037c7af4f104e767987b28c24f742b89e42ae2961566",
         "reviewer": "Independent crawl standards reviewer",
         "date": "2026-11-26",
         "note": "Checked Google robots documentation; explicit noindex on a retrieved next page is separated from failed retrieval and from an indexable destination.",
@@ -472,6 +478,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "b40483c17fbb213381871559ecf4899eb8321d4202f102fefd05cc04cb5e8c5f",
         "reviewer": "coverage_ci",
         "date": "2026-11-26",
         "note": "Reviewed the documented URL-pattern heuristic and optional relationship signals. The fixtures distinguish a linked page-number URL, the same pattern without relationships, and an ordinary article.",
@@ -541,6 +548,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "9abde981d8245f1c3dd16abe02d0d4370d27b3729c1878c9e218165c7b858cdb",
         "reviewer": "Independent crawl standards reviewer",
         "date": "2026-11-26",
         "note": "Checked RFC 9309 longest matching rule and Google render-resource guidance. Tested matching Allow precedence, a denied script, and exclusion of unrelated agents or resources outside the robots policy origin.",
@@ -608,6 +616,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "232e2ff37f17f68074dc8f9adda70035a82903c632d27a191fbc29bca34a9a6c",
         "reviewer": "Independent crawl standards reviewer",
         "date": "2026-11-26",
         "note": "Checked Google image robots guidance and REP specificity. An image denied by the applicable rule is a distinct positive detection from an allowed image or an inaccessible policy.",
@@ -681,6 +690,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "e774490b2c71e1c05a906afc01133a86a5b364cccb0d9e43cb918d35b64cf342",
         "reviewer": "Independent crawl standards reviewer",
         "date": "2026-11-26",
         "note": "Checked Google documentation excluding crawl-delay and the rule's explicit compatibility policy. Zero, decimal, malformed, and highest valid configured delay are distinct cases.",
@@ -753,6 +763,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "ea52507daccff0d15f6f5f071877e65bb1d983d3c533c1d20794922350531d63",
         "reviewer": "Independent crawl standards reviewer",
         "date": "2026-11-26",
         "note": "Checked sitemap protocol requirements for absolute Sitemap declarations, plus robots comment syntax. Covered relative and non-web origins, ordinary HTTPS declarations, and a declaration preceding an inline comment.",
@@ -825,6 +836,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "6a87b290ebaf9ccb8c712e20b861a7c9c0769d2ee5cc930e9b71deac9fc72fd9",
         "reviewer": "Independent crawl standards reviewer",
         "date": "2026-11-26",
         "note": "Checked Google noindex and robots documentation. Scenarios distinguish combined crawl exclusion and indexing directives from either fact independently and from lack of robots evidence.",
@@ -898,6 +910,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "6cd2d41ca4718b489260610bc1fb6dd5c54d9ab247398be108d259a68eb7574a",
         "reviewer": "Coverage and technical cross-review",
         "date": "2026-11-26",
         "note": "The local fixture independently verifies the initial 301 and final 404 response and both observed requests. Chain thresholds remain observable, and a transport failure does not establish a destination status.",
@@ -967,6 +980,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "65f18199d5a280da19bf6b75b7f3b56149d3f707b7373bc6a307d8d25bd9d059",
         "reviewer": "Independent crawl standards reviewer",
         "date": "2026-11-26",
         "note": "Checked sitemap protocol host restrictions and its cross-submit guidance. Covered same host, mixed external entries, and external hosting limitations without diagnosing index coverage.",
@@ -1038,6 +1052,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "ae3e744a0e62cbe427f085fe621f2b2e08661f03bb905fe2a563937c694637ac",
         "reviewer": "Independent crawl standards reviewer",
         "date": "2026-11-26",
         "note": "Checked Google sitemap canonical inventory guidance and indexing directives. Constructed inclusion of an observed noindex page, healthy inventory, and non-scoring incomplete evidence as separate outcomes.",
@@ -1104,6 +1119,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "35f1d42bc758569b7a894e5eea4b7b8008a5c0603b08d200b90282b249de746d",
         "reviewer": "Independent crawl standards reviewer",
         "date": "2026-11-26",
         "note": "Checked RFC 3986 URI equivalence for escaped unreserved characters, and independently verified that slash, query and path-case differences are preserved. Exact and normalized duplicate cases assert duplicate counts.",
@@ -1174,6 +1190,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "0b12e3743bac47e0738c04b1ee2dc37c523aa5ea8335041d2b43adbd4e4bcd19",
         "reviewer": "Independent crawl standards reviewer",
         "date": "2026-11-26",
         "note": "Checked the sitemap protocol limit of 50,000 entries per file and index. The explicit entry-count fixtures cover 49,999, 50,000 and 50,001 and distinguish absent publication.",
@@ -1250,6 +1267,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "92e178f158a21e7ca2ef6213b131fd51f9e3e6c2554089293e1262a91758387d",
         "reviewer": "Independent crawl standards reviewer",
         "date": "2026-11-26",
         "note": "Checked the sitemap protocol limit of 52,428,800 uncompressed bytes. Reviewed below/at/above controls and the same authored over-limit payload served as a gzip document and as HTTP content coding.",
@@ -1327,6 +1345,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "e655d5c8306069bb01992ce2debac1249878720588c90d00f882198900510826",
         "reviewer": "Independent crawl standards reviewer",
         "date": "2026-11-26",
         "note": "Checked Google crawlable-link guidance and the scoped definition of site inbound links. Sitemap seeds and a page's own self-anchor do not establish an inbound site link.",
@@ -1398,6 +1417,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "1c9b27c3f858695da33c2341cc970b9fa0c32b52329e00757777c605dfbbe424",
         "reviewer": "Independent crawl standards reviewer",
         "date": "2026-11-26",
         "note": "Checked Google pagination linking guidance and audited the explicit actionable inbound-link policy. A nofollow link and a genuine followable inbound link exercise opposite expectations.",
@@ -1468,6 +1488,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "64a9cfdb1d5a3ea8f4ed73fd8935aac9d6a35fc9e2feac706d88e237dc7bfde9",
         "reviewer": "coverage_ci",
         "date": "2026-11-26",
         "note": "Reviewed the Sitemap protocol optional date and Sonjoo thresholds. Verified fixed-time date calculations, valid and malformed values, and the ten-entry and 90-percent uniformity cutoffs.",
@@ -1544,6 +1565,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "20610b1de4270323973f799c86baf96c9cb7b45e8197d58e1672c083808d26f4",
         "reviewer": "coverage_ci",
         "date": "2026-11-26",
         "note": "Reviewed the two source date fields and UTC normalization. The cases distinguish equal dates, unequal dates, a missing counterpart and absent sitemap data.",
@@ -1614,6 +1636,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "184de62ba442fb642fa369134c40cfd58db28735b42d2c7922409c0ead2004e5",
         "reviewer": "coverage_ci",
         "date": "2026-11-26",
         "note": "Reviewed HTTP status families and source URL identity in the crawl. Terminal 200, redirect 301, 404 and 500, and absent or budget-limited crawl evidence have distinct labels.",
@@ -1684,6 +1707,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "1f919cc0d5d6dcc5150cd199320e6516b360f79f1b3c0ca99804ddbd85d2ac23",
         "reviewer": "Independent crawl standards reviewer",
         "date": "2026-11-26",
         "note": "Checked Google sitemap canonical guidance and RFC 6596. HTTP canonical headers, explicitly differing destinations, and unavailable destination evidence have separate outcomes.",
@@ -1753,6 +1777,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "b513b84e26a6ecebaf7f58534b3b52938ea7c1c947b0f9801396413535e67da0",
         "reviewer": "Independent crawl standards reviewer",
         "date": "2026-11-26",
         "note": "Checked RFC 9309 page-path policy and Google sitemap inclusion guidance. Reviewed denied and allowed target cases without treating missing policy as evidence of permission.",
@@ -1816,6 +1841,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "c4ec5276728da3739860f307276395be94fdb93a8d2cca260fe46982874745ef",
         "reviewer": "coverage_ci",
         "date": "2026-11-26",
         "note": "Reviewed sitemap ownership scope and the local sitemap index graph. The case URLs distinguish disjoint documents from a shared location recorded by two different child sitemaps.",
@@ -1883,6 +1909,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "e536f00fd4b4e9dd453b3253149883962b1cdeda1a9b8110f51661273734c456",
         "reviewer": "Independent crawl standards reviewer",
         "date": "2026-11-26",
         "note": "Checked Google canonicalization guidance and noindex directives. Reviewed requested source, observed destination, and missing or unavailable destination controls independently.",
@@ -1953,6 +1980,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "64928765dd46ed9020ce38b821f71b6cfa62cf43e4d7110ccfe0dc8b88e8885c",
         "reviewer": "Independent crawl standards reviewer",
         "date": "2026-11-26",
         "note": "Checked RFC 6596 canonical relation and RFC 9309 source and matching constraints. Verified same-origin applicable policy, unrelated-agent rules, and unavailable robots evidence.",
@@ -2024,6 +2052,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "4192746b94913837aa7d972aa07e56cab3a894bc01c94c44bb8e9d249a76897b",
         "reviewer": "Independent crawl standards reviewer",
         "date": "2026-11-26",
         "note": "Checked RFC 6596 bad practice guidance against canonical chains. Independently verified that the local acyclic graph requires two distinct referrals and that an ordinary single referral is a control.",
@@ -2094,6 +2123,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "1f3b3534cf4382f3f40c5b0003797c1bb8c1fe24d3d2340951aeac75fb56e31e",
         "reviewer": "Independent crawl standards reviewer",
         "date": "2026-11-26",
         "note": "Checked RFC 6596 canonical destinations and independently traced the two-node cycle fixtures. A self-canonical is treated as an ordinary declaration and a nonreturning chain does not satisfy the cycle rule.",
@@ -2163,6 +2193,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "0d403b2970ab38642d7717c13542d20a2ef180cb3defaadb09c725faa70127b7",
         "reviewer": "Independent crawl standards reviewer",
         "date": "2026-11-26",
         "note": "Checked Google localized-alternates and robots guidance. Observed noindex destinations, healthy fetched destinations and unavailable evidence are distinguished.",
@@ -2233,6 +2264,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "cfda43f17c8224f7df37b4b39ea9a7d95b00bba2eb3ee38106218fcef356c079",
         "reviewer": "Independent crawl standards reviewer",
         "date": "2026-11-26",
         "note": "Checked Google alternate localization and RFC 9309. Tests separate page-specific Googlebot denial, permission, and unavailable robots data.",
@@ -2296,6 +2328,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "e017aa5996df4cfb0ae081b71ca54baa45565ddf37308688d4c3c5ecb0e9c9fd",
         "reviewer": "Independent crawl standards reviewer",
         "date": "2026-11-26",
         "note": "Checked Google's requirement that alternates point to each other. The local reciprocal, missing return, and unavailable target cases are distinguishable from a malformed or absent candidate.",
@@ -2358,6 +2391,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "c079670098e81488ab5a9393bdc24d5930b4294b643ccb8e5ba8d11d3a989cc2",
         "reviewer": "Independent crawl standards reviewer",
         "date": "2026-11-26",
         "note": "Checked Google locale target semantics. Independently traced the crawl graph evidence for distinct language assignments to one destination versus a consistent assignment.",
@@ -2425,6 +2459,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "29abda06b666cdcccda0e5e3b66cd731af56c8bb66c22b17f8ff9436f3e2de4b",
         "reviewer": "Independent crawl standards reviewer",
         "date": "2026-11-26",
         "note": "Checked Google guidance for alternate crawl access and RFC 9309. Reviewed same-scope robots winner, unrelated-agent allowance, and unavailable origin policy.",
@@ -2491,6 +2526,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "02a6bb68ecad8000e2194e8e7a8815204d1875751ffca281f1ab44f39356071a",
         "reviewer": "Independent crawl standards reviewer",
         "date": "2026-11-26",
         "note": "Checked Google's crawlable links guidance and the declared inbound-link policy. Independently traced the seed-only, multiple-hop, isolated-component and nofollow controls; an index directive on the source does not remove its followable link.",
@@ -2556,6 +2592,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "dab570e9fd872bdcfaa8d6690c45d54ac3c5272f4ad69f92000a1dd7156b33dd",
         "reviewer": "Independent crawl standards reviewer",
         "date": "2026-11-26",
         "note": "Checked RFC 3986 normalization allowances and Google canonical preference guidance. Root empty-path representation and meaningful path/trailing-slash differences have separate outcomes.",
@@ -2620,6 +2657,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "bacc07c78b9901104c792f16f83b25af1c2bac9de6ac87113ee5463695cb2d00",
         "reviewer": "Independent crawl standards reviewer",
         "date": "2026-11-26",
         "note": "Checked Google sitemap canonical inventory guidance. Reviewed indexable and excluded pages, complete inventory, some failed child sitemaps, and all child sitemaps unavailable; these remain advisory observations.",
@@ -2687,6 +2725,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "c59f131c91ffe272532b58566419f32cb28b8d717120f70b5e7d08131122c295",
         "reviewer": "Independent crawl standards reviewer",
         "date": "2026-11-26",
         "note": "Checked RFC 9110 HEAD Content-Length meaning and explicit product sample/size limits. Reviewed two measured sizes, unavailable lengths, and repeated fragment links competing for the eight-target cap.",

@@ -22,10 +22,16 @@ OUTCOMES = ('passed', 'failed', 'skipped')
 CONTROL_STATES = {'baseline', 'mutated', 'restored'}
 REPORT_NAMES = {'summary.json', 'summary.txt'}
 MISSING = object()
+TLS_ASSETS = ('tls/root.der', 'tls/leaf.der', 'tls/leaf-key.der',
+              'tls/leaf-utc.der', 'tls/leaf-other-ip.der')
 
 
 class InvalidReport(ValueError):
     """The supplied records cannot represent one consistent lab execution."""
+
+
+class JsonNumber(str):
+    """Retain a declared number without rounding it through binary floating point."""
 
 
 def ensure(condition, message):
@@ -55,10 +61,14 @@ def reject_nonfinite(value):
     raise InvalidReport(f'non-finite JSON number {value}')
 
 
-def read_json(path):
+def parse_json(raw, *, exact_numbers=False):
+    numbers = {'parse_float': JsonNumber, 'parse_int': JsonNumber} if exact_numbers else {}
+    return json.loads(raw, object_pairs_hook=unique_object, parse_constant=reject_nonfinite, **numbers)
+
+
+def read_json(path, *, exact_numbers=False):
     try:
-        return json.loads(path.read_text(encoding='utf-8'), object_pairs_hook=unique_object,
-                          parse_constant=reject_nonfinite)
+        return parse_json(path.read_text(encoding='utf-8'), exact_numbers=exact_numbers)
     except (OSError, ValueError) as exc:
         raise InvalidReport(f'{path.name}: {exc}') from exc
 
@@ -115,7 +125,28 @@ def verify_metadata(metadata):
            f'stale reports for commit {metadata["commit_sha"]}; checkout is {sha}')
 
 
-def fixture_digest(directory):
+def fixture_documents(directory):
+    for path in sorted(directory.glob('*.json')):
+        raw = path.read_bytes()
+        yield path, raw, parse_json(raw, exact_numbers=True)
+
+
+def input_assets(fixture):
+    for field in ('routes', 'www_routes'):
+        yield from (route['body_file'] for route in fixture.get(field, {}).values()
+                    if route.get('body_file') is not None)
+    if fixture.get('tls') is not None:
+        yield from TLS_ASSETS
+
+
+def fixture_asset(directory, relative):
+    base = (directory / 'sites').resolve()
+    asset = (base / relative).resolve()
+    ensure(asset.is_relative_to(base) and asset.is_file(), f'invalid fixture asset {relative}')
+    return asset.read_bytes()
+
+
+def fixture_digest(directory, documents=None):
     digest = hashlib.sha256()
     assets = set()
 
@@ -124,31 +155,93 @@ def fixture_digest(directory):
         digest.update(len(content).to_bytes(8, 'little'))
         digest.update(content)
 
-    for path in sorted(directory.glob('*.json')):
-        raw = path.read_bytes()
+    if documents is None:
+        documents = fixture_documents(directory)
+    for path, raw, payload in documents:
         add(path.stem, raw)
-        payload = json.loads(raw, object_pairs_hook=unique_object, parse_constant=reject_nonfinite)
         inputs = list(payload.get('fixtures', {}).values())
-        inputs.extend(case['input'] for case in payload['cases'] if 'input' in case)
+        inputs.extend(case['input'] for case in payload['cases'] if case.get('input') is not None)
         for fixture in inputs:
-            if fixture.get('tls') is not None:
-                assets.update(('tls/root.der', 'tls/leaf.der', 'tls/leaf-key.der',
-                               'tls/leaf-utc.der', 'tls/leaf-other-ip.der'))
-            for field in ('routes', 'www_routes'):
-                assets.update(route['body_file'] for route in fixture.get(field, {}).values()
-                              if route.get('body_file') is not None)
-    base = (directory / 'sites').resolve()
+            assets.update(input_assets(fixture))
     for relative in sorted(assets):
-        asset = (base / relative).resolve()
-        ensure(asset.is_relative_to(base) and asset.is_file(), f'invalid fixture asset {relative}')
-        add(relative, asset.read_bytes())
+        add(relative, fixture_asset(directory, relative))
     return digest.hexdigest()
 
 
+def canonical_json(value):
+    if isinstance(value, JsonNumber):
+        return value
+    if isinstance(value, dict):
+        return '{' + ','.join(f'{canonical_json(key)}:{canonical_json(value[key])}'
+                              for key in sorted(value)) + '}'
+    if isinstance(value, list):
+        return '[' + ','.join(map(canonical_json, value)) + ']'
+    return json.dumps(value, ensure_ascii=False, allow_nan=False)
+
+
+def review_content_digest(directory, category, contract, cases):
+    """Return the v1 SHA-256 of one rule's reviewable declarations and assets."""
+    named = {}
+    assets = set()
+    for case in cases:
+        name, inline = case.get('fixture'), case.get('input')
+        ensure((name is None) != (inline is None),
+               f'{case["case_id"]}: specify exactly one fixture name or inline input')
+        if name is not None:
+            named[name] = category.get('fixtures', {})[name]
+            inline = named[name]
+        assets.update(input_assets(inline))
+    contents = {
+        'format': 'sonjoo-rule-review-v1',
+        'fixture_version': category['version'],
+        'category': category['category'],
+        'contract': {key: value for key, value in contract.items() if key != 'review'},
+        'cases': cases,
+        'fixtures': named,
+        'assets': {path: hashlib.sha256(fixture_asset(directory, path)).hexdigest()
+                   for path in sorted(assets)},
+    }
+    return hashlib.sha256(canonical_json(contents).encode('utf-8')).hexdigest()
+
+
+def verify_fixture_reviews(documents, contracts, cases):
+    """Bind both the approval and the artifact declarations to the current files."""
+    source_contracts = {}
+    source_cases = {}
+    source_case_files = {}
+    for path, _, category in documents:
+        grouped_cases = defaultdict(list)
+        for case in category['cases']:
+            grouped_cases[case['rule_id']].append(case)
+            case_id = case['case_id']
+            ensure(case_id not in source_cases, f'duplicate source case ID {case_id}')
+            source_cases[case_id] = case
+            source_case_files[case_id] = path.name
+        for contract in category['contracts']:
+            rule_id = contract['rule_id']
+            ensure(rule_id not in source_contracts, f'duplicate source contract {rule_id}')
+            source_contracts[rule_id] = contract
+            if review := contract.get('review'):
+                digest = review_content_digest(FIXTURES, category, contract, grouped_cases[rule_id])
+                ensure(review['content_digest'] == digest,
+                       f'{rule_id}: reviewed contract or fixture content differs from approval')
+    ensure(source_contracts.keys() == contracts.keys(),
+           'inventory contract IDs differ from fixture declarations')
+    ensure(source_cases.keys() == cases.keys(), 'inventory case IDs differ from fixture declarations')
+    for label, source, reported in (('contract', source_contracts, contracts),
+                                    ('case', source_cases, cases)):
+        for key in source:
+            ensure(canonical_json(source[key]) == canonical_json(reported[key]),
+                   f'{key}: inventory {label} differs from fixture declarations')
+    return source_case_files
+
+
 def load_inventory(path):
-    payload = record(read_json(path), {'metadata', 'registry', 'contracts', 'cases'}, path.name)
+    raw = path.read_bytes()
+    payload = record(parse_json(raw), {'metadata', 'registry', 'contracts', 'cases'}, path.name)
     verify_metadata(payload['metadata'])
-    ensure(payload['metadata']['fixture_digest'] == fixture_digest(FIXTURES),
+    documents = list(fixture_documents(FIXTURES))
+    ensure(payload['metadata']['fixture_digest'] == fixture_digest(FIXTURES, documents),
            'stale artifacts: fixture digest differs from the current checkout')
     registry = by_id(payload['registry'], 'id', 'registry')
     ensure(registry, 'registry: empty rule inventory')
@@ -186,6 +279,11 @@ def load_inventory(path):
                and baseline['expected'] == restored['expected']
                and baseline['expected']['status'] != mutated['expected']['status'],
                f'{group}: mutation control must distinguish healthy and defective behavior')
+    declarations = parse_json(raw, exact_numbers=True)
+    case_files = verify_fixture_reviews(documents, by_id(declarations['contracts'], 'rule_id', 'contracts'),
+                                        by_id(declarations['cases'], 'case_id', 'cases'))
+    for case_id, case in cases.items():
+        case['fixture_file'] = case_files[case_id]
     return payload['metadata'], registry, contracts, cases
 
 
@@ -216,10 +314,14 @@ def verify_contract(rule_id, contract):
                f'{rule_id}: invalid source basis')
         review_date(source['reviewed'], f'{rule_id} source')
     if (review := contract.get('review')) is not None:
-        record(review, {'reviewer', 'date', 'note', 'case_ids'}, f'{rule_id} contract review')
+        record(review, {'reviewer', 'date', 'note', 'case_ids', 'content_digest'},
+               f'{rule_id} contract review')
         ensure(nonblank(review['reviewer']) and nonblank(review['note']),
                f'{rule_id}: incomplete contract review')
         review_date(review['date'], f'{rule_id} contract')
+        ensure(isinstance(review['content_digest'], str)
+               and re.fullmatch(r'[0-9a-f]{64}', review['content_digest']),
+               f'{rule_id}: invalid review content digest')
         ids = review['case_ids']
         ensure(isinstance(ids, list) and ids and all(nonblank(value) for value in ids)
                and len(set(ids)) == len(ids), f'{rule_id}: invalid reviewed case IDs')
@@ -245,15 +347,15 @@ def verify_case(case_id, case, contracts):
     ensure(intent in INTENTS, f'{case_id}: unknown intent {intent!r}')
     for field in ('scenario', 'prerequisites'):
         ensure(nonblank(case.get(field)), f'{case_id}: missing {field}')
-    expected = record(case.get('expected'), {'status', 'evidence', 'advisory'}, f'{case_id} expected')
+    expected = record(case.get('expected'), {'status', 'advisory'}, f'{case_id} expected')
     status = expected['status']
     allowed = contracts[rule_id]['intents'][intent].get('outcomes', [])
     ensure(status in allowed, f'{case_id}: unexpected status {status!r} for intent {intent}')
     ensure(type(expected['advisory']) is bool, f'{case_id}: invalid advisory expectation')
-    numeric = expected.get('numeric_evidence', {})
-    ensure(isinstance(expected['evidence'], dict) and isinstance(numeric, dict)
-           and (expected['evidence'] or numeric), f'{case_id}: missing structured evidence assertions')
-    for pointer in expected['evidence'].keys() | numeric.keys():
+    evidence, numeric = expected.get('evidence', {}), expected.get('numeric_evidence', {})
+    ensure(isinstance(evidence, dict) and isinstance(numeric, dict) and (evidence or numeric),
+           f'{case_id}: missing structured evidence assertions')
+    for pointer in evidence.keys() | numeric.keys():
         ensure(pointer.startswith('/') and not re.search(r'~(?![01])', pointer),
                f'{case_id}: invalid JSON pointer {pointer!r}')
     for pointer, bounds in numeric.items():
@@ -391,7 +493,7 @@ def verify_evidence(label, expected, actual, observation):
                and (high is None or observed <= high),
                f'{label}: passing assertion disagrees with expected {where}')
 
-    for pointer, value in expected['evidence'].items():
+    for pointer, value in expected.get('evidence', {}).items():
         check_exact(pointer_value(actual, pointer), value, f'evidence {pointer}')
     for pointer, bounds in expected.get('numeric_evidence', {}).items():
         check_bound(pointer_value(actual, pointer), bounds, f'numeric evidence {pointer}')
@@ -476,7 +578,7 @@ def summarize_rule(rule, contract, cases):
         missing.append('executable cases')
     skipped = [case['case_id'] for case in cases if case['outcome'] == 'skipped']
     outcome = 'failed' if failed or known_gaps else ('incomplete' if missing or skipped else 'validated')
-    defect_statuses = contract.get('binary_defect_statuses', []) if contract else []
+    defect_statuses = contract.get('binary_defect_statuses', []) if contract and contract.get('review') else []
     binary = Counter(label for case in cases if (label := binary_case(case, defect_statuses)))
     summary = {
         'category': rule['category'],
@@ -578,12 +680,26 @@ def summary_text(report):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--input', type=Path, required=True, help='fresh lab output directory')
+    command = parser.add_mutually_exclusive_group(required=True)
+    command.add_argument('--input', type=Path, help='fresh lab output directory')
+    command.add_argument('--review-digest', metavar='RULE_ID',
+                         help='print a single rule’s content digest for independent review')
     parser.add_argument('--output', type=Path, help='summary directory (defaults to --input)')
     gates = parser.add_mutually_exclusive_group()
     gates.add_argument('--require-complete', action='store_true', help='enforce full validation (default)')
     gates.add_argument('--allow-incomplete', action='store_true', help='report incremental coverage')
     args = parser.parse_args()
+    if args.review_digest is not None:
+        try:
+            for _, _, category in fixture_documents(FIXTURES):
+                for contract in category['contracts']:
+                    if contract['rule_id'] == args.review_digest:
+                        cases = [case for case in category['cases'] if case['rule_id'] == args.review_digest]
+                        print(review_content_digest(FIXTURES, category, contract, cases))
+                        return 0
+            raise InvalidReport(f'unknown rule {args.review_digest}')
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            parser.error(str(exc))
     output = args.output or args.input
     try:
         report = aggregate(args.input)

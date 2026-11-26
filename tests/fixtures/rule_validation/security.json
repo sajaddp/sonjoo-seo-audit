@@ -47,6 +47,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "e964af203589598a490ad3a33586dd480d96697ba99a65d5e8d20ef5e7919ff8",
         "reviewer": "browser_rules",
         "date": "2026-11-26",
         "note": "Checked RFC 9110’s HTTPS scheme definition. The cases assert the collected URL scheme and the corresponding hygiene classification without inferring TLS details from the URL.",
@@ -108,6 +109,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "d8815a56245c4c919eb1b2466dac766308c836fe438ed56ff07d2be259d85181",
         "reviewer": "browser_rules",
         "date": "2026-11-26",
         "note": "Reviewed RFC 9110 redirect response semantics and Sonjoo’s first Location probe scope. The local HTTP cases distinguish HTTPS and cleartext destinations, absent and malformed Locations, no redirect and unavailable probe evidence.",
@@ -174,6 +176,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "1a930fc2f594e5d0583f082b08ea4c5a9c07f97aa2a8009d415eda218304c374",
         "reviewer": "browser_rules",
         "date": "2026-11-26",
         "note": "Checked RFC 6797 syntax and zero-lifetime behavior. Fixtures cover a directive that expires immediately, positive short lifetimes, invalid or duplicate directives, the inclusive one-year policy boundary, and information sent over an ineligible HTTP response.",
@@ -241,6 +244,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "b01ae1b7bae904963753401147bd304d21059f2821653d3c42e55d7fa1dba4e3",
         "reviewer": "browser_rules",
         "date": "2026-11-26",
         "note": "Checked the CSP distinction between enforced and report-only response headers and the independent frame-ancestors directive. The fixtures exercise a complete baseline, missing frame protection, report-only and omitted policy.",
@@ -301,6 +305,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "1bc9e257cefe1825f999bbc0f8b4be99735df884b5f028b7a69d42718bc5a720",
         "reviewer": "browser_rules",
         "date": "2026-11-26",
         "note": "Checked the RFC 7034 values and CSP frame-ancestors relationship. The controls distinguish valid policies, an obsolete value and malformed, missing or misleading substrings in an unrelated CSP directive.",
@@ -362,6 +367,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "ba978685dc37b7c4c4f0be1e59dddc523c45d3c74e9cc4b299cf955f62023e65",
         "reviewer": "browser_rules",
         "date": "2026-11-26",
         "note": "Checked Fetch’s X-Content-Type-Options parsing. The fixtures distinguish nosniff case-insensitively from the absent field and a different token.",
@@ -424,6 +430,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "87543123ee7391a8b1d3cbe185b99beb5ad51f46cdd7d71459d04109bf3b0cef",
         "reviewer": "coverage_ci and other_rules",
         "date": "2026-11-26",
         "note": "Reviewed the HTML opener algorithm, case-insensitive targets, explicit noreferrer semantics and appropriate network link scope. The baseline and defect assert explicit compatibility policy, without treating modern implicit noopener as an exposure.",
@@ -488,6 +495,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "5ade139e272c3c19a9b6208441c0e1316ea35c4f382a97def25d0bb1b9df9de8",
         "reviewer": "browser_rules",
         "date": "2026-11-26",
         "note": "Checked the Mixed Content form-submission distinction and the explicit Sonjoo method policy. The examples cover relative action resolution under both schemes, explicit cleartext, and the absence of forms.",
@@ -552,6 +560,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "9cf5ec95d4dd72f836bc06bd67f243b99d3eff97415588b0030bd1e87b23869f",
         "reviewer": "browser_rules",
         "date": "2026-11-26",
         "note": "Checked the specification’s distinction between blockable and upgradeable classes. The static fixtures separate active script and passive image indicators, scheme case, and HTTP pages outside the check.",
@@ -612,6 +621,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "7aef00d8a85d522d39f553cbff34c1b1bb484ba8e125c6072247515648d95592",
         "reviewer": "browser_rules",
         "date": "2026-11-26",
         "note": "Checked the Permissions Policy response-header syntax against the heuristic’s declared named-feature scope. The cases distinguish valid declarations, empty and malformed syntax, a legacy field and no field.",
@@ -672,6 +682,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "daa1e2380542ccd6d16692c02419e203fabaff9ec2d17f16d3029257ce6047b0",
         "reviewer": "browser_rules",
         "date": "2026-11-26",
         "note": "Checked the Referrer Policy parsing and meta declaration guidance. The fixtures isolate the last recognized fallback with a trailing unknown value and check a permissive token, no policy and standalone metadata.",
@@ -747,6 +758,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "202aa4f8b64cf3835cadd764d67ea50ede1c8d246b347cf49124304b573c511a",
         "reviewer": "coverage_ci and other_rules",
         "date": "2026-11-26",
         "note": "Reviewed inert markers, exact threshold, deduplication and masked evidence. OAuth client identifiers and Firebase database hostnames serve as independent public-identifier controls.",
@@ -809,6 +821,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "2204a8252b0f3777f45d5a3d4a37a9a4b86280c5254268227a3c64265660c099",
         "reviewer": "browser_rules",
         "date": "2026-11-26",
         "note": "Checked HTTPS trust guidance. The inputs isolate whether a password control is delivered in a cleartext document and show a cleartext document without that control.",
@@ -867,6 +880,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "6b0fffedf1601bb12fca3912c928e253822a21da5cb38401fbb620e6e5f622a4",
         "reviewer": "browser_rules",
         "date": "2026-11-26",
         "note": "Checked RFC 3986’s network-path resolution. The static check reports a potential inheritance signal in a resource URL or srcset and accepts an explicit HTTPS resource.",
@@ -934,6 +948,7 @@
       ],
       "policy": "Sonjoo passes when more than 30 days remain, warns at 30 days or less, and fails at or after the expiry instant. Certificate validation is independent and may refuse a fetch before rules execute.",
       "review": {
+        "content_digest": "67b15d5b842fe14e182342d690c1287be47b7146d37b895cfe23db57c5d0523b",
         "reviewer": "Independent image, link and security implementation agent",
         "date": "2026-11-26",
         "note": "RFC 5280 defines both time forms. Independently decoded the trusted loopback leaves as 2049-12-31 UTCTime and 2099-12-31 GeneralizedTime, checked the exact epoch values, and reviewed the fixed-clock expiry and 30-day threshold cases. HSTS-only data supplies no expiry. The fixture trust guards reject an untrusted root, widened origin scope and a mismatched SAN before HTTP.",
@@ -1004,6 +1019,7 @@
       ],
       "policy": "TLS 1.3 passes. An endpoint that negotiates TLS 1.2 when both are offered warns as a modernization recommendation. TLS versions below 1.2 are rejected by the configured transport, before a page rule can execute.",
       "review": {
+        "content_digest": "190fe805262e6283dc2b7d8c393e2510272490770ee6b7f3ccac4a137488c11e",
         "reviewer": "Independent image, link and security implementation agent",
         "date": "2026-11-26",
         "note": "RFC 9325 requires support for TLS 1.2 and recommends offering and preferring TLS 1.3. TLS-only local profiles exercise the distinct negotiation outcomes and the warning is scoped to modernization. The same constrained roots and matching IP SAN verify both handshakes, while HTTP and HSTS-only inputs remain unmeasured.",
@@ -1069,6 +1085,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "93855f7586814714ae90dddf6a1fb5b1a011f5cec817f5124bd0da31945404c1",
         "reviewer": "browser_rules",
         "date": "2026-11-26",
         "note": "Checked the observed Set-Cookie attributes and Sonjoo’s session-name policy. The local responses separately remove HttpOnly and SameSite, test SameSite=None without Secure and verify no-cookie and unavailable states.",
@@ -1137,6 +1154,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "7ef0aaa79fa125954fc8917946f58015f408635eca3abcd54402ae1a9574b2d7",
         "reviewer": "browser_rules",
         "date": "2026-11-26",
         "note": "Verified the 400-day threshold and Max-Age precedence using independently calculated seconds. Cases check exact adjacent values, the Expires conflict, and session-only or unavailable cookies.",
@@ -1200,6 +1218,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "6aedf6448536fa555b1aafc2ad375ce4671988879fe231d5823c50426919798a",
         "reviewer": "browser_rules",
         "date": "2026-11-26",
         "note": "Checked the documented opener policy tokens and explicit Sonjoo preference. The cases cover both accepted values and differentiate default, missing and unrecognized declarations.",
@@ -1264,6 +1283,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "a3668ec90cc25c9f2c0146bf479db313427429d905b2a870fd23f208efe2f214",
         "reviewer": "browser_rules",
         "date": "2026-11-26",
         "note": "Checked CSP first-directive precedence and the difference between enforced and report-only response policies. Fixtures exercise a restricted source policy, broad source policy, absent evidence and a later duplicate directive.",
@@ -1324,6 +1344,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "0c187b35eae01895bbaa1a6570e251cf5febbf241749f7af92f05b9538ced218",
         "reviewer": "browser_rules",
         "date": "2026-11-26",
         "note": "Reviewed the defensive exposure heuristic against the disclosed response fields. The software version and identifying framework header are tested independently, with a generic product label as the control.",
@@ -1383,6 +1404,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "c73eb9a62e86895f43931a79f56d573243b5a3a0fbe3a76a49c0fca022616185",
         "reviewer": "coverage_ci and other_rules",
         "date": "2026-11-26",
         "note": "Reviewed NIST password manager guidance and the scope of explicit static handler signals. Tests distinguish a direct cancellation call from inert source text, comments, and automatic semicolon insertion.",
@@ -1447,6 +1469,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "02c2ac11201ae7368be83c59c65245b4224b94ab4b8a801288a6ddde46fa8094",
         "reviewer": "browser_rules",
         "date": "2026-11-26",
         "note": "Checked the require-trusted-types-for script sink requirement. A named policy alone, report-only policy and a later duplicate requirement do not establish an enforced requirement.",
@@ -1509,6 +1532,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "075c35393fe2c6f667727e4c942753fb6aca832f4c05bfb911761b8b6e814123",
         "reviewer": "browser_rules",
         "date": "2026-11-26",
         "note": "Checked the SRI integrity-attribute contract and the explicit presence-only scope. A nonblank hash annotation and same-origin resource qualify. A missing script annotation and a blank stylesheet annotation each identify the affected asset.",
@@ -1575,6 +1599,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "eed82d21767f4714b5128054b7946e891b9ee8819f45ca293eb18892831fd017",
         "reviewer": "coverage_ci and other_rules",
         "date": "2026-11-26",
         "note": "Independently recalculated UTF-16 lengths and entropy per scalar. The fixtures distinguish supported JavaScript code and data blocks, call text and comments, and high entropy above and below the local policy cutoff.",
@@ -1654,6 +1679,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "1fc31dcd9b86c76eb9da879a4d6cebcf671cf60966f694f3be6fda9a0c773edd",
         "reviewer": "coverage_ci and other_rules",
         "date": "2026-11-26",
         "note": "Reviewed published provider authorization origins and the allowed local transition. The negative controls distinguish exact origin and hostname-family boundaries and the rule reports a manual observation.",

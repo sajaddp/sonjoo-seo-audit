@@ -54,6 +54,7 @@
         }
       },
       "review": {
+        "content_digest": "48cfd67fc6ab386ccff407165c70fda5dd2b4bd75aa8cff36b472ed747e55999",
         "reviewer": "Integration review",
         "date": "2026-11-26",
         "note": "Reviewed the WCAG name criterion and the bounded static rule. Fixtures isolate empty and unresolved labels, native names, duplicate role matching and hidden subtrees, with 4/5/6 unnamed controls across the configured cutoff.",
@@ -124,6 +125,7 @@
         }
       },
       "review": {
+        "content_digest": "f888ee979347cd7deb9b9beb58039631c83098bb7c335a8ce0604cd03415dbbb",
         "reviewer": "Integration review",
         "date": "2026-11-26",
         "note": "Reviewed the distinction between an accessible name and placeholder text. Cases isolate associated labels, missing names, absence of form inputs and both Sonjoo escalation boundaries.",
@@ -190,6 +192,7 @@
         }
       },
       "review": {
+        "content_digest": "b4b403e55e33096ad8e51f189004dfb226e8618f996d36b54ef31f9750be64e4",
         "reviewer": "Integration review",
         "date": "2026-11-26",
         "note": "Reviewed WCAG relationships as guidance for a hierarchy heuristic. Verified single and repeated level skips, no headings and a non-H1 starting level combined with a skip.",
@@ -259,6 +262,7 @@
         }
       },
       "review": {
+        "content_digest": "46851a7f7f3a3d2a8afed4d735335905ee0d189e371ab96513b9dfc33151cc54",
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
         "note": "HTML-AAM assigns different landmark semantics to site and scoped headers and footers. The local cases independently exercise both along with exposed main counts.",
@@ -329,6 +333,7 @@
         }
       },
       "review": {
+        "content_digest": "c1c38f32ef501eababb6fb2e36ef1adfbc58a85a0da91876ffa08c071e34ea40",
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
         "note": "The generic-label and distinct-target fixtures independently bracket both Sonjoo warning thresholds. Referenced accessible names and query-distinct destinations are explicit.",
@@ -397,6 +402,7 @@
         }
       },
       "review": {
+        "content_digest": "7595991888e0bbde79f4c91a12e31de0e32c023c9c8a46f82f82f7bab806c4d6",
         "reviewer": "Integration review",
         "date": "2026-11-26",
         "note": "Reviewed WCAG bypass-blocks intent and the limited static source heuristic. Confirmed earlier broken anchors, focus-order exclusion, encoded target IDs, false role-only matches, and adjacent boundaries for header sizing and candidate scanning. Cross-checked document and effective base URL semantics against the HTML standard.",
@@ -470,6 +476,7 @@
         }
       },
       "review": {
+        "content_digest": "592299ab11804a4720280d8f1fa9b9476cc159ce469bcdbc96e67aabb3c1190f",
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
         "note": "The fixtures remove outlines with and without a concrete replacement, then bracket Sonjoo’s escalation threshold. Computed indicators remain outside this static check.",
@@ -536,6 +543,7 @@
         }
       },
       "review": {
+        "content_digest": "990a2edc0226b3b9967cbf52a0a82c440f1f54198f38f14a640b300fb8cbffab",
         "reviewer": "Integration review",
         "date": "2026-11-26",
         "note": "Checked WCAG 4.5:1 ordinary text criterion. Compared the two near-boundary grayscale colors and explicit low contrast in real Chromium, using stable axe evidence and the no-render reason.",
@@ -606,6 +614,7 @@
         }
       },
       "review": {
+        "content_digest": "ac11a82e63af1144c2f934fce96efe89d0c7c73f0a4675883e072fcd84f07c78",
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
         "note": "Chromium exercises actual axe target-size checks. Independent styled controls bracket the 44 CSS pixel heuristic and distinguish width constraints from dimensions.",
@@ -672,6 +681,7 @@
         }
       },
       "review": {
+        "content_digest": "d4621ab4cef0babaeb908270ec62c13fbeab6c1441e4d3ec6a40cb0de25235e1",
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
         "note": "The fixtures use owned table rows, colspan, and layout declarations. Missing headers and the local row-dependent scope recommendation are independently exercised.",
@@ -737,6 +747,7 @@
         }
       },
       "review": {
+        "content_digest": "13d9a4360c735a83ee49d596a0c671abc7dec52783d6d5b2bcdb85bad5f9d01e",
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
         "note": "A genuine caption, no caption, spanning substitute, and redundant summary verify distinct observations. The layout filter and row boundary are explicit.",
@@ -812,6 +823,7 @@
         }
       },
       "review": {
+        "content_digest": "7e0f517fb8a60ae1163bcb7640ab45c4791092ec5408f0509f5a2b346bfb14b3",
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
         "note": "HTML track kinds distinguish a chapter cue from subtitles or captions. Audio transcript and mixed-media controls separately verify inventory and scoring.",
@@ -875,6 +887,7 @@
         }
       },
       "review": {
+        "content_digest": "8effacff0f42814d500637a4098eb554883900537aad25af4dac41141bee6d13",
         "reviewer": "Integration review",
         "date": "2026-11-26",
         "note": "Checked the WCAG 200 percent resize threshold; verified source-only viewport evidence for disabled zoom and the three adjacent maximum scale settings.",
@@ -938,6 +951,7 @@
         }
       },
       "review": {
+        "content_digest": "0de5cb3ed9333aede4bdf5901fbdd98f5bb7083bc8210bc57aecef0bc37fde71",
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
         "note": "The independent markup exercises a titled iframe, an unnamed iframe, and a missing label target. The report identifies the affected source.",
@@ -999,6 +1013,7 @@
         }
       },
       "review": {
+        "content_digest": "babc32386cad5a2396235e0eb206cbef5ae37d2f521c7beee5c908b2dc835169",
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
         "note": "A usable text fallback and an absent or unresolved label are independently contrasted for a local object representation.",
@@ -1060,6 +1075,7 @@
         }
       },
       "review": {
+        "content_digest": "ad7ad12b12d8c9cfc3c54af6975d6b398e68bfd33bdf764afcb6c213527e04fd",
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
         "note": "The fixture isolates the image button alternative and an unresolved ARIA name. Report evidence preserves the control name.",
@@ -1127,6 +1143,7 @@
         }
       },
       "review": {
+        "content_digest": "1d146374a68fb45687616d2e239546ed914d230bbf04ebce53d290667db59bd6",
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
         "note": "SVG title scope and ARIA ID references distinguish the root image's title from a descendant group's title or a missing name.",
@@ -1184,6 +1201,7 @@
         }
       },
       "review": {
+        "content_digest": "46cf0f3abdbe67e63d3f6249a30c1a2f994f2765c914721ab666c6bf23c8ee5f",
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
         "note": "The controls distinguish visible meaningful content, a visible empty heading, an unresolved label, and an empty heading outside the exposed tree.",
@@ -1243,6 +1261,7 @@
         }
       },
       "review": {
+        "content_digest": "c6f6bc6a85578df0c2fdb0b85a15c3dc37ed8313c3f97e03bb163aa0146a1b37",
         "reviewer": "Integration review",
         "date": "2026-11-26",
         "note": "Reviewed the WAI-ARIA main landmark and native source control. Checked zero, one and multiple candidates, plus a hidden inactive duplicate.",
@@ -1300,6 +1319,7 @@
         }
       },
       "review": {
+        "content_digest": "d5e5f6734969d04159b2134e1a50ce363381a2448c8b148fd19d283d80792d51",
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
         "note": "The original HTML fixtures independently test native list ownership and invalid children and orphan items, including the description list branch.",
@@ -1359,6 +1379,7 @@
         }
       },
       "review": {
+        "content_digest": "fe5ae00fa6dc7c0431620c3a5c0fcc2132b7e3727c843ad5960bf6f37e2f1b1c",
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
         "note": "The cases distinguish unique IDs, visible duplicate scope, ARIA-referenced duplicates and a collision across HTML and inline SVG.",
@@ -1419,6 +1440,7 @@
         }
       },
       "review": {
+        "content_digest": "a75e62a3bc8011bc5700b993b6832e4663892759ac81f018a148b919cf9d1b0f",
         "reviewer": "Integration review",
         "date": "2026-11-26",
         "note": "Checked keyboard sequence behavior and the Sonjoo risk label. Verified negative, zero and positive values and the affected ID evidence.",
@@ -1477,6 +1499,7 @@
         }
       },
       "review": {
+        "content_digest": "5a865b68c1085b60d4f5dca90b09cfadf962247b5c9e411c2948ef0e20243e44",
         "reviewer": "Integration review",
         "date": "2026-11-26",
         "note": "Checked WHATWG space-separated shortcut hints and Sonjoo’s collision policy. Two controls sharing one candidate warn; a repeated candidate on one control and multi-character invalid hints do not create a collision.",
@@ -1534,6 +1557,7 @@
         }
       },
       "review": {
+        "content_digest": "36162407d6354b5bf63bbfd610e2247cb379a857b5f39e34f9ecfea6d2f4d665",
         "reviewer": "Integration review",
         "date": "2026-11-26",
         "note": "Checked WHATWG label association, including that multiple labels are permitted. Explicit labels on a native input warn for review. Div and hidden-input controls do not associate.",
@@ -1590,6 +1614,7 @@
         }
       },
       "review": {
+        "content_digest": "98c3784ddbb2c276706775ae6feb77254d018a6829e04b050dd776a7f84960d7",
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
         "note": "An unknown token and an out-of-vocabulary Boolean property are separate authored defects. Passing fixtures use published role and property values.",
@@ -1651,6 +1676,7 @@
         }
       },
       "review": {
+        "content_digest": "0a041fef68c2c6eb1dc92a9ce078f5701fc4ececa749cb5cf2b302f1b348d1bd",
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
         "note": "A directly hidden focusable control and a hidden focusable descendant exercise the keyboard conflict. Disabled, removed-from-tab-order, and otherwise hidden controls stay outside that conflict.",
@@ -1709,6 +1735,7 @@
         }
       },
       "review": {
+        "content_digest": "566a32b7bc8352a19cf2824bef6c1ccab8f24d9a5b0ee2a9622d29513e1b6008",
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
         "note": "The role conflict controls distinguish a focus-neutral element from explicit tabindex and a natively focusable link.",
@@ -1777,6 +1804,7 @@
         }
       },
       "review": {
+        "content_digest": "e1f2af7a16f9a79686cc09d0a3793cac62194a1529e282599c4eb32ce0de8a12",
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
         "note": "The cases distinguish the HTML unknown-language value and BCP 47 private-use syntax from an underscore-separated invalid tag.",
@@ -1834,6 +1862,7 @@
         }
       },
       "review": {
+        "content_digest": "b4bc526ee405284f1b216e19f43d67550bbe313e96a206a02e801cc707709f7f",
         "reviewer": "Integration review",
         "date": "2026-11-26",
         "note": "Checked text-alternative guidance and the limited duplication heuristic. Verified nonempty Persian alt duplication and distinct descriptions against decorative empty alt.",
@@ -1890,6 +1919,7 @@
         }
       },
       "review": {
+        "content_digest": "54c854da9016591353ed14fa33c712e662761fa9be65e6c61cabcc34d018e6a3",
         "reviewer": "Integration review",
         "date": "2026-11-26",
         "note": "Checked WCAG link-purpose language and Sonjoo’s explicit heuristic limitation. Distinct labels are healthy and the same label with distinct destinations is a review signal. Cross-checked document and effective base URL semantics against the HTML standard.",
@@ -1954,6 +1984,7 @@
         }
       },
       "review": {
+        "content_digest": "403ce28df25dbcd2ec7e072aaaf0699bb8d01da239a1657d1a054ba9928ff0ce",
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
         "note": "Case facts preserve the visible label and independently vary the effective accessible name, including reference precedence and Persian text.",
@@ -2010,6 +2041,7 @@
         }
       },
       "review": {
+        "content_digest": "ccf0e96b8c37266c6307b2808af58adfe19c42a386e335763f15932b24df507b",
         "reviewer": "Integration review",
         "date": "2026-11-26",
         "note": "Checked named native buttons against unlabeled controls, present native default names, value text and unresolved ID references.",
@@ -2074,6 +2106,7 @@
         }
       },
       "review": {
+        "content_digest": "0c8a501c3a5f66506b48c1dbde27a674beb4910f25fa79f3766b2c22b642737f",
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
         "note": "HTML autofill field names separate an actual email or telephone purpose from missing metadata. The national telephone token exercises a legitimate component.",
@@ -2131,6 +2164,7 @@
         }
       },
       "review": {
+        "content_digest": "32c49dcbd55de32fce4b66d39460b64b05f9d719cda50110c82884d5900e0034",
         "reviewer": "Integration review",
         "date": "2026-11-26",
         "note": "Checked WHATWG language metadata agreement. Reviewed equal values, conflicting values, and only one supplied language declaration.",
@@ -2186,6 +2220,7 @@
         }
       },
       "review": {
+        "content_digest": "cdfa2959341c2512308ee472526f4012438ef33a0062ad4933705e626391a49e",
         "reviewer": "Integration review",
         "date": "2026-11-26",
         "note": "Checked WAI-ARIA hidden semantics and separated absent aria-hidden, hidden body, and hidden root. Kept the evidence anchored to the source attributes.",
@@ -2242,6 +2277,7 @@
         }
       },
       "review": {
+        "content_digest": "3f34058432664d7fc84d0c5e13a7f305de46393e122ae90528915c64bc2fca33",
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
         "note": "The cases verify tab relationship scope and independently distinguish an accepted menu variant and a native list satisfying its explicit child role.",
@@ -2309,6 +2345,7 @@
         }
       },
       "review": {
+        "content_digest": "21334502db84b496790043f46c0bfc40d80aac0de231ba74a8e3af3730547700",
         "reviewer": "Independent image, link and security implementation agent",
         "date": "2026-11-26",
         "note": "Deque identifies an accessible name independently of visible dialog text. The single-attribute Chromium mutation and restoration, exact serious result, suppression and unavailable cases establish the advisory group behavior.",
@@ -2380,6 +2417,7 @@
         }
       },
       "review": {
+        "content_digest": "a4f6a43ed8824046734417ccadee073e7918cbcc452d37c684fa2bedef699bed",
         "reviewer": "Independent image, link and security implementation agent",
         "date": "2026-11-26",
         "note": "The pinned best-practice check and moderate impact match a document with a single native main versus an added second role=main. The separate suppressed case and explicit missing collection reasons distinguish absence from nonmeasurement.",
@@ -2449,6 +2487,7 @@
         }
       },
       "review": {
+        "content_digest": "4a793e42384021dc9495e4555f853950f55a2e932f7d82d5a06363f11d2d64a5",
         "reviewer": "Independent image, link and security implementation agent",
         "date": "2026-11-26",
         "note": "The nested native button inside a focusable role=button is independently interactive markup. The standalone control, exact serious evidence and a scoped disabled-rule test demonstrate the relevant mapping.",
@@ -2518,6 +2557,7 @@
         }
       },
       "review": {
+        "content_digest": "d7fb9db3e4553d7f6b3256c87f88c453a795dc2e9d82dcf74aafd4dc387d73c6",
         "reviewer": "Independent image, link and security implementation agent",
         "date": "2026-11-26",
         "note": "HTML header scope is an enumerated attribute; the fixture's bad token is independent of expected report labels. Valid scoped markup is a negative control, moderate impact warns and an override isolates this observation.",
@@ -2587,6 +2627,7 @@
         }
       },
       "review": {
+        "content_digest": "a2de563c6d2ec4e2f334a69bae7d70048689dc20e3261ad911d9ff5ae1bd6940",
         "reviewer": "Independent image, link and security implementation agent",
         "date": "2026-11-26",
         "note": "The dl fixture has a wrapper without a term/description pair, unlike the valid dt/dd control. The bundled definition-list rule's serious impact, mapped node count and suppression behavior are explicitly tested.",
@@ -2662,6 +2703,7 @@
         }
       },
       "review": {
+        "content_digest": "9d8f6fee0d6f9f3fafe2fdb6986116cda3528e724dc9466b0b33f2a3ad26da65",
         "reviewer": "Independent image, link and security implementation agent",
         "date": "2026-11-26",
         "note": "Deque's blink check reports a serious automated finding. The pinned no-autoplay-audio rule designates hidden controls on a looping clip as review-only. Local rendered fixtures and the silent text control ensure those distinct results retain their evidence.",
@@ -2745,6 +2787,7 @@
         }
       },
       "review": {
+        "content_digest": "63e470cd1c8bc0924148e150782558152c4ba03615e4dd00723b3d96f0f4f3d0",
         "reviewer": "Independent image, link and security implementation agent",
         "date": "2026-11-26",
         "note": "The checkbox's omitted state and a heading role on a native button independently exercise critical and minor results. The separate Braille equivalent check uses reviewOnFail, and the mixed case asserts retained review evidence next to a confirmed violation.",
@@ -2817,6 +2860,7 @@
         }
       },
       "review": {
+        "content_digest": "ad5265da1f20d845cce2d7f76d1489b269db4e4ce81c15e8d996a05a3e7fa42a",
         "reviewer": "Independent image, link and security implementation agent",
         "date": "2026-11-26",
         "note": "The registered Persian locale provides a valid root value and the invalid token shows the Deque rule's serious grade. Missing syntax is a separate presence signal rather than a validity failure, alongside suppression and missing collection controls.",
@@ -2899,6 +2943,7 @@
         }
       },
       "review": {
+        "content_digest": "465f0741de08244b35a1d2780aab7aec5c88ba227aa0b855cb7dfddc589800b5",
         "reviewer": "Independent image, link and security implementation agent",
         "date": "2026-11-26",
         "note": "Pinned active unassigned automated findings are serious; the minor server-side image map uses axe's always-indeterminate exists check and therefore supplies a review candidate. The inline-spacing control and delegated button-name exclusion separately exercise routing and scope.",
@@ -2975,6 +3020,7 @@
         }
       },
       "review": {
+        "content_digest": "a66c6d73c1894c34e48c1f54efd99f3dcfe5b273767221fea9cb89f6a4a92342",
         "reviewer": "Independent image, link and security implementation agent",
         "date": "2026-11-26",
         "note": "Pinned frame-tested explicitly uses isViolation=false and frame-title-unique uses reviewOnFail=true. Two local frames with duplicate titles require both distinct observations. The overrides isolate and suppress them without manufacturing an automatic fail.",

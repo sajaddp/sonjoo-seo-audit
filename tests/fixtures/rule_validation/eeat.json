@@ -49,6 +49,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "49171d29e9c3b2f59b89940e65619a149775df0ea56cfbcaa9ed048a6fca1222",
         "reviewer": "Independent images, links and security implementation agent",
         "date": "2026-11-26",
         "note": "Search Central's Who guidance supports attribution discoverability. Relative and same-origin absolute destinations establish the intended behavior and a rival off-site About link is a separate negative control.",
@@ -110,6 +111,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "b86b5ac94990db5bd63013622514d9313ea50ee8065aeb0775b3d5227c962ca2",
         "reviewer": "Independent images, links and security implementation agent",
         "date": "2026-11-26",
         "note": "FTC material-connection disclosure guidance supplies the observation basis. The examples isolate a visible commission disclosure from the same independently labeled affiliate URL marker, avoiding legal conclusions.",
@@ -170,6 +172,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "5b3d269df204992b381fe966ff78f60e3d2210dfc137d6e0ae6471e9253d9212",
         "reviewer": "Independent images, links and security implementation agent",
         "date": "2026-11-26",
         "note": "Search Central recommends bylines when readers expect attribution. The markup and Unicode byline supply actual author evidence, with missing and irrelevant-page controls.",
@@ -233,6 +236,7 @@
       },
       "policy": "A credential string or declared professional role can support the observable signal. Verified expertise requires external/manual review and cannot be inferred from page metadata.",
       "review": {
+        "content_digest": "6d4eefd371111326912349f00744f09a3ee68459228320b7ebc932d72439b88d",
         "reviewer": "Independent images, links and security implementation agent",
         "date": "2026-11-26",
         "note": "The Google Who and E-E-A-T guidance supports collecting authored credentials as signals. A Schema.org job title supplies positive evidence; an author name alone is correctly routed to manual review.",
@@ -290,6 +294,7 @@
       },
       "policy": "Sonjoo recognizes configured domain classes such as education and government. Link/domain presence does not establish whether claims are substantiated.",
       "review": {
+        "content_digest": "27f06687ab5e14997f8fb8634fb99b51daf98cb56c7bb289bb9698577463d0b0",
         "reviewer": "Independent images, links and security implementation agent",
         "date": "2026-11-26",
         "note": "The isolated government citation and a navigation-only link support the editorial-body boundary. Missing qualifying citations preserve explicit manual-review uncertainty.",
@@ -351,6 +356,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "ec54450ab52e995af8c82e88e2d82858b50ce44a3ae6dcd8a3c534f7a7c07884",
         "reviewer": "Independent images, links and security implementation agent",
         "date": "2026-11-26",
         "note": "The Sonjoo policy is discoverability of authored methods. The dedicated Contact route and zero-to-two contact-method threshold fixtures do not claim that contact details are verified.",
@@ -413,6 +419,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "f5fbaa721cd6dc8d99eb6f6201e2fe7e6c8ad68f40f65ef491927c8b78df6757",
         "reviewer": "Independent images, links and security implementation agent",
         "date": "2026-11-26",
         "note": "Google's byline guidance distinguishes visible article dates from unrelated timing metadata. The fixture asserts a leap-day publication marker and uses HTTP Last-Modified and footer metadata as negative controls.",
@@ -474,6 +481,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "a142347f664d65c22567df65647642330bb86d3c49e3534d539e545e2d9dfa3b",
         "reviewer": "Independent images, links and security implementation agent",
         "date": "2026-11-26",
         "note": "The category-specific and generic disclaimer controls are separate from topic classification. Omission on a sensitive example and a non-sensitive page exercise the scoped local recommendation without legal or medical sufficiency claims.",
@@ -535,6 +543,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "f02dd2595a9fc8f754be833adc23d87357a3266852cbbe616770fb011f881f35",
         "reviewer": "Independent images, links and security implementation agent",
         "date": "2026-11-26",
         "note": "The explicit Sonjoo editorial-signal policy is consistent with Search Central's How guidance. Authored policy navigation, missing signal and outside-scope cases maintain an observable claim.",
@@ -598,6 +607,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "a4ea92567e39513c71a81e4ec2678a33ca4831bd92c1988d8103a8cc4962ff35",
         "reviewer": "Independent images, links and security implementation agent",
         "date": "2026-11-26",
         "note": "Google LocalBusiness markup supports a structured postal address as an authored signal. The fixture tests one, two and three separately authored nonempty components, plus absence on commerce and on general pages.",
@@ -650,6 +660,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "340a78c47f2bb59fefb941899bffa4a78a1a2ef004054cfc17b883ecb3f6cbba",
         "reviewer": "Independent images, links and security implementation agent",
         "date": "2026-11-26",
         "note": "The explicit Sonjoo policy concerns navigation only. The positive fixture exposes the authored footer URL and a separate terms link does not substitute for the privacy signal.",
@@ -701,6 +712,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "03d556eb74bc42d87745f3192b4609b26057518ab4836c99f651fde9cbdfb3e5",
         "reviewer": "Independent images, links and security implementation agent",
         "date": "2026-11-26",
         "note": "The contract scopes the recommendation to identifiable site signals instead of legal effect. The visible footer link, apparent commerce without terms, and ordinary blog isolate the relevant scenarios.",
@@ -755,6 +767,7 @@
       },
       "policy": "Sonjoo counts observed signal types and always passes. The signal inventory does not verify testimonials, certification or trustworthiness.",
       "review": {
+        "content_digest": "8dbfe322858ae0cf462b99cfe543a4bf30af19d27aa5f6c2d794449054e6fb89",
         "reviewer": "Independent images, links and security implementation agent",
         "date": "2026-11-26",
         "note": "A declared rating and an unrelated article isolate positive and empty evidence. Both are scored under existing local policy, with no assertion that the publisher or rating was externally verified.",
@@ -808,6 +821,7 @@
       },
       "policy": "English keyword occurrence thresholds, including repeated terms, are 5 health, 4 financial, 4 legal, 3 safety, 3 news. Confidence is high for 2 or more topics or 15 terms, medium for a single topic with at least 8 terms, and low for other positives. Every state is informational and passes.",
       "review": {
+        "content_digest": "9d2cda29c92c6d04a4728b5d2f5137f32e0efdcb2c84cf61f68db3b39965188d",
         "reviewer": "Independent images, links and security implementation agent",
         "date": "2026-11-26",
         "note": "Search Central's topic guidance is distinct from the local regex policy. The cases independently enumerate each topic boundary, low/medium/high count transitions and the two-topic positive control, and the expected evidence includes the observed classifications.",
@@ -889,6 +903,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "c35c3421ad9d3486556485078835bba75bfe729fad71c5a0d3dd0b919964f5b1",
         "reviewer": "Independent images, links and security implementation agent",
         "date": "2026-11-26",
         "note": "The contract distinguishes Site Audit geo metadata policy from Google's LocalBusiness markup guidance. The recognized local business fixture, matched meta name and general-page control exercise that limited claim.",
@@ -952,6 +967,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "0982ec7433cb06c155e36b8ee78226669827808e49cbf157f2edbdd9237389ce",
         "reviewer": "Independent images, links and security implementation agent",
         "date": "2026-11-26",
         "note": "The crawl isolates observed organization phone/address inconsistencies without seeking external identity verification. Separately formatted identical numbers and Persian-script names and numbers are concrete controls.",

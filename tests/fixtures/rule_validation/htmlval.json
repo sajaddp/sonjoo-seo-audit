@@ -55,6 +55,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "a66e7da052f3e6b8112c16d1dba1483ee5635d752a4f8d9254c794b8efa63444",
         "reviewer": "Integration review",
         "date": "2026-11-26",
         "note": "Checked WHATWG preamble and legacy-compatible forms against the single-property removal and restoration, optional leading comment, and invalid name and system controls.",
@@ -118,6 +119,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "fad437b73e35bec77a84f11135845827778ab46a1194a792b823de6b569ad3e9",
         "reviewer": "Integration review",
         "date": "2026-11-26",
         "note": "Checked the HTML encoding-declaration requirement separately from Sonjoo’s header-only recommendation. Reviewed parsed UTF-8, legacy pragma, header-only, blank, and absent markup.",
@@ -181,6 +183,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "c146ae960275506cffde855944791b9a257bf908a7d9a537852d79238933b06d",
         "reviewer": "Integration review",
         "date": "2026-11-26",
         "note": "Checked the metadata content model, explicit and omitted head tags, markup in raw script text, and the nested heading, div, and video defects.",
@@ -242,6 +245,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "a3d43a970abdb2cf3d751b99f764566eb2936a2283b54f55705191dfdd3bf204",
         "reviewer": "Integration review",
         "date": "2026-11-26",
         "note": "Checked the head-specific noscript content model and compared style fallback, invalid embedded image, and a permitted body noscript.",
@@ -306,6 +310,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "9a6968121484b55818614e57db3c060d7373747a830b2e0f8f830f6c91deae05",
         "reviewer": "Integration review",
         "date": "2026-11-26",
         "note": "Checked permitted head tag omission and the normal HTML document structure. Explicit source counts cover zero, one, and two head starts.",
@@ -371,6 +376,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "887594d77530d9f8faacc22a2fef2c1cad808d3613b066605158f2928158c465",
         "reviewer": "Integration review",
         "date": "2026-11-26",
         "note": "Checked the current Googlebot guidance and independently counted the test bytes. Sonjoo’s three explicit size cutoffs exercise adjacent values with multilingual UTF-8 coverage.",
@@ -429,6 +435,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "8aaf0adbae22b9709c64e82ad6fc4256b773ba1063a1cfd1c61ff7188216abba",
         "reviewer": "Integration review",
         "date": "2026-11-26",
         "note": "Reviewed the product editorial heuristic against a placeholder mutation and multilingual clean text. The rule reports matched phrases without a ranking claim.",
@@ -492,6 +499,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "f8fbe3576e54327642fd2a2b474cef577d2477c7e061116506b08c282a15eb90",
         "reviewer": "Integration review",
         "date": "2026-11-26",
         "note": "Checked WHATWG document title cardinality and SVG vs HTML namespace. Source fixtures exercise the zero/one/two range, conflicting titles, and SVG and MathML controls.",
@@ -553,6 +561,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "683bef5319462e1f07bbab738ac1e156b90334207124b05e37ac3dd175cb981b",
         "reviewer": "Integration review",
         "date": "2026-11-26",
         "note": "Checked WHATWG case-insensitive description metadata and cardinality. Reviewed omission, one declaration, duplicate identical values, and conflicting mixed-case declarations.",
@@ -613,6 +622,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "4574bd20b33e6975ac9a0fa35d5eda41b2b6c81747f218d1db1158408470bd32",
         "reviewer": "Integration review",
         "date": "2026-11-26",
         "note": "Checked the title metadata content model and separately reviewed an omitted title, SVG and MathML title controls, and an HTML title outside the head.",
@@ -677,6 +687,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "a907aa467f511f2ba7b9313b287002b5b1d91599d90da75ad58b486845a7481d",
         "reviewer": "Integration review",
         "date": "2026-11-26",
         "note": "Checked WHATWG base href requirements and the separately described Sonjoo duplicate policy. Reviewed relative, absent, empty, prohibited-scheme, identical, and conflicting values.",
@@ -741,6 +752,7 @@
       },
       "policy": "Source-order findings are advisory because browser recovery can yield a single body DOM node despite malformed source.",
       "review": {
+        "content_digest": "01ce106c9053124955b5709e14bc181f907fe42b6e2234f6331c1a24c4ec0508",
         "reviewer": "Integration review",
         "date": "2026-11-26",
         "note": "Checked HTML document order and optional tags. Source examples isolate leading comments, repeated bodies, bodies preceding the root, and text before an explicit head.",

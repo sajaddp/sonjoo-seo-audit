@@ -51,6 +51,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "b3aab17daf97b8ad46c01da0482c6e6049a2892ac2f767ad8368e4678d611cf1",
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
         "note": "Cases use each supported serialization and empty markup. Google accepts each serialization. The JSON-LD preference is Sonjoo policy.",
@@ -120,6 +121,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "00bd7053c00ce354c2cdfa714233523654e1d3fe80d09b2060454e00e9e41fa5",
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
         "note": "A trailing comma violates the RFC 8259 grammar. Mixed scripts and absent markup exercise partial validation and applicability.",
@@ -183,6 +185,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "a804f9ff82975349bbd4e8e22c9e5a90ad80e85fb5247105d72a937cec82dffd",
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
         "note": "Ordinary nodes, top-level arrays, and graph nodes contain explicit types in the independent fixtures. Separate untyped and mixed cases confirm classifications.",
@@ -254,6 +257,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "7aea1156d2ce0630cf242851e6fa05c4b11a2b22cb3b2b6acc8e82506e1b6836",
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
         "note": "Null headline activates the local Article requirement. Removing image isolates the recommendation, and unknown node types do not acquire a profile.",
@@ -319,6 +323,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "b11114bbafe6d0c5f3cf04139cb6543263bf367330a8d519602d4ac47737142f",
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
         "note": "Complete markup, absent publication date, and a plain-string author map independently to the specified local profile severities.",
@@ -383,6 +388,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "77ebe7ae2914b1c2aedda9d2f4fabb50a0e4b7861e39eea782ed54cec65767cd",
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
         "note": "The published two-item minimum is bracketed by one, two, and three ordered items. Root and non-root omission verify the separate Sonjoo scope.",
@@ -447,6 +453,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "86a9f8cc87f33225edf3036b71f6d54d97e9f023fc0811706ba955441ae27917",
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
         "note": "The authored FAQ question and answer isolate a valid declaration from an empty accepted answer. The scope concerns authored shape.",
@@ -509,6 +516,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "9828df10cb1965f9bff9caa4e51c674a30290e3c3afc2e4b3a44d48d12bf8eaa",
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
         "note": "The control includes PostalAddress and paired coordinates. Cases independently remove address and longitude to establish different severities.",
@@ -570,6 +578,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "50bb644eb8dea0565786f97e07122b38fb7f54a50958b7fad1f6c2a07c0a2c1c",
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
         "note": "Google publishes recommended Organization properties. Tests use the specific Sonjoo identity field and absolute-logo preferences.",
@@ -633,6 +642,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "92d5da812441b74d6dc55e485b10d5ada15ac370e4925afad5ae5fafdc8cafb1",
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
         "note": "The fixture explicitly supplies merchant price, currency, and availability, then removes currency and recommended SKU separately.",
@@ -696,6 +706,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "b616cde6fe0264723a497069eb57ab85c28a0f9c325eab79c9fc580218b4d6d3",
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
         "note": "The authored review and aggregate rating values independently isolate an omitted rating and a default scale warning.",
@@ -759,6 +770,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "bc62e785a3b560df9a02080a95475fe30ecc3a6f322a95141f7d1169f90e670f",
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
         "note": "The control supplies authored VideoObject fields and independently removes a thumbnail or supplies a prose duration.",
@@ -832,6 +844,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "922db7055dd2dcef57608a574411e673c63bc7d6f37950a66d7a3673360468e9",
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
         "note": "The fixtures preserve the distinction between current WebSite identification and optional SearchAction vocabulary, with homepage scope explicit.",
@@ -894,6 +907,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "40c64efab429008e70e9b471b179445bd3b90f9970c7cbd367b34f15e322e487",
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
         "note": "JSON-LD permits relative identifiers. The fixtures exercise the Sonjoo portability recommendation for stable absolute identifiers.",
@@ -955,6 +969,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "099db7fbb167982acb5b77dafe38d3977a68eeb8a45a0375f6c09b47762e7f0e",
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
         "note": "The rating value appears only in JSON-LD for one negative and appears in ordinary text on the operational route. Message assertions identify the separate policy signals.",
@@ -1019,6 +1034,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "e6ab5e42317a3c344bfccc44485a419b2bbf69595d8e333379e2f3b10c56f3af",
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
         "note": "Two locally crawled pages retain one identifier and supply equal or competing logo URLs. The warning concerns observed data representations.",
@@ -1083,6 +1099,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "dafeadcd36dbbb1e56c65228111f42ed7efde76edf8d766e276d0df015f9a2c5",
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
         "note": "The crawl distinguishes an unresolved identifier from both a separate page declaration and an inline publisher object with its own fields. JSON-LD permits a node description without an explicit type.",
@@ -1148,6 +1165,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "b5ff49af2d45a2c48abc6b6283811588d59795f371e380c5c64c383bb2a42b55",
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
         "note": "Separate pages assign Organization and Person to one identifier. An intentional array of compatible types serves as the negative control.",
@@ -1213,6 +1231,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "41a8d89ae067b07d1229924daf2a4e0aa4316b196006e858d5767ef5a50f4b4c",
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
         "note": "The local crawl deliberately varies the entity IDs while retaining a Persian name containing ZWNJ. The warning calls for disambiguation.",

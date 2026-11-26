@@ -4,9 +4,9 @@ use crate::model::{
 use anyhow::{anyhow, bail, ensure, Context as _, Result};
 use serde::{
     de::{self, MapAccess, SeqAccess, Visitor},
-    Deserialize, Deserializer,
+    Deserialize, Deserializer, Serialize,
 };
-use serde_json::{json, Value};
+use serde_json::{json, value::RawValue, Value};
 use sha2::{Digest, Sha256};
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
@@ -31,6 +31,20 @@ const INTENTS: [Intent; 5] = [
 pub struct Suite {
     pub categories: Vec<Category>,
     pub metadata: Value,
+}
+
+#[derive(Deserialize)]
+struct SourceDeclarations {
+    contracts: Vec<Box<RawValue>>,
+    cases: Vec<Box<RawValue>>,
+}
+
+#[derive(Serialize)]
+struct Inventory<'a> {
+    metadata: &'a Value,
+    registry: &'a [Value],
+    contracts: Vec<Box<RawValue>>,
+    cases: Vec<Box<RawValue>>,
 }
 
 pub fn inventory() -> Result<&'static Suite> {
@@ -95,6 +109,8 @@ fn load() -> Result<Suite> {
         .collect::<Vec<_>>();
     paths.sort();
     let mut categories = Vec::new();
+    let mut source_contracts = Vec::new();
+    let mut source_cases = Vec::new();
     let mut digest = Sha256::new();
     let mut unique_cases = HashSet::new();
     let mut assets = HashSet::new();
@@ -170,6 +186,12 @@ fn load() -> Result<Suite> {
         }
         validate_controls(&category)?;
         validate_reviewed_cases(&category)?;
+        if std::env::var_os("SONJOO_VALIDATION_OUTPUT").is_some() {
+            // Preserve numeric literals and other declarations for the independent artifact gate.
+            let mut source: SourceDeclarations = serde_json::from_slice(&file)?;
+            source_contracts.append(&mut source.contracts);
+            source_cases.append(&mut source.cases);
+        }
         categories.push(category);
     }
     let mut assets = assets.into_iter().collect::<Vec<_>>();
@@ -197,24 +219,14 @@ fn load() -> Result<Suite> {
             "sonjoo": env!("CARGO_PKG_VERSION"),
         },
     });
-    let contracts = categories
-        .iter()
-        .flat_map(|cat| &cat.contracts)
-        .collect::<Vec<_>>();
-    let cases = categories.iter().flat_map(|category| {
-        category.cases.iter().map(|case| {
-            json!({
-                "case_id": case.case_id, "rule_id": case.rule_id, "mode": case.mode,
-                "scenario": case.scenario, "prerequisites": case.prerequisites, "intent": case.intent,
-                "expected": case.expected, "control": case.control, "fixture": case.fixture,
-                "fixture_file": format!("{}.json", category.category), "config": case.config,
-                "options": case.options,
-            })
-        })
-    }).collect::<Vec<_>>();
     write_report(
         "inventory",
-        &json!({"metadata": metadata, "registry": registry, "contracts": contracts, "cases": cases}),
+        &Inventory {
+            metadata: &metadata,
+            registry: &registry,
+            contracts: source_contracts,
+            cases: source_cases,
+        },
     )?;
     Ok(Suite {
         categories,
@@ -285,7 +297,7 @@ pub fn command_version(command: &mut Command) -> Result<String> {
     Ok(String::from_utf8(output.stdout)?.trim().to_owned())
 }
 
-pub fn write_report(name: &str, report: &Value) -> Result<()> {
+pub fn write_report(name: &str, report: &impl Serialize) -> Result<()> {
     let Some(directory) = std::env::var_os("SONJOO_VALIDATION_OUTPUT") else {
         return Ok(());
     };
@@ -359,6 +371,14 @@ fn validate_contract(contract: &Contract) -> Result<()> {
             "missing reviewer or review note"
         );
         chrono::NaiveDate::parse_from_str(&review.date, "%Y-%m-%d")?;
+        ensure!(
+            review.content_digest.len() == 64
+                && review
+                    .content_digest
+                    .bytes()
+                    .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte)),
+            "invalid review content digest"
+        );
     }
     ensure!(
         !contract.required_modes.is_empty(),

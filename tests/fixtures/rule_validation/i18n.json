@@ -78,6 +78,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "8febf6b89d10e397eda39dcd6c2daef6bbb5fc5c6d844638279e51799f5e416e",
         "reviewer": "coverage_ci and content_rules",
         "date": "2026-11-26",
         "note": "Checked RFC 5646 ASCII grammar, repeated variant and extension constraints, private use and grandfathered cases. The original positive cases verify Persian and Chinese declarations without inferring language from the prose.",
@@ -171,6 +172,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "9298f0508e7096e59f316bd4cd4412157be14f0336c0ca80db7a236c9d28b7ac",
         "reviewer": "Independent review of supplemental cases",
         "date": "2026-11-26",
         "note": "Reviewed Google’s self-reference, language code and fully-qualified target guidelines plus RFC 8288 Link parameter parsing. Verified the real locale pattern, distinct x-default controls and incidental-header negative evidence.",
@@ -239,6 +241,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "2ec1d6017ad6de7eedfb5e0ff23a9e321f331c5439957feb51dcbe31f0b67d0d",
         "reviewer": "coverage_ci",
         "date": "2026-11-26",
         "note": "Reviewed source guidance on reciprocal alternate declarations and exact self URLs. Verified the collected French counterpart, missing reciprocal annotation, distinct query variant, and independently uncollected destination.",
@@ -309,6 +312,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "2f8174bee4ca4d822474e0ecd03eaec721feced5ce5c5219e8ee32e8a67f4bbb",
         "reviewer": "coverage_ci",
         "date": "2026-11-26",
         "note": "Reviewed the same-document mutation and restoration against Google indexing directives. Verified scoped headers, explicit none, image-preview arguments, and truthful evidence when hreflang is absent.",
@@ -382,6 +386,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "3c3d1e53ac1d35b3e56a17dcbc429292db92a64ed63d7f4582bf518b1bcfe0ba",
         "reviewer": "coverage_ci",
         "date": "2026-11-26",
         "note": "Reviewed localization and canonical source roles. Verified exact query identity for the self alternate and scope when the canonical was not declared.",
@@ -451,6 +456,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "774bb1d2990c17694a506ed679c6ee719e7fda4b06f04ccff1585c19aaae204e",
         "reviewer": "coverage_ci",
         "date": "2026-11-26",
         "note": "Reviewed HTTP reachability and complete URL scope. Verified the actual local 200 and 404 responses, unsuitable fragment, and uncollected target without affirmative evidence.",
@@ -520,6 +526,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "572854028dd9ab500808d984c204d9aeb55851265569845a1086d73121b29874",
         "reviewer": "coverage_ci",
         "date": "2026-11-26",
         "note": "Reviewed scope and warning interpretation. The observed 301 survives final 200, while a static scheme mismatch carries evidence distinct from an observed redirect.",
@@ -590,6 +597,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "aa7e1ded8c13e85f931dbb2cf9dd8d07d93e95a97b4a33906f501e2dfbf408fb",
         "reviewer": "coverage_ci and content_rules",
         "date": "2026-11-26",
         "note": "Checked RFC 3986 percent and origin identity, the distinct trailing-slash paths, and duplicate/self destination counting. Verified outgoing ambiguity and the intentional x-default overlap separately.",
@@ -656,6 +664,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "bd0bb73304ed950081ab5ebd311953e921c79812e08066c576bbf08ad928e434",
         "reviewer": "Independent review of supplemental cases",
         "date": "2026-11-26",
         "note": "Reviewed Google’s fully-qualified alternate requirement and checked valid HTTP(S), relative and scheme-relative, empty URI, missing authority, and mailto controls. The findings preserve authored target evidence.",
@@ -717,6 +726,7 @@
       },
       "policy": "This rule is informational in behavior and reports all fallback states as pass. Invalid or competing annotations are handled by separate rules.",
       "review": {
+        "content_digest": "52e9818e148170cff506ceaeb20abbc035fe3ca03cfd4e7c4fc5ce968c2da84a",
         "reviewer": "coverage_ci",
         "date": "2026-11-26",
         "note": "Reviewed the provider’s optional fallback definition, a distinct fallback, and intentional reuse of a regular locale URL. Distinguished an omitted fallback from no declared localization.",
@@ -781,6 +791,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "d31df56c77b69472c9ca2d68a070d2ebf28c4a337c4ac712b313dda60417a0f8",
         "reviewer": "coverage_ci and content_rules",
         "date": "2026-11-26",
         "note": "Reviewed primary-language comparisons, unsupported declarations, and exact self target scope. The negative control puts a matching language after a contradictory self annotation.",
@@ -859,6 +870,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "b311fb82aa9edcd77c27ddb527c994cbae4729ad42d9ccd416e3d89d42b24711",
         "reviewer": "Independent review of supplemental cases",
         "date": "2026-11-26",
         "note": "Reviewed RFC 8288 parameter grammar and first-rel recovery along with Google’s equivalent delivery methods. Controls distinguish real alternate and hreflang parameters from URL/title substrings and conflicting updates.",
@@ -949,6 +961,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "72aaad280d4df7658fd66af50f4cf4ca109735141f0f22fa044b132b176e79eb",
         "reviewer": "coverage_ci and content_rules",
         "date": "2026-11-26",
         "note": "Reviewed Google language and region rules and exact target identity in the collected graph. The real crawl distinguishes allowed GB, reserved UK, invalid syntax, the distinct slash path and missing collection.",

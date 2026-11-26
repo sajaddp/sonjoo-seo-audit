@@ -57,6 +57,7 @@
         }
       },
       "review": {
+        "content_digest": "087ac7294a2e0f93fd09b3b602801ecd446be96a89644e0f0b1d0111adf75490",
         "reviewer": "Independent content and standards reviewer",
         "date": "2026-11-26",
         "note": "Checked web.dev’s 2500/4000 ms cutoffs and the field 75th-percentile caveat. Deterministic cases bracket both edges; Chromium checks an observed local measurement separately.",
@@ -131,6 +132,7 @@
         }
       },
       "review": {
+        "content_digest": "312b65a283a048b423bc129e54bf8e3fc32c3cacd6bfa8d0437f53a10575e69e",
         "reviewer": "Independent content and standards reviewer",
         "date": "2026-11-26",
         "note": "Checked web.dev’s unitless 0.10/0.25 cutoffs and data provenance. Cases cover both sides and at each cutoff, a valid zero local result, and unavailable or invalid readings.",
@@ -201,6 +203,7 @@
         }
       },
       "review": {
+        "content_digest": "ef6375cb3f5062bbbf2978ad047eaa0254cf1c168e5c1baeac614fac63b92d28",
         "reviewer": "Independent content and standards reviewer",
         "date": "2026-11-26",
         "note": "Checked web.dev’s 200/500 ms cutoffs and interaction semantics. Deterministic context cases bracket each limit; actual synthetic interaction produces evidence with zero scoring weight.",
@@ -275,6 +278,7 @@
         }
       },
       "review": {
+        "content_digest": "616ce643c7c5061f99a4834c65436984f9958fc387a135eb53987c688ae6bbd7",
         "reviewer": "Independent content and standards reviewer",
         "date": "2026-11-26",
         "note": "Checked web.dev’s 800/1800 ms rough guidance and reviewed exact threshold states. Local browser collection is distinct from robust field latency and total response time.",
@@ -349,6 +353,7 @@
         }
       },
       "review": {
+        "content_digest": "fc70269bc5f148dd18a865dab4c1d562ed7dc8a4648c0618d7b879e3182a0c5b",
         "reviewer": "Independent content and standards reviewer",
         "date": "2026-11-26",
         "note": "Checked web.dev’s 1800/3000 ms guidance and exact boundary evidence. Browser test requires an observed metric without coupling it to exact elapsed time.",
@@ -419,6 +424,7 @@
         }
       },
       "review": {
+        "content_digest": "adc7d5aaa49331eb2e1d028e28555fb0185ac9d8e8813e4bb62b6aceba6d10b2",
         "reviewer": "Independent content and standards reviewer",
         "date": "2026-11-26",
         "note": "Checked the node, depth and child-count construction around each local threshold and distinguished HTML size from a proven interactivity delay.",
@@ -495,6 +501,7 @@
         }
       },
       "review": {
+        "content_digest": "35a4d42bcfa53975cd99bc1590ffd9ed20de7fe44ada66fb6a1f74dca13816a9",
         "reviewer": "Independent content and standards reviewer",
         "date": "2026-11-26",
         "note": "Checked stylesheet declarations and rounded inline payload quantities around both edition thresholds. Sizes concern input declarations rather than whole HTTP-transferred CSS.",
@@ -569,6 +576,7 @@
         }
       },
       "review": {
+        "content_digest": "789ae889cf049d82fb47a1b84161856d4b1b5dcae216220a4b6ce04d01f37fef",
         "reviewer": "Independent content and standards reviewer",
         "date": "2026-11-26",
         "note": "Compared font-display treatment with CSS Fonts Level 4, checked absent/present optimization controls, and verified the six-file local threshold and system-font exit.",
@@ -628,6 +636,7 @@
         }
       },
       "review": {
+        "content_digest": "59a898dbc65cc26f8a742a6acdb35bd18459ddaede0d2bdf31562994955c0428",
         "reviewer": "Independent content and standards reviewer",
         "date": "2026-11-26",
         "note": "Reviewed HTML preconnect semantics and the configured origin example. The control changes only the relevant preconnect link, independent of any live network request.",
@@ -689,6 +698,7 @@
         }
       },
       "review": {
+        "content_digest": "d790307a0c4baa8cfdfed6cc90bc46426a85bbefc2dd756999eb5ee811cafbff",
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
         "note": "The WHATWG script distinctions justify classic, module, and inert source controls. Independent byte and stylesheet counts bracket both editorial thresholds.",
@@ -767,6 +777,7 @@
         }
       },
       "review": {
+        "content_digest": "c43c17304934f49431e157ba80ee636853f5fcd5d126a25baec1d42948e6e51d",
         "reviewer": "Independent content and standards reviewer",
         "date": "2026-11-26",
         "note": "Reviewed the web.dev viewport guidance and checked source order from the first through the fourth image. The contract clearly limits the static heuristic to document order.",
@@ -837,6 +848,7 @@
         }
       },
       "review": {
+        "content_digest": "20c70fd2e49aa049c4cc1a9895352f7f0db5dad5f316a82cbcf57ef77f0ecf68",
         "reviewer": "Independent content and standards reviewer",
         "date": "2026-11-26",
         "note": "Reviewed LCP discovery and priority guidance plus observed image, text and static-unavailable cases. Source guesses and Chromium evidence have different scoring.",
@@ -900,6 +912,7 @@
         }
       },
       "review": {
+        "content_digest": "6e5f7d19629d3e7620f9c3203debb1e1175152a57b740fce661cf33b629b7d60",
         "reviewer": "Independent content and standards reviewer",
         "date": "2026-11-26",
         "note": "Reviewed RFC 9110 content coding syntax and the delivered gzip fixture, identity response, and stacked or unrecognized header controls.",
@@ -957,6 +970,7 @@
         }
       },
       "review": {
+        "content_digest": "0f1dfe113a7c9561226b8140bc6023ec23395bd3f663fe703c49090355620fb4",
         "reviewer": "Independent content and standards reviewer",
         "date": "2026-11-26",
         "note": "Checked the Brotli standard and separate identity, gzip and br declaration inputs. Cases measure recommendation behavior under controlled headers, not client negotiation.",
@@ -1014,6 +1028,7 @@
         }
       },
       "review": {
+        "content_digest": "b2138c3cb3782313c056dae822537f308990182d2cf33b6ca4bbc4ee71482ac9",
         "reviewer": "Independent content and standards reviewer",
         "date": "2026-11-26",
         "note": "Reviewed RFC 9111 Cache-Control semantics including no-store, expiry and validators. The loopback controls distinguish affirmative policies from absent evidence.",
@@ -1074,6 +1089,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "6a1193a690d0a1ed62aa6a2827f1d454fecdef1b5801fb5978e391fda5173948",
         "reviewer": "Independent image, link and security implementation agent",
         "date": "2026-11-26",
         "note": "RFC 9113 identifies h2 as the HTTP/2 TLS ALPN token. Trusted loopback handshakes independently select h2, HTTP/1.1 or no ALPN and exercise the declared outcomes. Unverified cleartext Alt-Svc remains an advertised hint with no scored negotiation. The test verifies the handshake selection and makes no claim about subsequent HTTP/2 requests.",
@@ -1141,6 +1157,7 @@
         }
       },
       "review": {
+        "content_digest": "9bacd28b32f1584b5906346f793c4ca906c8f9714b88408fb1c9e9e6ac315eb1",
         "reviewer": "Independent content and standards reviewer",
         "date": "2026-11-26",
         "note": "Checked Sonjoo’s exact 500/1000 ms thresholds and the independent loopback fetch case. Total response duration is distinguished from field TTFB.",
@@ -1210,6 +1227,7 @@
         }
       },
       "review": {
+        "content_digest": "92827d9f8fdc239c22aadc7fe625fd9e0111f3da428533fd0ad44b6fce6cdb2a",
         "reviewer": "Independent content and standards reviewer",
         "date": "2026-11-26",
         "note": "Verified the UTF-8 byte bounds and non-ASCII byte fixture around 100/300 KiB. The contract limits the estimate to collected HTML, excluding assets and wire compression.",
@@ -1278,6 +1296,7 @@
         }
       },
       "review": {
+        "content_digest": "3e1a5893c3889d41f7fd9445fb6e7260c31c62302d0a9a5866a0d1d0bd1d8f51",
         "reviewer": "Independent content and standards reviewer",
         "date": "2026-11-26",
         "note": "Reviewed HTML executable versus data script types and calculated the inline script payload around both byte thresholds.",
@@ -1352,6 +1371,7 @@
         }
       },
       "review": {
+        "content_digest": "d5681c7cf974ee809b07fe21108faef17e29a351f905daf9912e0c5da2190eab",
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
         "note": "The independent source sizes and whitespace byte counts isolate both local cutoffs, including multibyte text. Chromium collects external asset headers and verifies the filename heuristic independently.",
@@ -1433,6 +1453,7 @@
         }
       },
       "review": {
+        "content_digest": "5a33af2106b7917ff04071cfc5de5b9a19d4e01464d9b87fbcf65ce0a75fc100",
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
         "note": "The independent source sizes and whitespace byte counts isolate both local cutoffs, including multibyte text. Chromium collects external asset headers and verifies the filename heuristic independently.",
@@ -1504,6 +1525,7 @@
         }
       },
       "review": {
+        "content_digest": "6bf73195b6069f86db84cea9e0549357b55207a486d924337cec84dccf117e99",
         "reviewer": "Independent content and standards reviewer",
         "date": "2026-11-26",
         "note": "Reviewed web.dev’s animated GIF guidance and confirmed the case only flags a GIF URL as a review candidate. It does not establish animation.",
@@ -1559,6 +1581,7 @@
         }
       },
       "review": {
+        "content_digest": "d8daaa2d639233c932032a402589e1948658b3ab16df631a341be5366dd77eda",
         "reviewer": "Independent content and standards reviewer",
         "date": "2026-11-26",
         "note": "Reviewed modern-JavaScript delivery guidance and the positive legacy-library filename versus ordinary script control. The signal does not assert that a browser target should be dropped.",
@@ -1614,6 +1637,7 @@
         }
       },
       "review": {
+        "content_digest": "cae4e45be5176db06b30915562781bdaa658070543cf851d38d87fabb8327d17",
         "reviewer": "Independent content and standards reviewer",
         "date": "2026-11-26",
         "note": "Reviewed source script declaration and distinct URLs with the same library marker. The declared scope is recognizable duplication, not package equivalence.",
@@ -1671,6 +1695,7 @@
         }
       },
       "review": {
+        "content_digest": "e6a9f08eae74e6a383ce87f46462d50dcbc1c10de8f503eccdc63c530a1a9b40",
         "reviewer": "Independent content and standards reviewer",
         "date": "2026-11-26",
         "note": "Compared source-map annotation and response headers against ECMA-426. Checked positive detection without inferring an accessible source map or a security problem.",
@@ -1734,6 +1759,7 @@
         }
       },
       "review": {
+        "content_digest": "9714d641ceb53f1c4c71725e6c13b8dba8786c238b973342dad816f65a4039dd",
         "reviewer": "Independent content and standards reviewer",
         "date": "2026-11-26",
         "note": "Reviewed Content-Encoding and verified browser delivery evidence and independently labeled 2047/2048/2049 byte inputs.",
@@ -1800,6 +1826,7 @@
         }
       },
       "review": {
+        "content_digest": "5191022e9178694d928b245a489f624da1af7410a11ab0532aacf4186ffffe0b",
         "reviewer": "Independent content and standards reviewer",
         "date": "2026-11-26",
         "note": "Reviewed RFC 9111 max-age and checked real browser-loaded assets alongside the exact 3599/3600/3601 local cache floor.",
@@ -1867,6 +1894,7 @@
         }
       },
       "review": {
+        "content_digest": "2d16c165a6217514aa316accfd7a1d781b462ad43859507481a0959de8fce8d9",
         "reviewer": "Independent content and standards reviewer",
         "date": "2026-11-26",
         "note": "Checked delivered image MIME evidence and the exact 100 KiB boundary; modern format recommendation and hard legacy flags are distinct observations.",
@@ -1934,6 +1962,7 @@
         }
       },
       "review": {
+        "content_digest": "b22aff5fdc7fdb981998aa1092ca4b40ae65ccd2be9b5e8ef3de8203ad7c994a",
         "reviewer": "Independent content and standards reviewer",
         "date": "2026-11-26",
         "note": "Reviewed Chrome Coverage limitations and both 20 KiB/250 KiB boundaries. Verified metric and actual external resource URL plus missing/disabled collection branches.",
@@ -2006,6 +2035,7 @@
         }
       },
       "review": {
+        "content_digest": "bd51fe9472ea826348e9c8223e15b740d49811ea4e9ac74b73a01a524932aa51",
         "reviewer": "Independent content and standards reviewer",
         "date": "2026-11-26",
         "note": "Reviewed Chrome Coverage limitations and both 20 KiB/250 KiB boundaries. Verified metric and actual external stylesheet URL plus missing/disabled collection branches.",

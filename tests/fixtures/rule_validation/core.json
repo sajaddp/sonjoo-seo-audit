@@ -56,6 +56,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "873cf8551084a26e6f2313c1cef223a73354e5de9354eeb0dc4fa3f12276a5d8",
         "reviewer": "browser_rules",
         "date": "2026-11-26",
         "note": "Checked the WHATWG document.title getter and fixture namespaces. The ordinary HTML title survives removal and restoration, foreign SVG and MathML titles and inert template content remain out of scope, and a foreignObject HTML title still supplies the document title.",
@@ -123,6 +124,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "dd10073977d01b1eb059976aba8ff1ab993e943013a5e221230c7d20eeb662cf",
         "reviewer": "browser_rules",
         "date": "2026-11-26",
         "note": "Checked Google’s descriptive-title guidance and the separate Sonjoo 30–60 UTF-16 policy. Cases distinguish all adjacent limits, blank or absent titles, and a supplementary code point counted as two code units.",
@@ -190,6 +192,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "e7424e268210783b1fe672825d4ec2f4e253b64e8df2754c617b444a1e353334",
         "reviewer": "browser_rules",
         "date": "2026-11-26",
         "note": "Checked Google’s meta-description guidance against the separate Sonjoo width-independent budget. Cases cover both UTF-16 boundaries, a supplementary code point, empty or missing metadata, and a configured alternate budget.",
@@ -256,6 +259,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "6149bd51a8ad6e87ee4f4731cf1beaaf450e5e22c50274333c48f6dbd78db5e6",
         "reviewer": "browser_rules",
         "date": "2026-11-26",
         "note": "Checked Google Search Central’s explicit meta description guidance. The three fixtures distinguish a substantive value, an empty declaration and no declaration without asserting what snippet a search engine selects.",
@@ -314,6 +318,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "5151add34879d8224459061c85d77720dd424274ca2c3e58be8ae6465695eb08",
         "reviewer": "browser_rules",
         "date": "2026-11-26",
         "note": "Checked the CSS Viewport specification’s viewport meta syntax. The rule is limited to explicit presence. A usable declaration differs from omitted and whitespace-only metadata in the fixtures.",
@@ -372,6 +377,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "95132faf2bbde00600de90eacf12ca7510658ad15725acafa72ea523cc65729e",
         "reviewer": "browser_rules",
         "date": "2026-11-26",
         "note": "Checked the HTML link type icon definition. The fixtures distinguish an explicit icon URL from an omitted or blank annotation, without assuming anything about a browser’s automatic favicon request.",
@@ -430,6 +436,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "5cdbdc0859bb9093cc392ba2ce16b5817e6e16be31a2265856dde13a2a8ef103",
         "reviewer": "browser_rules",
         "date": "2026-11-26",
         "note": "Checked the Google Search Central canonical link syntax. The fixtures isolate a nonblank annotation, omitted link and empty href. Canonical URL validity and actual canonical selection are separate.",
@@ -492,6 +499,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "849c6ea0f3c42123cfa73cbd6d307d62b1bf40c36e32af0669cd1e32946f333d",
         "reviewer": "browser_rules",
         "date": "2026-11-26",
         "note": "Checked Google Search Central’s preference for absolute URL annotations. Reviewed the absolute HTTP URL, rejected relative path and mail scheme, empty markup and missing-element outcomes against the explicit Sonjoo absolute-URL policy.",
@@ -553,6 +561,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "6e753937bc5af517aaf0d12827b65cfb0c7831a590a1a080b5aa442de2bf1f6d",
         "reviewer": "browser_rules",
         "date": "2026-11-26",
         "note": "Checked the HTML heading levels. A nonblank h1 meets the Sonjoo policy; an h2 alone and a blank h1 produce distinct structured findings.",
@@ -612,6 +621,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "d57410e8e97232747025082d8deac9bab18368d653cfd7bc99b70b14061e036a",
         "reviewer": "browser_rules",
         "date": "2026-11-26",
         "note": "Checked HTML heading semantics against the explicit Sonjoo editorial convention. One top-level heading qualifies, two trigger review, and no h1 fails. Multiple h1 elements remain legal HTML.",
@@ -678,6 +688,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "d4d9e1eb1f95056e8797bc6363435e77a93ff194b4b0f96e7b2bc042f986d758",
         "reviewer": "browser_rules",
         "date": "2026-11-26",
         "note": "Checked RFC 6596 URI resolution and Google’s canonical preference. Fixtures distinguish equivalent relative/absolute URLs, case-sensitive path differences and one missing signal while preserving both observed declarations.",
@@ -746,6 +757,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "db3aa284f7bbce1e982e0977e937bb398c17a2f9d14685440dc3b0c6dfe06b7d",
         "reviewer": "browser_rules",
         "date": "2026-11-26",
         "note": "Verified the same document can declare canonical intent using HTTP Link and HTML. The fixtures isolate conflicting targets, case-sensitive path differences and relative spelling of the same resolved target. A single declaration is not a conflict.",
@@ -808,6 +820,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "68e892b085f30763de4fb0fb84bcfdb6356ff8a8713b92140738429cae42368c",
         "reviewer": "browser_rules",
         "date": "2026-11-26",
         "note": "Checked the recommendation to send a consistent canonical signal. The fixtures independently distinguish zero, one, repeated equal and conflicting link targets, asserting their counts and the observed candidate values.",
@@ -864,6 +877,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "9600a35c512907d335e05aeae27e4728d96a1ad4152eeb5f859d9ca7edd35815",
         "reviewer": "browser_rules",
         "date": "2026-11-26",
         "note": "Checked Google Search Central’s restriction to valid head markup. The fixtures keep the URL constant and move the element from head to body; the adverse finding asserts both the affected href and count.",
@@ -925,6 +939,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "bc08b7f33ccf972067e14c151aa3fb51b6f9582583b7bc1458ea6e1ba637ffc8",
         "reviewer": "browser_rules",
         "date": "2026-11-26",
         "note": "Checked Google’s list of four attributes incompatible with canonical processing. Fixtures isolate each one, a merely superfluous ID, precedence when both classes appear, and markup without a canonical.",
@@ -989,6 +1004,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "34742f99f0800098d04e40f7717ae31242345151b518992dc74ef4c014421ecd",
         "reviewer": "browser_rules",
         "date": "2026-11-26",
         "note": "Checked Google Search Central’s canonical fragment guidance. The literal URL and independently determined fragment-free URL are both asserted; absence of an annotation is a documented advisory exemption.",
@@ -1051,6 +1067,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "a0dde576d61107fc237d5994b78f1df45c78d3b35906d7e2d0a15347949c0681",
         "reviewer": "browser_rules",
         "date": "2026-11-26",
         "note": "Checked Google’s HTTPS preference. The fixtures distinguish an HTTPS-to-HTTP downgrade, a permissible HTTPS upgrade and relative URLs that inherit the page scheme. Missing and unusable declarations are covered.",
@@ -1117,6 +1134,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "938d18ef5204462464615b4e6ee7fa734a432c028c5a00d48829bae57411be89",
         "reviewer": "browser_rules",
         "date": "2026-11-26",
         "note": "Reviewed site-root identity separately from canonical selection. Fixtures distinguish a non-root page pointing to its own bare root, a foreign root, a query-bearing root, a query-bearing source and a homepage itself.",
@@ -1185,6 +1203,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "65d9ce71bbe6499b38540ca0604bba3608998a2a9e473e7f18ff5564ad62e3d8",
         "reviewer": "browser_rules",
         "date": "2026-11-26",
         "note": "Reviewed this as a hint to investigate a non-self canonical. The fixtures preserve case and trailing slash identity while ignoring fragments. A malformed target cannot supply comparison evidence.",
@@ -1252,6 +1271,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "fea478560ed79b40a1dbade1cde944af5d01820dc74fad7dbbe8f7a894ff3fb1",
         "reviewer": "browser_rules",
         "date": "2026-11-26",
         "note": "Reviewed declared noindex/canonical interactions. Fixtures exercise self-reference, a cross-page target with and without an applicable restriction, and truthful source noindex evidence when no target exists.",
@@ -1313,6 +1333,7 @@
       },
       "policy": "Cross-domain canonicals require editorial intent. Both same-site and cross-domain targets are observable.",
       "review": {
+        "content_digest": "902205f1657e539c24e8719dc04a29f5700e9b62126af6eb97092ad1d5e83362",
         "reviewer": "browser_rules",
         "date": "2026-11-26",
         "note": "Reviewed authority comparison without treating syndication as adverse. Same and different hosts and an alternate port distinguish what is observed. Missing and non-web targets leave no comparable authority.",
@@ -1373,6 +1394,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "0d4f991751dfedf1adfc58830fe8235a6219db8d39732252cf7fcfcfc8e193e8",
         "reviewer": "browser_rules",
         "date": "2026-11-26",
         "note": "Checked Google’s directive semantics for nosnippet and max-snippet values −1, 0 and 1. The fixtures distinguish valid restrictions, unlimited snippets, an unrelated crawler scope and a similar-looking non-directive.",
@@ -1437,6 +1459,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "27db10a939bdd3451cd3322efc37a9cc4b5c1018b4149b1e56bc5fdda55414a3",
         "reviewer": "browser_rules",
         "date": "2026-11-26",
         "note": "Reviewed standalone restrictive directive tokens across source markup and response headers. Cases distinguish spaced option arguments, case-insensitive crawler declarations, compact scope syntax, permissive flags and no declaration.",
@@ -1503,6 +1526,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "a2fb04925cb7e0010ece34de1cef51a4daf4683ac5e5f1664a34754d9d6e0c35",
         "reviewer": "browser_rules",
         "date": "2026-11-26",
         "note": "Reviewed Google’s most-restrictive precedence and crawler scopes. Fixtures separate opposing or redundant generic flags from scoped header values and argument text, including uppercase HTML and none shorthand.",
@@ -1576,6 +1600,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "0289bed294153aae584923a4cb48cba0413b853f1aa9608a33d58ebf8f6b00cd",
         "reviewer": "browser_rules",
         "date": "2026-11-26",
         "note": "Checked Google’s DMOZ retirement notice and Yahoo’s announced Directory closure. Fixture controls distinguish a current directive, obsolete HTML and scoped HTTP tokens, a similar argument value, duplicate declarations and absent evidence.",
@@ -1645,6 +1670,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "0af0e4d9f862a71b33d12cb25e153f71d7fb601bbfe0e47cf14f38a10b2df3e0",
         "reviewer": "browser_rules",
         "date": "2026-11-26",
         "note": "Checked supported date forms and scoped directives in Google’s documentation. Boundary cases verify expiry and the exact 30-day Sonjoo warning window. A weekday-comma HTTP date, unrelated agent, multiple deadlines and malformed date supply negative controls.",
@@ -1720,6 +1746,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "0b8fc0d9f3cbbe3488b3977e9f73c6166aa0613a8054263fb4a9f326562c9685",
         "reviewer": "browser_rules",
         "date": "2026-11-26",
         "note": "Reviewed title normalization and crawl page eligibility against local graphs. Fixtures distinguish truly separate URLs, normalized duplicate titles, absent title or crawl evidence, a non-compared page, and default and opt-in handling of noindex and paginated peers.",

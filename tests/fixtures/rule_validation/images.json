@@ -49,6 +49,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "6cb9e1a08a12c91bca98bc7b8963036bcf356f47643d8d8712fb7981b009cab4",
         "reviewer": "Independent content and standards reviewer",
         "date": "2026-11-26",
         "note": "Reviewed WHATWG text alternative requirements and confirmed missing attribute differs from a deliberately empty decorative alternative and absence of an image.",
@@ -110,6 +111,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "9d1a215ecca446302240b2dffa093988643dc6f33c237f3a19a0f71fa8ebc763",
         "reviewer": "Independent content and standards reviewer",
         "date": "2026-11-26",
         "note": "Reviewed descriptive alternative guidance and exercised the local numeric thresholds, Persian text, filename pattern, empty alternative and repeated-word boundaries separately.",
@@ -184,6 +186,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "bd1c932193b3050b3450b361fe544649c45cb79ed919e2ac36fa1a28fcfb6ac6",
         "reviewer": "Independent content and standards reviewer",
         "date": "2026-11-26",
         "note": "Reviewed width/height presentation advice and checked the nonnumeric and positive-only cases, including the 0/1/2 boundary for reserving layout space.",
@@ -249,6 +252,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "ffc27e4a358574ecb9ce091eef0db5f98d6cb7849b48fb5f8bbd75ee205371ea",
         "reviewer": "Independent content and standards reviewer",
         "date": "2026-11-26",
         "note": "Reviewed web.dev image loading guidance. Checked actual attribute placement before, at and after the first-three cutoff and the explicit document-order approximation.",
@@ -312,6 +316,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "12e960af68f5d76951f21024cb4b7fad063f2470cfc9946c103b4985ab9d84df",
         "reviewer": "Independent content and standards reviewer",
         "date": "2026-11-26",
         "note": "Reviewed web.dev guidance and checked a modern recognized extension, a legacy extension and mixed use. The contract limits claim to URL declarations and does not inspect image encoding.",
@@ -374,6 +379,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "8f9d9340aa7f06d9ac487e9da02cb38bc5ef76fecd1379b29680821216998f1c",
         "reviewer": "Independent content and standards reviewer",
         "date": "2026-11-26",
         "note": "Checked independently computed width and area thresholds and the distinct filename-trigger control. The 200 KB recommendation is documented as guidance rather than a size measurement.",
@@ -441,6 +447,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "c3228289009f370d075c180f1a1bf1f6b3460c440f9971490cf8258d5902c84a",
         "reviewer": "Independent content and standards reviewer",
         "date": "2026-11-26",
         "note": "Reviewed responsive image source guidance; checked actual element-level srcset, blank value, reuse of the same src on multiple elements and the 299/300/301 threshold.",
@@ -508,6 +515,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "5980a1695fa3e9e87204f160452c4d2851c79350866ef6b85b921e77a79a625e",
         "reviewer": "Independent content and standards reviewer",
         "date": "2026-11-26",
         "note": "Checked real HTTP 200, 404, 410 and temporary failure cases under the availability policy; verified the probe sampling boundaries place the 21st target outside required evidence.",
@@ -573,6 +581,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "670d4aa6916d1c5424c282a3194149d2a9d974d172d4097125bc9eaf12906434",
         "reviewer": "Independent content and standards reviewer",
         "date": "2026-11-26",
         "note": "Reviewed WHATWG figure and figcaption semantics and confirmed that the warning is advisory. Checked empty captions and the non-image figure control.",
@@ -635,6 +644,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "777a3354917976db3a79bc18c18a38168c28b8c6c791fdb5ee0f45d68014501a",
         "reviewer": "Independent content and standards reviewer",
         "date": "2026-11-26",
         "note": "Reviewed Google’s descriptive-name recommendation. Checked filename rather than URL query and assessed generated camera name and 2–4 character local threshold.",
@@ -699,6 +709,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "5ceb482726d27bfa969c3458403c0a9e7b7e49a757dd778955ad6cc68a6b78b5",
         "reviewer": "Independent content and standards reviewer",
         "date": "2026-11-26",
         "note": "Checked the byte count of generated ASCII serialization around 5 KiB and verified no SVG case is out of scope for this local performance heuristic.",
@@ -763,6 +774,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "b3d2b69245dd5b0e436e199f8bb25c6dd01ed60d4b3c6c1a403c4d9c9fd32db0",
         "reviewer": "Independent content and standards reviewer",
         "date": "2026-11-26",
         "note": "Reviewed WHATWG content model: required fallback img, zero or more sources. No sources merits a Sonjoo usability recommendation rather than a conformance failure.",
@@ -827,6 +839,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "cbb5a165958ee1fcbd08e276c2a4ca5f8e713b0a33cf1d4cf8ebf8d139c833e8",
         "reviewer": "Independent content and standards reviewer",
         "date": "2026-11-26",
         "note": "Checked the local 125/250 character transitions and empty alternative control against the policy, which does not attribute numeric length limits to WHATWG.",
@@ -896,6 +909,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "d2419c87db49a814420cf787ea7bf87537f36337963fbff6b843fa8959580e04",
         "reviewer": "Independent content and standards reviewer",
         "date": "2026-11-26",
         "note": "Reviewed Google image discovery guidance and verified inline background URL count and both local thresholds without claims about all CSS or indexing.",
@@ -969,6 +983,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "957b0d81f93a8ccf716289041393a0c146865918b4b1bc56b07168f53350ed30",
         "reviewer": "Independent content and standards reviewer",
         "date": "2026-11-26",
         "note": "Reviewed web.dev sizing guidance and independently verified displayed versus intrinsic dimensions and 8/9 synthetic waste arithmetic. Checked actual Chromium collection and excluded advisory scoring from binary metrics.",

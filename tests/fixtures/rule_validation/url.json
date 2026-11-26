@@ -52,6 +52,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "be0731e19dfa30ff713d544138520e4af1d57bf1e9cb8ace275ca6ef2c39abad",
         "reviewer": "Integration review",
         "date": "2026-11-26",
         "note": "Independently counted serialized URL length at 74/75/76 and 199/200/201. The cutoffs are Sonjoo readability policy, separate from Google’s URL guidance.",
@@ -119,6 +120,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "9d1a1de4799f5d85ebe104a9628cecc503003533f2593830aa08b4c9f184bcd6",
         "reviewer": "Integration review",
         "date": "2026-11-26",
         "note": "Checked RFC 3986 case normalization, literal path letters and the escaped UTF-8 plus uppercase query controls.",
@@ -176,6 +178,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "ef6d90f30a898a6955be9369d7d016382c866165113ce270d6525979ade5a4fb",
         "reviewer": "Integration review",
         "date": "2026-11-26",
         "note": "Checked Google’s hyphen recommendation against literal underscores and an unrelated underscore in a query value.",
@@ -238,6 +241,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "4e4368c1afa98ec04af593ebcc41cad1af363d4cb032cc8261082b335d8f5621",
         "reviewer": "Integration review",
         "date": "2026-11-26",
         "note": "Checked RFC 3986 separators against a repeated literal slash, URL scheme delimiter, and the percent-encoded separator control.",
@@ -300,6 +304,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "c310be3d1bc2e4625d5df38372deac3bd4be97393be3fa8a609ace5ad189992e",
         "reviewer": "Integration review",
         "date": "2026-11-26",
         "note": "Checked percent encoding separately from Sonjoo’s readability policy and reviewed an encoded path space, an encoded query space and a malformed path negative control.",
@@ -365,6 +370,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "643c1f3362d805bdcb81f3dab445d8c3b4b71b57ce610267663c2226f661698f",
         "reviewer": "Integration review",
         "date": "2026-11-26",
         "note": "Checked the decoded path evidence for Persian ZWNJ, Arabic, Cyrillic and accented Latin, plus ASCII and malformed-escape controls. UTF-8 URL validity and editorial compatibility are distinct.",
@@ -425,6 +431,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "aa8942106259c99fcbd2c269386a8968ad532da6d7619d8cae165a8730c578a6",
         "reviewer": "Integration review",
         "date": "2026-11-26",
         "note": "Compared identical adjacent and nonadjacent segments as separate editorial signals. Evidence names the adjacent repeated segment.",
@@ -484,6 +491,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "a458c1856da2fc6075f9696d5b7dfb812f06d0d1ace373b6034870d5c8beac81",
         "reviewer": "Integration review",
         "date": "2026-11-26",
         "note": "Counted parameter occurrences at both configured cutoffs and distinguished repeated keys from distinct key counts.",
@@ -553,6 +561,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "6640f6917e79c7eae8f77ab163b5ad5531950ed52a0ba87c55512f1e3b311fa8",
         "reviewer": "Integration review",
         "date": "2026-11-26",
         "note": "Reviewed OWASP’s URL session-ID concern, exact local markers and synthetic positive/negative controls, including values adjacent to both numeric path limits.",
@@ -615,6 +624,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "622433a8236fdd157638891ef14bad0e42a60c0bba8b1b3e37d09f4c15f6d735",
         "reviewer": "Integration review",
         "date": "2026-11-26",
         "note": "Verified known campaign key variants against an unrelated filter parameter, including authored spelling and explicit uppercase control.",
@@ -678,6 +688,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "93c3b111e39b9274dd0eb18f484d52299b15fc866962f8b9948ab7becbc233d8",
         "reviewer": "Integration review",
         "date": "2026-11-26",
         "note": "Checked the limited URL pattern heuristic against a conventional key, a results route with a nonlisted key, a filter parameter and an empty search landing page.",
@@ -738,6 +749,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "020d4b2746218ad053e781d544570dbcf4f03369c8e9f53212832da286f5bceb",
         "reviewer": "Integration review",
         "date": "2026-11-26",
         "note": "Compared matching URLs with different schemes against the relative, cross-origin, different-path and case-sensitive query controls. These cases verify declared evidence rather than reachability.",
@@ -802,6 +814,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "2440e81ec1e4faf4be501addaaacfa55a3807ba382a3600c0ab9ce080ac28a26",
         "reviewer": "Integration review",
         "date": "2026-11-26",
         "note": "Reviewed Google’s descriptive URL recommendation separately from the local shape heuristic. Covered anonymous numeric and script routes, length boundaries, and a multilingual slug.",
@@ -865,6 +878,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "6f2c3c7d9cc0f0c041e8036a15357e23c52cecb7fa64377b5f792304f91ac48b",
         "reviewer": "Integration review",
         "date": "2026-11-26",
         "note": "Independently counted stop-word share below, at and above the 40 percent cutoff and checked the how-to phrase exemption.",

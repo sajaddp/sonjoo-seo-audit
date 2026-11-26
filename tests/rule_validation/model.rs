@@ -74,6 +74,7 @@ pub struct Review {
     pub date: String,
     pub note: String,
     pub case_ids: Vec<String>,
+    pub content_digest: String,
 }
 
 #[derive(Debug, Deserialize, Serialize)]

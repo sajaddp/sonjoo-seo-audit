@@ -59,6 +59,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "3fb3a03120c297521b4bfde222c1ff6da4c4660ac3355671a3c133ea7c71faa2",
         "reviewer": "Coverage and technical cross-review",
         "date": "2026-11-26",
         "note": "Cross-reviewed Chromium observations checked malformed and negative durations with no navigation and fractional delays using the HTML refresh algorithm. The fixture independently asserts effective integer delay and parsed destination.",
@@ -130,6 +131,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "c8f7cc3437aae4591dbe221cfe3d6e35235aa0ce06a2c0cb0da56f4952073866",
         "reviewer": "Independent crawl standards reviewer",
         "date": "2026-11-26",
         "note": "Checked HTML declarative refresh processing and Google redirect guidance. Authored cases separate valid decimal delay, reload, absent/empty target, malformed delay, and rejected script targets.",
@@ -192,6 +194,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "dd75016ccdcc47ac37b75925362f1b4dbe55246f2fee70a3fb95e93b7e11a4a6",
         "reviewer": "Coverage and technical cross-review",
         "date": "2026-11-26",
         "note": "Cross-reviewed a strict equality expression and pathname read against the intentional navigation assignment. The negative cases do not invoke navigation, and the contract limits its claim to static JavaScript signals.",
@@ -262,6 +265,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "775b0c9b49e484968298c594ed2227b0330b144c11d03ae838148cbd0084295d",
         "reviewer": "coverage_ci",
         "date": "2026-11-26",
         "note": "Reviewed RFC 9110 status meanings and Sonjoo temporary-redirect advice. Local path fixtures distinguish 301 and 308 from 302, 303 and 307, a direct response, and a missing trace.",
@@ -327,6 +331,7 @@
       ],
       "policy": "The HTTP transport stops before following the repeated address. A crawl can report that failed target; an entry URL that loops cannot produce an HTML audit.",
       "review": {
+        "content_digest": "959d7c5af9ffdf80093e750c908a372ceb12c0bc187ddf0fb4975f97c2274c50",
         "reviewer": "coverage_ci",
         "date": "2026-11-26",
         "note": "Reviewed RFC 9110 loop handling and verified the finite, repeated and unrecorded traces. The local crawl enters a two-node cycle, and the fixture checks the repeated URL and retained crawl gap.",
@@ -389,6 +394,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "a7ea912e186ce1c5288d7c7cc488a4695b72d08284f40468731b03fc16b00419",
         "reviewer": "coverage_ci",
         "date": "2026-11-26",
         "note": "Reviewed HTTP status classes and trace scope. The crawled healthy and broken chains distinguish terminal success, 404 and 500 from an unrelated direct 404 and an unavailable trace.",
@@ -461,6 +467,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "0631614fe42eae94e58ab727a5d1b23c31c1dcb371d410368fd0f2433ec073f4",
         "reviewer": "Coverage and technical cross-review",
         "date": "2026-11-26",
         "note": "RFC 3986 differentiates percent-escape hex spelling from path letter case. Independent inputs distinguish equivalent escapes, query-only differences and actual alternate path casing.",
@@ -525,6 +532,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "ec825e2c058d425fd0e79f8cd552f30b561dce7915ef8dab9bd88016f0e3dc85",
         "reviewer": "Independent crawl standards reviewer",
         "date": "2026-11-26",
         "note": "Checked the W3C Mixed Content processing model. Explicit HTTP references are candidates for browser handling; the positive cases and scheme-relative controls make no prediction of a network redirect.",
@@ -587,6 +595,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "fe6e372294333dddf0d73e1ae300a8a8c09652cac81ba746178657716a2e0f2b",
         "reviewer": "Independent crawl standards reviewer",
         "date": "2026-11-26",
         "note": "Checked HTTP redirect and failure classes. Real Chromium traces distinguish a redirect to a loaded asset from an asset redirect whose terminal request returns 404.",
@@ -651,6 +660,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "ede031e7789317637995e8864e5691f33ce70f6963efbda198094ea3e9280057",
         "reviewer": "Independent crawl standards reviewer",
         "date": "2026-11-26",
         "note": "Checked HTTP redirect provenance and the rule's local two-hop threshold. The one-hop and actual three-hop stylesheet requests independently establish the threshold and verify one report per terminal asset.",
@@ -714,6 +724,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "1dff7677017ca7eaf82420c90e59f1dd78e9d13d290514f2e13b0fa0526b1ad1",
         "reviewer": "Independent crawl standards reviewer",
         "date": "2026-11-26",
         "note": "Checked RFC 9110 redirect traversal and verified the real Chromium asset cycle against a terminating control and bounded local request assertions.",

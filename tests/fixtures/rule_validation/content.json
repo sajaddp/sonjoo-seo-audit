@@ -55,6 +55,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "59b991c92d0fdacd3caf35b6d95cb130d8b754f06028e7f6fe7969b9ad91fa71",
         "reviewer": "Independent images, links and security implementation agent",
         "date": "2026-11-26",
         "note": "Search Central explicitly disclaims a preferred word count. The fixture labels present independent counted prose and use the documented local 100/300-word severity and 500/2500-word guidance edges, with navigation, hidden HTML and multiscript terms as controls.",
@@ -134,6 +135,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "c9166e98816de31db482f5a350974596b77659cd0b21a70f84793ef38d2d73cc",
         "reviewer": "Independent images, links and security implementation agent",
         "date": "2026-11-26",
         "note": "Independently computed the Flesch threshold samples using single-syllable duck and two-syllable rabbit counts and exact sentence counts. The fixtures cover 50/80 severity, 60/70 interpretation, the minimum word count, Persian, and unknown language.",
@@ -213,6 +215,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "5f9f543e284799ee3cf1cbaf9707d0209ca9d6f1ffe1048a6af2fca3f2d6fe02",
         "reviewer": "Independent images, links and security implementation agent",
         "date": "2026-11-26",
         "note": "The source distinguishes repeated search terms from legitimate use. Independently countable tokens exercise the local 200-word minimum, the 10% severe threshold, the 8% primary and 4% secondary soft thresholds, and the three-soft-hit policy. Persian ZWNJ is a concrete regression control.",
@@ -289,6 +292,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "16023d8f0e19af4d2eb1d5878f32d36894298015c44d11aa2dad01abfd285e84",
         "reviewer": "Independent images, links and security implementation agent",
         "date": "2026-11-26",
         "note": "Search Central describes discoverable references, while the local density values are policy. In the declared word counts, integer anchor counts exercise both 0.5 and 5 rates. Navigation and under-minimum prose are distinct controls.",
@@ -365,6 +369,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "a324c33192a088d3693a4aee5b477631da43e7995407e562e0d99d52da31f153",
         "reviewer": "Independent images, links and security implementation agent",
         "date": "2026-11-26",
         "note": "WHATWG permits flow content inside an anchor in the authored fixture and requires identifiers to be unique. The negative control preserves a legitimate placeholder anchor and the malformed cases isolate duplicate IDs and empty heading impacts.",
@@ -433,6 +438,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "b3ec78974725e77dcc4c253583aaa71576c51ef0d26bdf20fad74e7360fa1fe7",
         "reviewer": "Independent images, links and security implementation agent",
         "date": "2026-11-26",
         "note": "WHATWG metadata contexts distinguish head-only description markup from itemprop metadata allowed in the body. The fixture isolates that distinction and asserts the specific misplaced tag.",
@@ -499,6 +505,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "571d0294c67deed957f2069979d4d9bf7f21e28cdeb792926d2fdf4bcf02103b",
         "reviewer": "Independent images, links and security implementation agent",
         "date": "2026-11-26",
         "note": "RFC 9110 media-type semantics and HTML's early encoding declaration support the independent header and precedence cases. The loopback route delivers multilingual UTF-8 and structured response evidence; commented, late or incompatible metadata cannot substitute.",
@@ -564,6 +571,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "aa74299142a9783e0f32f0edb0756d1bbf4284f7736feef820e2815813481bb3",
         "reviewer": "Independent images, links and security implementation agent",
         "date": "2026-11-26",
         "note": "WAI guidance supports sequential descendant headings and permits returning to an earlier heading level. The fixtures test valid nesting, a downward skip, first h2, and a completely missing heading structure.",
@@ -620,6 +628,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "e16f76040786c066166c4af0bdc15dbdd83035709202b5d59180cc5dffc65735",
         "reviewer": "Independent images, links and security implementation agent",
         "date": "2026-11-26",
         "note": "The three values at each end of the Sonjoo 10–70 UTF-16-unit interval verify inclusion; the no-heading control aligns with separate structure checks.",
@@ -681,6 +690,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "c794073a2835686d997f0d843512b5297780b880131cdf35d9a95cfe06ccee0c",
         "reviewer": "Independent images, links and security implementation agent",
         "date": "2026-11-26",
         "note": "The identical accented labels differ in case and occur at different persisted heading ranks. Distinct labels and the absence of usable headings serve as separate controls.",
@@ -739,6 +749,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "1d70a1ce1182c250e163dfc9646afc7dd4c3a01aa0f266f42eef884dbe8e01be",
         "reviewer": "Independent images, links and security implementation agent",
         "date": "2026-11-26",
         "note": "The raw HTML lengths and rendered text lengths are independently countable in the fixtures. Both 10% and 25% policy transitions and zero-input behavior are explicitly asserted.",
@@ -805,6 +816,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "b2dc2d52d825e358e1e15b0bff34cc4c268b01a563068f5dec4f3ea24802f1ed",
         "reviewer": "Independent images, links and security implementation agent",
         "date": "2026-11-26",
         "note": "Search Central describes title links and prominent headings as inputs; the rule checks authored differentiation as Sonjoo policy. Distinct, normalized-equal and absent-companion cases support the scoped behavior.",
@@ -865,6 +877,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "8beb72aef5886e9d00c1a700e49c6939ff9d88e80eeb0dc18aeb18e064d6af65",
         "reviewer": "Independent images, links and security implementation agent",
         "date": "2026-11-26",
         "note": "Search Central recommends informative descriptions without mandating difference from the title. Independent accented and differently spaced data test the Sonjoo normalization policy without implying a penalty.",
@@ -931,6 +944,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "65cf06a65b7cfae4584d76b55150c93e8e9ccaff956a642961229bc5076ca86d",
         "reviewer": "Independent images, links and security implementation agent",
         "date": "2026-11-26",
         "note": "Search Central treats title presentation as variable. The local width model has independently constructed 579–581 and 619–621 px cases and a missing-field control, with reporting framed as an estimate.",
@@ -1004,6 +1018,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "ce5a1aa2f8f727ece686aff8b1485ea717a21d01840118ba1fe10a578c25866e",
         "reviewer": "Independent images, links and security implementation agent",
         "date": "2026-11-26",
         "note": "Search Central permits presentation-dependent snippet truncation. The local width model is tested at 919–921 and 989–991 px, including absence and honest estimate wording.",
@@ -1077,6 +1092,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "0be22dd4c8cdb498f418586d8cdd01074cc7709ab43e2ff984c161ddf67be54b",
         "reviewer": "Independent images, links and security implementation agent",
         "date": "2026-11-26",
         "note": "Distinct and repeated authored description strings provide independent crawl labels. The fixtures assert affected routes, the 50-unit threshold, missing text, and default versus overridden pagination/indexability.",
@@ -1152,6 +1168,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "2d053d64afd48de53ed93980c16d7572db5f7a23b215354b493b9adfb071da34",
         "reviewer": "Independent images, links and security implementation agent",
         "date": "2026-11-26",
         "note": "The local corpus keeps one independent no-match control and compares normalized prose across distinct routes. Eligibility is exercised with both overrides, and 49–51 bytes independently establish the size cutoff.",
@@ -1230,6 +1247,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "497dee84fc235d6cfd06cdd2a332d7bbc1470ced29c3d6371856b6c2d95c5e81",
         "reviewer": "Independent images, links and security implementation agent",
         "date": "2026-11-26",
         "note": "Known shingle-set intersections define the Jaccard cases. Both strict policy transitions and configured thresholds are exercised, with repeated content, dissimilar text, excluded peers and explicit eligibility overrides.",
@@ -1308,6 +1326,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "92aceb8e457af47b5727490be1a9b9c806c4ce8b3f6d4912c729c975d92f0d90",
         "reviewer": "Independent images, links and security implementation agent",
         "date": "2026-11-26",
         "note": "Distinct H1 values and repeated observed headings provide independent crawl labels. Both eligibility settings are tested; no local H1 and no corpus have separate reasons.",
@@ -1370,6 +1389,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "3feb8ba54abc1aefe1789ac8b43f98e2263ee4285eb3ace449a02a6ac120f025",
         "reviewer": "Independent images, links and security implementation agent",
         "date": "2026-11-26",
         "note": "UTF-8 source fixtures distinguish a valid Persian ZWNJ and Arabic/Cyrillic/accented text from familiar corruption and replacement characters. The evidence identifies actual authored corruption samples.",
@@ -1427,6 +1447,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "30771b9c2b39fb5f33dd9bc38761a788a6f1d7569009614e66ed3822a97f675a",
         "reviewer": "Independent images, links and security implementation agent",
         "date": "2026-11-26",
         "note": "CommonMark emphasis examples support the delimiter expectation. Literal emphasis is flagged in prose and actual markup and deliberately shown code supply independent controls.",
@@ -1477,6 +1498,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "8812ea41b6d9a2356a0d97aa9d279a7b3181e4a111cf25b1330b3b6fdc60cf39",
         "reviewer": "Independent images, links and security implementation agent",
         "date": "2026-11-26",
         "note": "The local editorial policy distinguishes template syntax from notes. Each label has its own fixture and the tutorial's literal code is a negative control.",
@@ -1532,6 +1554,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "cfd98ab627966ab022380bf08db5473042a0f35b70022230917b08866cfecaf7",
         "reviewer": "Independent images, links and security implementation agent",
         "date": "2026-11-26",
         "note": "The fixed audit-year clock, final year of a range and adjacent-year controls demonstrate the local maintenance rule without interpreting legal rights.",
@@ -1595,6 +1618,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "476a8686909355b6f3b04faaa8b43b874d85ef0128134641bc553a22b886163c",
         "reviewer": "Independent images, links and security implementation agent",
         "date": "2026-11-26",
         "note": "Google's authored publication-date guidance supports comparing signals. The independent nominal and conflicting cases explicitly distinguish publication and modification metadata and disclose the URL proxy.",
@@ -1655,6 +1679,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "dacb5a2c802ab93473b6780a6bb483854f3caff759a581a81f42e73be5c6b061",
         "reviewer": "Independent images, links and security implementation agent",
         "date": "2026-11-26",
         "note": "Google distinguishes legitimate assistive hidden text from abuse. The fixture uses a local, inline-style-only threshold and an explicit assistive negative control; it does not claim to infer visual intent.",
@@ -1724,6 +1749,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "52d96dabd5b93a11b0fe941551e8d97f968ebfa7c6961201904cdb1303935151",
         "reviewer": "Independent images, links and security implementation agent",
         "date": "2026-11-26",
         "note": "The cutoff is transparently local to crawl cohorts. The fixtures independently count 49–51 words against a 100-word median and distinguish too-small and unlike cohorts from an actual thin outlier.",
@@ -1795,6 +1821,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "5cdc16545e45abb80fbdb2c86143a355046d49d86f7b1c5f7b387d6c711becb3",
         "reviewer": "Independent images, links and security implementation agent",
         "date": "2026-11-26",
         "note": "The separately constructed local title graphs exercise missing and sufficient corpus, dominant versus divergent titles, the 60% shared suffix transition, and the 2–40-unit candidate boundaries.",

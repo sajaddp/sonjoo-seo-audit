@@ -59,11 +59,13 @@ class GateTests(unittest.TestCase):
             'metadata': self.metadata, 'registry': [{'id': RULE, 'category': 'core'}],
             'contracts': [self.contract], 'cases': [case for case, _ in self.scenarios],
         }
+        self.category = {'version': 1, 'category': 'core', 'fixtures': {}}
         self.modes = {
             mode: {'metadata': copy.deepcopy(self.metadata), 'mode': mode,
                    'browser_version': None, 'results': []} for mode in gate.MODES
         }
         self.modes['context']['results'] = [result for _, result in self.scenarios]
+        self.record_approval()
 
     @staticmethod
     def scenario(intent, status, found):
@@ -71,6 +73,9 @@ class GateTests(unittest.TestCase):
         case = {
             'case_id': case_id, 'rule_id': RULE, 'intent': intent, 'mode': 'context',
             'scenario': 'Add or remove the title.', 'prerequisites': 'Parse the HTML.',
+            'input': {
+                'html': '<title>Example</title>' if found else '<h1>Example</h1>',
+            },
             'expected': {'status': status, 'advisory': False, 'evidence': {
                 '/details/found': found, '/details/pageUrl': '{{url}}',
             }},
@@ -82,6 +87,21 @@ class GateTests(unittest.TestCase):
                             'loopback_alias': None, 'requests': {}, 'report_evidence': {}},
         }
         return case, result
+
+    def write_fixtures(self):
+        self.category['contracts'] = self.inventory['contracts']
+        self.category['cases'] = self.inventory['cases']
+        (gate.FIXTURES / 'core.json').write_text(json.dumps(self.category), encoding='utf-8')
+        self.metadata['fixture_digest'] = gate.fixture_digest(gate.FIXTURES)
+        for mode in self.modes.values():
+            mode['metadata']['fixture_digest'] = self.metadata['fixture_digest']
+
+    def record_approval(self):
+        # These tests author a synthetic review separately from the merged results.
+        self.write_fixtures()
+        self.contract['review']['content_digest'] = gate.review_content_digest(
+            gate.FIXTURES, self.category, self.contract, self.category['cases'])
+        self.write_fixtures()
 
     def write(self):
         documents = {'inventory': self.inventory} | self.modes
@@ -110,12 +130,21 @@ class GateTests(unittest.TestCase):
         del self.contract['review']
         self.inventory['cases'].pop()
         self.modes['context']['results'].pop()
+        self.write_fixtures()
         status, report = self.verify('--require-complete')
         self.assertEqual(status, 1)
         self.assertEqual(report['status'], 'incomplete')
         self.assertEqual(report['rules'][RULE]['missing_requirements'],
                          ['independent contract and scenario review', 'defect [fail]'])
         self.assertEqual(self.verify('--allow-incomplete')[0], 0)
+        self.assertEqual(report['binary_metrics']['sample_size'], 0)
+
+    def test_cases_with_no_binary_labels_do_not_enter_binary_metrics(self):
+        del self.contract['binary_defect_statuses']
+        self.record_approval()
+        status, report = self.verify()
+        self.assertEqual(status, 0)
+        self.assertEqual(report['binary_metrics']['sample_size'], 0)
 
     def test_missing_result_is_invalid_even_during_incremental_coverage(self):
         self.modes['context']['results'].pop()
@@ -127,6 +156,7 @@ class GateTests(unittest.TestCase):
         self.inventory['cases'].pop()
         self.modes['context']['results'].pop()
         self.contract['review']['case_ids'].remove(f'{RULE}.defect')
+        self.record_approval()
         status, report = self.verify('--allow-incomplete')
         self.assertEqual(status, 1)
         self.assertEqual(report['rules'][RULE]['missing_requirements'], ['defect [fail]'])
@@ -136,6 +166,77 @@ class GateTests(unittest.TestCase):
         status, report = self.verify()
         self.assertEqual(status, 1)
         self.assertIn('reviewed scenario list differs', report['error'])
+
+    def test_same_ids_cannot_preserve_approval_after_content_changes(self):
+        changes = (
+            ('contract behavior', self.contract, 'behavior', 'Allow missing document titles.'),
+            ('source section', self.contract['sources'][0], 'section', 'A different section'),
+            ('exemption', self.contract['intents']['boundary'], 'exemption', 'Other rationale.'),
+            ('scenario text', self.scenarios[0][0], 'scenario', 'Use a synthetic healthy result.'),
+            ('inline input', self.scenarios[0][0]['input'], 'html', '<title>Another title</title>'),
+            ('assertion', self.scenarios[0][0]['expected']['evidence'], '/details/found', False),
+        )
+        for label, fields, key, changed in changes:
+            with self.subTest(label=label):
+                original = fields[key]
+                fields[key] = changed
+                self.write_fixtures()
+                status, report = self.verify('--allow-incomplete')
+                self.assertEqual(status, 1)
+                self.assertIn('reviewed contract or fixture content differs', report['error'])
+                fields[key] = original
+        self.write_fixtures()
+        self.assertEqual(self.verify()[0], 0)
+
+    def test_named_fixture_edit_requires_review(self):
+        case = self.scenarios[0][0]
+        self.category['fixtures']['healthy'] = case.pop('input')
+        case['fixture'] = 'healthy'
+        self.record_approval()
+        self.assertEqual(self.verify()[0], 0)
+        self.category['fixtures']['healthy']['html'] = '<title>Changed</title>'
+        self.write_fixtures()
+        status, report = self.verify('--require-complete')
+        self.assertEqual(status, 1)
+        self.assertIn('reviewed contract or fixture content differs', report['error'])
+
+    def test_referenced_asset_edit_requires_review(self):
+        assets = gate.FIXTURES / 'sites'
+        assets.mkdir()
+        asset = assets / 'entry.txt'
+        asset.write_bytes(b'original')
+        case, result = self.scenarios[0]
+        case.update(mode='http', input={'route': '/entry',
+                                         'routes': {'/entry': {'body': '<title>Example</title>'}},
+                                         'www_routes': {'/entry': {'body_file': 'entry.txt'}}})
+        self.modes['context']['results'].remove(result)
+        self.modes['http']['results'].append(result)
+        self.record_approval()
+        self.assertEqual(self.verify()[0], 0)
+        asset.write_bytes(b'modified')
+        self.write_fixtures()
+        status, report = self.verify('--require-complete')
+        self.assertEqual(status, 1)
+        self.assertIn('reviewed contract or fixture content differs', report['error'])
+
+    def test_inventory_cannot_substitute_a_source_assertion(self):
+        expected = self.scenarios[0][0]['expected']
+        del expected['evidence']['/details/pageUrl']
+        status, report = self.verify()
+        self.assertEqual(status, 1)
+        self.assertIn('inventory case differs from fixture declarations', report['error'])
+
+    def test_review_digest_preserves_exact_numeric_literals(self):
+        self.scenarios[0][0]['input']['response_time_ms'] = 1.0
+        self.record_approval()
+        fixture = gate.FIXTURES / 'core.json'
+        raw = fixture.read_text(encoding='utf-8')
+        precise = raw.replace('"response_time_ms": 1.0', '"response_time_ms": 1.0000000000000000001')
+        self.assertEqual(gate.parse_json(raw), gate.parse_json(precise))
+        category = gate.parse_json(precise, exact_numbers=True)
+        digest = gate.review_content_digest(gate.FIXTURES, category, category['contracts'][0],
+                                           category['cases'])
+        self.assertNotEqual(digest, self.contract['review']['content_digest'])
 
     def test_unknown_rule_id_is_invalid(self):
         self.contract['rule_id'] = 'other-rule'
@@ -198,6 +299,7 @@ class GateTests(unittest.TestCase):
         case['expected']['evidence']['/details/alternate'] = '{{www_origin}}/entry'
         result['actual']['details']['alternate'] = 'http://www.localhost:9797/entry'
         result['observation']['www_origin'] = 'http://www.localhost:9797'
+        self.record_approval()
         self.assertEqual(self.verify('--require-complete')[0], 0)
 
     def test_unsupported_result_cannot_pass(self):
@@ -237,6 +339,7 @@ class GateTests(unittest.TestCase):
         case['mode'] = 'browser'
         self.modes['context']['results'].remove(result)
         self.modes['browser']['results'] = [result]
+        self.record_approval()
         status, report = self.verify()
         self.assertEqual(status, 1)
         self.assertIn('has no Chromium version', report['error'])

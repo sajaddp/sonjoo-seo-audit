@@ -53,6 +53,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "29c6bbc9a903f91fc4edc400651e5f8b948f3f3b79cc62c99afe0a07f45faec9",
         "reviewer": "coverage_ci and other_rules",
         "date": "2026-11-26",
         "note": "Coverage review isolated banner removal and restoration, generic unrelated controls, and the no-tracking branch. A separate review confirmed the exact UTF-16 cutoff cases and standalone cookie-control label. Findings describe static signals for follow-up.",

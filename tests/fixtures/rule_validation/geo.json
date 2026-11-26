@@ -55,6 +55,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "0d485f74300eb6bd26f3d475725a36bf1ac932eceb729ee87e55ed6a7e54036d",
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
         "note": "Independent counts bracket the three and five distinct-element thresholds. Repeated Article elements supply the same semantic type.",
@@ -123,6 +124,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "d8be843596b599e231abd608419b37550040aaa1a56953ce1f5fc804e15c0138",
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
         "note": "Source fixtures isolate the main region, prose threshold, list signal, and authored heading order. The same set of levels in reverse starts with a deeper heading and does not satisfy the editorial sequence.",
@@ -195,6 +197,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "d97e2c4647ad4890e5cc398b4e55977f38bb785959dc89603d554509a8537c02",
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
         "note": "Loopback robots responses isolate group precedence, training opt-out, full search access, complete blocking, missing policy, and unavailable data.",
@@ -256,6 +259,7 @@
       },
       "policy": "Sonjoo treats the draft publishing convention as advisory. A valid root representation passes; absent, invalid or contradictory targets warn; unavailable collection stays unmeasured.",
       "review": {
+        "content_digest": "46b17974d97d47cd9744e28542617cf99a31b035f82bbada931e8ca48369385f",
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
         "note": "The local cases apply the draft leading Markdown title convention and distinguish HTML fallback, absence, unreachable evidence, and broken references.",
@@ -324,6 +328,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "a7d964ec435366e3da08777a6e7eccd905a5d720aed296f6e26377c89de308e0",
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
         "note": "Exact headline and author controls establish distinct HTML content mismatches. Unlike absence, the two authored Article candidates provide valid data while leaving the chosen primary entity ambiguous.",
@@ -397,6 +402,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "3aa04ce12f95ee9b9955cbdee13bff4086d0f2e63e6176343c78e6416952a402",
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
         "note": "The Cloudflare extension supplies the token vocabulary. REP group precedence independently establishes whether the training permission conflicts with an observed Disallow.",
@@ -447,6 +453,7 @@
       },
       "policy": "This Sonjoo inventory covers the opt-out convention even if a given crawler does not honor it; either presence or absence is informational and passes.",
       "review": {
+        "content_digest": "d5d573f9842b19bb5bf2adb4dcd08ebcde570058b64f9f4764cbd12aa07c7be7",
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
         "note": "An exact-token fixture distinguishes declarations, duplicates, and lookalike strings. The result records an opt-out convention with provider adoption outside scope.",
@@ -508,6 +515,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "af4078d52856e32b253aa560f11544119ec2c876f8dbee600dec6070ee428f3c",
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
         "note": "The fixture uses local conventional routes and distinguishes a Markdown publication from HTML fallback, absence, and unavailable collection.",
@@ -570,6 +578,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "7510e81e7c7028eb6aa20113254b001a3edef299e729775cf377eb5ef2127555",
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
         "note": "The controlled manifests distinguish currently observed publication, a legacy route, a wrong response representation, and unavailable evidence.",
@@ -635,6 +644,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "667eacd11afb5237f2ffb0d3809d214fb8e0e6ecba4712a63214f358c315f645",
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
         "note": "The local robots License field identifies the exact representation returned by the target. The fixture establishes publication and distinguishes HTML fallback.",
@@ -703,6 +713,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "695a018c23328edd9acdbae2c64355cd2bc55950a9e45d0df511fcb322a602e9",
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
         "note": "The server varies content by Accept and independently exposes a root Markdown sibling. JSON responses and failed sibling collection are separately labeled.",
@@ -773,6 +784,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "28806c3ff550689cbf6eb10c5bb30fa2640d105ca3e4b3351e87289bf3fe7e58",
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
         "note": "The non-root page exposes an explicit negotiation response or a conventional sibling. Root ownership and unavailable alternate representations exercise scope and collection.",
@@ -843,6 +855,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "1ba867773ed350da9fabd08540deccf931f3a14319a7305577cdd66ddcef027a",
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
         "note": "RFC 9110 reserves 402. The local cases specifically test observed terms headers and links, unrelated URLs, and an ordinary successful response.",

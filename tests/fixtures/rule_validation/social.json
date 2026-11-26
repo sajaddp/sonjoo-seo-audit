@@ -50,6 +50,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "ee973a131b89e8037e1feb429e7282382b1d828df2cd5aa986cc7f8160e59f18",
         "reviewer": "browser_rules",
         "date": "2026-11-26",
         "note": "Checked the Open Graph Basic Metadata examples. Fixtures cover a valid multilingual title, missing or blank content, a name/property syntax difference, and an element present only outside head.",
@@ -111,6 +112,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "deb746e3466c5461e49784843b82c1ffc4909521c4b038a2e8b54b39e7ce6e15",
         "reviewer": "browser_rules",
         "date": "2026-11-26",
         "note": "Checked Open Graph Optional Metadata. The fixture correctly treats the description as recommended preview hygiene under Sonjoo policy and includes a multilingual value and invalid metadata forms.",
@@ -171,6 +173,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "ad60bc7504390a4a1a6daad41ca0ce77f7bb4f502d8cd8f7145c5178acbb7dcf",
         "reviewer": "browser_rules",
         "date": "2026-11-26",
         "note": "Checked the Open Graph Basic Metadata definition of og:image. Cases verify a declared image URL, missing and blank content, noncanonical attribute, relative URL and body-only markup.",
@@ -232,6 +235,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "b078a26b47318d2ff0c8686f86f04ccf79a92ad0e344defef2fea8a0b2b8c58b",
         "reviewer": "browser_rules",
         "date": "2026-11-26",
         "note": "Checked the Open Graph Basic Metadata definition of og:url as the permanent object identifier. Cases verify the declared absolute URL, the syntax variants, omission and body-only metadata.",
@@ -295,6 +299,7 @@
       ],
       "policy": "The explicit card type allowlist is summary, summary_large_image, app and player; this rule checks authored declarations and does not predict how the service renders cards from fallbacks.",
       "review": {
+        "content_digest": "19970d429670b7bbd2d95d96ce2cf7df698848eb1b2447e28c156c819eb6dc60",
         "reviewer": "browser_rules",
         "date": "2026-11-26",
         "note": "Checked the official Player Card source example. The contract documents the allowlist as an explicit declaration policy, and its independent test inputs enumerate four supported types, an unrecognized one, and no declaration.",
@@ -366,6 +371,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "3c554f5c1c472d474f17ecd5d1cb1f256d3ae2c7572c0845ae55b1e18b4805b0",
         "reviewer": "browser_rules",
         "date": "2026-11-26",
         "note": "Checked the Open Graph definition of the object URL. Relative URL resolution and fragment-only equivalence follow the explicit Sonjoo policy, while an unrelated path or missing declaration exercises the anticipated adverse outcome.",
@@ -437,6 +443,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "17bde0ba621d0b6f47e59bae88b43a3832d683b3d40e8afe8a50b78c685d55c1",
         "reviewer": "browser_rules",
         "date": "2026-11-26",
         "note": "Verified X Publish’s Web Intent sample and the explicit Sonjoo threshold. One provider with two distinct intents stays below the threshold, two providers satisfy it, a known widget qualifies, and a lookalike substring in another host’s query is insufficient.",
@@ -501,6 +508,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "fa03efb4555db44cab3f7e166100e4d08c599a42b83694ff624db9edb1279f81",
         "reviewer": "browser_rules",
         "date": "2026-11-26",
         "note": "Reviewed the Schema.org sameAs identity-link contract and Sonjoo’s three-platform threshold. Individual account links and the structured Organization case qualify; Boolean controls suppress platform homepages and repeated links from the distinct count.",
@@ -568,6 +576,7 @@
       ],
       "policy": "Use the first declared preview image according to Open Graph array precedence. Structured dimensions attach only to the image declaration that precedes them.",
       "review": {
+        "content_digest": "28a8e2d3ae28752e38ef7f6872a7b9fd27b53156bda00a0a1838761f6845c4d0",
         "reviewer": "browser_rules",
         "date": "2026-11-26",
         "note": "Checked the Open Graph Structured Properties and Arrays requirements. Confirmed fixture PNG widths and heights directly from IHDR bytes. The two-image controls assert the primary image remains paired with its own dimensions and avoids fetching irrelevant alternatives.",
@@ -640,6 +649,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "fc94240aabbf420100e889d78345a1b0b2f241787e904c50926daa9bcbfb56c7",
         "reviewer": "browser_rules",
         "date": "2026-11-26",
         "note": "Reviewed the Sonjoo size and ratio thresholds separately from the Open Graph syntax. Verified PNG IHDR sizes, calculated the 1.8145 to 2.0055 range, and checked the partial-response size headers below, at, and above 5 MiB. The controls exercise actual HTTP resource responses, unavailability and malformed image payloads.",
@@ -719,6 +729,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "b151e5304a8332a1e1567a6216e3c257f03c361015a5b17114b4490519f9e821",
         "reviewer": "browser_rules",
         "date": "2026-11-26",
         "note": "Checked the Open Graph Arrays section and the explicit Sonjoo singleton-conflict policy. Two image values remain valid, identical titles agree, conflicting titles report both observed values, and a document with no social declarations is not applicable.",
@@ -779,6 +790,7 @@
       ],
       "policy": "Sonjoo recommends name= to match the official sample. A property= declaration raises an advisory markup finding, since a card parser may accept alternate attribute forms; the lab does not measure X Card rendering.",
       "review": {
+        "content_digest": "462e2a545bb764da2d66e49b9e8a942cd8f66f007083d07518fd4f3be0072801",
         "reviewer": "browser_rules",
         "date": "2026-11-26",
         "note": "Checked the official Player Card source example, which uses name=. The reviewed contract describes a Sonjoo advisory syntax preference and does not make a claim about the service accepting other declarations.",
@@ -844,6 +856,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "c8b65224b328c732f126a3d56245e2229f268cfcc9e50db177a06549657b2ce6",
         "reviewer": "browser_rules",
         "date": "2026-11-26",
         "note": "Reviewed eligible-peer policy against independent crawl graphs. Duplicate titles or descriptions identify the affected peer. Noindex and pagination comparisons each have default and explicit opt-in controls, and missing inputs remain unmeasured.",

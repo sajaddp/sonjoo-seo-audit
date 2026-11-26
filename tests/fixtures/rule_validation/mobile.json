@@ -58,6 +58,7 @@
         }
       },
       "review": {
+        "content_digest": "978a4dd9e3d09753d9f1e47f8063ed40ef25cb87089564f20ad42e9969d8fe21",
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
         "note": "Chromium checks actual user-agent-dependent changes to page content. Source word counts independently bracket reduced content ratios and the low-sample unmeasured state.",
@@ -132,6 +133,7 @@
         }
       },
       "review": {
+        "content_digest": "39e0399f20ad50d5207ef2338bd5a802b47c72e5cf9637dec2c32bedea2de151",
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
         "note": "Actual paired renders distinguish unchanged title, modification, and description-only effects. MathML and HTML namespace handling is checked with browser DOM evidence.",
@@ -195,6 +197,7 @@
         }
       },
       "review": {
+        "content_digest": "34fcc95834b7084ad4be6c14bb323ccb8fa5ff36e514eeb48fd9d3434e1c2466",
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
         "note": "The local render comparison observes a canonical declaration pointing to a different path under mobile conditions. The result is annotation parity evidence rather than indexing behavior.",
@@ -256,6 +259,7 @@
         }
       },
       "review": {
+        "content_digest": "a4aa2f4e9501c64f94b2c28a9526d4a83948fe5086a19fed50201cccdf299bcd",
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
         "note": "Mobile-first guidance supports checking the presence of structured data on mobile. Exact observed block counts demonstrate loss without claiming semantic validation.",
@@ -321,6 +325,7 @@
         }
       },
       "review": {
+        "content_digest": "859979fc231dfc1e62df5ecc36df0add1cafd050fbfbb1cb98d73d1aaebe799d",
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
         "note": "The fixture independently controls desktop and mobile anchor populations. Observations around ten desktop anchors and one-half parity distinguish unmeasured, warning and pass.",
@@ -388,6 +393,7 @@
         }
       },
       "review": {
+        "content_digest": "cdfeed6e4fec0ceaa144c36eaeded859b59aeb16a370ca61ebee7753fc8bb93e",
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
         "note": "The fixture varies width independently from height and treats fixed numeric width as a policy warning signal at fail severity, not a universal browser or indexing rule.",
@@ -447,6 +453,7 @@
         }
       },
       "review": {
+        "content_digest": "0d8e8f40c2006ffe1fd26244dfba2401479e5ec7ee8b3398562d48dda507cfb7",
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
         "note": "The case count and exact conflicting content attributes support the duplicated-declaration hygiene check. A missing viewport is assigned to the dedicated presence rule.",
@@ -503,6 +510,7 @@
         }
       },
       "review": {
+        "content_digest": "b0ba808e731124659b576c6943a7a6dd92c8b91fa9e6402dfd7c44b9a310f2cc",
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
         "note": "The original semantic HTML fixture deliberately adds a coordinate area under a map and checks both counts. This static warning does not infer actual difficulty using the map.",
@@ -563,6 +571,7 @@
         }
       },
       "review": {
+        "content_digest": "52e9861c8ba153925fd26de582fbb6ac8f351e84dfce1c713b3b94e0d0fd7e64",
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
         "note": "The ordinary width and scale, scale perturbations, explicit zoom constraint, and missing viewport separately exercise the metadata recommendations and scope.",
@@ -628,6 +637,7 @@
         }
       },
       "review": {
+        "content_digest": "64d5ff3ab43277590a4d31eabf8d9f388f36236433221a6827e435fa097a36c4",
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
         "note": "The exact CSS sizes and unitless spacing controls are Sonjoo readability heuristics. WCAG text-spacing success remains separate from these static measurements.",
@@ -696,6 +706,7 @@
         }
       },
       "review": {
+        "content_digest": "cda029ba10db0c686179592fded2fe541c683de121676226e7a96698a38d9a8b",
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
         "note": "The context controls isolate the 400 px fixed-width threshold. Evidence identifies the element and cause without claiming computed overflow or WCAG conformance.",
@@ -759,6 +770,7 @@
         }
       },
       "review": {
+        "content_digest": "e32c11ca0ec922482a03aa6a21a8afe4e291e1f751c5bcebf4cb706af6b73974",
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
         "note": "Static controls separately check ordinary layout, potential overlays and critical fixed coverage. The 50 percent boundary is an editorial signal with clear uncertainty.",
@@ -826,6 +838,7 @@
         }
       },
       "review": {
+        "content_digest": "f2e4f8e72025cb113b41d010d1557f618a8f8bfdfbc8f48758c179d6fd59404a",
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
         "note": "Loopback collection verifies positive and negative relationships, candidate media width boundaries, fetch failure and absent alternate. No indexing or ranking outcome is implied.",

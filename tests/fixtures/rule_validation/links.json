@@ -57,6 +57,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "32ea6f8de7f44ed01f37ef221b55e15b6cca2a23d3464351068241865c8a130a",
         "reviewer": "Independent content and standards reviewer",
         "date": "2026-11-26",
         "note": "Compared HTTP 404, 410 and 5xx against RFC 9110 and reviewed both definite-failure and indeterminate controls. All-unavailable probes are excluded from scoring; partial evidence cannot hide a confirmed missing target.",
@@ -127,6 +128,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "2e87ab6ab5d8000e60c37f3e0e982541241e310dac574eeeaf687817516362c6",
         "reviewer": "Independent content and standards reviewer",
         "date": "2026-11-26",
         "note": "Compared the observed success, HTTP failure and rate-limit cases against RFC 9110. Checked distinct local hosts, disabled probing and one-target budget controls.",
@@ -188,6 +190,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "7a4d9b4ab96a02aecaf1fc6103cfd39353abb710f7e69c3ac9ed2d94269d23df",
         "reviewer": "Independent content and standards reviewer",
         "date": "2026-11-26",
         "note": "Reviewed the Google crawlable-link guidance and the candidate anchor destinations. External and fragment-only links do not satisfy the onward-site navigation policy.",
@@ -246,6 +249,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "f2a036a389aa94b9f4b4d52d1e82e988624070c733cb18b5a097217615cc72b8",
         "reviewer": "Independent content and standards reviewer",
         "date": "2026-11-26",
         "note": "Checked Google’s published sponsored/nofollow guidance and exercised both accepted attributes. The unqualified label and internal UGC exception stay within the stated heuristic.",
@@ -308,6 +312,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "7f94c3751e0b72c05620f51b41c5c8941f225cb5de9e82106038662143498c8d",
         "reviewer": "Independent content and standards reviewer",
         "date": "2026-11-26",
         "note": "Reviewed Google anchor-text guidance, including image alternatives. Verified the short-text boundaries and Persian, Arabic and Cyrillic-independent fixtures are based on concrete labels.",
@@ -376,6 +381,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "a77c4a0eef22500c3ab4f7c65ca092ab2c7ec944581720d6db75290b8f8d80e6",
         "reviewer": "Independent content and standards reviewer",
         "date": "2026-11-26",
         "note": "Checked the route chain counts and the 3/4 and 5/6 threshold labels. Google’s internal linking advice informs the policy without establishing the hop numbers.",
@@ -436,6 +442,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "ad1bc30bd3967cf9c7d8b4c279e7d781ed8b4a4a37c02bfb6873f5da2474618d",
         "reviewer": "Independent content and standards reviewer",
         "date": "2026-11-26",
         "note": "Checked actual resolved onward destinations and the external/self-fragment controls against the internal navigation policy.",
@@ -493,6 +500,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "8ad37245e75c0fe0d75947aad2a8dc5d26ac7418355fbe4d2e971f8686bb53f4",
         "reviewer": "Independent content and standards reviewer",
         "date": "2026-11-26",
         "note": "Reviewed Secure Contexts’ trustworthy-origin definition and distinguished explicit HTTP navigation from mixed-content requests and an HTTP-source exemption.",
@@ -552,6 +560,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "43f79bbb0a0c3a21f3c2f0a3eb937a0a086ced6acdfcbedd2e997f8b54407f39",
         "reviewer": "Independent content and standards reviewer",
         "date": "2026-11-26",
         "note": "Counted the distinct external anchor elements and checked 99–101 coverage against the written review threshold, which is separate from Google guidelines.",
@@ -612,6 +621,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "94b0216448acfecc6975955ac665c2ca962fec54da00581e80da500d62f11e0e",
         "reviewer": "Independent content and standards reviewer",
         "date": "2026-11-26",
         "note": "Compared empty, malformed and JavaScript targets with Google's resolvable-anchor examples; the warning is a crawlability review rather than HTML syntax validation.",
@@ -674,6 +684,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "4fed398f9b4ac353ca9855a6f6ed403b189384396083e8e243db4ad369ed7dd8",
         "reviewer": "Independent content and standards reviewer",
         "date": "2026-11-26",
         "note": "Compared example phone URI syntax with RFC 3966 and checked the local 7–15 digits bounds plus the independent malformed mailto control.",
@@ -746,6 +757,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "f7ca8d164f640601e0895d1a52047e352f0f7a83e702615ac0c0305685ea6e13",
         "reviewer": "Independent content and standards reviewer",
         "date": "2026-11-26",
         "note": "Reviewed RFC 9110 Location semantics and exact local hop counts through the five-request cap. Checked 19/20/21-target sampling and both successful and unavailable negative controls.",
@@ -819,6 +831,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "bcdfd143a3789d00b64177890938ce3603af6f13c05410ddf9d23f82c258099c",
         "reviewer": "Independent content and standards reviewer",
         "date": "2026-11-26",
         "note": "Reviewed entry exemption and the zero/one/two distinct inbound source graph cases; duplicated links from one page do not change the source count.",
@@ -880,6 +893,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "1703a0d4c4a2b328befd63f99e4ded7e317e01d308af90b11bff6957da16fe6d",
         "reviewer": "Independent content and standards reviewer",
         "date": "2026-11-26",
         "note": "Reviewed RFC 6761’s localhost scope and checked explicit loopback sources, a true development port, and keyword-in-host and keyword-in-path controls.",
@@ -940,6 +954,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "c33a6f2f8d202580ae08ffd53cd114b458f8be4b62bc9926ac6ce96c6193ba73",
         "reviewer": "Independent content and standards reviewer",
         "date": "2026-11-26",
         "note": "Reviewed RFC 8089 URI examples and checked the file URI, unambiguous Windows path and ordinary relative navigation controls.",
@@ -1000,6 +1015,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "bcefd3e92a228a32454d7a4602c16c7b71c9c5e7eebe65f0649e02513b51f86a",
         "reviewer": "Independent content and standards reviewer",
         "date": "2026-11-26",
         "note": "Reviewed WHATWG fragment navigation, including the special top target and matching ID/name constraints. Checked percent-encoded Persian ZWNJ and wrong-document controls.",
@@ -1064,6 +1080,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "eeb09a7ae6fe1f0edd44f8db7f23c60cf48400f40a92791df0408a9d1118ecc2",
         "reviewer": "Independent content and standards reviewer",
         "date": "2026-11-26",
         "note": "Independently counted anchor fixture ranges and checked the inclusive 100/300 boundaries under the stated local review policy.",
@@ -1127,6 +1144,7 @@
         "fail"
       ],
       "review": {
+        "content_digest": "ea5ab2b00aa7a33c2cdb72de70b83fbb89c41e892ae48e931b4f9f51a22ea701",
         "reviewer": "Independent content and standards reviewer",
         "date": "2026-11-26",
         "note": "Reviewed Google's examples of navigable anchors versus JavaScript navigation. Checked a script-only control, ordinary URL with handler and non-navigation action.",
@@ -1186,6 +1204,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "d96d45ea33fc5f12affdb1912dcc1ca9c9bfdfc4f4874703d928810a40918537",
         "reviewer": "Independent content and standards reviewer",
         "date": "2026-11-26",
         "note": "Reviewed href authoring from the HTML standard and checked neutral, blank and padded attributes under the narrower Sonjoo maintenance policy.",
@@ -1244,6 +1263,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "e9200b2713cdeee3a36545b3acd0b2a89624a887af5ee085cfe0d9a70aa2f9ca",
         "reviewer": "Independent content and standards reviewer",
         "date": "2026-11-26",
         "note": "Checked registered URI schemes against IANA and reviewed expected HTTP, communications, specialist and uppercase cases under the local policy.",
@@ -1305,6 +1325,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "debf1f8216f85e6bc4a5c37bb2974a04b6d4c3e4e2c2f3c6a89f912d5aa125f9",
         "reviewer": "Independent content and standards reviewer",
         "date": "2026-11-26",
         "note": "Reviewed nofollow's advisory meaning and checked the proportions of collected inbound links, including distinct captured followed and nofollow controls.",
@@ -1367,6 +1388,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "ca891a414e03a81b9ebeb5b0f7c2007a1531bc17cfc4caed006d74f0a2529d31",
         "reviewer": "Independent content and standards reviewer",
         "date": "2026-11-26",
         "note": "Checked both qualifiers in mixed case versus uniform followed and uniform nofollowed route graphs, as a Sonjoo consistency signal.",
@@ -1429,6 +1451,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "d71949ddfa48c59ad8ebb419e3c0fa6175c4f6bfe903b1ff2898e86ae13a8d2a",
         "reviewer": "Independent content and standards reviewer",
         "date": "2026-11-26",
         "note": "Checked the cases that combine nofollow and canonical-away sources, the eligible-source control and no-crawl reason under the documented graph scope.",
@@ -1491,6 +1514,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "8fb939c5fd3f602fff366f2bdd11ce36a31cd316892ddc4f47f0b98271c42890",
         "reviewer": "Independent content and standards reviewer",
         "date": "2026-11-26",
         "note": "Reviewed qualification and anchor text guidance; fixtures distinguish all generic followed labels from an independent specific inbound anchor.",
@@ -1550,6 +1574,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "eae930c595c32a651cfcb3175daf163a2eb0a0f208ad1c1d91074bfb183a6a70",
         "reviewer": "Independent content and standards reviewer",
         "date": "2026-11-26",
         "note": "Verified the explicit relation token and longer-token negative control rather than treating a substring as a qualifying relation.",
@@ -1611,6 +1636,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "6452c5c9abc28c844a9637c4a775e730f70def1965da74835cf7a721d1306834",
         "reviewer": "Independent content and standards reviewer",
         "date": "2026-11-26",
         "note": "Counted zero, one and two observed followed incoming edges. Checked distinction between the one-link warning and separate orphan policy.",
@@ -1673,6 +1699,7 @@
         "warn"
       ],
       "review": {
+        "content_digest": "ab57f7f67f6984825a25d9646bc598a9567797b4bfdbf396544a2f5769a10208",
         "reviewer": "Independent content and standards reviewer",
         "date": "2026-11-26",
         "note": "Reviewed fixture placement in navigation, footer and editorial body with exact edge counts; placement is explicitly a heuristic confined to local sources.",
