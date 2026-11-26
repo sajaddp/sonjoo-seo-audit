@@ -31,7 +31,8 @@ fn primary_image_dimensions(ctx: &Context, attribute: &str) -> [Option<String>; 
                 "og:image:width" => 0,
                 "og:image:height" => 1,
                 key if key.starts_with("og:image:") => continue,
-                _ => break,
+                key if key.starts_with("og:") => break,
+                _ => continue,
             };
             if dimensions[index].is_none() {
                 dimensions[index] = element

@@ -37,6 +37,23 @@ fn social_absence_is_not_image_failure() {
     assert_eq!(result("", "social-og-image-size")["status"], "not-measured");
 }
 #[test]
+fn non_og_metadata_does_not_end_primary_image_properties() {
+    let html = "<meta property='og:image' content='https://example.com/card.png'>\
+                <meta name='twitter:card' content='summary'>\
+                <meta name='description' content='Page description'>\
+                <meta property='og:image:width' content='0'>";
+    let image = result(html, "social-og-image-size");
+    assert_eq!(image["status"], "warn");
+    assert_eq!(image["details"]["widthMeta"], "0");
+
+    let after_next_image = "<meta property='og:image' content='https://example.com/card.png'>\
+                            <meta property='og:image' content='https://example.com/alternate.png'>\
+                            <meta property='og:image:width' content='0'>";
+    let image = result(after_next_image, "social-og-image-size");
+    assert_eq!(image["status"], "not-measured");
+    assert_eq!(image["reason"], "not-applicable");
+}
+#[test]
 fn graph_requires_two_pages() {
     let out=result("<script type='application/ld+json'>{\"@type\":\"Organization\",\"name\":\"Acme\"}</script>","schema-entity-dangling");
     assert_eq!(out["status"], "not-measured");
