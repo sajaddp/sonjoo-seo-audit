@@ -1,6 +1,7 @@
 {
   "name": "sonjoo-dashboard-tests",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "devDependencies": {
     "playwright": "1.57.0"

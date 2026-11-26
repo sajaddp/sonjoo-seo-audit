@@ -888,12 +888,11 @@ fn document_page(path: &str, source: &str) -> String {
         let mut blocks = source.trim().split("\n\n");
         let title = blocks.next().unwrap_or("License");
         for block in blocks {
-            let is_heading = block
-                .split_once(". ")
-                .is_some_and(|(n, _)| n.parse::<u32>().is_ok());
-            let tag = if is_heading { "h2" } else { "p" };
-            let _ = write!(body, "<{tag}>{}</{tag}>", crate::reports::xml(block));
+            let _ = write!(body, "<p>{}</p>", crate::reports::xml(block));
         }
+        body.push_str(
+            "<p><a href=\"/third-party-notices\">Third-party licenses and notices</a></p>",
+        );
         (title, crate::reports::xml(title))
     } else {
         body.push_str("<p>Read the attributions and license terms for materials distributed with Sonjoo. Each section contains the original notice. The <a href=\"?format=text\">full notice index</a> also lists development tools and their licenses.</p>");
@@ -1536,6 +1535,17 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
             &path,
             std::str::from_utf8(content).expect("embedded legal text is UTF-8"),
         ))
+    } else if path == "/donate" {
+        Body::from(
+            std::str::from_utf8(content)
+                .expect("embedded donation page is UTF-8")
+                .replace("{{donation_wallet}}", crate::donation::RECIPIENT)
+                .replace("{{usdt_contract}}", crate::donation::USDT_CONTRACT)
+                .replace(
+                    "{{ethereum_chain_id}}",
+                    crate::donation::ETHEREUM_MAINNET_CHAIN_ID,
+                ),
+        )
     } else {
         Body::from(content)
     });

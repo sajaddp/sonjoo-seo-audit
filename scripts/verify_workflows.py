@@ -10,6 +10,32 @@ def wait(url,process):
         try:urllib.request.urlopen(url,timeout=1);return
         except OSError:time.sleep(.05)
     raise RuntimeError(f'Server did not start: {url}')
+
+
+def verify_donation_instructions(cli, request, target):
+    recipient = '0xe933564191F41129993582d52E932b4d14FD60E1'
+    token_contract = '0xdAC17F958D2ee523a2206206994597C13D831ec7'
+    terminal = cli(['donate']).stdout
+    page = request('/donate')[0].decode('utf-8')
+    guide = (ROOT / 'SUPPORT.md').read_text(encoding='utf-8')
+    for instructions in (terminal, page, guide):
+        assert recipient in instructions and token_contract in instructions
+        assert 'Ethereum Mainnet' in instructions and 'ERC-20' in instructions
+        assert 'Even 1 USDT matters' in instructions
+    assert '{{donation_wallet}}' not in page and '{{usdt_contract}}' not in page
+    assert 'Donations are optional' in terminal
+    assert 'Ethereum network fees are paid in ETH' in terminal
+    assert request('/license?format=text')[0] == (ROOT / 'LICENSE').read_bytes()
+    license_page = request('/license', headers={'Accept': 'text/html'})[0].decode('utf-8')
+    assert '<h1>MIT License</h1>' in license_page and 'href="/third-party-notices"' in license_page
+    audit = ['audit', target, '--categories', 'core', '--no-save', '--fail-under', '0']
+    piped = cli(audit + ['--format', 'console'])
+    assert 'sonjoo donate' not in piped.stdout + piped.stderr
+    structured = cli(audit + ['--format', 'json'])
+    assert json.loads(structured.stdout)['url'] == target
+    assert 'sonjoo donate' not in structured.stdout + structured.stderr
+
+
 def main():
     parser=argparse.ArgumentParser();parser.add_argument('--playwright',action='store_true');parser.add_argument('--output',type=pathlib.Path,default=ROOT/'parity-artifacts');args=parser.parse_args();args.output.mkdir(parents=True,exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='seo-workflow-') as tmp:
@@ -94,6 +120,8 @@ def main():
             assert counts in cli(['report', ids[0]]).stdout
             compared=json.loads(cli(['compare','127.0.0.1','--json']).stdout);assert compared['current'] and compared['previous']
             checks.append('CLI help, invalid options/URLs, CI exit1, explain, stored crawl/analyze, report and compare')
+            verify_donation_instructions(cli, request, target)
+            checks.append('Donation instructions and recipient match across CLI, dashboard and docs. Piped and JSON audits stay clear of donation invitations.')
             if args.playwright:
                 pw_env = dict(env, BASE_URL=base, TARGET_URL=target)
                 subprocess.run(
