@@ -195,23 +195,11 @@ fn structure(ctx: &Context) -> Value {
         )
     }
 }
-fn groups(robots: &str, split_blanks: bool) -> Vec<(Vec<String>, Vec<String>)> {
+fn groups(robots: &str) -> Vec<(Vec<String>, Vec<String>)> {
     let mut groups = vec![];
     let (mut agents, mut disallows) = (vec![], vec![]);
     for raw in robots.lines() {
-        let line = if split_blanks {
-            raw.trim()
-        } else {
-            raw.split('#').next().unwrap_or("").trim()
-        };
-        if line.is_empty() || line.starts_with('#') {
-            if split_blanks && !agents.is_empty() {
-                groups.push((agents, disallows));
-                agents = vec![];
-                disallows = vec![]
-            }
-            continue;
-        }
+        let line = raw.split('#').next().unwrap_or("").trim();
         let Some((key, value)) = line.split_once(':') else {
             continue;
         };
@@ -233,8 +221,8 @@ fn groups(robots: &str, split_blanks: bool) -> Vec<(Vec<String>, Vec<String>)> {
     }
     groups
 }
-fn blocked(robots: &str, bots: &[String], split: bool) -> Vec<String> {
-    let g = groups(robots, split);
+fn blocked(robots: &str, bots: &[String]) -> Vec<String> {
+    let g = groups(robots);
     bots.iter()
         .filter(|bot| {
             g.iter().any(|(agents, paths)| {
@@ -246,133 +234,212 @@ fn blocked(robots: &str, bots: &[String], split: bool) -> Vec<String> {
         .collect()
 }
 fn bots(ctx: &Context) -> Value {
-    if !ctx.rule_enabled("geo-ai-bot-access") {
-        return not_measured(
-            "geo-ai-bot-access",
-            "Rule is disabled",
-            Value::Null,
-            "not-applicable",
-        );
+    use crate::crawler::RobotsMatcher;
+    const ID: &str = "geo-ai-bot-access";
+    if !ctx.rule_enabled(ID) {
+        return not_measured(ID, "Rule is disabled", Value::Null, "not-applicable");
     }
-    let bots = constants("geo/ai-bot-access.ts", "AI_BOTS_BY_PURPOSE");
-    let citation = strings(&bots["citation"]);
-    let training = strings(&bots["training"]);
-    let all = [citation.clone(), training].concat();
-    let robots_url = format!("{}/robots.txt", ctx.url.origin().ascii_serialization());
-    let robots = ctx
-        .fetch_url(&robots_url)
-        .ok()
-        .filter(|p| p.status == 200)
-        .map(|p| p.html);
-    let Some(robots) = robots else {
-        return pass(
-            "geo-ai-bot-access",
-            "No robots.txt found or not accessible - AI bots are not blocked",
-            json!({"robotsTxtUrl":robots_url,"robotsTxtAccessible":false,"blockedBots":[],"totalBotsChecked":all.len()}),
-        );
+    let url = ctx.document_url();
+    let robots_url = format!("{}/robots.txt", url.origin().ascii_serialization());
+    let response = ctx.fetch_url(&robots_url).ok();
+    let status = response.as_ref().map(|f| f.status);
+    let robots = match response.as_ref() {
+        Some(f) if f.status == 200 && !html(f) => Some(f.html.as_str()),
+        Some(f) if matches!(f.status, 404 | 410) => Some(""),
+        _ => None,
     };
-    let blocked = blocked(&robots, &all, true);
-    let allowed: Vec<_> = all
-        .iter()
-        .filter(|b| !blocked.contains(b))
-        .cloned()
-        .collect();
-    let bc: Vec<_> = blocked
-        .iter()
-        .filter(|b| citation.contains(b))
-        .cloned()
-        .collect();
-    let bt: Vec<_> = blocked
-        .iter()
-        .filter(|b| !citation.contains(b))
-        .cloned()
-        .collect();
-    let mut d = json!({"robotsTxtUrl":robots_url,"robotsTxtAccessible":true,"blockedBots":blocked,"allowedBots":allowed,"blockedCitationBots":bc,"blockedTrainingBots":bt,"totalBotsChecked":all.len(),"citationBotsChecked":citation.len(),"blockedCount":blocked.len()});
-    if blocked.is_empty() {
-        pass(
-            "geo-ai-bot-access",
-            "AI bots are not blocked in robots.txt",
-            d,
+    let list = constants("geo/ai-bot-access.ts", "AI_BOTS_BY_PURPOSE");
+    let mut access = Vec::new();
+    for (group, tokens) in [
+        ("search", strings(&list["citation"])),
+        ("training", strings(&list["training"])),
+        ("google-search-crawl", vec!["Googlebot".into()]),
+    ] {
+        for token in tokens {
+            let (provider, purpose) = match token.as_str() {
+                "OAI-SearchBot" => ("OpenAI", "search"),
+                "GPTBot" => ("OpenAI", "training"),
+                "ChatGPT-User" => ("OpenAI", "user-request"),
+                "Googlebot" => ("Google", "google-search-crawl"),
+                "Google-Extended" => ("Google", "non-search-ai-and-training"),
+                "Google-CloudVertexBot" => ("Google", "site-owner-request"),
+                "ClaudeBot" | "anthropic-ai" | "Claude-Web" => ("Anthropic", "training"),
+                "Claude-SearchBot" => ("Anthropic", "search"),
+                "Claude-User" => ("Anthropic", "user-request"),
+                "PerplexityBot" => ("Perplexity", "search"),
+                "Perplexity-User" => ("Perplexity", "user-request"),
+                "Applebot" | "Applebot-Extended" => ("Apple", group),
+                "meta-externalagent" | "FacebookBot" => ("Meta", group),
+                "DuckAssistBot" => ("DuckDuckGo", group),
+                "MistralAI-User" => ("Mistral AI", "user-request"),
+                "Amazonbot" => ("Amazon", group),
+                "YouBot" => ("You.com", group),
+                "CCBot" => ("Common Crawl", group),
+                "Bytespider" => ("ByteDance", group),
+                "cohere-ai" => ("Cohere", group),
+                "Diffbot" => ("Diffbot", group),
+                "Timpibot" => ("Timpi", group),
+                "omgili" => ("Webz.io", group),
+                _ => continue,
+            };
+            let matcher = robots.map(|body| RobotsMatcher::for_product(body, &token));
+            let decision = matcher.as_ref().map(|m| m.decision(url.as_str()));
+            let directive = decision.and_then(|(allow, pattern)| {
+                pattern.map(|p| format!("{}: {p}", if allow { "Allow" } else { "Disallow" }))
+            });
+            access.push(json!({"provider":provider,"token":token,"purpose":purpose,
+                "state":match decision { Some((true,_))=>"allowed", Some((false,_))=>"blocked", None=>"unavailable" },
+                "directive":directive}));
+        }
+    }
+    let search = access.iter().filter(|row| {
+        matches!(
+            row["purpose"].as_str(),
+            Some("search" | "google-search-crawl")
         )
-    } else if bc.len() >= citation.len() {
-        d["recommendation"]=json!("Allow the answer-engine crawlers (OAI-SearchBot, PerplexityBot, ClaudeBot, Google-Extended) to appear in AI answers. Training crawlers such as GPTBot can stay blocked if that is your policy.");
-        fail("geo-ai-bot-access",format!("All {} AI answer engines are blocked in robots.txt - this site cannot be cited in AI-generated answers",citation.len()),d)
-    } else if !bc.is_empty() {
-        d["recommendation"]=json!("These crawlers fetch pages to answer user questions and can cite you. Blocking them removes this site from those answers.");
-        warn(
-            "geo-ai-bot-access",
-            format!(
-                "{} AI answer engine(s) blocked in robots.txt: {}",
-                bc.len(),
-                bc.join(", ")
-            ),
-            d,
+    });
+    let total = search.clone().count();
+    let blocked = search.filter(|row| row["state"] == "blocked").count();
+    let mut evidence = json!({"auditedUrl":ctx.url.as_str(),"evaluatedUrl":url.as_str(),"robotsTxtUrl":robots_url,"robotsStatus":status,"access":access,
+        "googleSearchAiControl":"Not measured. Googlebot controls crawl access for Search. The separate Search generative AI control is private to the site owner.",
+        "note":"User-triggered fetches can follow separate policies. Robots access does not confirm indexing or citation."});
+    if robots.is_none() {
+        not_measured(
+            ID,
+            "Could not verify robots.txt for this URL",
+            evidence,
+            "could-not-verify",
         )
+    } else if blocked == 0 {
+        pass(ID, "Search crawlers are allowed for this URL", evidence)
     } else {
-        d["note"] =
-            json!("Blocking training-only crawlers does not affect visibility in AI answers.");
-        pass(
-            "geo-ai-bot-access",
-            format!(
-                "Answer-engine crawlers are allowed; {} training-only crawler(s) blocked: {}",
-                bt.len(),
-                bt.join(", ")
-            ),
-            d,
-        )
+        let message = format!("{blocked} search crawler(s) blocked for this URL");
+        evidence["recommendation"] =
+            json!("Review the matching rules for the search crawlers you want to allow.");
+        if blocked == total {
+            fail(ID, message, evidence)
+        } else {
+            warn(ID, message, evidence)
+        }
     }
 }
+
 fn llms(ctx: &Context) -> Value {
-    let mut refs = vec![];
-    if let Some(href) = ctx.attr("link[rel=llms]", "href").filter(|s| !s.is_empty()) {
-        refs.push(format!("<link rel=\"llms\" href=\"{href}\">"))
+    const ID: &str = "geo-llms-txt";
+    if !ctx.rule_enabled(ID) {
+        return not_measured(ID, "Rule is disabled", Value::Null, "not-applicable");
     }
-    if let Some(content) = ctx
-        .attr("meta[name=llms]", "content")
-        .filter(|s| !s.is_empty())
-    {
-        refs.push(format!("<meta name=\"llms\" content=\"{content}\">"))
-    }
-    for e in ctx.select("a[href]") {
-        let href = e.value().attr("href").unwrap_or("");
-        if let Some(path) = ["/llms.txt", "/.well-known/llms.txt"]
-            .iter()
-            .find(|p| href.ends_with(**p))
-        {
-            refs.push(format!("<a href=\"{href}\"> link to {path}"));
-            break;
-        }
-    }
-    for e in ctx.select("link[href]") {
-        let href = e.value().attr("href").unwrap_or("");
+    let page = ctx.document_url();
+    let root = format!("{}/llms.txt", page.origin().ascii_serialization());
+    let mut links = Vec::new();
+    for e in ctx.select("link[href], a[href], meta[name=llms][content]") {
         let rel = e.value().attr("rel").unwrap_or("");
-        if rel == "llms" {
+        let marked = rel
+            .split_ascii_whitespace()
+            .any(|r| r.eq_ignore_ascii_case("llms"))
+            || e.value().name() == "meta";
+        let value = e
+            .value()
+            .attr("href")
+            .or_else(|| e.value().attr("content"))
+            .unwrap_or("")
+            .trim();
+        let resolved = page
+            .join(value)
+            .ok()
+            .filter(|url| crate::context::validate_url(url.as_str()).is_ok());
+        if value.is_empty()
+            || (!marked
+                && !resolved
+                    .as_ref()
+                    .is_some_and(|url| url.path().ends_with("/llms.txt")))
+        {
             continue;
         }
-        if ["/llms.txt", "/.well-known/llms.txt"]
-            .iter()
-            .any(|p| href.ends_with(p))
-        {
-            refs.push(format!("<link rel=\"{rel}\" href=\"{href}\">"));
-            break;
+        let link = resolved.map(|mut u| {
+            u.set_fragment(None);
+            u.to_string()
+        });
+        if !links.iter().any(|(raw, _)| raw == value) {
+            links.push((value.to_owned(), link));
         }
     }
-    let n = refs.len();
-    let mut d = json!({"references":refs,"referenceCount":n,"note":"llms.txt is an emerging standard (llmstxt.org) - not yet required but recommended for AI visibility"});
-    if n > 0 {
-        pass(
-            "geo-llms-txt",
-            format!("llms.txt reference found ({n} reference(s))"),
-            d,
+    let inspect = |address: &str| {
+        let mut evidence = json!({"url":address,"state":"unavailable"});
+        if let Ok(f) = ctx.fetch_url(address) {
+            evidence["httpStatus"] = json!(f.status);
+            evidence["finalUrl"] = json!(f.url.as_str());
+            evidence["state"] = json!(match f.status {
+                404 | 410 => "missing",
+                200 if html(&f)
+                    || f.headers
+                        .get("content-type")
+                        .is_some_and(|value| value.starts_with("application/xhtml+xml"))
+                    || re(
+                        r"(?i)^\s*(?:<!doctype\b|<(?:head|body|title|div|main|p|script|meta)[\s>])"
+                    )
+                    .is_match(f.html.trim_start_matches('\u{feff}')) =>
+                    "html-fallback",
+                200 if std::str::from_utf8(&f.bytes).is_ok_and(|body| {
+                    body.trim_start_matches('\u{feff}')
+                        .lines()
+                        .find(|line| !line.trim().is_empty())
+                        .and_then(|line| line.trim().strip_prefix('#'))
+                        .is_some_and(|title| {
+                            title.starts_with([' ', '\t']) && !title.trim().is_empty()
+                        })
+                }) =>
+                    "valid",
+                200 => "invalid-format",
+                _ => "unavailable",
+            });
+        }
+        evidence
+    };
+    let direct = inspect(&root);
+    let references: Vec<_> = links
+        .iter()
+        .take(8)
+        .map(|(raw, url)| {
+            let mut result = match url.as_deref() {
+                Some(url) if url == root => direct.clone(),
+                Some(url) => inspect(url),
+                None => json!({"state":"invalid-url"}),
+            };
+            result["reference"] = json!(raw);
+            result
+        })
+        .collect();
+    let broken = references.iter().any(|row| {
+        matches!(
+            row["state"].as_str(),
+            Some("invalid-url" | "missing" | "invalid-format" | "html-fallback")
         )
+    });
+    let state = direct["state"].as_str().unwrap_or("unavailable");
+    let message = match (state, links.is_empty(), broken) {
+        ("valid", true, _) => "Valid /llms.txt found without a page reference",
+        ("valid", false, true) => "Valid /llms.txt found with a broken page reference",
+        ("valid", _, _) => "Valid /llms.txt found",
+        ("html-fallback", _, _) => "/llms.txt returned an HTML fallback",
+        (_, _, true) => "A page reference to llms.txt is broken",
+        ("invalid-format", _, _) => "/llms.txt is missing a valid Markdown title",
+        ("missing", _, _) => "No file found at /llms.txt",
+        _ => "Could not verify /llms.txt",
+    };
+    let mut details = json!({"auditedUrl":ctx.url.as_str(),"direct":direct,"references":references,"referenceCount":links.len(),"checkedReferences":references.len(),"informational":true});
+    let mut result = if state == "valid" && !broken {
+        pass(ID, message, details)
+    } else if state == "unavailable" && !broken {
+        not_measured(ID, message, details, "could-not-verify")
     } else {
-        d["recommendation"]=json!("Add <link rel=\"llms\" href=\"/llms.txt\"> in <head>, or create /llms.txt describing your site for LLMs (see llmstxt.org)");
-        warn(
-            "geo-llms-txt",
-            "No llms.txt reference found - consider adding for AI discoverability",
-            d,
-        )
-    }
+        details["recommendation"] = json!(
+            "Serve a Markdown llms.txt with a project title and correct any broken references."
+        );
+        warn(ID, message, details)
+    };
+    result["advisory"] = json!(true);
+    result
 }
 fn extract_string(v: &Value) -> Option<String> {
     if let Some(s) = v.as_str() {
@@ -536,7 +603,7 @@ fn signals(ctx: &Context) -> Value {
         "Bytespider",
     ]
     .map(str::to_owned);
-    let blocked = blocked(robots, &bots, false);
+    let blocked = blocked(robots, &bots);
     let contradiction = pairs["ai-train"] == "yes" && !blocked.is_empty();
     let mut d =
         json!({"present":present,"signals":pairs,"errors":errors,"blockedTrainingBots":blocked});

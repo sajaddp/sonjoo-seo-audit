@@ -39,6 +39,9 @@
               <input type="url" id="address" name="url" placeholder="https://example.com" required>
               <button type="submit" class="primary" id="run-audit">Run audit</button>
             </div>
+            <label class="question-option">AEO question <span class="muted">(optional)</span>
+              <input type="text" id="question" maxlength="500" placeholder="What should this page answer?">
+            </label>
             <fieldset class="settings">
               <legend>Audit settings</legend>
               <div class="setting-grid">
@@ -93,6 +96,27 @@
         <div class="metric metric-warnings"><span>Rules with warnings</span><strong id="warnings"></strong></div>
       </div>
       <p id="coverage" class="coverage" hidden></p>
+      <section class="report-panel panel" aria-labelledby="rule-coverage-title">
+        <h2 id="rule-coverage-title">Rule coverage</h2>
+        <p id="rule-coverage"></p>
+        <p id="coverage-inferred" class="muted" hidden>Rule selection is inferred from the recorded results.</p>
+        <ul id="unmeasured-reasons" hidden></ul>
+      </section>
+      <section class="report-panel panel" aria-labelledby="audit-focus-title">
+        <h2 id="audit-focus-title">Audit focus</h2>
+        <ul id="focus-areas"></ul>
+      </section>
+      <section class="report-panel panel" id="aeo-report" aria-labelledby="aeo-title" hidden>
+        <h2 id="aeo-title">AEO assessment</h2>
+        <div id="aeo-result"></div>
+      </section>
+      <details class="report-panel panel" id="fix-queue">
+        <summary>Fix queue <span id="fix-count" class="muted"></span></summary>
+        <p>Ordered by severity, affected URLs, then estimated score impact.</p>
+        <p id="fix-cap" hidden>A score cap is active. These estimates apply to the uncapped score.</p>
+        <div id="fix-losses"></div>
+        <ol id="fix-items"></ol>
+      </details>
       <div class="findings-head">
         <h2>Findings</h2>
         <p id="findings-count" role="status"></p>
@@ -117,6 +141,7 @@
             <option value="warn">Warnings</option>
             <option value="pass">Passed</option>
             <option value="not-measured">Not measured</option>
+            <option value="advisory">Advisory</option>
           </select>
         </div>
       </div>

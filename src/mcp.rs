@@ -191,7 +191,7 @@ fn summary(result: &Value, audit_id: &Value) -> Value {
     for reason in unmeasured.values() {
         counts[*reason] = json!(counts[*reason].as_u64().unwrap_or(0) + 1);
     }
-    let mut v = json!({"auditId":audit_id,"url":result["url"],"score":result["overallScore"],"scoringVersion":5,"pages":result["crawledPages"],"topFindings":scored.iter().take(10).map(|f|json!({"ruleId":f["ruleId"],"status":f["status"],"message":f["message"],"pages":f["pageCount"]})).collect::<Vec<_>>(),"notMeasuredCount":unmeasured.len(),"notMeasuredByReason":counts,"advisoryCount":findings.iter().filter(|f|f["advisory"]==true&&["fail","warn"].contains(&string(f,"status"))).count(),"note":UNTRUSTED});
+    let mut v = json!({"auditId":audit_id,"url":result["url"],"score":result["overallScore"],"scoringVersion":result["run"]["scoringVersion"],"pages":result["crawledPages"],"topFindings":scored.iter().take(10).map(|f|json!({"ruleId":f["ruleId"],"status":f["status"],"message":f["message"],"pages":f["pageCount"]})).collect::<Vec<_>>(),"notMeasuredCount":unmeasured.len(),"notMeasuredByReason":counts,"advisoryCount":findings.iter().filter(|f|f["advisory"]==true&&["fail","warn"].contains(&string(f,"status"))).count(),"note":UNTRUSTED});
     for key in ["completionState", "scoreCap"] {
         if let Some(x) = result.get(key) {
             v[key] = x.clone();

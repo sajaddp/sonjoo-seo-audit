@@ -92,10 +92,43 @@ pub(super) fn run(ctx: &Context) -> Vec<Value> {
     let footer = tos.iter().any(|v| v["location"] == "footer");
     out.push(if !tos.is_empty(){pass("eeat-terms-of-service",format!("Terms of service link found{} ({} link{})",if footer{" in footer"}else{""},tos.len(),if tos.len()>1{"s"}else{""}),json!({"hasTermsOfService":true,"inFooter":footer,"links":tos.into_iter().take(3).collect::<Vec<_>>()}))}else if let Some(kind)=site_type(ctx){warn("eeat-terms-of-service","No terms of service link found - recommended for this site type",json!({"hasTermsOfService":false,"siteType":kind,"recommendation":"Add a link to your terms of service in the footer of every page"}))}else{pass("eeat-terms-of-service","No terms of service link found (may not be required for this site type)",json!({"hasTermsOfService":false}))});
     out.push(contact(ctx));
-    out.push(author(ctx));
-    out.push(expertise(ctx));
-    out.push(citations(ctx));
-    out.push(content_dates(ctx));
+    let kind = page_type(ctx);
+    for (id, check, relevant) in [
+        (
+            "eeat-author-byline",
+            author as fn(&Context) -> Value,
+            matches!(kind, "article" | "guide"),
+        ),
+        (
+            "eeat-author-expertise",
+            expertise,
+            matches!(kind, "article" | "guide"),
+        ),
+        (
+            "eeat-citations",
+            citations,
+            matches!(kind, "article" | "guide" | "faq"),
+        ),
+        (
+            "eeat-content-dates",
+            content_dates,
+            matches!(kind, "article" | "guide"),
+        ),
+    ] {
+        let mut result = if relevant {
+            check(ctx)
+        } else {
+            not_measured(
+                id,
+                format!("This check does not apply to this {kind} page"),
+                json!({}),
+                "not-applicable",
+            )
+        };
+        result["details"]["pageUrl"] = json!(ctx.url.as_str());
+        result["details"]["pageType"] = json!(kind);
+        out.push(result);
+    }
     out.push(affiliate(ctx));
     out.push(editorial(ctx));
     out.push(physical(ctx));
@@ -123,6 +156,40 @@ pub(super) fn run(ctx: &Context) -> Vec<Value> {
     out.push(nap(ctx));
     out.push(cookie(ctx));
     out
+}
+fn page_type(ctx: &Context) -> &'static str {
+    let entities = items(ctx);
+    if !by_type(
+        &entities,
+        &[
+            "Article",
+            "BlogPosting",
+            "NewsArticle",
+            "TechArticle",
+            "ScholarlyArticle",
+            "Report",
+            "Review",
+        ],
+    )
+    .is_empty()
+        || ctx.count("meta[property='og:type'][content='article']") > 0
+    {
+        "article"
+    } else if !by_type(&entities, &["Product"]).is_empty() {
+        "product"
+    } else if !by_type(&entities, &["HowTo"]).is_empty() {
+        "guide"
+    } else if !by_type(&entities, &["FAQPage", "QAPage"]).is_empty() {
+        "faq"
+    } else if ctx.count("article, [rel=author], .byline, .author-bio, meta[name=author]") > 0 {
+        "article"
+    } else if site_type(ctx) == Some("e-commerce") {
+        "product"
+    } else if ctx.document_url().path() == "/" {
+        "home"
+    } else {
+        "general"
+    }
 }
 fn site_type(ctx: &Context) -> Option<&'static str> {
     if ctx.count("[class*=cart],[class*=checkout],[class*=add-to-cart],[class*=buy-now],[class*=product-price],form[action*=checkout]")>0||ctx.select("button").iter().any(|e|text(*e).contains("Add to Cart")||text(*e).contains("Buy Now")){Some("e-commerce")}else if ctx.count("form[action*=login],form[action*=signup],form[action*=register],[class*=login],[class*=signup],[class*=register]")>0||ctx.select("button,a").iter().any(|e|["Sign Up","Log In","Create Account"].iter().any(|s|text(*e).contains(s))){Some("SaaS/membership")}else if ctx.count("[class*=comment],[class*=review],form[action*=comment],textarea[name*=comment],[class*=user-content]")>0{Some("user-generated content")}else{None}
@@ -389,13 +456,28 @@ fn expertise(ctx: &Context) -> Value {
     let expertise = !credentials.is_empty() || length(&bio) > 100 || social.len() >= 2;
     let n = signals.len();
     let mut d = json!({"signals":signals,"credentials":credentials,"socialLinks":social,"hasAuthorBio":length(&bio)>100,"hasAuthorLink":has_link});
-    if n >= 3 || (expertise && n >= 2) {
+    if !check.is_empty() {
+        d["credentialEvidence"] = json!(truncate(check, 300));
+    }
+    if credentials.is_empty()
+        && !signals
+            .iter()
+            .any(|signal| signal.starts_with("Schema.org jobTitle:"))
+    {
+        d["manualReview"] = json!("Verify the author's expertise for this subject. The page does not provide clear credentials or a professional role.");
+        not_measured(
+            "eeat-author-expertise",
+            "Author expertise needs manual review",
+            d,
+            "manual-review",
+        )
+    } else if n >= 3 || (expertise && n >= 2) {
         pass(
             "eeat-author-expertise",
             format!("Strong author expertise signals found ({n} indicators)"),
             d,
         )
-    } else if n > 0 {
+    } else {
         d["recommendation"] = json!(
             "Consider adding more expertise indicators: credentials, detailed bio, social profiles"
         );
@@ -406,19 +488,6 @@ fn expertise(ctx: &Context) -> Value {
                 if n > 1 { "s" } else { "" }
             ),
             d,
-        )
-    } else if ctx.count(&selectors.join(",")) > 0 || ctx.count("meta[name=author]") > 0 {
-        warn(
-            "eeat-author-expertise",
-            "Author found but no expertise indicators detected",
-            json!({"signals":[],"credentials":[],"socialLinks":[],"recommendation":"Add author credentials, bio, and professional social links to establish expertise"}),
-        )
-    } else {
-        not_measured(
-            "eeat-author-expertise",
-            "No author present - expertise check not applicable",
-            json!({"signals":[],"note":"This check requires author attribution. See eeat-author-byline rule."}),
-            "not-applicable",
         )
     }
 }
@@ -438,12 +507,16 @@ fn site_of(host: &str) -> String {
 fn citations(ctx: &Context) -> Value {
     let patterns = constants("eeat/citations.ts", "AUTHORITATIVE_DOMAINS");
     let mut found = vec![];
+    let mut sources = vec![];
     let mut external = 0;
-    for e in ctx.select("a[href^=http]") {
+    for e in ctx.select("a[href]") {
         let href = e.value().attr("href").unwrap_or("");
-        let Ok(u) = url::Url::parse(href) else {
+        let Ok(u) = ctx.document_url().join(href) else {
             continue;
         };
+        if crate::context::validate_url(u.as_str()).is_err() {
+            continue;
+        }
         let domain = u.host_str().unwrap_or("");
         if Some(domain) != ctx.url.host_str() {
             external += 1
@@ -454,6 +527,9 @@ fn citations(ctx: &Context) -> Value {
         ) || site_of(domain) == site_of(ctx.url.host_str().unwrap_or(""))
         {
             continue;
+        }
+        if sources.len() < 8 {
+            sources.push(json!({"url":u.as_str(),"label":truncate(&text(e),120)}));
         }
         if let Some(obj) = patterns.as_object() {
             if let Some((kind, _)) = obj.iter().find(|(_, p)| first_match(p, domain).is_some()) {
@@ -474,7 +550,8 @@ fn citations(ctx: &Context) -> Value {
         by[k] = json!(by[k].as_u64().unwrap_or(0) + 1)
     }
     let nofollow = found.iter().filter(|v| v["hasNofollow"] == true).count();
-    let mut d = json!({"citationCount":n,"hasCitationMarkup":markup,"hasReferencesSection":refs});
+    let mut d = json!({"citationCount":n,"hasCitationMarkup":markup,"hasReferencesSection":refs,"sources":sources,
+        "manualReview":"Verify that the linked sources substantiate the relevant claims. The link and domain alone cannot establish source quality."});
     if n > 0 {
         d["citationsByType"] = by;
         d["citations"] = json!(found.iter().take(5).collect::<Vec<_>>());
@@ -503,21 +580,23 @@ fn citations(ctx: &Context) -> Value {
     } else if external > 0 {
         d["externalLinkCount"] = json!(external);
         d["recommendation"]=json!("Consider linking to authoritative sources like .gov, .edu, or peer-reviewed publications");
-        warn(
+        not_measured(
             "eeat-citations",
             format!(
                 "{external} external links found, but none to recognized authoritative sources"
             ),
             d,
+            "manual-review",
         )
     } else {
         d["recommendation"] = json!(
             "For content making claims, consider citing authoritative sources to build credibility"
         );
-        pass(
+        not_measured(
             "eeat-citations",
-            "No external citations found (may not be needed for this content type)",
+            "No supporting sources found. Review which claims need citations.",
             d,
+            "manual-review",
         )
     }
 }
@@ -533,6 +612,9 @@ fn content_dates(ctx: &Context) -> Value {
         })
     }
     for e in ctx.select("time[datetime]") {
+        if inside(e, "nav,footer,aside,[role=navigation],[role=contentinfo]") {
+            continue;
+        }
         if let Some(s) = e.value().attr("datetime").filter(|s| !s.is_empty()) {
             signals.push(json!({"type":"HTML time element","value":s}))
         }
@@ -567,7 +649,12 @@ fn content_dates(ctx: &Context) -> Value {
     let mut seen = HashSet::new();
     signals.retain(|v| seen.insert(v["type"].clone().to_string()));
     let n = signals.len();
-    if n > 0 {
+    if signals.iter().any(|signal| {
+        !matches!(
+            signal["type"].as_str(),
+            Some("Last-Modified header" | "Schema.org dateModified" | "article:modified_time")
+        )
+    }) {
         pass(
             "eeat-content-dates",
             format!(
@@ -579,8 +666,8 @@ fn content_dates(ctx: &Context) -> Value {
     } else {
         warn(
             "eeat-content-dates",
-            "No content date signals found",
-            json!({"signals":[],"recommendation":"Add datePublished and dateModified to Article schema, or use <time> elements with datetime attributes","impact":"Search engines use date signals to assess content freshness, which can affect rankings for time-sensitive queries"}),
+            "No publication date evidence found",
+            json!({"signals":signals,"recommendation":"Add datePublished to Article schema or show a publication date using a <time> element."}),
         )
     }
 }

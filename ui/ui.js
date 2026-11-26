@@ -7,7 +7,9 @@ const statusNames = new Map([
   ['warn', 'Warning'],
   ['pass', 'Passed'],
   ['not-measured', 'Not measured'],
+  ['advisory', 'Advisory'],
 ]);
+const reportStatus = (row) => row.advisory && row.status !== 'not-measured' ? 'advisory' : row.status;
 
 function node(tag, content, className) {
   const element = document.createElement(tag);
@@ -138,11 +140,13 @@ function pageAddress(value) {
 
 function pageResult(page) {
   const item = node('li', undefined, 'page-result');
+  const status = reportStatus(page);
   item.append(
     pageAddress(page.pageUrl),
-    node('span', statusNames.get(page.status) ?? page.status, `tag ${page.status}`),
+    node('span', statusNames.get(status) ?? status, `tag ${status}`),
   );
   if (page.message) item.append(node('p', page.message));
+  addEvidence(item, page.details);
   return item;
 }
 
@@ -191,8 +195,9 @@ function addPageResults(content, row) {
 function buildFinding({ row, name, metadata }) {
   const finding = node('details', undefined, 'finding');
   const title = node('summary');
+  const status = reportStatus(row);
   title.append(
-    node('span', statusNames.get(row.status) ?? row.status, `tag ${row.status}`),
+    node('span', statusNames.get(status) ?? status, `tag ${status}`),
     node('span', name, 'finding-name'),
   );
   if (row.affectedPages > 0) {
@@ -209,6 +214,7 @@ function buildFinding({ row, name, metadata }) {
       content.append(node('p', 'How to fix it', 'finding-label'), node('p', recommendation));
     }
     if (row.reason) content.append(node('p', row.reason, 'muted'));
+    addEvidence(content, row.details);
     addPageResults(content, row);
     if (row.details && Object.keys(row.details).length) {
       const evidence = node('details', undefined, 'evidence');
@@ -232,14 +238,14 @@ function buildFinding({ row, name, metadata }) {
 function renderFindings() {
   const status = byId('status-filter').value;
   const category = byId('category-filter').value;
-  const query = byId('finding-search').value.trim().toLocaleLowerCase();
+  const query = searchText(byId('finding-search').value.trim());
   const matching = reportGroups
     .filter((group) => !category || group.id === category)
     .map((group) => ({
       ...group,
       rows: group.rows.filter(({ row, search }) => (
         (!query || search.includes(query)) &&
-        (status === 'all' || (status === 'issues' ? ['fail', 'warn'].includes(row.status) : row.status === status))
+        (status === 'all' || (status === 'issues' ? ['fail', 'warn'].includes(reportStatus(row)) : reportStatus(row) === status))
       )),
     }))
     .filter((group) => group.rows.length)
@@ -275,24 +281,189 @@ function renderFindings() {
   byId('findings').replaceChildren(fragment);
 }
 
+function reportState(state) {
+  return ({ 'answer-found': 'Answer passage found', inconclusive: 'Inconclusive', unavailable: 'Unavailable' })[state] ?? '';
+}
+
+function addEvidence(container, details) {
+  if (!details || !(details.pageType || Array.isArray(details.access) || details.direct?.state)) return;
+  if (details.pageUrl) {
+    const page = node('p', 'Page · ');
+    page.append(pageAddress(details.pageUrl));
+    container.append(page);
+  }
+  for (const [key, label] of [['pageType', 'Page type'], ['manualReview', 'Manual review'],
+    ['credentialEvidence', 'Credentials'], ['googleSearchAiControl', 'Google Search AI control']]) {
+    if (typeof details[key] === 'string') {
+      container.append(node('p', label + ' · ' + details[key]));
+    }
+  }
+  const signalLines = (details.pageType ? details.signals ?? [] : [])
+    .map((signal) => typeof signal === 'string' ? signal : signal.type + ' · ' + signal.value);
+  for (const signal of signalLines) container.append(node('p', signal));
+  for (const source of details.sources ?? []) {
+    const evidence = node('p', source.label ? source.label + ' · ' : '');
+    evidence.append(pageAddress(source.url));
+    container.append(evidence);
+  }
+  if (Array.isArray(details.access)) {
+    const access = node('details');
+    access.append(node('summary', 'Crawler access by provider'));
+    const list = node('ul');
+    for (const bot of details.access) {
+      list.append(node('li', [bot.provider, bot.token, bot.purpose, bot.state, bot.directive ?? 'No matching directive'].join(' · ')));
+    }
+    access.append(list);
+    container.append(access);
+  }
+  if (details.direct?.state) {
+    container.append(node('p', 'Direct /llms.txt · ' + details.direct.state));
+    for (const reference of details.references ?? []) {
+      container.append(node('p', reference.reference + ' · ' + reference.state));
+    }
+  }
+}
+
+function showAeo(aeo) {
+  const result = byId('aeo-result');
+  byId('aeo-report').hidden = !aeo?.state;
+  result.replaceChildren();
+  if (!aeo?.state) return;
+  const page = node('p', 'Page · ');
+  page.append(pageAddress(aeo.evidenceUrl ?? aeo.pageUrl));
+  result.append(node('p', aeo.question), page, node('strong', reportState(aeo.state)));
+  if (aeo.passage) result.append(node('blockquote', aeo.passage));
+  if (aeo.reason) result.append(node('p', aeo.reason));
+  if (aeo.missing?.length) result.append(node('p', 'Missing terms · ' + aeo.missing.join(', ')));
+  if (aeo.sources?.length) {
+    const sources = node('ul');
+    for (const source of aeo.sources) {
+      const item = node('li', source.label ? source.label + ' · ' : '');
+      item.append(pageAddress(source.url));
+      sources.append(item);
+    }
+    result.append(sources);
+  }
+  result.append(node('p', aeo.method, 'muted'));
+}
+
+function showFixQueue(summary, cap) {
+  const rows = summary?.fixQueue ?? [];
+  const list = byId('fix-items');
+  const losses = byId('fix-losses');
+  list.replaceChildren();
+  losses.replaceChildren();
+  byId('fix-count').textContent = '(' + rows.length + ')';
+  const capNote = byId('fix-cap');
+  capNote.hidden = !cap;
+  if (cap?.caps?.length) {
+    capNote.textContent = 'A score cap is active at ' + cap.caps[0].ceiling +
+      '/100. Other fixes may raise the uncapped score without changing the displayed score. ' + cap.caps[0].reason;
+  }
+  if (summary?.lostPointsByCategory?.length) {
+    const categoryLosses = node('ul');
+    categoryLosses.append(...summary.lostPointsByCategory.map((row) =>
+      node('li', row.categoryName + ' · ' + row.estimatedPoints + ' points')));
+    losses.append(node('strong', 'Estimated points lost by category'), categoryLosses);
+  }
+  for (const fix of rows) {
+    const item = node('li');
+    item.dataset.ruleId = fix.ruleId;
+    const detail = node('details');
+    const rank = [statusNames.get(fix.status), fix.affectedUrls + ' affected URLs',
+      fix.estimatedPoints + ' estimated points'].join(' · ');
+    detail.append(node('summary', fix.ruleName + ' · ' + rank),
+      node('p', fix.evidence), node('p', fix.recommendation));
+    const button = node('button', 'Copy developer brief');
+    button.type = 'button';
+    const status = node('p');
+    status.setAttribute('role', 'status');
+    const brief = node('pre');
+    brief.tabIndex = 0;
+    brief.hidden = true;
+    detail.append(button, status, brief);
+    button.onclick = async () => {
+      button.disabled = true;
+      try {
+        const pages = new Map();
+        let offset = 0;
+        let total = 0;
+        do {
+          const data = await api(reportBase + '/rules/' + encodeURIComponent(fix.ruleId) + '/pages?status=issues&limit=200&offset=' + offset);
+          for (const page of data.pages) pages.set(page.pageUrl, page);
+          offset += data.pages.length;
+          total = data.total;
+          if (!data.pages.length) break;
+        } while (offset < total);
+        const lines = [fix.ruleName + ' (' + fix.ruleId + ')', rank, 'Evidence · ' + fix.evidence,
+          'Suggested fix · ' + fix.recommendation, 'Affected URLs and evidence'];
+        for (const [url, page] of pages) {
+          lines.push(url + ' — ' + page.message);
+          const evidence = node('div');
+          addEvidence(evidence, page.details);
+          for (const child of evidence.querySelectorAll('p, summary, li')) lines.push('  ' + child.textContent);
+        }
+        brief.textContent = lines.join('\n');
+        brief.hidden = false;
+        try {
+          await navigator.clipboard.writeText(brief.textContent);
+          status.textContent = 'Developer brief copied.';
+        } catch {
+          status.textContent = 'Select the developer brief below to copy it.';
+        }
+      } catch (failure) {
+        status.textContent = failure.message;
+      } finally {
+        button.disabled = false;
+      }
+    };
+    item.append(detail);
+    list.append(item);
+  }
+  list.hidden = !rows.length;
+}
+
+function showReportSummary(report) {
+  const coverage = report.ruleCoverage ?? {};
+  byId('rule-coverage').textContent = [coverage.catalogSize + ' catalog rules',
+    coverage.selectedRules + ' selected', coverage.measuredResults + ' measured results',
+    coverage.advisoryResults + ' advisory results', coverage.notMeasuredResults + ' not measured'].join(' · ');
+  byId('coverage-inferred').hidden = !coverage.inferred;
+  const reasons = byId('unmeasured-reasons');
+  reasons.replaceChildren(...Object.entries(coverage.unmeasuredReasons ?? {}).map(([key, count]) =>
+    node('li', key + ' · ' + count)));
+  reasons.hidden = !reasons.childElementCount;
+  const focus = byId('focus-areas');
+  focus.replaceChildren(...(report.reportSummary?.focusAreas ?? []).map((area) =>
+    node('li', area.name + ' · ' + (area.state === 'measured' ? area.score + '/100'
+      : area.state === 'not-measured' ? 'Not measured' : 'Not selected'))));
+  showAeo(report.extras?.aeo);
+  showFixQueue(report.reportSummary, report.scoreCap);
+}
+
+function searchText(value) {
+  return value.toLocaleLowerCase().replace(/e[- ]+e[- ]+a[- ]+t/g, 'eeat');
+}
+
 function showReport(detail, base, retained) {
   const report = detail.result;
   const metadata = detail.ruleMetadata ?? {};
   const run = { ...detail.audit?.run, ...report.run };
   reportBase = base;
+  showReportSummary(report);
   reportGroups = (report.categoryResults ?? []).map((category) => ({
     id: category.categoryId,
     name: category.categoryName ?? categoryNames.get(category.categoryId) ?? category.categoryId,
     rows: (category.results ?? []).map((row) => {
       const info = metadata[row.ruleId];
       const name = row.ruleName ?? info?.name ?? row.ruleId;
-      const search = [name, row.message, row.details?.pageUrl, ...(row.samplePages ?? []).map((page) => page.pageUrl)]
-        .join(' ').toLocaleLowerCase();
+      const search = searchText([category.categoryId, categoryNames.get(category.categoryId), name,
+        row.message, row.details?.pageUrl, ...(row.samplePages ?? []).map((page) => page.pageUrl)].join(' '));
       return { row, name, metadata: info, search };
     }).sort(compareFindings),
   }));
   const entries = reportGroups.flatMap((group) => group.rows.map(({ row }) => row));
-  const count = (status) => entries.filter((entry) => entry.status === status).length;
+  const count = (status) => entries.filter((entry) => reportStatus(entry) === status).length;
   const categoryFilter = byId('category-filter');
   const sortedGroups = reportGroups.filter((group) => group.rows.length).sort((a, b) => a.name.localeCompare(b.name));
   for (const group of sortedGroups) categoryFilter.add(new Option(group.name, group.id));
@@ -320,6 +491,7 @@ function showReport(detail, base, retained) {
   if (typeof run.crawl === 'boolean') repeatOptions.set('crawl', run.crawl);
   if (typeof run.measureCwv === 'boolean') repeatOptions.set('render', run.measureCwv);
   repeatOptions.set('save', run.save ?? !retained);
+  if (run.question) repeatOptions.set('question', run.question);
   if (run.crawl && Number.isInteger(run.maxPages)) repeatOptions.set('maxPages', run.maxPages);
   byId('repeat').href = `/run?${repeatOptions}`;
   byId('save-result').hidden = !retained;
@@ -467,6 +639,8 @@ byId('audit-form').addEventListener('submit', async (event) => {
     measureCwv: byId('render').checked,
     save: byId('save').checked,
   };
+  const question = byId('question').value.trim();
+  if (question) options.question = question;
   if (options.crawl) options.maxPages = byId('max-pages').valueAsNumber;
   try {
     const { runId } = await api('/api/runs', {
@@ -533,6 +707,7 @@ async function initialize() {
   show('start');
   const options = new URLSearchParams(location.search);
   byId('address').value = options.get('url') ?? '';
+  byId('question').value = options.get('question') ?? '';
   byId('crawl').checked = options.get('crawl') !== 'false';
   byId('save').checked = options.get('save') !== 'false';
   const maxPages = Number(options.get('maxPages'));

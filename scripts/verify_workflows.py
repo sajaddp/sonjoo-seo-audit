@@ -76,6 +76,12 @@ def main():
             crawled=cli(['crawl',target,'--max-pages','1']);assert '1' in crawled.stdout and 'crawl' in crawled.stdout.lower()
             analyzed=json.loads(cli(['analyze','--latest','--json','--no-save']).stdout);assert analyzed['crawledPages']==1;assert sum(len(c['results']) for c in analyzed['categoryResults'])==398
             history=json.loads(cli(['report','--list','--format','json']).stdout);assert len(history)==2
+            saved_report = json.loads(cli(['report', ids[0], '--format', 'json']).stdout)['result']
+            assert saved_report['ruleCoverage'] == detail['result']['ruleCoverage']
+            assert saved_report['reportSummary'] == detail['result']['reportSummary']
+            coverage = saved_report['ruleCoverage']
+            counts = f"{coverage['catalogSize']} catalog rules · {coverage['selectedRules']} selected · {coverage['measuredResults']} measured results"
+            assert counts in cli(['report', ids[0]]).stdout
             compared=json.loads(cli(['compare','127.0.0.1','--json']).stdout);assert compared['current'] and compared['previous']
             checks.append('CLI help, invalid options/URLs, CI exit1, explain, stored crawl/analyze, report and compare')
             if args.playwright:
@@ -84,7 +90,7 @@ def main():
                     ['node', 'tests/browser/dashboard.mjs'], cwd=ROOT,
                     env=pw_env, check=True, timeout=180,
                 )
-                checks.append('Browser dashboard: repeat, exports, reload, filters, retention and history')
+                checks.append('Browser dashboard: history and report parity for E-E-A-T, AEO, GEO, coverage and the fix queue')
             report={'ok':True,'checks':checks};(args.output/'workflows.json').write_text(json.dumps(report,indent=2)+'\n');print(json.dumps(report),flush=True)
         finally:
             for p in reversed(processes):

@@ -75,6 +75,7 @@ pub type PageRenderer<'a> = dyn Fn(&str, &Fetcher) -> Result<BrowserResult> + Sy
 struct RobotsRule {
     allow: bool,
     pattern: String,
+    specificity: usize,
     regex: Regex,
 }
 #[derive(Clone, Debug, Default)]
@@ -86,7 +87,38 @@ struct RobotsGroup {
 #[derive(Clone, Debug, Default)]
 pub struct RobotsMatcher {
     rules: Vec<RobotsRule>,
+    normalize_paths: bool,
     pub crawl_delay_seconds: Option<f64>,
+}
+
+fn robots_path(path: &str) -> String {
+    use std::fmt::Write;
+    let mut normalized = String::with_capacity(path.len());
+    let mut bytes = path.as_bytes();
+    while let Some((&byte, tail)) = bytes.split_first() {
+        if let Some(value) = (byte == b'%')
+            .then(|| tail.get(..2))
+            .flatten()
+            .and_then(|hex| std::str::from_utf8(hex).ok())
+            .filter(|hex| hex.bytes().all(|byte| byte.is_ascii_hexdigit()))
+            .and_then(|hex| u8::from_str_radix(hex, 16).ok())
+        {
+            if value.is_ascii_alphanumeric() || b"-._~".contains(&value) {
+                normalized.push(char::from(value));
+            } else {
+                let _ = write!(normalized, "%{value:02X}");
+            }
+            bytes = &tail[2..];
+        } else {
+            if byte.is_ascii_graphic() && byte != b'%' {
+                normalized.push(char::from(byte));
+            } else {
+                let _ = write!(normalized, "%{byte:02X}");
+            }
+            bytes = tail;
+        }
+    }
+    normalized
 }
 fn robots_seconds(value: &str) -> Option<f64> {
     if value.is_empty() {
@@ -110,10 +142,21 @@ fn robots_seconds(value: &str) -> Option<f64> {
 }
 impl RobotsMatcher {
     pub fn new(content: &str, agent: &str) -> Self {
+        Self::for_agent(content, agent, false)
+    }
+    pub(crate) fn for_product(content: &str, product: &str) -> Self {
+        Self::for_agent(content, product, true)
+    }
+    fn for_agent(content: &str, agent: &str, exact: bool) -> Self {
         let mut groups: Vec<RobotsGroup> = vec![];
         let mut accepting = false;
         for raw in content.lines() {
-            let line = raw.split('#').next().unwrap_or("").trim();
+            let line = raw
+                .split('#')
+                .next()
+                .unwrap_or("")
+                .trim()
+                .trim_start_matches('\u{feff}');
             let Some((field, value)) = line.split_once(':') else {
                 continue;
             };
@@ -146,6 +189,14 @@ impl RobotsMatcher {
                         } else {
                             value
                         };
+                        let normalized;
+                        let (body, specificity) = if exact {
+                            normalized = robots_path(body);
+                            let size = normalized.len() - 2 * normalized.matches('%').count();
+                            (normalized.as_str(), size + usize::from(anchored))
+                        } else {
+                            (body, value.encode_utf16().count())
+                        };
                         let pattern = format!(
                             "^{}{}",
                             body.split('*')
@@ -154,11 +205,14 @@ impl RobotsMatcher {
                                 .join(".*"),
                             if anchored { "$" } else { "" }
                         );
-                        group.rules.push(RobotsRule {
-                            allow: field == "allow",
-                            pattern: value.into(),
-                            regex: Regex::new(&pattern).unwrap(),
-                        });
+                        if let Ok(regex) = Regex::new(&pattern) {
+                            group.rules.push(RobotsRule {
+                                allow: field == "allow",
+                                pattern: value.into(),
+                                specificity,
+                                regex,
+                            });
+                        }
                     }
                 }
             }
@@ -171,54 +225,78 @@ impl RobotsMatcher {
         if tokens.is_empty() {
             tokens.push(agent.trim().to_ascii_lowercase())
         }
-        let mut best = None;
+        let mut best = Self {
+            normalize_paths: exact,
+            ..Self::default()
+        };
         let mut length = None;
         for group in &groups {
             for a in &group.agents {
                 let n = if a == "*" {
                     Some(0)
-                } else if tokens.iter().any(|token| token.starts_with(a)) {
+                } else if !a.is_empty()
+                    && tokens.iter().any(|token| {
+                        if exact {
+                            token == a
+                        } else {
+                            token.starts_with(a)
+                        }
+                    })
+                {
                     Some(a.encode_utf16().count())
                 } else {
                     None
                 };
                 if let Some(n) = n {
                     if length.is_none_or(|old| n > old) {
-                        best = Some(group);
+                        best.rules.clone_from(&group.rules);
+                        best.crawl_delay_seconds = group.delay;
                         length = Some(n);
+                    } else if exact && length == Some(n) {
+                        best.rules.extend(group.rules.iter().cloned());
                     }
                 }
             }
         }
-        best.map(|group| Self {
-            rules: group.rules.clone(),
-            crawl_delay_seconds: group.delay,
-        })
-        .unwrap_or_default()
+        best
     }
     pub fn explain(&self, input: &str) -> (bool, Option<String>) {
+        let (allowed, pattern) = self.decision(input);
+        (
+            allowed,
+            if allowed {
+                None
+            } else {
+                pattern.map(str::to_owned)
+            },
+        )
+    }
+    pub(crate) fn decision(&self, input: &str) -> (bool, Option<&str>) {
         let Ok(url) = Url::parse(input) else {
             return (true, None);
         };
-        let path = format!(
+        let mut path = format!(
             "{}{}",
             url.path(),
             url.query().map(|q| format!("?{q}")).unwrap_or_default()
         );
+        if self.normalize_paths {
+            path = robots_path(&path);
+        }
         let mut best = None;
         let mut allowed = true;
         let mut deciding = None;
         for rule in &self.rules {
-            let n = rule.pattern.encode_utf16().count();
+            let n = rule.specificity;
             if rule.regex.is_match(&path)
                 && (best.is_none_or(|old| n > old) || best == Some(n) && rule.allow)
             {
                 best = Some(n);
                 allowed = rule.allow;
-                deciding = Some(rule.pattern.clone());
+                deciding = Some(rule.pattern.as_str());
             }
         }
-        (allowed, if allowed { None } else { deciding })
+        (allowed, deciding)
     }
     pub fn is_allowed(&self, input: &str) -> bool {
         self.explain(input).0

@@ -357,7 +357,7 @@ redirect-resource-chain	redirect	8	B
 geo-semantic-html	geo	25	-
 geo-content-structure	geo	25	-
 geo-ai-bot-access	geo	20	-
-geo-llms-txt	geo	15	-
+geo-llms-txt	geo	15	A
 geo-schema-drift	geo	15	-
 geo-content-signals	geo	6	-
 geo-noai-signals	geo	1	-

@@ -205,9 +205,12 @@ def main():
                 observed = json.loads(json.dumps(stable(document))
                                       .replace(origin, "http://fixture.test")
                                       .replace(origin.removeprefix("http://"), "fixture.test"))
+                expected_report = expected[name]["document"]
+                if not case["expected_error"]:
+                    expected_report = {**expected_report, **expected["successfulReportFields"]}
                 checks = {
                     "exitCode": code == (2 if case["expected_error"] else 0),
-                    "response": observed == expected[name]["document"],
+                    "response": observed == expected_report,
                     "requests": observed_requests == expected[name]["requests"],
                     "attempts": attempts == case.get("expected_attempts", 1),
                 }

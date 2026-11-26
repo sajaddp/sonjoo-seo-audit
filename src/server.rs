@@ -353,7 +353,8 @@ fn bounded(
     }
     Ok(number as usize)
 }
-const RUN_OPTIONS: [&str; 13] = [
+const RUN_OPTIONS: [&str; 14] = [
+    "question",
     "crawl",
     "maxPages",
     "concurrency",
@@ -527,6 +528,11 @@ fn rule_pages(result: &Value, id: &str, query: &[(String, String)]) -> Response 
         .flatten()
         .flat_map(|category| category["results"].as_array().into_iter().flatten())
         .filter(|row| row["ruleId"] == id)
+        .filter(|row| {
+            field(query, "status") != Some("issues")
+                || matches!(row["status"].as_str(), Some("fail" | "warn"))
+                    && row["advisory"] != true
+        })
         .collect::<Vec<_>>();
     let pages = rows
         .iter()
@@ -538,6 +544,8 @@ fn rule_pages(result: &Value, id: &str, query: &[(String, String)]) -> Response 
                 "status": row["status"],
                 "score": row["score"],
                 "message": row["message"],
+                "details": row["details"],
+                "advisory": row["advisory"] == true,
                 "notMeasured": row["status"] == "not-measured"
             })
         })
@@ -962,7 +970,12 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
                     ),
                 };
             }
-            let detail = match app.store.detail(id) {
+            let exporting = seg.get(3) == Some(&"export") && method == "GET";
+            let detail = match if exporting {
+                app.store.report(id)
+            } else {
+                app.store.detail(id)
+            } {
                 Ok(v) => v,
                 Err(_) => {
                     return api_error(
@@ -991,7 +1004,7 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
                     };
                 }
             }
-            if seg.get(3) == Some(&"export") && method == "GET" {
+            if exporting {
                 let format = field(&query, "format").unwrap_or("html");
                 if format == "json" {
                     return export(&detail, "json", id);

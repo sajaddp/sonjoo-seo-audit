@@ -520,7 +520,9 @@
           "signals": [
             "Byline element (.byline): \"Jane Smith\""
           ],
-          "impact": "A named author is one of the clearest E-E-A-T signals a page can give"
+          "impact": "A named author is one of the clearest E-E-A-T signals a page can give",
+          "pageUrl": "https://example.com/page",
+          "pageType": "article"
         }
       }
     },
@@ -546,7 +548,10 @@
           "socialLinks": [],
           "hasAuthorBio": false,
           "hasAuthorLink": false,
-          "recommendation": "Consider adding more expertise indicators: credentials, detailed bio, social profiles"
+          "recommendation": "Consider adding more expertise indicators: credentials, detailed bio, social profiles",
+          "pageUrl": "https://example.com/page",
+          "pageType": "article",
+          "credentialEvidence": "Dr. Jane Smith, PhD, is a board-certified professional with 15 years of experience."
         }
       }
     },
