@@ -1269,50 +1269,56 @@ fn html_report(result: &Value) -> String {
         .unwrap_or_else(|| n(result, "crawledPages"));
     let font = base64::engine::general_purpose::STANDARD
         .encode(include_bytes!("../ui/fonts/dm-sans.woff2"));
+    let mark = base64::engine::general_purpose::STANDARD
+        .encode(include_bytes!("../ui/images/sonjoo-mark.png"));
+    let theme = include_str!("../ui/theme.css");
     let name = crate::PRODUCT_NAME;
     let mut html = format!(
         r#"<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; font-src data:; img-src data:; base-uri 'none'; form-action 'none'">
 <title>{name} — SEO Audit Report</title>
 <style>
+{theme}
 @font-face{{font-family:"DM Sans";src:url("data:font/woff2;base64,{font}") format("woff2");font-weight:400 700;font-display:swap}}
-:root{{color-scheme:light;font:16px/1.55 "DM Sans",system-ui,sans-serif;background:#f5f7fc;color:#17213b}}
+:root{{color-scheme:light;font:16px/1.55 "DM Sans",system-ui,sans-serif;background:var(--color-canvas);color:var(--color-ink)}}
 *{{box-sizing:border-box}}
 body{{width:min(100% - 2rem,68rem);margin:auto;padding-block:2rem}}
-a{{color:#3452cd;text-underline-offset:3px}}
-:focus-visible{{outline:2px solid #3452cd;outline-offset:3px}}
+a{{color:var(--color-accent);text-underline-offset:3px}}
+:focus-visible{{outline:2px solid var(--color-accent);outline-offset:3px}}
 h1{{font-size:2.5rem;font-weight:650;line-height:1.15;letter-spacing:-.025em}}
 h1,h2,p{{margin:.35rem 0}}
+.report-brand{{display:flex;align-items:center;gap:.35rem;font-weight:700}}
 .address,li,pre{{overflow-wrap:anywhere}}
-.address{{color:#4d5b76;font: .875rem/1.55 ui-monospace,monospace}}
+.address{{color:var(--color-muted);font: .875rem/1.55 ui-monospace,monospace}}
 .metrics{{display:grid;grid-template-columns:repeat(auto-fit,minmax(8rem,1fr));gap:.6rem;margin:1.25rem 0 .5rem}}
-.metrics div{{border:1px solid #d9e1ef;border-radius:9px;background:#fff;padding:.7rem}}
-.metrics dt{{font-size:.875rem;color:#4d5b76}}
+.metrics div{{border:1px solid var(--color-line);border-radius:9px;background:#fff;padding:.7rem}}
+.metrics dt{{font-size:.875rem;color:var(--color-muted)}}
 .metrics dd{{font-size:1.6rem;font-weight:650;margin:0;font-variant-numeric:tabular-nums}}
-.metrics .score{{background:#202c50;color:#fff;border-color:transparent}}
-.metrics .score dt{{color:#dbe4ff}}
-.coverage{{color:#4d5b76;font-size:.875rem}}
+.metrics .score{{background:var(--color-night);color:#fff;border-color:transparent}}
+.metrics .score dt{{color:var(--color-night-muted)}}
+.coverage{{color:var(--color-muted);font-size:.875rem}}
 section{{margin-block:1.5rem}}
-.group{{border:1px solid #d9e1ef;border-radius:9px;background:#fff;padding:0 .75rem;margin:.6rem 0}}
+.group{{border:1px solid var(--color-line);border-radius:9px;background:#fff;padding:0 .75rem;margin:.6rem 0}}
 summary{{cursor:pointer;min-height:44px;padding-block:.6rem;font-weight:650}}
 .jump ul{{display:flex;flex-wrap:wrap;gap:.45rem 1.125rem;padding-inline-start:1.1rem}}
 ul.rows{{padding:0;list-style:none;margin:0}}
 .crawl-table{{overflow:auto}}
 .crawl-table table{{width:100%;border-collapse:collapse}}
-.crawl-table th,.crawl-table td{{padding:.4em .6em;text-align:start;vertical-align:top;border-bottom:1px solid #d9e1ef;overflow-wrap:anywhere}}
-.rows li{{border-block-start:1px solid #d9e1ef;padding-inline:.2rem}}
+.crawl-table th,.crawl-table td{{padding:.4em .6em;text-align:start;vertical-align:top;border-bottom:1px solid var(--color-line);overflow-wrap:anywhere}}
+.rows li{{border-block-start:1px solid var(--color-line);padding-inline:.2rem}}
 .rows li p{{max-width:70ch}}
 .rows li details[open]{{padding-block-end:.5rem}}
-.tag{{margin-inline:.2em .4em;padding:.15em .35em;border-radius:4px;background:#edf1fa;color:#4d5b76;font-size:.8125rem}}
-.tag.fail{{background:#fae9ef;color:#9e2847}}
-.tag.warn{{background:#fbedd4;color:#7c4a05}}
-.tag.pass{{background:#e2f3ed;color:#076451}}
-pre{{max-height:24rem;overflow:auto;white-space:pre-wrap;padding:.6rem;background:#f1f4fb;border:1px solid #d9e1ef;border-radius:5px}}
-footer{{border-block-start:1px solid #d9e1ef;padding-block:1rem;color:#4d5b76}}
+.tag{{margin-inline:.2em .4em;padding:.15em .35em;border-radius:4px;background:var(--color-soft);color:var(--color-muted);font-size:.8125rem}}
+.tag.fail{{background:var(--color-fail-bg);color:var(--color-fail)}}
+.tag.warn{{background:var(--color-warn-bg);color:var(--color-warn)}}
+.tag.pass{{background:var(--color-pass-bg);color:var(--color-pass)}}
+pre{{max-height:24rem;overflow:auto;white-space:pre-wrap;padding:.6rem;background:var(--color-soft);border:1px solid var(--color-line);border-radius:5px}}
+footer{{border-block-start:1px solid var(--color-line);padding-block:1rem;color:var(--color-muted)}}
 </style></head><body><header>
-<h1>SEO Audit Report</h1><p>{name}</p><p class="address">{}</p>
+<div class="report-brand"><img src="data:image/png;base64,{mark}" width="32" height="32" alt=""><p>{name}</p></div>
+<h1>SEO Audit Report</h1><p class="address">{}</p>
 <dl class="metrics"><div class="score"><dt>Audit score</dt><dd>{} / 100</dd></div>
 <div><dt>Pages checked</dt><dd>{pages}</dd></div>
 <div><dt>Failed rules</dt><dd>{failed}</dd></div><div><dt>Rules with warnings</dt><dd>{warned}</dd></div>

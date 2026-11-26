@@ -39,10 +39,12 @@ cargo test --locked --all-targets
 
 ## License and support
 
-Eligible individual use, including independent commercial work, is free.
-Internal company use requires a one-time payment of 5 to 100 USDT per
-legal entity on Ethereum Mainnet.
+Personal projects and independent freelance projects taken on by individuals
+in their own name are free. Companies and other businesses pay
+**5 to 100 USDT per project**, with one payment covering repeat audits for that project.
+There is no need to send a transaction hash. Anyone can donate any amount to
+support development. Both payments go to the same wallet on Ethereum Mainnet (ERC-20).
 
-[Sonjoo Use License](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md) · [Support and transfer details](SUPPORT.md)
+[Pay or donate in USDT](SUPPORT.md) · [Sonjoo Use License](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md)
 
 [Created by Sajad Dehshiri](https://sajaddehshiri.ir/)

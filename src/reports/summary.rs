@@ -258,7 +258,7 @@ pub(super) fn sections(result: &Value, limit: usize) -> Vec<(&'static str, Vec<S
     ];
     let aeo = aeo_lines(result);
     if !aeo.is_empty() {
-        result_sections.push(("AEO assessment", aeo));
+        result_sections.push(("Local answer check (AEO)", aeo));
     }
     result_sections.extend([
         ("Fix queue", queue),

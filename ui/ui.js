@@ -358,29 +358,45 @@ function showFixQueue(summary, cap) {
   const rows = summary?.fixQueue ?? [];
   const list = byId('fix-items');
   const losses = byId('fix-losses');
+  const lossItems = byId('fix-loss-items');
   list.replaceChildren();
-  losses.replaceChildren();
-  byId('fix-count').textContent = '(' + rows.length + ')';
+  lossItems.replaceChildren();
+  byId('fix-count').textContent = rows.length;
+  byId('fix-empty').hidden = rows.length !== 0;
   const capNote = byId('fix-cap');
   capNote.hidden = !cap;
   if (cap?.caps?.length) {
     capNote.textContent = 'A score cap is active at ' + cap.caps[0].ceiling +
       '/100. Other fixes may raise the uncapped score without changing the displayed score. ' + cap.caps[0].reason;
   }
-  if (summary?.lostPointsByCategory?.length) {
-    const categoryLosses = node('ul');
-    categoryLosses.append(...summary.lostPointsByCategory.map((row) =>
-      node('li', row.categoryName + ' · ' + row.estimatedPoints + ' points')));
-    losses.append(node('strong', 'Estimated points lost by category'), categoryLosses);
+  for (const row of summary?.lostPointsByCategory ?? []) {
+    const item = node('li');
+    item.append(node('span', row.categoryName), node('strong', row.estimatedPoints + ' pts'));
+    lossItems.append(item);
   }
-  for (const fix of rows) {
+  losses.hidden = !lossItems.childElementCount;
+  for (const [index, fix] of rows.entries()) {
     const item = node('li');
     item.dataset.ruleId = fix.ruleId;
     const detail = node('details');
-    const rank = [statusNames.get(fix.status), fix.affectedUrls + ' affected URLs',
+    const statusName = statusNames.get(fix.status) ?? fix.status;
+    const affected = fix.affectedUrls + (fix.affectedUrls === 1 ? ' affected URL' : ' affected URLs');
+    const rank = [statusName, affected,
       fix.estimatedPoints + ' estimated points'].join(' · ');
-    detail.append(node('summary', fix.ruleName + ' · ' + rank),
-      node('p', fix.evidence), node('p', fix.recommendation));
+    const heading = node('summary', undefined, 'fix-row');
+    const order = node('span', String(index + 1).padStart(2, '0'), 'fix-rank');
+    order.setAttribute('aria-hidden', 'true');
+    const rule = node('span', undefined, 'fix-rule');
+    const label = node('span', undefined, 'fix-label');
+    label.append(node('strong', fix.ruleName));
+    if (fix.categoryName) label.append(node('small', fix.categoryName));
+    rule.append(label, node('span', statusName, 'tag ' + fix.status));
+    heading.append(order, rule, node('span', affected, 'fix-affected'),
+      node('span', fix.estimatedPoints + ' pts', 'fix-impact'));
+    const body = node('div', undefined, 'fix-content');
+    const recommendation = node('p', undefined, 'fix-recommendation');
+    recommendation.append(node('strong', 'Suggested fix'), ' · ' + fix.recommendation);
+    body.append(node('p', fix.evidence), recommendation);
     const button = node('button', 'Copy developer brief');
     button.type = 'button';
     const status = node('p');
@@ -388,7 +404,8 @@ function showFixQueue(summary, cap) {
     const brief = node('pre');
     brief.tabIndex = 0;
     brief.hidden = true;
-    detail.append(button, status, brief);
+    body.append(button, status, brief);
+    detail.append(heading, body);
     button.onclick = async () => {
       button.disabled = true;
       try {
@@ -428,22 +445,67 @@ function showFixQueue(summary, cap) {
     list.append(item);
   }
   list.hidden = !rows.length;
+  const pageSize = 6;
+  const previous = byId('fix-previous');
+  const next = byId('fix-next');
+  const range = byId('fix-range');
+  byId('fix-navigation').hidden = rows.length <= pageSize;
+  let offset = 0;
+  function showPage() {
+    const end = Math.min(offset + pageSize, rows.length);
+    [...list.children].forEach((item, index) => {
+      item.hidden = index < offset || index >= end;
+    });
+    range.textContent = rows.length ? `${offset + 1}–${end} of ${rows.length} fixes` : '';
+    previous.disabled = offset === 0;
+    next.disabled = end === rows.length;
+  }
+  previous.onclick = () => { offset -= pageSize; showPage(); };
+  next.onclick = () => { offset += pageSize; showPage(); };
+  showPage();
 }
 
 function showReportSummary(report) {
   const coverage = report.ruleCoverage ?? {};
-  byId('rule-coverage').textContent = [coverage.catalogSize + ' catalog rules',
+  const hasCoverage = Number.isFinite(coverage.catalogSize);
+  byId('measurement-details').hidden = !hasCoverage;
+  byId('rule-coverage').textContent = hasCoverage ? [coverage.catalogSize + ' catalog rules',
     coverage.selectedRules + ' selected', coverage.measuredResults + ' measured results',
-    coverage.advisoryResults + ' advisory results', coverage.notMeasuredResults + ' not measured'].join(' · ');
+    coverage.advisoryResults + ' advisory results', coverage.notMeasuredResults + ' not measured'].join(' · ') : '';
+  const measures = [
+    ['Measured', 'measured', coverage.measuredResults],
+    ['Advisory', 'advisory', coverage.advisoryResults],
+    ['Not measured', 'unmeasured', coverage.notMeasuredResults],
+  ].filter(([, , count]) => Number.isFinite(count));
+  const measurementStrip = byId('measurement-strip');
+  const measurementLegend = byId('measurement-legend');
+  measurementStrip.replaceChildren();
+  measurementLegend.replaceChildren();
+  for (const [label, type, count] of measures) {
+    if (count > 0) {
+      const segment = node('span', undefined, type);
+      segment.style.flexGrow = count;
+      measurementStrip.append(segment);
+    }
+    const entry = node('li', undefined, type);
+    entry.append(node('strong', count.toLocaleString()), node('span', label));
+    measurementLegend.append(entry);
+  }
+  byId('measurement').hidden = !measurementStrip.childElementCount;
   byId('coverage-inferred').hidden = !coverage.inferred;
   const reasons = byId('unmeasured-reasons');
   reasons.replaceChildren(...Object.entries(coverage.unmeasuredReasons ?? {}).map(([key, count]) =>
     node('li', key + ' · ' + count)));
   reasons.hidden = !reasons.childElementCount;
   const focus = byId('focus-areas');
-  focus.replaceChildren(...(report.reportSummary?.focusAreas ?? []).map((area) =>
-    node('li', area.name + ' · ' + (area.state === 'measured' ? area.score + '/100'
-      : area.state === 'not-measured' ? 'Not measured' : 'Not selected'))));
+  focus.replaceChildren(...(report.reportSummary?.focusAreas ?? []).map((area) => {
+    const item = node('li');
+    const measured = area.state === 'measured' && Number.isFinite(area.score);
+    item.append(node('span', area.name), node('strong', measured
+      ? area.score + '/100' : area.state === 'not-selected' ? 'Not selected' : 'Not measured'));
+    return item;
+  }));
+  focus.closest('section').hidden = !focus.childElementCount;
   showAeo(report.extras?.aeo);
   showFixQueue(report.reportSummary, report.scoreCap);
 }
@@ -469,7 +531,31 @@ function openFinding() {
   finding.querySelector('summary').focus();
   finding.scrollIntoView({ block: 'start' });
 }
-window.addEventListener('hashchange', openFinding);
+function showReportLocation() {
+  if (byId('report').hidden) return;
+  const hash = location.hash;
+  const target = hash.startsWith('#finding-') ? '#report-findings' : hash || '#report';
+  const links = [...byId('report-rail').querySelectorAll('a')];
+  for (const link of links) {
+    const section = byId(link.hash.slice(1));
+    link.hidden = section.hidden;
+    if (link.hash === target && !link.hidden) link.setAttribute('aria-current', 'location');
+    else link.removeAttribute('aria-current');
+  }
+  if (hash.startsWith('#finding-')) {
+    openFinding();
+  } else if (hash && links.some((link) => !link.hidden && link.hash === hash)) {
+    const section = byId(hash.slice(1));
+    if (section instanceof HTMLDetailsElement) section.open = true;
+    const focus = section.querySelector(':scope > summary, :scope > header :is(h1, h2)') ?? section;
+    focus.focus({ preventScroll: true });
+    section.scrollIntoView({ block: 'start' });
+  }
+}
+window.addEventListener('hashchange', showReportLocation);
+byId('report-rail').addEventListener('click', (event) => {
+  if (event.target.closest('a')?.hash === location.hash) showReportLocation();
+});
 
 function showReport(detail, base, retained) {
   const report = detail.result;
@@ -551,7 +637,7 @@ function showReport(detail, base, retained) {
   show('report');
   mountExplorer(base, report.extras?.crawlIndex, retained);
   if (!retained) mountComparison('audit-comparison', 'audit-against', 'audit-changes', base, false, auditComparison);
-  openFinding();
+  showReportLocation();
 }
 
 async function loadHistory() {
@@ -561,13 +647,16 @@ async function loadHistory() {
   try {
     const rows = await api(`/api/audits?limit=${historyPageSize}&offset=${historyOffset}`);
     if (historyOffset === 0 && !rows.length) {
-      const empty = node('div', undefined, 'empty');
+      const empty = node('div', undefined, 'history-empty');
       const start = node('a', 'Run an audit', 'button primary');
       start.href = '/run';
-      empty.append(node('p', 'No audits saved yet.'), start);
+      empty.append(node('p', 'No audits saved yet.'), node('p', 'Save an audit to open it here and follow its score.'), start);
       byId('history-items').append(empty);
     }
-    if (rows.length) byId('history-head').hidden = false;
+    if (rows.length) {
+      byId('history-head').hidden = false;
+      byId('history-start').hidden = false;
+    }
     for (const row of rows) {
       const item = node('a', undefined, 'history-item');
       item.href = `/audits/${encodeURIComponent(row.auditId)}`;
@@ -576,11 +665,9 @@ async function loadHistory() {
       const date = dateElement(row.startedAt);
       if (date) info.append(date);
       const pages = row.pagesAudited;
-      item.append(
-        info,
-        node('span', pages == null ? '—' : `${pages} ${pages === 1 ? 'page' : 'pages'}`, 'history-pages'),
-        node('strong', `${row.overallScore ?? '—'} / 100`, 'history-score'),
-      );
+      const score = node('span', undefined, 'history-score');
+      score.append(node('strong', row.overallScore ?? '—'), node('span', ' / 100'));
+      item.append(info, node('span', pages == null ? '—' : `${pages} ${pages === 1 ? 'page' : 'pages'}`, 'history-pages'), score);
       byId('history-items').append(item);
     }
     historyOffset += rows.length;
@@ -591,73 +678,22 @@ async function loadHistory() {
   }
 }
 
-function drawCrawlScope(pageLimit) {
-  const canvas = byId('scope-map');
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return;
-  const points = [
-    [111, 180], [322, 180], [322, 83], [322, 277],
-    [559, 155], [559, 205], [559, 58], [559, 108], [559, 252], [559, 302],
-  ];
-  const parents = [0, 0, 0, 1, 1, 2, 2, 3, 3];
-
-  ctx.clearRect(0, 0, canvas.width, canvas.height);
-  ctx.fillStyle = '#9eb3fa36';
-  for (let x = 15; x < canvas.width; x += 24) {
-    for (let y = 13; y < canvas.height; y += 24) {
-      ctx.fillRect(x, y, 2, 2);
-    }
-  }
-  for (const radius of [29, 49, 74]) {
-    ctx.beginPath();
-    ctx.arc(...points[0], radius, 0, 2 * Math.PI);
-    ctx.strokeStyle = '#7ce5d642';
-    ctx.lineWidth = 1;
-    ctx.stroke();
-  }
-  parents.forEach((parent, index) => {
-    const [fromX, fromY] = points[parent];
-    const [toX, toY] = points[index + 1];
-    const guideX = (fromX + toX) / 2;
-    const active = index + 1 < pageLimit;
-    ctx.beginPath();
-    ctx.moveTo(fromX, fromY);
-    ctx.bezierCurveTo(guideX, fromY, guideX, toY, toX, toY);
-    ctx.strokeStyle = active ? '#8099f1' : '#42527e';
-    ctx.lineWidth = active ? 2 : 1.25;
-    ctx.stroke();
-  });
-  points.forEach(([x, y], index) => {
-    const root = index === 0;
-    const active = index < pageLimit;
-    const radius = root ? 13 : 8;
-    ctx.fillStyle = root ? '#7ce5d6' : active ? '#a0b5ff' : '#465780';
-    ctx.beginPath();
-    ctx.arc(x, y, radius, 0, 2 * Math.PI);
-    ctx.fill();
-    if (active) {
-      ctx.beginPath();
-      ctx.arc(x, y, radius + 7, 0, 2 * Math.PI);
-      ctx.strokeStyle = root ? '#7ce5d6' : '#798fc8';
-      ctx.lineWidth = 1.5;
-      ctx.stroke();
-    }
-  });
-}
+const pageLimitInput = byId('max-pages');
+const decreasePageLimit = byId('decrease-page-limit');
+const increasePageLimit = byId('increase-page-limit');
 
 function syncCrawlScope() {
-  const list = byId('url-list-mode').open;
+  const list = byId('url-list-mode').checked;
   const crawl = list || byId('crawl').checked;
-  byId('address').hidden = list;
+  byId('website-target').hidden = list;
+  byId('list-target').hidden = !list;
   byId('address').disabled = list;
-  byId('address-label').hidden = list;
-  const button = byId('run-audit');
-  if (list && button.parentElement.id !== 'list-run') byId('list-run').append(button);
-  else if (!list && button.parentElement.id === 'list-run') byId('address').after(button);
   byId('crawl-choice').hidden = list;
-  const input = byId('max-pages');
   byId('page-limit').hidden = !crawl || list;
-  input.disabled = !crawl || list;
+  pageLimitInput.disabled = !crawl || list;
+  const value = pageLimitInput.valueAsNumber;
+  decreasePageLimit.setAttribute('aria-disabled', String(value <= Number(pageLimitInput.min)));
+  increasePageLimit.setAttribute('aria-disabled', String(value >= Number(pageLimitInput.max)));
   for (const [control, field] of [['concurrency-option', 'concurrency'], ['duration-option', 'max-duration']]) {
     byId(control).hidden = !crawl;
     byId(field).disabled = !crawl;
@@ -667,22 +703,33 @@ function syncCrawlScope() {
     byId(control).hidden = !singleRender;
     byId(field).disabled = !singleRender;
   }
-  const pageLimit = !crawl ? 1 : input.validity.valid ? input.valueAsNumber : 0;
-  byId('scope-mode').textContent = list ? 'URL list' : crawl ? 'Linked pages' : 'Single page';
-  byId('scope-limit').textContent = list ? 'URL list' : pageLimit || '—';
-  byId('scope-unit').textContent = list ? 'submitted URLs' : crawl ? 'page limit' : 'page';
-  byId('scope-description').textContent = list ? 'Checks each submitted URL.' : crawl ? 'Follows links on the same site.' : 'Checks the URL you enter.';
-  drawCrawlScope(Math.max(1, pageLimit));
+  const pageLimit = !crawl ? 1 : pageLimitInput.validity.valid ? value : 0;
+  byId('scope-mode').textContent = list ? 'Submitted pages' : crawl ? 'Linked pages' : 'Single page';
+  const limit = byId('scope-limit');
+  limit.textContent = pageLimit || '—';
+  limit.parentElement.hidden = list;
+  byId('scope-prefix').hidden = !crawl;
+  byId('scope-unit').textContent = pageLimit === 1 ? 'page' : 'pages';
+  byId('scope-save').textContent = byId('save').checked ? 'Saved to history.' : 'Temporary unless you save it.';
 }
 
 byId('crawl').addEventListener('change', syncCrawlScope);
 byId('render').addEventListener('change', syncCrawlScope);
-byId('url-list-mode').addEventListener('toggle', syncCrawlScope);
+byId('save').addEventListener('change', syncCrawlScope);
+byId('url-list-mode').addEventListener('change', syncCrawlScope);
+byId('website-mode').addEventListener('change', syncCrawlScope);
 byId('url-list').addEventListener('input', () => { byId('url-file').value = ''; });
 byId('url-file').addEventListener('change', () => {
   if (byId('url-file').files.length) byId('url-list').value = '';
 });
-byId('max-pages').addEventListener('input', syncCrawlScope);
+pageLimitInput.addEventListener('input', syncCrawlScope);
+for (const [button, step] of [[decreasePageLimit, -1], [increasePageLimit, 1]]) {
+  button.addEventListener('click', () => {
+    if (button.getAttribute('aria-disabled') === 'true') return;
+    pageLimitInput.stepUp(step);
+    syncCrawlScope();
+  });
+}
 byId('audit-form').addEventListener('submit', async (event) => {
   event.preventDefault();
   if (tracking) return;
@@ -698,9 +745,9 @@ byId('audit-form').addEventListener('submit', async (event) => {
   };
   const question = byId('question').value.trim();
   if (question) options.question = question;
-  if (options.crawl) options.maxPages = byId('max-pages').valueAsNumber;
+  if (options.crawl) options.maxPages = pageLimitInput.valueAsNumber;
   try {
-    if (byId('url-list-mode').open) {
+    if (byId('url-list-mode').checked) {
       const file = byId('url-file').files[0];
       if (file?.size > 2 * 1024 * 1024) throw new Error('Choose a CSV file smaller than 2 MiB.');
       options.urlList = file ? await file.text() : byId('url-list').value;
@@ -749,8 +796,7 @@ async function initialize() {
   if (path === '/history') {
     document.title = 'Reports — Sonjoo';
     show('history');
-    await loadHistory();
-    mountScoreHistory().catch((failure) => error(failure.message));
+    await Promise.all([loadHistory(), mountScoreHistory()]);
     return;
   }
   const match = path.match(/^\/(audits|runs)\/([a-z0-9-]+)\/?$/);
@@ -783,6 +829,7 @@ async function initialize() {
   const options = new URLSearchParams(location.search);
   byId('address').value = options.get('url') ?? '';
   byId('question').value = options.get('question') ?? '';
+  byId('answer-check').open = Boolean(byId('question').value);
   byId('crawl').checked = options.get('crawl') !== 'false';
   byId('save').checked = options.get('save') !== 'false';
   for (const [key, id] of [['concurrency', 'concurrency'], ['timeout', 'request-timeout'], ['maxDuration', 'max-duration']]) {
@@ -794,15 +841,15 @@ async function initialize() {
   if (source && /^\/api\/(audits|runs)\/[0-9-]+-[a-z0-9]+$/.test(source)) {
     try {
       const { scope } = await api(source + '/crawl?limit=1');
-      byId('url-list-mode').open = true;
       byId('url-list').value = scope.seeds.join('\n');
+      byId('url-list-mode').checked = true;
     } catch (failure) {
       error(failure.message);
     }
   }
   const maxPages = Number(options.get('maxPages'));
   if (Number.isInteger(maxPages) && maxPages >= 1 && maxPages <= 1000) {
-    byId('max-pages').value = maxPages;
+    pageLimitInput.value = maxPages;
   }
   syncCrawlScope();
   api('/api/audits?limit=1').then(([latest]) => {

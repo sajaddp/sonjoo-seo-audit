@@ -1,26 +1,38 @@
-# Support Sonjoo
+# Pay for a Sonjoo project or make a donation
+
+Personal projects and freelance projects that individuals take on in their
+own name and carry out independently are free.
+
+## Business project payment
+
+Companies and other businesses choose **5 to 100 USDT per project** that
+uses Sonjoo. A single payment covers repeated audits for the same project.
+There is no need to send a transaction hash.
 
 ## Voluntary support
 
-Individuals can support Sonjoo with an optional USDT contribution. The
-[Sonjoo Use License](LICENSE) grants eligible individual use at no charge.
-
-## Company license payment
-
-For internal company use, choose a one-time payment from 5 to 100 USDT,
-inclusive, for the legal entity receiving the license. Keep the transaction
-hash with the company's payment record. The [license](LICENSE) describes
-the scope of that payment.
+Anyone can support Sonjoo's development by donating any amount of USDT to
+the same wallet.
 
 ## Transfer details
 
-- Asset: **USDT (USD₮)**
-- Network: **Ethereum Mainnet, ERC-20, chain ID 1**
-- Recipient: `0xe933564191F41129993582d52E932b4d14FD60E1`
-- USDT token contract: `0xdAC17F958D2ee523a2206206994597C13D831ec7`
+**Asset** USDT (USD₮) · **Network** Ethereum Mainnet (ERC-20, chain ID 1)
 
-In your wallet, select Ethereum Mainnet and the USDT token. Enter the
-recipient listed above in the destination field. For a company payment,
-make sure the recipient receives the full chosen amount. Pay network fees
-separately.
-[Verify the Ethereum token contract with Tether](https://tether.to/en/supported-protocols/).
+**Recipient wallet**
+
+```text
+0xe933564191F41129993582d52E932b4d14FD60E1
+```
+
+1. In your wallet, choose **Send**, select **USDT**, and use **Ethereum Mainnet**.
+2. Copy the recipient address above, enter your amount, and confirm the transfer
+   in your wallet. Pay the network fee separately.
+
+The Sonjoo dashboard also has a **Pay or donate** page with an address copy
+button and an option to open the transfer in a compatible wallet.
+
+If your wallet needs the token contract to add USDT, use
+`0xdAC17F958D2ee523a2206206994597C13D831ec7`.
+[Verify the contract with Tether](https://tether.to/en/supported-protocols/).
+
+[Sonjoo Use License](LICENSE)

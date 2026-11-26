@@ -21,7 +21,10 @@ try {
   async function audit(save, address = target, question = '', limit = 1) {
     await page.getByRole('link', { name: 'New audit' }).click();
     await page.getByLabel('Website URL').fill(address);
-    await page.getByLabel('AEO question').fill(question);
+    if (question) {
+      await page.locator('#answer-check > summary').click();
+      await page.getByLabel('Visitor question').fill(question);
+    }
     await page.getByRole('checkbox', { name: 'Crawl linked pages' }).setChecked(limit > 1);
     if (limit > 1) await page.getByRole('spinbutton', { name: 'Page limit' }).fill(String(limit));
     await page.getByRole('checkbox', { name: 'Save to history' }).setChecked(save);
@@ -38,12 +41,20 @@ try {
 
   await page.goto(base);
   assert.equal(await page.title(), 'Sonjoo — Free SEO Audit');
+  assert.equal(await page.locator('.brand img').evaluate(async (mark) => {
+    await mark.decode();
+    return mark.naturalWidth;
+  }), 160);
+  assert(!await page.getByLabel('Visitor question').isVisible());
   const crawl = page.getByRole('checkbox', { name: 'Crawl linked pages' });
   assert(await crawl.isChecked());
+  assert.equal(await page.locator('#scope-mode').innerText(), 'Linked pages');
   const crawlTarget = new URL('/crawl-redirect', target).href;
   await page.getByLabel('Website URL').fill(crawlTarget);
   await page.getByRole('spinbutton', { name: 'Page limit' }).fill('3');
+  assert.equal(await page.locator('#scope-limit').innerText(), '3');
   await page.getByRole('checkbox', { name: 'Save to history' }).uncheck();
+  assert.equal(await page.locator('#scope-save').innerText(), 'Temporary unless you save it.');
   await page.getByRole('button', { name: 'Run audit' }).click();
   await page.getByRole('status').filter({ hasText: 'Crawling · 1 page collected' }).waitFor();
   await page.getByRole('status').filter({ hasText: 'Checking pages · 0 of 3 completed' }).waitFor();
@@ -121,7 +132,7 @@ try {
   await page.getByRole('link', { name: 'Reports', exact: true }).click();
   await page.getByRole('heading', { name: 'Audit history' }).waitFor();
   for (const path of [new URL(first).pathname, new URL(second).pathname, savedLater]) {
-    await page.locator(`a[href="${path}"]`).waitFor();
+    await page.locator(`#history-items a[href="${path}"]`).waitFor();
   }
   await page.goto(base);
   await page.getByRole('link', { name: 'Open latest report' }).click();
@@ -142,12 +153,14 @@ try {
   const aeo = raw.extras.aeo;
   assert.equal(aeo.state, 'answer-found');
   assert.equal(aeo.question, question);
+  assert.equal(aeo.method, 'Local text matching on the audited page');
   assert.equal(aeo.evidenceUrl, article);
   assert.match(aeo.passage, /^The return window is 30 days from delivery\./);
   assert.equal(aeo.sources[0].url, article + '#returns-policy');
   assert.equal(await page.locator('#aeo-result blockquote').innerText(), aeo.passage);
   assert.deepEqual(dashboard.ruleCoverage, raw.ruleCoverage);
   assert.deepEqual(dashboard.reportSummary, raw.reportSummary);
+  await page.locator('#measurement-details > summary').click();
   assert.match(await page.locator('#rule-coverage').innerText(), /398 catalog rules · 398 selected/);
   assert.match(await page.locator('#unmeasured-reasons').innerText(), /manual-review/);
   await page.getByLabel('Search findings').fill('EEAT');
@@ -191,7 +204,10 @@ try {
   assert.equal(rule('geo-llms-txt', article).details.referenceCount, 0);
   assert.equal(rule('geo-llms-txt', article).advisory, true);
   assert.deepEqual(rule('geo-llms-txt', product).details.references.map((ref) => ref.state), ['missing', 'html-fallback']);
-  await page.locator('#fix-queue > summary').click();
+  const jump = page.getByRole('navigation', { name: 'Report sections' });
+  await jump.getByRole('link', { name: 'Fixes', exact: true }).click();
+  await page.waitForURL(/#fix-queue$/);
+  await jump.locator('a[href="#fix-queue"][aria-current="location"]').waitFor();
   assert.equal(await page.locator('#fix-cap').isVisible(), true);
   const queue = raw.reportSummary.fixQueue;
   assert(queue.length > 0);
@@ -210,6 +226,14 @@ try {
     await page.locator('#fix-items > li').evaluateAll((items) => items.map((item) => item.dataset.ruleId)),
     queue.map((fix) => fix.ruleId),
   );
+  const visibleFixes = page.locator('#fix-items > li:visible');
+  assert.equal(await visibleFixes.count(), Math.min(6, queue.length));
+  if (queue.length > 6) {
+    await page.getByRole('button', { name: 'Next fixes' }).click();
+    assert.equal(await visibleFixes.first().getAttribute('data-rule-id'), queue[6].ruleId);
+    await page.getByRole('button', { name: 'Previous fixes' }).click();
+    assert.equal(await visibleFixes.first().getAttribute('data-rule-id'), queue[0].ruleId);
+  }
   await page.locator('#fix-items li').first().locator('summary').click();
   await page.getByRole('button', { name: 'Copy developer brief' }).first().click();
   await page.locator('#fix-items li').first().locator('pre').waitFor();
@@ -223,7 +247,11 @@ try {
   const html = await (await page.request.get(base + auditPath + '/export?format=html')).text();
   const offline = await context.newPage();
   await offline.setContent(html);
-  await offline.getByRole('heading', { name: 'AEO assessment' }).waitFor();
+  assert.equal(await offline.locator('.report-brand img').evaluate(async (mark) => {
+    await mark.decode();
+    return mark.naturalWidth;
+  }), 160);
+  await offline.getByRole('heading', { name: 'Local answer check (AEO)' }).waitFor();
   assert.match(await offline.locator('body').innerText(), /398 catalog rules · 398 selected/);
   const counts = await page.locator('#rule-coverage').innerText();
   assert((await offline.locator('body').innerText()).includes(counts));
@@ -308,7 +336,10 @@ try {
   await inventoryOffline.close();
 
   await page.getByRole('link', { name: 'New audit' }).click();
-  await page.getByText('Audit a URL list', { exact: true }).click();
+  await page.getByRole('radio', { name: 'URL list', exact: true }).check();
+  assert(!await page.getByLabel('Website URL', { exact: true }).isVisible());
+  assert.equal(await page.locator('#scope-mode').innerText(), 'Submitted pages');
+  assert(await page.getByLabel('Website URL').isHidden());
   await page.getByLabel('Or import a CSV').setInputFiles({
     name: 'urls.csv', mimeType: 'text/csv',
     buffer: Buffer.from(`Label,URL\nFirst,${address('a')}\nRedirect,${address('redirect')}\nDuplicate,${address('a')}#same\nInvalid,not-a-url\nMissing,${missing}\n`),
@@ -363,12 +394,42 @@ try {
   assert.equal(await page.getByLabel('Crawl time limit').inputValue(), '30');
 
   await page.getByRole('link', { name: 'Reports' }).click();
-  await page.getByText('Domain score history', { exact: true }).click();
-  await page.locator('#history-chart meter').first().waitFor();
+  await page.getByRole('heading', { name: 'Domain score history' }).waitFor();
+  await page.locator('#trend-points a').first().waitFor();
+  assert.match(await page.locator('#trend-value').innerText(), /^\d+ \/ 100$/);
+  await page.getByText('View all scores', { exact: true }).click();
+  await page.locator('#history-chart a').first().waitFor();
   await page.setViewportSize({ width: 1280, height: 850 });
   await page.goto(base + baseline);
   await page.getByText('Crawl Explorer', { exact: true }).click();
   await page.getByText(/1–25 of \d+ URLs/).waitFor();
+  assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+
+  await page.setViewportSize({ width: 320, height: 790 });
+  await page.getByRole('link', { name: 'Pay or donate' }).click();
+  await page.getByRole('heading', { name: 'Pay or donate' }).waitFor();
+  assert.match(await page.locator('main').innerText(), /5 to 100 USDT per project/);
+  assert.match(await page.locator('main').innerText(), /no need to send a transaction hash/i);
+  assert.match(await page.locator('main').innerText(), /Ethereum Mainnet/);
+  const recipient = await page.locator('#recipient').textContent();
+  assert.equal(recipient, '0xe933564191F41129993582d52E932b4d14FD60E1');
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.getByRole('button', { name: 'Copy address' }).click();
+  await page.getByText('Wallet address copied.').waitFor();
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), recipient);
+  const amount = page.getByLabel('Amount in USDT');
+  for (const [value, valid] of [['4.99', false], ['5', true], ['12.345678', true], ['100', true], ['100.01', false]]) {
+    await amount.fill(value);
+    assert.equal(await amount.evaluate((input) => input.validity.valid), valid, value);
+  }
+  const purpose = page.getByLabel('Payment purpose');
+  await purpose.selectOption('donation');
+  for (const [value, valid] of [['0', false], ['0.0000001', false], ['0.000001', true], ['0.5', true], ['110', true]]) {
+    await amount.fill(value);
+    assert.equal(await amount.evaluate((input) => input.validity.valid), valid, value);
+  }
+  await purpose.selectOption('project');
+  assert.equal(await amount.evaluate((input) => input.validity.valid), false);
   assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   assert.deepEqual(errors, []);
   console.log('Dashboard: P0 reports and P1 Crawl Explorer, CSV, list mode, comparisons, settings and finding links passed at 320 px.');

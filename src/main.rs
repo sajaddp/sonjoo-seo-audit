@@ -45,7 +45,7 @@ impl Format {
 #[derive(Args)]
 struct AuditArgs {
     url: String,
-    /// Check whether the entry page answers a visitor's question.
+    /// Look for a matching answer passage on the entry page using local text matching.
     #[arg(long)]
     question: Option<String>,
     #[arg(short = 'c', long, value_delimiter = ',')]

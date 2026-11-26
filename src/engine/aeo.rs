@@ -60,7 +60,7 @@ fn terms(text: &str) -> Vec<String> {
 
 pub(super) fn assess(question: &str, page_url: &str, page: Option<&Context>) -> Value {
     let mut report = json!({"question":question.trim(),"pageUrl":page_url,"state":"unavailable",
-        "method":"On-page passage matching by wording","passage":null,"missing":[],"sources":[]});
+        "method":"Local text matching on the audited page","passage":null,"missing":[],"sources":[]});
     let Some(page) = page else {
         report["reason"] = json!("The requested page could not be read.");
         return report;

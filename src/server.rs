@@ -1207,7 +1207,22 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
     let dashboard_route = path.split('/').collect::<Vec<_>>();
     let (content, mime, is_page): (&[u8], _, _) = match path.as_str() {
         "/ui.css" => (
-            include_bytes!("../ui/ui.css"),
+            concat!(
+                include_str!("../ui/theme.css"),
+                "\n",
+                include_str!("../ui/ui.css")
+            )
+            .as_bytes(),
+            "text/css; charset=utf-8",
+            false,
+        ),
+        "/report.css" => (
+            include_bytes!("../ui/report.css"),
+            "text/css; charset=utf-8",
+            false,
+        ),
+        "/workspace.css" => (
+            include_bytes!("../ui/workspace.css"),
             "text/css; charset=utf-8",
             false,
         ),
@@ -1221,9 +1236,29 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
             "text/javascript; charset=utf-8",
             false,
         ),
+        "/support.js" => (
+            include_bytes!("../ui/support.js"),
+            "text/javascript; charset=utf-8",
+            false,
+        ),
         "/dm-sans.woff2" => (
             include_bytes!("../ui/fonts/dm-sans.woff2"),
             "font/woff2",
+            false,
+        ),
+        "/bricolage-grotesque.woff2" => (
+            include_bytes!("../ui/fonts/bricolage-grotesque.woff2"),
+            "font/woff2",
+            false,
+        ),
+        "/images/sonjoo-mark.png" => (
+            include_bytes!("../ui/images/sonjoo-mark.png"),
+            "image/png",
+            false,
+        ),
+        "/images/crawl-whiteboard.webp" => (
+            include_bytes!("../ui/images/crawl-whiteboard.webp"),
+            "image/webp",
             false,
         ),
         "/license" => (
@@ -1232,9 +1267,9 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
             false,
         ),
         "/support" => (
-            include_bytes!("../SUPPORT.md"),
-            "text/plain; charset=utf-8",
-            false,
+            include_bytes!("../ui/support.html"),
+            "text/html; charset=utf-8",
+            true,
         ),
         "/third-party-notices" => (
             concat!(
@@ -1249,6 +1284,8 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
                 include_str!("../assets/browser/WEB_VITALS_LICENSE"),
                 "\n--- DM Sans ---\n\n",
                 include_str!("../ui/fonts/OFL-DM-Sans.txt"),
+                "\n--- Bricolage Grotesque ---\n",
+                include_str!("../ui/fonts/OFL-Bricolage-Grotesque.txt"),
             )
             .as_bytes(),
             "text/plain; charset=utf-8",

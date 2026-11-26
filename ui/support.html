@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f3f6fa">
+  <title>Pay or donate — Sonjoo</title>
+  <link rel="icon" href="/images/sonjoo-mark.png" type="image/png" sizes="160x160">
+  <link rel="stylesheet" href="/ui.css">
+  <script src="/support.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="topbar bg-surface">
+    <div class="shell bar flex items-center justify-between">
+      <a class="brand" href="/"><img class="mark" src="/images/sonjoo-mark.png" alt="" width="40" height="40"><span class="brand-label">Sonjoo <small>Free SEO Audit</small></span></a>
+      <nav aria-label="Main navigation">
+        <a href="/run">New audit</a>
+        <a href="/history">Reports</a>
+      </nav>
+    </div>
+  </header>
+  <main class="shell support" id="main" tabindex="-1">
+    <header class="page-heading">
+      <h1>Pay or donate</h1>
+      <p>Personal projects and independent freelance projects taken on in your own name are free.</p>
+      <p>Companies and other businesses pay <strong>5 to 100 USDT per project</strong>. One payment covers repeat audits for that project. There is no need to send a transaction hash.</p>
+      <p>Anyone can donate any amount to support Sonjoo's development.</p>
+    </header>
+    <section class="panel form" aria-labelledby="payment-title">
+      <h2 id="payment-title">Send USDT on Ethereum</h2>
+      <p class="muted">Ethereum Mainnet · ERC-20 · Chain ID 1</p>
+      <div class="payment-address">
+        <span class="field-label">Recipient wallet</span>
+        <div class="actions">
+          <code id="recipient">0xe933564191F41129993582d52E932b4d14FD60E1</code>
+          <button id="copy-wallet" type="button" hidden>Copy address</button>
+        </div>
+        <p id="copy-status" role="status"></p>
+      </div>
+      <p>Send USDT to this address in your wallet and pay the network fee separately.</p>
+      <form id="wallet-payment" hidden data-token-contract="0xdAC17F958D2ee523a2206206994597C13D831ec7" data-chain-id="1">
+        <div class="filter-control">
+          <label for="payment-purpose">Payment purpose</label>
+          <select id="payment-purpose">
+            <option value="project">Business project payment</option>
+            <option value="donation">Voluntary donation</option>
+          </select>
+        </div>
+        <label class="filter-control" for="payment-amount">Amount in USDT</label>
+        <div class="actions">
+          <input type="text" id="payment-amount" inputmode="decimal" maxlength="79" placeholder="5–100" required aria-describedby="payment-range wallet-help">
+          <button type="submit" class="primary">Open wallet</button>
+        </div>
+        <p id="payment-range" class="muted">Choose 5 to 100 USDT for this project.</p>
+        <p id="wallet-help" class="muted">Use a compatible Ethereum wallet to review and confirm the transfer.</p>
+      </form>
+    </section>
+  </main>
+  <footer class="shell">
+    <a href="/license">License</a>
+    <a href="/third-party-notices">Third-party notices</a>
+    <a href="https://sajaddehshiri.ir/">Created by Sajad Dehshiri</a>
+  </footer>
+</body>
+</html>

@@ -302,29 +302,72 @@ async function mountScoreHistory() {
   const panel = byId('score-history');
   const select = byId('history-domain');
   const chart = byId('history-chart');
+  const plot = byId('trend-plot');
+  const status = byId('trend-status');
+  const score = byId('trend-score');
+  const details = byId('trend-details');
+  const dateFormat = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' });
+  let request = 0;
   for (const domain of domains) select.add(new Option(domain.domain, domain.domain));
   const render = async () => {
+    const serial = ++request;
     const domain = select.value;
-    chart.textContent = 'Loading score history…';
+    status.textContent = 'Loading score history…';
+    plot.hidden = true;
+    score.hidden = true;
+    details.hidden = true;
     try {
       const points = await api(`/api/domains/${encodeURIComponent(domain)}/trend?limit=100`);
-      if (select.value !== domain) return;
-      const columns = points.map((point) => {
+      if (serial !== request) return;
+      const measured = points.filter((point) => Number.isFinite(point.score));
+      if (!measured.length) {
+        status.textContent = 'No scores recorded for this domain yet.';
+        return;
+      }
+      const latest = measured.at(-1).score;
+      const previous = measured.at(-2)?.score;
+      byId('trend-value').textContent = latest + ' / 100';
+      const change = byId('trend-change');
+      change.hidden = previous == null;
+      const delta = latest - previous;
+      change.textContent = delta === 0 ? 'No change from previous audit' :
+        `${delta > 0 ? '+' : ''}${delta} points from previous audit`;
+      score.hidden = false;
+
+      const recent = measured.slice(-8);
+      const list = byId('trend-points');
+      list.replaceChildren(...recent.map((point) => {
+        const item = node('li');
+        const link = node('a', undefined, 'trend-point');
+        link.href = `/audits/${encodeURIComponent(point.auditId)}`;
+        const date = dateElement(point.date)?.textContent ?? 'Audit';
+        link.setAttribute('aria-label', `${date} · ${point.score} out of 100`);
+        link.title = date;
+        link.style.setProperty('--trend-score', Math.max(0, Math.min(100, point.score)) + '%');
+        link.append(node('span', point.score, 'trend-point-value'), node('span', undefined, 'trend-bar'));
+        item.append(link);
+        return item;
+      }));
+      const shortDate = (value) => dateElement(value) ? dateFormat.format(new Date(value)) : '';
+      const first = shortDate(recent[0].date);
+      const end = shortDate(recent.at(-1).date);
+      byId('trend-start').textContent = first;
+      byId('trend-end').textContent = end === first ? '' : end;
+      plot.hidden = false;
+
+      const rows = points.map((point) => {
         const link = node('a', dateElement(point.date)?.textContent ?? 'Open audit');
         link.href = `/audits/${encodeURIComponent(point.auditId)}`;
-        const bar = node('meter');
-        bar.min = 0;
-        bar.max = 100;
-        bar.value = point.score;
-        bar.setAttribute('aria-label', 'Audit score');
-        return [link, bar, point.score];
+        return [link, point.score];
       });
-      chart.replaceChildren(dataTable(['Audit', 'Score history', 'Score / 100'], columns));
+      chart.replaceChildren(dataTable(['Audit', 'Score / 100'], rows));
+      details.hidden = false;
+      status.textContent = '';
     } catch (error) {
-      if (select.value === domain) chart.textContent = error.message;
+      if (serial === request) status.textContent = error.message;
     }
   };
   select.onchange = render;
-  panel.ontoggle = () => { if (panel.open && !chart.childElementCount) render(); };
   panel.hidden = false;
+  await render();
 }
