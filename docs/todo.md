@@ -1,5 +1,24 @@
 # Sonjoo TODO
 
+## P0 — Independent rule validation
+
+- [ ] Implement the **Sonjoo SEO Test Lab** as specified in
+  [RULE_VALIDATION.md](RULE_VALIDATION.md). Independently validate every
+  registered SEO rule using reproducible local fixtures and the production
+  engine, correct verified defects, and enforce complete rule coverage in CI.
+  Publish per-rule validation results and keep this milestone release-blocking
+  until all required cases pass.
+
+## P1 — Crawl performance and scalability
+
+- [ ] Implement the **Sonjoo Crawl Benchmark Lab** as specified in
+  [CRAWL_BENCHMARK.md](CRAWL_BENCHMARK.md). Generate deterministic local sites,
+  measure production crawl and audit throughput, resource consumption,
+  correctness and recovery, and publish reproducible baselines for the fixed
+  100-, 1,000- and 10,000-page tiers. Enforce a hard maximum of 10,000 page
+  records per run, reject out-of-range workloads, and add opt-in benchmark
+  execution and regression comparisons.
+
 ## P2 — Opportunities for the local edition
 
 - [ ] Support resumable crawls with a disk-backed frontier within the
