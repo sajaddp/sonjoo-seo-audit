@@ -40,6 +40,16 @@
   Assert the E-E-A-T, AEO, and GEO states, affected URLs, severity, and evidence,
   then compare the corresponding HTML and JSON exports with the dashboard.
 
+## P1 — Crawl performance and scalability
+
+- [ ] Implement the **Sonjoo Crawl Benchmark Lab** as specified in
+  [CRAWL_BENCHMARK.md](CRAWL_BENCHMARK.md). Generate deterministic local sites,
+  measure production crawl and audit throughput, resource consumption,
+  correctness and recovery, and publish reproducible supported-scale baselines.
+  Add opt-in stress benchmarks and regression comparisons; keep unsupported
+  capacity tiers explicit and validate them after the required frontier and
+  product-limit changes.
+
 ## P1 — Crawl Explorer
 
 - [x] Add a **Crawl Explorer** view backed by a saved crawl. Show one row per URL
