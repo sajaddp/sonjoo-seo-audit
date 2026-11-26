@@ -5,6 +5,7 @@ use regex::Regex;
 use scraper::{ElementRef, Html, Selector};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
+use unicode_segmentation::UnicodeSegmentation;
 
 fn re(pattern: &str) -> Regex {
     crate::rules::compiled_regex(pattern)
@@ -58,25 +59,13 @@ fn has(el: ElementRef<'_>, name: &str) -> bool {
     el.value().attr(name).is_some_and(|s| !s.trim().is_empty())
 }
 fn normalize(s: &str) -> String {
-    re("[^a-z0-9]+")
+    re(r"[^\p{L}\p{N}\p{M}\u{200c}\u{200d}]+")
         .replace_all(&s.to_lowercase(), " ")
         .trim()
         .to_owned()
 }
 fn norm_ws(s: &str) -> String {
     s.split_whitespace().collect::<Vec<_>>().join(" ")
-}
-fn first_doc_text(doc: &Html, sel: &str) -> String {
-    doc.select(&Selector::parse(sel).unwrap())
-        .next()
-        .map(text)
-        .unwrap_or_default()
-}
-fn first_doc_attr(doc: &Html, sel: &str, a: &str) -> String {
-    doc.select(&Selector::parse(sel).unwrap())
-        .next()
-        .map(|e| attr(e, a).trim().to_owned())
-        .unwrap_or_default()
 }
 fn unique<T: Eq + Clone>(items: impl IntoIterator<Item = T>) -> Vec<T> {
     let mut out = Vec::new();
@@ -239,9 +228,30 @@ fn start_tags(s: &str) -> Vec<String> {
         .map(|m| m[1].to_lowercase())
         .collect()
 }
+fn declares_charset(content_type: &str) -> bool {
+    content_type
+        .split(';')
+        .skip(1)
+        .filter_map(|parameter| parameter.split_once('='))
+        .any(|(name, value)| {
+            name.trim().eq_ignore_ascii_case("charset")
+                && !value.trim().trim_matches(['"', '\'']).trim().is_empty()
+        })
+}
 fn html_validation(c: &Context, out: &mut Vec<Value>) {
     let id = "htmlval-missing-doctype";
-    out.push(if re(r"(?i)^<!doctype\s").is_match(c.html.trim_start()) {
+    let has_html_doctype = c
+        .document
+        .tree
+        .root()
+        .children()
+        .filter_map(|node| node.value().as_doctype())
+        .any(|doctype| {
+            doctype.name() == "html"
+                && doctype.public_id().is_empty()
+                && matches!(doctype.system_id(), "" | "about:legacy-compat")
+        });
+    out.push(if has_html_doctype {
         pass(id, "DOCTYPE declaration is present", Value::Null)
     } else {
         fail(
@@ -251,14 +261,38 @@ fn html_validation(c: &Context, out: &mut Vec<Value>) {
         )
     });
     let id = "htmlval-missing-charset";
-    out.push(if let Some(v)=c.attr("head meta[charset]","charset"){pass(id,"Charset is declared via <meta charset>",json!({"method":"meta-charset","value":v}))}else if let Some(v)=c.attr("head meta[http-equiv=\"Content-Type\"]","content"){pass(id,"Charset is declared via <meta http-equiv=\"Content-Type\">",json!({"method":"http-equiv","value":v}))}else if c.header("content-type").is_some_and(|v|v.to_lowercase().contains("charset=")){warn(id,"Charset is only declared in the HTTP Content-Type header, not in HTML. Add <meta charset=\"utf-8\"> to <head>",json!({"method":"header-only","headerValue":c.header("content-type")}))}else{fail(id,"No charset declaration found. Put <meta charset=\"utf-8\"> at the very top of <head>",json!({"found":false}))});
+    let meta_charset = c
+        .select("head meta[charset]")
+        .into_iter()
+        .filter_map(|element| element.value().attr("charset"))
+        .find(|value| !value.trim().is_empty());
+    let meta_pragma = c
+        .select("head meta[http-equiv='content-type' i]")
+        .into_iter()
+        .filter_map(|element| element.value().attr("content"))
+        .find(|value| declares_charset(value));
+    out.push(if let Some(value) = meta_charset {
+        pass(
+            id,
+            "Charset is declared via <meta charset>",
+            json!({"method":"meta-charset","value":value}),
+        )
+    } else if let Some(value) = meta_pragma {
+        pass(
+            id,
+            "Charset is declared via <meta http-equiv=\"Content-Type\">",
+            json!({"method":"http-equiv","value":value}),
+        )
+    } else if let Some(value) = c.header("content-type").filter(|value| declares_charset(value)) {
+        warn(id,"Charset is only declared in the HTTP Content-Type header, not in HTML. Add <meta charset=\"utf-8\"> to <head>",json!({"method":"header-only","headerValue":value}))
+    } else {
+        fail(id,"No charset declaration found. Put <meta charset=\"utf-8\"> at the very top of <head>",json!({"found":false}))
+    });
     let (masked, tags) = scan_source(&c.html);
     let head = head_source(&c.html);
     let id = "htmlval-invalid-head";
-    let bad_names = [
-        "div", "span", "p", "section", "article", "img", "a", "table", "ul", "ol", "li", "form",
-        "button", "input", "h2", "h3", "h4", "h5", "h6", "main", "nav", "footer", "aside",
-        "header",
+    let metadata = [
+        "base", "link", "meta", "noscript", "script", "style", "template", "title",
     ];
     let invalid = unique(
         start_tags(
@@ -266,7 +300,7 @@ fn html_validation(c: &Context, out: &mut Vec<Value>) {
                 .replace_all(head.as_deref().unwrap_or(""), ""),
         )
         .into_iter()
-        .filter(|s| bad_names.contains(&s.as_str())),
+        .filter(|name| !metadata.contains(&name.as_str())),
     );
     out.push(if head.is_none() {
         pass(id, "No <head> element found to validate", Value::Null)
@@ -350,11 +384,7 @@ fn html_validation(c: &Context, out: &mut Vec<Value>) {
     .filter_map(|p| re(p).find(&body).map(|m| m.as_str().to_owned()))
     .collect();
     out.push(if matched.is_empty(){pass(id,"No placeholder text detected",Value::Null)}else{fail(id,format!("Placeholder/dummy text detected: \"{}\". Remove all placeholder text before publishing",matched[0]),json!({"matchedPhrases":matched,"count":matched.len()}))});
-    let title_elements: Vec<_> = c
-        .select("title")
-        .into_iter()
-        .filter(|e| closest(*e, "svg").is_none())
-        .collect();
+    let title_elements = c.html_title_elements().collect::<Vec<_>>();
     let n = title_elements.len();
     out.push(if n <= 1 {
         pass(
@@ -373,7 +403,7 @@ fn html_validation(c: &Context, out: &mut Vec<Value>) {
             json!({"count":n,"titles":title_elements.iter().map(|e|text(*e)).collect::<Vec<_>>()}),
         )
     });
-    let desc = c.select("meta[name=\"description\"]");
+    let desc = c.select("meta[name=\"description\" i]");
     let n = desc.len();
     out.push(if n<=1{pass("htmlval-multiple-descriptions",if n==0{"No meta description found (checked by core-description-present)"}else{"Document has a single meta description"},json!({"count":n}))}else{fail("htmlval-multiple-descriptions",format!("Document has {n} <meta name=\"description\"> elements. Only one is allowed per document"),json!({"count":n,"descriptions":desc.iter().map(|e|attr(*e,"content")).collect::<Vec<_>>()}))});
     let outside: Vec<_> = title_elements
@@ -454,8 +484,153 @@ fn annotations(c: &Context) -> Vec<(String, String)> {
         .map(|e| (attr(*e, "hreflang"), attr(*e, "href")))
         .collect()
 }
-fn same_host_path(a: &url::Url, b: &url::Url) -> bool {
-    a.host_str() == b.host_str() && a.port() == b.port() && a.path() == b.path()
+fn has_hreflang_link_header(header: &str) -> bool {
+    let links = re(
+        r#"(?:^|,)\s*<[^>]+>\s*((?:;\s*[\w!#$%&'*+.^_`|~-]+(?:\s*=\s*(?:"(?:[^"\\]|\\.)*"|[^\s;,]+))?\s*)*)"#,
+    );
+    let parameter =
+        re(r#";\s*([\w!#$%&'*+.^_`|~-]+)(?:\s*=\s*(?:"((?:[^"\\]|\\.)*)"|([^\s;,]+)))?"#);
+    for link in links.captures_iter(header) {
+        let mut alternate = None;
+        let mut hreflang = false;
+        for part in parameter.captures_iter(&link[1]) {
+            let Some(value) = part.get(2).or_else(|| part.get(3)) else {
+                continue;
+            };
+            if part[1].eq_ignore_ascii_case("rel") && alternate.is_none() {
+                alternate = Some(
+                    value
+                        .as_str()
+                        .split_ascii_whitespace()
+                        .any(|relation| relation.eq_ignore_ascii_case("alternate")),
+                );
+            } else if part[1].eq_ignore_ascii_case("hreflang") {
+                hreflang |= !value.as_str().trim().is_empty();
+            }
+        }
+        if alternate == Some(true) && hreflang {
+            return true;
+        }
+    }
+    false
+}
+
+fn absolute_http_target(href: &str) -> bool {
+    let href = href.trim();
+    re(r"(?i)^https?://[^/?#\\]").is_match(href)
+        && url::Url::parse(href).is_ok_and(|target| target.has_host())
+}
+
+fn same_document(a: &url::Url, b: &url::Url) -> bool {
+    a.origin() == b.origin() && a.path() == b.path() && a.query() == b.query()
+}
+fn crawled_alternate<'a>(c: &'a Context, target: &url::Url) -> Option<&'a Value> {
+    c.site_pages.iter().find(|page| {
+        page["url"]
+            .as_str()
+            .and_then(|url| url::Url::parse(url).ok())
+            .is_some_and(|url| same_document(&url, target))
+    })
+}
+
+fn return_links(
+    c: &Context,
+    tags: &[(String, String)],
+    list: Vec<Value>,
+    has_self_reference: bool,
+) -> Value {
+    const ID: &str = "i18n-hreflang-return-links";
+    if tags.is_empty() {
+        return pass(
+            ID,
+            "No hreflang tags found (nothing to check)",
+            json!({"count": 0}),
+        );
+    }
+    let mut details =
+        json!({"count":tags.len(),"hreflangUrls":list,"hasSelfReference":has_self_reference});
+    if !has_self_reference {
+        details["currentUrl"] = json!(c.url);
+        details["recommendation"] = json!("Add a <link rel=\"alternate\" hreflang=\"xx\" href=\"...\"> pointing to the current page URL");
+        return warn(
+            ID,
+            "Hreflang set does not include a self-referencing link for the current page",
+            details,
+        );
+    }
+    if c.site_pages.is_empty() {
+        return pass(
+            ID,
+            "Hreflang set includes self-referencing link for current page",
+            details,
+        );
+    }
+    let mut missing = Vec::new();
+    let mut unavailable = Vec::new();
+    let mut seen = HashSet::new();
+    for (language, href) in tags {
+        let Ok(mut target) = url::Url::parse(href.trim()) else {
+            continue;
+        };
+        target.set_fragment(None);
+        if !language_tag(language.trim(), true)
+            || language.eq_ignore_ascii_case("x-default")
+            || !matches!(target.scheme(), "http" | "https")
+            || same_document(&target, &c.url)
+            || !seen.insert(target.clone())
+        {
+            continue;
+        }
+        let document = crawled_alternate(c, &target)
+            .filter(|p| {
+                p["statusCode"]
+                    .as_u64()
+                    .is_some_and(|status| (200..300).contains(&status))
+            })
+            .and_then(|p| p["html"].as_str())
+            .filter(|html| !html.is_empty());
+        let Some(document) = document else {
+            unavailable.push(target);
+            continue;
+        };
+        let document = Html::parse_document(document);
+        let selector = Selector::parse("head link[rel~=alternate i][hreflang][href]").unwrap();
+        let reciprocal = document.select(&selector).any(|element| {
+            let language = element.value().attr("hreflang").unwrap_or("");
+            let href = element.value().attr("href").unwrap_or("");
+            language_tag(language.trim(), true)
+                && !language.eq_ignore_ascii_case("x-default")
+                && url::Url::parse(href.trim()).is_ok_and(|url| same_document(&url, &c.url))
+        });
+        if !reciprocal {
+            missing.push(target);
+        }
+    }
+    details["missingReturnUrls"] = json!(missing);
+    details["unavailableReturnUrls"] = json!(unavailable);
+    if !missing.is_empty() {
+        details["recommendation"] = json!(
+            "Declare a reciprocal hreflang link to the current page on each listed alternate."
+        );
+        warn(
+            ID,
+            "Crawled alternates are missing reciprocal hreflang links",
+            details,
+        )
+    } else if !unavailable.is_empty() {
+        nm(
+            ID,
+            "The crawl could not verify every hreflang return link",
+            details,
+            "could-not-verify",
+        )
+    } else {
+        pass(
+            ID,
+            "Crawled hreflang alternates point back to the current page",
+            details,
+        )
+    }
 }
 fn internationalization(c: &Context, out: &mut Vec<Value>) {
     let id = "i18n-lang-attribute";
@@ -468,6 +643,7 @@ fn internationalization(c: &Context, out: &mut Vec<Value>) {
         .map(|(l, h)| json!({"hreflang":l,"href":h}))
         .collect();
     let header = c.header("link").unwrap_or("");
+    let header_hreflang = has_hreflang_link_header(header);
     let id = "i18n-hreflang";
     if tags.is_empty() {
         let parts: Vec<_> = c.url.path().split('/').filter(|v| !v.is_empty()).collect();
@@ -498,7 +674,7 @@ fn internationalization(c: &Context, out: &mut Vec<Value>) {
                 }
             }
         }
-        out.push(if header.to_lowercase().contains("hreflang"){pass(id,"Hreflang is declared in the HTTP Link header, not in the HTML",json!({"count":0,"method":"header"}))}else if !trans.is_empty(){warn(id,format!("Page links to {} other-language version(s) of itself but declares no hreflang in the HTML or HTTP headers",trans.len()),json!({"count":0,"translationLinks":trans.iter().take(10).collect::<Vec<_>>(),"note":"Ignore if hreflang is declared in the XML sitemap, which this rule does not read","recommendation":"Add <link rel=\"alternate\" hreflang=\"...\"> for every language version, including this page itself"}))}else{pass(id,"No hreflang tags found, and no links to other-language versions of this page",json!({"count":0,"note":"Add hreflang tags if you have multi-language or regional versions"}))});
+        out.push(if header_hreflang{pass(id,"Hreflang is declared in the HTTP Link header, not in the HTML",json!({"count":0,"method":"header"}))}else if !trans.is_empty(){warn(id,format!("Page links to {} other-language version(s) of itself but declares no hreflang in the HTML or HTTP headers",trans.len()),json!({"count":0,"translationLinks":trans.iter().take(10).collect::<Vec<_>>(),"note":"Ignore if hreflang is declared in the XML sitemap, which this rule does not read","recommendation":"Add <link rel=\"alternate\" hreflang=\"...\"> for every language version, including this page itself"}))}else{pass(id,"No hreflang tags found, and no links to other-language versions of this page",json!({"count":0,"note":"Add hreflang tags if you have multi-language or regional versions"}))});
     } else {
         let mut issues = Vec::new();
         let mut self_ref = false;
@@ -515,25 +691,25 @@ fn internationalization(c: &Context, out: &mut Vec<Value>) {
                 issues.push(json!({"issue":"Empty href attribute","hreflang":l}));
                 continue;
             }
-            if l.eq_ignore_ascii_case("x-default") {
-                default = true;
-                continue;
-            }
             if !language_tag(l, true) {
                 issues.push(json!({"issue":format!("Invalid hreflang format: \"{l}\""),"hreflang":l,"href":h}))
             }
             if !codes.insert(l.to_lowercase()) {
                 issues.push(json!({"issue":format!("Duplicate hreflang: \"{l}\""),"hreflang":l}))
             }
-            if !languages.contains(&l) {
+            if l.eq_ignore_ascii_case("x-default") {
+                default = true;
+            } else if !languages.contains(&l) {
                 languages.push(l)
             }
-            if !h.starts_with("http://") && !h.starts_with("https://") {
+            if !absolute_http_target(h) {
                 issues.push(
                     json!({"issue":"Hreflang href should be absolute URL","hreflang":l,"href":h}),
                 )
             }
-            if c.url.join(h).is_ok_and(|u| same_host_path(&u, &c.url)) {
+            if !l.eq_ignore_ascii_case("x-default")
+                && c.url.join(h).is_ok_and(|u| same_document(&u, &c.url))
+            {
                 self_ref = true
             }
         }
@@ -547,27 +723,37 @@ fn internationalization(c: &Context, out: &mut Vec<Value>) {
     }
     let self_ref = tags
         .iter()
-        .any(|(_, h)| !h.is_empty() && c.url.join(h).is_ok_and(|u| same_host_path(&u, &c.url)));
-    out.push(if count==0{pass("i18n-hreflang-return-links","No hreflang tags found (nothing to check)",json!({"count":0}))}else if self_ref{pass("i18n-hreflang-return-links","Hreflang set includes self-referencing link for current page",json!({"count":count,"hreflangUrls":list,"hasSelfReference":true}))}else{warn("i18n-hreflang-return-links","Hreflang set does not include a self-referencing link for the current page",json!({"count":count,"hreflangUrls":list,"hasSelfReference":false,"currentUrl":c.url,"recommendation":"Add a <link rel=\"alternate\" hreflang=\"xx\" href=\"...\"> pointing to the current page URL"}))});
-    let mut source = String::new();
-    for e in c.select("meta[name=\"robots\"],meta[name=\"googlebot\"]") {
-        let content = attr(e, "content").to_lowercase();
-        if content.contains("noindex") {
-            source = format!("<meta name=\"{}\" content=\"{content}\">", attr(e, "name"))
-        }
-    }
-    if source.is_empty()
-        && c.header("x-robots-tag")
-            .is_some_and(|s| s.to_lowercase().contains("noindex"))
-    {
-        source = format!("X-Robots-Tag: {}", c.header("x-robots-tag").unwrap())
-    }
-    out.push(if count==0{pass("i18n-hreflang-to-noindex","No hreflang tags found, no conflict possible",json!({"hasHreflang":false,"hasNoindex":false}))}else if source.is_empty(){pass("i18n-hreflang-to-noindex","No conflict between hreflang and indexing directives",json!({"hasHreflang":true,"hasNoindex":false}))}else{fail("i18n-hreflang-to-noindex","Page has both hreflang annotations and noindex directive (conflicting signals)",json!({"hasHreflang":true,"hreflangCount":count,"hasNoindex":true,"noindexSource":source,"recommendation":"Remove noindex to allow search engines to index this language version, or remove hreflang if the page should not be indexed"}))});
+        .any(|(_, h)| !h.is_empty() && c.url.join(h).is_ok_and(|u| same_document(&u, &c.url)));
+    out.push(return_links(c, &tags, list, self_ref));
+    let disallows_indexing = |tokens: Vec<String>| {
+        tokens
+            .iter()
+            .any(|token| matches!(token.as_str(), "noindex" | "none"))
+    };
+    let source = c
+        .select("meta[name='robots' i],meta[name='googlebot' i]")
+        .into_iter()
+        .rev()
+        .find_map(|element| {
+            let content = element.value().attr("content")?.to_lowercase();
+            disallows_indexing(crate::engine::robots_directive_tokens(&content)).then(|| {
+                format!(
+                    "<meta name=\"{}\" content=\"{content}\">",
+                    attr(element, "name")
+                )
+            })
+        })
+        .or_else(|| {
+            let header = c.header("x-robots-tag")?;
+            disallows_indexing(crate::engine::google_header_directives(header))
+                .then(|| format!("X-Robots-Tag: {header}"))
+        });
+    out.push(if count==0{pass("i18n-hreflang-to-noindex","No hreflang tags found, no conflict possible",json!({"hasHreflang":false,"hasNoindex":source.is_some()}))}else if let Some(source)=source{fail("i18n-hreflang-to-noindex","Page has both hreflang annotations and noindex directive (conflicting signals)",json!({"hasHreflang":true,"hreflangCount":count,"hasNoindex":true,"noindexSource":source,"recommendation":"Remove noindex to allow search engines to index this language version, or remove hreflang if the page should not be indexed"}))}else{pass("i18n-hreflang-to-noindex","No conflict between hreflang and indexing directives",json!({"hasHreflang":true,"hasNoindex":false}))});
     let id = "i18n-hreflang-to-non-canonical";
     let canonical = c
         .attr("link[rel=\"canonical\"]", "href")
         .unwrap_or_default();
-    out.push(if count==0{pass(id,"No hreflang tags found, no conflict possible",json!({"hasHreflang":false}))}else if canonical.is_empty(){pass(id,"No canonical URL specified, cannot compare",json!({"hasHreflang":true,"hasCanonical":false}))}else if let Ok(canon)=c.url.join(&canonical){let mismatches:Vec<_>=tags.iter().filter(|(_,h)|!h.is_empty()&&c.url.join(h).is_ok_and(|u|same_host_path(&u,&c.url)&&(u.origin()!=canon.origin()||u.path()!=canon.path()))).map(|(l,h)|json!({"hreflang":l,"href":h})).collect();if mismatches.is_empty(){pass(id,"Hreflang self-reference matches canonical URL",json!({"hasHreflang":true,"hasCanonical":true,"canonicalUrl":canon}))}else{warn(id,"Hreflang self-reference URL differs from canonical URL",json!({"mismatches":mismatches,"canonicalUrl":canon,"recommendation":"Ensure hreflang URLs point to the canonical version of each page"}))}}else{pass(id,"Cannot parse canonical URL for comparison",json!({"hasHreflang":true,"canonicalHref":canonical}))});
+    out.push(if count==0{pass(id,"No hreflang tags found, no conflict possible",json!({"hasHreflang":false}))}else if canonical.is_empty(){pass(id,"No canonical URL specified, cannot compare",json!({"hasHreflang":true,"hasCanonical":false}))}else if let Ok(canon)=c.url.join(&canonical){let mismatches:Vec<_>=tags.iter().filter(|(_,h)|!h.is_empty()&&c.url.join(h).is_ok_and(|u|same_document(&u,&c.url)&&!same_document(&u,&canon))).map(|(l,h)|json!({"hreflang":l,"href":h})).collect();if mismatches.is_empty(){pass(id,"Hreflang self-reference matches canonical URL",json!({"hasHreflang":true,"hasCanonical":true,"canonicalUrl":canon}))}else{warn(id,"Hreflang self-reference URL differs from canonical URL",json!({"mismatches":mismatches,"canonicalUrl":canon,"recommendation":"Ensure hreflang URLs point to the canonical version of each page"}))}}else{pass(id,"Cannot parse canonical URL for comparison",json!({"hasHreflang":true,"canonicalHref":canonical}))});
     let id = "i18n-hreflang-to-broken";
     let mut broken = Vec::new();
     let mut valid = Vec::new();
@@ -589,18 +775,19 @@ fn internationalization(c: &Context, out: &mut Vec<Value>) {
                         reason = Some(format!("Non-HTTP protocol: {}:", u.scheme()))
                     } else {
                         valid.push(json!({"hreflang":l,"href":u}));
-                        if let Some(page) = c
-                            .site_pages
-                            .iter()
-                            .find(|p| p["url"].as_str() == Some(u.as_str()))
-                        {
-                            if let Some(status) = page["statusCode"].as_u64() {
-                                if status >= 400 {
-                                    errors.push(json!({"hreflang":l,"href":u,"statusCode":status}))
-                                }
-                            } else {
-                                timeouts.push(json!({"hreflang":l,"href":u}))
+                        let status = if same_document(&u, &c.url) {
+                            Some(u64::from(c.status))
+                        } else {
+                            crawled_alternate(c, &u).and_then(|page| page["statusCode"].as_u64())
+                        };
+                        match status {
+                            None | Some(0 | 429 | 500..=599) => {
+                                timeouts.push(json!({"hreflang":l,"href":u,"statusCode":status}))
                             }
+                            Some(status) if status >= 400 => {
+                                errors.push(json!({"hreflang":l,"href":u,"statusCode":status}))
+                            }
+                            _ => {}
                         }
                     }
                 }
@@ -613,7 +800,24 @@ fn internationalization(c: &Context, out: &mut Vec<Value>) {
             )
         }
     }
-    out.push(if count==0{pass(id,"No hreflang tags found",json!({"count":0}))}else if broken.is_empty()&&errors.is_empty()&&timeouts.is_empty(){pass(id,format!("All {} hreflang URL(s) are valid absolute URLs",valid.len()),json!({"count":valid.len(),"validUrls":valid}))}else if broken.is_empty()&&errors.is_empty(){warn(id,format!("{} hreflang target(s) could not be fetched during the crawl (timed out or rate-limited)",timeouts.len()),json!({"totalHreflang":count,"timeoutCount":timeouts.len(),"timeoutUrls":timeouts.iter().take(10).collect::<Vec<_>>(),"recommendation":"Re-crawl or fetch these URLs manually to confirm they are reachable"}))}else{fail(id,format!("Found {} broken hreflang URL(s)",broken.len()+errors.len()),json!({"totalHreflang":count,"brokenCount":broken.len()+errors.len(),"brokenUrls":broken.iter().take(10).collect::<Vec<_>>(),"errorCount":errors.len(),"errorUrls":errors.iter().take(10).collect::<Vec<_>>(),"timeoutUrls":timeouts.iter().take(10).collect::<Vec<_>>(),"recommendation":"Ensure all hreflang href values are valid absolute HTTP(S) URLs that return a 200 status"}))});
+    out.push(if count == 0 {
+        pass(id, "No hreflang tags found", json!({"count": 0}))
+    } else if !broken.is_empty() || !errors.is_empty() {
+        fail(id, format!("Found {} broken hreflang URL(s)", broken.len() + errors.len()), json!({
+            "totalHreflang": count, "brokenCount": broken.len() + errors.len(),
+            "brokenUrls": broken.iter().take(10).collect::<Vec<_>>(),
+            "errorCount": errors.len(), "errorUrls": errors.iter().take(10).collect::<Vec<_>>(),
+            "timeoutUrls": timeouts.iter().filter(|target| target["statusCode"].is_number()).take(10).collect::<Vec<_>>(),
+            "recommendation": "Ensure all hreflang href values are valid absolute HTTP(S) URLs that return a 200 status"
+        }))
+    } else if !timeouts.is_empty() {
+        nm(id, &format!("{} hreflang target(s) could not be verified during collection", timeouts.len()), json!({
+            "count": count, "timeoutCount": timeouts.len(), "timeoutUrls": timeouts.iter().take(10).collect::<Vec<_>>(),
+            "recommendation": "Re-crawl or fetch these URLs manually to confirm they are reachable"
+        }), "could-not-verify")
+    } else {
+        pass(id, format!("All {} hreflang URL(s) are valid absolute URLs", valid.len()), json!({"count": valid.len(), "validUrls": valid}))
+    });
     let id = "i18n-hreflang-to-redirect";
     let http: Vec<_> = tags
         .iter()
@@ -631,11 +835,13 @@ fn internationalization(c: &Context, out: &mut Vec<Value>) {
                 .iter()
                 .find(|p| p["url"].as_str() == Some(u.as_str()))
             {
-                if p["statusCode"]
+                let status = p["redirectChain"][0]["statusCode"]
                     .as_u64()
-                    .is_some_and(|s| (300..400).contains(&s))
+                    .or_else(|| p["statusCode"].as_u64());
+                if let Some(status) =
+                    status.filter(|status| matches!(status, 301 | 302 | 303 | 307 | 308))
                 {
-                    redirects.push(json!({"hreflang":l,"href":u,"statusCode":p["statusCode"]}))
+                    redirects.push(json!({"hreflang":l,"href":u,"statusCode":status}))
                 }
             }
         }
@@ -694,7 +900,7 @@ if !redirects.is_empty(){issues.push(format!("{} returned a 3xx redirect during 
     let id = "i18n-hreflang-relative-url";
     let relative: Vec<_> = tags
         .iter()
-        .filter(|(_, h)| !h.trim().is_empty() && !re(r"(?i)^https?://").is_match(h.trim()))
+        .filter(|(_, h)| !absolute_http_target(h))
         .map(|(l, h)| json!({"hreflang":l.trim(),"href":h.trim()}))
         .collect();
     out.push(if count==0{pass(id,"No hreflang tags found",json!({"count":0}))}else if relative.is_empty(){pass(id,format!("All {count} hreflang annotation(s) use absolute URLs"),json!({"count":count}))}else{fail(id,format!("Found {} hreflang annotation(s) using relative URLs",relative.len()),json!({"totalHreflang":count,"relativeCount":relative.len(),"relativeAnnotations":relative.iter().take(10).collect::<Vec<_>>(),"recommendation":"Hreflang targets must be absolute URLs including the protocol (e.g. https://example.com/fr/)."}))});
@@ -739,14 +945,13 @@ if !redirects.is_empty(){issues.push(format!("{} returned a 3xx redirect during 
                 && !h.trim().is_empty()
                 && c.url
                     .join(h.trim())
-                    .is_ok_and(|u| same_host_path(&u, &c.url))
+                    .is_ok_and(|u| same_document(&u, &c.url))
         })
         .map(|(l, _)| l.trim().to_lowercase())
         .next_back();
     out.push(if count==0{pass(id,"No hreflang tags found, no mismatch possible",json!({"hasHreflang":false}))}else if html_lang.is_empty(){pass(id,"No html lang attribute set, cannot compare with hreflang",json!({"hasHreflang":true,"hasLang":false}))}else if let Some(l)=self_lang{let lp=html_lang.split('-').next().unwrap();let hp=l.split('-').next().unwrap();if lp==hp{pass(id,format!("HTML lang \"{html_lang}\" matches hreflang self-reference \"{l}\""),json!({"htmlLang":html_lang,"hreflangLang":l,"primaryLanguage":lp,"match":true}))}else{warn(id,format!("HTML lang \"{html_lang}\" does not match hreflang self-reference \"{l}\""),json!({"htmlLang":html_lang,"hreflangLang":l,"langPrimary":lp,"hreflangPrimary":hp,"match":false,"recommendation":"Ensure the html lang attribute and hreflang self-reference use the same primary language code"}))}}else{pass(id,"No hreflang self-reference found, cannot compare with lang attribute",json!({"hasHreflang":true,"hasLang":true,"htmlLang":html_lang,"hasSelfReference":false}))});
     let id = "i18n-hreflang-multiple-methods";
-    let h = header.to_lowercase().contains("hreflang");
-    out.push(match(count>0,h){(false,false)=>pass(id,"No hreflang declarations found",json!({"htmlHreflang":false,"headerHreflang":false})),(true,false)=>pass(id,"Hreflang declared via HTML link tags only (consistent method)",json!({"htmlHreflang":true,"headerHreflang":false,"method":"html","htmlCount":count})),(false,true)=>pass(id,"Hreflang declared via HTTP Link header only (consistent method)",json!({"htmlHreflang":false,"headerHreflang":true,"method":"header"})),(true,true)=>warn(id,"Hreflang declared via both HTML link tags and HTTP Link header (risk of inconsistency)",json!({"htmlHreflang":true,"headerHreflang":true,"htmlCount":count,"linkHeader":header,"recommendation":"Use a single method for hreflang declaration to avoid conflicting annotations"}))});
+    out.push(match(count>0,header_hreflang){(false,false)=>pass(id,"No hreflang declarations found",json!({"htmlHreflang":false,"headerHreflang":false})),(true,false)=>pass(id,"Hreflang declared via HTML link tags only (consistent method)",json!({"htmlHreflang":true,"headerHreflang":false,"method":"html","htmlCount":count})),(false,true)=>pass(id,"Hreflang declared via HTTP Link header only (consistent method)",json!({"htmlHreflang":false,"headerHreflang":true,"method":"header"})),(true,true)=>warn(id,"Hreflang declared via both HTML link tags and HTTP Link header (risk of inconsistency)",json!({"htmlHreflang":true,"headerHreflang":true,"htmlCount":count,"linkHeader":header,"recommendation":"Use a single method for hreflang declaration to avoid conflicting annotations"}))});
     let id = "i18n-hreflang-incoming-invalid";
     if c.site_pages.is_empty() {
         out.push(nm(id,"Validating incoming hreflang annotations needs per-page crawl state - run with --crawl to build it",Value::Null,"needs-crawl"))
@@ -782,12 +987,28 @@ if !redirects.is_empty(){issues.push(format!("{} returned a 3xx redirect during 
     }
 }
 
+fn js_field(c: &Context, selector: &str, attribute: &str) -> String {
+    if selector == "title" {
+        c.document_title().unwrap_or_default()
+    } else if attribute.is_empty() {
+        c.text(selector)
+    } else {
+        c.attr(selector, attribute)
+            .unwrap_or_default()
+            .trim()
+            .to_owned()
+    }
+}
+
 fn javascript(c: &Context, out: &mut Vec<Value>) {
-    let rendered = c.rendered_html.as_ref().map(|s| Html::parse_document(s));
+    let rendered = c
+        .rendered_html
+        .as_ref()
+        .map(|html| Context::from_html(c.url.as_str(), html));
     let presence = [
         (
             "title",
-            "title:not(svg title)",
+            "title",
             "",
             "renderedTitle",
             "Title tag",
@@ -821,11 +1042,7 @@ fn javascript(c: &Context, out: &mut Vec<Value>) {
     for (key, sel, a, field, label, recommendation) in presence {
         let id = format!("js-rendered-{key}");
         if let Some(r) = &rendered {
-            let val = if a.is_empty() {
-                first_doc_text(r, sel)
-            } else {
-                first_doc_attr(r, sel, a)
-            };
+            let val = js_field(r, sel, a);
             let mut d = json!({});
             d[field] = if val.is_empty() {
                 Value::Null
@@ -864,36 +1081,77 @@ fn javascript(c: &Context, out: &mut Vec<Value>) {
     }
     for (key,sel,a,field,label,missing,impact,recommendation) in [
  ("canonical-mismatch","link[rel=\"canonical\"]","href","Canonical","Canonical URL","Canonical tag not present in either raw or rendered DOM (no mismatch)","Search engines may see different canonical URLs depending on JS execution","Ensure the canonical URL is consistent in both raw HTML and after JS rendering"),
- ("title-modified","title:not(svg title)","","Title","Title","Title is not present in either raw or rendered DOM (no modification detected)","Search engines primarily use the raw HTML title; the JS-modified title may not be indexed","Set the correct title in server-side HTML rather than modifying it with JavaScript"),
+ ("title-modified","title","","Title","Title","Title is not present in either raw or rendered DOM (no modification detected)","Search engines primarily use the raw HTML title; the JS-modified title may not be indexed","Set the correct title in server-side HTML rather than modifying it with JavaScript"),
  ("description-modified","meta[name=\"description\"]","content","Description","Meta description","Meta description is not present in either raw or rendered DOM (no modification detected)","Search engines may use the raw HTML description for search result snippets","Set the correct meta description in server-side HTML rather than modifying it with JavaScript"),
  ("h1-modified","h1","","H1","H1 heading","H1 is not present in either raw or rendered DOM (no modification detected)","Search engines may index the raw HTML H1; the JS-modified heading may not be used","Set the correct H1 heading in server-side HTML rather than modifying it with JavaScript")]{
-  let id=format!("js-{key}");if let Some(r)=&rendered{let raw=if a.is_empty(){c.text(sel)}else{c.attr(sel,a).unwrap_or_default()};let after=if a.is_empty(){first_doc_text(r,sel)}else{first_doc_attr(r,sel,a)};let mut d=json!({});d[format!("raw{field}")]=if raw.is_empty(){Value::Null}else{json!(raw)};d[format!("rendered{field}")]=if after.is_empty(){Value::Null}else{json!(after)};out.push(if raw.is_empty()&&after.is_empty(){pass(&id,missing,d)}else if raw!=after{d["impact"]=json!(impact);d["recommendation"]=json!(recommendation);emit(&id,if key=="canonical-mismatch"{"fail"}else{"warn"},if key=="canonical-mismatch"{"Canonical URL changed after JavaScript execution".to_owned()}else{format!("{label} was modified by JavaScript execution")},d)}else{pass(&id,if key=="canonical-mismatch"{"Canonical URL is consistent between raw and rendered DOM".to_owned()}else{format!("{label} is unchanged after JavaScript execution")},d)})}else{out.push(nm(&id,"Rendered DOM not available - run with --cwv to enable JavaScript rendering checks",Value::Null,""))}
+        let id = format!("js-{key}");
+        if let Some(r) = &rendered {
+            let raw = js_field(c, sel, a);
+            let after = js_field(r, sel, a);
+            let mut details = json!({});
+            details[format!("raw{field}")] = if raw.is_empty() { Value::Null } else { json!(raw) };
+            details[format!("rendered{field}")] = if after.is_empty() { Value::Null } else { json!(after) };
+            let canonical = key == "canonical-mismatch";
+            out.push(if raw.is_empty() && after.is_empty() {
+                pass(&id, missing, details)
+            } else if raw != after {
+                details["impact"] = json!(impact);
+                details["recommendation"] = json!(recommendation);
+                if canonical {
+                    fail(&id, "Canonical URL changed after JavaScript execution", details)
+                } else {
+                    warn(&id, format!("{label} was modified by JavaScript execution"), details)
+                }
+            } else {
+                let message = if canonical {
+                    "Canonical URL is consistent between raw and rendered DOM".to_owned()
+                } else {
+                    format!("{label} is unchanged after JavaScript execution")
+                };
+                pass(&id, message, details)
+            });
+        } else {
+            out.push(nm(&id, "Rendered DOM not available - run with --cwv to enable JavaScript rendering checks", Value::Null, ""));
+        }
  }
     let id = "js-noindex-mismatch";
     if let Some(r) = &rendered {
-        let raw = c
-            .attr("meta[name=robots]", "content")
-            .unwrap_or_default()
-            .to_lowercase();
-        let after = first_doc_attr(r, "meta[name=robots]", "content").to_lowercase();
+        let directives = |doc: &Html| {
+            let selector = Selector::parse("head meta[name=robots i],head meta[name=googlebot i]")
+                .expect("static selector");
+            let mut noindex = false;
+            let mut nofollow = false;
+            for token in doc
+                .select(&selector)
+                .filter_map(|meta| meta.value().attr("content"))
+                .flat_map(crate::engine::robots_directive_tokens)
+            {
+                let none = token.eq_ignore_ascii_case("none");
+                noindex |= none || token.eq_ignore_ascii_case("noindex");
+                nofollow |= none || token.eq_ignore_ascii_case("nofollow");
+            }
+            [noindex, nofollow]
+        };
+        let raw = directives(&c.document);
+        let after = directives(&r.document);
         let mut changes = Vec::new();
         for (key, removed, added) in [
             (
-                "noindex",
+                0,
                 "JavaScript removed the noindex directive (page becomes indexable after JS)",
                 "JavaScript added a noindex directive (page becomes hidden after JS)",
             ),
             (
-                "nofollow",
+                1,
                 "JavaScript removed the nofollow directive (page links become followed after JS)",
                 "JavaScript added a nofollow directive (page links become unfollowed after JS)",
             ),
         ] {
-            if raw.contains(key) != after.contains(key) {
-                changes.push(if raw.contains(key) { removed } else { added })
+            if raw[key] != after[key] {
+                changes.push(if raw[key] { removed } else { added })
             }
         }
-        let mut d = json!({"rawHasNoindex":raw.contains("noindex"),"renderedHasNoindex":after.contains("noindex"),"rawHasNofollow":raw.contains("nofollow"),"renderedHasNofollow":after.contains("nofollow")});
+        let mut d = json!({"rawHasNoindex":raw[0],"renderedHasNoindex":after[0],"rawHasNofollow":raw[1],"renderedHasNofollow":after[1]});
         out.push(if changes.is_empty(){pass(id,"Noindex and nofollow status is consistent between raw and rendered DOM",d)}else{d["direction"]=json!(changes.join("; "));d["impact"]=json!("Search engines may index, de-index, or follow links inconsistently depending on JS execution");d["recommendation"]=json!("Set noindex/nofollow directives in server-side HTML, not via client-side JavaScript");fail(id,format!("Robots directives changed after JavaScript execution: {}",changes.join("; ")),d)})
     } else {
         out.push(nm(
@@ -904,10 +1162,9 @@ fn javascript(c: &Context, out: &mut Vec<Value>) {
         ))
     }
     let id = "js-rendered-content";
-    if let Some(html) = &c.rendered_html {
-        let rc = Context::from_html(c.url.as_str(), html);
+    if let Some(r) = &rendered {
         let raw = len(&c.body_text());
-        let after = len(&rc.body_text());
+        let after = len(&r.body_text());
         let mut d = json!({"rawContentLength":raw,"renderedContentLength":after,"ratio":if raw>0{format!("{:.2}",after as f64/raw as f64)}else{"N/A".into()}});
         out.push(if raw<100&&after>500{d["impact"]=json!("Search engines that do not execute JavaScript will see an empty page");d["recommendation"]=json!("Implement server-side rendering (SSR) or static generation to include content in raw HTML");fail(id,"Page is essentially empty without JavaScript; all content is client-side rendered",d)}else if after>raw*3{d["impact"]=json!("Search engines may not index all content if JavaScript rendering is delayed or fails");d["recommendation"]=json!("Consider server-side rendering for critical content to ensure indexability");warn(id,"Most page content is injected by JavaScript; raw HTML has significantly less content",d)}else{pass(id,"Page content is mostly present in raw HTML",d)})
     } else {
@@ -921,7 +1178,7 @@ fn javascript(c: &Context, out: &mut Vec<Value>) {
     let id = "js-rendered-links";
     if let Some(r) = &rendered {
         let raw = c.count("a[href]");
-        let after = r.select(&Selector::parse("a[href]").unwrap()).count();
+        let after = r.count("a[href]");
         let diff = after.saturating_sub(raw);
         let mut d = json!({"rawLinkCount":raw,"renderedLinkCount":after,"addedByJs":diff});
         out.push(if after>raw*2&&diff>10{d["impact"]=json!("Search engines may miss JS-rendered links during initial crawling");d["recommendation"]=json!("Include critical navigation and internal links in server-side HTML for reliable discovery");warn(id,format!("JavaScript adds {diff} links to the page; most links are not in raw HTML"),d)}else{pass(id,"Links are mostly present in raw HTML",d)})
@@ -934,51 +1191,38 @@ fn javascript(c: &Context, out: &mut Vec<Value>) {
         ))
     }
     let id = "js-blocked-resources";
-    if let Some(robots) = c.robots_txt.as_ref().filter(|s| !s.is_empty()) {
-        let mut all = false;
-        let mut disallow = Vec::new();
-        for line in robots.lines() {
-            let l = line.trim();
-            if re(r"(?i)^user-agent:\s*\*").is_match(l) {
-                all = true
-            } else if re(r"(?i)^user-agent:").is_match(l) {
-                all = false
-            } else if all && re(r"(?i)^disallow:").is_match(l) {
-                let p = l.split_once(':').unwrap().1.trim();
-                if !p.is_empty() {
-                    disallow.push(p.to_owned())
-                }
-            }
-        }
-        let scripts: Vec<_> = c
-            .select("script[src]")
-            .iter()
-            .map(|e| attr(*e, "src"))
-            .filter(|s| !s.is_empty())
-            .collect();
+    let page_url = c.document_url();
+    let scripts: Vec<_> = c
+        .select("script[src]")
+        .into_iter()
+        .filter_map(|script| {
+            let src = script.value().attr("src")?.trim();
+            let target = page_url.join(src).ok()?;
+            (!src.is_empty() && page_url.origin() == target.origin()).then_some((src, target))
+        })
+        .collect();
+    if scripts.is_empty() {
+        out.push(nm(
+            id,
+            "No same-origin script URLs to check against robots.txt",
+            json!({"scriptCount":0}),
+            "not-applicable",
+        ));
+    } else if let Some(robots) = c.robots_txt.as_deref() {
+        let matcher = crate::crawler::RobotsMatcher::new(robots, "googlebot");
         let blocked: Vec<_> = scripts
             .iter()
-            .filter(|src| {
-                c.url.join(src).is_ok_and(|u| {
-                    u.host_str() == c.url.host_str()
-                        && disallow.iter().any(|p| {
-                            if p.contains('*') {
-                                re(&format!("^{}", regex::escape(p).replace(r"\*", ".*")))
-                                    .is_match(u.path())
-                            } else {
-                                u.path().starts_with(p)
-                            }
-                        })
-                })
-            })
+            .filter(|(_, target)| !matcher.is_allowed(target.as_str()))
+            .map(|(source, _)| source)
             .collect();
-        out.push(if disallow.is_empty(){pass(id,"No Disallow rules found in robots.txt",json!({"disallowCount":0}))}else if scripts.is_empty(){pass(id,"No external script sources found on the page",json!({"scriptCount":0}))}else if blocked.is_empty(){pass(id,"No JavaScript resources are blocked by robots.txt",json!({"totalScripts":scripts.len(),"disallowPatterns":disallow.len()}))}else{warn(id,format!("{} JavaScript resource(s) may be blocked by robots.txt",blocked.len()),json!({"blockedScripts":blocked,"totalScripts":scripts.len(),"impact":"Search engines cannot render the page properly if JS resources are blocked","recommendation":"Allow search engine access to JavaScript files in robots.txt"}))})
+        out.push(if blocked.is_empty(){pass(id,"No JavaScript resources are blocked by robots.txt",json!({"totalScripts":scripts.len()}))}else{warn(id,format!("{} JavaScript resource(s) may be blocked by robots.txt",blocked.len()),json!({"blockedScripts":blocked,"totalScripts":scripts.len(),"impact":"Search engines cannot render the page properly if JS resources are blocked","recommendation":"Allow search engine access to JavaScript files in robots.txt"}))});
     } else {
-        out.push(pass(
+        out.push(nm(
             id,
             "No robots.txt available to check for blocked JS resources",
-            Value::Null,
-        ))
+            json!({"totalScripts":scripts.len()}),
+            "could-not-verify",
+        ));
     }
     let id = "js-ssr-check";
     let body_length = len(&c.body_text());
@@ -997,6 +1241,20 @@ fn javascript(c: &Context, out: &mut Vec<Value>) {
     let mut occurrences = Vec::new();
     let pat = re(r"document\s*\.\s*write(?:ln)?\s*\(");
     for e in c.select("script:not([src])") {
+        let script_type = attr(e, "type").to_ascii_lowercase();
+        let mime = script_type.split(';').next().unwrap_or("").trim();
+        if ![
+            "",
+            "module",
+            "text/javascript",
+            "application/javascript",
+            "text/ecmascript",
+            "application/ecmascript",
+        ]
+        .contains(&mime)
+        {
+            continue;
+        }
         let s = e.text().collect::<String>();
         let n = pat.find_iter(&s).count();
         if let Some(m) = pat.find(&s) {
@@ -1018,7 +1276,7 @@ fn javascript(c: &Context, out: &mut Vec<Value>) {
         .iter()
         .map(|v| v["count"].as_u64().unwrap_or(0) as usize)
         .sum();
-    out.push(if total==0{pass(id,"No document.write() calls in inline scripts",json!({"url":c.url,"occurrences":occurrences,"total":total}))}else{warn(id,format!("{total} document.write() call(s) found in {} inline script(s). This blocks the parser and delays first paint.",occurrences.len()),json!({"url":c.url,"occurrences":occurrences,"total":total}))});
+    out.push(if total==0{pass(id,"No document.write() patterns in inline scripts",json!({"url":c.url,"occurrences":occurrences,"total":total}))}else{warn(id,format!("{total} possible document.write() call(s) found in {} inline script(s). Confirm that the source matches are executable calls before reviewing blocking behavior.",occurrences.len()),json!({"url":c.url,"occurrences":occurrences,"total":total}))});
     let id = "js-ajax-crawling-scheme";
     let hashbang = unique(
         c.links
@@ -1100,14 +1358,15 @@ fn has_name(c: &Context, e: ElementRef<'_>, form: bool) -> bool {
         return true;
     }
     if let Some(by) = e.value().attr("aria-labelledby") {
-        if !form && !by.trim().is_empty() {
-            return true;
-        }
-        let first = by.split(' ').next().unwrap_or("");
-        if c.select("[id]")
-            .iter()
-            .any(|v| v.value().attr("id") == Some(first))
-        {
+        let ids = c.select("[id]");
+        if by.split_whitespace().any(|id| {
+            ids.iter().any(|target| {
+                target.value().attr("id") == Some(id)
+                    && (!text(*target).is_empty()
+                        || has(*target, "aria-label")
+                        || has(*target, "alt"))
+            })
+        }) {
             return true;
         }
     }
@@ -1147,11 +1406,19 @@ fn has_name(c: &Context, e: ElementRef<'_>, form: bool) -> bool {
     if !text(e).is_empty() {
         return true;
     }
-    if e.value().name() == "input"
-        && ["submit", "button", "reset"].contains(&e.value().attr("type").unwrap_or(""))
-        && has(e, "value")
-    {
-        return true;
+    if e.value().name() == "input" {
+        match e
+            .value()
+            .attr("type")
+            .unwrap_or("")
+            .to_ascii_lowercase()
+            .as_str()
+        {
+            "image" if has(e, "alt") => return true,
+            "submit" | "reset" if e.value().attr("value").is_none() => return true,
+            "submit" | "reset" | "button" if has(e, "value") => return true,
+            _ => (),
+        }
     }
     find(e, "img[alt]").first().is_some_and(|v| has(*v, "alt"))
         || find(e, "svg title")
@@ -1261,7 +1528,11 @@ fn accessibility(c: &Context, out: &mut Vec<Value>) {
         },
         json!({"url":url,"total":headings.len(),"empty":empty}),
     ));
-    let count = c.count("main,[role=main]");
+    let count = c
+        .select("main,[role=main]")
+        .into_iter()
+        .filter(|element| closest(*element, "[hidden],[aria-hidden=true i],[inert]").is_none())
+        .count();
     out.push(emit(
         "a11y-main-landmark",
         if count == 0 {
@@ -1389,14 +1660,18 @@ fn accessibility(c: &Context, out: &mut Vec<Value>) {
     ));
     let mut keys: Vec<(String, usize)> = Vec::new();
     for e in c.select("[accesskey]") {
-        let k = attr(e, "accesskey").trim().to_lowercase();
-        if k.is_empty() {
-            continue;
-        }
-        if let Some((_, n)) = keys.iter_mut().find(|(key, _)| key == &k) {
-            *n += 1
-        } else {
-            keys.push((k, 1))
+        let hints = unique(
+            attr(e, "accesskey")
+                .split_ascii_whitespace()
+                .filter(|hint| hint.chars().count() == 1)
+                .map(str::to_lowercase),
+        );
+        for hint in hints {
+            if let Some((_, count)) = keys.iter_mut().find(|(key, _)| key == &hint) {
+                *count += 1;
+            } else {
+                keys.push((hint, 1));
+            }
         }
     }
     let dups: Vec<_> = keys
@@ -1422,10 +1697,26 @@ fn accessibility(c: &Context, out: &mut Vec<Value>) {
         },
         json!({"url":url,"total":keys.len(),"duplicates":dups}),
     ));
+    let mut targets = HashMap::new();
+    for element in c.select("[id]") {
+        if let Some(id) = element.value().attr("id") {
+            targets.entry(id).or_insert(element);
+        }
+    }
     let mut labels: Vec<(String, usize)> = Vec::new();
     for e in c.select("label[for]") {
-        let target = attr(e, "for").trim().to_owned();
-        if target.is_empty() {
+        let target = attr(e, "for");
+        let labelable = targets.get(target.as_str()).is_some_and(|element| {
+            let value = element.value();
+            match value.name() {
+                "button" | "meter" | "output" | "progress" | "select" | "textarea" => true,
+                "input" => !value
+                    .attr("type")
+                    .is_some_and(|kind| kind.eq_ignore_ascii_case("hidden")),
+                _ => false,
+            }
+        });
+        if target.is_empty() || !labelable {
             continue;
         }
         if let Some((_, n)) = labels.iter_mut().find(|(k, _)| k == &target) {
@@ -1436,7 +1727,7 @@ fn accessibility(c: &Context, out: &mut Vec<Value>) {
     }
     let multiple: Vec<_> = labels
         .iter()
-        .filter(|(id, n)| *n > 1 && counts.iter().any(|(i, _, _)| i == id))
+        .filter(|(_, n)| *n > 1)
         .map(|(id, n)| json!({"id":id,"labels":n}))
         .collect();
     out.push(emit(
@@ -1577,18 +1868,21 @@ fn accessibility(c: &Context, out: &mut Vec<Value>) {
         if name.is_empty() || href.is_empty() || href.starts_with('#') {
             continue;
         }
-        let dest = href.split('#').next().unwrap_or("").trim_end_matches('/');
-        let dest = if dest.is_empty() { "/" } else { dest };
+        let Some(mut dest) = c.resolve(&href) else {
+            continue;
+        };
+        dest.set_fragment(None);
+        let dest = dest.to_string();
         let key = normalize(&name);
         if key.is_empty() {
             continue;
         }
         if let Some((_, v)) = ambiguous.iter_mut().find(|(k, _)| k == &key) {
-            if !v.iter().any(|h| h == dest) {
-                v.push(dest.to_owned())
+            if !v.contains(&dest) {
+                v.push(dest)
             }
         } else {
-            ambiguous.push((key, vec![dest.to_owned()]))
+            ambiguous.push((key, vec![dest]))
         }
     }
     let ambiguous:Vec<_>=ambiguous.into_iter().filter(|(_,v)|v.len()>1).map(|(text,v)|json!({"text":text,"destinations":v.iter().take(5).collect::<Vec<_>>(),"count":v.len()})).collect();
@@ -1619,12 +1913,9 @@ fn accessibility(c: &Context, out: &mut Vec<Value>) {
     let unnamed: Vec<_> = c
         .select("button,[role=button],input[type=button],input[type=submit],input[type=reset]")
         .iter()
-        .filter(|e| {
-            !has(**e, "aria-label")
-                && !has(**e, "aria-labelledby")
-                && !has(**e, "title")
-                && text(**e).is_empty()
-                && !find(**e, "img[alt]").iter().any(|img| has(*img, "alt"))
+        .filter(|element| {
+            closest(**element, "[aria-hidden=true i],[hidden]").is_none()
+                && !has_name(c, **element, false)
         })
         .take(8)
         .map(|e| {
@@ -1998,6 +2289,27 @@ fn axe_groups(c: &Context, out: &mut Vec<Value>) {
                     }
                 })
                 .collect();
+            if key == "frames" && violations.is_empty() {
+                let review: serde_json::Map<String, Value> = axe["incomplete"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|finding| {
+                        let name = finding["id"].as_str()?;
+                        (ids.contains(&name) && !disabled.contains(&name))
+                            .then(|| (name.to_owned(), finding.clone()))
+                    })
+                    .collect();
+                if !review.is_empty() {
+                    out.push(nm(
+                        &id,
+                        "Some rendered frame checks require manual review",
+                        json!({"engine":axe["version"],"review":review}),
+                        "could-not-verify",
+                    ));
+                    continue;
+                }
+            }
             out.push(axe_verdict(
                 &id,
                 axe["version"].as_str().unwrap_or(""),
@@ -2122,52 +2434,38 @@ fn accessibility_complex(c: &Context, out: &mut Vec<Value>) {
     let id = "a11y-aria-labels";
     let mut missing = Vec::new();
     let mut checked = 0;
-    for sel in [
-        "button",
-        "a[href]",
-        "input:not([type=hidden])",
-        "select",
-        "textarea",
-        "[role=button]",
-        "[role=link]",
-        "[role=checkbox]",
-        "[role=radio]",
-        "[role=tab]",
-        "[role=menuitem]",
-        "[role=option]",
-    ] {
-        for e in c.select(sel) {
-            if e.value().attr("aria-label").is_some() || e.value().attr("aria-labelledby").is_some()
-            {
-                continue;
-            }
-            checked += 1;
-            if !has_name(c, e, false) {
-                let tag = e.value().name();
-                let role = e.value().attr("role");
-                let reason = if let Some(role) = role {
-                    format!(
-                        "Elements with role=\"{role}\" need accessible names for screen readers"
-                    )
-                } else {
-                    match tag {
-                        "button" => "Buttons need accessible names for screen readers",
-                        "a" => "Links need accessible names to describe their destination",
-                        "input" => "Form inputs need labels for screen readers",
-                        "select" => "Select elements need labels to describe their purpose",
-                        "textarea" => "Textareas need labels to describe their purpose",
-                        _ => "Interactive elements need accessible names",
-                    }
-                    .to_owned()
-                };
-                let mut d = json!({"tag":tag,"reason":reason});
-                optional(&mut d, "type", e.value().attr("type"));
-                optional(&mut d, "id", e.value().attr("id"));
-                if let Some(cl) = e.value().attr("class") {
-                    d["class"] = json!(cl.split(' ').next().unwrap_or(""))
+    for e in c.select(concat!(
+        "button,a[href],input:not([type=hidden]),select,textarea,",
+        "[role=button],[role=link],[role=checkbox],[role=radio],",
+        "[role=tab],[role=menuitem],[role=option]"
+    )) {
+        if closest(e, "[aria-hidden=true i],[hidden]").is_some() {
+            continue;
+        }
+        checked += 1;
+        if !has_name(c, e, false) {
+            let tag = e.value().name();
+            let role = e.value().attr("role");
+            let reason = if let Some(role) = role {
+                format!("Elements with role=\"{role}\" need accessible names for screen readers")
+            } else {
+                match tag {
+                    "button" => "Buttons need accessible names for screen readers",
+                    "a" => "Links need accessible names to describe their destination",
+                    "input" => "Form inputs need labels for screen readers",
+                    "select" => "Select elements need labels to describe their purpose",
+                    "textarea" => "Textareas need labels to describe their purpose",
+                    _ => "Interactive elements need accessible names",
                 }
-                missing.push(d)
+                .to_owned()
+            };
+            let mut d = json!({"tag":tag,"reason":reason});
+            optional(&mut d, "type", e.value().attr("type"));
+            optional(&mut d, "id", e.value().attr("id"));
+            if let Some(cl) = e.value().attr("class") {
+                d["class"] = json!(cl.split(' ').next().unwrap_or(""))
             }
+            missing.push(d)
         }
     }
     out.push(if missing.is_empty(){pass(id,"All interactive elements have accessible names",json!({"checkedElements":checked}))}else{emit(id,if missing.len()>5{"fail"}else{"warn"},format!("Found {} interactive element(s) without accessible names",missing.len()),json!({"missingLabels":missing.iter().take(10).collect::<Vec<_>>(),"totalMissing":missing.len(),"checkedElements":checked}))});
@@ -2391,6 +2689,14 @@ fn accessibility_complex(c: &Context, out: &mut Vec<Value>) {
     );
     let mut skip = None;
     for e in c.select("a[href^=\"#\"]").into_iter().take(15) {
+        if closest(e, "[aria-hidden=true i],[hidden],[inert]").is_some()
+            || attr(e, "tabindex")
+                .trim()
+                .parse::<i64>()
+                .is_ok_and(|index| index < 0)
+        {
+            continue;
+        }
         let h = attr(e, "href");
         let t = text(e).to_lowercase();
         let aria = attr(e, "aria-label").to_lowercase();
@@ -2407,10 +2713,20 @@ fn accessibility_complex(c: &Context, out: &mut Vec<Value>) {
             ]
             .contains(&h.to_lowercase().as_str())
         {
-            let found = c
-                .select("[id]")
-                .iter()
-                .any(|e| e.value().attr("id") == Some(&h[1..]));
+            let found = c.resolve(&h).is_some_and(|target| {
+                same_document(&target, &c.document_url())
+                    && target
+                        .fragment()
+                        .and_then(crate::rules::group1::percent_decode)
+                        .is_some_and(|fragment| {
+                            !fragment.is_empty()
+                                && c.select("[id]").iter().any(|target| {
+                                    target.value().attr("id") == Some(fragment.as_str())
+                                        && closest(*target, "[aria-hidden=true i],[hidden],[inert]")
+                                            .is_none()
+                                })
+                        })
+            });
             if found {
                 let style = attr(e, "style");
                 let classes = attr(e, "class");
@@ -2421,18 +2737,6 @@ fn accessibility_complex(c: &Context, out: &mut Vec<Value>) {
                         .any(|v| classes.contains(v));
                 skip =
                     Some(json!({"text":if t.is_empty(){aria}else{t},"href":h,"isVisible":!hidden}));
-            }
-            break;
-        }
-    }
-    if skip.is_none() {
-        for e in c.select("[role=link]").into_iter().take(5) {
-            let t = text(e).to_lowercase();
-            let aria = attr(e, "aria-label").to_lowercase();
-            if pat.is_match(&t) || pat.is_match(&aria) {
-                skip = Some(
-                    json!({"text":if t.is_empty(){aria}else{t},"href":"role=\"link\"","isVisible":true}),
-                );
                 break;
             }
         }
@@ -2677,9 +2981,28 @@ fn table_checks(c: &Context, out: &mut Vec<Value>) {
     let mut caption_data = 0;
     for (i, e) in c.select("table").into_iter().enumerate() {
         let role = attr(e, "role");
-        let rows = find(e, "tr");
+        let rows = find(e, "tr")
+            .into_iter()
+            .filter(|row| closest(*row, "table").is_some_and(|table| table.id() == e.id()))
+            .collect::<Vec<_>>();
         let first = rows.first().copied();
-        let cols = first.map(|e| find(e, "td,th").len()).unwrap_or(0);
+        let cells = |row| {
+            children(row)
+                .into_iter()
+                .filter(|cell| matches!(cell.value().name(), "td" | "th"))
+        };
+        let span = |cell: ElementRef<'_>| {
+            cell.value()
+                .attr("colspan")
+                .and_then(|value| value.parse::<usize>().ok())
+                .unwrap_or(1)
+                .clamp(1, 1_000)
+        };
+        let cols = rows
+            .iter()
+            .map(|row| cells(*row).map(span).sum::<usize>())
+            .max()
+            .unwrap_or(0);
         let table_id = e
             .value()
             .attr("id")
@@ -2692,7 +3015,11 @@ fn table_checks(c: &Context, out: &mut Vec<Value>) {
             layout += 1
         } else if rows.len() > 1 && cols > 1 {
             data += 1;
-            let ths = find(e, "th");
+            let ths = rows
+                .iter()
+                .flat_map(|row| cells(*row))
+                .filter(|cell| cell.value().name() == "th")
+                .collect::<Vec<_>>();
             if ths.is_empty() {
                 issues.push(json!({"table":table_id,"issue":"No header cells (<th>) found","rows":rows.len(),"cols":cols}))
             } else {
@@ -2719,11 +3046,7 @@ fn table_checks(c: &Context, out: &mut Vec<Value>) {
                 }
             }
         }
-        if role == "presentation" || role == "none" {
-            continue;
-        }
-        let child_cols = first.map(|e| children(e).len()).unwrap_or(0);
-        if rows.len() < 2 || child_cols < 2 {
+        if is_layout || rows.len() < 2 || cols < 2 {
             continue;
         }
         caption_data += 1;
@@ -2733,18 +3056,12 @@ fn table_checks(c: &Context, out: &mut Vec<Value>) {
             .map(|e| text(*e))
             .collect::<String>();
         let has_caption = !caption.trim().is_empty();
-        let row_cells = first.map(children).unwrap_or_default();
-        let spanning = row_cells.len() == 1
-            && row_cells[0]
-                .value()
-                .attr("colspan")
-                .and_then(|v| v.parse::<f64>().ok())
-                .unwrap_or(0.0)
-                > 1.0;
+        let row_cells = first.into_iter().flat_map(cells).collect::<Vec<_>>();
+        let spanning = row_cells.len() == 1 && span(row_cells[0]) > 1;
         if !has_caption && spanning {
             caption_issues.push(json!({"problem":"fake-caption","detail":"first row spans the table instead of using <caption>"}))
         } else if !has_caption {
-            caption_issues.push(json!({"problem":"no-caption","detail":format!("{}x{child_cols} data table has no <caption>",rows.len())}))
+            caption_issues.push(json!({"problem":"no-caption","detail":format!("{}x{cols} data table has no <caption>",rows.len())}))
         }
         let summary = attr(e, "summary").trim().to_owned();
         if !summary.is_empty()
@@ -2914,16 +3231,16 @@ fn zoom(c: &Context, out: &mut Vec<Value>) {
             .map(String::as_str)
             .unwrap_or("10"),
     ) {
-        if max <= 1.0 {
-            issues.push(format!("maximum-scale={max} prevents zoom beyond 100%"))
+        if max < 2.0 {
+            issues.push(format!("maximum-scale={max} prevents zoom to 200%"))
         }
     }
-    out.push(if issues.is_empty(){pass(id,"Viewport allows user zoom",json!({"viewport":content,"userScalable":dirs.get("user-scalable").filter(|s|!s.is_empty()).map(String::as_str).unwrap_or("yes (default)"),"maximumScale":dirs.get("maximum-scale").filter(|s|!s.is_empty()).map(String::as_str).unwrap_or("not set")}))}else{fail(id,"Viewport meta tag prevents user zoom",json!({"viewport":content,"issues":issues,"wcagReference":"WCAG 2.1 SC 1.4.4 Resize Text (Level AA)","recommendation":"Remove user-scalable=no and ensure maximum-scale > 1 (or remove it entirely)","fixedViewport":"width=device-width, initial-scale=1"}))});
+    out.push(if issues.is_empty(){pass(id,"Viewport allows user zoom",json!({"viewport":content,"userScalable":dirs.get("user-scalable").filter(|s|!s.is_empty()).map(String::as_str).unwrap_or("yes (default)"),"maximumScale":dirs.get("maximum-scale").filter(|s|!s.is_empty()).map(String::as_str).unwrap_or("not set")}))}else{fail(id,"Viewport meta tag prevents user zoom",json!({"viewport":content,"issues":issues,"wcagReference":"WCAG 2.1 SC 1.4.4 Resize Text (Level AA)","recommendation":"Remove user-scalable=no and ensure maximum-scale is at least 2 (or remove it entirely)","fixedViewport":"width=device-width, initial-scale=1"}))});
 }
 fn mobile(c: &Context, out: &mut Vec<Value>) {
     let view = c.attr("meta[name=viewport]", "content").unwrap_or_default();
     let id = "mobile-viewport-width";
-    out.push(if view.is_empty(){pass(id,"No viewport meta tag present; skipping width check (handled by viewport-present rule)",json!({"viewportFound":false}))}else if let Some(m)=re(r"(?i)width\s*=\s*([^\s,;]+)").captures(&view){let width=m[1].trim().to_lowercase();if width=="device-width"{pass(id,"Viewport width is set to device-width (responsive)",json!({"viewportContent":view,"widthValue":width}))}else if let Some(n)=re(r"^[+-]?\d+").find(&width).and_then(|m|m.as_str().parse::<i64>().ok()){fail(id,format!("Viewport sets a fixed width of {n}px instead of device-width; mobile browsers will scale the page down"),json!({"viewportContent":view,"widthValue":width,"fixedWidth":n,"recommendation":"Change width to device-width: <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"}))}else{pass(id,format!("Viewport width is set to \"{width}\""),json!({"viewportContent":view,"widthValue":width}))}}else{pass(id,"Viewport meta tag does not specify a width directive",json!({"viewportContent":view}))});
+    out.push(if view.is_empty(){pass(id,"No viewport meta tag present; skipping width check (handled by viewport-present rule)",json!({"viewportFound":false}))}else if let Some(value)=viewport_directives(&view,true).get("width"){let width=value.to_ascii_lowercase();if width=="device-width"{pass(id,"Viewport width is set to device-width (responsive)",json!({"viewportContent":view,"widthValue":width}))}else if let Some(n)=re(r"^[+-]?\d+").find(&width).and_then(|m|m.as_str().parse::<i64>().ok()){fail(id,format!("Viewport sets a fixed width of {n}px instead of device-width; mobile browsers will scale the page down"),json!({"viewportContent":view,"widthValue":width,"fixedWidth":n,"recommendation":"Change width to device-width: <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"}))}else{pass(id,format!("Viewport width is set to \"{width}\""),json!({"viewportContent":view,"widthValue":width}))}}else{pass(id,"Viewport meta tag does not specify a width directive",json!({"viewportContent":view}))});
     let tags = c.select("meta[name=viewport]");
     let n = tags.len();
     out.push(if n<=1{pass("mobile-multiple-viewports",if n==0{"No viewport meta tags found (handled by viewport-present rule)"}else{"Single viewport meta tag found (correct)"},json!({"viewportCount":n}))}else{fail("mobile-multiple-viewports",format!("Found {n} viewport meta tags; browsers use the last one, which can cause unexpected behavior"),json!({"viewportCount":n,"viewportContents":tags.iter().map(|e|e.value().attr("content").filter(|s|!s.is_empty()).unwrap_or("(empty)")).collect::<Vec<_>>(),"recommendation":"Remove duplicate viewport meta tags; keep only one with content=\"width=device-width, initial-scale=1\""}))});
@@ -3369,26 +3686,27 @@ fn interstitials(c: &Context, out: &mut Vec<Value>) {
 }
 fn mobile_parity(c: &Context, out: &mut Vec<Value>) {
     let Some((desktop, mobile)) = c.rendered_html.as_ref().zip(c.mobile_html.as_ref()) else {
+        let reason = if c.rendered_html.is_some() {
+            "could-not-verify"
+        } else {
+            ""
+        };
         for key in ["content", "title", "canonical", "structured-data", "links"] {
-            out.push(nm(&format!("mobile-parity-{key}"),"Mobile parity not measured - run with --cwv --mobile to render desktop and mobile and compare them",Value::Null,""));
+            out.push(nm(&format!("mobile-parity-{key}"),"Mobile parity not measured - run with --cwv --mobile to render desktop and mobile and compare them",Value::Null,reason));
         }
         return;
     };
     let desktop = Context::from_html(c.url.as_str(), desktop);
     let mobile = Context::from_html(c.url.as_str(), mobile);
-    let words = |page: &Context| {
-        re(r"[A-Za-z0-9_]+")
-            .find_iter(&page.main_text().to_lowercase())
-            .count()
-    };
+    let words = |page: &Context| page.main_text().unicode_words().count();
     let dw = words(&desktop);
     let mw = words(&mobile);
     let ratio = if dw > 0 { mw as f64 / dw as f64 } else { 1.0 };
     let mut d = json!({"desktopWords":dw,"mobileWords":mw,"ratio":js_number((ratio*100.0).round()/100.0),"missingWords":dw.saturating_sub(mw)});
     let id = "mobile-parity-content";
-    out.push(if dw<100{pass(id,"Too little content to assess parity",d)}else if ratio<0.5{d["impact"]=json!("Under mobile-first indexing, the thinner mobile page is what gets indexed and ranked. Content hidden from mobile is effectively invisible to search.");fail(id,format!("Mobile shows {mw} words vs {dw} on desktop ({}%) - Google indexes the mobile version",(ratio*100.0).round()),d)}else if ratio<0.8{warn(id,format!("Mobile shows {}% of the desktop content ({mw} vs {dw} words)",(ratio*100.0).round()),d)}else{pass(id,format!("Mobile and desktop content are in parity ({mw} vs {dw} words)"),d)});
-    let dt = norm_ws(&desktop.text("title:not(svg title)"));
-    let mt = norm_ws(&mobile.text("title:not(svg title)"));
+    out.push(if dw<100{nm(id,"Too little content to assess parity",d,"not-applicable")}else if ratio<0.5{d["impact"]=json!("Under mobile-first indexing, the thinner mobile page is what gets indexed and ranked. Content hidden from mobile is effectively invisible to search.");fail(id,format!("Mobile shows {mw} words vs {dw} on desktop ({}%) - Google indexes the mobile version",(ratio*100.0).round()),d)}else if ratio<0.8{warn(id,format!("Mobile shows {}% of the desktop content ({mw} vs {dw} words)",(ratio*100.0).round()),d)}else{pass(id,format!("Mobile and desktop content are in parity ({mw} vs {dw} words)"),d)});
+    let dt = norm_ws(&desktop.document_title().unwrap_or_default());
+    let mt = norm_ws(&mobile.document_title().unwrap_or_default());
     let dd = desktop
         .attr("meta[name=description]", "content")
         .unwrap_or_default()
@@ -3451,5 +3769,5 @@ fn mobile_parity(c: &Context, out: &mut Vec<Value>) {
     let ml = count(&mobile);
     let ratio = if dl > 0 { ml as f64 / dl as f64 } else { 1.0 };
     let mut d = json!({"desktopLinks":dl,"mobileLinks":ml,"ratio":js_number((ratio*100.0).round()/100.0),"missingLinks":dl.saturating_sub(ml)});
-    out.push(if dl<10{pass("mobile-parity-links","Too few links to assess parity",d)}else if ratio<0.5{d["recommendation"]=json!("Ensure navigation and in-content links render on mobile - hiding them behind a collapsed menu is fine, but they must be in the DOM.");warn("mobile-parity-links",format!("Mobile exposes {ml} links vs {dl} on desktop ({}%)",(ratio*100.0).round()),d)}else{pass("mobile-parity-links",format!("Mobile and desktop expose a comparable number of links ({ml} vs {dl})"),d)});
+    out.push(if dl<10{nm("mobile-parity-links","Too few links to assess parity",d,"not-applicable")}else if ratio<0.5{d["recommendation"]=json!("Ensure navigation and in-content links render on mobile - hiding them behind a collapsed menu is fine, but they must be in the DOM.");warn("mobile-parity-links",format!("Mobile exposes {ml} links vs {dl} on desktop ({}%)",(ratio*100.0).round()),d)}else{pass("mobile-parity-links",format!("Mobile and desktop expose a comparable number of links ({ml} vs {dl})"),d)});
 }

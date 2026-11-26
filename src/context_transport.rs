@@ -61,6 +61,7 @@ pub struct RequestOptions {
     pub abandon_deadline: Option<Instant>,
     pub private_origin: Option<Url>,
 }
+
 impl Default for RequestOptions {
     fn default() -> Self {
         Self {
@@ -80,6 +81,19 @@ impl Default for RequestOptions {
         }
     }
 }
+
+/// A traversal error with enough evidence to diagnose a loop in a crawl.
+#[derive(Debug)]
+pub(crate) struct RedirectLoop(pub Vec<Value>);
+
+impl std::fmt::Display for RedirectLoop {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("Redirect loop")
+    }
+}
+
+impl std::error::Error for RedirectLoop {}
+
 pub trait StatusCache: Send + Sync {
     fn get(&self, url: &str) -> Option<u16>;
     fn set(&self, url: &str, status: u16);
@@ -127,6 +141,7 @@ pub struct Fetcher {
     strict: bool,
     open: bool,
     allow_hosts: Vec<String>,
+    allowed_origins: Option<Vec<url::Origin>>,
     entry_host: String,
     entry_origin: Url,
 }
@@ -226,6 +241,7 @@ impl Fetcher {
             strict: false,
             open: false,
             allow_hosts: vec![],
+            allowed_origins: None,
             entry_host: pin_key(target),
             entry_origin: target.clone(),
         }
@@ -248,6 +264,36 @@ impl Fetcher {
         self.allow_hosts = allow_hosts;
         self
     }
+    /// Further restrict transport to an explicit set of origins, before DNS resolution.
+    pub(crate) fn restrict_origins(mut self, origins: Vec<url::Origin>) -> Self {
+        self.allowed_origins = Some(origins);
+        self
+    }
+
+    fn check_origin(&self, url: &Url) -> Result<()> {
+        if self
+            .allowed_origins
+            .as_ref()
+            .is_some_and(|allowed| !allowed.contains(&url.origin()))
+        {
+            bail!("network: destination is outside the allowed origins");
+        }
+        Ok(())
+    }
+
+    async fn resolve_scoped_addresses(&self, url: &Url) -> Result<Vec<SocketAddr>> {
+        self.check_origin(url)?;
+        // Exact loopback fixture origins are resolved locally, including the virtual host.
+        if self.allowed_origins.is_some()
+            && matches!(url.host_str(), Some("localhost" | "www.localhost"))
+        {
+            return Ok(vec![SocketAddr::new(
+                IpAddr::V4(std::net::Ipv4Addr::LOCALHOST),
+                url.port_or_known_default().unwrap_or(80),
+            )]);
+        }
+        resolve_addresses(url, &self.shared.dns).await
+    }
     pub fn cancelled(&self) -> bool {
         self.cancel.load(Ordering::Relaxed)
     }
@@ -256,8 +302,10 @@ impl Fetcher {
     }
     pub fn resolve_destination(&self, input: &str, timeout_ms: u64) -> Result<Vec<IpAddr>> {
         let url = canonical(input)?;
+        self.check_origin(&url)?;
         self.run_io(Duration::from_millis(timeout_ms), None, async {
-            Ok(resolve_addresses(&url, &self.shared.dns)
+            Ok(self
+                .resolve_scoped_addresses(&url)
                 .await?
                 .into_iter()
                 .map(|a| a.ip())
@@ -366,9 +414,15 @@ impl Fetcher {
         deadline: Option<Instant>,
     ) -> Result<FetchedPage> {
         let url = canonical(input)?;
+        self.check_origin(&url)?;
         let key = format!(
-            "STATUS:{}:{}:{}:{:?}:{}",
-            url, self.strict, self.open, self.allow_hosts, self.options.refresh
+            "STATUS:{}:{}:{}:{:?}:{:?}:{}",
+            url,
+            self.strict,
+            self.open,
+            self.allow_hosts,
+            self.allowed_origins,
+            self.options.refresh
         );
         self.memoized(key, true, deadline, || {
             let persists = self.status_cache.is_some() && pin_key(&url) != self.entry_host;
@@ -429,6 +483,7 @@ impl Fetcher {
     }
     pub fn request(&self, input: &str, mut options: RequestOptions) -> Result<FetchedPage> {
         let url = canonical(input)?;
+        self.check_origin(&url)?;
         if options.prefix_bytes.is_some() {
             options.method = "GET".into()
         }
@@ -439,7 +494,7 @@ impl Fetcher {
             .collect::<Vec<_>>();
         headers.sort_by(|(a, _), (b, _)| a.cmp(b));
         let key = format!(
-            "{}:{:?}:{:?}:{}:{}:{}:{:?}:{:?}:{}:{}:{}:{:?}:{:?}",
+            "{}:{:?}:{:?}:{}:{}:{}:{:?}:{:?}:{}:{}:{}:{:?}:{:?}:{:?}",
             url,
             options.method,
             headers,
@@ -452,6 +507,7 @@ impl Fetcher {
             self.strict,
             self.open,
             self.allow_hosts,
+            self.allowed_origins,
             options.private_origin
         );
         self.memoized(key, options.memoize, options.abandon_deadline, || {
@@ -706,6 +762,7 @@ impl Fetcher {
         url: &Url,
         private_origin: Option<&Url>,
     ) -> Result<Vec<SocketAddr>> {
+        self.check_origin(url)?;
         let key = pin_key(url);
         if !self.strict {
             let pins = self
@@ -722,7 +779,7 @@ impl Fetcher {
                 return Ok(addresses);
             }
         }
-        let addresses = resolve_addresses(url, &self.shared.dns).await?;
+        let addresses = self.resolve_scoped_addresses(url).await?;
         if !self.strict && key == self.entry_host {
             let mut pins = self
                 .shared
@@ -877,8 +934,9 @@ impl Fetcher {
             if options.follow_redirects && (300..400).contains(&status) {
                 if let Some(location) = response.headers().get("location") {
                     let next = canonical(url.join(location.to_str()?)?.as_str())?;
-                    if chain.iter().any(|h| h["url"] == next.as_str()) {
-                        bail!("Redirect loop")
+                    if let Some(repeated) = chain.iter().find(|h| h["url"] == next.as_str()) {
+                        chain.push(repeated.clone());
+                        return Err(RedirectLoop(chain).into());
                     }
                     if status == 303 && method != Method::HEAD
                         || matches!(status, 301 | 302) && method == Method::POST
@@ -980,6 +1038,9 @@ impl Fetcher {
             else {
                 break;
             };
+            if self.check_origin(&next).is_err() {
+                break;
+            }
             let key = pin_key(&next);
             if !self
                 .shared
@@ -992,7 +1053,7 @@ impl Fetcher {
                     .run_io(
                         Duration::from_millis(self.timeout_ms),
                         None,
-                        resolve_addresses(&next, &self.shared.dns),
+                        self.resolve_scoped_addresses(&next),
                     )
                     .unwrap_or_default()
                     .into_iter()
@@ -1050,11 +1111,14 @@ impl Fetcher {
             let Some(url) = hop["url"].as_str().and_then(|url| canonical(url).ok()) else {
                 break;
             };
+            if self.check_origin(&url).is_err() {
+                break;
+            }
             let ips = self
                 .run_io(
                     Duration::from_millis(self.timeout_ms),
                     None,
-                    resolve_addresses(&url, &self.shared.dns),
+                    self.resolve_scoped_addresses(&url),
                 )?
                 .into_iter()
                 .map(|address| address.ip())

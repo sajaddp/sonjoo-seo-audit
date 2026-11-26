@@ -1,0 +1,2278 @@
+{
+  "version": 1,
+  "category": "redirect",
+  "contracts": [
+    {
+      "rule_id": "redirect-meta-refresh",
+      "behavior": "Detect HTML refresh navigation and distinguish immediate from delayed redirects.",
+      "evidence": "Duration and declared target.",
+      "page_types": "Audited HTML documents and associated redirect responses/assets",
+      "prerequisites": "The named source response, chain or browser observations are captured for the fixture.",
+      "kinds": [
+        "heuristic"
+      ],
+      "sources": [
+        {
+          "url": "https://developers.google.com/search/docs/crawling-indexing/301-redirects#metarefresh",
+          "section": "Instant and delayed meta refresh",
+          "basis": "recommendation",
+          "reviewed": "2026-11-26"
+        },
+        {
+          "url": "https://html.spec.whatwg.org/multipage/semantics.html#attr-meta-http-equiv-refresh",
+          "section": "Refresh",
+          "basis": "requirement",
+          "reviewed": "2026-11-26"
+        }
+      ],
+      "required_modes": [
+        "context"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "fail"
+          ]
+        },
+        "boundary": {
+          "outcomes": [
+            "warn",
+            "pass",
+            "fail"
+          ]
+        },
+        "not-applicable": {
+          "exemption": "The check applies to every page within the stated scope."
+        },
+        "unavailable": {
+          "exemption": "This static check inspects the parsed HTML and response headers. Transport failures prevent collection before analysis."
+        }
+      },
+      "policy": "Sonjoo recommends server-side redirects. An actionable zero-second HTML refresh fails and a delayed refresh warns. Invalid durations do not schedule navigation. The browser uses the integer part of a valid fractional duration.",
+      "binary_defect_statuses": [
+        "warn",
+        "fail"
+      ],
+      "review": {
+        "reviewer": "Coverage and technical cross-review",
+        "date": "2026-11-26",
+        "note": "Cross-reviewed Chromium observations checked malformed and negative durations with no navigation and fractional delays using the HTML refresh algorithm. The fixture independently asserts effective integer delay and parsed destination."
+      }
+    },
+    {
+      "rule_id": "redirect-http-refresh",
+      "behavior": "Identify navigation requested through the HTTP Refresh response header.",
+      "evidence": "Original Refresh value, delay and target.",
+      "page_types": "Audited HTML documents and associated redirect responses/assets",
+      "prerequisites": "The named source response, chain or browser observations are captured for the fixture.",
+      "kinds": [
+        "heuristic",
+        "conditional"
+      ],
+      "sources": [
+        {
+          "url": "https://developers.google.com/search/docs/crawling-indexing/301-redirects#metarefresh",
+          "section": "HTTP refresh header",
+          "basis": "recommendation",
+          "reviewed": "2026-11-26"
+        },
+        {
+          "url": "https://html.spec.whatwg.org/multipage/semantics.html#refresh-header",
+          "section": "Refresh header",
+          "basis": "observation",
+          "reviewed": "2026-11-26"
+        }
+      ],
+      "required_modes": [
+        "http"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "fail"
+          ]
+        },
+        "boundary": {
+          "exemption": "No numeric cutoff or additional boundary beyond the two signal states."
+        },
+        "not-applicable": {
+          "exemption": "The check applies to every page within the stated scope."
+        },
+        "unavailable": {
+          "exemption": "This static check inspects the parsed HTML and response headers. Transport failures prevent collection before analysis."
+        }
+      },
+      "policy": "Sonjoo prefers a server-side HTTP redirect status to the Refresh navigation header.",
+      "binary_defect_statuses": [
+        "fail"
+      ]
+    },
+    {
+      "rule_id": "redirect-javascript",
+      "behavior": "Identify likely inline JavaScript navigation while allowing simple reads of the window location.",
+      "evidence": "Matched static patterns and number of inspected inline scripts.",
+      "page_types": "Audited HTML documents and associated redirect responses/assets",
+      "prerequisites": "The named source response, chain or browser observations are captured for the fixture.",
+      "kinds": [
+        "heuristic"
+      ],
+      "sources": [
+        {
+          "url": "https://developers.google.com/search/docs/crawling-indexing/301-redirects#javascriptlocation",
+          "section": "JavaScript location redirects",
+          "basis": "recommendation",
+          "reviewed": "2026-11-26"
+        }
+      ],
+      "required_modes": [
+        "context"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "warn"
+          ]
+        },
+        "boundary": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "not-applicable": {
+          "exemption": "The check applies to every page within the stated scope."
+        },
+        "unavailable": {
+          "exemption": "This static check inspects the parsed HTML and response headers. Transport failures prevent collection before analysis."
+        }
+      },
+      "policy": "An inline pattern is a warning indicating possible browser navigation. The static rule is not a JavaScript parser or live browser trace.",
+      "binary_defect_statuses": [
+        "warn"
+      ],
+      "review": {
+        "reviewer": "Coverage and technical cross-review",
+        "date": "2026-11-26",
+        "note": "Cross-reviewed a strict equality expression and pathname read against the intentional navigation assignment. The negative cases do not invoke navigation, and the contract limits its claim to static JavaScript signals."
+      }
+    },
+    {
+      "rule_id": "redirect-type",
+      "behavior": "Distinguish temporary redirect status codes from permanent moves based on real observed hops.",
+      "evidence": "Ordered statuses and permanent/temporary classification.",
+      "page_types": "Audited HTML documents and associated redirect responses/assets",
+      "prerequisites": "The named source response, chain or browser observations are captured for the fixture.",
+      "kinds": [
+        "heuristic",
+        "conditional"
+      ],
+      "sources": [
+        {
+          "url": "https://www.rfc-editor.org/rfc/rfc9110.html#section-15.4",
+          "section": "Redirection 3xx",
+          "basis": "requirement",
+          "reviewed": "2026-11-26"
+        },
+        {
+          "url": "https://developers.google.com/search/docs/crawling-indexing/301-redirects",
+          "section": "Choose the redirect type",
+          "basis": "recommendation",
+          "reviewed": "2026-11-26"
+        }
+      ],
+      "required_modes": [
+        "http",
+        "context"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "warn"
+          ]
+        },
+        "boundary": {
+          "outcomes": [
+            "warn",
+            "pass"
+          ]
+        },
+        "not-applicable": {
+          "exemption": "The check applies to every page within the stated scope."
+        },
+        "unavailable": {
+          "outcomes": [
+            "not-measured"
+          ]
+        }
+      },
+      "policy": "Sonjoo warns on 302, 303, or 307 so owners can verify a move is intentionally temporary. 301 and 308 represent permanent moves.",
+      "binary_defect_statuses": [
+        "warn"
+      ],
+      "review": {
+        "reviewer": "coverage_ci",
+        "date": "2026-11-26",
+        "note": "Reviewed RFC 9110 status meanings and Sonjoo temporary-redirect advice. Local path fixtures distinguish 301 and 308 from 302, 303 and 307, a direct response, and a missing trace."
+      }
+    },
+    {
+      "rule_id": "redirect-loop",
+      "behavior": "Identify a repeated destination in a collected page redirect trace. Emit a finding for a loop discovered during a normal crawl while preserving the transport error and incomplete page coverage.",
+      "evidence": "Trace length and the repeated destinations.",
+      "page_types": "HTML documents",
+      "prerequisites": "The HTTP transport has a recorded redirect trace.",
+      "kinds": [
+        "objective",
+        "conditional"
+      ],
+      "sources": [
+        {
+          "url": "https://www.rfc-editor.org/rfc/rfc9110.html#section-15.4",
+          "section": "Redirect loop detection",
+          "basis": "recommendation",
+          "reviewed": "2026-11-26"
+        }
+      ],
+      "required_modes": [
+        "http",
+        "context",
+        "crawl"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "fail"
+          ]
+        },
+        "boundary": {
+          "exemption": "No numeric cutoff or additional boundary beyond the two signal states."
+        },
+        "not-applicable": {
+          "exemption": "The check applies to every page within the stated scope."
+        },
+        "unavailable": {
+          "outcomes": [
+            "not-measured"
+          ]
+        }
+      },
+      "binary_defect_statuses": [
+        "fail"
+      ],
+      "policy": "The HTTP transport stops before following the repeated address. A crawl can report that failed target; an entry URL that loops cannot produce an HTML audit.",
+      "review": {
+        "reviewer": "coverage_ci",
+        "date": "2026-11-26",
+        "note": "Reviewed RFC 9110 loop handling and verified the finite, repeated and unrecorded traces. The local crawl enters a two-node cycle, and the fixture checks the repeated URL and retained crawl gap."
+      }
+    },
+    {
+      "rule_id": "redirect-broken",
+      "behavior": "Find redirect chains which end at an HTTP 4xx or 5xx response.",
+      "evidence": "Final status code, chain length and failed destination.",
+      "page_types": "Audited HTML documents and associated redirect responses/assets",
+      "prerequisites": "The named source response, chain or browser observations are captured for the fixture.",
+      "kinds": [
+        "objective",
+        "conditional"
+      ],
+      "sources": [
+        {
+          "url": "https://www.rfc-editor.org/rfc/rfc9110.html#section-15",
+          "section": "Status Codes",
+          "basis": "requirement",
+          "reviewed": "2026-11-26"
+        }
+      ],
+      "required_modes": [
+        "crawl",
+        "context"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "fail"
+          ]
+        },
+        "boundary": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "not-applicable": {
+          "exemption": "The check applies to every page within the stated scope."
+        },
+        "unavailable": {
+          "outcomes": [
+            "not-measured"
+          ]
+        }
+      },
+      "binary_defect_statuses": [
+        "fail"
+      ],
+      "review": {
+        "reviewer": "coverage_ci",
+        "date": "2026-11-26",
+        "note": "Reviewed HTTP status classes and trace scope. The crawled healthy and broken chains distinguish terminal success, 404 and 500 from an unrelated direct 404 and an unavailable trace."
+      }
+    },
+    {
+      "rule_id": "redirect-case-normalization",
+      "behavior": "Report a canonical differing from the current URL only in ASCII letters of the path. Ignore equivalent percent-escape spelling.",
+      "evidence": "Current and declared canonical URLs.",
+      "page_types": "Audited HTML documents and associated redirect responses/assets",
+      "prerequisites": "The named source response, chain or browser observations are captured for the fixture.",
+      "kinds": [
+        "heuristic"
+      ],
+      "sources": [
+        {
+          "url": "https://developers.google.com/search/docs/crawling-indexing/url-structure",
+          "section": "Use a simple URL structure",
+          "basis": "recommendation",
+          "reviewed": "2026-11-26"
+        },
+        {
+          "url": "https://developers.google.com/search/docs/crawling-indexing/consolidate-duplicate-urls#rel-canonical-method",
+          "section": "Use rel=\"canonical\" link annotations",
+          "basis": "recommendation",
+          "reviewed": "2026-11-26"
+        },
+        {
+          "url": "https://www.rfc-editor.org/rfc/rfc3986.html#section-6.2.2.1",
+          "section": "Case Normalization",
+          "basis": "requirement",
+          "reviewed": "2026-11-26"
+        }
+      ],
+      "required_modes": [
+        "context"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "warn"
+          ]
+        },
+        "boundary": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "not-applicable": {
+          "exemption": "The check applies to every page within the stated scope."
+        },
+        "unavailable": {
+          "exemption": "This static check inspects the parsed HTML and response headers. Transport failures prevent collection before analysis."
+        }
+      },
+      "policy": "Sonjoo recommends redirecting alternate path capitalization to the preferred spelling when the paths represent the same content. Query and fragment changes are outside this path heuristic.",
+      "binary_defect_statuses": [
+        "warn"
+      ],
+      "review": {
+        "reviewer": "Coverage and technical cross-review",
+        "date": "2026-11-26",
+        "note": "RFC 3986 differentiates percent-escape hex spelling from path letter case. Independent inputs distinguish equivalent escapes, query-only differences and actual alternate path casing."
+      }
+    },
+    {
+      "rule_id": "redirect-resource",
+      "behavior": "Flag HTTP resource references embedded in an HTTPS document.",
+      "evidence": "Resource types and URLs.",
+      "page_types": "Audited HTML documents and associated redirect responses/assets",
+      "prerequisites": "The named source response, chain or browser observations are captured for the fixture.",
+      "kinds": [
+        "heuristic",
+        "conditional"
+      ],
+      "sources": [
+        {
+          "url": "https://www.w3.org/TR/mixed-content/#intro",
+          "section": "Mixed Content introduction",
+          "basis": "requirement",
+          "reviewed": "2026-11-26"
+        }
+      ],
+      "required_modes": [
+        "context"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "warn"
+          ]
+        },
+        "boundary": {
+          "exemption": "No numeric cutoff or additional boundary beyond the two signal states."
+        },
+        "not-applicable": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "unavailable": {
+          "exemption": "This static check inspects the parsed HTML and response headers. Transport failures prevent collection before analysis."
+        }
+      },
+      "policy": "Report candidates for mixed content, blocking, upgrading or redirect hops. Static inspection cannot infer an HTTP redirect.",
+      "binary_defect_statuses": [
+        "warn"
+      ]
+    },
+    {
+      "rule_id": "redirect-resource-broken",
+      "behavior": "A redirected browser resource fails when its final HTTP response is 4xx or 5xx.",
+      "evidence": "Matching browser resource URL, type, redirect count and outcome.",
+      "page_types": "Audited HTML documents and associated redirect responses/assets",
+      "prerequisites": "The named source response, chain or browser observations are captured for the fixture.",
+      "kinds": [
+        "heuristic",
+        "conditional"
+      ],
+      "sources": [
+        {
+          "url": "https://www.rfc-editor.org/rfc/rfc9110.html#section-15.4",
+          "section": "Redirection and cyclical redirects",
+          "basis": "requirement",
+          "reviewed": "2026-11-26"
+        }
+      ],
+      "required_modes": [
+        "browser",
+        "context"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "fail"
+          ]
+        },
+        "boundary": {
+          "exemption": "The observed category is binary once a browser chain is available."
+        },
+        "not-applicable": {
+          "exemption": "The check applies to every page within the stated scope."
+        },
+        "unavailable": {
+          "outcomes": [
+            "not-measured"
+          ]
+        }
+      },
+      "policy": "Sonjoo interprets captured resource requests. A one-hop redirect is allowed and missing browser collection is unmeasured.",
+      "binary_defect_statuses": [
+        "fail"
+      ]
+    },
+    {
+      "rule_id": "redirect-resource-chain",
+      "behavior": "Warn when a successfully captured browser asset uses at least two redirect hops.",
+      "evidence": "Matching browser resource URL, type, redirect count and outcome.",
+      "page_types": "Audited HTML documents and associated redirect responses/assets",
+      "prerequisites": "The named source response, chain or browser observations are captured for the fixture.",
+      "kinds": [
+        "heuristic",
+        "conditional"
+      ],
+      "sources": [
+        {
+          "url": "https://www.rfc-editor.org/rfc/rfc9110.html#section-15.4",
+          "section": "Redirection and cyclical redirects",
+          "basis": "requirement",
+          "reviewed": "2026-11-26"
+        }
+      ],
+      "required_modes": [
+        "browser",
+        "context"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "warn"
+          ]
+        },
+        "boundary": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "not-applicable": {
+          "exemption": "The check applies to every page within the stated scope."
+        },
+        "unavailable": {
+          "outcomes": [
+            "not-measured"
+          ]
+        }
+      },
+      "policy": "Sonjoo interprets captured resource requests. A one-hop redirect is allowed and missing browser collection is unmeasured.",
+      "binary_defect_statuses": [
+        "warn"
+      ]
+    },
+    {
+      "rule_id": "redirect-resource-loop",
+      "behavior": "Fail when the browser resource trace revisits a prior URL.",
+      "evidence": "Matching browser resource URL, type, redirect count and outcome.",
+      "page_types": "Audited HTML documents and associated redirect responses/assets",
+      "prerequisites": "The named source response, chain or browser observations are captured for the fixture.",
+      "kinds": [
+        "heuristic",
+        "conditional"
+      ],
+      "sources": [
+        {
+          "url": "https://www.rfc-editor.org/rfc/rfc9110.html#section-15.4",
+          "section": "Redirection and cyclical redirects",
+          "basis": "requirement",
+          "reviewed": "2026-11-26"
+        }
+      ],
+      "required_modes": [
+        "browser",
+        "context"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "fail"
+          ]
+        },
+        "boundary": {
+          "exemption": "The observed category is binary once a browser chain is available."
+        },
+        "not-applicable": {
+          "exemption": "The check applies to every page within the stated scope."
+        },
+        "unavailable": {
+          "outcomes": [
+            "not-measured"
+          ]
+        }
+      },
+      "policy": "Sonjoo interprets captured resource requests. A one-hop redirect is allowed and missing browser collection is unmeasured.",
+      "binary_defect_statuses": [
+        "fail"
+      ]
+    }
+  ],
+  "cases": [
+    {
+      "case_id": "redirect-meta-refresh.absent",
+      "rule_id": "redirect-meta-refresh",
+      "intent": "healthy",
+      "scenario": "A normal article contains no refresh metadata.",
+      "prerequisites": "The named source response, chain or browser observations are captured for the fixture.",
+      "mode": "context",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><title>Bicycle workshop</title></head><body><h1>Service and repairs</h1></body></html>"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/pageUrl": "{{url}}"
+        },
+        "advisory": false,
+        "message_contains": "No meta refresh"
+      }
+    },
+    {
+      "case_id": "redirect-meta-refresh.delay-0",
+      "rule_id": "redirect-meta-refresh",
+      "intent": "defect",
+      "scenario": "Refresh to a distinct target after 0 seconds.",
+      "prerequisites": "The named source response, chain or browser observations are captured for the fixture.",
+      "mode": "context",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><meta http-equiv=\"refresh\" content=\"0; url=/destination\"></head><body></body></html>"
+      },
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/delay": 0,
+          "/details/targetUrl": "/destination"
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "redirect-meta-refresh.delay-1",
+      "rule_id": "redirect-meta-refresh",
+      "intent": "boundary",
+      "scenario": "Refresh to a distinct target after 1 seconds.",
+      "prerequisites": "The named source response, chain or browser observations are captured for the fixture.",
+      "mode": "context",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><meta http-equiv=\"refresh\" content=\"1; url=/destination\"></head><body></body></html>"
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/delay": 1,
+          "/details/targetUrl": "/destination"
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "redirect-meta-refresh.delay-5",
+      "rule_id": "redirect-meta-refresh",
+      "intent": "boundary",
+      "scenario": "Refresh to a distinct target after 5 seconds.",
+      "prerequisites": "The named source response, chain or browser observations are captured for the fixture.",
+      "mode": "context",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><meta http-equiv=\"refresh\" content=\"5; url=/destination\"></head><body></body></html>"
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/delay": 5,
+          "/details/targetUrl": "/destination"
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "redirect-meta-refresh.invalid-delay",
+      "rule_id": "redirect-meta-refresh",
+      "intent": "boundary",
+      "scenario": "A malformed duration does not navigate in Chromium.",
+      "mode": "context",
+      "prerequisites": "The fixture supplies the named HTML or collected response.",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><meta http-equiv=\"REFRESH\" content=\"bogus;url=/target\"></head></html>"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/content": "bogus;url=/target"
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "redirect-meta-refresh.negative-sign",
+      "rule_id": "redirect-meta-refresh",
+      "intent": "boundary",
+      "scenario": "A negative duration does not navigate in Chromium.",
+      "mode": "context",
+      "prerequisites": "The fixture supplies the named HTML or collected response.",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><meta http-equiv=\"REFRESH\" content=\"-1;url=/target\"></head></html>"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/content": "-1;url=/target"
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "redirect-meta-refresh.decimal-delay",
+      "rule_id": "redirect-meta-refresh",
+      "intent": "boundary",
+      "scenario": "With a 1.5-second declaration Chromium schedules delayed refresh using the integer part.",
+      "mode": "context",
+      "prerequisites": "The fixture supplies the named HTML or collected response.",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><meta http-equiv=\"REFRESH\" content=\"1.5;url=/target\"></head></html>"
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/content": "1.5;url=/target",
+          "/details/delay": 1,
+          "/details/targetUrl": "/target"
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "redirect-meta-refresh.decimal-zero",
+      "rule_id": "redirect-meta-refresh",
+      "intent": "boundary",
+      "scenario": "A fractional duration below one second schedules immediate refresh.",
+      "mode": "context",
+      "prerequisites": "The fixture supplies the named HTML or collected response.",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><meta http-equiv=\"REFRESH\" content=\".5;url=/target\"></head></html>"
+      },
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/content": ".5;url=/target",
+          "/details/delay": 0,
+          "/details/targetUrl": "/target"
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "redirect-http-refresh.absent",
+      "rule_id": "redirect-http-refresh",
+      "intent": "healthy",
+      "scenario": "Return an ordinary HTML document without a Refresh header.",
+      "prerequisites": "The named source response, chain or browser observations are captured for the fixture.",
+      "mode": "http",
+      "input": {
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Bicycle workshop</title></head><body><h1>Service and repairs</h1></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          }
+        }
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/pageUrl": "{{url}}"
+        },
+        "advisory": false,
+        "message_contains": "No Refresh HTTP header"
+      }
+    },
+    {
+      "case_id": "redirect-http-refresh.refresh",
+      "rule_id": "redirect-http-refresh",
+      "intent": "defect",
+      "scenario": "Return a Refresh header with an immediate destination.",
+      "prerequisites": "The named source response, chain or browser observations are captured for the fixture.",
+      "mode": "http",
+      "input": {
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Bicycle workshop</title></head><body><h1>Service and repairs</h1></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ],
+              [
+                "Refresh",
+                "0; url=/other"
+              ]
+            ]
+          }
+        }
+      },
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/delay": 0,
+          "/details/targetUrl": "/other",
+          "/details/refreshHeader": "0; url=/other"
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "redirect-javascript.ordinary-script",
+      "rule_id": "redirect-javascript",
+      "intent": "healthy",
+      "scenario": "Use an inline script that does not access navigation.",
+      "prerequisites": "The named source response, chain or browser observations are captured for the fixture.",
+      "mode": "context",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><script>const repairCount = 5;</script></head><body></body></html>"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/pageUrl": "{{url}}"
+        },
+        "advisory": false,
+        "message_contains": "No JavaScript redirects"
+      }
+    },
+    {
+      "case_id": "redirect-javascript.location-read",
+      "rule_id": "redirect-javascript",
+      "intent": "boundary",
+      "scenario": "Read the current pathname without changing location.",
+      "prerequisites": "The named source response, chain or browser observations are captured for the fixture.",
+      "mode": "context",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><script>const current = window.location.pathname;</script></head><body></body></html>"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/pageUrl": "{{url}}"
+        },
+        "advisory": false,
+        "message_contains": "No JavaScript redirects"
+      }
+    },
+    {
+      "case_id": "redirect-javascript.location-assign",
+      "rule_id": "redirect-javascript",
+      "intent": "defect",
+      "scenario": "Assign an alternate URL to window.location.",
+      "prerequisites": "The named source response, chain or browser observations are captured for the fixture.",
+      "mode": "context",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><script>window.location = \"/destination\";</script></head><body></body></html>"
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/inlineScriptCount": 1
+        },
+        "advisory": false,
+        "message_contains": "JavaScript redirect"
+      }
+    },
+    {
+      "case_id": "redirect-javascript.location-equality",
+      "rule_id": "redirect-javascript",
+      "intent": "boundary",
+      "scenario": "Strict equality reads the current href and does not assign a location.",
+      "mode": "context",
+      "prerequisites": "The fixture supplies the named HTML or collected response.",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><script>if (window.location.href === \"/overview\") document.title = \"Overview\";</script></head></html>"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/pageUrl": "{{url}}"
+        },
+        "advisory": false,
+        "message_contains": "No JavaScript redirects"
+      }
+    },
+    {
+      "case_id": "redirect-type.code-301",
+      "rule_id": "redirect-type",
+      "intent": "healthy",
+      "scenario": "Navigate a real redirect with HTTP 301 to the current article.",
+      "prerequisites": "The named source response, chain or browser observations are captured for the fixture.",
+      "mode": "http",
+      "input": {
+        "routes": {
+          "/": {
+            "status": 301,
+            "body": "",
+            "headers": [
+              [
+                "Location",
+                "/article"
+              ]
+            ]
+          },
+          "/article": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Bicycle workshop</title></head><body><h1>Service and repairs</h1></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          }
+        }
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/statusCodes": [
+            301
+          ],
+          "/details/type": "permanent"
+        },
+        "advisory": false,
+        "requests": {
+          "/article": {
+            "min": 1
+          }
+        }
+      }
+    },
+    {
+      "case_id": "redirect-type.code-302",
+      "rule_id": "redirect-type",
+      "intent": "defect",
+      "scenario": "Navigate a real redirect with HTTP 302 to the current article.",
+      "prerequisites": "The named source response, chain or browser observations are captured for the fixture.",
+      "mode": "http",
+      "input": {
+        "routes": {
+          "/": {
+            "status": 302,
+            "body": "",
+            "headers": [
+              [
+                "Location",
+                "/article"
+              ]
+            ]
+          },
+          "/article": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Bicycle workshop</title></head><body><h1>Service and repairs</h1></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          }
+        }
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/statusCodes": [
+            302
+          ],
+          "/details/type": "temporary"
+        },
+        "advisory": false,
+        "requests": {
+          "/article": {
+            "min": 1
+          }
+        }
+      }
+    },
+    {
+      "case_id": "redirect-type.code-303",
+      "rule_id": "redirect-type",
+      "intent": "boundary",
+      "scenario": "Navigate a real redirect with HTTP 303 to the current article.",
+      "prerequisites": "The named source response, chain or browser observations are captured for the fixture.",
+      "mode": "http",
+      "input": {
+        "routes": {
+          "/": {
+            "status": 303,
+            "body": "",
+            "headers": [
+              [
+                "Location",
+                "/article"
+              ]
+            ]
+          },
+          "/article": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Bicycle workshop</title></head><body><h1>Service and repairs</h1></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          }
+        }
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/statusCodes": [
+            303
+          ],
+          "/details/type": "temporary"
+        },
+        "advisory": false,
+        "requests": {
+          "/article": {
+            "min": 1
+          }
+        }
+      }
+    },
+    {
+      "case_id": "redirect-type.code-307",
+      "rule_id": "redirect-type",
+      "intent": "boundary",
+      "scenario": "Navigate a real redirect with HTTP 307 to the current article.",
+      "prerequisites": "The named source response, chain or browser observations are captured for the fixture.",
+      "mode": "http",
+      "input": {
+        "routes": {
+          "/": {
+            "status": 307,
+            "body": "",
+            "headers": [
+              [
+                "Location",
+                "/article"
+              ]
+            ]
+          },
+          "/article": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Bicycle workshop</title></head><body><h1>Service and repairs</h1></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          }
+        }
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/statusCodes": [
+            307
+          ],
+          "/details/type": "temporary"
+        },
+        "advisory": false,
+        "requests": {
+          "/article": {
+            "min": 1
+          }
+        }
+      }
+    },
+    {
+      "case_id": "redirect-type.code-308",
+      "rule_id": "redirect-type",
+      "intent": "boundary",
+      "scenario": "Navigate a real redirect with HTTP 308 to the current article.",
+      "prerequisites": "The named source response, chain or browser observations are captured for the fixture.",
+      "mode": "http",
+      "input": {
+        "routes": {
+          "/": {
+            "status": 308,
+            "body": "",
+            "headers": [
+              [
+                "Location",
+                "/article"
+              ]
+            ]
+          },
+          "/article": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Bicycle workshop</title></head><body><h1>Service and repairs</h1></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          }
+        }
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/statusCodes": [
+            308
+          ],
+          "/details/type": "permanent"
+        },
+        "advisory": false,
+        "requests": {
+          "/article": {
+            "min": 1
+          }
+        }
+      }
+    },
+    {
+      "case_id": "redirect-type.direct-response",
+      "rule_id": "redirect-type",
+      "intent": "boundary",
+      "scenario": "A 200 page has no actual redirection.",
+      "prerequisites": "The named source response, chain or browser observations are captured for the fixture.",
+      "mode": "http",
+      "input": {
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Bicycle workshop</title></head><body><h1>Service and repairs</h1></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          }
+        }
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/statusCode": 200
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "redirect-type.no-chain-record",
+      "rule_id": "redirect-type",
+      "intent": "unavailable",
+      "scenario": "A supplied response carries no redirect trace.",
+      "prerequisites": "The named source response, chain or browser observations are captured for the fixture.",
+      "mode": "context",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><title>Bicycle workshop</title></head><body><h1>Service and repairs</h1></body></html>"
+      },
+      "expected": {
+        "status": "not-measured",
+        "evidence": {
+          "/details/pageUrl": "{{url}}"
+        },
+        "advisory": false,
+        "reason": "could-not-verify"
+      }
+    },
+    {
+      "case_id": "redirect-loop.finite",
+      "rule_id": "redirect-loop",
+      "intent": "healthy",
+      "scenario": "Follow an acyclic redirect that resolves to a valid HTML document.",
+      "prerequisites": "The HTTP transport has a recorded redirect trace.",
+      "mode": "http",
+      "input": {
+        "routes": {
+          "/": {
+            "status": 301,
+            "body": "",
+            "headers": [
+              [
+                "Location",
+                "/article"
+              ]
+            ]
+          },
+          "/article": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Bicycle workshop</title></head><body><h1>Service and repairs</h1></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          }
+        }
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/chainLength": 2
+        },
+        "advisory": false,
+        "requests": {
+          "/article": {
+            "min": 1
+          }
+        }
+      }
+    },
+    {
+      "case_id": "redirect-loop.repeated-url",
+      "rule_id": "redirect-loop",
+      "intent": "defect",
+      "scenario": "Interpret an explicitly recorded A-to-B-to-A loop trace.",
+      "prerequisites": "The HTTP transport has a recorded redirect trace.",
+      "mode": "context",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><title>Bicycle workshop</title></head><body><h1>Service and repairs</h1></body></html>",
+        "redirect_chain": [
+          {
+            "url": "https://example.test/a",
+            "statusCode": 301
+          },
+          {
+            "url": "https://example.test/b",
+            "statusCode": 302
+          },
+          {
+            "url": "https://example.test/a",
+            "statusCode": 301
+          }
+        ]
+      },
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/chainLength": 3,
+          "/details/duplicateUrls": [
+            "https://example.test/a"
+          ]
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "redirect-loop.no-record",
+      "rule_id": "redirect-loop",
+      "intent": "unavailable",
+      "scenario": "A collected document is supplied without its trace.",
+      "prerequisites": "The HTTP transport has a recorded redirect trace.",
+      "mode": "context",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><title>Bicycle workshop</title></head><body><h1>Service and repairs</h1></body></html>"
+      },
+      "expected": {
+        "status": "not-measured",
+        "evidence": {
+          "/details/pageUrl": "{{url}}"
+        },
+        "advisory": false,
+        "reason": "could-not-verify"
+      }
+    },
+    {
+      "case_id": "redirect-broken.end-200",
+      "rule_id": "redirect-broken",
+      "intent": "healthy",
+      "scenario": "Follow a redirect to a destination returning HTTP 200.",
+      "prerequisites": "The named source response, chain or browser observations are captured for the fixture.",
+      "mode": "crawl",
+      "input": {
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head></head><body><a href=\"/move\">A destination</a></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/move": {
+            "status": 301,
+            "body": "",
+            "headers": [
+              [
+                "Location",
+                "/final"
+              ]
+            ]
+          },
+          "/final": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Bicycle workshop</title></head><body><h1>Service and repairs</h1></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          }
+        },
+        "target_route": "/move"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/finalStatusCode": 200,
+          "/details/chainLength": 2
+        },
+        "advisory": false,
+        "requests": {
+          "/final": {
+            "min": 1
+          }
+        }
+      },
+      "options": {
+        "max_pages": 3
+      }
+    },
+    {
+      "case_id": "redirect-broken.end-404",
+      "rule_id": "redirect-broken",
+      "intent": "defect",
+      "scenario": "Follow a redirect to a destination returning HTTP 404.",
+      "prerequisites": "The named source response, chain or browser observations are captured for the fixture.",
+      "mode": "crawl",
+      "input": {
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head></head><body><a href=\"/move\">A destination</a></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/move": {
+            "status": 301,
+            "body": "",
+            "headers": [
+              [
+                "Location",
+                "/final"
+              ]
+            ]
+          },
+          "/final": {
+            "status": 404,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Bicycle workshop</title></head><body><h1>Service and repairs</h1></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          }
+        },
+        "target_route": "/move"
+      },
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/finalStatusCode": 404,
+          "/details/chainLength": 2,
+          "/details/chain/1/url": "{{origin}}/final",
+          "/details/errorType": "client error"
+        },
+        "advisory": false,
+        "requests": {
+          "/final": {
+            "min": 1
+          }
+        }
+      },
+      "options": {
+        "max_pages": 3
+      }
+    },
+    {
+      "case_id": "redirect-broken.end-500",
+      "rule_id": "redirect-broken",
+      "intent": "defect",
+      "scenario": "Follow a redirect to a destination returning HTTP 500.",
+      "prerequisites": "The named source response, chain or browser observations are captured for the fixture.",
+      "mode": "crawl",
+      "input": {
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head></head><body><a href=\"/move\">A destination</a></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/move": {
+            "status": 301,
+            "body": "",
+            "headers": [
+              [
+                "Location",
+                "/final"
+              ]
+            ]
+          },
+          "/final": {
+            "status": 500,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Bicycle workshop</title></head><body><h1>Service and repairs</h1></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          }
+        },
+        "target_route": "/move"
+      },
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/finalStatusCode": 500,
+          "/details/chainLength": 2,
+          "/details/chain/1/url": "{{origin}}/final",
+          "/details/errorType": "server error"
+        },
+        "advisory": false,
+        "requests": {
+          "/final": {
+            "min": 1
+          }
+        }
+      },
+      "options": {
+        "max_pages": 3
+      }
+    },
+    {
+      "case_id": "redirect-broken.direct-404",
+      "rule_id": "redirect-broken",
+      "intent": "boundary",
+      "scenario": "A direct 404 was never redirected and cannot be a broken redirect.",
+      "prerequisites": "The named source response, chain or browser observations are captured for the fixture.",
+      "mode": "context",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><title>Bicycle workshop</title></head><body><h1>Service and repairs</h1></body></html>",
+        "status": 404,
+        "redirect_chain": [
+          {
+            "url": "https://example.test/",
+            "statusCode": 404
+          }
+        ]
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/finalStatusCode": 404,
+          "/details/chainLength": 1
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "redirect-broken.no-trace",
+      "rule_id": "redirect-broken",
+      "intent": "unavailable",
+      "scenario": "A supplied 200 response carries no redirect trace.",
+      "prerequisites": "The named source response, chain or browser observations are captured for the fixture.",
+      "mode": "context",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><title>Bicycle workshop</title></head><body><h1>Service and repairs</h1></body></html>"
+      },
+      "expected": {
+        "status": "not-measured",
+        "evidence": {
+          "/details/pageUrl": "{{url}}"
+        },
+        "advisory": false,
+        "reason": "could-not-verify"
+      }
+    },
+    {
+      "case_id": "redirect-case-normalization.exact",
+      "rule_id": "redirect-case-normalization",
+      "intent": "healthy",
+      "scenario": "Compare the audited path /article with the declared canonical path /article.",
+      "prerequisites": "The named source response, chain or browser observations are captured for the fixture.",
+      "mode": "context",
+      "input": {
+        "url": "https://example.test/article",
+        "html": "<!doctype html><html lang=\"en\"><head><link rel=\"canonical\" href=\"/article\"></head><body></body></html>"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/url": "https://example.test/article",
+          "/details/canonical": "https://example.test/article"
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "redirect-case-normalization.case-only",
+      "rule_id": "redirect-case-normalization",
+      "intent": "defect",
+      "scenario": "Compare the audited path /Article with the declared canonical path /article.",
+      "prerequisites": "The named source response, chain or browser observations are captured for the fixture.",
+      "mode": "context",
+      "input": {
+        "url": "https://example.test/Article",
+        "html": "<!doctype html><html lang=\"en\"><head><link rel=\"canonical\" href=\"/article\"></head><body></body></html>"
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/url": "https://example.test/Article",
+          "/details/canonical": "https://example.test/article"
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "redirect-case-normalization.different",
+      "rule_id": "redirect-case-normalization",
+      "intent": "boundary",
+      "scenario": "Compare the audited path /repair with the declared canonical path /article.",
+      "prerequisites": "The named source response, chain or browser observations are captured for the fixture.",
+      "mode": "context",
+      "input": {
+        "url": "https://example.test/repair",
+        "html": "<!doctype html><html lang=\"en\"><head><link rel=\"canonical\" href=\"/article\"></head><body></body></html>"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/url": "https://example.test/repair",
+          "/details/canonical": "https://example.test/article"
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "redirect-case-normalization.query-case-only",
+      "rule_id": "redirect-case-normalization",
+      "intent": "boundary",
+      "scenario": "Query values differ in capitalization while the path is unchanged. Query values can select different products.",
+      "mode": "context",
+      "prerequisites": "The fixture supplies the named HTML or collected response.",
+      "input": {
+        "url": "https://example.test/article?sku=ABC",
+        "html": "<!doctype html><html lang=\"en\"><head><link rel=\"canonical\" href=\"/article?sku=abc\"></head></html>"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/url": "https://example.test/article?sku=ABC",
+          "/details/canonical": "https://example.test/article?sku=abc"
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "redirect-case-normalization.escaped-octet-spelling",
+      "rule_id": "redirect-case-normalization",
+      "intent": "boundary",
+      "scenario": "Lowercase and uppercase hex characters spell the same percent-encoded path octets.",
+      "mode": "context",
+      "prerequisites": "The fixture supplies the named HTML or collected response.",
+      "input": {
+        "url": "https://example.test/%e2%82%ac",
+        "html": "<!doctype html><html lang=\"en\"><head><link rel=\"canonical\" href=\"/%E2%82%AC\"></head></html>"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/url": "https://example.test/%e2%82%ac",
+          "/details/canonical": "https://example.test/%E2%82%AC"
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "redirect-resource.secure-resources",
+      "rule_id": "redirect-resource",
+      "intent": "healthy",
+      "scenario": "Link an HTTPS stylesheet relative to the current HTTPS origin.",
+      "prerequisites": "The named source response, chain or browser observations are captured for the fixture.",
+      "mode": "context",
+      "input": {
+        "url": "https://example.test/",
+        "html": "<!doctype html><html lang=\"en\"><head><link rel=\"stylesheet\" href=\"/site.css\"></head><body></body></html>"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/pageUrl": "{{url}}"
+        },
+        "advisory": false,
+        "message_contains": "No HTTP resources"
+      }
+    },
+    {
+      "case_id": "redirect-resource.insecure-resource",
+      "rule_id": "redirect-resource",
+      "intent": "defect",
+      "scenario": "Use an explicit HTTP stylesheet within an HTTPS page.",
+      "prerequisites": "The named source response, chain or browser observations are captured for the fixture.",
+      "mode": "context",
+      "input": {
+        "url": "https://example.test/",
+        "html": "<!doctype html><html lang=\"en\"><head><link rel=\"stylesheet\" href=\"http://example.test/site.css\"></head><body></body></html>"
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/totalHttpResources": 1,
+          "/details/byType": {
+            "stylesheet": 1
+          },
+          "/details/resources": [
+            {
+              "type": "stylesheet",
+              "url": "http://example.test/site.css"
+            }
+          ]
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "redirect-resource.http-page",
+      "rule_id": "redirect-resource",
+      "intent": "not-applicable",
+      "scenario": "The document itself is served over HTTP.",
+      "prerequisites": "The named source response, chain or browser observations are captured for the fixture.",
+      "mode": "context",
+      "input": {
+        "url": "http://example.test/",
+        "html": "<!doctype html><html lang=\"en\"><head><link rel=\"stylesheet\" href=\"http://example.test/site.css\"></head><body></body></html>"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/pageUrl": "{{url}}"
+        },
+        "advisory": false,
+        "message_contains": "not HTTPS"
+      }
+    },
+    {
+      "case_id": "redirect-resource-broken.one-hop",
+      "rule_id": "redirect-resource-broken",
+      "intent": "healthy",
+      "scenario": "Chromium follows a single redirect to a locally served image.",
+      "prerequisites": "The named source response, chain or browser observations are captured for the fixture.",
+      "mode": "browser",
+      "input": {
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head></head><body><img alt=\"Diagram\" src=\"/asset-start\"></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/asset-start": {
+            "status": 302,
+            "body": "",
+            "headers": [
+              [
+                "Location",
+                "/asset-final"
+              ]
+            ]
+          },
+          "/asset-final": {
+            "status": 200,
+            "body": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 2 2\"><rect width=\"2\" height=\"2\"/></svg>",
+            "headers": [
+              [
+                "Content-Type",
+                "image/svg+xml"
+              ]
+            ]
+          }
+        }
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/redirectedCount": 1
+        },
+        "advisory": false,
+        "requests": {
+          "/asset-start": {
+            "min": 1
+          },
+          "/asset-final": {
+            "min": 1
+          }
+        },
+        "numeric_evidence": {
+          "/details/assetsChecked": {
+            "min": 2
+          }
+        }
+      }
+    },
+    {
+      "case_id": "redirect-resource-broken.adverse",
+      "rule_id": "redirect-resource-broken",
+      "intent": "defect",
+      "scenario": "Collect the adverse redirect independently from Chromium requests.",
+      "prerequisites": "The named source response, chain or browser observations are captured for the fixture.",
+      "mode": "browser",
+      "input": {
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head></head><body><img alt=\"Diagram\" src=\"/asset-start\"></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/asset-start": {
+            "status": 302,
+            "body": "",
+            "headers": [
+              [
+                "Location",
+                "/asset-final"
+              ]
+            ]
+          },
+          "/asset-final": {
+            "status": 404,
+            "body": "missing",
+            "headers": [
+              [
+                "Content-Type",
+                "text/plain"
+              ]
+            ]
+          }
+        }
+      },
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/brokenCount": 1,
+          "/details/resources/0/url": "{{origin}}/asset-final",
+          "/details/resources/0/finalStatusCode": 404
+        },
+        "advisory": false,
+        "requests": {
+          "/asset-start": {
+            "min": 1
+          },
+          "/asset-final": {
+            "min": 1
+          }
+        }
+      }
+    },
+    {
+      "case_id": "redirect-resource-broken.render-disabled",
+      "rule_id": "redirect-resource-broken",
+      "intent": "unavailable",
+      "scenario": "Run the same markup without browser collection.",
+      "prerequisites": "The named source response, chain or browser observations are captured for the fixture.",
+      "mode": "context",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head></head><body><img alt=\"Diagram\" src=\"/asset-start\"></body></html>"
+      },
+      "expected": {
+        "status": "not-measured",
+        "evidence": {
+          "/details/pageUrl": "{{url}}"
+        },
+        "advisory": false,
+        "reason": "needs-render"
+      }
+    },
+    {
+      "case_id": "redirect-resource-chain.one-hop",
+      "rule_id": "redirect-resource-chain",
+      "intent": "healthy",
+      "scenario": "Chromium follows a single redirect to a locally served image.",
+      "prerequisites": "The named source response, chain or browser observations are captured for the fixture.",
+      "mode": "browser",
+      "input": {
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head></head><body><img alt=\"Diagram\" src=\"/asset-start\"></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/asset-start": {
+            "status": 302,
+            "body": "",
+            "headers": [
+              [
+                "Location",
+                "/asset-final"
+              ]
+            ]
+          },
+          "/asset-final": {
+            "status": 200,
+            "body": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 2 2\"><rect width=\"2\" height=\"2\"/></svg>",
+            "headers": [
+              [
+                "Content-Type",
+                "image/svg+xml"
+              ]
+            ]
+          }
+        }
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/singleHopRedirects": 1
+        },
+        "advisory": false,
+        "requests": {
+          "/asset-start": {
+            "min": 1
+          },
+          "/asset-final": {
+            "min": 1
+          }
+        },
+        "numeric_evidence": {
+          "/details/assetsChecked": {
+            "min": 2
+          }
+        }
+      }
+    },
+    {
+      "case_id": "redirect-resource-chain.adverse",
+      "rule_id": "redirect-resource-chain",
+      "intent": "defect",
+      "scenario": "Collect the adverse redirect independently from Chromium requests.",
+      "prerequisites": "The named source response, chain or browser observations are captured for the fixture.",
+      "mode": "browser",
+      "input": {
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head></head><body><img alt=\"Diagram\" src=\"/asset-start\"></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/asset-start": {
+            "status": 302,
+            "body": "",
+            "headers": [
+              [
+                "Location",
+                "/asset-mid"
+              ]
+            ]
+          },
+          "/asset-mid": {
+            "status": 302,
+            "body": "",
+            "headers": [
+              [
+                "Location",
+                "/asset-final"
+              ]
+            ]
+          },
+          "/asset-final": {
+            "status": 200,
+            "body": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 2 2\"><rect width=\"2\" height=\"2\"/></svg>",
+            "headers": [
+              [
+                "Content-Type",
+                "image/svg+xml"
+              ]
+            ]
+          }
+        }
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/chainedCount": 1,
+          "/details/resources/0/url": "{{origin}}/asset-final",
+          "/details/resources/0/chainLength": 2
+        },
+        "advisory": false,
+        "requests": {
+          "/asset-start": {
+            "min": 1
+          },
+          "/asset-mid": {
+            "min": 1
+          },
+          "/asset-final": {
+            "min": 1
+          }
+        }
+      }
+    },
+    {
+      "case_id": "redirect-resource-chain.direct",
+      "rule_id": "redirect-resource-chain",
+      "intent": "boundary",
+      "scenario": "A working image requested directly has zero redirect hops.",
+      "prerequisites": "The named source response, chain or browser observations are captured for the fixture.",
+      "mode": "browser",
+      "input": {
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head></head><body><img alt=\"Diagram\" src=\"/asset-start\"></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/asset-start": {
+            "status": 200,
+            "body": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 2 2\"><rect width=\"2\" height=\"2\"/></svg>",
+            "headers": [
+              [
+                "Content-Type",
+                "image/svg+xml"
+              ]
+            ]
+          }
+        }
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/singleHopRedirects": 0
+        },
+        "advisory": false,
+        "requests": {
+          "/asset-start": {
+            "min": 1
+          }
+        }
+      }
+    },
+    {
+      "case_id": "redirect-resource-chain.render-disabled",
+      "rule_id": "redirect-resource-chain",
+      "intent": "unavailable",
+      "scenario": "Run the same markup without browser collection.",
+      "prerequisites": "The named source response, chain or browser observations are captured for the fixture.",
+      "mode": "context",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head></head><body><img alt=\"Diagram\" src=\"/asset-start\"></body></html>"
+      },
+      "expected": {
+        "status": "not-measured",
+        "evidence": {
+          "/details/pageUrl": "{{url}}"
+        },
+        "advisory": false,
+        "reason": "needs-render"
+      }
+    },
+    {
+      "case_id": "redirect-resource-loop.one-hop",
+      "rule_id": "redirect-resource-loop",
+      "intent": "healthy",
+      "scenario": "Chromium follows a single redirect to a locally served image.",
+      "prerequisites": "The named source response, chain or browser observations are captured for the fixture.",
+      "mode": "browser",
+      "input": {
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head></head><body><img alt=\"Diagram\" src=\"/asset-start\"></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/asset-start": {
+            "status": 302,
+            "body": "",
+            "headers": [
+              [
+                "Location",
+                "/asset-final"
+              ]
+            ]
+          },
+          "/asset-final": {
+            "status": 200,
+            "body": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 2 2\"><rect width=\"2\" height=\"2\"/></svg>",
+            "headers": [
+              [
+                "Content-Type",
+                "image/svg+xml"
+              ]
+            ]
+          }
+        }
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {},
+        "advisory": false,
+        "requests": {
+          "/asset-start": {
+            "min": 1
+          },
+          "/asset-final": {
+            "min": 1
+          }
+        },
+        "numeric_evidence": {
+          "/details/assetsChecked": {
+            "min": 2
+          }
+        }
+      }
+    },
+    {
+      "case_id": "redirect-resource-loop.adverse",
+      "rule_id": "redirect-resource-loop",
+      "intent": "defect",
+      "scenario": "Collect the adverse redirect independently from Chromium requests.",
+      "prerequisites": "The named source response, chain or browser observations are captured for the fixture.",
+      "mode": "browser",
+      "input": {
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head></head><body><img alt=\"Diagram\" src=\"/asset-start\"></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/asset-start": {
+            "status": 302,
+            "body": "",
+            "headers": [
+              [
+                "Location",
+                "/asset-next"
+              ]
+            ]
+          },
+          "/asset-next": {
+            "status": 302,
+            "body": "",
+            "headers": [
+              [
+                "Location",
+                "/asset-start"
+              ]
+            ]
+          }
+        }
+      },
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/resources/0/url": "{{origin}}/asset-start",
+          "/details/resources/0/chainLength": 1
+        },
+        "advisory": false,
+        "requests": {
+          "/asset-start": {
+            "min": 1
+          },
+          "/asset-next": {
+            "min": 1
+          }
+        }
+      }
+    },
+    {
+      "case_id": "redirect-resource-loop.render-disabled",
+      "rule_id": "redirect-resource-loop",
+      "intent": "unavailable",
+      "scenario": "Run the same markup without browser collection.",
+      "prerequisites": "The named source response, chain or browser observations are captured for the fixture.",
+      "mode": "context",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head></head><body><img alt=\"Diagram\" src=\"/asset-start\"></body></html>"
+      },
+      "expected": {
+        "status": "not-measured",
+        "evidence": {
+          "/details/pageUrl": "{{url}}"
+        },
+        "advisory": false,
+        "reason": "needs-render"
+      }
+    },
+    {
+      "case_id": "redirect-loop.local-crawl",
+      "rule_id": "redirect-loop",
+      "intent": "defect",
+      "scenario": "A valid entry links to a URL that redirects to a second URL and back to the first.",
+      "prerequisites": "The HTTP transport has a recorded redirect trace.",
+      "mode": "crawl",
+      "input": {
+        "target_route": "/loop-a",
+        "routes": {
+          "/": {
+            "body": "<!doctype html><html><head><title>Workshop index</title></head><body><a href=\"/loop-a\">Workshop manual</a></body></html>"
+          },
+          "/loop-a": {
+            "status": 301,
+            "headers": [
+              [
+                "Location",
+                "/loop-b"
+              ]
+            ]
+          },
+          "/loop-b": {
+            "status": 302,
+            "headers": [
+              [
+                "Location",
+                "/loop-a"
+              ]
+            ]
+          }
+        }
+      },
+      "expected": {
+        "status": "fail",
+        "advisory": false,
+        "evidence": {
+          "/details/chainLength": 3,
+          "/details/duplicateUrls": [
+            "{{origin}}/loop-a"
+          ],
+          "/details/chain/1/url": "{{origin}}/loop-b"
+        },
+        "requests": {
+          "/loop-a": {
+            "min": 1,
+            "max": 1
+          },
+          "/loop-b": {
+            "min": 1,
+            "max": 1
+          }
+        }
+      },
+      "options": {
+        "max_pages": 3
+      }
+    },
+    {
+      "case_id": "redirect-resource-broken.assets-unavailable",
+      "rule_id": "redirect-resource-broken",
+      "intent": "unavailable",
+      "scenario": "A rendered HTML snapshot exists, but browser resource observations were not collected.",
+      "prerequisites": "The named source response, chain or browser observations are captured for the fixture.",
+      "mode": "context",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head></head><body><img alt=\"Diagram\" src=\"/asset-start\"></body></html>",
+        "rendered_html": "<!doctype html><html lang=\"en\"><head></head><body><img alt=\"Diagram\" src=\"/asset-start\"></body></html>"
+      },
+      "expected": {
+        "status": "not-measured",
+        "evidence": {
+          "/details/pageUrl": "{{url}}"
+        },
+        "advisory": false,
+        "reason": "could-not-verify"
+      }
+    },
+    {
+      "case_id": "redirect-resource-loop.assets-unavailable",
+      "rule_id": "redirect-resource-loop",
+      "intent": "unavailable",
+      "scenario": "A rendered HTML snapshot exists, but browser resource observations were not collected.",
+      "prerequisites": "The named source response, chain or browser observations are captured for the fixture.",
+      "mode": "context",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head></head><body><img alt=\"Diagram\" src=\"/asset-start\"></body></html>",
+        "rendered_html": "<!doctype html><html lang=\"en\"><head></head><body><img alt=\"Diagram\" src=\"/asset-start\"></body></html>"
+      },
+      "expected": {
+        "status": "not-measured",
+        "evidence": {
+          "/details/pageUrl": "{{url}}"
+        },
+        "advisory": false,
+        "reason": "could-not-verify"
+      }
+    },
+    {
+      "case_id": "redirect-resource-chain.assets-unavailable",
+      "rule_id": "redirect-resource-chain",
+      "intent": "unavailable",
+      "scenario": "A rendered HTML snapshot exists, but browser resource observations were not collected.",
+      "prerequisites": "The named source response, chain or browser observations are captured for the fixture.",
+      "mode": "context",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head></head><body><img alt=\"Diagram\" src=\"/asset-start\"></body></html>",
+        "rendered_html": "<!doctype html><html lang=\"en\"><head></head><body><img alt=\"Diagram\" src=\"/asset-start\"></body></html>"
+      },
+      "expected": {
+        "status": "not-measured",
+        "evidence": {
+          "/details/pageUrl": "{{url}}"
+        },
+        "advisory": false,
+        "reason": "could-not-verify"
+      }
+    }
+  ]
+}

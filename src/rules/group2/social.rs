@@ -1,7 +1,7 @@
 use super::*;
 fn og(ctx: &Context, key: &str) -> Option<(String, String)> {
     for attr in ["property", "name"] {
-        let selector = format!("meta[{attr}=\"{key}\"]");
+        let selector = format!("head meta[{attr}=\"{key}\"]");
         if ctx.count(&selector) > 0 {
             return Some((
                 ctx.attr(&selector, "content")
@@ -14,20 +14,112 @@ fn og(ctx: &Context, key: &str) -> Option<(String, String)> {
     }
     None
 }
-fn url_normalized(s: &str) -> String {
-    if let Ok(mut u) = url::Url::parse(s) {
-        u.set_fragment(None);
-        let _ = u.set_username("");
-        let _ = u.set_password(None);
-        let path = u.path().to_owned();
-        if path.len() > 1 && path.ends_with('/') {
-            u.set_path(&path[..path.len() - 1]);
+
+fn primary_image_dimensions(ctx: &Context, attribute: &str) -> [Option<String>; 2] {
+    let mut dimensions = [None, None];
+    let mut attached = false;
+    for meta in ctx.select("head meta[property], head meta[name]") {
+        let element = meta.value();
+        let key = element
+            .attr("property")
+            .or_else(|| element.attr("name"))
+            .unwrap_or("");
+        if key == "og:image" && !attached && element.attr(attribute) == Some("og:image") {
+            attached = true;
+        } else if attached {
+            let index = match key {
+                "og:image:width" => 0,
+                "og:image:height" => 1,
+                key if key.starts_with("og:image:") => continue,
+                _ => break,
+            };
+            if dimensions[index].is_none() {
+                dimensions[index] = element
+                    .attr("content")
+                    .map(str::trim)
+                    .filter(|value| !value.is_empty())
+                    .map(str::to_owned);
+            }
         }
-        u.to_string()
-    } else {
-        s.to_lowercase()
+    }
+    dimensions
+}
+fn canonical_identity(mut url: url::Url) -> Option<url::Url> {
+    if !matches!(url.scheme(), "http" | "https")
+        || url.host_str().is_none()
+        || !url.username().is_empty()
+        || url.password().is_some()
+    {
+        return None;
+    }
+    url.set_fragment(None);
+    Some(url)
+}
+
+fn compare_canonical(ctx: &Context) -> Value {
+    let id = "social-og-url-canonical";
+    let share = og(ctx, "og:url")
+        .map(|(value, _)| value)
+        .filter(|v| !v.is_empty());
+    let canonical = ctx
+        .attr("head link[rel=canonical]", "href")
+        .map(|value| value.trim().to_owned())
+        .filter(|value| !value.is_empty());
+    match (share, canonical) {
+        (None, None) => warn(
+            id,
+            "Add og:url and a canonical URL for a consistent share identifier",
+            json!({"hasOgUrl":false,"hasCanonical":false}),
+        ),
+        (None, Some(canonical)) => fail(
+            id,
+            format!("Missing og:url. The declared canonical is {canonical}"),
+            json!({"hasOgUrl":false,"hasCanonical":true,"canonical":canonical}),
+        ),
+        (Some(share), None) => warn(
+            id,
+            "og:url exists but no canonical URL is available for comparison",
+            json!({"hasOgUrl":true,"hasCanonical":false,"ogUrl":share}),
+        ),
+        (Some(share), Some(canonical)) => {
+            let share_url = url::Url::parse(&share).ok().and_then(canonical_identity);
+            let canonical_url = ctx
+                .document_url()
+                .join(&canonical)
+                .ok()
+                .and_then(canonical_identity);
+            let mut details =
+                json!({"hasOgUrl":true,"hasCanonical":true,"ogUrl":share,"canonical":canonical});
+            match (share_url, canonical_url) {
+                (Some(share_url), Some(canonical_url)) if share_url == canonical_url => {
+                    details["match"] = json!(true);
+                    pass(id, "og:url matches canonical URL", details)
+                }
+                (Some(share_url), Some(canonical_url)) => {
+                    details["match"] = json!(false);
+                    details["normalizedOgUrl"] = json!(share_url);
+                    details["normalizedCanonical"] = json!(canonical_url);
+                    fail(
+                        id,
+                        format!("og:url ({share}) does not match canonical URL ({canonical})"),
+                        details,
+                    )
+                }
+                (share_url, canonical_url) => {
+                    details["match"] = json!(false);
+                    details["invalidOgUrl"] = json!(share_url.is_none());
+                    details["invalidCanonical"] = json!(canonical_url.is_none());
+                    fail(
+                        id,
+                        "A declared share or canonical URL cannot identify an HTTP or HTTPS page",
+                        details,
+                    )
+                }
+            }
+        }
     }
 }
+
 fn og_rule(ctx: &Context, key: &str, label: &str, field: &str, is_url: bool) -> Value {
     let id = format!("social-{}", key.replace(':', "-"));
     let Some((value, attr)) = og(ctx, key) else {
@@ -85,7 +177,7 @@ pub(super) fn run(ctx: &Context) -> Vec<Value> {
         og_rule(ctx, "og:url", "Open Graph URL", "ogUrl", true),
     ];
     let card = ctx
-        .attr("meta[name=\"twitter:card\"]", "content")
+        .attr("head meta[name=\"twitter:card\"]", "content")
         .map(|s| s.trim().to_owned());
     let valid = ["summary", "summary_large_image", "app", "player"];
     out.push(match card {
@@ -113,14 +205,9 @@ pub(super) fn run(ctx: &Context) -> Vec<Value> {
             json!({"found":true,"twitterCard":v,"isValidType":true}),
         ),
     });
-    let og_url = og(ctx, "og:url").map(|v| v.0).filter(|s| !s.is_empty());
-    let canonical = ctx
-        .attr("link[rel=\"canonical\"]", "href")
-        .map(|s| s.trim().to_owned())
-        .filter(|s| !s.is_empty());
-    out.push(match (og_url,canonical){(None,None)=>warn("social-og-url-canonical","Neither og:url nor canonical URL found - add both for consistent SEO signals",json!({"hasOgUrl":false,"hasCanonical":false})),(None,Some(c))=>fail("social-og-url-canonical",format!("Missing og:url - should match canonical: {c}"),json!({"hasOgUrl":false,"hasCanonical":true,"canonical":c})),(Some(o),None)=>warn("social-og-url-canonical","og:url exists but no canonical URL to compare against",json!({"hasOgUrl":true,"hasCanonical":false,"ogUrl":o})),(Some(o),Some(c))=>{let no=url_normalized(&o);let nc=url_normalized(&c);if no==nc{pass("social-og-url-canonical","og:url matches canonical URL",json!({"hasOgUrl":true,"hasCanonical":true,"ogUrl":o,"canonical":c,"match":true}))}else{fail("social-og-url-canonical",format!("og:url ({o}) does not match canonical URL ({c})"),json!({"hasOgUrl":true,"hasCanonical":true,"ogUrl":o,"canonical":c,"normalizedOgUrl":no,"normalizedCanonical":nc,"match":false}))}}});
+    out.push(compare_canonical(ctx));
     let mut values: Vec<(String, Vec<String>)> = vec![];
-    for e in ctx.select("meta[property],meta[name]") {
+    for e in ctx.select("head meta[property],head meta[name]") {
         let k = e
             .value()
             .attr("property")
@@ -150,7 +237,7 @@ pub(super) fn run(ctx: &Context) -> Vec<Value> {
         .collect();
     out.push(if values.is_empty(){not_measured("social-meta-multiple","No Open Graph or Twitter tags on this page",Value::Null,"not-applicable")}else if conflicting.is_empty(){pass("social-meta-multiple","Each social property has one value",json!({"properties":values.len()}))}else{warn("social-meta-multiple",format!("Declared more than once with different values: {}",conflicting.iter().map(|v|v["property"].as_str().unwrap_or("")).collect::<Vec<_>>().join(", ")),json!({"conflicting":conflicting,"recommendation":"Keep one tag per property; platforms pick differently when there are several."}))});
     let names = ctx
-        .select("meta[name]")
+        .select("head meta[name]")
         .iter()
         .filter(|e| {
             e.value()
@@ -161,7 +248,7 @@ pub(super) fn run(ctx: &Context) -> Vec<Value> {
         })
         .count();
     let props: Vec<_> = ctx
-        .select("meta[property]")
+        .select("head meta[property]")
         .iter()
         .filter_map(|e| e.value().attr("property").map(str::to_lowercase))
         .filter(|s| s.starts_with("twitter:"))
@@ -175,9 +262,9 @@ pub(super) fn run(ctx: &Context) -> Vec<Value> {
 }
 fn share_buttons(ctx: &Context) -> Value {
     let patterns = [
-        ("Facebook", r"facebook\.com/share"),
+        ("Facebook", r"facebook\.com/(?:share|sharer|dialog/share)"),
         ("Twitter/X", r"(?:twitter|x)\.com/(?:intent/tweet|share)"),
-        ("LinkedIn", r"linkedin\.com/share"),
+        ("LinkedIn", r"linkedin\.com/(?:share|sharing/share-offsite)"),
         ("Pinterest", r"pinterest\.com/pin/create"),
         ("Reddit", r"reddit\.com/submit"),
         ("WhatsApp", r"(?:wa\.me/|whatsapp\.com/send)"),
@@ -186,10 +273,26 @@ fn share_buttons(ctx: &Context) -> Value {
     ];
     let mut platforms = vec![];
     let mut links = vec![];
+    let document_url = ctx.document_url();
     for e in ctx.select("a[href]") {
         let href = e.value().attr("href").unwrap_or("");
+        let Ok(url) = document_url.join(href) else {
+            continue;
+        };
+        let candidate = match url.scheme() {
+            "http" | "https" => {
+                let host = url.host_str().unwrap_or("");
+                let host = host
+                    .strip_prefix("www.")
+                    .or_else(|| host.strip_prefix("m."))
+                    .unwrap_or(host);
+                format!("{host}{}", url.path())
+            }
+            "mailto" => url.to_string(),
+            _ => continue,
+        };
         for (p, r) in patterns {
-            if re(&format!("(?i){r}")).is_match(href) {
+            if re(&format!("(?i)^{r}")).is_match(&candidate) {
                 if !platforms.contains(&p) {
                     platforms.push(p)
                 }
@@ -504,11 +607,13 @@ fn share_images(ctx: &Context) -> Vec<Value> {
     if !reachable && !size_enabled {
         return vec![];
     }
-    let dimensions = [og(ctx, "og:image:width"), og(ctx, "og:image:height")]
+    let primary_image = og(ctx, "og:image").filter(|(value, _)| !value.is_empty());
+    let [width, height] = primary_image.as_ref().map_or([None, None], |(_, attr)| {
+        primary_image_dimensions(ctx, attr)
+    });
+    let dimensions = [width.as_ref(), height.as_ref()]
         .into_iter()
         .flatten()
-        .map(|v| v.0)
-        .filter(|s| !s.is_empty())
         .collect::<Vec<_>>();
     let need_size = size_enabled
         && !dimensions.is_empty()
@@ -516,7 +621,7 @@ fn share_images(ctx: &Context) -> Vec<Value> {
             .iter()
             .all(|v| v.parse::<u32>().is_ok_and(|n| n > 0));
     let mut images = vec![];
-    if let Some((s, _)) = og(ctx, "og:image") {
+    if let Some((s, _)) = primary_image {
         if let Some(u) = ctx
             .resolve(&s)
             .filter(|u| ["http", "https"].contains(&u.scheme()))
@@ -524,8 +629,8 @@ fn share_images(ctx: &Context) -> Vec<Value> {
             images.push(("og:image", u.to_string(), false))
         }
     }
-    let twitter=ctx.attr("meta[name=\"twitter:image\" i],meta[property=\"twitter:image\" i],meta[name=\"twitter:image:src\" i]","content");
-    if let Some(s) = twitter {
+    let twitter=ctx.attr("head meta[name=\"twitter:image\" i],head meta[property=\"twitter:image\" i],head meta[name=\"twitter:image:src\" i]","content");
+    if let Some(s) = twitter.filter(|value| !value.trim().is_empty()) {
         if let Some(u) = ctx
             .resolve(s.trim())
             .filter(|u| ["http", "https"].contains(&u.scheme()))
@@ -533,7 +638,7 @@ fn share_images(ctx: &Context) -> Vec<Value> {
             if !images.iter().any(|(_, s, _)| s == u.as_str()) {
                 let square = ctx
                     .attr(
-                        "meta[name=\"twitter:card\" i],meta[property=\"twitter:card\" i]",
+                        "head meta[name=\"twitter:card\" i],head meta[property=\"twitter:card\" i]",
                         "content",
                     )
                     .is_some_and(|s| s.trim().eq_ignore_ascii_case("summary"));
@@ -593,19 +698,23 @@ fn share_images(ctx: &Context) -> Vec<Value> {
                     d["width"] = json!(w);
                     d["height"] = json!(h)
                 }
+                let mime = ct.split(';').next().unwrap_or("").trim().to_lowercase();
+                let recognizable_image =
+                    fmt != "unknown" && (mime.is_empty() || mime.starts_with("image/"));
                 if *role == "og:image" {
-                    og_size = Some((url.clone(), shape, fmt.to_owned(), f.status));
+                    let measurable = [200, 206].contains(&f.status) && recognizable_image;
+                    og_size = Some((
+                        url.clone(),
+                        if measurable { shape } else { None },
+                        fmt.to_owned(),
+                        f.status,
+                    ));
                 }
                 let label = format!("{role} {url}");
                 if ![200, 206].contains(&f.status) {
                     failures.push(format!("{label} cannot be loaded (HTTP {})", f.status));
                 } else {
-                    let mime = ct.split(';').next().unwrap_or("").trim().to_lowercase();
-                    if if mime.is_empty() {
-                        fmt == "unknown"
-                    } else {
-                        !mime.starts_with("image/")
-                    } {
+                    if !recognizable_image {
                         failures.push(format!(
                             "{label} is not an image (served as {})",
                             if mime.is_empty() {
@@ -624,10 +733,10 @@ fn share_images(ctx: &Context) -> Vec<Value> {
                             }
                         }
                         if let Some((w, h)) = shape {
-                            let (minw, minh, goodw, goodh, ratio) = if *square {
-                                (144, 144, 144, 144, 1.)
+                            let (minw, minh, goodw, goodh, ratio_percent) = if *square {
+                                (144, 144, 144, 144, 100)
                             } else {
-                                (600, 315, 1200, 630, 1.91)
+                                (600, 315, 1200, 630, 191)
                             };
                             if w < minw || h < minh {
                                 failures.push(format!(
@@ -638,8 +747,11 @@ fn share_images(ctx: &Context) -> Vec<Value> {
                                     "{label} is {w}×{h}; {goodw}×{goodh} displays sharply"
                                 ))
                             }
-                            let r = w as f64 / h as f64;
-                            if (r - ratio).abs() / ratio > 0.05 {
+                            let expected_ratio = i64::from(h) * ratio_percent;
+                            let actual_ratio = i64::from(w) * 100;
+                            if (actual_ratio - expected_ratio).abs() * 100 > expected_ratio * 5 {
+                                let r = f64::from(w) / f64::from(h);
+                                let ratio = ratio_percent as f64 / 100.;
                                 warnings
                                     .push(format!("{label} is {r:.2}:1; cards crop to {ratio}:1"))
                             }
@@ -700,12 +812,6 @@ fn share_images(ctx: &Context) -> Vec<Value> {
             json!({"images":details}),
         )
     };
-    let width = og(ctx, "og:image:width")
-        .map(|v| v.0)
-        .filter(|s| !s.is_empty());
-    let height = og(ctx, "og:image:height")
-        .map(|v| v.0)
-        .filter(|s| !s.is_empty());
     let size = if !images.iter().any(|(r, _, _)| *r == "og:image") {
         not_measured(
             "social-og-image-size",

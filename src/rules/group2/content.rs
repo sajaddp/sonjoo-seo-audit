@@ -194,7 +194,7 @@ fn widths(title: &str, desc: &str) -> Vec<Value> {
         }
         let width = pixel_width(text);
         let mut d = json!({field:text,"estimatedWidth":width,"characterCount":length(text),"thresholds":{"good":good,"warn":warn_width}});
-        out.push(if width>warn_width{d["impact"]=json!(if field=="title"{"Truncated titles hide important keywords and reduce click-through rates in search results"}else{"Truncated descriptions lose the call-to-action and may reduce click-through rates"});d["recommendation"]=json!(if field=="title"{"Shorten the title to fit within 580px. Move the most important keywords to the beginning."}else{"Shorten the description to fit within 920px (~155 characters). Place the most compelling information first."});fail(id,format!("{label} will be truncated in SERP: estimated {width}px (max ~{good}px)"),d)}else if width>good{d["impact"]=json!(if field=="title"{"Title is borderline and may be truncated depending on the exact font rendering"}else{"Description is borderline and may be truncated depending on exact font rendering"});d["recommendation"]=json!(if field=="title"{"Consider trimming a few characters to ensure the title displays fully in search results"}else{"Consider trimming a few characters to ensure the description displays fully in search results"});warn(id,format!("{label} may be truncated in SERP: estimated {width}px (max ~{good}px)"),d)}else{pass(id,format!("{label} fits within SERP display: estimated {width}px"),d)});
+        out.push(if width>warn_width{d["impact"]=json!(if field=="title"{"Long titles may display partially depending on the search query and device"}else{"Long descriptions may display partially depending on the search query and device"});d["recommendation"]=json!(if field=="title"{"Shorten the title to fit within 580px. Move the most important keywords to the beginning."}else{"Shorten the description to fit within 920px (~155 characters). Place the most compelling information first."});fail(id,format!("{label} exceeds Sonjoo’s estimated width budget: {width}px (target {good}px)"),d)}else if width>good{d["impact"]=json!(if field=="title"{"Title is borderline and may be truncated depending on the exact font rendering"}else{"Description is borderline and may be truncated depending on exact font rendering"});d["recommendation"]=json!(if field=="title"{"Consider trimming a few characters to ensure the title displays fully in search results"}else{"Consider trimming a few characters to ensure the description displays fully in search results"});warn(id,format!("{label} may be truncated in SERP: estimated {width}px (max ~{good}px)"),d)}else{pass(id,format!("{label} meets Sonjoo’s estimated width budget: {width}px"),d)});
     }
     out
 }
@@ -223,20 +223,19 @@ fn reading(ctx: &Context, main: &str) -> Value {
     let language = ctx
         .attr("html", "lang")
         .or_else(|| ctx.attr("html", "xml:lang"));
-    let english = language
+    let parsed_language = language
         .as_deref()
-        .and_then(|tag| tag.trim().parse::<icu_locale::LanguageIdentifier>().ok())
-        .is_some_and(|tag| tag.language.as_str() == "en");
-    if !english {
+        .and_then(|tag| tag.trim().parse::<icu_locale::LanguageIdentifier>().ok());
+    if !parsed_language
+        .as_ref()
+        .is_some_and(|tag| tag.language.as_str() == "en")
+    {
         return not_measured(
             "content-reading-level",
             "Flesch Reading Ease requires an English language declaration",
             json!({"language":language,"method":"Flesch Reading Ease"}),
-            if language
-                .as_deref()
-                .is_some_and(|tag| !tag.trim().is_empty())
-            {
-                "unsupported"
+            if parsed_language.is_some() {
+                "not-applicable"
             } else {
                 "could-not-verify"
             },
@@ -248,9 +247,9 @@ fn reading(ctx: &Context, main: &str) -> Value {
         .collect();
     let n = words.len();
     let sentences = main
-        .unicode_sentences()
-        .filter(|sentence| sentence.chars().any(char::is_alphabetic))
-        .count()
+        .split_sentence_bounds()
+        .map(|sentence| usize::from(sentence.chars().any(char::is_alphabetic)))
+        .sum::<usize>()
         .max(1);
     if n < 50 {
         return not_measured(
@@ -260,10 +259,15 @@ fn reading(ctx: &Context, main: &str) -> Value {
             "not-applicable",
         );
     }
-    let score = (206.835
-        - 1.015 * n as f64 / sentences as f64
-        - 84.6 * words.iter().map(|w| syllables(w)).sum::<usize>() as f64 / n as f64)
-        .clamp(0., 100.);
+    // Keep the decimal coefficients exact until division so an exact score on
+    // a policy boundary cannot cross that boundary due to floating rounding.
+    let word_count = n as i128;
+    let sentence_count = sentences as i128;
+    let syllable_count = words.iter().map(|w| syllables(w)).sum::<usize>() as i128;
+    let numerator = 206_835 * word_count * sentence_count
+        - 1_015 * word_count * word_count
+        - 84_600 * syllable_count * sentence_count;
+    let score = (numerator as f64 / (1_000 * word_count * sentence_count) as f64).clamp(0., 100.);
     let rounded = (score * 10.).round() / 10.;
     let label = if score >= 90. {
         "Very Easy (5th grade)"
@@ -530,7 +534,8 @@ fn broken_html(ctx: &Context) -> Value {
             issues.push(json!({"type":"duplicate-id","element":format!("#{id}"),"details":format!("ID \"{id}\" appears {n} times (IDs must be unique)")}))
         }
     }
-    for inline in ["a", "span", "em", "strong", "b", "i", "label"] {
+    // HTML's transparent anchor content model can contain flow content.
+    for inline in ["span", "em", "strong", "b", "i", "label"] {
         for block in [
             "div", "p", "section", "article", "ul", "ol", "table", "form",
         ] {
@@ -543,17 +548,6 @@ fn broken_html(ctx: &Context) -> Value {
     let n = ctx.count("img:not([src]),img[src='']");
     if n > 0 {
         issues.push(json!({"type":"missing-attribute","element":"<img>","details":format!("{n} image(s) without src attribute")}))
-    }
-    let n = ctx
-        .select("a:not([href]),a[href='']")
-        .iter()
-        .filter(|e| {
-            e.value().attr("name").unwrap_or("").is_empty()
-                && e.value().attr("id").unwrap_or("").is_empty()
-        })
-        .count();
-    if n > 0 {
-        issues.push(json!({"type":"missing-attribute","element":"<a>","details":format!("{n} anchor(s) without href attribute")}))
     }
     for e in ctx.select("h1,h2,h3,h4,h5,h6") {
         if text(e).is_empty() {
@@ -703,7 +697,7 @@ fn mime(ctx: &Context) -> Value {
     let low = ct.to_lowercase();
     let parts: Vec<_> = low.split(';').map(str::trim).collect();
     let mime = parts[0];
-    if !mime.contains("text/html") && !mime.contains("application/xhtml+xml") {
+    if !matches!(mime, "text/html" | "application/xhtml+xml") {
         return fail(
             "content-mime-type",
             format!("Incorrect MIME type: {mime}"),
@@ -712,9 +706,16 @@ fn mime(ctx: &Context) -> Value {
     }
     let header = parts
         .iter()
-        .find_map(|p| p.strip_prefix("charset="))
-        .map(str::trim);
-    let meta = if header.is_none() {
+        .skip(1)
+        .filter_map(|parameter| parameter.split_once('='))
+        .find_map(|(key, value)| {
+            let value = value.trim();
+            (key.trim() == "charset" && !value.trim_matches(['"', '\'']).trim().is_empty())
+                .then_some(value)
+        });
+    let meta = if header.is_none()
+        && ctx.count("head meta[charset],head meta[http-equiv='content-type' i]") > 0
+    {
         let bytes = &ctx.html.as_bytes()[..ctx.html.len().min(1024)];
         let head = String::from_utf8_lossy(bytes);
         re("(?i)<meta\\b[^>]*>").find_iter(&head).find_map(|m| {
@@ -828,7 +829,11 @@ fn shipped_text(ctx: &Context) -> Vec<Value> {
         .map(|s| truncate(&s.split_whitespace().collect::<Vec<_>>().join(" "), 80))
         .collect();
     out.push(if !templates.is_empty(){fail("content-placeholder-text",format!("Visible text contains unrendered template syntax: {}",templates.join("; ")),json!({"templates":templates,"notes":notes,"recommendation":"Render the template before the page is served. A visitor should not see {{ }}, {% %}, or [object Object]."}))}else if !notes.is_empty(){warn("content-placeholder-text",format!("Visible text contains author notes: {}",notes.join("; ")),json!({"templates":templates,"notes":notes,"recommendation":"Remove TODO and FIXME notes from published copy."}))}else{pass("content-placeholder-text","No template leftovers or author notes in visible text",json!({"templates":[],"notes":[]}))});
-    let year = chrono::Datelike::year(&chrono::Utc::now());
+    let measured_at = ctx
+        .now
+        .and_then(|timestamp| chrono::DateTime::from_timestamp(timestamp, 0))
+        .unwrap_or_else(chrono::Utc::now);
+    let year = chrono::Datelike::year(&measured_at);
     let footer = ctx
         .select("footer,[role=contentinfo]")
         .iter()
@@ -1494,7 +1499,7 @@ mod unicode_tests {
         let rule = |id: &str| rules.iter().find(|row| row["ruleId"] == id).unwrap();
         assert_eq!(rule("content-word-count")["details"]["wordCount"], 6);
         assert_eq!(rule("content-keyword-stuffing")["details"]["totalWords"], 6);
-        assert_eq!(rule("content-reading-level")["reason"], "unsupported");
+        assert_eq!(rule("content-reading-level")["reason"], "not-applicable");
     }
 
     #[test]
@@ -1521,7 +1526,10 @@ mod unicode_tests {
             reading(&page("lang=en"), "Too short.")["status"],
             "not-measured"
         );
-        assert_eq!(reading(&page("lang=ru"), &sample)["reason"], "unsupported");
+        assert_eq!(
+            reading(&page("lang=ru"), &sample)["reason"],
+            "not-applicable"
+        );
         assert_eq!(reading(&page(""), &sample)["reason"], "could-not-verify");
     }
 

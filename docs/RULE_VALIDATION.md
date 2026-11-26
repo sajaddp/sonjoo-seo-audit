@@ -1,6 +1,6 @@
 # Sonjoo SEO Test Lab — Independent Rule Validation Specification
 
-Status: Proposed (P0; release-blocking completion milestone)
+Status: Implementation in progress (P0; release-blocking completion milestone)
 Scope: Built-in SEO audit rules and their observable results
 Baseline: 398 rule IDs across 20 categories
 
@@ -325,6 +325,19 @@ Use bounded timeouts, deterministic fixtures, isolated temporary storage
 (`SONJOO_HOME` where appropriate), cleanup on failure, and safe concurrent
 execution. Keep tests reproducible and practical for regular CI; reuse
 fixture server and browser sessions only where isolation is preserved.
+
+The [fixture README](../tests/fixtures/rule_validation/README.md) documents
+the versioned case format, evidence assertions, and review records. The
+verifier writes `summary.json` and `summary.txt` to the run directory by
+default. Review `summary.json` for each rule's missing requirements, known
+gaps, and case diagnostics. A fast run omits the Chromium artifact by design
+and cannot establish complete coverage.
+
+The current lab has executable cases for every registered rule. Approval is
+tracked per rule. The transport still needs to expose certificate expiry,
+negotiated TLS version, and negotiated HTTP/2 so the lab can verify those
+measurements. Header signals such as HSTS and `Alt-Svc` do not establish
+these transport facts. The P0 milestone remains open.
 
 ## 9. Implementation milestones
 

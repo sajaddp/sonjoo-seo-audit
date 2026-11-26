@@ -1,0 +1,2020 @@
+{
+  "version": 1,
+  "category": "htmlval",
+  "contracts": [
+    {
+      "rule_id": "htmlval-missing-doctype",
+      "behavior": "Require the modern HTML doctype at the start of a document, after permitted comments or ASCII whitespace. The optional about:legacy-compat system identifier is valid for HTML generators.",
+      "page_types": "Pages served as HTML.",
+      "prerequisites": "HTML source was collected.",
+      "kinds": [
+        "objective",
+        "heuristic"
+      ],
+      "sources": [
+        {
+          "url": "https://html.spec.whatwg.org/multipage/syntax.html#the-doctype",
+          "section": "The DOCTYPE",
+          "reviewed": "2026-11-26",
+          "basis": "requirement"
+        },
+        {
+          "url": "https://html.spec.whatwg.org/multipage/syntax.html#writing",
+          "section": "Writing HTML documents",
+          "reviewed": "2026-11-26",
+          "basis": "requirement"
+        }
+      ],
+      "evidence": "Presence and actionable HTML doctype instruction.",
+      "required_modes": [
+        "context"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "fail"
+          ]
+        },
+        "boundary": {
+          "exemption": "The rule has no numeric threshold and the meaningful categorical branches are covered by the named scenarios."
+        },
+        "not-applicable": {
+          "exemption": "This source check applies to every auditable HTML document. Missing markup is covered by the healthy, defect, or boundary cases."
+        },
+        "unavailable": {
+          "exemption": "The engine accepts an auditable HTML response before evaluating this source rule. A failed fetch cannot yield a rule result for that page."
+        }
+      },
+      "policy": "Use the WHATWG modern authoring form for new HTML documents. A missing or nonconforming declaration fails. Some legacy declarations may still render without quirks.",
+      "binary_defect_statuses": [
+        "fail"
+      ],
+      "review": {
+        "reviewer": "Integration review",
+        "date": "2026-11-26",
+        "note": "Checked WHATWG preamble and legacy-compatible forms against the single-property removal and restoration, optional leading comment, and invalid name and system controls."
+      }
+    },
+    {
+      "rule_id": "htmlval-missing-charset",
+      "behavior": "Identify nonempty HTML encoding declarations in head, distinguish transport-only encoding, and fail when no declaration is available.",
+      "page_types": "Pages served as HTML.",
+      "prerequisites": "HTML source was collected.",
+      "kinds": [
+        "objective",
+        "heuristic"
+      ],
+      "sources": [
+        {
+          "url": "https://html.spec.whatwg.org/multipage/semantics.html#character-encoding-declaration",
+          "section": "Specifying the document's character encoding",
+          "reviewed": "2026-11-26",
+          "basis": "requirement"
+        }
+      ],
+      "evidence": "Encoding method and declared value when present.",
+      "required_modes": [
+        "context"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "warn",
+            "fail"
+          ]
+        },
+        "boundary": {
+          "exemption": "The rule has no numeric threshold and the meaningful categorical branches are covered by the named scenarios."
+        },
+        "not-applicable": {
+          "exemption": "This source check applies to every auditable HTML document. Missing markup is covered by the healthy, defect, or boundary cases."
+        },
+        "unavailable": {
+          "exemption": "The engine accepts an auditable HTML response before evaluating this source rule. A failed fetch cannot yield a rule result for that page."
+        }
+      },
+      "policy": "A missing or empty declaration fails. Sonjoo recommends retaining a meta declaration when transport already declares an encoding and grades header-only as a warning. Label conformance, byte position, and declaration conflicts are outside this presence check.",
+      "binary_defect_statuses": [
+        "warn",
+        "fail"
+      ],
+      "review": {
+        "reviewer": "Integration review",
+        "date": "2026-11-26",
+        "note": "Checked the HTML encoding-declaration requirement separately from Sonjoo’s header-only recommendation. Reviewed parsed UTF-8, legacy pragma, header-only, blank, and absent markup."
+      }
+    },
+    {
+      "rule_id": "htmlval-invalid-head",
+      "behavior": "Report body content explicitly placed in a source head. Inline script text and templates do not place their tag-like contents directly in head.",
+      "page_types": "Pages served as HTML.",
+      "prerequisites": "HTML source was collected.",
+      "kinds": [
+        "objective",
+        "heuristic",
+        "conditional"
+      ],
+      "sources": [
+        {
+          "url": "https://html.spec.whatwg.org/multipage/semantics.html#the-head-element",
+          "section": "The head element",
+          "reviewed": "2026-11-26",
+          "basis": "requirement"
+        }
+      ],
+      "evidence": "Invalid source element names and distinct count.",
+      "required_modes": [
+        "context"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "warn"
+          ]
+        },
+        "boundary": {
+          "exemption": "The rule has no numeric threshold and the meaningful categorical branches are covered by the named scenarios."
+        },
+        "not-applicable": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "unavailable": {
+          "exemption": "The engine accepts an auditable HTML response before evaluating this source rule. A failed fetch cannot yield a rule result for that page."
+        }
+      },
+      "policy": "Sonjoo warns on body elements in an explicit head; omission of optional source tags alone does not warn.",
+      "binary_defect_statuses": [
+        "warn"
+      ],
+      "review": {
+        "reviewer": "Integration review",
+        "date": "2026-11-26",
+        "note": "Checked the metadata content model, explicit and omitted head tags, markup in raw script text, and the nested heading, div, and video defects."
+      }
+    },
+    {
+      "rule_id": "htmlval-noscript-in-head",
+      "behavior": "Check that head noscript contains only metadata allowed by the head-specific noscript content model.",
+      "page_types": "Pages served as HTML.",
+      "prerequisites": "HTML source was collected.",
+      "kinds": [
+        "objective",
+        "heuristic",
+        "conditional"
+      ],
+      "sources": [
+        {
+          "url": "https://html.spec.whatwg.org/multipage/scripting.html#the-noscript-element",
+          "section": "The noscript element in head",
+          "reviewed": "2026-11-26",
+          "basis": "requirement"
+        }
+      ],
+      "evidence": "Distinct disallowed element names and count.",
+      "required_modes": [
+        "context"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "warn"
+          ]
+        },
+        "boundary": {
+          "exemption": "The rule has no numeric threshold and the meaningful categorical branches are covered by the named scenarios."
+        },
+        "not-applicable": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "unavailable": {
+          "exemption": "The engine accepts an auditable HTML response before evaluating this source rule. A failed fetch cannot yield a rule result for that page."
+        }
+      },
+      "policy": "Disallowed element types in head noscript produce a warning.",
+      "binary_defect_statuses": [
+        "warn"
+      ],
+      "review": {
+        "reviewer": "Integration review",
+        "date": "2026-11-26",
+        "note": "Checked the head-specific noscript content model and compared style fallback, invalid embedded image, and a permitted body noscript."
+      }
+    },
+    {
+      "rule_id": "htmlval-multiple-heads",
+      "behavior": "Count explicit head declarations without counting markup in comments or script strings; flag more than one.",
+      "page_types": "Pages served as HTML.",
+      "prerequisites": "HTML source was collected.",
+      "kinds": [
+        "objective"
+      ],
+      "sources": [
+        {
+          "url": "https://html.spec.whatwg.org/multipage/semantics.html#the-html-element",
+          "section": "The html element and content model",
+          "reviewed": "2026-11-26",
+          "basis": "requirement"
+        },
+        {
+          "url": "https://html.spec.whatwg.org/multipage/syntax.html#optional-tags",
+          "section": "Optional tags",
+          "reviewed": "2026-11-26",
+          "basis": "requirement"
+        }
+      ],
+      "evidence": "Number of explicit head start tags.",
+      "required_modes": [
+        "context"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "fail"
+          ]
+        },
+        "boundary": {
+          "outcomes": [
+            "pass",
+            "fail"
+          ]
+        },
+        "not-applicable": {
+          "exemption": "This source check applies to every auditable HTML document. Missing markup is covered by the healthy, defect, or boundary cases."
+        },
+        "unavailable": {
+          "exemption": "The engine accepts an auditable HTML response before evaluating this source rule. A failed fetch cannot yield a rule result for that page."
+        }
+      },
+      "binary_defect_statuses": [
+        "fail"
+      ],
+      "review": {
+        "reviewer": "Integration review",
+        "date": "2026-11-26",
+        "note": "Checked permitted head tag omission and the normal HTML document structure. Explicit source counts cover zero, one, and two head starts."
+      }
+    },
+    {
+      "rule_id": "htmlval-size-limit",
+      "behavior": "Measure UTF-8 bytes of the collected HTML string and report size tiers for delivery overhead.",
+      "page_types": "Pages served as HTML.",
+      "prerequisites": "HTML source was collected.",
+      "kinds": [
+        "objective",
+        "heuristic"
+      ],
+      "sources": [
+        {
+          "url": "https://developers.google.com/search/docs/crawling-indexing/googlebot#how-googlebot-accesses-your-site",
+          "section": "How Googlebot accesses your site",
+          "reviewed": "2026-11-26",
+          "basis": "observation"
+        }
+      ],
+      "evidence": "Measured byte size and crossed tier.",
+      "required_modes": [
+        "context"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "warn",
+            "fail"
+          ]
+        },
+        "boundary": {
+          "outcomes": [
+            "pass",
+            "warn",
+            "fail"
+          ]
+        },
+        "not-applicable": {
+          "exemption": "This source check applies to every auditable HTML document. Missing markup is covered by the healthy, defect, or boundary cases."
+        },
+        "unavailable": {
+          "exemption": "The engine accepts an auditable HTML response before evaluating this source rule. A failed fetch cannot yield a rule result for that page."
+        }
+      },
+      "policy": "Sonjoo warns above 250 KiB and fails above 500 KiB; A separate 2 MiB diagnostic approximates the 2 MB Googlebot web-search file limit in the current documentation. This does not infer indexing.",
+      "binary_defect_statuses": [
+        "warn",
+        "fail"
+      ],
+      "review": {
+        "reviewer": "Integration review",
+        "date": "2026-11-26",
+        "note": "Checked the current Googlebot guidance and independently counted the test bytes. Sonjoo’s three explicit size cutoffs exercise adjacent values with multilingual UTF-8 coverage."
+      }
+    },
+    {
+      "rule_id": "htmlval-lorem-ipsum",
+      "behavior": "Flag explicit conventional lorem-ipsum phrases in visible body copy.",
+      "page_types": "Pages served as HTML.",
+      "prerequisites": "HTML source was collected.",
+      "kinds": [
+        "heuristic"
+      ],
+      "sources": [],
+      "evidence": "Matched phrases as source text.",
+      "required_modes": [
+        "context"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "fail"
+          ]
+        },
+        "boundary": {
+          "exemption": "The rule has no numeric threshold and the meaningful categorical branches are covered by the named scenarios."
+        },
+        "not-applicable": {
+          "exemption": "This source check applies to every auditable HTML document. Missing markup is covered by the healthy, defect, or boundary cases."
+        },
+        "unavailable": {
+          "exemption": "The engine accepts an auditable HTML response before evaluating this source rule. A failed fetch cannot yield a rule result for that page."
+        }
+      },
+      "policy": "This shipping-quality heuristic fails on lorem ipsum, dolor sit amet or consectetur adipiscing in body text. Incidental metalinguistic use requires editorial review.",
+      "binary_defect_statuses": [
+        "fail"
+      ],
+      "review": {
+        "reviewer": "Integration review",
+        "date": "2026-11-26",
+        "note": "Reviewed the product editorial heuristic against a placeholder mutation and multilingual clean text. The rule reports matched phrases without a ranking claim."
+      }
+    },
+    {
+      "rule_id": "htmlval-multiple-titles",
+      "behavior": "Count HTML document titles, excluding titles in SVG and MathML namespaces, with no more than one permitted.",
+      "page_types": "Pages served as HTML.",
+      "prerequisites": "HTML source was collected.",
+      "kinds": [
+        "objective"
+      ],
+      "sources": [
+        {
+          "url": "https://html.spec.whatwg.org/multipage/semantics.html#the-title-element",
+          "section": "The title element",
+          "reviewed": "2026-11-26",
+          "basis": "requirement"
+        },
+        {
+          "url": "https://svgwg.org/svg2-draft/struct.html#TitleElement",
+          "section": "SVG title element",
+          "reviewed": "2026-11-26",
+          "basis": "requirement"
+        }
+      ],
+      "evidence": "HTML title count and conflicting titles.",
+      "required_modes": [
+        "context"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "fail"
+          ]
+        },
+        "boundary": {
+          "outcomes": [
+            "pass",
+            "fail"
+          ]
+        },
+        "not-applicable": {
+          "exemption": "This source check applies to every auditable HTML document. Missing markup is covered by the healthy, defect, or boundary cases."
+        },
+        "unavailable": {
+          "exemption": "The engine accepts an auditable HTML response before evaluating this source rule. A failed fetch cannot yield a rule result for that page."
+        }
+      },
+      "binary_defect_statuses": [
+        "fail"
+      ],
+      "review": {
+        "reviewer": "Integration review",
+        "date": "2026-11-26",
+        "note": "Checked WHATWG document title cardinality and SVG vs HTML namespace. Source fixtures exercise the zero/one/two range, conflicting titles, and SVG and MathML controls."
+      }
+    },
+    {
+      "rule_id": "htmlval-multiple-descriptions",
+      "behavior": "Count description metadata names case-insensitively and fail when more than one is present.",
+      "page_types": "Pages served as HTML.",
+      "prerequisites": "HTML source was collected.",
+      "kinds": [
+        "objective"
+      ],
+      "sources": [
+        {
+          "url": "https://html.spec.whatwg.org/multipage/semantics.html#meta-description",
+          "section": "Description standard metadata name",
+          "reviewed": "2026-11-26",
+          "basis": "requirement"
+        }
+      ],
+      "evidence": "Count and duplicate description values.",
+      "required_modes": [
+        "context"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "fail"
+          ]
+        },
+        "boundary": {
+          "outcomes": [
+            "pass",
+            "fail"
+          ]
+        },
+        "not-applicable": {
+          "exemption": "This source check applies to every auditable HTML document. Missing markup is covered by the healthy, defect, or boundary cases."
+        },
+        "unavailable": {
+          "exemption": "The engine accepts an auditable HTML response before evaluating this source rule. A failed fetch cannot yield a rule result for that page."
+        }
+      },
+      "binary_defect_statuses": [
+        "fail"
+      ],
+      "review": {
+        "reviewer": "Integration review",
+        "date": "2026-11-26",
+        "note": "Checked WHATWG case-insensitive description metadata and cardinality. Reviewed omission, one declaration, duplicate identical values, and conflicting mixed-case declarations."
+      }
+    },
+    {
+      "rule_id": "htmlval-title-outside-head",
+      "behavior": "Report document title elements placed outside the metadata head; ignore titles in SVG and MathML namespaces.",
+      "page_types": "Pages served as HTML.",
+      "prerequisites": "HTML source was collected.",
+      "kinds": [
+        "objective",
+        "conditional"
+      ],
+      "sources": [
+        {
+          "url": "https://html.spec.whatwg.org/multipage/semantics.html#the-title-element",
+          "section": "The title element",
+          "reviewed": "2026-11-26",
+          "basis": "requirement"
+        }
+      ],
+      "evidence": "Number of misplaced titles and their text.",
+      "required_modes": [
+        "context"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "fail"
+          ]
+        },
+        "boundary": {
+          "exemption": "The rule has no numeric threshold and the meaningful categorical branches are covered by the named scenarios."
+        },
+        "not-applicable": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "unavailable": {
+          "exemption": "The engine accepts an auditable HTML response before evaluating this source rule. A failed fetch cannot yield a rule result for that page."
+        }
+      },
+      "binary_defect_statuses": [
+        "fail"
+      ],
+      "review": {
+        "reviewer": "Integration review",
+        "date": "2026-11-26",
+        "note": "Checked the title metadata content model and separately reviewed an omitted title, SVG and MathML title controls, and an HTML title outside the head."
+      }
+    },
+    {
+      "rule_id": "htmlval-base-url",
+      "behavior": "Check authored base href values and detect competing base elements. A single HTTP(S) or resolvable relative base is valid.",
+      "page_types": "Pages served as HTML.",
+      "prerequisites": "HTML source was collected.",
+      "kinds": [
+        "objective",
+        "heuristic",
+        "conditional"
+      ],
+      "sources": [
+        {
+          "url": "https://html.spec.whatwg.org/multipage/semantics.html#the-base-element",
+          "section": "The base element",
+          "reviewed": "2026-11-26",
+          "basis": "requirement"
+        }
+      ],
+      "evidence": "Authored base hrefs and problem reason.",
+      "required_modes": [
+        "context"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "warn",
+            "fail"
+          ]
+        },
+        "boundary": {
+          "exemption": "The rule has no numeric threshold and the meaningful categorical branches are covered by the named scenarios."
+        },
+        "not-applicable": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "unavailable": {
+          "exemption": "The engine accepts an auditable HTML response before evaluating this source rule. A failed fetch cannot yield a rule result for that page."
+        }
+      },
+      "policy": "Multiple identical base hrefs warn and conflicting hrefs fail. For an HTTP audit, Sonjoo only accepts HTTP(S) destinations and assigns empty href to its own error category.",
+      "binary_defect_statuses": [
+        "warn",
+        "fail"
+      ],
+      "review": {
+        "reviewer": "Integration review",
+        "date": "2026-11-26",
+        "note": "Checked WHATWG base href requirements and the separately described Sonjoo duplicate policy. Reviewed relative, absent, empty, prohibited-scheme, identical, and conflicting values."
+      }
+    },
+    {
+      "rule_id": "htmlval-body-structure",
+      "behavior": "Check for multiple explicit body start tags, a body before html, or substantive content before an explicitly authored head.",
+      "page_types": "Pages served as HTML.",
+      "prerequisites": "HTML source was collected.",
+      "kinds": [
+        "objective",
+        "heuristic",
+        "advisory"
+      ],
+      "sources": [
+        {
+          "url": "https://html.spec.whatwg.org/multipage/syntax.html#writing",
+          "section": "Writing HTML documents",
+          "reviewed": "2026-11-26",
+          "basis": "requirement"
+        },
+        {
+          "url": "https://html.spec.whatwg.org/multipage/semantics.html#the-html-element",
+          "section": "The html element",
+          "reviewed": "2026-11-26",
+          "basis": "requirement"
+        }
+      ],
+      "evidence": "Specific source-order defect and source offset.",
+      "required_modes": [
+        "context"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "fail"
+          ]
+        },
+        "boundary": {
+          "exemption": "The rule has no numeric threshold and the meaningful categorical branches are covered by the named scenarios."
+        },
+        "not-applicable": {
+          "exemption": "This source check applies to every auditable HTML document. Missing markup is covered by the healthy, defect, or boundary cases."
+        },
+        "unavailable": {
+          "exemption": "The engine accepts an auditable HTML response before evaluating this source rule. A failed fetch cannot yield a rule result for that page."
+        }
+      },
+      "policy": "Source-order findings are advisory because browser recovery can yield a single body DOM node despite malformed source.",
+      "review": {
+        "reviewer": "Integration review",
+        "date": "2026-11-26",
+        "note": "Checked HTML document order and optional tags. Source examples isolate leading comments, repeated bodies, bodies preceding the root, and text before an explicit head."
+      }
+    }
+  ],
+  "fixtures": {},
+  "cases": [
+    {
+      "case_id": "htmlval-missing-doctype.declared",
+      "rule_id": "htmlval-missing-doctype",
+      "intent": "healthy",
+      "scenario": "A valid mixed-case HTML declaration precedes the document.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/"
+        },
+        "advisory": false,
+        "message_contains": "DOCTYPE declaration is present"
+      },
+      "input": {
+        "html": "<!DoCtYpE hTmL><html lang=\"en\"><head><meta charset=utf-8><title>Garden field notes</title></head><body><main><p>Dragonflies travel between pools.</p></main></body></html>"
+      },
+      "control": {
+        "group": "doctype",
+        "variant": "baseline"
+      }
+    },
+    {
+      "case_id": "htmlval-missing-doctype.removed",
+      "rule_id": "htmlval-missing-doctype",
+      "intent": "defect",
+      "scenario": "Remove the declaration from the otherwise identical document.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/",
+          "/details/found": false
+        },
+        "advisory": false,
+        "message_contains": "DOCTYPE html"
+      },
+      "input": {
+        "html": "<html lang=\"en\"><head><meta charset=utf-8><title>Garden field notes</title></head><body><main><p>Dragonflies travel between pools.</p></main></body></html>"
+      },
+      "control": {
+        "group": "doctype",
+        "variant": "mutated"
+      }
+    },
+    {
+      "case_id": "htmlval-missing-doctype.restored",
+      "rule_id": "htmlval-missing-doctype",
+      "intent": "healthy",
+      "scenario": "Restore the original mixed-case declaration.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/"
+        },
+        "advisory": false,
+        "message_contains": "DOCTYPE declaration is present"
+      },
+      "input": {
+        "html": "<!DoCtYpE hTmL><html lang=\"en\"><head><meta charset=utf-8><title>Garden field notes</title></head><body><main><p>Dragonflies travel between pools.</p></main></body></html>"
+      },
+      "control": {
+        "group": "doctype",
+        "variant": "restored"
+      }
+    },
+    {
+      "case_id": "htmlval-missing-doctype.after-comment",
+      "rule_id": "htmlval-missing-doctype",
+      "intent": "healthy",
+      "scenario": "HTML comments may occur before the doctype.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/"
+        },
+        "advisory": false
+      },
+      "input": {
+        "html": "<!-- Legal leading comment -->\n<!DOCTYPE html><html lang=\"en\"><head><meta charset=utf-8><title>Garden field notes</title></head><body><main><p>Dragonflies travel between pools.</p></main></body></html>"
+      }
+    },
+    {
+      "case_id": "htmlval-missing-doctype.wrong-name",
+      "rule_id": "htmlval-missing-doctype",
+      "intent": "defect",
+      "scenario": "A declaration naming an unrelated root does not establish HTML no-quirks mode.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/",
+          "/details/found": false
+        },
+        "advisory": false
+      },
+      "input": {
+        "html": "<!DOCTYPE example><html lang=\"en\"><head><meta charset=utf-8><title>Garden field notes</title></head><body><main><p>Dragonflies travel between pools.</p></main></body></html>"
+      }
+    },
+    {
+      "case_id": "htmlval-missing-charset.utf8-meta",
+      "rule_id": "htmlval-missing-charset",
+      "intent": "healthy",
+      "scenario": "A UTF-8 meta declaration covers correctly encoded multilingual text.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/",
+          "/details/method": "meta-charset",
+          "/details/value": "utf-8"
+        },
+        "advisory": false
+      },
+      "input": {
+        "html": "<!DOCTYPE html><html lang=\"en\"><head><meta charset=utf-8><title>Garden field notes</title></head><body><p>می‌روم العربية русский café</p></body></html>"
+      }
+    },
+    {
+      "case_id": "htmlval-missing-charset.legacy-meta",
+      "rule_id": "htmlval-missing-charset",
+      "intent": "healthy",
+      "scenario": "The case-insensitive legacy pragma declares UTF-8.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/",
+          "/details/method": "http-equiv"
+        },
+        "advisory": false
+      },
+      "input": {
+        "html": "<!DOCTYPE html><html lang=\"en\"><head><meta http-equiv=\"CONTENT-TYPE\" content=\"text/html; charset=utf-8\"></head><body><main><p>Dragonflies travel between pools.</p></main></body></html>"
+      }
+    },
+    {
+      "case_id": "htmlval-missing-charset.header-only",
+      "rule_id": "htmlval-missing-charset",
+      "intent": "defect",
+      "scenario": "Transport supplies UTF-8 but the HTML is missing a fallback declaration.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/",
+          "/details/method": "header-only",
+          "/details/headerValue": "text/html; charset=utf-8"
+        },
+        "advisory": false
+      },
+      "input": {
+        "headers": {
+          "content-type": "text/html; charset=utf-8"
+        },
+        "html": "<!DOCTYPE html><html lang=\"en\"><head><title>Notes</title></head><body><main><p>Dragonflies travel between pools.</p></main></body></html>"
+      }
+    },
+    {
+      "case_id": "htmlval-missing-charset.missing",
+      "rule_id": "htmlval-missing-charset",
+      "intent": "defect",
+      "scenario": "The document and transport both omit the declaration.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/",
+          "/details/found": false
+        },
+        "advisory": false
+      },
+      "input": {
+        "html": "<!DOCTYPE html><html lang=\"en\"><head><title>Notes</title></head><body><main><p>Dragonflies travel between pools.</p></main></body></html>"
+      }
+    },
+    {
+      "case_id": "htmlval-missing-charset.empty-value",
+      "rule_id": "htmlval-missing-charset",
+      "intent": "defect",
+      "scenario": "An empty charset value cannot name an encoding.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/",
+          "/details/found": false
+        },
+        "advisory": false
+      },
+      "input": {
+        "html": "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"\"><title>Notes</title></head><body><main><p>Dragonflies travel between pools.</p></main></body></html>"
+      }
+    },
+    {
+      "case_id": "htmlval-missing-charset.unrelated-pragma",
+      "rule_id": "htmlval-missing-charset",
+      "intent": "defect",
+      "scenario": "Content-Type without an encoding parameter supplies no encoding.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/",
+          "/details/found": false
+        },
+        "advisory": false
+      },
+      "input": {
+        "html": "<!DOCTYPE html><html lang=\"en\"><head><meta http-equiv=\"Content-Type\" content=\"text/html\"></head><body><main><p>Dragonflies travel between pools.</p></main></body></html>"
+      }
+    },
+    {
+      "case_id": "htmlval-invalid-head.metadata",
+      "rule_id": "htmlval-invalid-head",
+      "intent": "healthy",
+      "scenario": "Head contains title, metadata, and a script whose string looks like an element.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/"
+        },
+        "advisory": false
+      },
+      "input": {
+        "html": "<!DOCTYPE html><html lang=\"en\"><head><title>Field notes</title><meta charset=utf-8><script>let a = \"<div>Garden</div>\";</script></head><body><main><p>Dragonflies travel between pools.</p></main></body></html>"
+      }
+    },
+    {
+      "case_id": "htmlval-invalid-head.body-elements",
+      "rule_id": "htmlval-invalid-head",
+      "intent": "defect",
+      "scenario": "Two headings and a div appear literally within source head.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/",
+          "/details/invalidElements": [
+            "h1",
+            "div"
+          ],
+          "/details/count": 2
+        },
+        "advisory": false
+      },
+      "input": {
+        "html": "<!DOCTYPE html><html lang=\"en\"><head><title>Notes</title><h1>First</h1><h1>Second</h1><div>Body</div></head><body><main><p>Dragonflies travel between pools.</p></main></body></html>"
+      }
+    },
+    {
+      "case_id": "htmlval-invalid-head.optional-head-tags",
+      "rule_id": "htmlval-invalid-head",
+      "intent": "not-applicable",
+      "scenario": "HTML allows some documents to omit explicit head tags.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/"
+        },
+        "advisory": false,
+        "message_contains": "No <head>"
+      },
+      "input": {
+        "html": "<!doctype html><title>Notes</title><main>Notes</main>"
+      }
+    },
+    {
+      "case_id": "htmlval-noscript-in-head.metadata-fallback",
+      "rule_id": "htmlval-noscript-in-head",
+      "intent": "healthy",
+      "scenario": "A head noscript can contain a style fallback.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/"
+        },
+        "advisory": false,
+        "message_contains": "permitted elements"
+      },
+      "input": {
+        "html": "<!DOCTYPE html><html lang=\"en\"><head><title>Notes</title><noscript><style>body{color:#222}</style></noscript></head><body><main><p>Dragonflies travel between pools.</p></main></body></html>"
+      }
+    },
+    {
+      "case_id": "htmlval-noscript-in-head.body-image-in-head",
+      "rule_id": "htmlval-noscript-in-head",
+      "intent": "defect",
+      "scenario": "Place an image inside head noscript.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/",
+          "/details/count": 1,
+          "/details/invalidElements": [
+            "img"
+          ]
+        },
+        "advisory": false
+      },
+      "input": {
+        "html": "<!DOCTYPE html><html lang=\"en\"><head><title>Notes</title><noscript><img src=\"/fern.png\" alt=\"Fern\"></noscript></head><body><main><p>Dragonflies travel between pools.</p></main></body></html>"
+      }
+    },
+    {
+      "case_id": "htmlval-noscript-in-head.body-noscript",
+      "rule_id": "htmlval-noscript-in-head",
+      "intent": "not-applicable",
+      "scenario": "The restriction does not apply to noscript in body.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/"
+        },
+        "advisory": false,
+        "message_contains": "No <noscript>"
+      },
+      "input": {
+        "html": "<!DOCTYPE html><html lang=\"en\"><head><meta charset=utf-8><title>Garden field notes</title></head><body><noscript><p>Field notes</p></noscript></body></html>"
+      }
+    },
+    {
+      "case_id": "htmlval-multiple-heads.one-head",
+      "rule_id": "htmlval-multiple-heads",
+      "intent": "healthy",
+      "scenario": "One source head is present; the apparent extra tag is a JavaScript string.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/",
+          "/details/count": 1
+        },
+        "advisory": false
+      },
+      "input": {
+        "html": "<!DOCTYPE html><html lang=\"en\"><head><title>Notes</title><script>let snippet=\"<head>\";</script></head><body><main><p>Dragonflies travel between pools.</p></main></body></html>"
+      }
+    },
+    {
+      "case_id": "htmlval-multiple-heads.two-heads",
+      "rule_id": "htmlval-multiple-heads",
+      "intent": "defect",
+      "scenario": "Two real source head start tags survive this validation even when parsed into one DOM head.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/",
+          "/details/count": 2
+        },
+        "advisory": false
+      },
+      "input": {
+        "html": "<!DOCTYPE html><html lang=\"en\"><head><title>Notes</title></head><head><meta charset=utf-8></head><body><main><p>Dragonflies travel between pools.</p></main></body></html>"
+      }
+    },
+    {
+      "case_id": "htmlval-multiple-heads.count-0",
+      "rule_id": "htmlval-multiple-heads",
+      "intent": "boundary",
+      "scenario": "Evaluate 0 actual head start tag(s) around the maximum of one.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/",
+          "/details/count": 0
+        },
+        "advisory": false
+      },
+      "input": {
+        "html": "<!doctype html><html><!-- <head> --><body><main>One pond</main></body></html>"
+      }
+    },
+    {
+      "case_id": "htmlval-multiple-heads.count-1",
+      "rule_id": "htmlval-multiple-heads",
+      "intent": "boundary",
+      "scenario": "Evaluate 1 actual head start tag(s) around the maximum of one.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/",
+          "/details/count": 1
+        },
+        "advisory": false
+      },
+      "input": {
+        "html": "<!doctype html><html><!-- <head> --><head></head><body><main>One pond</main></body></html>"
+      }
+    },
+    {
+      "case_id": "htmlval-multiple-heads.count-2",
+      "rule_id": "htmlval-multiple-heads",
+      "intent": "boundary",
+      "scenario": "Evaluate 2 actual head start tag(s) around the maximum of one.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/",
+          "/details/count": 2
+        },
+        "advisory": false
+      },
+      "input": {
+        "html": "<!doctype html><html><!-- <head> --><head></head><head></head><body><main>One pond</main></body></html>"
+      }
+    },
+    {
+      "case_id": "htmlval-size-limit.multilingual-size",
+      "rule_id": "htmlval-size-limit",
+      "intent": "healthy",
+      "scenario": "Measure UTF-8 bytes, including multibyte text, for a small source.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/",
+          "/details/sizeBytes": 186
+        },
+        "advisory": false
+      },
+      "input": {
+        "html": "<!DOCTYPE html><html lang=\"en\"><head><meta charset=utf-8><title>Garden field notes</title></head><body><main><p>می‌روم العربية русский café</p></main></body></html>"
+      }
+    },
+    {
+      "case_id": "htmlval-size-limit.large-source",
+      "rule_id": "htmlval-size-limit",
+      "intent": "defect",
+      "scenario": "Source exceeds the local failure budget even if excess bytes are trailing whitespace.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/",
+          "/details/sizeBytes": 512101,
+          "/details/threshold": "500 KB"
+        },
+        "advisory": false
+      },
+      "input": {
+        "append_html": {
+          "text": " ",
+          "count": 511915
+        },
+        "html": "<!DOCTYPE html><html lang=\"en\"><head><meta charset=utf-8><title>Garden field notes</title></head><body><main><p>می‌روم العربية русский café</p></main></body></html>"
+      }
+    },
+    {
+      "case_id": "htmlval-size-limit.bytes-255999",
+      "rule_id": "htmlval-size-limit",
+      "intent": "boundary",
+      "scenario": "Evaluate 255999 total UTF-8 source bytes about the 256000-byte Sonjoo budget.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/",
+          "/details/sizeBytes": 255999
+        },
+        "advisory": false
+      },
+      "input": {
+        "append_html": {
+          "text": " ",
+          "count": 255813
+        },
+        "html": "<!DOCTYPE html><html lang=\"en\"><head><meta charset=utf-8><title>Garden field notes</title></head><body><main><p>می‌روم العربية русский café</p></main></body></html>"
+      }
+    },
+    {
+      "case_id": "htmlval-size-limit.bytes-256000",
+      "rule_id": "htmlval-size-limit",
+      "intent": "boundary",
+      "scenario": "Evaluate 256000 total UTF-8 source bytes about the 256000-byte Sonjoo budget.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/",
+          "/details/sizeBytes": 256000
+        },
+        "advisory": false
+      },
+      "input": {
+        "append_html": {
+          "text": " ",
+          "count": 255814
+        },
+        "html": "<!DOCTYPE html><html lang=\"en\"><head><meta charset=utf-8><title>Garden field notes</title></head><body><main><p>می‌روم العربية русский café</p></main></body></html>"
+      }
+    },
+    {
+      "case_id": "htmlval-size-limit.bytes-256001",
+      "rule_id": "htmlval-size-limit",
+      "intent": "boundary",
+      "scenario": "Evaluate 256001 total UTF-8 source bytes about the 256000-byte Sonjoo budget.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/",
+          "/details/sizeBytes": 256001,
+          "/details/threshold": "250 KB"
+        },
+        "advisory": false
+      },
+      "input": {
+        "append_html": {
+          "text": " ",
+          "count": 255815
+        },
+        "html": "<!DOCTYPE html><html lang=\"en\"><head><meta charset=utf-8><title>Garden field notes</title></head><body><main><p>می‌روم العربية русский café</p></main></body></html>"
+      }
+    },
+    {
+      "case_id": "htmlval-size-limit.bytes-511999",
+      "rule_id": "htmlval-size-limit",
+      "intent": "boundary",
+      "scenario": "Evaluate 511999 total UTF-8 source bytes about the 512000-byte Sonjoo budget.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/",
+          "/details/sizeBytes": 511999,
+          "/details/threshold": "250 KB"
+        },
+        "advisory": false
+      },
+      "input": {
+        "append_html": {
+          "text": " ",
+          "count": 511813
+        },
+        "html": "<!DOCTYPE html><html lang=\"en\"><head><meta charset=utf-8><title>Garden field notes</title></head><body><main><p>می‌روم العربية русский café</p></main></body></html>"
+      }
+    },
+    {
+      "case_id": "htmlval-size-limit.bytes-512000",
+      "rule_id": "htmlval-size-limit",
+      "intent": "boundary",
+      "scenario": "Evaluate 512000 total UTF-8 source bytes about the 512000-byte Sonjoo budget.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/",
+          "/details/sizeBytes": 512000,
+          "/details/threshold": "250 KB"
+        },
+        "advisory": false
+      },
+      "input": {
+        "append_html": {
+          "text": " ",
+          "count": 511814
+        },
+        "html": "<!DOCTYPE html><html lang=\"en\"><head><meta charset=utf-8><title>Garden field notes</title></head><body><main><p>می‌روم العربية русский café</p></main></body></html>"
+      }
+    },
+    {
+      "case_id": "htmlval-size-limit.bytes-512001",
+      "rule_id": "htmlval-size-limit",
+      "intent": "boundary",
+      "scenario": "Evaluate 512001 total UTF-8 source bytes about the 512000-byte Sonjoo budget.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/",
+          "/details/sizeBytes": 512001,
+          "/details/threshold": "500 KB"
+        },
+        "advisory": false
+      },
+      "input": {
+        "append_html": {
+          "text": " ",
+          "count": 511815
+        },
+        "html": "<!DOCTYPE html><html lang=\"en\"><head><meta charset=utf-8><title>Garden field notes</title></head><body><main><p>می‌روم العربية русский café</p></main></body></html>"
+      }
+    },
+    {
+      "case_id": "htmlval-size-limit.bytes-2097151",
+      "rule_id": "htmlval-size-limit",
+      "intent": "boundary",
+      "scenario": "Evaluate 2097151 total UTF-8 source bytes about the 2097152-byte Sonjoo budget.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/",
+          "/details/sizeBytes": 2097151,
+          "/details/threshold": "500 KB"
+        },
+        "advisory": false
+      },
+      "input": {
+        "append_html": {
+          "text": " ",
+          "count": 2096965
+        },
+        "html": "<!DOCTYPE html><html lang=\"en\"><head><meta charset=utf-8><title>Garden field notes</title></head><body><main><p>می‌روم العربية русский café</p></main></body></html>"
+      }
+    },
+    {
+      "case_id": "htmlval-size-limit.bytes-2097152",
+      "rule_id": "htmlval-size-limit",
+      "intent": "boundary",
+      "scenario": "Evaluate 2097152 total UTF-8 source bytes about the 2097152-byte Sonjoo budget.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/",
+          "/details/sizeBytes": 2097152,
+          "/details/threshold": "500 KB"
+        },
+        "advisory": false
+      },
+      "input": {
+        "append_html": {
+          "text": " ",
+          "count": 2096966
+        },
+        "html": "<!DOCTYPE html><html lang=\"en\"><head><meta charset=utf-8><title>Garden field notes</title></head><body><main><p>می‌روم العربية русский café</p></main></body></html>"
+      }
+    },
+    {
+      "case_id": "htmlval-size-limit.bytes-2097153",
+      "rule_id": "htmlval-size-limit",
+      "intent": "boundary",
+      "scenario": "Evaluate 2097153 total UTF-8 source bytes about the 2097152-byte Sonjoo budget.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/",
+          "/details/sizeBytes": 2097153,
+          "/details/threshold": "~2 MB"
+        },
+        "advisory": false
+      },
+      "input": {
+        "append_html": {
+          "text": " ",
+          "count": 2096967
+        },
+        "html": "<!DOCTYPE html><html lang=\"en\"><head><meta charset=utf-8><title>Garden field notes</title></head><body><main><p>می‌روم العربية русский café</p></main></body></html>"
+      }
+    },
+    {
+      "case_id": "htmlval-lorem-ipsum.field-notes",
+      "rule_id": "htmlval-lorem-ipsum",
+      "intent": "healthy",
+      "scenario": "Genuine Latin names and other multilingual prose are not placeholder phrases.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/"
+        },
+        "advisory": false,
+        "message_contains": "No placeholder"
+      },
+      "input": {
+        "html": "<!DOCTYPE html><html lang=\"en\"><head><meta charset=utf-8><title>Garden field notes</title></head><body><p>Quercus robur. Русский текст. العربية. می‌روم.</p></body></html>"
+      }
+    },
+    {
+      "case_id": "htmlval-lorem-ipsum.published-dummy",
+      "rule_id": "htmlval-lorem-ipsum",
+      "intent": "defect",
+      "scenario": "A conventional two-phrase dummy paragraph appears in published body content.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/",
+          "/details/matchedPhrases": [
+            "Lorem ipsum",
+            "dolor sit amet"
+          ],
+          "/details/count": 2
+        },
+        "advisory": false,
+        "message_contains": "Remove all placeholder"
+      },
+      "input": {
+        "html": "<!DOCTYPE html><html lang=\"en\"><head><meta charset=utf-8><title>Garden field notes</title></head><body><p>Lorem ipsum dolor sit amet.</p></body></html>"
+      }
+    },
+    {
+      "case_id": "htmlval-multiple-titles.count-0",
+      "rule_id": "htmlval-multiple-titles",
+      "intent": "boundary",
+      "scenario": "Evaluate 0 document title(s) plus one SVG child title.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/",
+          "/details/count": 0
+        },
+        "advisory": false
+      },
+      "input": {
+        "html": "<!DOCTYPE html><html lang=\"en\"><head></head><body><svg><title>Icon label</title></svg></body></html>"
+      }
+    },
+    {
+      "case_id": "htmlval-multiple-titles.count-1",
+      "rule_id": "htmlval-multiple-titles",
+      "intent": "boundary",
+      "scenario": "Evaluate 1 document title(s) plus one SVG child title.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/",
+          "/details/count": 1
+        },
+        "advisory": false
+      },
+      "input": {
+        "html": "<!DOCTYPE html><html lang=\"en\"><head><title>Document</title></head><body><svg><title>Icon label</title></svg></body></html>"
+      }
+    },
+    {
+      "case_id": "htmlval-multiple-titles.count-2",
+      "rule_id": "htmlval-multiple-titles",
+      "intent": "boundary",
+      "scenario": "Evaluate 2 document title(s) plus one SVG child title.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/",
+          "/details/count": 2
+        },
+        "advisory": false
+      },
+      "input": {
+        "html": "<!DOCTYPE html><html lang=\"en\"><head><title>Document</title><title>Document</title></head><body><svg><title>Icon label</title></svg></body></html>"
+      }
+    },
+    {
+      "case_id": "htmlval-multiple-titles.document-and-svg",
+      "rule_id": "htmlval-multiple-titles",
+      "intent": "healthy",
+      "scenario": "The logo accessible name is a separate SVG title.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/",
+          "/details/count": 1
+        },
+        "advisory": false
+      },
+      "input": {
+        "html": "<!DOCTYPE html><html lang=\"en\"><head><meta charset=utf-8><title>Garden field notes</title></head><body><svg><title>Fern icon</title></svg></body></html>"
+      }
+    },
+    {
+      "case_id": "htmlval-multiple-titles.conflicting-document-titles",
+      "rule_id": "htmlval-multiple-titles",
+      "intent": "defect",
+      "scenario": "Two document titles compete to describe the page.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/",
+          "/details/count": 2,
+          "/details/titles": [
+            "Fern",
+            "Oak"
+          ]
+        },
+        "advisory": false
+      },
+      "input": {
+        "html": "<!DOCTYPE html><html lang=\"en\"><head><title>Fern</title><title>Oak</title></head><body><main><p>Dragonflies travel between pools.</p></main></body></html>"
+      }
+    },
+    {
+      "case_id": "htmlval-multiple-descriptions.count-0",
+      "rule_id": "htmlval-multiple-descriptions",
+      "intent": "boundary",
+      "scenario": "Evaluate 0 meta descriptions around the maximum of one.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/",
+          "/details/count": 0
+        },
+        "advisory": false
+      },
+      "input": {
+        "html": "<!DOCTYPE html><html lang=\"en\"><head><title>Notes</title></head><body><main><p>Dragonflies travel between pools.</p></main></body></html>"
+      }
+    },
+    {
+      "case_id": "htmlval-multiple-descriptions.count-1",
+      "rule_id": "htmlval-multiple-descriptions",
+      "intent": "boundary",
+      "scenario": "Evaluate 1 meta descriptions around the maximum of one.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/",
+          "/details/count": 1
+        },
+        "advisory": false
+      },
+      "input": {
+        "html": "<!DOCTYPE html><html lang=\"en\"><head><title>Notes</title><meta name=\"description\" content=\"Gardens\"></head><body><main><p>Dragonflies travel between pools.</p></main></body></html>"
+      }
+    },
+    {
+      "case_id": "htmlval-multiple-descriptions.count-2",
+      "rule_id": "htmlval-multiple-descriptions",
+      "intent": "boundary",
+      "scenario": "Evaluate 2 meta descriptions around the maximum of one.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/",
+          "/details/count": 2
+        },
+        "advisory": false
+      },
+      "input": {
+        "html": "<!DOCTYPE html><html lang=\"en\"><head><title>Notes</title><meta name=\"description\" content=\"Gardens\"><meta name=\"description\" content=\"Gardens\"></head><body><main><p>Dragonflies travel between pools.</p></main></body></html>"
+      }
+    },
+    {
+      "case_id": "htmlval-multiple-descriptions.one-description",
+      "rule_id": "htmlval-multiple-descriptions",
+      "intent": "healthy",
+      "scenario": "Different metadata names do not add duplicate descriptions.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/",
+          "/details/count": 1
+        },
+        "advisory": false
+      },
+      "input": {
+        "html": "<!DOCTYPE html><html lang=\"en\"><head><meta name=\"Description\" content=\"Pond guide\"><meta property=\"og:description\" content=\"Pond guide\"></head><body><main><p>Dragonflies travel between pools.</p></main></body></html>"
+      }
+    },
+    {
+      "case_id": "htmlval-multiple-descriptions.mixed-case-descriptions",
+      "rule_id": "htmlval-multiple-descriptions",
+      "intent": "defect",
+      "scenario": "The second declaration uses a different case for the same metadata name.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/",
+          "/details/count": 2,
+          "/details/descriptions": [
+            "Pond guide",
+            "Bird diary"
+          ]
+        },
+        "advisory": false
+      },
+      "input": {
+        "html": "<!DOCTYPE html><html lang=\"en\"><head><meta name=\"description\" content=\"Pond guide\"><meta name=\"DESCRIPTION\" content=\"Bird diary\"></head><body><main><p>Dragonflies travel between pools.</p></main></body></html>"
+      }
+    },
+    {
+      "case_id": "htmlval-title-outside-head.head-and-svg",
+      "rule_id": "htmlval-title-outside-head",
+      "intent": "healthy",
+      "scenario": "A document title lives in head and the SVG title lives in body.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/",
+          "/details/count": 1
+        },
+        "advisory": false
+      },
+      "input": {
+        "html": "<!DOCTYPE html><html lang=\"en\"><head><meta charset=utf-8><title>Garden field notes</title></head><body><svg><title>Oak icon</title></svg></body></html>"
+      }
+    },
+    {
+      "case_id": "htmlval-title-outside-head.misplaced",
+      "rule_id": "htmlval-title-outside-head",
+      "intent": "defect",
+      "scenario": "The document title is declared after a paragraph in body.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/",
+          "/details/count": 1,
+          "/details/titles": [
+            "Late title"
+          ]
+        },
+        "advisory": false
+      },
+      "input": {
+        "html": "<!DOCTYPE html><html lang=\"en\"><head><meta charset=utf-8></head><body><main><p>Notes</p></main><title>Late title</title></body></html>"
+      }
+    },
+    {
+      "case_id": "htmlval-title-outside-head.absent",
+      "rule_id": "htmlval-title-outside-head",
+      "intent": "not-applicable",
+      "scenario": "No title is a presence-rule concern and no title can be misplaced.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/",
+          "/details/count": 0
+        },
+        "advisory": false
+      },
+      "input": {
+        "html": "<!DOCTYPE html><html lang=\"en\"><head><meta charset=utf-8></head><body><main><p>Dragonflies travel between pools.</p></main></body></html>"
+      }
+    },
+    {
+      "case_id": "htmlval-base-url.relative",
+      "rule_id": "htmlval-base-url",
+      "intent": "healthy",
+      "scenario": "A single relative base resolves against the page URL.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/",
+          "/details/count": 1,
+          "/details/hrefs": [
+            "/garden/"
+          ]
+        },
+        "advisory": false
+      },
+      "input": {
+        "html": "<!DOCTYPE html><html lang=\"en\"><head><base href=\"/garden/\"><title>Notes</title></head><body><main><p>Dragonflies travel between pools.</p></main></body></html>"
+      }
+    },
+    {
+      "case_id": "htmlval-base-url.wrong-protocol",
+      "rule_id": "htmlval-base-url",
+      "intent": "defect",
+      "scenario": "A data URL cannot be used as document base.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/",
+          "/details/count": 1,
+          "/details/problems/0/reason": "invalid-protocol"
+        },
+        "advisory": false
+      },
+      "input": {
+        "html": "<!DOCTYPE html><html lang=\"en\"><head><base href=\"data:text/plain,plain\"><title>Notes</title></head><body><main><p>Dragonflies travel between pools.</p></main></body></html>"
+      }
+    },
+    {
+      "case_id": "htmlval-base-url.empty",
+      "rule_id": "htmlval-base-url",
+      "intent": "defect",
+      "scenario": "An explicitly blank declaration fails Sonjoo’s base-href policy.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/",
+          "/details/problems/0/reason": "empty"
+        },
+        "advisory": false
+      },
+      "input": {
+        "html": "<!DOCTYPE html><html lang=\"en\"><head><base href=\"\"><title>Notes</title></head><body><main><p>Dragonflies travel between pools.</p></main></body></html>"
+      }
+    },
+    {
+      "case_id": "htmlval-base-url.identical",
+      "rule_id": "htmlval-base-url",
+      "intent": "defect",
+      "scenario": "Duplicate base elements have identical targets, but only one may be authored.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/",
+          "/details/count": 2,
+          "/details/hrefs": [
+            "/garden/",
+            "/garden/"
+          ]
+        },
+        "advisory": false
+      },
+      "input": {
+        "html": "<!DOCTYPE html><html lang=\"en\"><head><base href=\"/garden/\"><base href=\"/garden/\"><title>Notes</title></head><body><main><p>Dragonflies travel between pools.</p></main></body></html>"
+      }
+    },
+    {
+      "case_id": "htmlval-base-url.conflicting",
+      "rule_id": "htmlval-base-url",
+      "intent": "defect",
+      "scenario": "The second base contradicts the first base and will not control relative URL resolution.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/",
+          "/details/count": 2,
+          "/details/hrefs": [
+            "/garden/",
+            "/forest/"
+          ]
+        },
+        "advisory": false
+      },
+      "input": {
+        "html": "<!DOCTYPE html><html lang=\"en\"><head><base href=\"/garden/\"><base href=\"/forest/\"><title>Notes</title></head><body><main><p>Dragonflies travel between pools.</p></main></body></html>"
+      }
+    },
+    {
+      "case_id": "htmlval-base-url.omitted",
+      "rule_id": "htmlval-base-url",
+      "intent": "not-applicable",
+      "scenario": "With no base element, the document derives its base from the page URL.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/",
+          "/details/count": 0
+        },
+        "advisory": false
+      },
+      "input": {
+        "html": "<!DOCTYPE html><html lang=\"en\"><head><meta charset=utf-8><title>Garden field notes</title></head><body><main><p>Dragonflies travel between pools.</p></main></body></html>"
+      }
+    },
+    {
+      "case_id": "htmlval-body-structure.comment-before-head",
+      "rule_id": "htmlval-body-structure",
+      "intent": "healthy",
+      "scenario": "Comments between the root and head are permitted.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/"
+        },
+        "advisory": true,
+        "message_contains": "nothing before <head>"
+      },
+      "input": {
+        "html": "<!DOCTYPE html><html lang=\"en\">\n<!-- notes -->\n<head><meta charset=utf-8><title>Garden field notes</title></head><body><main><p>Dragonflies travel between pools.</p></main></body></html>"
+      }
+    },
+    {
+      "case_id": "htmlval-body-structure.body-duplicate",
+      "rule_id": "htmlval-body-structure",
+      "intent": "defect",
+      "scenario": "A second body appended to the source is a source-structure failure.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/",
+          "/details/problems/0/case": "multiple-body"
+        },
+        "advisory": true,
+        "message_contains": "2 <body>"
+      },
+      "input": {
+        "html": "<!DOCTYPE html><html lang=\"en\"><head><meta charset=utf-8><title>Garden field notes</title></head><body><main><p>Dragonflies travel between pools.</p></main></body><body id=second></body></html>"
+      }
+    },
+    {
+      "case_id": "htmlval-body-structure.body-before-html",
+      "rule_id": "htmlval-body-structure",
+      "intent": "defect",
+      "scenario": "A body appears before the explicit document root.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/",
+          "/details/problems/0/case": "body-before-html",
+          "/details/problems/0/offset": 15
+        },
+        "advisory": true
+      },
+      "input": {
+        "html": "<!doctype html><body><html><head></head><p>Notes</p></html>"
+      }
+    },
+    {
+      "case_id": "htmlval-body-structure.text-before-head",
+      "rule_id": "htmlval-body-structure",
+      "intent": "defect",
+      "scenario": "Visible prose between html and head violates the source content order.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/",
+          "/details/problems/0/case": "content-before-head"
+        },
+        "advisory": true,
+        "message_contains": "between <html> and <head>"
+      },
+      "input": {
+        "html": "<!DOCTYPE html><html lang=\"en\">Visible<head><meta charset=utf-8><title>Garden field notes</title></head><body><main><p>Dragonflies travel between pools.</p></main></body></html>"
+      }
+    },
+    {
+      "case_id": "htmlval-missing-doctype.legacy-compat",
+      "rule_id": "htmlval-missing-doctype",
+      "intent": "healthy",
+      "scenario": "A generator uses the permitted legacy compatibility system identifier.",
+      "mode": "context",
+      "prerequisites": "Complete collected HTML source.",
+      "input": {
+        "html": "<!DOCTYPE html SYSTEM \"about:legacy-compat\"><title>Field notes</title><main>Garden</main>"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/pageUrl": "{{url}}"
+        },
+        "advisory": false,
+        "message_contains": "DOCTYPE declaration is present"
+      }
+    },
+    {
+      "case_id": "htmlval-missing-doctype.wrong-system",
+      "rule_id": "htmlval-missing-doctype",
+      "intent": "defect",
+      "scenario": "An arbitrary system identifier is outside the modern HTML authoring form.",
+      "mode": "context",
+      "prerequisites": "Complete collected HTML source.",
+      "input": {
+        "html": "<!DOCTYPE html SYSTEM \"unrelated\"><title>Field notes</title><main>Garden</main>"
+      },
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/pageUrl": "{{url}}",
+          "/details/found": false
+        },
+        "advisory": false,
+        "message_contains": "<!DOCTYPE html>"
+      }
+    },
+    {
+      "case_id": "htmlval-invalid-head.video-in-head",
+      "rule_id": "htmlval-invalid-head",
+      "intent": "defect",
+      "scenario": "A video element is not metadata content and is authored directly inside head.",
+      "mode": "context",
+      "prerequisites": "Complete collected HTML source.",
+      "input": {
+        "html": "<!doctype html><head><title>Field notes</title><video></video></head><body>Garden</body>"
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/pageUrl": "{{url}}",
+          "/details/invalidElements": [
+            "video"
+          ],
+          "/details/count": 1
+        },
+        "advisory": false,
+        "message_contains": "<video>"
+      }
+    },
+    {
+      "case_id": "htmlval-multiple-titles.mathml-namespace",
+      "rule_id": "htmlval-multiple-titles",
+      "intent": "healthy",
+      "scenario": "MathML marking elements do not claim the document title.",
+      "mode": "context",
+      "prerequisites": "Complete collected HTML source.",
+      "input": {
+        "html": "<!doctype html><title>Field notes</title><math><title>Fern formula</title></math>"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/pageUrl": "{{url}}",
+          "/details/count": 1
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "htmlval-title-outside-head.mathml-namespace",
+      "rule_id": "htmlval-title-outside-head",
+      "intent": "healthy",
+      "scenario": "A title named in MathML does not count as an HTML title outside the head.",
+      "mode": "context",
+      "prerequisites": "Complete collected HTML source.",
+      "input": {
+        "html": "<!doctype html><title>Field notes</title><math><title>Fern formula</title></math>"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/pageUrl": "{{url}}",
+          "/details/count": 1
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "htmlval-title-outside-head.html-inside-svg",
+      "rule_id": "htmlval-title-outside-head",
+      "intent": "defect",
+      "scenario": "An SVG foreignObject can contain an HTML-namespace title authored outside head.",
+      "mode": "context",
+      "prerequisites": "Complete collected HTML source.",
+      "input": {
+        "html": "<!doctype html><head><title>Field notes</title></head><body><svg><foreignObject><title>Fern note</title></foreignObject></svg></body>"
+      },
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/pageUrl": "{{url}}",
+          "/details/count": 1,
+          "/details/titles": [
+            "Fern note"
+          ]
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "htmlval-size-limit.delivery-budget-warning",
+      "rule_id": "htmlval-size-limit",
+      "intent": "defect",
+      "scenario": "A 300,000-byte document exceeds the advisory delivery budget while remaining below the failure cutoff.",
+      "mode": "context",
+      "prerequisites": "Complete serialized HTML size can be measured in UTF-8 bytes.",
+      "input": {
+        "html": "<!doctype html><title>Field notes</title><main><p>A compiled page includes a large HTML payload.</p></main>",
+        "append_html": {
+          "text": " ",
+          "count": 299893
+        }
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/pageUrl": "{{url}}",
+          "/details/sizeBytes": 300000,
+          "/details/threshold": "250 KB"
+        },
+        "advisory": false
+      }
+    }
+  ]
+}

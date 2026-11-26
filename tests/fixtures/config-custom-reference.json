@@ -37414,7 +37414,8 @@
         "status": "not-measured",
         "message": "Which sitemap documents declared each URL was not recorded, so cross-sitemap duplication cannot be checked",
         "score": 50,
-        "weight": 0
+        "weight": 0,
+        "reason": "could-not-verify"
       }
     },
     {

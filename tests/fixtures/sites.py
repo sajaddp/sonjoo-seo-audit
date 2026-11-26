@@ -1,14 +1,16 @@
 #!/usr/bin/env python3
 """Deterministic sites shared by the pinned reference and native implementation."""
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
+from threading import Lock
 from time import sleep
 from urllib.parse import urlsplit
 import argparse
 
 COPY = ' '.join(['Search engines need accessible pages with clear titles, helpful descriptions and useful content. This guide explains practical website auditing with concrete evidence, accurate measurements and repeatable checks. Readers can review technical findings and decide which improvements matter for their own websites.'] * 8)
+TITLE = '<title>A Practical Guide to Website SEO Auditing</title>'
 def page(port, path):
     origin=f'http://127.0.0.1:{port}'
-    head=f'<meta charset="utf-8"><title>A Practical Guide to Website SEO Auditing</title><meta name="description" content="Learn how to audit a website with practical technical checks, clear evidence, accessible content, useful reports, and repeatable measurements for your next project."><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="canonical" href="{origin}{path}"><link rel="icon" href="/favicon.ico">'
+    head=f'<meta charset="utf-8">{TITLE}<meta name="description" content="Learn how to audit a website with practical technical checks, clear evidence, accessible content, useful reports, and repeatable measurements for your next project."><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="canonical" href="{origin}{path}"><link rel="icon" href="/favicon.ico">'
     if path == '/answers':
         return f'''<!doctype html><html lang="en"><head>{head}
         <meta name="robots" content="noindex"><meta property="og:type" content="article"></head>
@@ -46,12 +48,23 @@ def page(port, path):
     if path == '/js-shell': return f'<!doctype html><html lang="en"><head>{head}</head><body><div id="root"></div><script>document.getElementById("root").innerHTML="<h1>Rendered website audit</h1><p>Rendered content is visible after JavaScript executes.</p>"</script></body></html>'
     return f'<!doctype html><html lang="en"><head>{head}</head><body><main><h1>A practical guide to website auditing</h1><h2>Measure what matters</h2><p>{COPY}</p></main></body></html>'
 
+class FixtureServer(ThreadingHTTPServer):
+    def __init__(self, address):
+        self.llms_requests = 0
+        self.request_lock = Lock()
+        super().__init__(address, Handler)
+
+
 class Handler(BaseHTTPRequestHandler):
     protocol_version='HTTP/1.1'
     def do_HEAD(self): self.do_GET(head=True)
     def do_GET(self, head=False):
-        path=urlsplit(self.path).path
+        address = urlsplit(self.path)
+        path = address.path
         status=200; content_type='text/html; charset=utf-8'; extra={}
+        if path == '/llms.txt' and isinstance(self.server, FixtureServer):
+            with self.server.request_lock:
+                self.server.llms_requests += 1
         if path == '/robots.txt':
             content_type='text/plain'; body=f'User-agent: *\nAllow: /\nSitemap: http://127.0.0.1:{self.server.server_port}/sitemap.xml\n'
             body += 'User-agent: OAI-SearchBot\nDisallow: /answers\nUser-agent: OAI-SearchBot\nAllow: /%61nswers$\n'
@@ -62,6 +75,12 @@ class Handler(BaseHTTPRequestHandler):
             content_type='text/plain; charset=utf-8'; body='# Example site\n\n> Site guide for agents\n'
         elif path in ['/llms.txt', '/fallback/llms.txt']:
             body='<!doctype html><html><body>HTML fallback</body></html>'
+        elif path == '/_fixture/llms-requests' and isinstance(self.server, FixtureServer):
+            content_type = 'text/plain'
+            with self.server.request_lock:
+                body = str(self.server.llms_requests)
+        elif path == '/healthy' and address.query == 'remove-title=1':
+            body = page(self.server.server_port, path).replace(TITLE, '', 1)
         elif path == '/sitemap.xml': content_type='application/xml'; body=f'<?xml version="1.0" encoding="utf-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>http://127.0.0.1:{self.server.server_port}/healthy</loc></url></urlset>'
         elif path == '/redirect': status=301; extra['Location']='/healthy'; body='Moved'
         elif path == '/inventory/redirect': status=302; extra['Location']='/inventory/landing'; body='Moved'
@@ -89,4 +108,4 @@ class Handler(BaseHTTPRequestHandler):
         if not head:self.wfile.write(data)
     def log_message(self,*args):pass
 if __name__=='__main__':
-    parser=argparse.ArgumentParser();parser.add_argument('--port',type=int,default=18765);args=parser.parse_args();ThreadingHTTPServer(('127.0.0.1',args.port),Handler).serve_forever()
+    parser=argparse.ArgumentParser();parser.add_argument('--port',type=int,default=18765);args=parser.parse_args();FixtureServer(('127.0.0.1',args.port)).serve_forever()

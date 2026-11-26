@@ -27,12 +27,29 @@ fn probe(
     })
 }
 fn markdown(f: &crate::context::FetchedPage) -> bool {
+    if f.status != 200 || html(f) || f.html.trim().is_empty() {
+        return false;
+    }
+    let kind = f
+        .headers
+        .get("content-type")
+        .and_then(|value| value.split(';').next())
+        .unwrap_or("")
+        .trim()
+        .to_ascii_lowercase();
+    matches!(kind.as_str(), "text/markdown" | "text/x-markdown")
+        || (matches!(kind.as_str(), "text/plain" | "")
+            && re(r"(?m)^ {0,3}#{1,6}\s+\S").is_match(&f.html))
+}
+fn probe_unavailable(response: Option<&crate::context::FetchedPage>) -> bool {
+    response.is_none_or(|f| f.status == 429 || f.status >= 500)
+}
+fn agent_manifest(f: &crate::context::FetchedPage) -> bool {
     f.status == 200
-        && (f
-            .headers
-            .get("content-type")
-            .is_some_and(|s| s.to_lowercase().contains("markdown"))
-            || !html(f))
+        && !html(f)
+        && serde_json::from_str::<Value>(&f.html)
+            .ok()
+            .is_some_and(|value| value.as_object().is_some_and(|object| !object.is_empty()))
 }
 pub(super) fn run(ctx: &Context) -> Vec<Value> {
     let found: Vec<_> = strings(&constants("geo/semantic-html.ts", "SEMANTIC_ELEMENTS"))
@@ -93,33 +110,104 @@ pub(super) fn run(ctx: &Context) -> Vec<Value> {
             )
         })
         .collect();
-    out.push(if let Some((path,_))=probes.iter().find(|(_,f)|f.as_ref().is_some_and(|f|f.status==200&&!html(f))){pass("geo-agents-md",format!("AGENTS.md found at {path}"),json!({"path":path}))}else if let Some((path,_))=probes.iter().find(|(_,f)|f.as_ref().is_some_and(|f|f.status==200&&html(f))){warn("geo-agents-md",format!("{path} returned an HTML document instead of the instructions file"),json!({"path":path,"recommendation":"Serve AGENTS.md as text or Markdown, not the site HTML fallback."}))}else{warn("geo-agents-md","No AGENTS.md at the usual paths",json!({"paths":paths,"recommendation":"Add /AGENTS.md describing how an agent should use this site."}))});
+    out.push(if let Some((path,_))=probes.iter().find(|(_,f)|f.as_ref().is_some_and(markdown)){pass("geo-agents-md",format!("AGENTS.md found at {path}"),json!({"path":path}))}else if let Some((path,_))=probes.iter().find(|(_,f)|f.as_ref().is_some_and(|f|f.status==200&&html(f))){warn("geo-agents-md",format!("{path} returned an HTML document instead of the instructions file"),json!({"path":path,"recommendation":"Serve AGENTS.md as text or Markdown, not the site HTML fallback."}))}else if probes.iter().any(|(_, f)|probe_unavailable(f.as_ref())){not_measured("geo-agents-md","Could not verify AGENTS.md at the usual paths",json!({"paths":paths}),"could-not-verify")}else{warn("geo-agents-md","No AGENTS.md at the usual paths",json!({"paths":paths,"recommendation":"Add /AGENTS.md describing how an agent should use this site."}))});
     let manifests = [
         "/.well-known/mcp.json",
         "/.well-known/agent-card.json",
         "/.well-known/agent.json",
     ];
-    let found: Vec<_> = manifests
+    let manifest_probes = manifests
         .iter()
-        .filter(|p| {
-            probe(ctx, "geo-well-known", &format!("{origin}{p}"), false)
-                .is_some_and(|f| f.status == 200 && !html(&f))
+        .map(|path| {
+            (
+                *path,
+                probe(ctx, "geo-well-known", &format!("{origin}{path}"), false),
+            )
         })
-        .copied()
-        .collect();
-    out.push(if !found.is_empty(){pass("geo-well-known",format!("Agent manifest found: {}",found.join(", ")),json!({"found":found}))}else if probe(ctx,"geo-well-known",&format!("{origin}/.well-known/ai-plugin.json"),false).is_some_and(|f|f.status==200&&!html(&f)){warn("geo-well-known","Only a legacy ai-plugin.json manifest was found",json!({"found":["/.well-known/ai-plugin.json"],"recommendation":"Replace the ChatGPT plugin file with an MCP server card or an agent card."}))}else{warn("geo-well-known","No MCP or agent-card manifest under .well-known",json!({"found":[],"recommendation":"Publish /.well-known/mcp.json or /.well-known/agent-card.json if agents should call this site."}))});
+        .collect::<Vec<_>>();
+    let found = manifest_probes
+        .iter()
+        .filter(|(_, response)| response.as_ref().is_some_and(agent_manifest))
+        .map(|(path, _)| *path)
+        .collect::<Vec<_>>();
+    out.push(if !found.is_empty(){pass("geo-well-known",format!("Agent manifest found: {}",found.join(", ")),json!({"found":found}))}else if manifest_probes.iter().any(|(_, response)|probe_unavailable(response.as_ref())){not_measured("geo-well-known","Could not verify .well-known agent manifests",json!({"paths":manifests}),"could-not-verify")}else if probe(ctx,"geo-well-known",&format!("{origin}/.well-known/ai-plugin.json"),false).as_ref().is_some_and(agent_manifest){warn("geo-well-known","Only a legacy ai-plugin.json manifest was found",json!({"found":["/.well-known/ai-plugin.json"],"recommendation":"Replace the ChatGPT plugin file with an MCP server card or an agent card."}))}else{warn("geo-well-known","No MCP or agent-card manifest under .well-known",json!({"found":[],"recommendation":"Publish /.well-known/mcp.json or /.well-known/agent-card.json if agents should call this site."}))});
     out.push(license(ctx));
-    out.push(if probe(ctx,"geo-markdown-response",&format!("{origin}/"),true).is_some_and(|f|markdown(&f)){pass("geo-markdown-response","Root responds with Markdown",json!({"via":"accept"}))}else if probe(ctx,"geo-markdown-response",&format!("{origin}/index.md"),false).is_some_and(|f|f.status==200&&!html(&f)){pass("geo-markdown-response","index.md is available",json!({"via":"index.md"}))}else{warn("geo-markdown-response","The origin does not serve a Markdown representation of /",json!({"recommendation":"Answer Accept: text/markdown for /, or publish /index.md, so an agent can read the page without the HTML chrome."}))});
+    out.push(markdown_representation(
+        ctx,
+        "geo-markdown-response",
+        &format!("{origin}/"),
+        &format!("{origin}/index.md"),
+        true,
+    ));
     let path = ctx.url.path();
-    out.push(if path=="/"||path.is_empty(){pass("geo-markdown-page","The origin root is checked by the Markdown response rule",json!({"root":true}))}else if probe(ctx,"geo-markdown-page",ctx.url.as_str(),true).is_some_and(|f|markdown(&f)){pass("geo-markdown-page","This URL responds with Markdown",json!({"via":"accept"}))}else{let sibling=format!("{origin}{}.md",path.trim_end_matches('/'));if probe(ctx,"geo-markdown-page",&sibling,false).is_some_and(|f|markdown(&f)){pass("geo-markdown-page",format!("{sibling} is available"),json!({"via":"sibling"}))}else{warn("geo-markdown-page","This URL has no Markdown representation",json!({"recommendation":"Answer Accept: text/markdown for this URL, or publish the same path with a .md suffix."}))}});
+    out.push(if path == "/" || path.is_empty() {
+        pass(
+            "geo-markdown-page",
+            "The origin root is checked by the Markdown response rule",
+            json!({"root":true}),
+        )
+    } else {
+        let sibling = format!("{origin}{}.md", path.trim_end_matches('/'));
+        markdown_representation(ctx, "geo-markdown-page", ctx.url.as_str(), &sibling, false)
+    });
     let terms = ["pay", "crawler-price", "x-crawler-price"]
         .iter()
         .any(|h| ctx.header(h).is_some_and(|s| !s.trim().is_empty()))
-        || ctx
-            .header("link")
-            .is_some_and(|s| s.to_lowercase().contains("payment"));
+        || ctx.header("link").is_some_and(|value| {
+            re(r#"(?i)(?:^|;)\s*rel\s*=\s*(?:"([^"]*)"|([^;,\s]+))"#)
+                .captures_iter(value)
+                .any(|m| {
+                    m.get(1).or_else(|| m.get(2)).is_some_and(|relation| {
+                        relation
+                            .as_str()
+                            .split_ascii_whitespace()
+                            .any(|token| token.eq_ignore_ascii_case("payment"))
+                    })
+                })
+        });
     out.push(if ctx.status!=402{pass("geo-pay-per-crawl","The response is not a pay-per-crawl challenge",json!({"statusCode":ctx.status,"terms":terms}))}else if terms{pass("geo-pay-per-crawl","HTTP 402 includes payment terms",json!({"statusCode":402,"terms":true}))}else{warn("geo-pay-per-crawl","HTTP 402 does not say how a crawler can pay",json!({"statusCode":402,"terms":false,"recommendation":"Add a Pay or Crawler-Price header, or a Link with rel=payment, to the 402 response."}))});
     out
+}
+fn markdown_representation(
+    ctx: &Context,
+    id: &str,
+    page: &str,
+    sibling: &str,
+    root: bool,
+) -> Value {
+    let negotiated = probe(ctx, id, page, true);
+    if negotiated.as_ref().is_some_and(markdown) {
+        return pass(
+            id,
+            if root {
+                "Root responds with Markdown"
+            } else {
+                "This URL responds with Markdown"
+            },
+            json!({"via":"accept"}),
+        );
+    }
+    let file = probe(ctx, id, sibling, false);
+    if file.as_ref().is_some_and(markdown) {
+        return pass(
+            id,
+            format!("{sibling} is available"),
+            json!({"via":if root {"index.md"} else {"sibling"}}),
+        );
+    }
+    let mut details = json!({"requestedUrl":page,"alternateUrl":sibling,"negotiatedStatus":negotiated.as_ref().map(|f| f.status),"alternateStatus":file.as_ref().map(|f| f.status)});
+    if probe_unavailable(negotiated.as_ref()) || probe_unavailable(file.as_ref()) {
+        not_measured(
+            id,
+            "Could not verify a Markdown representation",
+            details,
+            "could-not-verify",
+        )
+    } else {
+        details["recommendation"] =
+            json!("Answer Accept: text/markdown or publish a Markdown sibling.");
+        warn(id, "No Markdown representation was detected", details)
+    }
 }
 fn structure(ctx: &Context) -> Value {
     let mut present = vec![];
@@ -129,6 +217,9 @@ fn structure(ctx: &Context) -> Value {
         .iter()
         .filter_map(|e| e.value().name()[1..].parse::<u64>().ok())
         .collect();
+    let hierarchical = levels.first().is_some_and(|first| *first <= 2)
+        && levels.windows(2).all(|pair| pair[1] <= pair[0] + 1)
+        && levels.windows(2).any(|pair| pair[1] != pair[0]);
     levels.sort_unstable();
     levels.dedup();
     let words: usize = ctx
@@ -145,7 +236,7 @@ fn structure(ctx: &Context) -> Value {
             "main content area (<main>, <article>, or [role=\"main\"])",
         ),
         (
-            levels.len() >= 2 && levels[0] <= 2,
+            hierarchical,
             "hierarchical headings",
             "hierarchical headings (h1 followed by h2, h3, etc.)",
         ),
@@ -195,40 +286,12 @@ fn structure(ctx: &Context) -> Value {
         )
     }
 }
-fn groups(robots: &str) -> Vec<(Vec<String>, Vec<String>)> {
-    let mut groups = vec![];
-    let (mut agents, mut disallows) = (vec![], vec![]);
-    for raw in robots.lines() {
-        let line = raw.split('#').next().unwrap_or("").trim();
-        let Some((key, value)) = line.split_once(':') else {
-            continue;
-        };
-        match key.trim().to_lowercase().as_str() {
-            "user-agent" => {
-                if !disallows.is_empty() {
-                    groups.push((agents, disallows));
-                    agents = vec![];
-                    disallows = vec![]
-                }
-                agents.push(value.trim().to_lowercase());
-            }
-            "disallow" => disallows.push(value.trim().to_owned()),
-            _ => {}
-        }
-    }
-    if !agents.is_empty() {
-        groups.push((agents, disallows))
-    }
-    groups
-}
-fn blocked(robots: &str, bots: &[String]) -> Vec<String> {
-    let g = groups(robots);
+fn blocked(robots: &str, bots: &[String], url: &url::Url) -> Vec<String> {
     bots.iter()
         .filter(|bot| {
-            g.iter().any(|(agents, paths)| {
-                agents.iter().any(|a| a == "*" || a == &bot.to_lowercase())
-                    && paths.iter().any(|s| s == "/")
-            })
+            !crate::crawler::RobotsMatcher::for_product(robots, bot)
+                .decision(url.as_str())
+                .0
         })
         .cloned()
         .collect()
@@ -760,7 +823,11 @@ fn signals(ctx: &Context) -> Value {
                     if !["search", "ai-input", "ai-train"].contains(&key.as_str()) {
                         errors.push(format!("unknown key {key}"))
                     } else {
-                        pairs[&key] = json!(kv[2].to_lowercase())
+                        let value = kv[2].to_lowercase();
+                        if pairs[&key].as_str().is_some_and(|old| old != value) {
+                            errors.push(format!("conflicting values for {key}"));
+                        }
+                        pairs[&key] = json!(value)
                     }
                 } else {
                     errors.push(if token.is_empty() {
@@ -780,7 +847,7 @@ fn signals(ctx: &Context) -> Value {
         "Bytespider",
     ]
     .map(str::to_owned);
-    let blocked = blocked(robots, &bots);
+    let blocked = blocked(robots, &bots, &ctx.document_url());
     let contradiction = pairs["ai-train"] == "yes" && !blocked.is_empty();
     let mut d =
         json!({"present":present,"signals":pairs,"errors":errors,"blockedTrainingBots":blocked});
@@ -866,18 +933,35 @@ fn license(ctx: &Context) -> Value {
             json!({"urls":[]}),
         );
     }
-    let broken: Vec<_> = urls
+    let probes = urls
         .iter()
-        .filter(|u| {
-            !probe(ctx, "geo-rsl-license", u, false).is_some_and(|f| {
-                f.status == 200
-                    && !html(&f)
-                    && re("(?i)rsl|license|permits|prohibitions|usage").is_match(&f.html)
-            })
+        .map(|url| (url, probe(ctx, "geo-rsl-license", url, false)))
+        .collect::<Vec<_>>();
+    let broken = probes
+        .iter()
+        .filter(|(_, response)| {
+            !probe_unavailable(response.as_ref())
+                && !response.as_ref().is_some_and(|f| {
+                    f.status == 200
+                        && !html(f)
+                        && re("(?i)rsl|license|permits|prohibitions|usage").is_match(&f.html)
+                })
         })
-        .cloned()
-        .collect();
-    if broken.is_empty() {
+        .map(|(url, _)| url.as_str())
+        .collect::<Vec<_>>();
+    let unavailable = probes
+        .iter()
+        .filter(|(_, response)| probe_unavailable(response.as_ref()))
+        .map(|(url, _)| url.as_str())
+        .collect::<Vec<_>>();
+    if broken.is_empty() && !unavailable.is_empty() {
+        not_measured(
+            "geo-rsl-license",
+            "Could not verify the declared License target",
+            json!({"urls":urls,"unavailable":unavailable}),
+            "could-not-verify",
+        )
+    } else if broken.is_empty() {
         pass(
             "geo-rsl-license",
             "License target resolves",

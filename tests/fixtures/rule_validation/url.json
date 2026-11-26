@@ -1,0 +1,2187 @@
+{
+  "version": 1,
+  "category": "url",
+  "contracts": [
+    {
+      "rule_id": "url-length",
+      "behavior": "Apply shorter-is-better URL length cutoffs to the full serialized URL.",
+      "evidence": "Measured URL length and both cutoffs.",
+      "page_types": "Absolute HTTP(S) page URLs",
+      "prerequisites": "The entry URL has been parsed. No network data is required.",
+      "kinds": [
+        "heuristic"
+      ],
+      "sources": [
+        {
+          "url": "https://developers.google.com/search/docs/crawling-indexing/url-structure",
+          "section": "Use a simple URL structure",
+          "basis": "recommendation",
+          "reviewed": "2026-11-26"
+        }
+      ],
+      "required_modes": [
+        "context"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "fail"
+          ]
+        },
+        "boundary": {
+          "outcomes": [
+            "pass",
+            "warn"
+          ]
+        },
+        "not-applicable": {
+          "exemption": "The check applies to every page within the stated scope."
+        },
+        "unavailable": {
+          "exemption": "The URL parser supplies a serialized address or rejects the audit. This URL-only check has no deferred collection dependency."
+        }
+      },
+      "policy": "Sonjoo defines 75 UTF-16 units as recommended and 200 as acceptable. Neither is an HTTP or search-engine protocol limit.",
+      "binary_defect_statuses": [
+        "warn",
+        "fail"
+      ],
+      "review": {
+        "reviewer": "Integration review",
+        "date": "2026-11-26",
+        "note": "Independently counted serialized URL length at 74/75/76 and 199/200/201. The cutoffs are Sonjoo readability policy, separate from Google’s URL guidance."
+      }
+    },
+    {
+      "rule_id": "url-uppercase",
+      "behavior": "Warn on uppercase ASCII letters in the path; percent-escape hex digits and the query are excluded.",
+      "evidence": "Path, distinct uppercase letters and total count.",
+      "page_types": "Absolute HTTP(S) page URLs",
+      "prerequisites": "The entry URL has been parsed. No network data is required.",
+      "kinds": [
+        "heuristic"
+      ],
+      "sources": [
+        {
+          "url": "https://www.rfc-editor.org/rfc/rfc3986.html#section-6.2.2.1",
+          "section": "Case Normalization",
+          "basis": "requirement",
+          "reviewed": "2026-11-26"
+        },
+        {
+          "url": "https://developers.google.com/search/docs/crawling-indexing/url-structure",
+          "section": "Use a simple URL structure",
+          "basis": "recommendation",
+          "reviewed": "2026-11-26"
+        }
+      ],
+      "required_modes": [
+        "context"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "warn"
+          ]
+        },
+        "boundary": {
+          "exemption": "No numeric cutoff or additional boundary beyond the two signal states."
+        },
+        "not-applicable": {
+          "exemption": "The check applies to every page within the stated scope."
+        },
+        "unavailable": {
+          "exemption": "The URL parser supplies a serialized address or rejects the audit. This URL-only check has no deferred collection dependency."
+        }
+      },
+      "policy": "Sonjoo prefers lowercase paths because URLs may be case-sensitive. Preserve RFC 3986 percent escapes as serialization when checking case.",
+      "binary_defect_statuses": [
+        "warn",
+        "fail"
+      ],
+      "review": {
+        "reviewer": "Integration review",
+        "date": "2026-11-26",
+        "note": "Checked RFC 3986 case normalization, literal path letters and the escaped UTF-8 plus uppercase query controls."
+      }
+    },
+    {
+      "rule_id": "url-underscores",
+      "behavior": "Warn on literal underscores in the path.",
+      "evidence": "Path and underscore count.",
+      "page_types": "Absolute HTTP(S) page URLs",
+      "prerequisites": "The entry URL has been parsed. No network data is required.",
+      "kinds": [
+        "heuristic"
+      ],
+      "sources": [
+        {
+          "url": "https://developers.google.com/search/docs/crawling-indexing/url-structure",
+          "section": "Use a simple URL structure",
+          "basis": "recommendation",
+          "reviewed": "2026-11-26"
+        }
+      ],
+      "required_modes": [
+        "context"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "warn"
+          ]
+        },
+        "boundary": {
+          "exemption": "No numeric cutoff or additional boundary beyond the two signal states."
+        },
+        "not-applicable": {
+          "exemption": "The check applies to every page within the stated scope."
+        },
+        "unavailable": {
+          "exemption": "The URL parser supplies a serialized address or rejects the audit. This URL-only check has no deferred collection dependency."
+        }
+      },
+      "policy": "Sonjoo follows the Google recommendation to use hyphens for word separators when possible. Query values are excluded.",
+      "binary_defect_statuses": [
+        "warn",
+        "fail"
+      ],
+      "review": {
+        "reviewer": "Integration review",
+        "date": "2026-11-26",
+        "note": "Checked Google’s hyphen recommendation against literal underscores and an unrelated underscore in a query value."
+      }
+    },
+    {
+      "rule_id": "url-double-slash",
+      "behavior": "Find repeated literal slashes in a path.",
+      "evidence": "Path and proposed collapsed path.",
+      "page_types": "Absolute HTTP(S) page URLs",
+      "prerequisites": "The entry URL has been parsed. No network data is required.",
+      "kinds": [
+        "heuristic"
+      ],
+      "sources": [
+        {
+          "url": "https://www.rfc-editor.org/rfc/rfc3986.html#section-3.3",
+          "section": "Path",
+          "basis": "observation",
+          "reviewed": "2026-11-26"
+        },
+        {
+          "url": "https://developers.google.com/search/docs/crawling-indexing/url-structure",
+          "section": "Use a simple URL structure",
+          "basis": "recommendation",
+          "reviewed": "2026-11-26"
+        }
+      ],
+      "required_modes": [
+        "context"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "fail"
+          ]
+        },
+        "boundary": {
+          "exemption": "No numeric cutoff or additional boundary beyond the two signal states."
+        },
+        "not-applicable": {
+          "exemption": "The check applies to every page within the stated scope."
+        },
+        "unavailable": {
+          "exemption": "The URL parser supplies a serialized address or rejects the audit. This URL-only check has no deferred collection dependency."
+        }
+      },
+      "policy": "Sonjoo flags multiple literal path separators as a likely configuration issue. The URL scheme delimiter and encoded slash characters are outside this check.",
+      "binary_defect_statuses": [
+        "warn",
+        "fail"
+      ],
+      "review": {
+        "reviewer": "Integration review",
+        "date": "2026-11-26",
+        "note": "Checked RFC 3986 separators against a repeated literal slash, URL scheme delimiter, and the percent-encoded separator control."
+      }
+    },
+    {
+      "rule_id": "url-spaces",
+      "behavior": "Flag a percent-encoded space in the audited URL path or query.",
+      "evidence": "Path and percent-encoded space flag.",
+      "page_types": "Absolute HTTP(S) page URLs",
+      "prerequisites": "The entry URL has been parsed. No network data is required.",
+      "kinds": [
+        "heuristic"
+      ],
+      "sources": [
+        {
+          "url": "https://www.rfc-editor.org/rfc/rfc3986.html#section-2.1",
+          "section": "Percent-Encoding",
+          "basis": "observation",
+          "reviewed": "2026-11-26"
+        },
+        {
+          "url": "https://developers.google.com/search/docs/crawling-indexing/url-structure",
+          "section": "Use a simple URL structure",
+          "basis": "recommendation",
+          "reviewed": "2026-11-26"
+        }
+      ],
+      "required_modes": [
+        "context"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "fail"
+          ]
+        },
+        "boundary": {
+          "exemption": "No numeric cutoff or additional boundary beyond the two signal states."
+        },
+        "not-applicable": {
+          "exemption": "The check applies to every page within the stated scope."
+        },
+        "unavailable": {
+          "exemption": "The URL parser supplies a serialized address or rejects the audit. This URL-only check has no deferred collection dependency."
+        }
+      },
+      "policy": "Sonjoo marks a percent-encoded U+0020 in the path or query as a readability finding. URI syntax permits the encoded space, and query values can legitimately contain spaces.",
+      "binary_defect_statuses": [
+        "fail"
+      ],
+      "review": {
+        "reviewer": "Integration review",
+        "date": "2026-11-26",
+        "note": "Checked percent encoding separately from Sonjoo’s readability policy and reviewed an encoded path space, an encoded query space and a malformed path negative control."
+      }
+    },
+    {
+      "rule_id": "url-non-ascii",
+      "behavior": "Report non-ASCII code points in the decoded path or unparseable escapes.",
+      "evidence": "Decoded path and count of non-ASCII code points, or the original malformed path.",
+      "page_types": "Absolute HTTP(S) page URLs",
+      "prerequisites": "The entry URL has been parsed. No network data is required.",
+      "kinds": [
+        "heuristic"
+      ],
+      "sources": [
+        {
+          "url": "https://www.rfc-editor.org/rfc/rfc3986.html#section-2.5",
+          "section": "Identifying Data",
+          "basis": "observation",
+          "reviewed": "2026-11-26"
+        },
+        {
+          "url": "https://developers.google.com/search/docs/crawling-indexing/url-structure",
+          "section": "Use a simple URL structure",
+          "basis": "recommendation",
+          "reviewed": "2026-11-26"
+        }
+      ],
+      "required_modes": [
+        "context"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "warn"
+          ]
+        },
+        "boundary": {
+          "outcomes": [
+            "warn"
+          ]
+        },
+        "not-applicable": {
+          "exemption": "The check applies to every page within the stated scope."
+        },
+        "unavailable": {
+          "exemption": "The URL parser supplies a serialized address or rejects the audit. This URL-only check has no deferred collection dependency."
+        }
+      },
+      "policy": "Sonjoo reports this as a compatibility heuristic. Internationalized URLs with valid UTF-8 percent escapes are legitimate and supported.",
+      "binary_defect_statuses": [
+        "warn"
+      ],
+      "review": {
+        "reviewer": "Integration review",
+        "date": "2026-11-26",
+        "note": "Checked the decoded path evidence for Persian ZWNJ, Arabic, Cyrillic and accented Latin, plus ASCII and malformed-escape controls. UTF-8 URL validity and editorial compatibility are distinct."
+      }
+    },
+    {
+      "rule_id": "url-repetitive-path",
+      "behavior": "Find identical adjacent path segments irrespective of ASCII case.",
+      "evidence": "Parsed segment list and distinct repeated segment spellings.",
+      "page_types": "Absolute HTTP(S) page URLs",
+      "prerequisites": "The entry URL has been parsed. No network data is required.",
+      "kinds": [
+        "heuristic"
+      ],
+      "sources": [
+        {
+          "url": "https://developers.google.com/search/docs/crawling-indexing/url-structure",
+          "section": "Use a simple URL structure",
+          "basis": "recommendation",
+          "reviewed": "2026-11-26"
+        }
+      ],
+      "required_modes": [
+        "context"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "fail"
+          ]
+        },
+        "boundary": {
+          "exemption": "No numeric cutoff or additional boundary beyond the two signal states."
+        },
+        "not-applicable": {
+          "exemption": "The check applies to every page within the stated scope."
+        },
+        "unavailable": {
+          "exemption": "The URL parser supplies a serialized address or rejects the audit. This URL-only check has no deferred collection dependency."
+        }
+      },
+      "policy": "Sonjoo treats adjacent repeats as a potential routing or link-generation mistake. Non-adjacent matching segments are allowed.",
+      "binary_defect_statuses": [
+        "warn",
+        "fail"
+      ],
+      "review": {
+        "reviewer": "Integration review",
+        "date": "2026-11-26",
+        "note": "Compared identical adjacent and nonadjacent segments as separate editorial signals. Evidence names the adjacent repeated segment."
+      }
+    },
+    {
+      "rule_id": "url-parameters",
+      "behavior": "Classify query complexity by parameter count and flag duplicate keys.",
+      "evidence": "Parameter count and duplicate names where present.",
+      "page_types": "Absolute HTTP(S) page URLs",
+      "prerequisites": "The entry URL has been parsed. No network data is required.",
+      "kinds": [
+        "heuristic"
+      ],
+      "sources": [
+        {
+          "url": "https://developers.google.com/search/docs/crawling-indexing/url-structure",
+          "section": "Use a simple URL structure",
+          "basis": "recommendation",
+          "reviewed": "2026-11-26"
+        }
+      ],
+      "required_modes": [
+        "context"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "fail"
+          ]
+        },
+        "boundary": {
+          "outcomes": [
+            "pass",
+            "warn"
+          ]
+        },
+        "not-applicable": {
+          "exemption": "The check applies to every page within the stated scope."
+        },
+        "unavailable": {
+          "exemption": "The URL parser supplies a serialized address or rejects the audit. This URL-only check has no deferred collection dependency."
+        }
+      },
+      "policy": "Sonjoo accepts up to two keys, warns for three through five, and fails above five; duplicate keys may be intentional and warn.",
+      "binary_defect_statuses": [
+        "warn",
+        "fail"
+      ],
+      "review": {
+        "reviewer": "Integration review",
+        "date": "2026-11-26",
+        "note": "Counted parameter occurrences at both configured cutoffs and distinguished repeated keys from distinct key counts."
+      }
+    },
+    {
+      "rule_id": "url-session-ids",
+      "behavior": "Flag recognized session identifier parameters or session identifiers embedded in the path.",
+      "evidence": "The matching pattern or original path.",
+      "page_types": "Absolute HTTP(S) page URLs",
+      "prerequisites": "The entry URL has been parsed. No network data is required.",
+      "kinds": [
+        "heuristic"
+      ],
+      "sources": [
+        {
+          "url": "https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html#used-vs-accepted-session-id-exchange-mechanisms",
+          "section": "Used vs accepted session ID exchange mechanisms",
+          "basis": "recommendation",
+          "reviewed": "2026-11-26"
+        },
+        {
+          "url": "https://developers.google.com/search/docs/crawling-indexing/url-structure",
+          "section": "Use a simple URL structure",
+          "basis": "recommendation",
+          "reviewed": "2026-11-26"
+        }
+      ],
+      "required_modes": [
+        "context"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "fail"
+          ]
+        },
+        "boundary": {
+          "outcomes": [
+            "pass",
+            "fail"
+          ]
+        },
+        "not-applicable": {
+          "exemption": "The check applies to every page within the stated scope."
+        },
+        "unavailable": {
+          "exemption": "The URL parser supplies a serialized address or rejects the audit. This URL-only check has no deferred collection dependency."
+        }
+      },
+      "policy": "Session tokens in URLs may be shared or create near-duplicate URLs. Sonjoo diagnoses common parameter names and path conventions. For sid path segments the detector requires at least 16 hexadecimal characters, and for a session segment it requires at least 20 hexadecimal or hyphen characters. Conventional named query or path markers can also trigger independently.",
+      "binary_defect_statuses": [
+        "fail"
+      ],
+      "review": {
+        "reviewer": "Integration review",
+        "date": "2026-11-26",
+        "note": "Reviewed OWASP’s URL session-ID concern, exact local markers and synthetic positive/negative controls, including values adjacent to both numeric path limits."
+      }
+    },
+    {
+      "rule_id": "url-tracking-params",
+      "behavior": "Recognize ordinary campaign tracking identifiers independent of key case.",
+      "evidence": "Detected tracking names and count.",
+      "page_types": "Absolute HTTP(S) page URLs",
+      "prerequisites": "The entry URL has been parsed. No network data is required.",
+      "kinds": [
+        "heuristic"
+      ],
+      "sources": [
+        {
+          "url": "https://developers.google.com/search/docs/crawling-indexing/url-structure",
+          "section": "Use a simple URL structure",
+          "basis": "recommendation",
+          "reviewed": "2026-11-26"
+        }
+      ],
+      "required_modes": [
+        "context"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "warn"
+          ]
+        },
+        "boundary": {
+          "exemption": "No numeric cutoff or additional boundary beyond the two signal states."
+        },
+        "not-applicable": {
+          "exemption": "The check applies to every page within the stated scope."
+        },
+        "unavailable": {
+          "exemption": "The URL parser supplies a serialized address or rejects the audit. This URL-only check has no deferred collection dependency."
+        }
+      },
+      "policy": "Treat a known campaign parameter as a candidate for canonical consolidation. Report candidate names, with no claim that tracking has actually occurred.",
+      "binary_defect_statuses": [
+        "warn"
+      ],
+      "review": {
+        "reviewer": "Integration review",
+        "date": "2026-11-26",
+        "note": "Verified known campaign key variants against an unrelated filter parameter, including authored spelling and explicit uppercase control."
+      }
+    },
+    {
+      "rule_id": "url-internal-search",
+      "behavior": "Heuristically identify likely internal search results from conventional query keys or search paths.",
+      "evidence": "Matching path, search key and search value.",
+      "page_types": "Absolute HTTP(S) page URLs",
+      "prerequisites": "The entry URL has been parsed. No network data is required.",
+      "kinds": [
+        "heuristic"
+      ],
+      "sources": [
+        {
+          "url": "https://developers.google.com/search/docs/crawling-indexing/faceted-navigation",
+          "section": "Managing crawling of faceted navigation",
+          "basis": "recommendation",
+          "reviewed": "2026-11-26"
+        },
+        {
+          "url": "https://developers.google.com/search/docs/crawling-indexing/url-structure",
+          "section": "Use a simple URL structure",
+          "basis": "recommendation",
+          "reviewed": "2026-11-26"
+        }
+      ],
+      "required_modes": [
+        "context"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "warn"
+          ]
+        },
+        "boundary": {
+          "exemption": "No numeric cutoff or additional boundary beyond the two signal states."
+        },
+        "not-applicable": {
+          "exemption": "The check applies to every page within the stated scope."
+        },
+        "unavailable": {
+          "exemption": "The URL parser supplies a serialized address or rejects the audit. This URL-only check has no deferred collection dependency."
+        }
+      },
+      "policy": "Sonjoo flags apparent result pages for review. A result requires a conventional input signal and does not infer that an arbitrary page cannot be indexed.",
+      "binary_defect_statuses": [
+        "warn"
+      ],
+      "review": {
+        "reviewer": "Integration review",
+        "date": "2026-11-26",
+        "note": "Checked the limited URL pattern heuristic against a conventional key, a results route with a nonlisted key, a filter parameter and an empty search landing page."
+      }
+    },
+    {
+      "rule_id": "url-http-https-duplicate",
+      "behavior": "Report a declared canonical that only changes the HTTP scheme of the observed page resource.",
+      "evidence": "Page and canonical protocols and destination.",
+      "page_types": "Absolute HTTP(S) page URLs",
+      "prerequisites": "The entry URL has been parsed. No network data is required.",
+      "kinds": [
+        "heuristic"
+      ],
+      "sources": [
+        {
+          "url": "https://developers.google.com/search/docs/crawling-indexing/consolidate-duplicate-urls#rel-canonical-method",
+          "section": "Use rel=\"canonical\" link annotations",
+          "basis": "recommendation",
+          "reviewed": "2026-11-26"
+        }
+      ],
+      "required_modes": [
+        "context"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "warn"
+          ]
+        },
+        "boundary": {
+          "outcomes": [
+            "pass",
+            "warn"
+          ]
+        },
+        "not-applicable": {
+          "exemption": "The check applies to every page within the stated scope."
+        },
+        "unavailable": {
+          "exemption": "The URL parser supplies a serialized address or rejects the audit. This URL-only check has no deferred collection dependency."
+        }
+      },
+      "policy": "A scheme difference is evidence of a potential duplicate only if authority, serialized path and query also match. A canonical to another resource can be intentional.",
+      "binary_defect_statuses": [
+        "warn"
+      ],
+      "review": {
+        "reviewer": "Integration review",
+        "date": "2026-11-26",
+        "note": "Compared matching URLs with different schemes against the relative, cross-origin, different-path and case-sensitive query controls. These cases verify declared evidence rather than reachability."
+      }
+    },
+    {
+      "rule_id": "url-slug-keywords",
+      "behavior": "Distinguish descriptive words from an opaque numeric, generic or dynamic route.",
+      "evidence": "Flags for descriptive, dynamic and generic slugs.",
+      "page_types": "Absolute HTTP(S) page URLs",
+      "prerequisites": "The entry URL has been parsed. No network data is required.",
+      "kinds": [
+        "heuristic"
+      ],
+      "sources": [
+        {
+          "url": "https://developers.google.com/search/docs/crawling-indexing/url-structure",
+          "section": "Use a simple URL structure",
+          "basis": "recommendation",
+          "reviewed": "2026-11-26"
+        }
+      ],
+      "required_modes": [
+        "context"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "fail"
+          ]
+        },
+        "boundary": {
+          "outcomes": [
+            "pass",
+            "warn"
+          ]
+        },
+        "not-applicable": {
+          "exemption": "The check applies to every page within the stated scope."
+        },
+        "unavailable": {
+          "exemption": "The URL parser supplies a serialized address or rejects the audit. This URL-only check has no deferred collection dependency."
+        }
+      },
+      "policy": "Sonjoo treats conventional machine-generated names as failures and ambiguous short names as warnings. It does not know what keyword the page targets. Descriptive word evidence requires a decoded segment of at least three code points with two consecutive letters. Machine-generated patterns are checked separately.",
+      "binary_defect_statuses": [
+        "warn",
+        "fail"
+      ],
+      "review": {
+        "reviewer": "Integration review",
+        "date": "2026-11-26",
+        "note": "Reviewed Google’s descriptive URL recommendation separately from the local shape heuristic. Covered anonymous numeric and script routes, length boundaries, and a multilingual slug."
+      }
+    },
+    {
+      "rule_id": "url-stop-words",
+      "behavior": "Apply an editorial cutoff to the share of common English stop words in slugs.",
+      "evidence": "Parsed words, matched distinct stop words and rounded stop-word percentage.",
+      "page_types": "Absolute HTTP(S) page URLs",
+      "prerequisites": "The entry URL has been parsed. No network data is required.",
+      "kinds": [
+        "heuristic"
+      ],
+      "sources": [
+        {
+          "url": "https://developers.google.com/search/docs/crawling-indexing/url-structure",
+          "section": "Use a simple URL structure",
+          "basis": "recommendation",
+          "reviewed": "2026-11-26"
+        }
+      ],
+      "required_modes": [
+        "context"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "warn"
+          ]
+        },
+        "boundary": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "not-applicable": {
+          "exemption": "The check applies to every page within the stated scope."
+        },
+        "unavailable": {
+          "exemption": "The URL parser supplies a serialized address or rejects the audit. This URL-only check has no deferred collection dependency."
+        }
+      },
+      "policy": "Sonjoo warns when the English stop-word share exceeds 40 percent. Natural phrases such as how-to are exempted from the stop-word count.",
+      "binary_defect_statuses": [
+        "warn"
+      ],
+      "review": {
+        "reviewer": "Integration review",
+        "date": "2026-11-26",
+        "note": "Independently counted stop-word share below, at and above the 40 percent cutoff and checked the how-to phrase exemption."
+      }
+    }
+  ],
+  "cases": [
+    {
+      "case_id": "url-length.length-40",
+      "rule_id": "url-length",
+      "intent": "healthy",
+      "scenario": "Use an absolute URL of 40 serialized UTF-16 units.",
+      "prerequisites": "The entry URL has been parsed. No network data is required.",
+      "mode": "context",
+      "input": {
+        "url": "https://example.test/aaaaaaaaaaaaaaaaaaa",
+        "html": "<!doctype html><html lang=\"en\"><head></head><body></body></html>"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/length": 40,
+          "/details/maxRecommended": 75,
+          "/details/maxAcceptable": 200
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "url-length.length-74",
+      "rule_id": "url-length",
+      "intent": "boundary",
+      "scenario": "Use an absolute URL of 74 serialized UTF-16 units.",
+      "prerequisites": "The entry URL has been parsed. No network data is required.",
+      "mode": "context",
+      "input": {
+        "url": "https://example.test/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "html": "<!doctype html><html lang=\"en\"><head></head><body></body></html>"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/length": 74,
+          "/details/maxRecommended": 75,
+          "/details/maxAcceptable": 200
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "url-length.length-75",
+      "rule_id": "url-length",
+      "intent": "boundary",
+      "scenario": "Use an absolute URL of 75 serialized UTF-16 units.",
+      "prerequisites": "The entry URL has been parsed. No network data is required.",
+      "mode": "context",
+      "input": {
+        "url": "https://example.test/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "html": "<!doctype html><html lang=\"en\"><head></head><body></body></html>"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/length": 75,
+          "/details/maxRecommended": 75,
+          "/details/maxAcceptable": 200
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "url-length.length-76",
+      "rule_id": "url-length",
+      "intent": "boundary",
+      "scenario": "Use an absolute URL of 76 serialized UTF-16 units.",
+      "prerequisites": "The entry URL has been parsed. No network data is required.",
+      "mode": "context",
+      "input": {
+        "url": "https://example.test/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "html": "<!doctype html><html lang=\"en\"><head></head><body></body></html>"
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/length": 76,
+          "/details/maxRecommended": 75,
+          "/details/maxAcceptable": 200
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "url-length.length-199",
+      "rule_id": "url-length",
+      "intent": "boundary",
+      "scenario": "Use an absolute URL of 199 serialized UTF-16 units.",
+      "prerequisites": "The entry URL has been parsed. No network data is required.",
+      "mode": "context",
+      "input": {
+        "url": "https://example.test/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "html": "<!doctype html><html lang=\"en\"><head></head><body></body></html>"
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/length": 199,
+          "/details/maxRecommended": 75,
+          "/details/maxAcceptable": 200
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "url-length.length-200",
+      "rule_id": "url-length",
+      "intent": "boundary",
+      "scenario": "Use an absolute URL of 200 serialized UTF-16 units.",
+      "prerequisites": "The entry URL has been parsed. No network data is required.",
+      "mode": "context",
+      "input": {
+        "url": "https://example.test/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "html": "<!doctype html><html lang=\"en\"><head></head><body></body></html>"
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/length": 200,
+          "/details/maxRecommended": 75,
+          "/details/maxAcceptable": 200
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "url-length.length-201",
+      "rule_id": "url-length",
+      "intent": "defect",
+      "scenario": "Use an absolute URL of 201 serialized UTF-16 units.",
+      "prerequisites": "The entry URL has been parsed. No network data is required.",
+      "mode": "context",
+      "input": {
+        "url": "https://example.test/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "html": "<!doctype html><html lang=\"en\"><head></head><body></body></html>"
+      },
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/length": 201,
+          "/details/maxRecommended": 75,
+          "/details/maxAcceptable": 200
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "url-uppercase.lowercase",
+      "rule_id": "url-uppercase",
+      "intent": "healthy",
+      "scenario": "Allow uppercase text only in the query.",
+      "prerequisites": "The entry URL has been parsed. No network data is required.",
+      "mode": "context",
+      "input": {
+        "url": "https://example.test/repair-guide?label=UPPER"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/path": "/repair-guide"
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "url-uppercase.uppercase",
+      "rule_id": "url-uppercase",
+      "intent": "defect",
+      "scenario": "Place uppercase letters in a path segment.",
+      "prerequisites": "The entry URL has been parsed. No network data is required.",
+      "mode": "context",
+      "input": {
+        "url": "https://example.test/Bicycle-Repair"
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/uppercaseCharacters": [
+            "B",
+            "R"
+          ],
+          "/details/uppercaseCount": 2
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "url-uppercase.encoded-unicode",
+      "rule_id": "url-uppercase",
+      "intent": "healthy",
+      "scenario": "Percent-encoded lowercase café uses an uppercase C in hex syntax with no uppercase path letter.",
+      "prerequisites": "The entry URL has been parsed. No network data is required.",
+      "mode": "context",
+      "input": {
+        "url": "https://example.test/café"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/path": "/caf%C3%A9"
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "url-underscores.hyphen",
+      "rule_id": "url-underscores",
+      "intent": "healthy",
+      "scenario": "Use a hyphen between path words and retain an underscore in a query value.",
+      "prerequisites": "The entry URL has been parsed. No network data is required.",
+      "mode": "context",
+      "input": {
+        "url": "https://example.test/repair-guide?q=chain_guide"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/path": "/repair-guide"
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "url-underscores.underscore",
+      "rule_id": "url-underscores",
+      "intent": "defect",
+      "scenario": "Use two underscores as path separators.",
+      "prerequisites": "The entry URL has been parsed. No network data is required.",
+      "mode": "context",
+      "input": {
+        "url": "https://example.test/bicycle_chain_repair"
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/underscoreCount": 2,
+          "/details/path": "/bicycle_chain_repair"
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "url-double-slash.normal",
+      "rule_id": "url-double-slash",
+      "intent": "healthy",
+      "scenario": "Use one separator between path segments.",
+      "prerequisites": "The entry URL has been parsed. No network data is required.",
+      "mode": "context",
+      "input": {
+        "url": "https://example.test/bicycle/repair"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/path": "/bicycle/repair"
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "url-double-slash.repeated",
+      "rule_id": "url-double-slash",
+      "intent": "defect",
+      "scenario": "Introduce an empty path segment.",
+      "prerequisites": "The entry URL has been parsed. No network data is required.",
+      "mode": "context",
+      "input": {
+        "url": "https://example.test/bicycle//repair"
+      },
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/path": "/bicycle//repair",
+          "/details/fix": "Remove double slashes: /bicycle/repair"
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "url-spaces.hyphen",
+      "rule_id": "url-spaces",
+      "intent": "healthy",
+      "scenario": "Separate words with a hyphen.",
+      "prerequisites": "The entry URL has been parsed. No network data is required.",
+      "mode": "context",
+      "input": {
+        "url": "https://example.test/repair-guide"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/path": "/repair-guide"
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "url-spaces.space",
+      "rule_id": "url-spaces",
+      "intent": "defect",
+      "scenario": "Preserve a space as %20 in the serialized path.",
+      "prerequisites": "The entry URL has been parsed. No network data is required.",
+      "mode": "context",
+      "input": {
+        "url": "https://example.test/repair%20guide"
+      },
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/path": "/repair%20guide",
+          "/details/hasEncodedSpaces": true
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "url-non-ascii.ascii",
+      "rule_id": "url-non-ascii",
+      "intent": "healthy",
+      "scenario": "Use an ASCII-only path.",
+      "prerequisites": "The entry URL has been parsed. No network data is required.",
+      "mode": "context",
+      "input": {
+        "url": "https://example.test/cafe-guide"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/path": "/cafe-guide"
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "url-non-ascii.persian",
+      "rule_id": "url-non-ascii",
+      "intent": "defect",
+      "scenario": "Use valid percent-encoded persian path text; the signal is compatibility advice.",
+      "prerequisites": "The entry URL has been parsed. No network data is required.",
+      "mode": "context",
+      "input": {
+        "url": "https://example.test/نیم‌فاصله"
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/decodedPath": "/نیم‌فاصله",
+          "/details/nonAsciiCount": 9
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "url-non-ascii.arabic",
+      "rule_id": "url-non-ascii",
+      "intent": "defect",
+      "scenario": "Use valid percent-encoded arabic path text; the signal is compatibility advice.",
+      "prerequisites": "The entry URL has been parsed. No network data is required.",
+      "mode": "context",
+      "input": {
+        "url": "https://example.test/دليل"
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/decodedPath": "/دليل",
+          "/details/nonAsciiCount": 4
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "url-non-ascii.cyrillic",
+      "rule_id": "url-non-ascii",
+      "intent": "defect",
+      "scenario": "Use valid percent-encoded cyrillic path text; the signal is compatibility advice.",
+      "prerequisites": "The entry URL has been parsed. No network data is required.",
+      "mode": "context",
+      "input": {
+        "url": "https://example.test/ремонт"
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/decodedPath": "/ремонт",
+          "/details/nonAsciiCount": 6
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "url-non-ascii.latin",
+      "rule_id": "url-non-ascii",
+      "intent": "defect",
+      "scenario": "Use valid percent-encoded latin path text; the signal is compatibility advice.",
+      "prerequisites": "The entry URL has been parsed. No network data is required.",
+      "mode": "context",
+      "input": {
+        "url": "https://example.test/café"
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/decodedPath": "/café",
+          "/details/nonAsciiCount": 1
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "url-non-ascii.malformed",
+      "rule_id": "url-non-ascii",
+      "intent": "boundary",
+      "scenario": "Use a percent sign followed by non-hex digits.",
+      "prerequisites": "The entry URL has been parsed. No network data is required.",
+      "mode": "context",
+      "input": {
+        "url": "https://example.test/bad%XZ"
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/path": "/bad%XZ"
+        },
+        "advisory": false,
+        "message_contains": "malformed"
+      }
+    },
+    {
+      "case_id": "url-repetitive-path.distinct",
+      "rule_id": "url-repetitive-path",
+      "intent": "healthy",
+      "scenario": "A repeated segment separated by another segment is allowed.",
+      "prerequisites": "The entry URL has been parsed. No network data is required.",
+      "mode": "context",
+      "input": {
+        "url": "https://example.test/repair/guide/repair"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/segments": [
+            "repair",
+            "guide",
+            "repair"
+          ]
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "url-repetitive-path.adjacent",
+      "rule_id": "url-repetitive-path",
+      "intent": "defect",
+      "scenario": "Immediately repeat a path segment.",
+      "prerequisites": "The entry URL has been parsed. No network data is required.",
+      "mode": "context",
+      "input": {
+        "url": "https://example.test/repair/repair/guide"
+      },
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/segments": [
+            "repair",
+            "repair",
+            "guide"
+          ],
+          "/details/repeatedSegments": [
+            "repair"
+          ]
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "url-parameters.keys-1",
+      "rule_id": "url-parameters",
+      "intent": "healthy",
+      "scenario": "Provide 1 distinct key-value pairs.",
+      "prerequisites": "The entry URL has been parsed. No network data is required.",
+      "mode": "context",
+      "input": {
+        "url": "https://example.test/article?a=1"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/parameterCount": 1,
+          "/details/parameters": [
+            "a"
+          ]
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "url-parameters.keys-2",
+      "rule_id": "url-parameters",
+      "intent": "boundary",
+      "scenario": "Provide 2 distinct key-value pairs.",
+      "prerequisites": "The entry URL has been parsed. No network data is required.",
+      "mode": "context",
+      "input": {
+        "url": "https://example.test/article?a=1&b=1"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/parameterCount": 2,
+          "/details/parameters": [
+            "a",
+            "b"
+          ]
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "url-parameters.keys-3",
+      "rule_id": "url-parameters",
+      "intent": "boundary",
+      "scenario": "Provide 3 distinct key-value pairs.",
+      "prerequisites": "The entry URL has been parsed. No network data is required.",
+      "mode": "context",
+      "input": {
+        "url": "https://example.test/article?a=1&b=1&c=1"
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/parameterCount": 3,
+          "/details/parameters": [
+            "a",
+            "b",
+            "c"
+          ]
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "url-parameters.keys-4",
+      "rule_id": "url-parameters",
+      "intent": "boundary",
+      "scenario": "Provide 4 distinct key-value pairs.",
+      "prerequisites": "The entry URL has been parsed. No network data is required.",
+      "mode": "context",
+      "input": {
+        "url": "https://example.test/article?a=1&b=1&c=1&d=1"
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/parameterCount": 4,
+          "/details/parameters": [
+            "a",
+            "b",
+            "c",
+            "d"
+          ]
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "url-parameters.keys-5",
+      "rule_id": "url-parameters",
+      "intent": "boundary",
+      "scenario": "Provide 5 distinct key-value pairs.",
+      "prerequisites": "The entry URL has been parsed. No network data is required.",
+      "mode": "context",
+      "input": {
+        "url": "https://example.test/article?a=1&b=1&c=1&d=1&e=1"
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/parameterCount": 5,
+          "/details/parameters": [
+            "a",
+            "b",
+            "c",
+            "d",
+            "e"
+          ]
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "url-parameters.keys-6",
+      "rule_id": "url-parameters",
+      "intent": "defect",
+      "scenario": "Provide 6 distinct key-value pairs.",
+      "prerequisites": "The entry URL has been parsed. No network data is required.",
+      "mode": "context",
+      "input": {
+        "url": "https://example.test/article?a=1&b=1&c=1&d=1&e=1&f=1"
+      },
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/parameterCount": 6,
+          "/details/parameters": [
+            "a",
+            "b",
+            "c",
+            "d",
+            "e",
+            "f"
+          ]
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "url-parameters.duplicate",
+      "rule_id": "url-parameters",
+      "intent": "boundary",
+      "scenario": "Repeat the same key with two values.",
+      "prerequisites": "The entry URL has been parsed. No network data is required.",
+      "mode": "context",
+      "input": {
+        "url": "https://example.test/article?page=1&page=2"
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/parameterCount": 2,
+          "/details/repetitiveParameters": [
+            "page"
+          ]
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "url-session-ids.ordinary-parameter",
+      "rule_id": "url-session-ids",
+      "intent": "healthy",
+      "scenario": "Use a content filter rather than a session key.",
+      "prerequisites": "The entry URL has been parsed. No network data is required.",
+      "mode": "context",
+      "input": {
+        "url": "https://example.test/article?topic=bicycles"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/url": "{{url}}"
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "url-session-ids.query-token",
+      "rule_id": "url-session-ids",
+      "intent": "defect",
+      "scenario": "Place an inert session fixture identifier in the query.",
+      "prerequisites": "The entry URL has been parsed. No network data is required.",
+      "mode": "context",
+      "input": {
+        "url": "https://example.test/article?JSESSIONID=fixture"
+      },
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/matchedPattern": "[?&;]jsessionid"
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "url-session-ids.path-token",
+      "rule_id": "url-session-ids",
+      "intent": "boundary",
+      "scenario": "Place a session fixture identifier in a semicolon path parameter.",
+      "prerequisites": "The entry URL has been parsed. No network data is required.",
+      "mode": "context",
+      "input": {
+        "url": "https://example.test/article;jsessionid=fixture"
+      },
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/path": "/article;jsessionid=fixture"
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "url-tracking-params.ordinary-parameter",
+      "rule_id": "url-tracking-params",
+      "intent": "healthy",
+      "scenario": "Use a user-facing filtering key.",
+      "prerequisites": "The entry URL has been parsed. No network data is required.",
+      "mode": "context",
+      "input": {
+        "url": "https://example.test/article?topic=bicycles"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/url": "{{url}}"
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "url-tracking-params.campaign",
+      "rule_id": "url-tracking-params",
+      "intent": "defect",
+      "scenario": "Add a standard campaign parameter.",
+      "prerequisites": "The entry URL has been parsed. No network data is required.",
+      "mode": "context",
+      "input": {
+        "url": "https://example.test/article?utm_medium=print"
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/trackingParameters": [
+            "utm_medium"
+          ],
+          "/details/trackingParameterCount": 1
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "url-tracking-params.hubspot-campaign",
+      "rule_id": "url-tracking-params",
+      "intent": "defect",
+      "scenario": "Preserve the provider spelling of a campaign parameter.",
+      "prerequisites": "The entry URL has been parsed. No network data is required.",
+      "mode": "context",
+      "input": {
+        "url": "https://example.test/article?hsCtaTracking=fixture"
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/trackingParameters": [
+            "hsCtaTracking"
+          ],
+          "/details/trackingParameterCount": 1
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "url-internal-search.normal-filter",
+      "rule_id": "url-internal-search",
+      "intent": "healthy",
+      "scenario": "Use a simple URL with an ordinary category filter.",
+      "prerequisites": "The entry URL has been parsed. No network data is required.",
+      "mode": "context",
+      "input": {
+        "url": "https://example.test/article?topic=bicycles"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/url": "{{url}}"
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "url-internal-search.search",
+      "rule_id": "url-internal-search",
+      "intent": "defect",
+      "scenario": "Use a search route and put a query in q.",
+      "prerequisites": "The entry URL has been parsed. No network data is required.",
+      "mode": "context",
+      "input": {
+        "url": "https://example.test/search?q=bicycle"
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/path": "/search",
+          "/details/searchParameter": "q",
+          "/details/searchValue": "bicycle"
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "url-http-https-duplicate.same",
+      "rule_id": "url-http-https-duplicate",
+      "intent": "healthy",
+      "scenario": "Use HTTPS for both page and canonical.",
+      "prerequisites": "The entry URL has been parsed. No network data is required.",
+      "mode": "context",
+      "input": {
+        "url": "https://example.test/article",
+        "html": "<!doctype html><html lang=\"en\"><head><link rel=\"canonical\" href=\"https://example.test/article\"></head><body></body></html>"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/protocol": "https:",
+          "/details/canonical": "https://example.test/article"
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "url-http-https-duplicate.different",
+      "rule_id": "url-http-https-duplicate",
+      "intent": "defect",
+      "scenario": "Change the canonical to HTTP.",
+      "prerequisites": "The entry URL has been parsed. No network data is required.",
+      "mode": "context",
+      "input": {
+        "url": "https://example.test/article",
+        "html": "<!doctype html><html lang=\"en\"><head><link rel=\"canonical\" href=\"http://example.test/article\"></head><body></body></html>"
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/pageProtocol": "https:",
+          "/details/canonicalProtocol": "http:"
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "url-http-https-duplicate.relative",
+      "rule_id": "url-http-https-duplicate",
+      "intent": "boundary",
+      "scenario": "A relative canonical inherits the document protocol.",
+      "prerequisites": "The entry URL has been parsed. No network data is required.",
+      "mode": "context",
+      "input": {
+        "url": "https://example.test/article",
+        "html": "<!doctype html><html lang=\"en\"><head><link rel=\"canonical\" href=\"/article\"></head><body></body></html>"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/canonical": "/article"
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "url-slug-keywords.descriptive",
+      "rule_id": "url-slug-keywords",
+      "intent": "healthy",
+      "scenario": "Use readable words in a path.",
+      "prerequisites": "The entry URL has been parsed. No network data is required.",
+      "mode": "context",
+      "input": {
+        "url": "https://example.test/fix-a-bicycle-chain"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/hasDescriptiveSlug": true,
+          "/details/isGeneric": false,
+          "/details/isDynamic": false
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "url-slug-keywords.opaque-id",
+      "rule_id": "url-slug-keywords",
+      "intent": "defect",
+      "scenario": "Use an opaque numeric page identifier.",
+      "prerequisites": "The entry URL has been parsed. No network data is required.",
+      "mode": "context",
+      "input": {
+        "url": "https://example.test/572431"
+      },
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/hasDescriptiveSlug": false,
+          "/details/isGeneric": true
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "url-slug-keywords.legacy-query",
+      "rule_id": "url-slug-keywords",
+      "intent": "defect",
+      "scenario": "Use a query-driven legacy page route.",
+      "prerequisites": "The entry URL has been parsed. No network data is required.",
+      "mode": "context",
+      "input": {
+        "url": "https://example.test/index.php?id=671"
+      },
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/hasDescriptiveSlug": false,
+          "/details/isDynamic": true
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "url-slug-keywords.short",
+      "rule_id": "url-slug-keywords",
+      "intent": "boundary",
+      "scenario": "Use a one-letter path segment that lacks descriptive information.",
+      "prerequisites": "The entry URL has been parsed. No network data is required.",
+      "mode": "context",
+      "input": {
+        "url": "https://example.test/a"
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/hasDescriptiveSlug": false,
+          "/details/isGeneric": false,
+          "/details/isDynamic": false
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "url-slug-keywords.persian-words",
+      "rule_id": "url-slug-keywords",
+      "intent": "healthy",
+      "scenario": "Use a descriptive Persian slug with ZWNJ rather than an ASCII transliteration.",
+      "prerequisites": "The entry URL has been parsed. No network data is required.",
+      "mode": "context",
+      "input": {
+        "url": "https://example.test/تعمیر-دوچرخه‌های-شهری"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/hasDescriptiveSlug": true,
+          "/details/isGeneric": false,
+          "/details/isDynamic": false
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "url-stop-words.none",
+      "rule_id": "url-stop-words",
+      "intent": "healthy",
+      "scenario": "Use the path /bicycle-chain to exercise the editorial stop-word ratio.",
+      "prerequisites": "The entry URL has been parsed. No network data is required.",
+      "mode": "context",
+      "input": {
+        "url": "https://example.test/bicycle-chain"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/stopWordRatio": 0,
+          "/details/stopWordCount": 0
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "url-stop-words.below",
+      "rule_id": "url-stop-words",
+      "intent": "boundary",
+      "scenario": "Use the path /the-bicycle-chain-repair-guide to exercise the editorial stop-word ratio.",
+      "prerequisites": "The entry URL has been parsed. No network data is required.",
+      "mode": "context",
+      "input": {
+        "url": "https://example.test/the-bicycle-chain-repair-guide"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/stopWordRatio": 20,
+          "/details/stopWordCount": 1
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "url-stop-words.exact",
+      "rule_id": "url-stop-words",
+      "intent": "boundary",
+      "scenario": "Use the path /the-bicycle-and-chain-repair to exercise the editorial stop-word ratio.",
+      "prerequisites": "The entry URL has been parsed. No network data is required.",
+      "mode": "context",
+      "input": {
+        "url": "https://example.test/the-bicycle-and-chain-repair"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/stopWordRatio": 40,
+          "/details/stopWordCount": 2
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "url-stop-words.above",
+      "rule_id": "url-stop-words",
+      "intent": "defect",
+      "scenario": "Use the path /the-and-a-bicycle-chain to exercise the editorial stop-word ratio.",
+      "prerequisites": "The entry URL has been parsed. No network data is required.",
+      "mode": "context",
+      "input": {
+        "url": "https://example.test/the-and-a-bicycle-chain"
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/stopWordRatio": 60,
+          "/details/stopWordCount": 3
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "url-stop-words.natural-phrase",
+      "rule_id": "url-stop-words",
+      "intent": "boundary",
+      "scenario": "Use the path /how-to-repair-bicycle-chain to exercise the editorial stop-word ratio.",
+      "prerequisites": "The entry URL has been parsed. No network data is required.",
+      "mode": "context",
+      "input": {
+        "url": "https://example.test/how-to-repair-bicycle-chain"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/stopWordRatio": 0,
+          "/details/stopWordCount": 0
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "url-http-https-duplicate.different-host",
+      "rule_id": "url-http-https-duplicate",
+      "intent": "boundary",
+      "scenario": "Compare https://example.test/article with the declared canonical http://publisher.example.test/article.",
+      "prerequisites": "The entry URL has been parsed. No network data is required.",
+      "mode": "context",
+      "input": {
+        "url": "https://example.test/article",
+        "html": "<!doctype html><html><head><link rel=\"canonical\" href=\"http://publisher.example.test/article\"></head><body></body></html>"
+      },
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/canonical": "http://publisher.example.test/article"
+        },
+        "message_contains": "does not identify a protocol variant"
+      }
+    },
+    {
+      "case_id": "url-http-https-duplicate.different-path",
+      "rule_id": "url-http-https-duplicate",
+      "intent": "boundary",
+      "scenario": "Compare https://example.test/article with the declared canonical http://example.test/manual.",
+      "prerequisites": "The entry URL has been parsed. No network data is required.",
+      "mode": "context",
+      "input": {
+        "url": "https://example.test/article",
+        "html": "<!doctype html><html><head><link rel=\"canonical\" href=\"http://example.test/manual\"></head><body></body></html>"
+      },
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/canonical": "http://example.test/manual"
+        },
+        "message_contains": "does not identify a protocol variant"
+      }
+    },
+    {
+      "case_id": "url-http-https-duplicate.different-query",
+      "rule_id": "url-http-https-duplicate",
+      "intent": "boundary",
+      "scenario": "Compare https://example.test/article?type=A with the declared canonical http://example.test/article?type=a.",
+      "prerequisites": "The entry URL has been parsed. No network data is required.",
+      "mode": "context",
+      "input": {
+        "url": "https://example.test/article?type=A",
+        "html": "<!doctype html><html><head><link rel=\"canonical\" href=\"http://example.test/article?type=a\"></head><body></body></html>"
+      },
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/canonical": "http://example.test/article?type=a"
+        },
+        "message_contains": "does not identify a protocol variant"
+      }
+    },
+    {
+      "case_id": "url-http-https-duplicate.same-query",
+      "rule_id": "url-http-https-duplicate",
+      "intent": "boundary",
+      "scenario": "Compare https://example.test/article?type=A with the declared canonical http://example.test/article?type=A.",
+      "prerequisites": "The entry URL has been parsed. No network data is required.",
+      "mode": "context",
+      "input": {
+        "url": "https://example.test/article?type=A",
+        "html": "<!doctype html><html><head><link rel=\"canonical\" href=\"http://example.test/article?type=A\"></head><body></body></html>"
+      },
+      "expected": {
+        "status": "warn",
+        "advisory": false,
+        "evidence": {
+          "/details/canonical": "http://example.test/article?type=A"
+        }
+      }
+    },
+    {
+      "case_id": "url-double-slash.encoded-separator",
+      "rule_id": "url-double-slash",
+      "intent": "healthy",
+      "scenario": "A percent-encoded slash does not add a literal path separator.",
+      "mode": "context",
+      "prerequisites": "An accepted HTTP(S) URL is available.",
+      "input": {
+        "url": "https://example.test/bicycle/%2Frepair"
+      },
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/path": "/bicycle/%2Frepair"
+        }
+      }
+    },
+    {
+      "case_id": "url-spaces.query-space",
+      "rule_id": "url-spaces",
+      "intent": "defect",
+      "scenario": "An encoded space is independently detectable in the query.",
+      "mode": "context",
+      "prerequisites": "An accepted HTTP(S) URL is available.",
+      "input": {
+        "url": "https://example.test/index?topic=repair%20guide"
+      },
+      "expected": {
+        "status": "fail",
+        "advisory": false,
+        "evidence": {
+          "/details/path": "/index",
+          "/details/hasEncodedSpaces": true,
+          "/details/hasLiteralSpaces": false
+        }
+      }
+    },
+    {
+      "case_id": "url-spaces.malformed-path-and-query-space",
+      "rule_id": "url-spaces",
+      "intent": "defect",
+      "scenario": "A malformed path escape cannot suppress an observed encoded query space.",
+      "mode": "context",
+      "prerequisites": "An accepted HTTP(S) URL is available.",
+      "input": {
+        "url": "https://example.test/bad%XZ?topic=repair%20guide"
+      },
+      "expected": {
+        "status": "fail",
+        "advisory": false,
+        "evidence": {
+          "/details/path": "/bad%XZ",
+          "/details/hasEncodedSpaces": true
+        }
+      }
+    },
+    {
+      "case_id": "url-session-ids.hex-sid-15",
+      "rule_id": "url-session-ids",
+      "intent": "boundary",
+      "scenario": "The synthetic sid path field contains 15 hex characters.",
+      "mode": "context",
+      "prerequisites": "An accepted HTTP(S) URL is available.",
+      "input": {
+        "url": "https://example.test/sid/aaaaaaaaaaaaaaa"
+      },
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/url": "{{url}}"
+        }
+      }
+    },
+    {
+      "case_id": "url-session-ids.hex-sid-16",
+      "rule_id": "url-session-ids",
+      "intent": "boundary",
+      "scenario": "The synthetic sid path field contains 16 hex characters.",
+      "mode": "context",
+      "prerequisites": "An accepted HTTP(S) URL is available.",
+      "input": {
+        "url": "https://example.test/sid/aaaaaaaaaaaaaaaa"
+      },
+      "expected": {
+        "status": "fail",
+        "advisory": false,
+        "evidence": {
+          "/details/url": "{{url}}"
+        }
+      }
+    },
+    {
+      "case_id": "url-session-ids.hex-sid-17",
+      "rule_id": "url-session-ids",
+      "intent": "boundary",
+      "scenario": "The synthetic sid path field contains 17 hex characters.",
+      "mode": "context",
+      "prerequisites": "An accepted HTTP(S) URL is available.",
+      "input": {
+        "url": "https://example.test/sid/aaaaaaaaaaaaaaaaa"
+      },
+      "expected": {
+        "status": "fail",
+        "advisory": false,
+        "evidence": {
+          "/details/url": "{{url}}"
+        }
+      }
+    },
+    {
+      "case_id": "url-session-ids.hex-session-19",
+      "rule_id": "url-session-ids",
+      "intent": "boundary",
+      "scenario": "The synthetic session path marker contains 19 hexadecimal characters.",
+      "mode": "context",
+      "prerequisites": "An accepted HTTP(S) URL is available.",
+      "input": {
+        "url": "https://example.test/session/aaaaaaaaaaaaaaaaaaa"
+      },
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/url": "{{url}}"
+        }
+      }
+    },
+    {
+      "case_id": "url-session-ids.hex-session-20",
+      "rule_id": "url-session-ids",
+      "intent": "boundary",
+      "scenario": "The synthetic session path marker contains 20 hexadecimal characters.",
+      "mode": "context",
+      "prerequisites": "An accepted HTTP(S) URL is available.",
+      "input": {
+        "url": "https://example.test/session/aaaaaaaaaaaaaaaaaaaa"
+      },
+      "expected": {
+        "status": "fail",
+        "advisory": false,
+        "evidence": {
+          "/details/url": "{{url}}"
+        }
+      }
+    },
+    {
+      "case_id": "url-session-ids.hex-session-21",
+      "rule_id": "url-session-ids",
+      "intent": "boundary",
+      "scenario": "The synthetic session path marker contains 21 hexadecimal characters.",
+      "mode": "context",
+      "prerequisites": "An accepted HTTP(S) URL is available.",
+      "input": {
+        "url": "https://example.test/session/aaaaaaaaaaaaaaaaaaaaa"
+      },
+      "expected": {
+        "status": "fail",
+        "advisory": false,
+        "evidence": {
+          "/details/url": "{{url}}"
+        }
+      }
+    },
+    {
+      "case_id": "url-tracking-params.uppercase-name",
+      "rule_id": "url-tracking-params",
+      "intent": "defect",
+      "scenario": "A conventional campaign key is recognized case-insensitively and reported as authored.",
+      "mode": "context",
+      "prerequisites": "An accepted HTTP(S) URL is available.",
+      "input": {
+        "url": "https://example.test/guide?UTM_SOURCE=gazette"
+      },
+      "expected": {
+        "status": "warn",
+        "advisory": false,
+        "evidence": {
+          "/details/trackingParameters": [
+            "UTM_SOURCE"
+          ],
+          "/details/trackingParameterCount": 1
+        }
+      }
+    },
+    {
+      "case_id": "url-internal-search.distinct-query-key",
+      "rule_id": "url-internal-search",
+      "intent": "defect",
+      "scenario": "A conventional results path with a populated query is a candidate independently of the key name.",
+      "mode": "context",
+      "prerequisites": "An accepted HTTP(S) URL is available.",
+      "input": {
+        "url": "https://example.test/results?term=bluebell"
+      },
+      "expected": {
+        "status": "warn",
+        "advisory": false,
+        "evidence": {
+          "/details/path": "/results"
+        }
+      }
+    },
+    {
+      "case_id": "url-internal-search.empty-form-landing",
+      "rule_id": "url-internal-search",
+      "intent": "healthy",
+      "scenario": "A search landing path without any query or recognized parameter supplies no result signal.",
+      "mode": "context",
+      "prerequisites": "An accepted HTTP(S) URL is available.",
+      "input": {
+        "url": "https://example.test/search"
+      },
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/url": "{{url}}"
+        }
+      }
+    },
+    {
+      "case_id": "url-slug-keywords.decoded-length-2",
+      "rule_id": "url-slug-keywords",
+      "intent": "boundary",
+      "scenario": "The alphabetic route contains 2 decoded characters.",
+      "mode": "context",
+      "prerequisites": "An accepted HTTP(S) URL is available.",
+      "input": {
+        "url": "https://example.test/ab"
+      },
+      "expected": {
+        "status": "warn",
+        "advisory": false,
+        "evidence": {
+          "/details/hasDescriptiveSlug": false,
+          "/details/isDynamic": false,
+          "/details/isGeneric": false
+        }
+      }
+    },
+    {
+      "case_id": "url-slug-keywords.decoded-length-3",
+      "rule_id": "url-slug-keywords",
+      "intent": "boundary",
+      "scenario": "The alphabetic route contains 3 decoded characters.",
+      "mode": "context",
+      "prerequisites": "An accepted HTTP(S) URL is available.",
+      "input": {
+        "url": "https://example.test/abc"
+      },
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/hasDescriptiveSlug": true,
+          "/details/isDynamic": false,
+          "/details/isGeneric": false
+        }
+      }
+    },
+    {
+      "case_id": "url-slug-keywords.decoded-length-4",
+      "rule_id": "url-slug-keywords",
+      "intent": "boundary",
+      "scenario": "The alphabetic route contains 4 decoded characters.",
+      "mode": "context",
+      "prerequisites": "An accepted HTTP(S) URL is available.",
+      "input": {
+        "url": "https://example.test/abcd"
+      },
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/hasDescriptiveSlug": true,
+          "/details/isDynamic": false,
+          "/details/isGeneric": false
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,3911 @@
+{
+  "version": 1,
+  "category": "technical",
+  "contracts": [
+    {
+      "rule_id": "technical-robots-txt-exists",
+      "behavior": "Check whether the site exposes an accessible robots.txt file at the top level.",
+      "evidence": "File URL and status code.",
+      "page_types": "Audited HTML pages and their relevant HTTP resources",
+      "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
+      "kinds": [
+        "heuristic",
+        "conditional"
+      ],
+      "sources": [
+        {
+          "url": "https://www.rfc-editor.org/rfc/rfc9309.html#section-2.3",
+          "section": "Accessing robots.txt",
+          "basis": "requirement",
+          "reviewed": "2026-11-26"
+        }
+      ],
+      "required_modes": [
+        "http"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "fail"
+          ]
+        },
+        "boundary": {
+          "exemption": "No numeric cutoff or additional boundary beyond the two signal states."
+        },
+        "not-applicable": {
+          "exemption": "The check applies to every page within the stated scope."
+        },
+        "unavailable": {
+          "exemption": "Without an HTTP response the collector reports a fetch error before this response-level rule runs. Absence of a declaration in an observed response remains observable."
+        }
+      },
+      "policy": "Sonjoo flags a missing file so owners can confirm fetch policy. The robots protocol permits missing files.",
+      "binary_defect_statuses": [
+        "fail"
+      ]
+    },
+    {
+      "rule_id": "technical-robots-txt-valid",
+      "behavior": "Check recognized robots policy lines, reporting malformed records with their line numbers.",
+      "evidence": "Parsed user-agent and sitemap declarations or line-specific syntax findings.",
+      "page_types": "Audited HTML pages and their relevant HTTP resources",
+      "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
+      "kinds": [
+        "heuristic",
+        "conditional"
+      ],
+      "sources": [
+        {
+          "url": "https://www.rfc-editor.org/rfc/rfc9309.html#section-2.2",
+          "section": "Format Description",
+          "basis": "requirement",
+          "reviewed": "2026-11-26"
+        }
+      ],
+      "required_modes": [
+        "http"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "fail"
+          ]
+        },
+        "boundary": {
+          "outcomes": [
+            "warn",
+            "pass"
+          ]
+        },
+        "not-applicable": {
+          "exemption": "The check applies to every page within the stated scope."
+        },
+        "unavailable": {
+          "outcomes": [
+            "not-measured"
+          ]
+        }
+      },
+      "policy": "A robots file may intentionally contain no rules, as permitted by RFC 9309. The Sonjoo syntax check warns on malformed records and fails when access rules appear outside a group.",
+      "binary_defect_statuses": [
+        "warn",
+        "fail"
+      ],
+      "review": {
+        "reviewer": "browser_rules",
+        "date": "2026-11-26",
+        "note": "Checked RFC 9309 group structure and allowances for no rules. Local HTTP controls evaluate valid groups, invalid syntax and access records before a User-agent line, comments, group-only content, and missing evidence."
+      }
+    },
+    {
+      "rule_id": "technical-sitemap-exists",
+      "behavior": "Find a sitemap at the default path or one explicitly declared in robots.txt.",
+      "evidence": "Checked locations and locations returning HTTP 200.",
+      "page_types": "Audited HTML pages and their relevant HTTP resources",
+      "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
+      "kinds": [
+        "heuristic",
+        "conditional"
+      ],
+      "sources": [
+        {
+          "url": "https://www.sitemaps.org/protocol.html#submit_robots",
+          "section": "Specifying the Sitemap location in your robots.txt file",
+          "basis": "recommendation",
+          "reviewed": "2026-11-26"
+        }
+      ],
+      "required_modes": [
+        "http"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "fail"
+          ]
+        },
+        "boundary": {
+          "outcomes": [
+            "pass",
+            "warn"
+          ]
+        },
+        "not-applicable": {
+          "exemption": "The check applies to every page within the stated scope."
+        },
+        "unavailable": {
+          "exemption": "Without an HTTP response the collector reports a fetch error before this response-level rule runs. Absence of a declaration in an observed response remains observable."
+        }
+      },
+      "policy": "Missing optional sitemap files are Sonjoo hygiene findings. A declaration that does not load warns.",
+      "binary_defect_statuses": [
+        "warn",
+        "fail"
+      ]
+    },
+    {
+      "rule_id": "technical-sitemap-valid",
+      "behavior": "Check that the accessible XML has an appropriate sitemap root, namespace and URL entries.",
+      "evidence": "Sitemap URL, number of entries and structure issues.",
+      "page_types": "Audited HTML pages and their relevant HTTP resources",
+      "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
+      "kinds": [
+        "objective",
+        "conditional"
+      ],
+      "sources": [
+        {
+          "url": "https://www.sitemaps.org/protocol.html#xmlTagDefinitions",
+          "section": "XML tag definitions",
+          "basis": "requirement",
+          "reviewed": "2026-11-26"
+        }
+      ],
+      "required_modes": [
+        "http"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "fail"
+          ]
+        },
+        "boundary": {
+          "outcomes": [
+            "warn"
+          ]
+        },
+        "not-applicable": {
+          "exemption": "The check applies to every page within the stated scope."
+        },
+        "unavailable": {
+          "outcomes": [
+            "not-measured"
+          ]
+        }
+      },
+      "binary_defect_statuses": [
+        "warn",
+        "fail"
+      ]
+    },
+    {
+      "rule_id": "technical-url-structure",
+      "behavior": "Assess readability signals including underscores, serialized length, extension and query complexity.",
+      "evidence": "Path and total lengths and applicable finding descriptions.",
+      "page_types": "Audited HTML pages and their relevant HTTP resources",
+      "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
+      "kinds": [
+        "heuristic"
+      ],
+      "sources": [
+        {
+          "url": "https://developers.google.com/search/docs/crawling-indexing/url-structure",
+          "section": "Use a simple URL structure",
+          "basis": "recommendation",
+          "reviewed": "2026-11-26"
+        }
+      ],
+      "required_modes": [
+        "context"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "fail"
+          ]
+        },
+        "boundary": {
+          "outcomes": [
+            "pass",
+            "warn"
+          ]
+        },
+        "not-applicable": {
+          "exemption": "The check applies to every page within the stated scope."
+        },
+        "unavailable": {
+          "exemption": "Without an HTTP response the collector reports a fetch error before this response-level rule runs. Absence of a declaration in an observed response remains observable."
+        }
+      },
+      "policy": "Sonjoo warns above 100 path UTF-16 units or three query parameters. The audit URL validator rejects inputs above 2048 units before this rule. It fails uppercase ASCII or underscores as stronger editorial signals.",
+      "binary_defect_statuses": [
+        "warn",
+        "fail"
+      ]
+    },
+    {
+      "rule_id": "technical-trailing-slash",
+      "behavior": "Identify internal paths linked in both slash variants, while allowing differing conventions across different resources.",
+      "evidence": "Counts by style and the conflicting path.",
+      "page_types": "Audited HTML pages and their relevant HTTP resources",
+      "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
+      "kinds": [
+        "heuristic"
+      ],
+      "sources": [
+        {
+          "url": "https://developers.google.com/search/docs/crawling-indexing/url-structure",
+          "section": "Use a simple URL structure",
+          "basis": "recommendation",
+          "reviewed": "2026-11-26"
+        }
+      ],
+      "required_modes": [
+        "context"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "warn"
+          ]
+        },
+        "boundary": {
+          "exemption": "No numeric cutoff or additional boundary beyond the two signal states."
+        },
+        "not-applicable": {
+          "exemption": "The check applies to every page within the stated scope."
+        },
+        "unavailable": {
+          "exemption": "Without an HTTP response the collector reports a fetch error before this response-level rule runs. Absence of a declaration in an observed response remains observable."
+        }
+      },
+      "policy": "Per-path consistency matters because slash variants can represent different resources. Distinct paths may use different conventions.",
+      "binary_defect_statuses": [
+        "warn"
+      ],
+      "review": {
+        "reviewer": "browser_rules",
+        "date": "2026-11-26",
+        "note": "Reviewed Sonjoo’s per-path consistency policy against HTTP URI path identity. Mixed conventions across different resources remain allowed. A pair sharing the same unslashed path yields specific evidence."
+      }
+    },
+    {
+      "rule_id": "technical-www-redirect",
+      "behavior": "Compare the initial status and final destination of both hostname variants. Accept one preferred host when the alternate redirects permanently.",
+      "evidence": "Both initial hosts and their observed response destinations.",
+      "page_types": "Site origins served through a DNS hostname",
+      "prerequisites": "Both in-scope hostname variants can be resolved through the normal guarded HTTP transport.",
+      "kinds": [
+        "heuristic",
+        "conditional"
+      ],
+      "sources": [
+        {
+          "url": "https://developers.google.com/search/docs/crawling-indexing/301-redirects#permanent-redirects",
+          "section": "Permanent redirects",
+          "basis": "recommendation",
+          "reviewed": "2026-11-26"
+        }
+      ],
+      "required_modes": [
+        "http"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "fail"
+          ]
+        },
+        "boundary": {
+          "outcomes": [
+            "warn",
+            "pass"
+          ]
+        },
+        "not-applicable": {
+          "outcomes": [
+            "not-measured"
+          ]
+        },
+        "unavailable": {
+          "outcomes": [
+            "not-measured"
+          ]
+        }
+      },
+      "policy": "Sonjoo prefers one hostname. Two independently successful versions fail; an intentionally temporary redirect, unrelated destination, or non-success response warns. Literal addresses have no www variant and failed probes are unmeasured.",
+      "binary_defect_statuses": [
+        "warn",
+        "fail"
+      ],
+      "review": {
+        "reviewer": "browser_rules",
+        "date": "2026-11-26",
+        "note": "Checked permanent HTTP redirect semantics and documented hostname policy. Loopback Host routing exercises both preferred directions, temporary redirects, independent 200 responses, a redirect loop and a literal IP without a hostname counterpart."
+      }
+    },
+    {
+      "rule_id": "technical-404-page",
+      "behavior": "Request a deliberately nonexistent page and confirm it returns a useful HTTP 404 response.",
+      "evidence": "Initial status, custom error page flag and signs of navigation.",
+      "page_types": "Audited HTML pages and their relevant HTTP resources",
+      "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
+      "kinds": [
+        "heuristic",
+        "conditional"
+      ],
+      "sources": [
+        {
+          "url": "https://developers.google.com/search/docs/crawling-indexing/http-network-errors#soft-404-errors",
+          "section": "Soft 404 errors",
+          "basis": "recommendation",
+          "reviewed": "2026-11-26"
+        },
+        {
+          "url": "https://www.rfc-editor.org/rfc/rfc9110.html#section-15",
+          "section": "Status Codes",
+          "basis": "requirement",
+          "reviewed": "2026-11-26"
+        }
+      ],
+      "required_modes": [
+        "http"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "fail"
+          ]
+        },
+        "boundary": {
+          "outcomes": [
+            "warn"
+          ]
+        },
+        "not-applicable": {
+          "exemption": "The check applies to every page within the stated scope."
+        },
+        "unavailable": {
+          "exemption": "Without an HTTP response the collector reports a fetch error before this response-level rule runs. Absence of a declaration in an observed response remains observable."
+        }
+      },
+      "policy": "Sonjoo prefers 404 with a route back to relevant content. A 200 error page fails and a redirect or another status warns.",
+      "binary_defect_statuses": [
+        "warn",
+        "fail"
+      ],
+      "review": {
+        "reviewer": "browser_rules",
+        "date": "2026-11-26",
+        "note": "Checked RFC 9110 404 semantics and Google’s soft-404 guidance. Local routes distinguish an actionable 404, a 200 error template, a bare server error template and a redirect to a different page."
+      }
+    },
+    {
+      "rule_id": "technical-soft-404",
+      "behavior": "Flag a 200 response whose short page content signals that the requested entity is missing.",
+      "evidence": "Status, observed indicator and word count.",
+      "page_types": "Audited HTML pages and their relevant HTTP resources",
+      "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
+      "kinds": [
+        "heuristic",
+        "conditional"
+      ],
+      "sources": [
+        {
+          "url": "https://developers.google.com/search/docs/crawling-indexing/http-network-errors#soft-404-errors",
+          "section": "Soft 404 errors",
+          "basis": "recommendation",
+          "reviewed": "2026-11-26"
+        }
+      ],
+      "required_modes": [
+        "context",
+        "http"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "fail"
+          ]
+        },
+        "boundary": {
+          "outcomes": [
+            "fail",
+            "pass"
+          ]
+        },
+        "not-applicable": {
+          "exemption": "The check applies to every page within the stated scope."
+        },
+        "unavailable": {
+          "exemption": "Without an HTTP response the collector reports a fetch error before this response-level rule runs. Absence of a declaration in an observed response remains observable."
+        }
+      },
+      "policy": "Sonjoo defaults to fewer than 500 body words for title or heading matches and fewer than 100 for body phrase matches. Configurable phrase lists augment built-ins.",
+      "binary_defect_statuses": [
+        "fail"
+      ],
+      "review": {
+        "reviewer": "browser_rules",
+        "date": "2026-11-26",
+        "note": "Checked Google soft-404 guidance and the explicitly heuristic Sonjoo size cutoffs. Local healthy and missing pages establish the observed response status, and separate context fixtures assert both boundary bands, a proper 404 and a custom Persian phrase."
+      }
+    },
+    {
+      "rule_id": "technical-server-error",
+      "behavior": "Identify HTTP 5xx status codes as server errors.",
+      "evidence": "The observed HTTP status and error class.",
+      "page_types": "Audited HTML pages and their relevant HTTP resources",
+      "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
+      "kinds": [
+        "objective",
+        "conditional"
+      ],
+      "sources": [
+        {
+          "url": "https://www.rfc-editor.org/rfc/rfc9110.html#section-15",
+          "section": "Status Codes",
+          "basis": "requirement",
+          "reviewed": "2026-11-26"
+        }
+      ],
+      "required_modes": [
+        "crawl",
+        "context"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "fail"
+          ]
+        },
+        "boundary": {
+          "outcomes": [
+            "pass",
+            "fail"
+          ]
+        },
+        "not-applicable": {
+          "exemption": "The check applies to every page within the stated scope."
+        },
+        "unavailable": {
+          "exemption": "Without an HTTP response the collector reports a fetch error before this response-level rule runs. Absence of a declaration in an observed response remains observable."
+        }
+      },
+      "binary_defect_statuses": [
+        "fail"
+      ],
+      "review": {
+        "reviewer": "browser_rules",
+        "date": "2026-11-26",
+        "note": "Checked RFC 9110’s server-error class boundary. The fixture asserts actual crawl responses for 200 and 500 and deterministic adjacent 499, 500 and 501 interpretations."
+      }
+    },
+    {
+      "rule_id": "technical-4xx-non-404",
+      "behavior": "Separate non-404 client errors from normal responses and dedicated 404 handling.",
+      "evidence": "The observed status and error class.",
+      "page_types": "Audited HTML pages and their relevant HTTP resources",
+      "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
+      "kinds": [
+        "heuristic",
+        "conditional"
+      ],
+      "sources": [
+        {
+          "url": "https://www.rfc-editor.org/rfc/rfc9110.html#section-15",
+          "section": "Status Codes",
+          "basis": "requirement",
+          "reviewed": "2026-11-26"
+        }
+      ],
+      "required_modes": [
+        "crawl",
+        "context"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "fail"
+          ]
+        },
+        "boundary": {
+          "outcomes": [
+            "pass",
+            "fail",
+            "warn"
+          ]
+        },
+        "not-applicable": {
+          "exemption": "The check applies to every page within the stated scope."
+        },
+        "unavailable": {
+          "exemption": "Without an HTTP response the collector reports a fetch error before this response-level rule runs. Absence of a declaration in an observed response remains observable."
+        }
+      },
+      "policy": "Sonjoo warns for intentional 410 or temporary 429 and fails for other unexpected 4xx except 404.",
+      "binary_defect_statuses": [
+        "warn",
+        "fail"
+      ],
+      "review": {
+        "reviewer": "browser_rules",
+        "date": "2026-11-26",
+        "note": "Checked RFC 9110’s client-error class boundary and Sonjoo’s explicit severity choice. The cases distinguish 404, intentional 410, temporary 429 and generic client/server boundary statuses in addition to real crawl evidence."
+      }
+    },
+    {
+      "rule_id": "technical-timeout",
+      "behavior": "Classify measured page response latency at explicit Sonjoo thresholds.",
+      "evidence": "Response time and applicable decision threshold.",
+      "page_types": "Audited HTML pages and their relevant HTTP resources",
+      "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
+      "kinds": [
+        "heuristic",
+        "conditional"
+      ],
+      "sources": [
+        {
+          "url": "https://developers.google.com/search/docs/crawling-indexing/large-site-managing-crawl-budget",
+          "section": "Fixing availability issues and improving crawl efficiency",
+          "basis": "recommendation",
+          "reviewed": "2026-11-26"
+        }
+      ],
+      "required_modes": [
+        "context",
+        "http"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "fail"
+          ]
+        },
+        "boundary": {
+          "outcomes": [
+            "pass",
+            "warn"
+          ]
+        },
+        "not-applicable": {
+          "exemption": "The check applies to every page within the stated scope."
+        },
+        "unavailable": {
+          "exemption": "Without an HTTP response the collector reports a fetch error before this response-level rule runs. Absence of a declaration in an observed response remains observable."
+        }
+      },
+      "policy": "Sonjoo warns at 3000 ms through 10000 ms inclusive and fails above 10000 ms. This does not measure an actual network timeout.",
+      "binary_defect_statuses": [
+        "warn",
+        "fail"
+      ],
+      "review": {
+        "reviewer": "browser_rules",
+        "date": "2026-11-26",
+        "note": "Reviewed the contract as response duration classification rather than a claim of a network timeout. Exact adjacent 3,000 ms and 10,000 ms cases accompany an actual, bounded, local fetch sample."
+      }
+    },
+    {
+      "rule_id": "technical-bad-content-type",
+      "behavior": "Check the Content-Type of an intended HTML document.",
+      "evidence": "The declared and normalized media types.",
+      "page_types": "Audited HTML pages and their relevant HTTP resources",
+      "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
+      "kinds": [
+        "heuristic",
+        "conditional"
+      ],
+      "sources": [
+        {
+          "url": "https://www.rfc-editor.org/rfc/rfc9110.html#section-8.3",
+          "section": "Content-Type",
+          "basis": "requirement",
+          "reviewed": "2026-11-26"
+        }
+      ],
+      "required_modes": [
+        "http",
+        "context"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "fail"
+          ]
+        },
+        "boundary": {
+          "outcomes": [
+            "pass",
+            "warn"
+          ]
+        },
+        "not-applicable": {
+          "exemption": "The check applies to every page within the stated scope."
+        },
+        "unavailable": {
+          "exemption": "Without an HTTP response the collector reports a fetch error before this response-level rule runs. Absence of a declaration in an observed response remains observable."
+        }
+      },
+      "policy": "Accept text/html and application/xhtml+xml. Warn when the header is absent and fail when a different media type is supplied.",
+      "binary_defect_statuses": [
+        "warn",
+        "fail"
+      ],
+      "review": {
+        "reviewer": "browser_rules",
+        "date": "2026-11-26",
+        "note": "Checked RFC 9110 media type semantics. An actual HTML response supplies a charset parameter, and context controls cover XHTML, wrong media type and a missing declaration without requiring audit entry acceptance of non-HTML."
+      }
+    },
+    {
+      "rule_id": "technical-empty-html",
+      "behavior": "Flag a 200 HTML document with no payload or with empty document content.",
+      "evidence": "Status code and HTML length.",
+      "page_types": "Audited HTML pages and their relevant HTTP resources",
+      "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
+      "kinds": [
+        "heuristic",
+        "conditional"
+      ],
+      "sources": [
+        {
+          "url": "https://www.rfc-editor.org/rfc/rfc9110.html#section-15",
+          "section": "Status Codes",
+          "basis": "requirement",
+          "reviewed": "2026-11-26"
+        },
+        {
+          "url": "https://developers.google.com/search/docs/crawling-indexing/http-network-errors#soft-404-errors",
+          "section": "Soft 404 errors",
+          "basis": "recommendation",
+          "reviewed": "2026-11-26"
+        }
+      ],
+      "required_modes": [
+        "http",
+        "context"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "fail"
+          ]
+        },
+        "boundary": {
+          "outcomes": [
+            "fail"
+          ]
+        },
+        "not-applicable": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "unavailable": {
+          "exemption": "Without an HTTP response the collector reports a fetch error before this response-level rule runs. Absence of a declaration in an observed response remains observable."
+        }
+      },
+      "policy": "Empty 200 responses fail. Non-200 codes are handled by status checks.",
+      "binary_defect_statuses": [
+        "fail"
+      ],
+      "review": {
+        "reviewer": "browser_rules",
+        "date": "2026-11-26",
+        "note": "Reviewed the HTTP success/error distinction and Sonjoo’s nonempty source expectation. Local HTTP tests distinguish a document with content from a structure-only document. Separate cases cover empty payload and a 404 excluded by scope."
+      }
+    },
+    {
+      "rule_id": "technical-form-get-method",
+      "behavior": "Identify forms that use the GET method, including a missing method attribute.",
+      "evidence": "Form count and action URLs.",
+      "page_types": "Audited HTML pages and their relevant HTTP resources",
+      "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
+      "kinds": [
+        "heuristic"
+      ],
+      "sources": [
+        {
+          "url": "https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#attr-fs-method",
+          "section": "Form submission method",
+          "basis": "requirement",
+          "reviewed": "2026-11-26"
+        }
+      ],
+      "required_modes": [
+        "context"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "warn"
+          ]
+        },
+        "boundary": {
+          "outcomes": [
+            "warn"
+          ]
+        },
+        "not-applicable": {
+          "exemption": "The check applies to every page within the stated scope."
+        },
+        "unavailable": {
+          "exemption": "Without an HTTP response the collector reports a fetch error before this response-level rule runs. Absence of a declaration in an observed response remains observable."
+        }
+      },
+      "policy": "GET provides query parameters and can be intentional; Sonjoo flags it for review.",
+      "binary_defect_statuses": [
+        "warn"
+      ],
+      "review": {
+        "reviewer": "browser_rules",
+        "date": "2026-11-26",
+        "note": "Checked WHATWG’s default GET method and explicit Sonjoo review policy. Fixtures isolate POST, explicit GET at a declared action and omitted method/action defaults."
+      }
+    },
+    {
+      "rule_id": "technical-duplicate-ga",
+      "behavior": "Identify distinct Google Analytics property identifiers in script sources and bodies.",
+      "evidence": "Sorted distinct identifier list.",
+      "page_types": "Audited HTML pages and their relevant HTTP resources",
+      "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
+      "kinds": [
+        "heuristic"
+      ],
+      "sources": [
+        {
+          "url": "https://support.google.com/analytics/answer/12270356",
+          "section": "Find the tag or container ID",
+          "basis": "observation",
+          "reviewed": "2026-11-26"
+        }
+      ],
+      "required_modes": [
+        "context"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "warn"
+          ]
+        },
+        "boundary": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "not-applicable": {
+          "exemption": "The check applies to every page within the stated scope."
+        },
+        "unavailable": {
+          "exemption": "Without an HTTP response the collector reports a fetch error before this response-level rule runs. Absence of a declaration in an observed response remains observable."
+        }
+      },
+      "policy": "Sonjoo warns when more than one distinct identifier is observed. It does not claim identical or distinct IDs fire duplicate events.",
+      "binary_defect_statuses": [
+        "warn"
+      ],
+      "review": {
+        "reviewer": "browser_rules",
+        "date": "2026-11-26",
+        "note": "Checked the Google Analytics tag-identifier scope. Fixtures use inert markup and isolate one property ID, two distinct IDs and identical repeated declarations without making a claim about analytics events."
+      }
+    },
+    {
+      "rule_id": "technical-duplicate-gtm",
+      "behavior": "Identify distinct Google Tag Manager container identifiers in script sources and bodies.",
+      "evidence": "Sorted distinct identifier list.",
+      "page_types": "Audited HTML pages and their relevant HTTP resources",
+      "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
+      "kinds": [
+        "heuristic"
+      ],
+      "sources": [
+        {
+          "url": "https://support.google.com/tagmanager/answer/6103696",
+          "section": "Find the tag or container ID",
+          "basis": "observation",
+          "reviewed": "2026-11-26"
+        }
+      ],
+      "required_modes": [
+        "context"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "warn"
+          ]
+        },
+        "boundary": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "not-applicable": {
+          "exemption": "The check applies to every page within the stated scope."
+        },
+        "unavailable": {
+          "exemption": "Without an HTTP response the collector reports a fetch error before this response-level rule runs. Absence of a declaration in an observed response remains observable."
+        }
+      },
+      "policy": "Sonjoo warns when more than one distinct identifier is observed. It does not claim identical or distinct IDs fire duplicate events.",
+      "binary_defect_statuses": [
+        "warn"
+      ],
+      "review": {
+        "reviewer": "browser_rules",
+        "date": "2026-11-26",
+        "note": "Checked the Google Tag Manager container-identifier scope. One ID, two distinct IDs and repeated identical IDs verify the documented static deduplication policy."
+      }
+    },
+    {
+      "rule_id": "technical-consent-mode",
+      "behavior": "Check for evidence of Google tag consent configuration when the page embeds a Google tag.",
+      "evidence": "Presence of a Google tag and static consent setup signal.",
+      "page_types": "Audited HTML pages and their relevant HTTP resources",
+      "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
+      "kinds": [
+        "heuristic",
+        "conditional"
+      ],
+      "sources": [
+        {
+          "url": "https://developers.google.com/tag-platform/security/guides/consent",
+          "section": "Set up consent mode on websites",
+          "basis": "recommendation",
+          "reviewed": "2026-11-26"
+        }
+      ],
+      "required_modes": [
+        "context"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "warn"
+          ]
+        },
+        "boundary": {
+          "exemption": "No numeric cutoff or additional boundary beyond the two signal states."
+        },
+        "not-applicable": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "unavailable": {
+          "exemption": "Without an HTTP response the collector reports a fetch error before this response-level rule runs. Absence of a declaration in an observed response remains observable."
+        }
+      },
+      "policy": "Static signal only. The check cannot establish that consent is obtained or that the configuration is lawful.",
+      "binary_defect_statuses": [
+        "warn"
+      ],
+      "review": {
+        "reviewer": "browser_rules",
+        "date": "2026-11-26",
+        "note": "Checked Google’s consent configuration guidance and the explicit observable-only limit. Cases separate a page with a Google tag and consent setup, a tag without it and the absence of a Google tag."
+      }
+    },
+    {
+      "rule_id": "technical-amp-pairing",
+      "behavior": "Verify that a declared AMP URL loads and links back to the original canonical page.",
+      "evidence": "AMP target, observed status and AMP canonical destination.",
+      "page_types": "HTML documents",
+      "prerequisites": "The AMP relationship is declared from the audited parent.",
+      "kinds": [
+        "objective",
+        "conditional",
+        "advisory"
+      ],
+      "sources": [
+        {
+          "url": "https://developers.google.com/search/docs/crawling-indexing/amp/enhance-amp",
+          "section": "Link to your AMP pages",
+          "basis": "requirement",
+          "reviewed": "2026-11-26"
+        }
+      ],
+      "required_modes": [
+        "http"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "fail"
+          ]
+        },
+        "boundary": {
+          "outcomes": [
+            "warn"
+          ]
+        },
+        "not-applicable": {
+          "outcomes": [
+            "not-measured"
+          ]
+        },
+        "unavailable": {
+          "exemption": "Without an HTTP response the collector reports a fetch error before this response-level rule runs. Absence of a declaration in an observed response remains observable."
+        }
+      },
+      "binary_defect_statuses": [
+        "warn",
+        "fail"
+      ]
+    }
+  ],
+  "cases": [
+    {
+      "case_id": "technical-robots-txt-exists.accessible",
+      "rule_id": "technical-robots-txt-exists",
+      "intent": "healthy",
+      "scenario": "GET /robots.txt returns HTTP 200.",
+      "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
+      "mode": "http",
+      "input": {
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Bicycle workshop</title></head><body><h1>Service and repairs</h1></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/robots.txt": {
+            "status": 200,
+            "body": "User-agent: *\nDisallow:\n",
+            "headers": [
+              [
+                "Content-Type",
+                "text/plain"
+              ]
+            ]
+          }
+        }
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/url": "{{origin}}/robots.txt",
+          "/details/statusCode": 200
+        },
+        "advisory": false,
+        "requests": {
+          "/robots.txt": {
+            "min": 1
+          }
+        }
+      }
+    },
+    {
+      "case_id": "technical-robots-txt-exists.missing",
+      "rule_id": "technical-robots-txt-exists",
+      "intent": "defect",
+      "scenario": "GET /robots.txt returns HTTP 404.",
+      "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
+      "mode": "http",
+      "input": {
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Bicycle workshop</title></head><body><h1>Service and repairs</h1></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/robots.txt": {
+            "status": 404,
+            "body": "User-agent: *\nDisallow:\n",
+            "headers": [
+              [
+                "Content-Type",
+                "text/plain"
+              ]
+            ]
+          }
+        }
+      },
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/url": "{{origin}}/robots.txt",
+          "/details/statusCode": 404
+        },
+        "advisory": false,
+        "requests": {
+          "/robots.txt": {
+            "min": 1
+          }
+        }
+      }
+    },
+    {
+      "case_id": "technical-robots-txt-valid.valid",
+      "rule_id": "technical-robots-txt-valid",
+      "intent": "healthy",
+      "scenario": "Serve the explicitly defined robots file response.",
+      "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
+      "mode": "http",
+      "input": {
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Bicycle workshop</title></head><body><h1>Service and repairs</h1></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/robots.txt": {
+            "status": 200,
+            "body": "User-agent: *\nAllow: /manual/\nDisallow: /draft/\n",
+            "headers": [
+              [
+                "Content-Type",
+                "text/plain"
+              ]
+            ]
+          }
+        }
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/url": "{{origin}}/robots.txt",
+          "/details/userAgents": [
+            "*"
+          ],
+          "/details/hasDirectives": true
+        },
+        "advisory": false,
+        "requests": {
+          "/robots.txt": {
+            "min": 1
+          }
+        }
+      }
+    },
+    {
+      "case_id": "technical-robots-txt-valid.orphaned-directive",
+      "rule_id": "technical-robots-txt-valid",
+      "intent": "defect",
+      "scenario": "Serve the explicitly defined robots file response.",
+      "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
+      "mode": "http",
+      "input": {
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Bicycle workshop</title></head><body><h1>Service and repairs</h1></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/robots.txt": {
+            "status": 200,
+            "body": "Disallow: /draft/\n",
+            "headers": [
+              [
+                "Content-Type",
+                "text/plain"
+              ]
+            ]
+          }
+        }
+      },
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/url": "{{origin}}/robots.txt",
+          "/details/issues/1": "Line 1: disallow directive before User-agent"
+        },
+        "advisory": false,
+        "requests": {
+          "/robots.txt": {
+            "min": 1
+          }
+        }
+      }
+    },
+    {
+      "case_id": "technical-robots-txt-valid.malformed-line",
+      "rule_id": "technical-robots-txt-valid",
+      "intent": "boundary",
+      "scenario": "Serve the explicitly defined robots file response.",
+      "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
+      "mode": "http",
+      "input": {
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Bicycle workshop</title></head><body><h1>Service and repairs</h1></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/robots.txt": {
+            "status": 200,
+            "body": "User-agent: *\nDisallow: /draft/\nBroken record\n",
+            "headers": [
+              [
+                "Content-Type",
+                "text/plain"
+              ]
+            ]
+          }
+        }
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/url": "{{origin}}/robots.txt",
+          "/details/issues": [
+            "Line 3: Invalid format (no colon found): \"Broken record\""
+          ]
+        },
+        "advisory": false,
+        "requests": {
+          "/robots.txt": {
+            "min": 1
+          }
+        }
+      }
+    },
+    {
+      "case_id": "technical-robots-txt-valid.missing",
+      "rule_id": "technical-robots-txt-valid",
+      "intent": "unavailable",
+      "scenario": "Serve the explicitly defined robots file response.",
+      "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
+      "mode": "http",
+      "input": {
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Bicycle workshop</title></head><body><h1>Service and repairs</h1></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/robots.txt": {
+            "status": 404,
+            "body": "",
+            "headers": [
+              [
+                "Content-Type",
+                "text/plain"
+              ]
+            ]
+          }
+        }
+      },
+      "expected": {
+        "status": "not-measured",
+        "evidence": {
+          "/details/url": "{{origin}}/robots.txt",
+          "/details/statusCode": 404
+        },
+        "advisory": false,
+        "requests": {
+          "/robots.txt": {
+            "min": 1
+          }
+        },
+        "reason": "could-not-verify"
+      }
+    },
+    {
+      "case_id": "technical-sitemap-exists.default",
+      "rule_id": "technical-sitemap-exists",
+      "intent": "healthy",
+      "scenario": "The default path exposes the inventory.",
+      "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
+      "mode": "http",
+      "input": {
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Bicycle workshop</title></head><body><h1>Service and repairs</h1></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/sitemap.xml": {
+            "status": 200,
+            "body": "<?xml version=\"1.0\" encoding=\"UTF-8\"?><urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\"><url><loc>{{origin}}/</loc></url></urlset>",
+            "headers": [
+              [
+                "Content-Type",
+                "application/xml"
+              ]
+            ]
+          }
+        }
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/foundSitemaps": [
+            "{{origin}}/sitemap.xml"
+          ]
+        },
+        "advisory": false,
+        "requests": {
+          "/sitemap.xml": {
+            "min": 1
+          }
+        }
+      }
+    },
+    {
+      "case_id": "technical-sitemap-exists.missing",
+      "rule_id": "technical-sitemap-exists",
+      "intent": "defect",
+      "scenario": "Neither the default path nor robots.txt yields a sitemap.",
+      "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
+      "mode": "http",
+      "input": {
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Bicycle workshop</title></head><body><h1>Service and repairs</h1></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          }
+        }
+      },
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/foundSitemaps": [],
+          "/details/checkedLocations": [
+            "{{origin}}/sitemap.xml"
+          ]
+        },
+        "advisory": false,
+        "requests": {
+          "/robots.txt": {
+            "min": 1
+          },
+          "/sitemap.xml": {
+            "min": 1
+          }
+        }
+      }
+    },
+    {
+      "case_id": "technical-sitemap-exists.declared-200",
+      "rule_id": "technical-sitemap-exists",
+      "intent": "boundary",
+      "scenario": "Robots.txt names a custom sitemap path that returns 200.",
+      "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
+      "mode": "http",
+      "input": {
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Bicycle workshop</title></head><body><h1>Service and repairs</h1></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/robots.txt": {
+            "status": 200,
+            "body": "User-agent: *\nDisallow:\nSitemap: {{origin}}/manual-sitemap.xml\n",
+            "headers": [
+              [
+                "Content-Type",
+                "text/plain"
+              ]
+            ]
+          },
+          "/manual-sitemap.xml": {
+            "status": 200,
+            "body": "<?xml version=\"1.0\" encoding=\"UTF-8\"?><urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\"><url><loc>{{origin}}/</loc></url></urlset>",
+            "headers": [
+              [
+                "Content-Type",
+                "application/xml"
+              ]
+            ]
+          }
+        }
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/foundSitemaps": [
+            "{{origin}}/manual-sitemap.xml"
+          ]
+        },
+        "advisory": false,
+        "requests": {
+          "/manual-sitemap.xml": {
+            "min": 1
+          }
+        }
+      }
+    },
+    {
+      "case_id": "technical-sitemap-exists.declared-404",
+      "rule_id": "technical-sitemap-exists",
+      "intent": "boundary",
+      "scenario": "Robots.txt names a custom sitemap path that returns 404.",
+      "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
+      "mode": "http",
+      "input": {
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Bicycle workshop</title></head><body><h1>Service and repairs</h1></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/robots.txt": {
+            "status": 200,
+            "body": "User-agent: *\nDisallow:\nSitemap: {{origin}}/manual-sitemap.xml\n",
+            "headers": [
+              [
+                "Content-Type",
+                "text/plain"
+              ]
+            ]
+          },
+          "/manual-sitemap.xml": {
+            "status": 404,
+            "body": "<?xml version=\"1.0\" encoding=\"UTF-8\"?><urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\"><url><loc>{{origin}}/</loc></url></urlset>",
+            "headers": [
+              [
+                "Content-Type",
+                "application/xml"
+              ]
+            ]
+          }
+        }
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/foundSitemaps": []
+        },
+        "advisory": false,
+        "requests": {
+          "/manual-sitemap.xml": {
+            "min": 1
+          }
+        }
+      }
+    },
+    {
+      "case_id": "technical-sitemap-valid.well-formed",
+      "rule_id": "technical-sitemap-valid",
+      "intent": "healthy",
+      "scenario": "Supply the stated sitemap response.",
+      "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
+      "mode": "http",
+      "input": {
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Bicycle workshop</title></head><body><h1>Service and repairs</h1></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/sitemap.xml": {
+            "status": 200,
+            "body": "<?xml version=\"1.0\" encoding=\"UTF-8\"?><urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\"><url><loc>{{origin}}/</loc></url></urlset>",
+            "headers": [
+              [
+                "Content-Type",
+                "application/xml"
+              ]
+            ]
+          }
+        }
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/url": "{{origin}}/sitemap.xml",
+          "/details/isSitemapIndex": false,
+          "/details/urlCount": 1
+        },
+        "advisory": false,
+        "requests": {
+          "/sitemap.xml": {
+            "min": 1
+          }
+        }
+      }
+    },
+    {
+      "case_id": "technical-sitemap-valid.plain-text",
+      "rule_id": "technical-sitemap-valid",
+      "intent": "defect",
+      "scenario": "Supply the stated sitemap response.",
+      "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
+      "mode": "http",
+      "input": {
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Bicycle workshop</title></head><body><h1>Service and repairs</h1></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/sitemap.xml": {
+            "status": 200,
+            "body": "This is not XML",
+            "headers": [
+              [
+                "Content-Type",
+                "application/xml"
+              ]
+            ]
+          }
+        }
+      },
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/url": "{{origin}}/sitemap.xml",
+          "/details/issues": [
+            "Content does not appear to be valid XML"
+          ]
+        },
+        "advisory": false,
+        "requests": {
+          "/sitemap.xml": {
+            "min": 1
+          }
+        }
+      }
+    },
+    {
+      "case_id": "technical-sitemap-valid.missing-root-close",
+      "rule_id": "technical-sitemap-valid",
+      "intent": "boundary",
+      "scenario": "Supply the stated sitemap response.",
+      "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
+      "mode": "http",
+      "input": {
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Bicycle workshop</title></head><body><h1>Service and repairs</h1></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/sitemap.xml": {
+            "status": 200,
+            "body": "<?xml version=\"1.0\" encoding=\"UTF-8\"?><urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\"><url><loc>{{origin}}/</loc></url>",
+            "headers": [
+              [
+                "Content-Type",
+                "application/xml"
+              ]
+            ]
+          }
+        }
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/url": "{{origin}}/sitemap.xml",
+          "/details/urlCount": 1,
+          "/details/issues": [
+            "Missing closing </urlset> tag"
+          ]
+        },
+        "advisory": false,
+        "requests": {
+          "/sitemap.xml": {
+            "min": 1
+          }
+        }
+      }
+    },
+    {
+      "case_id": "technical-sitemap-valid.no-document",
+      "rule_id": "technical-sitemap-valid",
+      "intent": "unavailable",
+      "scenario": "Supply the stated sitemap response.",
+      "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
+      "mode": "http",
+      "input": {
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Bicycle workshop</title></head><body><h1>Service and repairs</h1></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          }
+        }
+      },
+      "expected": {
+        "status": "not-measured",
+        "evidence": {
+          "/details/checkedUrls": [
+            "{{origin}}/sitemap.xml",
+            "{{origin}}/robots.txt"
+          ]
+        },
+        "advisory": false,
+        "requests": {
+          "/sitemap.xml": {
+            "min": 1
+          }
+        },
+        "reason": "could-not-verify"
+      }
+    },
+    {
+      "case_id": "technical-url-structure.simple",
+      "rule_id": "technical-url-structure",
+      "intent": "healthy",
+      "scenario": "Use a conventional human-readable path.",
+      "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
+      "mode": "context",
+      "input": {
+        "url": "https://example.test/repair-guide"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/path": "/repair-guide"
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "technical-url-structure.underscore",
+      "rule_id": "technical-url-structure",
+      "intent": "defect",
+      "scenario": "Replace one hyphen with an underscore.",
+      "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
+      "mode": "context",
+      "input": {
+        "url": "https://example.test/repair_guide"
+      },
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/path": "/repair_guide",
+          "/details/issues": [
+            "URL contains underscores (use hyphens instead)"
+          ]
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "technical-url-structure.path-99",
+      "rule_id": "technical-url-structure",
+      "intent": "boundary",
+      "scenario": "Use a path of 99 UTF-16 units.",
+      "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
+      "mode": "context",
+      "input": {
+        "url": "https://example.test/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/pathLength": 99
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "technical-url-structure.path-100",
+      "rule_id": "technical-url-structure",
+      "intent": "boundary",
+      "scenario": "Use a path of 100 UTF-16 units.",
+      "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
+      "mode": "context",
+      "input": {
+        "url": "https://example.test/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/pathLength": 100
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "technical-url-structure.path-101",
+      "rule_id": "technical-url-structure",
+      "intent": "boundary",
+      "scenario": "Use a path of 101 UTF-16 units.",
+      "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
+      "mode": "context",
+      "input": {
+        "url": "https://example.test/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/pathLength": 101
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "technical-url-structure.url-2047",
+      "rule_id": "technical-url-structure",
+      "intent": "boundary",
+      "scenario": "Keep a short path and vary the serialized URL length to 2047.",
+      "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
+      "mode": "context",
+      "input": {
+        "url": "https://example.test/article?data=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/totalLength": 2047
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "technical-url-structure.url-2048",
+      "rule_id": "technical-url-structure",
+      "intent": "boundary",
+      "scenario": "Keep a short path and vary the serialized URL length to 2048.",
+      "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
+      "mode": "context",
+      "input": {
+        "url": "https://example.test/article?data=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/totalLength": 2048
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "technical-url-structure.params-2",
+      "rule_id": "technical-url-structure",
+      "intent": "boundary",
+      "scenario": "Keep the URL short and provide 2 distinct query keys.",
+      "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
+      "mode": "context",
+      "input": {
+        "url": "https://example.test/article?a=1&b=1"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/path": "/article"
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "technical-url-structure.params-3",
+      "rule_id": "technical-url-structure",
+      "intent": "boundary",
+      "scenario": "Keep the URL short and provide 3 distinct query keys.",
+      "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
+      "mode": "context",
+      "input": {
+        "url": "https://example.test/article?a=1&b=1&c=1"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/path": "/article"
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "technical-url-structure.params-4",
+      "rule_id": "technical-url-structure",
+      "intent": "boundary",
+      "scenario": "Keep the URL short and provide 4 distinct query keys.",
+      "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
+      "mode": "context",
+      "input": {
+        "url": "https://example.test/article?a=1&b=1&c=1&d=1"
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/path": "/article"
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "technical-trailing-slash.mixed-but-consistent",
+      "rule_id": "technical-trailing-slash",
+      "intent": "healthy",
+      "scenario": "One internal directory ends with a slash, and an unrelated article does not.",
+      "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
+      "mode": "context",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head></head><body><a href=\"/directory/\">A destination</a><a href=\"/article\">A destination</a></body></html>"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/withSlashCount": 1,
+          "/details/withoutSlashCount": 1
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "technical-trailing-slash.same-path-both-forms",
+      "rule_id": "technical-trailing-slash",
+      "intent": "defect",
+      "scenario": "A single internal resource appears in both slash forms.",
+      "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
+      "mode": "context",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head></head><body><a href=\"/article/\">A destination</a><a href=\"/article\">A destination</a></body></html>"
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/withSlashCount": 1,
+          "/details/withoutSlashCount": 1,
+          "/details/conflictingPaths": [
+            "/article"
+          ]
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "technical-www-redirect.literal-ip",
+      "rule_id": "technical-www-redirect",
+      "intent": "not-applicable",
+      "scenario": "Audit a server using its literal loopback address.",
+      "prerequisites": "Both complete in-scope DNS names can be resolved in a deterministic fixture.",
+      "mode": "http",
+      "input": {
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Bicycle workshop</title></head><body><h1>Service and repairs</h1></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          }
+        }
+      },
+      "expected": {
+        "status": "not-measured",
+        "evidence": {
+          "/details/host": "127.0.0.1"
+        },
+        "advisory": false,
+        "reason": "not-applicable",
+        "requests": {
+          "/": {
+            "min": 1
+          }
+        }
+      }
+    },
+    {
+      "case_id": "technical-404-page.custom",
+      "rule_id": "technical-404-page",
+      "intent": "healthy",
+      "scenario": "A request to a random unregistered URL returns 404.",
+      "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
+      "mode": "http",
+      "input": {
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Bicycle workshop</title></head><body><h1>Service and repairs</h1></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/seo-audit-test-nonexistent-page-*": {
+            "status": 404,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Missing page</title></head><body><nav><a href=\"/\">Home</a></nav><p>Use the search page or contact the workshop.</p></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          }
+        }
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/statusCode": 404,
+          "/details/isCustom": true,
+          "/details/hasNavigation": true
+        },
+        "advisory": false,
+        "requests": {
+          "/seo-audit-test-nonexistent-page-*": {
+            "min": 1
+          }
+        }
+      }
+    },
+    {
+      "case_id": "technical-404-page.soft-error",
+      "rule_id": "technical-404-page",
+      "intent": "defect",
+      "scenario": "A request to a random unregistered URL returns 200.",
+      "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
+      "mode": "http",
+      "input": {
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Bicycle workshop</title></head><body><h1>Service and repairs</h1></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/seo-audit-test-nonexistent-page-*": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Page not found</title></head><body></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          }
+        }
+      },
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/statusCode": 200,
+          "/details/issue": "Soft 404 - returns 200 for non-existent pages"
+        },
+        "advisory": false,
+        "requests": {
+          "/seo-audit-test-nonexistent-page-*": {
+            "min": 1
+          }
+        }
+      }
+    },
+    {
+      "case_id": "technical-404-page.default-server",
+      "rule_id": "technical-404-page",
+      "intent": "defect",
+      "scenario": "A request to a random unregistered URL returns 404.",
+      "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
+      "mode": "http",
+      "input": {
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Bicycle workshop</title></head><body><h1>Service and repairs</h1></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/seo-audit-test-nonexistent-page-*": {
+            "status": 404,
+            "body": "The requested URL was not found on this server",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          }
+        }
+      },
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/statusCode": 404,
+          "/details/isCustom": false,
+          "/details/hasNavigation": false
+        },
+        "advisory": false,
+        "requests": {
+          "/seo-audit-test-nonexistent-page-*": {
+            "min": 1
+          }
+        }
+      }
+    },
+    {
+      "case_id": "technical-404-page.redirect-home",
+      "rule_id": "technical-404-page",
+      "intent": "boundary",
+      "scenario": "A request to a random unregistered URL returns 301.",
+      "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
+      "mode": "http",
+      "input": {
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Bicycle workshop</title></head><body><h1>Service and repairs</h1></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/seo-audit-test-nonexistent-page-*": {
+            "status": 301,
+            "body": "",
+            "headers": [
+              [
+                "Location",
+                "/"
+              ]
+            ]
+          }
+        }
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/statusCode": 301,
+          "/details/issue": "Redirect on 404 - may cause crawl issues"
+        },
+        "advisory": false,
+        "requests": {
+          "/seo-audit-test-nonexistent-page-*": {
+            "min": 1
+          }
+        }
+      }
+    },
+    {
+      "case_id": "technical-soft-404.article",
+      "rule_id": "technical-soft-404",
+      "intent": "healthy",
+      "scenario": "A normal repair article returns HTTP 200.",
+      "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
+      "mode": "http",
+      "input": {
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Bicycle workshop</title></head><body><h1>Service and repairs</h1></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          }
+        }
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/statusCode": 200
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "technical-soft-404.missing-with-200",
+      "rule_id": "technical-soft-404",
+      "intent": "defect",
+      "scenario": "The missing product response returns 200 and has a dedicated error title.",
+      "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
+      "mode": "http",
+      "input": {
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Page not found</title></head><body><p>Check the catalog.</p></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          }
+        }
+      },
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/statusCode": 200,
+          "/details/title": "Page not found"
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "technical-soft-404.proper-status",
+      "rule_id": "technical-soft-404",
+      "intent": "healthy",
+      "scenario": "The same missing page correctly returns HTTP 404.",
+      "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
+      "mode": "context",
+      "input": {
+        "status": 404,
+        "html": "<!doctype html><html lang=\"en\"><head><title>Page not found</title></head><body></body></html>"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/statusCode": 404
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "technical-soft-404.body-99",
+      "rule_id": "technical-soft-404",
+      "intent": "boundary",
+      "scenario": "Provide a body error signal with 99 words in the body.",
+      "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
+      "mode": "context",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><title>Repair catalog</title></head><body><p>item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item not found</p></body></html>"
+      },
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/wordCount": 99,
+          "/details/statusCode": 200
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "technical-soft-404.body-100",
+      "rule_id": "technical-soft-404",
+      "intent": "boundary",
+      "scenario": "Provide a body error signal with 100 words in the body.",
+      "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
+      "mode": "context",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><title>Repair catalog</title></head><body><p>item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item not found</p></body></html>"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/wordCount": 100,
+          "/details/statusCode": 200
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "technical-soft-404.body-101",
+      "rule_id": "technical-soft-404",
+      "intent": "boundary",
+      "scenario": "Provide a body error signal with 101 words in the body.",
+      "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
+      "mode": "context",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><title>Repair catalog</title></head><body><p>item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item not found</p></body></html>"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/wordCount": 101,
+          "/details/statusCode": 200
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "technical-soft-404.title-499",
+      "rule_id": "technical-soft-404",
+      "intent": "boundary",
+      "scenario": "Provide a title error signal with 499 words in the body.",
+      "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
+      "mode": "context",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><title>Page not found</title></head><body><p>item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item</p></body></html>"
+      },
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/wordCount": 499,
+          "/details/statusCode": 200
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "technical-soft-404.title-500",
+      "rule_id": "technical-soft-404",
+      "intent": "boundary",
+      "scenario": "Provide a title error signal with 500 words in the body.",
+      "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
+      "mode": "context",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><title>Page not found</title></head><body><p>item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item</p></body></html>"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/wordCount": 500,
+          "/details/statusCode": 200
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "technical-soft-404.title-501",
+      "rule_id": "technical-soft-404",
+      "intent": "boundary",
+      "scenario": "Provide a title error signal with 501 words in the body.",
+      "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
+      "mode": "context",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><title>Page not found</title></head><body><p>item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item</p></body></html>"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/wordCount": 501,
+          "/details/statusCode": 200
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "technical-soft-404.custom-persian",
+      "rule_id": "technical-soft-404",
+      "intent": "boundary",
+      "scenario": "Recognize a site-specific Persian missing-page heading only after an explicit phrase override.",
+      "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
+      "mode": "context",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><title>یافت نشد</title></head><body><p>بازگشت به صفحه اصلی</p></body></html>"
+      },
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/title": "یافت نشد",
+          "/details/indicators": [
+            "title reads \"یافت نشد\""
+          ]
+        },
+        "advisory": false
+      },
+      "config": {
+        "rule_options": {
+          "technical-soft-404": {
+            "extra_title_phrases": [
+              "یافت نشد"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "case_id": "technical-server-error.success",
+      "rule_id": "technical-server-error",
+      "intent": "healthy",
+      "scenario": "Follow a page link to an HTTP 200 document.",
+      "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
+      "mode": "crawl",
+      "input": {
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head></head><body><a href=\"/manual\">A destination</a></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/manual": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Bicycle workshop</title></head><body><h1>Service and repairs</h1></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          }
+        },
+        "target_route": "/manual"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/statusCode": 200
+        },
+        "advisory": false,
+        "requests": {
+          "/manual": {
+            "min": 1
+          }
+        }
+      },
+      "options": {
+        "max_pages": 3
+      }
+    },
+    {
+      "case_id": "technical-server-error.server-error",
+      "rule_id": "technical-server-error",
+      "intent": "defect",
+      "scenario": "Follow a page link to an HTTP 500 document.",
+      "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
+      "mode": "crawl",
+      "input": {
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head></head><body><a href=\"/manual\">A destination</a></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/manual": {
+            "status": 500,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Bicycle workshop</title></head><body><h1>Service and repairs</h1></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          }
+        },
+        "target_route": "/manual"
+      },
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/statusCode": 500
+        },
+        "advisory": false,
+        "requests": {
+          "/manual": {
+            "min": 1
+          }
+        }
+      },
+      "options": {
+        "max_pages": 3
+      }
+    },
+    {
+      "case_id": "technical-server-error.status-499",
+      "rule_id": "technical-server-error",
+      "intent": "boundary",
+      "scenario": "Interpret a synthetic HTTP 499 response code.",
+      "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
+      "mode": "context",
+      "input": {
+        "status": 499
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/statusCode": 499
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "technical-server-error.status-500",
+      "rule_id": "technical-server-error",
+      "intent": "boundary",
+      "scenario": "Interpret a synthetic HTTP 500 response code.",
+      "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
+      "mode": "context",
+      "input": {
+        "status": 500
+      },
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/statusCode": 500
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "technical-server-error.status-501",
+      "rule_id": "technical-server-error",
+      "intent": "boundary",
+      "scenario": "Interpret a synthetic HTTP 501 response code.",
+      "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
+      "mode": "context",
+      "input": {
+        "status": 501
+      },
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/statusCode": 501
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "technical-4xx-non-404.success",
+      "rule_id": "technical-4xx-non-404",
+      "intent": "healthy",
+      "scenario": "Follow a link to a normal 200 document.",
+      "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
+      "mode": "crawl",
+      "input": {
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head></head><body><a href=\"/manual\">A destination</a></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/manual": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Bicycle workshop</title></head><body><h1>Service and repairs</h1></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          }
+        },
+        "target_route": "/manual"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/statusCode": 200
+        },
+        "advisory": false,
+        "requests": {
+          "/manual": {
+            "min": 1
+          }
+        }
+      },
+      "options": {
+        "max_pages": 3
+      }
+    },
+    {
+      "case_id": "technical-4xx-non-404.forbidden",
+      "rule_id": "technical-4xx-non-404",
+      "intent": "defect",
+      "scenario": "Follow a link to a page responding with forbidden.",
+      "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
+      "mode": "crawl",
+      "input": {
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head></head><body><a href=\"/manual\">A destination</a></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/manual": {
+            "status": 403,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Bicycle workshop</title></head><body><h1>Service and repairs</h1></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          }
+        },
+        "target_route": "/manual"
+      },
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/statusCode": 403,
+          "/details/label": "Forbidden"
+        },
+        "advisory": false,
+        "requests": {
+          "/manual": {
+            "min": 1
+          }
+        }
+      },
+      "options": {
+        "max_pages": 3
+      }
+    },
+    {
+      "case_id": "technical-4xx-non-404.status-399",
+      "rule_id": "technical-4xx-non-404",
+      "intent": "boundary",
+      "scenario": "Interpret recorded HTTP 399.",
+      "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
+      "mode": "context",
+      "input": {
+        "status": 399
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/statusCode": 399
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "technical-4xx-non-404.status-400",
+      "rule_id": "technical-4xx-non-404",
+      "intent": "boundary",
+      "scenario": "Interpret recorded HTTP 400.",
+      "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
+      "mode": "context",
+      "input": {
+        "status": 400
+      },
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/statusCode": 400
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "technical-4xx-non-404.status-404",
+      "rule_id": "technical-4xx-non-404",
+      "intent": "boundary",
+      "scenario": "Interpret recorded HTTP 404.",
+      "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
+      "mode": "context",
+      "input": {
+        "status": 404
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/statusCode": 404
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "technical-4xx-non-404.status-410",
+      "rule_id": "technical-4xx-non-404",
+      "intent": "boundary",
+      "scenario": "Interpret recorded HTTP 410.",
+      "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
+      "mode": "context",
+      "input": {
+        "status": 410
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/statusCode": 410
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "technical-4xx-non-404.status-429",
+      "rule_id": "technical-4xx-non-404",
+      "intent": "boundary",
+      "scenario": "Interpret recorded HTTP 429.",
+      "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
+      "mode": "context",
+      "input": {
+        "status": 429
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/statusCode": 429
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "technical-4xx-non-404.status-499",
+      "rule_id": "technical-4xx-non-404",
+      "intent": "boundary",
+      "scenario": "Interpret recorded HTTP 499.",
+      "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
+      "mode": "context",
+      "input": {
+        "status": 499
+      },
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/statusCode": 499
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "technical-4xx-non-404.status-500",
+      "rule_id": "technical-4xx-non-404",
+      "intent": "boundary",
+      "scenario": "Interpret recorded HTTP 500.",
+      "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
+      "mode": "context",
+      "input": {
+        "status": 500
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/statusCode": 500
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "technical-timeout.fast",
+      "rule_id": "technical-timeout",
+      "intent": "healthy",
+      "scenario": "Collect a successful response with a real loopback request and inspect its latency.",
+      "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
+      "mode": "http",
+      "input": {
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Bicycle workshop</title></head><body><h1>Service and repairs</h1></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          }
+        }
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {},
+        "advisory": false,
+        "requests": {
+          "/": {
+            "min": 1
+          }
+        },
+        "numeric_evidence": {
+          "/details/responseTimeMs": {
+            "min": 0,
+            "max": 2999
+          }
+        }
+      }
+    },
+    {
+      "case_id": "technical-timeout.duration-2999",
+      "rule_id": "technical-timeout",
+      "intent": "boundary",
+      "scenario": "Provide exactly 2999 ms of synthetic timing input.",
+      "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
+      "mode": "context",
+      "input": {
+        "response_time_ms": 2999
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/responseTimeMs": 2999.0
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "technical-timeout.duration-3000",
+      "rule_id": "technical-timeout",
+      "intent": "boundary",
+      "scenario": "Provide exactly 3000 ms of synthetic timing input.",
+      "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
+      "mode": "context",
+      "input": {
+        "response_time_ms": 3000
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/responseTimeMs": 3000.0
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "technical-timeout.duration-3001",
+      "rule_id": "technical-timeout",
+      "intent": "boundary",
+      "scenario": "Provide exactly 3001 ms of synthetic timing input.",
+      "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
+      "mode": "context",
+      "input": {
+        "response_time_ms": 3001
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/responseTimeMs": 3001.0
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "technical-timeout.duration-9999",
+      "rule_id": "technical-timeout",
+      "intent": "boundary",
+      "scenario": "Provide exactly 9999 ms of synthetic timing input.",
+      "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
+      "mode": "context",
+      "input": {
+        "response_time_ms": 9999
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/responseTimeMs": 9999.0
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "technical-timeout.duration-10000",
+      "rule_id": "technical-timeout",
+      "intent": "boundary",
+      "scenario": "Provide exactly 10000 ms of synthetic timing input.",
+      "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
+      "mode": "context",
+      "input": {
+        "response_time_ms": 10000
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/responseTimeMs": 10000.0
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "technical-timeout.duration-10001",
+      "rule_id": "technical-timeout",
+      "intent": "defect",
+      "scenario": "Provide exactly 10001 ms of synthetic timing input.",
+      "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
+      "mode": "context",
+      "input": {
+        "response_time_ms": 10001
+      },
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/responseTimeMs": 10001.0
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "technical-bad-content-type.html-with-charset",
+      "rule_id": "technical-bad-content-type",
+      "intent": "healthy",
+      "scenario": "The server labels an HTML document as text/html with its charset.",
+      "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
+      "mode": "http",
+      "input": {
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Bicycle workshop</title></head><body><h1>Service and repairs</h1></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html; charset=utf-8"
+              ]
+            ]
+          }
+        }
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/mediaType": "text/html",
+          "/details/contentType": "text/html; charset=utf-8"
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "technical-bad-content-type.wrong-media-type",
+      "rule_id": "technical-bad-content-type",
+      "intent": "defect",
+      "scenario": "An HTML response is mislabeled as text/plain.",
+      "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
+      "mode": "context",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><title>Bicycle workshop</title></head><body><h1>Service and repairs</h1></body></html>",
+        "headers": {
+          "content-type": "text/plain"
+        }
+      },
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/mediaType": "text/plain",
+          "/details/contentType": "text/plain"
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "technical-bad-content-type.xhtml",
+      "rule_id": "technical-bad-content-type",
+      "intent": "boundary",
+      "scenario": "The alternate accepted HTML-family media type includes a charset.",
+      "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
+      "mode": "context",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><title>Bicycle workshop</title></head><body><h1>Service and repairs</h1></body></html>",
+        "headers": {
+          "content-type": "application/xhtml+xml; charset=utf-8"
+        }
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/mediaType": "application/xhtml+xml"
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "technical-bad-content-type.missing-header",
+      "rule_id": "technical-bad-content-type",
+      "intent": "boundary",
+      "scenario": "A recognizable document lacks a Content-Type header.",
+      "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
+      "mode": "context",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><title>Bicycle workshop</title></head><body><h1>Service and repairs</h1></body></html>"
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/contentType": null
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "technical-empty-html.nonempty",
+      "rule_id": "technical-empty-html",
+      "intent": "healthy",
+      "scenario": "HTTP 200 contains article content.",
+      "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
+      "mode": "http",
+      "input": {
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Bicycle workshop</title></head><body><h1>Service and repairs</h1></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          }
+        }
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/statusCode": 200,
+          "/details/htmlLength": 123
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "technical-empty-html.empty-dom",
+      "rule_id": "technical-empty-html",
+      "intent": "defect",
+      "scenario": "The raw HTML is present but leaves head and body empty.",
+      "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
+      "mode": "http",
+      "input": {
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head></head><body></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          }
+        }
+      },
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/statusCode": 200,
+          "/details/htmlLength": 64
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "technical-empty-html.empty-buffer",
+      "rule_id": "technical-empty-html",
+      "intent": "boundary",
+      "scenario": "A 200 response carries no HTML bytes.",
+      "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
+      "mode": "context",
+      "input": {
+        "html": ""
+      },
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/statusCode": 200,
+          "/details/htmlLength": 0
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "technical-empty-html.missing-page",
+      "rule_id": "technical-empty-html",
+      "intent": "not-applicable",
+      "scenario": "A genuine 404 is exempt from the empty 200 check.",
+      "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
+      "mode": "context",
+      "input": {
+        "status": 404
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/statusCode": 404
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "technical-form-get-method.post",
+      "rule_id": "technical-form-get-method",
+      "intent": "healthy",
+      "scenario": "Use POST for a form that submits data to the server.",
+      "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
+      "mode": "context",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head></head><body><form method=\"post\" action=\"/send\"><input name=\"name\"></form></body></html>"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/pageUrl": "{{url}}"
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "technical-form-get-method.explicit-get",
+      "rule_id": "technical-form-get-method",
+      "intent": "defect",
+      "scenario": "Use explicit GET for a search form.",
+      "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
+      "mode": "context",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head></head><body><form method=\"get\" action=\"/search\"><input name=\"q\"></form></body></html>"
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/formCount": 1,
+          "/details/actions": [
+            "/search"
+          ]
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "technical-form-get-method.default-get",
+      "rule_id": "technical-form-get-method",
+      "intent": "boundary",
+      "scenario": "Omit the method, so the HTML default is GET.",
+      "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
+      "mode": "context",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head></head><body><form><input name=\"q\"></form></body></html>"
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/formCount": 1,
+          "/details/actions": [
+            "(current URL)"
+          ]
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "technical-duplicate-ga.one-id",
+      "rule_id": "technical-duplicate-ga",
+      "intent": "healthy",
+      "scenario": "Use a single Google Analytics property.",
+      "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
+      "mode": "context",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><script>const tag=\"G-AAA123\";</script></head><body></body></html>"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/propertyIds": [
+            "G-AAA123"
+          ]
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "technical-duplicate-ga.two-ids",
+      "rule_id": "technical-duplicate-ga",
+      "intent": "defect",
+      "scenario": "Add a second Google Analytics property to the inline scripts.",
+      "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
+      "mode": "context",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><script>const tag=\"G-AAA123\";</script><script>const tag=\"G-BBB456\";</script></head><body></body></html>"
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/propertyIds": [
+            "G-AAA123",
+            "G-BBB456"
+          ]
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "technical-duplicate-ga.same-repeated",
+      "rule_id": "technical-duplicate-ga",
+      "intent": "boundary",
+      "scenario": "Repeat the same identifier in separate snippets.",
+      "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
+      "mode": "context",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><script>const tag=\"G-AAA123\";</script><script>const tag=\"G-AAA123\";</script></head><body></body></html>"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/propertyIds": [
+            "G-AAA123"
+          ]
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "technical-duplicate-gtm.one-id",
+      "rule_id": "technical-duplicate-gtm",
+      "intent": "healthy",
+      "scenario": "Use a single Google Tag Manager container.",
+      "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
+      "mode": "context",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><script>const tag=\"GTM-AAA123\";</script></head><body></body></html>"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/containerIds": [
+            "GTM-AAA123"
+          ]
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "technical-duplicate-gtm.two-ids",
+      "rule_id": "technical-duplicate-gtm",
+      "intent": "defect",
+      "scenario": "Add a second Google Tag Manager container to the inline scripts.",
+      "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
+      "mode": "context",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><script>const tag=\"GTM-AAA123\";</script><script>const tag=\"GTM-BBB456\";</script></head><body></body></html>"
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/containerIds": [
+            "GTM-AAA123",
+            "GTM-BBB456"
+          ]
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "technical-duplicate-gtm.same-repeated",
+      "rule_id": "technical-duplicate-gtm",
+      "intent": "boundary",
+      "scenario": "Repeat the same identifier in separate snippets.",
+      "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
+      "mode": "context",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><script>const tag=\"GTM-AAA123\";</script><script>const tag=\"GTM-AAA123\";</script></head><body></body></html>"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/containerIds": [
+            "GTM-AAA123"
+          ]
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "technical-consent-mode.explicit-consent",
+      "rule_id": "technical-consent-mode",
+      "intent": "healthy",
+      "scenario": "Provide explicit consent defaults and then configure the Google tag.",
+      "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
+      "mode": "context",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><script>gtag(\"consent\",\"default\",{ad_storage:\"denied\"});</script><script>gtag(\"config\",\"G-TEST123\");</script></head><body></body></html>"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/googleTag": true,
+          "/details/consent": true
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "technical-consent-mode.tag-only",
+      "rule_id": "technical-consent-mode",
+      "intent": "defect",
+      "scenario": "Remove the consent declaration and keep Google tag setup.",
+      "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
+      "mode": "context",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><script>gtag(\"config\",\"G-TEST123\");</script></head><body></body></html>"
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/googleTag": true,
+          "/details/consent": false
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "technical-consent-mode.no-tag",
+      "rule_id": "technical-consent-mode",
+      "intent": "not-applicable",
+      "scenario": "A page without a Google tag has no consent mode integration to inspect.",
+      "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
+      "mode": "context",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head></head><body></body></html>"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/googleTag": false
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "technical-amp-pairing.reciprocal",
+      "rule_id": "technical-amp-pairing",
+      "intent": "healthy",
+      "scenario": "Follow the declared amphtml relationship and inspect its response.",
+      "prerequisites": "The AMP relationship is declared from the audited parent.",
+      "mode": "http",
+      "input": {
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><link rel=\"amphtml\" href=\"/amp\"></head><body></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/amp": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><link rel=\"canonical\" href=\"/\"></head><body></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          }
+        }
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/ampUrl": "{{origin}}/amp",
+          "/details/ampCanonical": "{{origin}}/",
+          "/details/ampNoindex": false
+        },
+        "advisory": true,
+        "requests": {
+          "/amp": {
+            "min": 1
+          }
+        }
+      }
+    },
+    {
+      "case_id": "technical-amp-pairing.missing",
+      "rule_id": "technical-amp-pairing",
+      "intent": "defect",
+      "scenario": "Follow the declared amphtml relationship and inspect its response.",
+      "prerequisites": "The AMP relationship is declared from the audited parent.",
+      "mode": "http",
+      "input": {
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><link rel=\"amphtml\" href=\"/amp\"></head><body></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/amp": {
+            "status": 404,
+            "body": "<!doctype html><html lang=\"en\"><head></head><body></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          }
+        }
+      },
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/ampUrl": "{{origin}}/amp",
+          "/details/status": 404
+        },
+        "advisory": true,
+        "requests": {
+          "/amp": {
+            "min": 1
+          }
+        }
+      }
+    },
+    {
+      "case_id": "technical-amp-pairing.different-canonical",
+      "rule_id": "technical-amp-pairing",
+      "intent": "defect",
+      "scenario": "Follow the declared amphtml relationship and inspect its response.",
+      "prerequisites": "The AMP relationship is declared from the audited parent.",
+      "mode": "http",
+      "input": {
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><link rel=\"amphtml\" href=\"/amp\"></head><body></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/amp": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><link rel=\"canonical\" href=\"/other\"></head><body></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          }
+        }
+      },
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/ampUrl": "{{origin}}/amp",
+          "/details/ampCanonical": "{{origin}}/other"
+        },
+        "advisory": true,
+        "requests": {
+          "/amp": {
+            "min": 1
+          }
+        }
+      }
+    },
+    {
+      "case_id": "technical-amp-pairing.self-canonical",
+      "rule_id": "technical-amp-pairing",
+      "intent": "boundary",
+      "scenario": "Follow the declared amphtml relationship and inspect its response.",
+      "prerequisites": "The AMP relationship is declared from the audited parent.",
+      "mode": "http",
+      "input": {
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><link rel=\"amphtml\" href=\"/amp\"></head><body></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/amp": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><link rel=\"canonical\" href=\"/amp\"></head><body></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          }
+        }
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/ampUrl": "{{origin}}/amp",
+          "/details/ampCanonical": "{{origin}}/amp"
+        },
+        "advisory": true,
+        "requests": {
+          "/amp": {
+            "min": 1
+          }
+        }
+      }
+    },
+    {
+      "case_id": "technical-amp-pairing.no-declaration",
+      "rule_id": "technical-amp-pairing",
+      "intent": "not-applicable",
+      "scenario": "This page has no AMP companion declaration.",
+      "prerequisites": "The AMP relationship is declared from the audited parent.",
+      "mode": "http",
+      "input": {
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Bicycle workshop</title></head><body><h1>Service and repairs</h1></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          }
+        }
+      },
+      "expected": {
+        "status": "not-measured",
+        "evidence": {
+          "/details/pageUrl": "{{url}}"
+        },
+        "advisory": true,
+        "reason": "not-applicable",
+        "requests": {
+          "/amp": {
+            "max": 0
+          }
+        }
+      }
+    },
+    {
+      "case_id": "technical-www-redirect.www-redirects",
+      "rule_id": "technical-www-redirect",
+      "intent": "healthy",
+      "scenario": "The www host permanently redirects to the bare host.",
+      "prerequisites": "Both hostname variants are explicitly mapped to loopback and observed through normal HTTP probes.",
+      "mode": "http",
+      "input": {
+        "routes": {
+          "/": {
+            "status": 200,
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ],
+            "body": "<!doctype html><html><head><title>Repair guide</title></head><body><h1>Repair guide</h1></body></html>"
+          },
+          "/preferred": {
+            "status": 200,
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ],
+            "body": "<!doctype html><html><head><title>Repair guide</title></head><body><h1>Repair guide</h1></body></html>"
+          }
+        },
+        "www_routes": {
+          "/": {
+            "status": 301,
+            "headers": [
+              [
+                "Location",
+                "{{origin}}/preferred"
+              ]
+            ],
+            "body": ""
+          }
+        }
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/nonWwwInitialStatus": 200,
+          "/details/wwwInitialStatus": 301,
+          "/details/wwwStatus": 200,
+          "/details/wwwFinalUrl": "{{origin}}/preferred",
+          "/details/preferredHost": "localhost"
+        },
+        "advisory": false,
+        "requests": {
+          "/preferred": {
+            "min": 1
+          }
+        }
+      }
+    },
+    {
+      "case_id": "technical-www-redirect.separate-hosts",
+      "rule_id": "technical-www-redirect",
+      "intent": "defect",
+      "scenario": "Both variants return separate HTTP 200 responses.",
+      "prerequisites": "Both hostname variants are explicitly mapped to loopback and observed through normal HTTP probes.",
+      "mode": "http",
+      "input": {
+        "routes": {
+          "/": {
+            "status": 200,
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ],
+            "body": "<!doctype html><html><head><title>Repair guide</title></head><body><h1>Repair guide</h1></body></html>"
+          }
+        },
+        "www_routes": {
+          "/": {
+            "status": 200,
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ],
+            "body": "<!doctype html><html><head><title>Repair guide</title></head><body><h1>Repair guide</h1></body></html>"
+          }
+        }
+      },
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/nonWwwInitialStatus": 200,
+          "/details/wwwInitialStatus": 200,
+          "/details/nonWwwFinalUrl": "{{origin}}/",
+          "/details/wwwFinalUrl": "{{www_origin}}/"
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "technical-www-redirect.bare-redirects",
+      "rule_id": "technical-www-redirect",
+      "intent": "boundary",
+      "scenario": "The bare host permanently redirects to the preferred www host.",
+      "prerequisites": "Both hostname variants are explicitly mapped to loopback and observed through normal HTTP probes.",
+      "mode": "http",
+      "input": {
+        "routes": {
+          "/": {
+            "status": 308,
+            "headers": [
+              [
+                "Location",
+                "{{www_origin}}/preferred"
+              ]
+            ],
+            "body": ""
+          }
+        },
+        "www_routes": {
+          "/": {
+            "status": 200,
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ],
+            "body": "<!doctype html><html><head><title>Repair guide</title></head><body><h1>Repair guide</h1></body></html>"
+          },
+          "/preferred": {
+            "status": 200,
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ],
+            "body": "<!doctype html><html><head><title>Repair guide</title></head><body><h1>Repair guide</h1></body></html>"
+          }
+        }
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/nonWwwInitialStatus": 308,
+          "/details/wwwInitialStatus": 200,
+          "/details/nonWwwFinalUrl": "{{www_origin}}/preferred",
+          "/details/preferredHost": "www.localhost"
+        },
+        "advisory": false,
+        "requests": {
+          "/preferred": {
+            "min": 1
+          }
+        }
+      }
+    },
+    {
+      "case_id": "technical-www-redirect.temporary",
+      "rule_id": "technical-www-redirect",
+      "intent": "boundary",
+      "scenario": "The alternate host redirects to the chosen host with a temporary status.",
+      "prerequisites": "Both hostname variants are explicitly mapped to loopback and observed through normal HTTP probes.",
+      "mode": "http",
+      "input": {
+        "routes": {
+          "/": {
+            "status": 200,
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ],
+            "body": "<!doctype html><html><head><title>Repair guide</title></head><body><h1>Repair guide</h1></body></html>"
+          },
+          "/preferred": {
+            "status": 200,
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ],
+            "body": "<!doctype html><html><head><title>Repair guide</title></head><body><h1>Repair guide</h1></body></html>"
+          }
+        },
+        "www_routes": {
+          "/": {
+            "status": 302,
+            "headers": [
+              [
+                "Location",
+                "{{origin}}/preferred"
+              ]
+            ],
+            "body": ""
+          }
+        }
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/wwwInitialStatus": 302,
+          "/details/nonWwwInitialStatus": 200,
+          "/details/wwwFinalUrl": "{{origin}}/preferred",
+          "/details/alternateRedirectStatus": 302
+        },
+        "advisory": false,
+        "requests": {
+          "/preferred": {
+            "min": 1
+          }
+        }
+      }
+    },
+    {
+      "case_id": "technical-www-redirect.redirect-loop",
+      "rule_id": "technical-www-redirect",
+      "intent": "unavailable",
+      "scenario": "The alternate host loops and transport stops before it can verify a final destination.",
+      "prerequisites": "Both hostname variants are explicitly mapped to loopback and observed through normal HTTP probes.",
+      "mode": "http",
+      "input": {
+        "routes": {
+          "/": {
+            "status": 200,
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ],
+            "body": "<!doctype html><html><head><title>Repair guide</title></head><body><h1>Repair guide</h1></body></html>"
+          }
+        },
+        "www_routes": {
+          "/": {
+            "status": 301,
+            "headers": [
+              [
+                "Location",
+                "/alternate"
+              ]
+            ],
+            "body": ""
+          },
+          "/alternate": {
+            "status": 301,
+            "headers": [
+              [
+                "Location",
+                "/"
+              ]
+            ],
+            "body": ""
+          }
+        }
+      },
+      "expected": {
+        "status": "not-measured",
+        "evidence": {
+          "/details/wwwStatus": 0,
+          "/details/wwwInitialStatus": null,
+          "/details/nonWwwInitialStatus": 200
+        },
+        "advisory": false,
+        "reason": "could-not-verify"
+      }
+    },
+    {
+      "case_id": "technical-robots-txt-valid.comment-only",
+      "rule_id": "technical-robots-txt-valid",
+      "intent": "boundary",
+      "scenario": "Use a valid robots policy that defines no access rules.",
+      "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
+      "mode": "http",
+      "input": {
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Bicycle workshop</title></head><body><h1>Service and repairs</h1></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/robots.txt": {
+            "status": 200,
+            "body": "# Optional robots policy\n",
+            "headers": [
+              [
+                "Content-Type",
+                "text/plain"
+              ]
+            ]
+          }
+        }
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/url": "{{origin}}/robots.txt",
+          "/details/userAgents": [],
+          "/details/hasDirectives": false
+        },
+        "advisory": false,
+        "requests": {
+          "/robots.txt": {
+            "min": 1
+          }
+        }
+      }
+    },
+    {
+      "case_id": "technical-robots-txt-valid.group-without-rule",
+      "rule_id": "technical-robots-txt-valid",
+      "intent": "boundary",
+      "scenario": "Use a valid robots policy that defines no access rules.",
+      "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
+      "mode": "http",
+      "input": {
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Bicycle workshop</title></head><body><h1>Service and repairs</h1></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/robots.txt": {
+            "status": 200,
+            "body": "User-agent: * # shared policy\n",
+            "headers": [
+              [
+                "Content-Type",
+                "text/plain"
+              ]
+            ]
+          }
+        }
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/url": "{{origin}}/robots.txt",
+          "/details/userAgents": [
+            "*"
+          ],
+          "/details/hasDirectives": false
+        },
+        "advisory": false,
+        "requests": {
+          "/robots.txt": {
+            "min": 1
+          }
+        }
+      }
+    },
+    {
+      "case_id": "technical-url-structure.encoded-path",
+      "rule_id": "technical-url-structure",
+      "intent": "healthy",
+      "scenario": "A lowercase multilingual path contains Unicode letters and a ZWNJ, with uppercase characters only within percent escapes.",
+      "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
+      "mode": "context",
+      "input": {
+        "url": "https://example.test/نیم‌فاصله"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/path": "/%D9%86%DB%8C%D9%85%E2%80%8C%D9%81%D8%A7%D8%B5%D9%84%D9%87"
+        },
+        "advisory": false
+      }
+    }
+  ]
+}

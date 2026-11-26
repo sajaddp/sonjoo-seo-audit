@@ -1,0 +1,3191 @@
+{
+  "version": 1,
+  "category": "schema",
+  "contracts": [
+    {
+      "rule_id": "schema-present",
+      "behavior": "Detect supported JSON-LD, Microdata or RDFa declarations. Prefer JSON-LD without treating accepted alternate formats as absent.",
+      "page_types": "Pages served as HTML.",
+      "prerequisites": "HTML source was collected.",
+      "kinds": [
+        "objective",
+        "heuristic"
+      ],
+      "sources": [
+        {
+          "url": "https://developers.google.com/search/docs/appearance/structured-data/intro-structured-data#structured-data",
+          "section": "Structured data formats",
+          "reviewed": "2026-11-26",
+          "basis": "recommendation"
+        }
+      ],
+      "evidence": "Counts by format and list of observed formats.",
+      "required_modes": [
+        "context"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "warn",
+            "fail"
+          ]
+        },
+        "boundary": {
+          "exemption": "The rule has no numeric threshold and the meaningful categorical branches are covered by the named scenarios."
+        },
+        "not-applicable": {
+          "exemption": "The rule measures an observable property even when the signal is absent."
+        },
+        "unavailable": {
+          "exemption": "The required source is provided directly in each offline fixture; source-fetch failure does not produce a page on this execution path."
+        }
+      },
+      "policy": "Sonjoo fails absence of supported structured-data markers, warns when only other recognized serializations are present, and passes JSON-LD presence; JSON validity is a separate rule.",
+      "binary_defect_statuses": [
+        "warn",
+        "fail"
+      ],
+      "review": {
+        "reviewer": "Technical contract reviewer",
+        "date": "2026-11-26",
+        "note": "Cases use each supported serialization and empty markup. Google accepts each serialization. The JSON-LD preference is Sonjoo policy."
+      }
+    },
+    {
+      "rule_id": "schema-valid",
+      "behavior": "Parse inline JSON-LD scripts as JSON and distinguish single or universal malformed payloads from partial failure.",
+      "page_types": "Pages served as HTML.",
+      "prerequisites": "HTML source was collected.",
+      "kinds": [
+        "objective",
+        "heuristic",
+        "conditional"
+      ],
+      "sources": [
+        {
+          "url": "https://www.rfc-editor.org/rfc/rfc8259.html#section-3",
+          "section": "JSON grammar",
+          "reviewed": "2026-11-26",
+          "basis": "requirement"
+        },
+        {
+          "url": "https://www.w3.org/TR/json-ld11/",
+          "section": "JSON-LD 1.1",
+          "reviewed": "2026-11-26",
+          "basis": "requirement"
+        }
+      ],
+      "evidence": "Script counts and parser diagnostic at the failing script index.",
+      "required_modes": [
+        "context"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "warn",
+            "fail"
+          ]
+        },
+        "boundary": {
+          "exemption": "The rule has no numeric threshold and the meaningful categorical branches are covered by the named scenarios."
+        },
+        "not-applicable": {
+          "outcomes": [
+            "not-measured"
+          ]
+        },
+        "unavailable": {
+          "exemption": "The required source is provided directly in each offline fixture; source-fetch failure does not produce a page on this execution path."
+        }
+      },
+      "policy": "All syntactically valid scripts pass, mixed valid/invalid warns, all invalid fails, and absent JSON-LD is unmeasured. This is a JSON parse check, not full RDF expansion.",
+      "binary_defect_statuses": [
+        "warn",
+        "fail"
+      ],
+      "review": {
+        "reviewer": "Technical contract reviewer",
+        "date": "2026-11-26",
+        "note": "A trailing comma violates the RFC 8259 grammar. Mixed scripts and absent markup exercise partial validation and applicability."
+      }
+    },
+    {
+      "rule_id": "schema-type",
+      "behavior": "Read declared @type values from JSON-LD node objects, including graph and top-level arrays, and indicate common recognized Schema.org types.",
+      "page_types": "Pages served as HTML.",
+      "prerequisites": "HTML source was collected.",
+      "kinds": [
+        "objective",
+        "heuristic",
+        "conditional"
+      ],
+      "sources": [
+        {
+          "url": "https://www.w3.org/TR/json-ld11/#specifying-the-type",
+          "section": "Specifying the Type",
+          "reviewed": "2026-11-26",
+          "basis": "requirement"
+        }
+      ],
+      "evidence": "Typed script count and recognized type values, including any parse errors.",
+      "required_modes": [
+        "context"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "warn",
+            "fail"
+          ]
+        },
+        "boundary": {
+          "exemption": "The rule has no numeric threshold and the meaningful categorical branches are covered by the named scenarios."
+        },
+        "not-applicable": {
+          "outcomes": [
+            "not-measured"
+          ]
+        },
+        "unavailable": {
+          "exemption": "The required source is provided directly in each offline fixture; source-fetch failure does not produce a page on this execution path."
+        }
+      },
+      "policy": "Sonjoo requires explicit types in observed JSON-LD scripts for categorization. One typed script alongside untyped scripts or parse errors warns; no typed script fails.",
+      "binary_defect_statuses": [
+        "warn",
+        "fail"
+      ],
+      "review": {
+        "reviewer": "Technical contract reviewer",
+        "date": "2026-11-26",
+        "note": "Ordinary nodes, top-level arrays, and graph nodes contain explicit types in the independent fixtures. Separate untyped and mixed cases confirm classifications."
+      }
+    },
+    {
+      "rule_id": "schema-required-fields",
+      "behavior": "Check the presence of usable properties according to Sonjoo’s recognized type profiles; blank or null values do not supply a required property.",
+      "page_types": "Pages served as HTML.",
+      "prerequisites": "HTML source was collected.",
+      "kinds": [
+        "objective",
+        "heuristic",
+        "conditional"
+      ],
+      "sources": [
+        {
+          "url": "https://developers.google.com/search/docs/appearance/structured-data/article",
+          "section": "Structured data type definitions",
+          "reviewed": "2026-11-26",
+          "basis": "recommendation"
+        },
+        {
+          "url": "https://developers.google.com/search/docs/appearance/structured-data/local-business",
+          "section": "Structured data type definitions",
+          "reviewed": "2026-11-26",
+          "basis": "recommendation"
+        }
+      ],
+      "evidence": "Profile type count and missing required/recommended fields.",
+      "required_modes": [
+        "context"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "warn",
+            "fail"
+          ]
+        },
+        "boundary": {
+          "exemption": "The rule has no numeric threshold and the meaningful categorical branches are covered by the named scenarios."
+        },
+        "not-applicable": {
+          "outcomes": [
+            "not-measured"
+          ]
+        },
+        "unavailable": {
+          "exemption": "The required source is provided directly in each offline fixture; source-fetch failure does not produce a page on this execution path."
+        }
+      },
+      "policy": "Sonjoo's limited type profiles distinguish locally required and recommended fields. E.g. Article locally requires headline, author and publication date and recommends image, publisher, modified date and description. Provider eligibility is separate.",
+      "binary_defect_statuses": [
+        "warn",
+        "fail"
+      ],
+      "review": {
+        "reviewer": "Technical contract reviewer",
+        "date": "2026-11-26",
+        "note": "Null headline activates the local Article requirement. Removing image isolates the recommendation, and unknown node types do not acquire a profile."
+      }
+    },
+    {
+      "rule_id": "schema-article",
+      "behavior": "For Article-family nodes, check the local author, headline, and publication date fields and report optional enhancements.",
+      "page_types": "Pages publishing an Article-family entity.",
+      "prerequisites": "HTML source was collected.",
+      "kinds": [
+        "objective",
+        "heuristic",
+        "conditional"
+      ],
+      "sources": [
+        {
+          "url": "https://developers.google.com/search/docs/appearance/structured-data/article",
+          "section": "Structured data properties",
+          "reviewed": "2026-11-26",
+          "basis": "recommendation"
+        }
+      ],
+      "evidence": "Number and subtype of measured entities, named missing fields or author form.",
+      "required_modes": [
+        "context"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "warn",
+            "fail"
+          ]
+        },
+        "boundary": {
+          "exemption": "The rule has no numeric threshold and the meaningful categorical branches are covered by the named scenarios."
+        },
+        "not-applicable": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "unavailable": {
+          "exemption": "The required source is provided directly in each offline fixture; source-fetch failure does not produce a page on this execution path."
+        }
+      },
+      "policy": "Sonjoo's Article quality profile requires headline, author and datePublished and recommends image, publisher, dateModified, description and mainEntityOfPage. Rich-result eligibility is a separate question.",
+      "binary_defect_statuses": [
+        "warn",
+        "fail"
+      ],
+      "review": {
+        "reviewer": "Technical contract reviewer",
+        "date": "2026-11-26",
+        "note": "Complete markup, absent publication date, and a plain-string author map independently to the specified local profile severities."
+      }
+    },
+    {
+      "rule_id": "schema-breadcrumb",
+      "behavior": "Validate the two-entry minimum of declared BreadcrumbList trails and report non-homepage absence as a recommendation.",
+      "page_types": "Pages served as HTML.",
+      "prerequisites": "HTML source was collected.",
+      "kinds": [
+        "objective",
+        "heuristic",
+        "conditional"
+      ],
+      "sources": [
+        {
+          "url": "https://developers.google.com/search/docs/appearance/structured-data/breadcrumb#structured-data-type-definitions",
+          "section": "BreadcrumbList",
+          "reviewed": "2026-11-26",
+          "basis": "requirement"
+        }
+      ],
+      "evidence": "List count, serialization and minimum item count evidence.",
+      "required_modes": [
+        "context"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "warn"
+          ]
+        },
+        "boundary": {
+          "outcomes": [
+            "warn",
+            "pass"
+          ]
+        },
+        "not-applicable": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "unavailable": {
+          "exemption": "The required source is provided directly in each offline fixture; source-fetch failure does not produce a page on this execution path."
+        }
+      },
+      "policy": "Warn when a non-root page supplies no BreadcrumbList or an observed trail has fewer than two items. Absence on the homepage is allowed.",
+      "binary_defect_statuses": [
+        "warn"
+      ],
+      "review": {
+        "reviewer": "Technical contract reviewer",
+        "date": "2026-11-26",
+        "note": "The published two-item minimum is bracketed by one, two, and three ordered items. Root and non-root omission verify the separate Sonjoo scope."
+      }
+    },
+    {
+      "rule_id": "schema-faq",
+      "behavior": "Check the declared FAQPage question/answer tree for an array of named Question nodes with non-empty accepted Answer text.",
+      "page_types": "Pages served as HTML.",
+      "prerequisites": "HTML source was collected.",
+      "kinds": [
+        "objective",
+        "heuristic",
+        "conditional"
+      ],
+      "sources": [
+        {
+          "url": "https://developers.google.com/search/docs/appearance/structured-data/faqpage#structured-data-type-definitions",
+          "section": "FAQPage, Question, and Answer",
+          "reviewed": "2026-11-26",
+          "basis": "requirement"
+        }
+      ],
+      "evidence": "FAQPage count, valid question count and missing property path.",
+      "required_modes": [
+        "context"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "fail"
+          ]
+        },
+        "boundary": {
+          "exemption": "The rule has no numeric threshold and the meaningful categorical branches are covered by the named scenarios."
+        },
+        "not-applicable": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "unavailable": {
+          "exemption": "The required source is provided directly in each offline fixture; source-fetch failure does not produce a page on this execution path."
+        }
+      },
+      "policy": "Validate only the authored shape. Rich-result visibility for FAQ is subject to Google's separate site eligibility criteria.",
+      "binary_defect_statuses": [
+        "fail"
+      ],
+      "review": {
+        "reviewer": "Technical contract reviewer",
+        "date": "2026-11-26",
+        "note": "The authored FAQ question and answer isolate a valid declaration from an empty accepted answer. The scope concerns authored shape."
+      }
+    },
+    {
+      "rule_id": "schema-local-business",
+      "behavior": "Check observed local-business structured data for a name, address and supplemental location/business information.",
+      "page_types": "Pages served as HTML.",
+      "prerequisites": "HTML source was collected.",
+      "kinds": [
+        "objective",
+        "heuristic",
+        "conditional"
+      ],
+      "sources": [
+        {
+          "url": "https://developers.google.com/search/docs/appearance/structured-data/local-business#localbusiness",
+          "section": "LocalBusiness",
+          "reviewed": "2026-11-26",
+          "basis": "requirement"
+        }
+      ],
+      "evidence": "Business type count and missing properties.",
+      "required_modes": [
+        "context"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "warn",
+            "fail"
+          ]
+        },
+        "boundary": {
+          "exemption": "The rule has no numeric threshold and the meaningful categorical branches are covered by the named scenarios."
+        },
+        "not-applicable": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "unavailable": {
+          "exemption": "The required source is provided directly in each offline fixture; source-fetch failure does not produce a page on this execution path."
+        }
+      },
+      "policy": "Missing name or address fails. Plain-text instead of PostalAddress, missing address or geolocation components, and missing local profile recommendations warn.",
+      "binary_defect_statuses": [
+        "warn",
+        "fail"
+      ],
+      "review": {
+        "reviewer": "Technical contract reviewer",
+        "date": "2026-11-26",
+        "note": "The control includes PostalAddress and paired coordinates. Cases independently remove address and longitude to establish different severities."
+      }
+    },
+    {
+      "rule_id": "schema-organization",
+      "behavior": "Check Organization-family published entities for an identifying name and report absent recommended metadata.",
+      "page_types": "Pages served as HTML.",
+      "prerequisites": "HTML source was collected.",
+      "kinds": [
+        "objective",
+        "heuristic",
+        "conditional"
+      ],
+      "sources": [
+        {
+          "url": "https://developers.google.com/search/docs/appearance/structured-data/organization",
+          "section": "Structured data type definitions",
+          "reviewed": "2026-11-26",
+          "basis": "recommendation"
+        }
+      ],
+      "evidence": "Organization count, missing name and useful fields to supply.",
+      "required_modes": [
+        "context"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "warn"
+          ]
+        },
+        "boundary": {
+          "exemption": "The rule has no numeric threshold and the meaningful categorical branches are covered by the named scenarios."
+        },
+        "not-applicable": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "unavailable": {
+          "exemption": "The required source is provided directly in each offline fixture; source-fetch failure does not produce a page on this execution path."
+        }
+      },
+      "policy": "Sonjoo recommends name, URL, logo, sameAs, contactPoint and address when applicable. Google does not require every property for organization markup.",
+      "binary_defect_statuses": [
+        "warn"
+      ],
+      "review": {
+        "reviewer": "Technical contract reviewer",
+        "date": "2026-11-26",
+        "note": "Google publishes recommended Organization properties. Tests use the specific Sonjoo identity field and absolute-logo preferences."
+      }
+    },
+    {
+      "rule_id": "schema-product",
+      "behavior": "Check local merchant offer completeness in declared Product nodes.",
+      "page_types": "Pages served as HTML.",
+      "prerequisites": "HTML source was collected.",
+      "kinds": [
+        "objective",
+        "heuristic",
+        "conditional"
+      ],
+      "sources": [
+        {
+          "url": "https://developers.google.com/search/docs/appearance/structured-data/merchant-listing",
+          "section": "Merchant listing structured data",
+          "reviewed": "2026-11-26",
+          "basis": "recommendation"
+        }
+      ],
+      "evidence": "Product count and missed image, name, offer or supplemental properties.",
+      "required_modes": [
+        "context"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "warn",
+            "fail"
+          ]
+        },
+        "boundary": {
+          "exemption": "The rule has no numeric threshold and the meaningful categorical branches are covered by the named scenarios."
+        },
+        "not-applicable": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "unavailable": {
+          "exemption": "The required source is provided directly in each offline fixture; source-fetch failure does not produce a page on this execution path."
+        }
+      },
+      "policy": "The local merchant-focused profile requires name, image, and offer price, currency and availability, and recommends description, brand, SKU, GTIN, aggregate rating and review where applicable. It is not an exhaustive rich-result eligibility test.",
+      "binary_defect_statuses": [
+        "warn",
+        "fail"
+      ],
+      "review": {
+        "reviewer": "Technical contract reviewer",
+        "date": "2026-11-26",
+        "note": "The fixture explicitly supplies merchant price, currency, and availability, then removes currency and recommended SKU separately."
+      }
+    },
+    {
+      "rule_id": "schema-review",
+      "behavior": "Check identity and rating fields in Review and AggregateRating nodes.",
+      "page_types": "Pages served as HTML.",
+      "prerequisites": "HTML source was collected.",
+      "kinds": [
+        "objective",
+        "heuristic",
+        "conditional"
+      ],
+      "sources": [
+        {
+          "url": "https://developers.google.com/search/docs/appearance/structured-data/review-snippet#structured-data-type-definitions",
+          "section": "Review and AggregateRating properties",
+          "reviewed": "2026-11-26",
+          "basis": "recommendation"
+        }
+      ],
+      "evidence": "Counts by rating node kind and exact missing fields.",
+      "required_modes": [
+        "context"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "warn",
+            "fail"
+          ]
+        },
+        "boundary": {
+          "exemption": "The rule has no numeric threshold and the meaningful categorical branches are covered by the named scenarios."
+        },
+        "not-applicable": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "unavailable": {
+          "exemption": "The required source is provided directly in each offline fixture; source-fetch failure does not produce a page on this execution path."
+        }
+      },
+      "policy": "Sonjoo fails missing review subject or author and omitted rating value or rating count in measured nodes. Missing reviewRating warns for Review, and explicit aggregate scale is recommended when useful.",
+      "binary_defect_statuses": [
+        "warn",
+        "fail"
+      ],
+      "review": {
+        "reviewer": "Technical contract reviewer",
+        "date": "2026-11-26",
+        "note": "The authored review and aggregate rating values independently isolate an omitted rating and a default scale warning."
+      }
+    },
+    {
+      "rule_id": "schema-video",
+      "behavior": "Validate authored VideoObject thumbnail, name and upload date and advise on missing or malformed supporting fields.",
+      "page_types": "Pages served as HTML.",
+      "prerequisites": "HTML source was collected.",
+      "kinds": [
+        "objective",
+        "heuristic",
+        "conditional"
+      ],
+      "sources": [
+        {
+          "url": "https://developers.google.com/search/docs/appearance/structured-data/video#videoobject",
+          "section": "VideoObject properties",
+          "reviewed": "2026-11-26",
+          "basis": "requirement"
+        }
+      ],
+      "evidence": "Video node count and specific missing or date/duration fields.",
+      "required_modes": [
+        "context"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "warn",
+            "fail"
+          ]
+        },
+        "boundary": {
+          "exemption": "The rule has no numeric threshold and the meaningful categorical branches are covered by the named scenarios."
+        },
+        "not-applicable": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "unavailable": {
+          "exemption": "The required source is provided directly in each offline fixture; source-fetch failure does not produce a page on this execution path."
+        }
+      },
+      "policy": "Missing core video fields fail. Optional video metadata and apparent format mistakes warn; video playback availability is outside this local schema inspection.",
+      "binary_defect_statuses": [
+        "warn",
+        "fail"
+      ],
+      "review": {
+        "reviewer": "Technical contract reviewer",
+        "date": "2026-11-26",
+        "note": "The control supplies authored VideoObject fields and independently removes a thumbnail or supplies a prose duration."
+      }
+    },
+    {
+      "rule_id": "schema-website-search",
+      "behavior": "Check homepage WebSite name and URL. Treat SearchAction as optional but evaluate the target inputs if action markup is published.",
+      "page_types": "Pages served as HTML.",
+      "prerequisites": "HTML source was collected.",
+      "kinds": [
+        "objective",
+        "heuristic",
+        "conditional"
+      ],
+      "sources": [
+        {
+          "url": "https://developers.google.com/search/blog/2024/10/sitelinks-search-box",
+          "section": "Phasing out the sitelinks search box",
+          "reviewed": "2026-11-26",
+          "basis": "observation"
+        },
+        {
+          "url": "https://developers.google.com/search/docs/appearance/site-names#structured-data",
+          "section": "Site name structured data",
+          "reviewed": "2026-11-26",
+          "basis": "recommendation"
+        },
+        {
+          "url": "https://schema.org/SearchAction",
+          "section": "SearchAction vocabulary",
+          "reviewed": "2026-11-26",
+          "basis": "observation"
+        }
+      ],
+      "evidence": "WebSite count, hasSearchAction, and precise missing action data.",
+      "required_modes": [
+        "context"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "warn"
+          ]
+        },
+        "boundary": {
+          "exemption": "The rule has no numeric threshold and the meaningful categorical branches are covered by the named scenarios."
+        },
+        "not-applicable": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "unavailable": {
+          "exemption": "The required source is provided directly in each offline fixture; source-fetch failure does not produce a page on this execution path."
+        }
+      },
+      "policy": "Sonjoo recommends homepage identity markup and a coherent parameterized target when SearchAction is declared. The discontinued Google sitelinks search box cannot be enabled by this markup.",
+      "binary_defect_statuses": [
+        "warn"
+      ],
+      "review": {
+        "reviewer": "Technical contract reviewer",
+        "date": "2026-11-26",
+        "note": "The fixtures preserve the distinction between current WebSite identification and optional SearchAction vocabulary, with homepage scope explicit."
+      }
+    },
+    {
+      "rule_id": "schema-entity-id",
+      "behavior": "For named entity types, recommend a stable absolute HTTP(S) identifier. Relative identifiers are valid JSON-LD but raise a portability advisory.",
+      "page_types": "Pages served as HTML.",
+      "prerequisites": "HTML source was collected.",
+      "kinds": [
+        "objective",
+        "heuristic",
+        "conditional"
+      ],
+      "sources": [
+        {
+          "url": "https://www.w3.org/TR/json-ld11/#node-identifiers",
+          "section": "Node Identifiers",
+          "reviewed": "2026-11-26",
+          "basis": "requirement"
+        }
+      ],
+      "evidence": "Missing identity type or corresponding relative identifier.",
+      "required_modes": [
+        "context"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "warn"
+          ]
+        },
+        "boundary": {
+          "exemption": "The rule has no numeric threshold and the meaningful categorical branches are covered by the named scenarios."
+        },
+        "not-applicable": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "unavailable": {
+          "exemption": "The required source is provided directly in each offline fixture; source-fetch failure does not produce a page on this execution path."
+        }
+      },
+      "policy": "Sonjoo recommends one stable absolute HTTP(S) resource URL across pages for Organization, WebSite, Person and related identity types.",
+      "binary_defect_statuses": [
+        "warn"
+      ],
+      "review": {
+        "reviewer": "Technical contract reviewer",
+        "date": "2026-11-26",
+        "note": "JSON-LD permits relative identifiers. The fixtures exercise the Sonjoo portability recommendation for stable absolute identifiers."
+      }
+    },
+    {
+      "rule_id": "schema-rating-scope",
+      "behavior": "Flag AggregateRating on operational/legal routes and compare its authored value to visible page content.",
+      "page_types": "Pages served as HTML.",
+      "prerequisites": "HTML source was collected.",
+      "kinds": [
+        "objective",
+        "heuristic",
+        "conditional"
+      ],
+      "sources": [
+        {
+          "url": "https://developers.google.com/search/docs/appearance/structured-data/sd-policies#content",
+          "section": "Structured data general guidelines: content",
+          "reviewed": "2026-11-26",
+          "basis": "requirement"
+        }
+      ],
+      "evidence": "Number of aggregate ratings and explanation of mismatch.",
+      "required_modes": [
+        "context"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "warn"
+          ]
+        },
+        "boundary": {
+          "exemption": "The rule has no numeric threshold and the meaningful categorical branches are covered by the named scenarios."
+        },
+        "not-applicable": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "unavailable": {
+          "exemption": "The required source is provided directly in each offline fixture; source-fetch failure does not produce a page on this execution path."
+        }
+      },
+      "policy": "Sonjoo warns on operational/legal paths and when the rating value is absent from visible source text. Visibility of a token cannot prove endorsement or review authenticity.",
+      "binary_defect_statuses": [
+        "warn"
+      ],
+      "review": {
+        "reviewer": "Technical contract reviewer",
+        "date": "2026-11-26",
+        "note": "The rating value appears only in JSON-LD for one negative and appears in ordinary text on the operational route. Message assertions identify the separate policy signals."
+      }
+    },
+    {
+      "rule_id": "schema-entity-conflict",
+      "behavior": "Find contradictory logo or telephone values attached to one absolute entity identifier across a crawl.",
+      "page_types": "Sites sharing JSON-LD identities across two or more crawled HTML pages.",
+      "prerequisites": "At least two pages need to be in the comparable crawl.",
+      "kinds": [
+        "objective",
+        "heuristic",
+        "conditional"
+      ],
+      "sources": [
+        {
+          "url": "https://www.w3.org/TR/json-ld11/#node-identifiers",
+          "section": "Node Identifiers",
+          "reviewed": "2026-11-26",
+          "basis": "requirement"
+        }
+      ],
+      "evidence": "Affected entity identifier and competing field count.",
+      "required_modes": [
+        "crawl",
+        "context"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "warn"
+          ]
+        },
+        "boundary": {
+          "exemption": "The rule has no numeric threshold and the meaningful categorical branches are covered by the named scenarios."
+        },
+        "not-applicable": {
+          "outcomes": [
+            "not-measured"
+          ]
+        },
+        "unavailable": {
+          "outcomes": [
+            "not-measured"
+          ]
+        }
+      },
+      "policy": "Sonjoo warns when two representations of the same entity disagree on stable logo or telephone values. This is a review recommendation.",
+      "binary_defect_statuses": [
+        "warn"
+      ],
+      "review": {
+        "reviewer": "Technical contract reviewer",
+        "date": "2026-11-26",
+        "note": "Two locally crawled pages retain one identifier and supply equal or competing logo URLs. The warning concerns observed data representations."
+      }
+    },
+    {
+      "rule_id": "schema-entity-dangling",
+      "behavior": "Report absolute profile references not declared by any measured node within a crawl.",
+      "page_types": "Sites sharing JSON-LD identities across two or more crawled HTML pages.",
+      "prerequisites": "At least two pages need to be in the comparable crawl.",
+      "kinds": [
+        "objective",
+        "heuristic",
+        "conditional"
+      ],
+      "sources": [
+        {
+          "url": "https://www.w3.org/TR/json-ld11/#node-identifiers",
+          "section": "Node Identifiers",
+          "reviewed": "2026-11-26",
+          "basis": "requirement"
+        }
+      ],
+      "evidence": "Exact unresolved reference URLs.",
+      "required_modes": [
+        "crawl",
+        "context"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "warn"
+          ]
+        },
+        "boundary": {
+          "exemption": "The rule has no numeric threshold and the meaningful categorical branches are covered by the named scenarios."
+        },
+        "not-applicable": {
+          "outcomes": [
+            "not-measured"
+          ]
+        },
+        "unavailable": {
+          "outcomes": [
+            "not-measured"
+          ]
+        }
+      },
+      "policy": "Sonjoo warns about observed cross-page references absent from the collected corpus; off-site or uncrawled nodes may still exist.",
+      "binary_defect_statuses": [
+        "warn"
+      ],
+      "review": {
+        "reviewer": "Technical contract reviewer",
+        "date": "2026-11-26",
+        "note": "The crawl distinguishes an unresolved identifier from both a separate page declaration and an inline publisher object with its own fields. JSON-LD permits a node description without an explicit type."
+      }
+    },
+    {
+      "rule_id": "schema-entity-type-drift",
+      "behavior": "Identify a shared identity assigned conflicting type profiles across the crawl.",
+      "page_types": "Sites sharing JSON-LD identities across two or more crawled HTML pages.",
+      "prerequisites": "At least two pages need to be in the comparable crawl.",
+      "kinds": [
+        "objective",
+        "heuristic",
+        "conditional"
+      ],
+      "sources": [
+        {
+          "url": "https://www.w3.org/TR/json-ld11/#node-identifiers",
+          "section": "Node Identifiers",
+          "reviewed": "2026-11-26",
+          "basis": "requirement"
+        }
+      ],
+      "evidence": "Affected identifier and conflicting types.",
+      "required_modes": [
+        "crawl",
+        "context"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "warn"
+          ]
+        },
+        "boundary": {
+          "exemption": "The rule has no numeric threshold and the meaningful categorical branches are covered by the named scenarios."
+        },
+        "not-applicable": {
+          "outcomes": [
+            "not-measured"
+          ]
+        },
+        "unavailable": {
+          "outcomes": [
+            "not-measured"
+          ]
+        }
+      },
+      "policy": "Sonjoo warns when distinct pages disagree on the entity's type profile. A deliberate coexisting type array should not by itself imply contradictory data.",
+      "binary_defect_statuses": [
+        "warn"
+      ],
+      "review": {
+        "reviewer": "Technical contract reviewer",
+        "date": "2026-11-26",
+        "note": "Separate pages assign Organization and Person to one identifier. An intentional array of compatible types serves as the negative control."
+      }
+    },
+    {
+      "rule_id": "schema-entity-split",
+      "behavior": "Identify named identities sharing the same normalized name and separate absolute IDs within the crawl, preserving non-Latin names.",
+      "page_types": "Sites sharing JSON-LD identities across two or more crawled HTML pages.",
+      "prerequisites": "At least two pages need to be in the comparable crawl.",
+      "kinds": [
+        "objective",
+        "heuristic",
+        "conditional"
+      ],
+      "sources": [
+        {
+          "url": "https://www.w3.org/TR/json-ld11/#node-identifiers",
+          "section": "Node Identifiers",
+          "reviewed": "2026-11-26",
+          "basis": "requirement"
+        }
+      ],
+      "evidence": "Normalized name and both candidate identity URLs.",
+      "required_modes": [
+        "crawl",
+        "context"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "warn"
+          ]
+        },
+        "boundary": {
+          "exemption": "The rule has no numeric threshold and the meaningful categorical branches are covered by the named scenarios."
+        },
+        "not-applicable": {
+          "outcomes": [
+            "not-measured"
+          ]
+        },
+        "unavailable": {
+          "outcomes": [
+            "not-measured"
+          ]
+        }
+      },
+      "policy": "Sonjoo warns to prompt manual disambiguation of similarly named identity nodes. Distinct legal or personal entities can share a name and are valid.",
+      "binary_defect_statuses": [
+        "warn"
+      ],
+      "review": {
+        "reviewer": "Technical contract reviewer",
+        "date": "2026-11-26",
+        "note": "The local crawl deliberately varies the entity IDs while retaining a Persian name containing ZWNJ. The warning calls for disambiguation."
+      }
+    }
+  ],
+  "fixtures": {
+    "article": {
+      "html": "<!DOCTYPE html><html lang=\"en\"><head><title>Garden field notes</title><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"Article\",\"headline\":\"Garden field notes\",\"author\":{\"@type\":\"Person\",\"name\":\"Nadia Emami\",\"@id\":\"https://example.test/#nadia\"},\"datePublished\":\"2024-02-29\",\"dateModified\":\"2024-03-01\",\"image\":\"https://example.test/pond.jpg\",\"description\":\"Wetland restoration notes and field observations.\",\"publisher\":{\"@type\":\"Organization\",\"name\":\"Pond Society\",\"@id\":\"https://example.test/#pond-society\"},\"mainEntityOfPage\":\"https://example.test/notes\"}</script></head><body><main><h1>Garden field notes</h1><p>Dragonflies travel between pools.</p></main></body></html>"
+    },
+    "website": {
+      "html": "<!DOCTYPE html><html lang=\"en\"><head><title>Garden field notes</title><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"WebSite\",\"name\":\"Pond Society\",\"url\":\"https://example.test/\",\"@id\":\"https://example.test/#site\"}</script></head><body><main><h1>Garden field notes</h1><p>Dragonflies travel between pools.</p></main></body></html>"
+    },
+    "search": {
+      "html": "<!DOCTYPE html><html lang=\"en\"><head><title>Garden field notes</title><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"WebSite\",\"name\":\"Pond Society\",\"url\":\"https://example.test/\",\"@id\":\"https://example.test/#site\",\"potentialAction\":{\"@type\":\"SearchAction\",\"target\":\"https://example.test/search?q={search_term_string}\",\"query-input\":\"required name=search_term_string\"}}</script></head><body><main><h1>Garden field notes</h1><p>Dragonflies travel between pools.</p></main></body></html>"
+    },
+    "faq": {
+      "html": "<!DOCTYPE html><html lang=\"en\"><head><title>Garden field notes</title><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"FAQPage\",\"mainEntity\":[{\"@type\":\"Question\",\"name\":\"Can newts cross a dry bank?\",\"acceptedAnswer\":{\"@type\":\"Answer\",\"text\":\"Yes, in cool wet weather.\"}}]}</script></head><body><main><h1>Garden field notes</h1><p>Dragonflies travel between pools.</p></main></body></html>"
+    },
+    "business": {
+      "html": "<!DOCTYPE html><html lang=\"en\"><head><title>Garden field notes</title><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"LocalBusiness\",\"name\":\"Pond Nursery\",\"address\":{\"@type\":\"PostalAddress\",\"streetAddress\":\"8 Sample Lane\",\"addressLocality\":\"Example Creek\",\"postalCode\":\"01234\",\"addressCountry\":\"US\"},\"telephone\":\"+1-212-555-0100\",\"openingHours\":\"Mo-Fr 09:00-17:00\",\"geo\":{\"@type\":\"GeoCoordinates\",\"latitude\":0,\"longitude\":120},\"priceRange\":\"$\",\"image\":\"https://example.test/nursery.jpg\",\"url\":\"https://example.test/nursery\"}</script></head><body><main><h1>Garden field notes</h1><p>Dragonflies travel between pools.</p></main></body></html>"
+    },
+    "organization": {
+      "html": "<!DOCTYPE html><html lang=\"en\"><head><title>Garden field notes</title><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"Organization\",\"name\":\"Pond Society\",\"url\":\"https://example.test/\",\"logo\":\"https://example.test/logo.png\",\"sameAs\":[\"https://example.test/profiles/society\"],\"contactPoint\":{\"@type\":\"ContactPoint\",\"email\":\"society@example.test\"},\"address\":{\"@type\":\"PostalAddress\",\"streetAddress\":\"8 Sample Lane\",\"addressLocality\":\"Example Creek\",\"postalCode\":\"01234\",\"addressCountry\":\"US\"},\"@id\":\"https://example.test/#pond-society\"}</script></head><body><main><h1>Garden field notes</h1><p>Dragonflies travel between pools.</p></main></body></html>"
+    },
+    "review": {
+      "html": "<!DOCTYPE html><html lang=\"en\"><head><title>Garden field notes</title><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"Review\",\"author\":{\"@type\":\"Person\",\"name\":\"Nadia Emami\"},\"itemReviewed\":{\"@type\":\"Book\",\"name\":\"Pond design\"},\"reviewRating\":{\"@type\":\"Rating\",\"ratingValue\":4,\"bestRating\":5}}</script></head><body><main><h1>Garden field notes</h1><p>Dragonflies travel between pools.</p></main></body></html>"
+    },
+    "video": {
+      "html": "<!DOCTYPE html><html lang=\"en\"><head><title>Garden field notes</title><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"VideoObject\",\"name\":\"Pond restoration\",\"thumbnailUrl\":[\"https://example.test/pond.jpg\"],\"uploadDate\":\"2024-02-29T12:00:00Z\",\"description\":\"A walkthrough\",\"contentUrl\":\"https://example.test/pond.mp4\",\"duration\":\"PT1M30S\",\"embedUrl\":\"https://example.test/video/embed\",\"interactionStatistic\":{\"@type\":\"InteractionCounter\",\"interactionType\":{\"@type\":\"WatchAction\"},\"userInteractionCount\":60}}</script></head><body><main><h1>Garden field notes</h1><p>Dragonflies travel between pools.</p></main></body></html>"
+    },
+    "product": {
+      "html": "<!DOCTYPE html><html lang=\"en\"><head><title>Garden field notes</title><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"Product\",\"name\":\"Field notebook\",\"image\":\"https://example.test/notebook.jpg\",\"offers\":{\"@type\":\"Offer\",\"price\":12.75,\"priceCurrency\":\"USD\",\"availability\":\"https://schema.org/InStock\"},\"description\":\"Waterproof pages\",\"brand\":{\"@type\":\"Brand\",\"name\":\"Pond Society\"},\"sku\":\"POND-123\",\"gtin\":\"0123456789012\",\"aggregateRating\":{\"@type\":\"AggregateRating\",\"ratingValue\":4.6,\"reviewCount\":12},\"review\":{\"@context\":\"https://schema.org\",\"@type\":\"Review\",\"author\":{\"@type\":\"Person\",\"name\":\"Nadia Emami\"},\"itemReviewed\":{\"@type\":\"Book\",\"name\":\"Pond design\"},\"reviewRating\":{\"@type\":\"Rating\",\"ratingValue\":4,\"bestRating\":5}}}</script></head><body><main><h1>Garden field notes</h1><p>Dragonflies travel between pools.</p></main></body></html>"
+    },
+    "breadcrumb": {
+      "html": "<!DOCTYPE html><html lang=\"en\"><head><title>Garden field notes</title><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"BreadcrumbList\",\"itemListElement\":[{\"@type\":\"ListItem\",\"position\":1,\"name\":\"Home\",\"item\":\"https://example.test/\"},{\"@type\":\"ListItem\",\"position\":2,\"name\":\"Garden field notes\",\"item\":\"https://example.test/notes\"}]}</script></head><body><main><h1>Garden field notes</h1><p>Dragonflies travel between pools.</p></main></body></html>",
+      "url": "https://example.test/notes"
+    },
+    "plain": {
+      "html": "<!DOCTYPE html><html lang=\"en\"><head><meta charset=utf-8><title>Garden field notes</title></head><body><main><p>Dragonflies travel between pools.</p></main></body></html>"
+    }
+  },
+  "cases": [
+    {
+      "case_id": "schema-present.jsonld",
+      "rule_id": "schema-present",
+      "intent": "healthy",
+      "scenario": "The document intentionally supplies an inline JSON-LD script.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/",
+          "/details/jsonLdCount": 1,
+          "/details/microdataCount": 0,
+          "/details/rdfaCount": 0,
+          "/details/formats": [
+            "JSON-LD"
+          ]
+        },
+        "advisory": false
+      },
+      "fixture": "organization"
+    },
+    {
+      "case_id": "schema-present.none",
+      "rule_id": "schema-present",
+      "intent": "defect",
+      "scenario": "Document has HTML structure and no structured data syntax.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/",
+          "/details/jsonLdCount": 0,
+          "/details/microdataCount": 0,
+          "/details/rdfaCount": 0
+        },
+        "advisory": false
+      },
+      "fixture": "plain"
+    },
+    {
+      "case_id": "schema-present.microdata-only",
+      "rule_id": "schema-present",
+      "intent": "defect",
+      "scenario": "Valid alternate serialization is recognized and receives the JSON-LD recommendation.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/",
+          "/details/microdataCount": 1,
+          "/details/formats": [
+            "Microdata"
+          ]
+        },
+        "advisory": false,
+        "message_contains": "consider using JSON-LD"
+      },
+      "input": {
+        "html": "<!DOCTYPE html><html lang=\"en\"><head><meta charset=utf-8><title>Garden field notes</title></head><body><div itemscope itemtype=\"https://schema.org/Organization\"><span itemprop=name>Pond Society</span></div></body></html>"
+      }
+    },
+    {
+      "case_id": "schema-present.rdfa-only",
+      "rule_id": "schema-present",
+      "intent": "defect",
+      "scenario": "A typeof declaration supplies an RDFa entity.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/",
+          "/details/rdfaCount": 1,
+          "/details/formats": [
+            "RDFa"
+          ]
+        },
+        "advisory": false
+      },
+      "input": {
+        "html": "<!DOCTYPE html><html lang=\"en\"><head><meta charset=utf-8><title>Garden field notes</title></head><body><div vocab=\"https://schema.org/\" typeof=\"Organization\"><span property=name>Pond Society</span></div></body></html>"
+      }
+    },
+    {
+      "case_id": "schema-valid.valid-json",
+      "rule_id": "schema-valid",
+      "intent": "healthy",
+      "scenario": "Quoted authored strings, a JSON object and Unicode use valid JSON.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/",
+          "/details/totalScripts": 1,
+          "/details/validCount": 1,
+          "/details/invalidCount": 0
+        },
+        "advisory": false
+      },
+      "input": {
+        "html": "<!DOCTYPE html><html lang=\"en\"><head><title>Garden field notes</title><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"Person\",\"name\":\"مینا می‌رود — \\\"Nadia\\\"\"}</script></head><body><main><h1>Garden field notes</h1><p>Dragonflies travel between pools.</p></main></body></html>"
+      }
+    },
+    {
+      "case_id": "schema-valid.trailing-comma",
+      "rule_id": "schema-valid",
+      "intent": "defect",
+      "scenario": "A trailing member separator violates JSON grammar.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/",
+          "/details/totalScripts": 1,
+          "/details/invalidCount": 1,
+          "/details/invalidScripts/0/scriptIndex": 0
+        },
+        "advisory": false
+      },
+      "input": {
+        "html": "<!DOCTYPE html><html lang=\"en\"><head><script type=\"application/ld+json\">{\"@type\":\"Person\",}</script></head><body><main><p>Dragonflies travel between pools.</p></main></body></html>"
+      }
+    },
+    {
+      "case_id": "schema-valid.mixed",
+      "rule_id": "schema-valid",
+      "intent": "defect",
+      "scenario": "One independent script is valid while the second has a trailing comma.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/",
+          "/details/totalScripts": 2,
+          "/details/validCount": 1,
+          "/details/invalidCount": 1,
+          "/details/invalidScripts/0/scriptIndex": 1
+        },
+        "advisory": false
+      },
+      "input": {
+        "html": "<!DOCTYPE html><html lang=\"en\"><head><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"Organization\",\"name\":\"Pond Society\",\"url\":\"https://example.test/\",\"logo\":\"https://example.test/logo.png\",\"sameAs\":[\"https://example.test/profiles/society\"],\"contactPoint\":{\"@type\":\"ContactPoint\",\"email\":\"society@example.test\"},\"address\":{\"@type\":\"PostalAddress\",\"streetAddress\":\"8 Sample Lane\",\"addressLocality\":\"Example Creek\",\"postalCode\":\"01234\",\"addressCountry\":\"US\"},\"@id\":\"https://example.test/#pond-society\"}</script><script type=\"application/ld+json\">{\"@type\":\"Person\",}</script></head><body><main><p>Dragonflies travel between pools.</p></main></body></html>"
+      }
+    },
+    {
+      "case_id": "schema-valid.no-jsonld",
+      "rule_id": "schema-valid",
+      "intent": "not-applicable",
+      "scenario": "A page with no JSON-LD is left to the presence check.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "not-measured",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/",
+          "/details/found": false
+        },
+        "advisory": false,
+        "reason": "not-applicable"
+      },
+      "fixture": "plain"
+    },
+    {
+      "case_id": "schema-type.typed",
+      "rule_id": "schema-type",
+      "intent": "healthy",
+      "scenario": "An Organization node explicitly declares a common Schema.org type.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/",
+          "/details/scriptsWithType": 1,
+          "/details/types": [
+            "Organization"
+          ],
+          "/details/recognizedTypes": [
+            "Organization"
+          ]
+        },
+        "advisory": false
+      },
+      "fixture": "organization"
+    },
+    {
+      "case_id": "schema-type.typed-array",
+      "rule_id": "schema-type",
+      "intent": "healthy",
+      "scenario": "A top-level JSON-LD list with a typed node is a valid representation of a graph.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/",
+          "/details/scriptsWithType": 1,
+          "/details/types": [
+            "Organization"
+          ],
+          "/details/recognizedTypes": [
+            "Organization"
+          ]
+        },
+        "advisory": false
+      },
+      "input": {
+        "html": "<!DOCTYPE html><html lang=\"en\"><head><title>Garden field notes</title><script type=\"application/ld+json\">[{\"@context\":\"https://schema.org\",\"@type\":\"Organization\",\"name\":\"Pond Society\",\"url\":\"https://example.test/\",\"logo\":\"https://example.test/logo.png\",\"sameAs\":[\"https://example.test/profiles/society\"],\"contactPoint\":{\"@type\":\"ContactPoint\",\"email\":\"society@example.test\"},\"address\":{\"@type\":\"PostalAddress\",\"streetAddress\":\"8 Sample Lane\",\"addressLocality\":\"Example Creek\",\"postalCode\":\"01234\",\"addressCountry\":\"US\"},\"@id\":\"https://example.test/#pond-society\"}]</script></head><body><main><h1>Garden field notes</h1><p>Dragonflies travel between pools.</p></main></body></html>"
+      }
+    },
+    {
+      "case_id": "schema-type.typed-graph",
+      "rule_id": "schema-type",
+      "intent": "healthy",
+      "scenario": "A graph contains the declared types of both nodes.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/",
+          "/details/scriptsWithType": 1,
+          "/details/types": [
+            "Organization",
+            "WebSite"
+          ]
+        },
+        "advisory": false
+      },
+      "input": {
+        "html": "<!DOCTYPE html><html lang=\"en\"><head><title>Garden field notes</title><script type=\"application/ld+json\">{\"@context\":\"https://schema.org/\",\"@graph\":[{\"@context\":\"https://schema.org\",\"@type\":\"Organization\",\"name\":\"Pond Society\",\"url\":\"https://example.test/\",\"logo\":\"https://example.test/logo.png\",\"sameAs\":[\"https://example.test/profiles/society\"],\"contactPoint\":{\"@type\":\"ContactPoint\",\"email\":\"society@example.test\"},\"address\":{\"@type\":\"PostalAddress\",\"streetAddress\":\"8 Sample Lane\",\"addressLocality\":\"Example Creek\",\"postalCode\":\"01234\",\"addressCountry\":\"US\"},\"@id\":\"https://example.test/#pond-society\"},{\"@context\":\"https://schema.org\",\"@type\":\"WebSite\",\"name\":\"Pond Society\",\"url\":\"https://example.test/\",\"@id\":\"https://example.test/#site\"}]}</script></head><body><main><h1>Garden field notes</h1><p>Dragonflies travel between pools.</p></main></body></html>"
+      }
+    },
+    {
+      "case_id": "schema-type.untyped",
+      "rule_id": "schema-type",
+      "intent": "defect",
+      "scenario": "One node supplies no explicit type.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/",
+          "/details/scriptsWithType": 0,
+          "/details/scriptsWithoutType": 1
+        },
+        "advisory": false
+      },
+      "input": {
+        "html": "<!DOCTYPE html><html lang=\"en\"><head><title>Garden field notes</title><script type=\"application/ld+json\">{\"@context\":\"https://schema.org/\",\"name\":\"Pond Society\"}</script></head><body><main><h1>Garden field notes</h1><p>Dragonflies travel between pools.</p></main></body></html>"
+      }
+    },
+    {
+      "case_id": "schema-type.mixed-type",
+      "rule_id": "schema-type",
+      "intent": "defect",
+      "scenario": "One script is explicitly typed and the other is untyped.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/",
+          "/details/scriptsWithType": 1,
+          "/details/scriptsWithoutType": 1,
+          "/details/parseErrors": 0
+        },
+        "advisory": false
+      },
+      "input": {
+        "html": "<!DOCTYPE html><html lang=\"en\"><head><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"Organization\",\"name\":\"Pond Society\",\"url\":\"https://example.test/\",\"logo\":\"https://example.test/logo.png\",\"sameAs\":[\"https://example.test/profiles/society\"],\"contactPoint\":{\"@type\":\"ContactPoint\",\"email\":\"society@example.test\"},\"address\":{\"@type\":\"PostalAddress\",\"streetAddress\":\"8 Sample Lane\",\"addressLocality\":\"Example Creek\",\"postalCode\":\"01234\",\"addressCountry\":\"US\"},\"@id\":\"https://example.test/#pond-society\"}</script><script type=\"application/ld+json\">{\"@context\":\"https://schema.org/\",\"name\":\"Pond Society\"}</script></head><body><main><p>Dragonflies travel between pools.</p></main></body></html>"
+      }
+    },
+    {
+      "case_id": "schema-type.no-jsonld",
+      "rule_id": "schema-type",
+      "intent": "not-applicable",
+      "scenario": "No scripts exist for a type decision.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "not-measured",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/",
+          "/details/found": false
+        },
+        "advisory": false,
+        "reason": "not-applicable"
+      },
+      "fixture": "plain"
+    },
+    {
+      "case_id": "schema-required-fields.article-profile",
+      "rule_id": "schema-required-fields",
+      "intent": "healthy",
+      "scenario": "All locally required and recommended Article profile fields are populated.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/",
+          "/details/typesChecked": 1,
+          "/details/totalMissingRequired": 0,
+          "/details/totalMissingRecommended": 0
+        },
+        "advisory": false
+      },
+      "fixture": "article"
+    },
+    {
+      "case_id": "schema-required-fields.array-profile",
+      "rule_id": "schema-required-fields",
+      "intent": "healthy",
+      "scenario": "The same complete Article node is delivered in a supported top-level array.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/",
+          "/details/typesChecked": 1,
+          "/details/totalMissingRequired": 0
+        },
+        "advisory": false
+      },
+      "input": {
+        "html": "<!DOCTYPE html><html lang=\"en\"><head><title>Garden field notes</title><script type=\"application/ld+json\">[{\"@context\":\"https://schema.org\",\"@type\":\"Article\",\"headline\":\"Garden field notes\",\"author\":{\"@type\":\"Person\",\"name\":\"Nadia Emami\",\"@id\":\"https://example.test/#nadia\"},\"datePublished\":\"2024-02-29\",\"dateModified\":\"2024-03-01\",\"image\":\"https://example.test/pond.jpg\",\"description\":\"Wetland restoration notes and field observations.\",\"publisher\":{\"@type\":\"Organization\",\"name\":\"Pond Society\",\"@id\":\"https://example.test/#pond-society\"},\"mainEntityOfPage\":\"https://example.test/notes\"}]</script></head><body><main><h1>Garden field notes</h1><p>Dragonflies travel between pools.</p></main></body></html>"
+      }
+    },
+    {
+      "case_id": "schema-required-fields.null-required",
+      "rule_id": "schema-required-fields",
+      "intent": "defect",
+      "scenario": "A property whose value is explicitly null does not provide the headline.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/",
+          "/details/totalMissingRequired": 1,
+          "/details/validations/0/missingRequired": [
+            "headline"
+          ]
+        },
+        "advisory": false,
+        "message_contains": "headline"
+      },
+      "input": {
+        "html": "<!DOCTYPE html><html lang=\"en\"><head><title>Garden field notes</title><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"Article\",\"headline\":null,\"author\":{\"@type\":\"Person\",\"name\":\"Nadia Emami\",\"@id\":\"https://example.test/#nadia\"},\"datePublished\":\"2024-02-29\",\"dateModified\":\"2024-03-01\",\"image\":\"https://example.test/pond.jpg\",\"description\":\"Wetland restoration notes and field observations.\",\"publisher\":{\"@type\":\"Organization\",\"name\":\"Pond Society\",\"@id\":\"https://example.test/#pond-society\"},\"mainEntityOfPage\":\"https://example.test/notes\"}</script></head><body><main><h1>Garden field notes</h1><p>Dragonflies travel between pools.</p></main></body></html>"
+      }
+    },
+    {
+      "case_id": "schema-required-fields.recommended-image",
+      "rule_id": "schema-required-fields",
+      "intent": "defect",
+      "scenario": "The author supplied the local required properties but omitted recommended image.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/",
+          "/details/totalMissingRequired": 0,
+          "/details/totalMissingRecommended": 1,
+          "/details/validations/0/missingRecommended": [
+            "image"
+          ]
+        },
+        "advisory": false
+      },
+      "input": {
+        "html": "<!DOCTYPE html><html lang=\"en\"><head><title>Garden field notes</title><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"Article\",\"headline\":\"Garden field notes\",\"author\":{\"@type\":\"Person\",\"name\":\"Nadia Emami\",\"@id\":\"https://example.test/#nadia\"},\"datePublished\":\"2024-02-29\",\"dateModified\":\"2024-03-01\",\"description\":\"Wetland restoration notes and field observations.\",\"publisher\":{\"@type\":\"Organization\",\"name\":\"Pond Society\",\"@id\":\"https://example.test/#pond-society\"},\"mainEntityOfPage\":\"https://example.test/notes\"}</script></head><body><main><h1>Garden field notes</h1><p>Dragonflies travel between pools.</p></main></body></html>"
+      }
+    },
+    {
+      "case_id": "schema-required-fields.unknown-profile",
+      "rule_id": "schema-required-fields",
+      "intent": "defect",
+      "scenario": "A legal extension type has no local validation profile; warning communicates the coverage limit.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/",
+          "/details/typesChecked": 0,
+          "/details/unknownTypes": 1
+        },
+        "advisory": false
+      },
+      "input": {
+        "html": "<!DOCTYPE html><html lang=\"en\"><head><title>Garden field notes</title><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"GardenTransect\",\"name\":\"Plot A\"}</script></head><body><main><h1>Garden field notes</h1><p>Dragonflies travel between pools.</p></main></body></html>"
+      }
+    },
+    {
+      "case_id": "schema-required-fields.no-jsonld",
+      "rule_id": "schema-required-fields",
+      "intent": "not-applicable",
+      "scenario": "With no JSON-LD there is no profile to check.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "not-measured",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/",
+          "/details/found": false
+        },
+        "advisory": false,
+        "reason": "not-applicable"
+      },
+      "fixture": "plain"
+    },
+    {
+      "case_id": "schema-article.complete",
+      "rule_id": "schema-article",
+      "intent": "healthy",
+      "scenario": "The visible article has a headline, author entity, publication date and optional metadata.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/",
+          "/details/articlesFound": 1,
+          "/details/articleTypes": [
+            "Article"
+          ]
+        },
+        "advisory": false
+      },
+      "fixture": "article"
+    },
+    {
+      "case_id": "schema-article.no-publication-date",
+      "rule_id": "schema-article",
+      "intent": "defect",
+      "scenario": "Remove the article publication date from the metadata only.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/",
+          "/details/articlesFound": 1,
+          "/details/issues/0": "Article: missing required fields: datePublished"
+        },
+        "advisory": false
+      },
+      "input": {
+        "html": "<!DOCTYPE html><html lang=\"en\"><head><title>Garden field notes</title><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"Article\",\"headline\":\"Garden field notes\",\"author\":{\"@type\":\"Person\",\"name\":\"Nadia Emami\",\"@id\":\"https://example.test/#nadia\"},\"dateModified\":\"2024-03-01\",\"image\":\"https://example.test/pond.jpg\",\"description\":\"Wetland restoration notes and field observations.\",\"publisher\":{\"@type\":\"Organization\",\"name\":\"Pond Society\",\"@id\":\"https://example.test/#pond-society\"},\"mainEntityOfPage\":\"https://example.test/notes\"}</script></head><body><main><h1>Garden field notes</h1><p>Dragonflies travel between pools.</p></main></body></html>"
+      }
+    },
+    {
+      "case_id": "schema-article.plain-author",
+      "rule_id": "schema-article",
+      "intent": "defect",
+      "scenario": "A simple string byline lacks the profile's author entity type.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/",
+          "/details/articlesFound": 1,
+          "/details/warnings/0": "Article: author should be a Person or Organization object, not a plain string"
+        },
+        "advisory": false
+      },
+      "input": {
+        "html": "<!DOCTYPE html><html lang=\"en\"><head><title>Garden field notes</title><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"Article\",\"headline\":\"Garden field notes\",\"author\":\"Nadia Emami\",\"datePublished\":\"2024-02-29\",\"dateModified\":\"2024-03-01\",\"image\":\"https://example.test/pond.jpg\",\"description\":\"Wetland restoration notes and field observations.\",\"publisher\":{\"@type\":\"Organization\",\"name\":\"Pond Society\",\"@id\":\"https://example.test/#pond-society\"},\"mainEntityOfPage\":\"https://example.test/notes\"}</script></head><body><main><h1>Garden field notes</h1><p>Dragonflies travel between pools.</p></main></body></html>"
+      }
+    },
+    {
+      "case_id": "schema-article.no-article",
+      "rule_id": "schema-article",
+      "intent": "not-applicable",
+      "scenario": "This non-article HTML document does not assert any article identity.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/",
+          "/details/articlesFound": 0
+        },
+        "advisory": false
+      },
+      "fixture": "plain"
+    },
+    {
+      "case_id": "schema-breadcrumb.two-items",
+      "rule_id": "schema-breadcrumb",
+      "intent": "healthy",
+      "scenario": "The page carries physical navigation context as a two-node trail.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/notes",
+          "/details/breadcrumbsFound": 1,
+          "/details/syntax": [
+            "JSON-LD"
+          ]
+        },
+        "advisory": false
+      },
+      "fixture": "breadcrumb"
+    },
+    {
+      "case_id": "schema-breadcrumb.no-list",
+      "rule_id": "schema-breadcrumb",
+      "intent": "defect",
+      "scenario": "Declared BreadcrumbList has no itemListElement.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/notes",
+          "/details/breadcrumbsFound": 1,
+          "/details/issues/0": "BreadcrumbList missing itemListElement"
+        },
+        "advisory": false
+      },
+      "input": {
+        "url": "https://example.test/notes",
+        "html": "<!DOCTYPE html><html lang=\"en\"><head><title>Garden field notes</title><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"BreadcrumbList\"}</script></head><body><main><h1>Garden field notes</h1><p>Dragonflies travel between pools.</p></main></body></html>"
+      }
+    },
+    {
+      "case_id": "schema-breadcrumb.nonhome-missing",
+      "rule_id": "schema-breadcrumb",
+      "intent": "defect",
+      "scenario": "A non-homepage supplies no breadcrumb syntax.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/notes",
+          "/details/breadcrumbsFound": 0,
+          "/details/pathname": "/notes"
+        },
+        "advisory": false
+      },
+      "input": {
+        "url": "https://example.test/notes",
+        "html": "<!DOCTYPE html><html lang=\"en\"><head><meta charset=utf-8><title>Garden field notes</title></head><body><main><p>Dragonflies travel between pools.</p></main></body></html>"
+      }
+    },
+    {
+      "case_id": "schema-breadcrumb.trail-1",
+      "rule_id": "schema-breadcrumb",
+      "intent": "boundary",
+      "scenario": "A 1-entry trail exercises the two-entity minimum.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/notes",
+          "/details/breadcrumbsFound": 1,
+          "/details/issues/0": "BreadcrumbList should have at least 2 items, found 1"
+        },
+        "advisory": false
+      },
+      "input": {
+        "url": "https://example.test/notes",
+        "html": "<!DOCTYPE html><html lang=\"en\"><head><title>Garden field notes</title><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"BreadcrumbList\",\"itemListElement\":[{\"@type\":\"ListItem\",\"position\":1,\"name\":\"Home\",\"item\":\"https://example.test/\"}]}</script></head><body><main><h1>Garden field notes</h1><p>Dragonflies travel between pools.</p></main></body></html>"
+      }
+    },
+    {
+      "case_id": "schema-breadcrumb.trail-2",
+      "rule_id": "schema-breadcrumb",
+      "intent": "boundary",
+      "scenario": "A 2-entry trail exercises the two-entity minimum.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/notes",
+          "/details/breadcrumbsFound": 1,
+          "/details/syntax": [
+            "JSON-LD"
+          ]
+        },
+        "advisory": false
+      },
+      "input": {
+        "url": "https://example.test/notes",
+        "html": "<!DOCTYPE html><html lang=\"en\"><head><title>Garden field notes</title><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"BreadcrumbList\",\"itemListElement\":[{\"@type\":\"ListItem\",\"position\":1,\"name\":\"Home\",\"item\":\"https://example.test/\"},{\"@type\":\"ListItem\",\"position\":2,\"name\":\"Garden field notes\",\"item\":\"https://example.test/notes\"}]}</script></head><body><main><h1>Garden field notes</h1><p>Dragonflies travel between pools.</p></main></body></html>"
+      }
+    },
+    {
+      "case_id": "schema-breadcrumb.trail-3",
+      "rule_id": "schema-breadcrumb",
+      "intent": "boundary",
+      "scenario": "A 3-entry trail exercises the two-entity minimum.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/notes",
+          "/details/breadcrumbsFound": 1,
+          "/details/syntax": [
+            "JSON-LD"
+          ]
+        },
+        "advisory": false
+      },
+      "input": {
+        "url": "https://example.test/notes",
+        "html": "<!DOCTYPE html><html lang=\"en\"><head><title>Garden field notes</title><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"BreadcrumbList\",\"itemListElement\":[{\"@type\":\"ListItem\",\"position\":1,\"name\":\"Home\",\"item\":\"https://example.test/\"},{\"@type\":\"ListItem\",\"position\":2,\"name\":\"Garden field notes\",\"item\":\"https://example.test/notes\"},{\"@type\":\"ListItem\",\"position\":3,\"name\":\"Observations\",\"item\":\"https://example.test/notes/observations\"}]}</script></head><body><main><h1>Garden field notes</h1><p>Dragonflies travel between pools.</p></main></body></html>"
+      }
+    },
+    {
+      "case_id": "schema-breadcrumb.home",
+      "rule_id": "schema-breadcrumb",
+      "intent": "not-applicable",
+      "scenario": "No navigational ancestors are required on the homepage.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/",
+          "/details/isHomepage": true,
+          "/details/breadcrumbsFound": 0
+        },
+        "advisory": false
+      },
+      "fixture": "plain"
+    },
+    {
+      "case_id": "schema-faq.complete-faq",
+      "rule_id": "schema-faq",
+      "intent": "healthy",
+      "scenario": "The authored question has a typed accepted answer with text.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/",
+          "/details/faqPagesFound": 1,
+          "/details/questionsFound": 1
+        },
+        "advisory": false
+      },
+      "fixture": "faq"
+    },
+    {
+      "case_id": "schema-faq.empty-answer",
+      "rule_id": "schema-faq",
+      "intent": "defect",
+      "scenario": "An answer node with blank text doesn't give the question an actual answer.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/",
+          "/details/faqPagesFound": 1,
+          "/details/issues/0": "FAQPage Question #1: acceptedAnswer missing or empty \"text\" property"
+        },
+        "advisory": false
+      },
+      "input": {
+        "html": "<!DOCTYPE html><html lang=\"en\"><head><title>Garden field notes</title><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"FAQPage\",\"mainEntity\":[{\"@type\":\"Question\",\"name\":\"Can newts cross a dry bank?\",\"acceptedAnswer\":{\"@type\":\"Answer\",\"text\":\"  \"}}]}</script></head><body><main><h1>Garden field notes</h1><p>Dragonflies travel between pools.</p></main></body></html>"
+      }
+    },
+    {
+      "case_id": "schema-faq.untagged",
+      "rule_id": "schema-faq",
+      "intent": "not-applicable",
+      "scenario": "The page advertises no FAQ structured data.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/",
+          "/details/faqPagesFound": 0
+        },
+        "advisory": false
+      },
+      "fixture": "plain"
+    },
+    {
+      "case_id": "schema-local-business.location",
+      "rule_id": "schema-local-business",
+      "intent": "healthy",
+      "scenario": "An address with attached coordinates of zero latitude is a valid declared location.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/",
+          "/details/businessesFound": 1,
+          "/details/businessTypes": [
+            "LocalBusiness"
+          ]
+        },
+        "advisory": false
+      },
+      "fixture": "business"
+    },
+    {
+      "case_id": "schema-local-business.no-address",
+      "rule_id": "schema-local-business",
+      "intent": "defect",
+      "scenario": "A local business identity has no claimed location address.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/",
+          "/details/businessesFound": 1,
+          "/details/issues/0": "LocalBusiness: missing required fields: address"
+        },
+        "advisory": false
+      },
+      "input": {
+        "html": "<!DOCTYPE html><html lang=\"en\"><head><title>Garden field notes</title><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"LocalBusiness\",\"name\":\"Pond Nursery\",\"telephone\":\"+1-212-555-0100\",\"openingHours\":\"Mo-Fr 09:00-17:00\",\"geo\":{\"@type\":\"GeoCoordinates\",\"latitude\":0,\"longitude\":120},\"priceRange\":\"$\",\"image\":\"https://example.test/nursery.jpg\",\"url\":\"https://example.test/nursery\"}</script></head><body><main><h1>Garden field notes</h1><p>Dragonflies travel between pools.</p></main></body></html>"
+      }
+    },
+    {
+      "case_id": "schema-local-business.no-longitude",
+      "rule_id": "schema-local-business",
+      "intent": "defect",
+      "scenario": "The geo object is present but omits longitude.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/",
+          "/details/businessesFound": 1,
+          "/details/warnings/0": "LocalBusiness: geo missing fields: longitude"
+        },
+        "advisory": false
+      },
+      "input": {
+        "html": "<!DOCTYPE html><html lang=\"en\"><head><title>Garden field notes</title><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"LocalBusiness\",\"name\":\"Pond Nursery\",\"address\":{\"@type\":\"PostalAddress\",\"streetAddress\":\"8 Sample Lane\",\"addressLocality\":\"Example Creek\",\"postalCode\":\"01234\",\"addressCountry\":\"US\"},\"telephone\":\"+1-212-555-0100\",\"openingHours\":\"Mo-Fr 09:00-17:00\",\"geo\":{\"@type\":\"GeoCoordinates\",\"latitude\":0},\"priceRange\":\"$\",\"image\":\"https://example.test/nursery.jpg\",\"url\":\"https://example.test/nursery\"}</script></head><body><main><h1>Garden field notes</h1><p>Dragonflies travel between pools.</p></main></body></html>"
+      }
+    },
+    {
+      "case_id": "schema-local-business.no-location-markup",
+      "rule_id": "schema-local-business",
+      "intent": "not-applicable",
+      "scenario": "A garden article is not a published business entity.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/",
+          "/details/businessesFound": 0
+        },
+        "advisory": false
+      },
+      "fixture": "plain"
+    },
+    {
+      "case_id": "schema-organization.identified",
+      "rule_id": "schema-organization",
+      "intent": "healthy",
+      "scenario": "The organization provides a name, URL and identity metadata.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/",
+          "/details/orgCount": 1
+        },
+        "advisory": false
+      },
+      "fixture": "organization"
+    },
+    {
+      "case_id": "schema-organization.name-absent",
+      "rule_id": "schema-organization",
+      "intent": "defect",
+      "scenario": "An organization without its name is a weak identity description.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/",
+          "/details/orgCount": 1,
+          "/details/missing": [
+            "name"
+          ]
+        },
+        "advisory": false,
+        "message_contains": "Organization missing: name"
+      },
+      "input": {
+        "html": "<!DOCTYPE html><html lang=\"en\"><head><title>Garden field notes</title><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"Organization\",\"url\":\"https://example.test/\",\"logo\":\"https://example.test/logo.png\",\"sameAs\":[\"https://example.test/profiles/society\"],\"contactPoint\":{\"@type\":\"ContactPoint\",\"email\":\"society@example.test\"},\"address\":{\"@type\":\"PostalAddress\",\"streetAddress\":\"8 Sample Lane\",\"addressLocality\":\"Example Creek\",\"postalCode\":\"01234\",\"addressCountry\":\"US\"},\"@id\":\"https://example.test/#pond-society\"}</script></head><body><main><h1>Garden field notes</h1><p>Dragonflies travel between pools.</p></main></body></html>"
+      }
+    },
+    {
+      "case_id": "schema-organization.logo-relative",
+      "rule_id": "schema-organization",
+      "intent": "defect",
+      "scenario": "The logo string is relative, contrary to the published crawlable logo profile.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/",
+          "/details/orgCount": 1,
+          "/details/warnings/0": "logo should be absolute URL"
+        },
+        "advisory": false
+      },
+      "input": {
+        "html": "<!DOCTYPE html><html lang=\"en\"><head><title>Garden field notes</title><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"Organization\",\"name\":\"Pond Society\",\"url\":\"https://example.test/\",\"logo\":\"/logo.png\",\"sameAs\":[\"https://example.test/profiles/society\"],\"contactPoint\":{\"@type\":\"ContactPoint\",\"email\":\"society@example.test\"},\"address\":{\"@type\":\"PostalAddress\",\"streetAddress\":\"8 Sample Lane\",\"addressLocality\":\"Example Creek\",\"postalCode\":\"01234\",\"addressCountry\":\"US\"},\"@id\":\"https://example.test/#pond-society\"}</script></head><body><main><h1>Garden field notes</h1><p>Dragonflies travel between pools.</p></main></body></html>"
+      }
+    },
+    {
+      "case_id": "schema-organization.no-organization",
+      "rule_id": "schema-organization",
+      "intent": "not-applicable",
+      "scenario": "No Organization-family entity is declared.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/",
+          "/details/found": false
+        },
+        "advisory": false
+      },
+      "fixture": "plain"
+    },
+    {
+      "case_id": "schema-product.merchant-offer",
+      "rule_id": "schema-product",
+      "intent": "healthy",
+      "scenario": "Product identity has a photo and a positively priced USD offer with schema.org availability.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/",
+          "/details/productCount": 1
+        },
+        "advisory": false
+      },
+      "fixture": "product"
+    },
+    {
+      "case_id": "schema-product.no-currency",
+      "rule_id": "schema-product",
+      "intent": "defect",
+      "scenario": "Remove the currency alone from a monetary offer.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/",
+          "/details/productCount": 1,
+          "/details/issues/0": "Offer missing priceCurrency"
+        },
+        "advisory": false
+      },
+      "input": {
+        "html": "<!DOCTYPE html><html lang=\"en\"><head><title>Garden field notes</title><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"Product\",\"name\":\"Field notebook\",\"image\":\"https://example.test/notebook.jpg\",\"offers\":{\"@type\":\"Offer\",\"price\":12.75,\"availability\":\"https://schema.org/InStock\"},\"description\":\"Waterproof pages\",\"brand\":{\"@type\":\"Brand\",\"name\":\"Pond Society\"},\"sku\":\"POND-123\",\"gtin\":\"0123456789012\",\"aggregateRating\":{\"@type\":\"AggregateRating\",\"ratingValue\":4.6,\"reviewCount\":12},\"review\":{\"@context\":\"https://schema.org\",\"@type\":\"Review\",\"author\":{\"@type\":\"Person\",\"name\":\"Nadia Emami\"},\"itemReviewed\":{\"@type\":\"Book\",\"name\":\"Pond design\"},\"reviewRating\":{\"@type\":\"Rating\",\"ratingValue\":4,\"bestRating\":5}}}</script></head><body><main><h1>Garden field notes</h1><p>Dragonflies travel between pools.</p></main></body></html>"
+      }
+    },
+    {
+      "case_id": "schema-product.no-sku",
+      "rule_id": "schema-product",
+      "intent": "defect",
+      "scenario": "The merchant offer is usable, while the optional SKU recommendation is triggered.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/",
+          "/details/productCount": 1,
+          "/details/warnings/0": "consider adding sku"
+        },
+        "advisory": false
+      },
+      "input": {
+        "html": "<!DOCTYPE html><html lang=\"en\"><head><title>Garden field notes</title><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"Product\",\"name\":\"Field notebook\",\"image\":\"https://example.test/notebook.jpg\",\"offers\":{\"@type\":\"Offer\",\"price\":12.75,\"priceCurrency\":\"USD\",\"availability\":\"https://schema.org/InStock\"},\"description\":\"Waterproof pages\",\"brand\":{\"@type\":\"Brand\",\"name\":\"Pond Society\"},\"gtin\":\"0123456789012\",\"aggregateRating\":{\"@type\":\"AggregateRating\",\"ratingValue\":4.6,\"reviewCount\":12},\"review\":{\"@context\":\"https://schema.org\",\"@type\":\"Review\",\"author\":{\"@type\":\"Person\",\"name\":\"Nadia Emami\"},\"itemReviewed\":{\"@type\":\"Book\",\"name\":\"Pond design\"},\"reviewRating\":{\"@type\":\"Rating\",\"ratingValue\":4,\"bestRating\":5}}}</script></head><body><main><h1>Garden field notes</h1><p>Dragonflies travel between pools.</p></main></body></html>"
+      }
+    },
+    {
+      "case_id": "schema-product.no-product",
+      "rule_id": "schema-product",
+      "intent": "not-applicable",
+      "scenario": "An article without a Product node has no offer contract.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/",
+          "/details/found": false
+        },
+        "advisory": false
+      },
+      "fixture": "plain"
+    },
+    {
+      "case_id": "schema-review.book-review",
+      "rule_id": "schema-review",
+      "intent": "healthy",
+      "scenario": "The authored review identifies book and author and supplies a numeric rating value.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/",
+          "/details/reviewCount": 1,
+          "/details/aggregateRatingCount": 0
+        },
+        "advisory": false
+      },
+      "fixture": "review"
+    },
+    {
+      "case_id": "schema-review.no-value",
+      "rule_id": "schema-review",
+      "intent": "defect",
+      "scenario": "A Rating node has a scale but no observed rating value.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/",
+          "/details/reviewCount": 1,
+          "/details/issues/0": "reviewRating missing ratingValue"
+        },
+        "advisory": false
+      },
+      "input": {
+        "html": "<!DOCTYPE html><html lang=\"en\"><head><title>Garden field notes</title><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"Review\",\"author\":{\"@type\":\"Person\",\"name\":\"Nadia Emami\"},\"itemReviewed\":{\"@type\":\"Book\",\"name\":\"Pond design\"},\"reviewRating\":{\"@type\":\"Rating\",\"bestRating\":5}}</script></head><body><main><h1>Garden field notes</h1><p>Dragonflies travel between pools.</p></main></body></html>"
+      }
+    },
+    {
+      "case_id": "schema-review.default-scale",
+      "rule_id": "schema-review",
+      "intent": "defect",
+      "scenario": "The reviewer supplies aggregate count and value but doesn't document the scale explicitly.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/",
+          "/details/aggregateRatingCount": 1,
+          "/details/warnings/0": "AggregateRating should specify bestRating (default 5)"
+        },
+        "advisory": false
+      },
+      "input": {
+        "html": "<!DOCTYPE html><html lang=\"en\"><head><title>Garden field notes</title><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"AggregateRating\",\"ratingValue\":4.5,\"ratingCount\":48}</script></head><body><main><h1>Garden field notes</h1><p>Dragonflies travel between pools.</p></main></body></html>"
+      }
+    },
+    {
+      "case_id": "schema-review.no-ratings",
+      "rule_id": "schema-review",
+      "intent": "not-applicable",
+      "scenario": "The page does not publish a Review or AggregateRating node.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/",
+          "/details/found": false
+        },
+        "advisory": false
+      },
+      "fixture": "plain"
+    },
+    {
+      "case_id": "schema-video.complete",
+      "rule_id": "schema-video",
+      "intent": "healthy",
+      "scenario": "The VideoObject publishes a thumbnail URL list, valid upload timestamp and supplemental metadata.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/",
+          "/details/videoCount": 1
+        },
+        "advisory": false
+      },
+      "fixture": "video"
+    },
+    {
+      "case_id": "schema-video.no-thumbnail",
+      "rule_id": "schema-video",
+      "intent": "defect",
+      "scenario": "The video has no thumbnail URL.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/",
+          "/details/videoCount": 1,
+          "/details/issues/0": "VideoObject missing: thumbnailUrl"
+        },
+        "advisory": false
+      },
+      "input": {
+        "html": "<!DOCTYPE html><html lang=\"en\"><head><title>Garden field notes</title><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"VideoObject\",\"name\":\"Pond restoration\",\"uploadDate\":\"2024-02-29T12:00:00Z\",\"description\":\"A walkthrough\",\"contentUrl\":\"https://example.test/pond.mp4\",\"duration\":\"PT1M30S\",\"embedUrl\":\"https://example.test/video/embed\",\"interactionStatistic\":{\"@type\":\"InteractionCounter\",\"interactionType\":{\"@type\":\"WatchAction\"},\"userInteractionCount\":60}}</script></head><body><main><h1>Garden field notes</h1><p>Dragonflies travel between pools.</p></main></body></html>"
+      }
+    },
+    {
+      "case_id": "schema-video.wrong-duration",
+      "rule_id": "schema-video",
+      "intent": "defect",
+      "scenario": "Words representing duration are not an ISO 8601 duration.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/",
+          "/details/videoCount": 1,
+          "/details/warnings/0": "duration should be ISO 8601 format (e.g., PT1M30S)"
+        },
+        "advisory": false
+      },
+      "input": {
+        "html": "<!DOCTYPE html><html lang=\"en\"><head><title>Garden field notes</title><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"VideoObject\",\"name\":\"Pond restoration\",\"thumbnailUrl\":[\"https://example.test/pond.jpg\"],\"uploadDate\":\"2024-02-29T12:00:00Z\",\"description\":\"A walkthrough\",\"contentUrl\":\"https://example.test/pond.mp4\",\"duration\":\"ninety seconds\",\"embedUrl\":\"https://example.test/video/embed\",\"interactionStatistic\":{\"@type\":\"InteractionCounter\",\"interactionType\":{\"@type\":\"WatchAction\"},\"userInteractionCount\":60}}</script></head><body><main><h1>Garden field notes</h1><p>Dragonflies travel between pools.</p></main></body></html>"
+      }
+    },
+    {
+      "case_id": "schema-video.no-video",
+      "rule_id": "schema-video",
+      "intent": "not-applicable",
+      "scenario": "No video entity is declared.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/",
+          "/details/found": false
+        },
+        "advisory": false
+      },
+      "fixture": "plain"
+    },
+    {
+      "case_id": "schema-website-search.web-site",
+      "rule_id": "schema-website-search",
+      "intent": "healthy",
+      "scenario": "A named WebSite homepage with no search action meets current site name expectations.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/",
+          "/details/websiteCount": 1,
+          "/details/hasSearchAction": false
+        },
+        "advisory": false,
+        "message_contains": "SearchAction is optional"
+      },
+      "fixture": "website"
+    },
+    {
+      "case_id": "schema-website-search.well-formed-action",
+      "rule_id": "schema-website-search",
+      "intent": "healthy",
+      "scenario": "A parameterized search template supplies the input it needs.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/",
+          "/details/websiteCount": 1,
+          "/details/hasSearchAction": true
+        },
+        "advisory": false
+      },
+      "fixture": "search"
+    },
+    {
+      "case_id": "schema-website-search.website-missing",
+      "rule_id": "schema-website-search",
+      "intent": "defect",
+      "scenario": "The homepage does not publish a site name identity.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/",
+          "/details/isHomepage": true,
+          "/details/suggestion": "Add WebSite schema to identify your site name and canonical homepage."
+        },
+        "advisory": false
+      },
+      "fixture": "plain"
+    },
+    {
+      "case_id": "schema-website-search.action-missing-target",
+      "rule_id": "schema-website-search",
+      "intent": "defect",
+      "scenario": "An optional SearchAction is published but has no destination.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/",
+          "/details/websiteCount": 1,
+          "/details/hasSearchAction": true,
+          "/details/issues/0": "SearchAction missing target"
+        },
+        "advisory": false
+      },
+      "input": {
+        "html": "<!DOCTYPE html><html lang=\"en\"><head><title>Garden field notes</title><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"WebSite\",\"name\":\"Pond Society\",\"url\":\"https://example.test/\",\"@id\":\"https://example.test/#site\",\"potentialAction\":{\"@type\":\"SearchAction\",\"query\":\"Pond\"}}</script></head><body><main><h1>Garden field notes</h1><p>Dragonflies travel between pools.</p></main></body></html>"
+      }
+    },
+    {
+      "case_id": "schema-website-search.subpage",
+      "rule_id": "schema-website-search",
+      "intent": "not-applicable",
+      "scenario": "A topic subpage may omit whole-site identity markup.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/notes",
+          "/details/isHomepage": false
+        },
+        "advisory": false
+      },
+      "input": {
+        "url": "https://example.test/notes",
+        "html": "<!DOCTYPE html><html lang=\"en\"><head><meta charset=utf-8><title>Garden field notes</title></head><body><main><p>Dragonflies travel between pools.</p></main></body></html>"
+      }
+    },
+    {
+      "case_id": "schema-entity-id.stable-identifier",
+      "rule_id": "schema-entity-id",
+      "intent": "healthy",
+      "scenario": "The same naming authority publishes an absolute fragment identity for the organization.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/",
+          "/details/missing": [],
+          "/details/relative": []
+        },
+        "advisory": false
+      },
+      "fixture": "organization"
+    },
+    {
+      "case_id": "schema-entity-id.short-identifier",
+      "rule_id": "schema-entity-id",
+      "intent": "defect",
+      "scenario": "A relative fragment will resolve against a different page base in different documents.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/",
+          "/details/relative": [
+            "Organization @id #pond-society"
+          ],
+          "/details/missing": []
+        },
+        "advisory": false,
+        "message_contains": "relative @id"
+      },
+      "input": {
+        "html": "<!DOCTYPE html><html lang=\"en\"><head><title>Garden field notes</title><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"Organization\",\"name\":\"Pond Society\",\"url\":\"https://example.test/\",\"logo\":\"https://example.test/logo.png\",\"sameAs\":[\"https://example.test/profiles/society\"],\"contactPoint\":{\"@type\":\"ContactPoint\",\"email\":\"society@example.test\"},\"address\":{\"@type\":\"PostalAddress\",\"streetAddress\":\"8 Sample Lane\",\"addressLocality\":\"Example Creek\",\"postalCode\":\"01234\",\"addressCountry\":\"US\"},\"@id\":\"#pond-society\"}</script></head><body><main><h1>Garden field notes</h1><p>Dragonflies travel between pools.</p></main></body></html>"
+      }
+    },
+    {
+      "case_id": "schema-entity-id.no-identifier",
+      "rule_id": "schema-entity-id",
+      "intent": "defect",
+      "scenario": "Person declarations without an identifier cannot be consistently linked across pages.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/",
+          "/details/relative": [],
+          "/details/missing": [
+            "Person"
+          ]
+        },
+        "advisory": false
+      },
+      "input": {
+        "html": "<!DOCTYPE html><html lang=\"en\"><head><title>Garden field notes</title><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"Person\",\"name\":\"Nadia Emami\"}</script></head><body><main><h1>Garden field notes</h1><p>Dragonflies travel between pools.</p></main></body></html>"
+      }
+    },
+    {
+      "case_id": "schema-entity-id.plain",
+      "rule_id": "schema-entity-id",
+      "intent": "not-applicable",
+      "scenario": "There is no named identity node to check.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/",
+          "/details/missing": [],
+          "/details/relative": []
+        },
+        "advisory": false
+      },
+      "fixture": "plain"
+    },
+    {
+      "case_id": "schema-rating-scope.visible",
+      "rule_id": "schema-rating-scope",
+      "intent": "healthy",
+      "scenario": "The published rating value is also shown on the product page.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/products/notebook",
+          "/details/ratings": 1
+        },
+        "advisory": false
+      },
+      "input": {
+        "url": "https://example.test/products/notebook",
+        "html": "<!DOCTYPE html><html lang=\"en\"><head><title>Garden field notes</title><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"AggregateRating\",\"ratingValue\":4.6,\"reviewCount\":12,\"bestRating\":5}</script></head><body><main>Rating: 4.6 out of 5 from 12 reviews.</main></body></html>"
+      }
+    },
+    {
+      "case_id": "schema-rating-scope.hidden-rating",
+      "rule_id": "schema-rating-scope",
+      "intent": "defect",
+      "scenario": "The rating is only in JSON-LD and isn't shown in the markup body.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/products/notebook",
+          "/details/ratings": 1
+        },
+        "advisory": false,
+        "message_contains": "ratingValue 4.6 is not in the visible text"
+      },
+      "input": {
+        "url": "https://example.test/products/notebook",
+        "html": "<!DOCTYPE html><html lang=\"en\"><head><title>Garden field notes</title><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"AggregateRating\",\"ratingValue\":4.6,\"reviewCount\":12,\"bestRating\":5}</script></head><body><main>Notebook field notes</main></body></html>"
+      }
+    },
+    {
+      "case_id": "schema-rating-scope.privacy-page",
+      "rule_id": "schema-rating-scope",
+      "intent": "defect",
+      "scenario": "A rating is visible but irrelevant to the privacy route.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/privacy",
+          "/details/ratings": 1
+        },
+        "advisory": false,
+        "message_contains": "AggregateRating on /privacy"
+      },
+      "input": {
+        "url": "https://example.test/privacy",
+        "html": "<!DOCTYPE html><html lang=\"en\"><head><title>Garden field notes</title><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"AggregateRating\",\"ratingValue\":4.6,\"reviewCount\":12,\"bestRating\":5}</script></head><body><main>Rating: 4.6 out of 5 from 12 reviews.</main></body></html>"
+      }
+    },
+    {
+      "case_id": "schema-rating-scope.no-rating",
+      "rule_id": "schema-rating-scope",
+      "intent": "not-applicable",
+      "scenario": "No aggregate rating is present on this page.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/",
+          "/details/ratings": 0
+        },
+        "advisory": false
+      },
+      "fixture": "plain"
+    },
+    {
+      "case_id": "schema-entity-conflict.stable-identity",
+      "rule_id": "schema-entity-conflict",
+      "intent": "healthy",
+      "scenario": "Both pages repeat one absolute identity and logo URL.",
+      "mode": "crawl",
+      "prerequisites": "At least two pages need to be in the comparable crawl.",
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/pageUrl": "{{url}}",
+          "/details/conflicts": []
+        },
+        "advisory": false,
+        "requests": {
+          "/notes": {
+            "min": 1
+          }
+        }
+      },
+      "input": {
+        "routes": {
+          "/": {
+            "status": 200,
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ],
+            "body": "<!DOCTYPE html><html lang=\"en\"><head><title>Garden field notes</title><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"Organization\",\"@id\":\"{{origin}}/#organization\",\"name\":\"Pond Society\",\"logo\":\"{{origin}}/logo.png\"}</script></head><body><main><a href=\"/notes\">Field notes</a></main></body></html>"
+          },
+          "/notes": {
+            "status": 200,
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ],
+            "body": "<!DOCTYPE html><html lang=\"en\"><head><title>Garden field notes</title><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"Organization\",\"@id\":\"{{origin}}/#organization\",\"name\":\"Pond Society\",\"logo\":\"{{origin}}/logo.png\"}</script></head><body><main><h1>Garden field notes</h1><p>Dragonflies travel between pools.</p></main></body></html>"
+          }
+        }
+      }
+    },
+    {
+      "case_id": "schema-entity-conflict.competing-logo",
+      "rule_id": "schema-entity-conflict",
+      "intent": "defect",
+      "scenario": "The competing organization document deliberately changes the logo while keeping its identifier.",
+      "mode": "crawl",
+      "prerequisites": "At least two pages need to be in the comparable crawl.",
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/pageUrl": "{{url}}",
+          "/details/conflicts": [
+            "{{origin}}/#organization has 2 logos"
+          ]
+        },
+        "advisory": false,
+        "requests": {
+          "/notes": {
+            "min": 1
+          }
+        }
+      },
+      "input": {
+        "routes": {
+          "/": {
+            "status": 200,
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ],
+            "body": "<!DOCTYPE html><html lang=\"en\"><head><title>Garden field notes</title><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"Organization\",\"@id\":\"{{origin}}/#organization\",\"name\":\"Pond Society\",\"logo\":\"{{origin}}/logo.png\"}</script></head><body><main><a href=\"/notes\">Field notes</a></main></body></html>"
+          },
+          "/notes": {
+            "status": 200,
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ],
+            "body": "<!DOCTYPE html><html lang=\"en\"><head><title>Garden field notes</title><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"Organization\",\"@id\":\"{{origin}}/#organization\",\"name\":\"Pond Society\",\"logo\":\"{{origin}}/old-logo.png\"}</script></head><body><main><h1>Garden field notes</h1><p>Dragonflies travel between pools.</p></main></body></html>"
+          }
+        }
+      }
+    },
+    {
+      "case_id": "schema-entity-conflict.single-page",
+      "rule_id": "schema-entity-conflict",
+      "intent": "unavailable",
+      "scenario": "No comparison corpus exists in an offline single-page audit.",
+      "mode": "context",
+      "prerequisites": "At least two pages need to be in the comparable crawl.",
+      "expected": {
+        "status": "not-measured",
+        "evidence": {
+          "/details/pageUrl": "{{url}}"
+        },
+        "advisory": false,
+        "reason": "needs-crawl",
+        "message_contains": "at least two pages"
+      },
+      "fixture": "plain"
+    },
+    {
+      "case_id": "schema-entity-conflict.no-structured-data",
+      "rule_id": "schema-entity-conflict",
+      "intent": "not-applicable",
+      "scenario": "The loopback crawl contains two successful pages and no structured nodes.",
+      "mode": "crawl",
+      "prerequisites": "At least two pages need to be in the comparable crawl.",
+      "expected": {
+        "status": "not-measured",
+        "evidence": {
+          "/details/pageUrl": "{{url}}"
+        },
+        "advisory": false,
+        "reason": "not-applicable",
+        "message_contains": "No structured data",
+        "requests": {
+          "/notes": {
+            "min": 1
+          }
+        }
+      },
+      "input": {
+        "routes": {
+          "/": {
+            "status": 200,
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ],
+            "body": "<!DOCTYPE html><html lang=\"en\"><head><meta charset=utf-8><title>Garden field notes</title></head><body><main><a href=\"/notes\">Field notes</a></main></body></html>"
+          },
+          "/notes": {
+            "status": 200,
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ],
+            "body": "<!DOCTYPE html><html lang=\"en\"><head><meta charset=utf-8><title>Garden field notes</title></head><body><main><p>Dragonflies travel between pools.</p></main></body></html>"
+          }
+        }
+      }
+    },
+    {
+      "case_id": "schema-entity-dangling.declared-publisher",
+      "rule_id": "schema-entity-dangling",
+      "intent": "healthy",
+      "scenario": "A related loopback document explicitly declares the publisher named by the article.",
+      "mode": "crawl",
+      "prerequisites": "At least two pages need to be in the comparable crawl.",
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/pageUrl": "{{url}}",
+          "/details/missing": []
+        },
+        "advisory": false,
+        "requests": {
+          "/notes": {
+            "min": 1
+          }
+        }
+      },
+      "input": {
+        "routes": {
+          "/": {
+            "status": 200,
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ],
+            "body": "<!DOCTYPE html><html lang=\"en\"><head><title>Garden field notes</title><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"Article\",\"headline\":\"Garden field notes\",\"publisher\":{\"@id\":\"{{origin}}/#organization\"}}</script></head><body><main><a href=\"/notes\">Field notes</a></main></body></html>"
+          },
+          "/notes": {
+            "status": 200,
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ],
+            "body": "<!DOCTYPE html><html lang=\"en\"><head><title>Garden field notes</title><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"Organization\",\"@id\":\"{{origin}}/#organization\",\"name\":\"Pond Society\"}</script></head><body><main><h1>Garden field notes</h1><p>Dragonflies travel between pools.</p></main></body></html>"
+          }
+        }
+      }
+    },
+    {
+      "case_id": "schema-entity-dangling.inline-untyped-publisher",
+      "rule_id": "schema-entity-dangling",
+      "intent": "healthy",
+      "scenario": "A nested JSON-LD object with an @id and name defines the publisher even without an explicit @type. A second page does not duplicate the definition.",
+      "mode": "crawl",
+      "prerequisites": "At least two pages need to be in the comparable crawl.",
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/pageUrl": "{{url}}",
+          "/details/missing": []
+        },
+        "advisory": false,
+        "requests": {
+          "/notes": {
+            "min": 1
+          }
+        }
+      },
+      "input": {
+        "routes": {
+          "/": {
+            "status": 200,
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ],
+            "body": "<!DOCTYPE html><html lang=\"en\"><head><title>Garden field notes</title><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"Article\",\"headline\":\"Garden field notes\",\"publisher\":{\"@id\":\"{{origin}}/#organization\",\"name\":\"Wetland Network\"}}</script></head><body><main><a href=\"/notes\">Field notes</a></main></body></html>"
+          },
+          "/notes": {
+            "status": 200,
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ],
+            "body": "<!doctype html><html lang=en><head><title>Notes</title></head><body><p>See the independent observation log.</p></body></html>"
+          }
+        }
+      }
+    },
+    {
+      "case_id": "schema-entity-dangling.undeclared-publisher",
+      "rule_id": "schema-entity-dangling",
+      "intent": "defect",
+      "scenario": "A related document instead supplies a different identifier and the publisher is unresolved in the crawl.",
+      "mode": "crawl",
+      "prerequisites": "At least two pages need to be in the comparable crawl.",
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/pageUrl": "{{url}}",
+          "/details/missing": [
+            "{{origin}}/#organization"
+          ]
+        },
+        "advisory": false,
+        "message_contains": "never declared",
+        "requests": {
+          "/notes": {
+            "min": 1
+          }
+        }
+      },
+      "input": {
+        "routes": {
+          "/": {
+            "status": 200,
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ],
+            "body": "<!DOCTYPE html><html lang=\"en\"><head><title>Garden field notes</title><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"Article\",\"headline\":\"Garden field notes\",\"publisher\":{\"@id\":\"{{origin}}/#organization\"}}</script></head><body><main><a href=\"/notes\">Field notes</a></main></body></html>"
+          },
+          "/notes": {
+            "status": 200,
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ],
+            "body": "<!DOCTYPE html><html lang=\"en\"><head><title>Garden field notes</title><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"Organization\",\"@id\":\"{{origin}}/#other\",\"name\":\"Pond Society\"}</script></head><body><main><h1>Garden field notes</h1><p>Dragonflies travel between pools.</p></main></body></html>"
+          }
+        }
+      }
+    },
+    {
+      "case_id": "schema-entity-dangling.single-page",
+      "rule_id": "schema-entity-dangling",
+      "intent": "unavailable",
+      "scenario": "No comparison corpus exists in an offline single-page audit.",
+      "mode": "context",
+      "prerequisites": "At least two pages need to be in the comparable crawl.",
+      "expected": {
+        "status": "not-measured",
+        "evidence": {
+          "/details/pageUrl": "{{url}}"
+        },
+        "advisory": false,
+        "reason": "needs-crawl",
+        "message_contains": "at least two pages"
+      },
+      "fixture": "plain"
+    },
+    {
+      "case_id": "schema-entity-dangling.no-structured-data",
+      "rule_id": "schema-entity-dangling",
+      "intent": "not-applicable",
+      "scenario": "The loopback crawl contains two successful pages and no structured nodes.",
+      "mode": "crawl",
+      "prerequisites": "At least two pages need to be in the comparable crawl.",
+      "expected": {
+        "status": "not-measured",
+        "evidence": {
+          "/details/pageUrl": "{{url}}"
+        },
+        "advisory": false,
+        "reason": "not-applicable",
+        "message_contains": "No structured data",
+        "requests": {
+          "/notes": {
+            "min": 1
+          }
+        }
+      },
+      "input": {
+        "routes": {
+          "/": {
+            "status": 200,
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ],
+            "body": "<!DOCTYPE html><html lang=\"en\"><head><meta charset=utf-8><title>Garden field notes</title></head><body><main><a href=\"/notes\">Field notes</a></main></body></html>"
+          },
+          "/notes": {
+            "status": 200,
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ],
+            "body": "<!DOCTYPE html><html lang=\"en\"><head><meta charset=utf-8><title>Garden field notes</title></head><body><main><p>Dragonflies travel between pools.</p></main></body></html>"
+          }
+        }
+      }
+    },
+    {
+      "case_id": "schema-entity-type-drift.both-organizations",
+      "rule_id": "schema-entity-type-drift",
+      "intent": "healthy",
+      "scenario": "Both representations of the shared identifier retain the same declared type.",
+      "mode": "crawl",
+      "prerequisites": "At least two pages need to be in the comparable crawl.",
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/pageUrl": "{{url}}",
+          "/details/drifts": []
+        },
+        "advisory": false,
+        "requests": {
+          "/notes": {
+            "min": 1
+          }
+        }
+      },
+      "input": {
+        "routes": {
+          "/": {
+            "status": 200,
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ],
+            "body": "<!DOCTYPE html><html lang=\"en\"><head><title>Garden field notes</title><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"Organization\",\"@id\":\"{{origin}}/#organization\",\"name\":\"Pond Society\"}</script></head><body><main><a href=\"/notes\">Field notes</a></main></body></html>"
+          },
+          "/notes": {
+            "status": 200,
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ],
+            "body": "<!DOCTYPE html><html lang=\"en\"><head><title>Garden field notes</title><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"Organization\",\"@id\":\"{{origin}}/#organization\",\"name\":\"Pond Society\"}</script></head><body><main><h1>Garden field notes</h1><p>Dragonflies travel between pools.</p></main></body></html>"
+          }
+        }
+      }
+    },
+    {
+      "case_id": "schema-entity-type-drift.org-person",
+      "rule_id": "schema-entity-type-drift",
+      "intent": "defect",
+      "scenario": "The same absolute identifier switches from organization to individual across pages.",
+      "mode": "crawl",
+      "prerequisites": "At least two pages need to be in the comparable crawl.",
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/pageUrl": "{{url}}",
+          "/details/drifts": [
+            "{{origin}}/#organization: Organization vs Person"
+          ]
+        },
+        "advisory": false,
+        "requests": {
+          "/notes": {
+            "min": 1
+          }
+        }
+      },
+      "input": {
+        "routes": {
+          "/": {
+            "status": 200,
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ],
+            "body": "<!DOCTYPE html><html lang=\"en\"><head><title>Garden field notes</title><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"Organization\",\"@id\":\"{{origin}}/#organization\",\"name\":\"Pond Society\"}</script></head><body><main><a href=\"/notes\">Field notes</a></main></body></html>"
+          },
+          "/notes": {
+            "status": 200,
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ],
+            "body": "<!DOCTYPE html><html lang=\"en\"><head><title>Garden field notes</title><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"Person\",\"@id\":\"{{origin}}/#organization\",\"name\":\"Nadia Emami\"}</script></head><body><main><h1>Garden field notes</h1><p>Dragonflies travel between pools.</p></main></body></html>"
+          }
+        }
+      }
+    },
+    {
+      "case_id": "schema-entity-type-drift.intentional-multiple-types",
+      "rule_id": "schema-entity-type-drift",
+      "intent": "healthy",
+      "scenario": "One entity carries a stable and intentional type set on both pages with order reversed.",
+      "mode": "crawl",
+      "prerequisites": "At least two pages need to be in the comparable crawl.",
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/pageUrl": "{{url}}",
+          "/details/drifts": []
+        },
+        "advisory": false,
+        "requests": {
+          "/notes": {
+            "min": 1
+          }
+        }
+      },
+      "input": {
+        "routes": {
+          "/": {
+            "status": 200,
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ],
+            "body": "<!DOCTYPE html><html lang=\"en\"><head><title>Garden field notes</title><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":[\"Organization\",\"Corporation\"],\"@id\":\"{{origin}}/#organization\",\"name\":\"Pond Society\"}</script></head><body><main><a href=\"/notes\">Field notes</a></main></body></html>"
+          },
+          "/notes": {
+            "status": 200,
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ],
+            "body": "<!DOCTYPE html><html lang=\"en\"><head><title>Garden field notes</title><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":[\"Corporation\",\"Organization\"],\"@id\":\"{{origin}}/#organization\",\"name\":\"Pond Society\"}</script></head><body><main><h1>Garden field notes</h1><p>Dragonflies travel between pools.</p></main></body></html>"
+          }
+        }
+      }
+    },
+    {
+      "case_id": "schema-entity-type-drift.single-page",
+      "rule_id": "schema-entity-type-drift",
+      "intent": "unavailable",
+      "scenario": "No comparison corpus exists in an offline single-page audit.",
+      "mode": "context",
+      "prerequisites": "At least two pages need to be in the comparable crawl.",
+      "expected": {
+        "status": "not-measured",
+        "evidence": {
+          "/details/pageUrl": "{{url}}"
+        },
+        "advisory": false,
+        "reason": "needs-crawl",
+        "message_contains": "at least two pages"
+      },
+      "fixture": "plain"
+    },
+    {
+      "case_id": "schema-entity-type-drift.no-structured-data",
+      "rule_id": "schema-entity-type-drift",
+      "intent": "not-applicable",
+      "scenario": "The loopback crawl contains two successful pages and no structured nodes.",
+      "mode": "crawl",
+      "prerequisites": "At least two pages need to be in the comparable crawl.",
+      "expected": {
+        "status": "not-measured",
+        "evidence": {
+          "/details/pageUrl": "{{url}}"
+        },
+        "advisory": false,
+        "reason": "not-applicable",
+        "message_contains": "No structured data",
+        "requests": {
+          "/notes": {
+            "min": 1
+          }
+        }
+      },
+      "input": {
+        "routes": {
+          "/": {
+            "status": 200,
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ],
+            "body": "<!DOCTYPE html><html lang=\"en\"><head><meta charset=utf-8><title>Garden field notes</title></head><body><main><a href=\"/notes\">Field notes</a></main></body></html>"
+          },
+          "/notes": {
+            "status": 200,
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ],
+            "body": "<!DOCTYPE html><html lang=\"en\"><head><meta charset=utf-8><title>Garden field notes</title></head><body><main><p>Dragonflies travel between pools.</p></main></body></html>"
+          }
+        }
+      }
+    },
+    {
+      "case_id": "schema-entity-split.unicode-one-id",
+      "rule_id": "schema-entity-split",
+      "intent": "healthy",
+      "scenario": "The same Persian organization name and ZWNJ are reused consistently.",
+      "mode": "crawl",
+      "prerequisites": "At least two pages need to be in the comparable crawl.",
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/pageUrl": "{{url}}",
+          "/details/splits": []
+        },
+        "advisory": false,
+        "requests": {
+          "/notes": {
+            "min": 1
+          }
+        }
+      },
+      "input": {
+        "routes": {
+          "/": {
+            "status": 200,
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ],
+            "body": "<!DOCTYPE html><html lang=\"en\"><head><title>Garden field notes</title><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"Organization\",\"@id\":\"{{origin}}/#organization\",\"name\":\"انجمن می‌رود\"}</script></head><body><main><a href=\"/notes\">Field notes</a></main></body></html>"
+          },
+          "/notes": {
+            "status": 200,
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ],
+            "body": "<!DOCTYPE html><html lang=\"en\"><head><title>Garden field notes</title><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"Organization\",\"@id\":\"{{origin}}/#organization\",\"name\":\"انجمن می‌رود\"}</script></head><body><main><h1>Garden field notes</h1><p>Dragonflies travel between pools.</p></main></body></html>"
+          }
+        }
+      }
+    },
+    {
+      "case_id": "schema-entity-split.unicode-two-ids",
+      "rule_id": "schema-entity-split",
+      "intent": "defect",
+      "scenario": "The second page uses a new absolute ID for the same Persian organization name.",
+      "mode": "crawl",
+      "prerequisites": "At least two pages need to be in the comparable crawl.",
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/pageUrl": "{{url}}",
+          "/details/splits": [
+            "انجمن می‌رود: {{origin}}/#organization, {{origin}}/#second"
+          ]
+        },
+        "advisory": false,
+        "requests": {
+          "/notes": {
+            "min": 1
+          }
+        }
+      },
+      "input": {
+        "routes": {
+          "/": {
+            "status": 200,
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ],
+            "body": "<!DOCTYPE html><html lang=\"en\"><head><title>Garden field notes</title><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"Organization\",\"@id\":\"{{origin}}/#organization\",\"name\":\"انجمن می‌رود\"}</script></head><body><main><a href=\"/notes\">Field notes</a></main></body></html>"
+          },
+          "/notes": {
+            "status": 200,
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ],
+            "body": "<!DOCTYPE html><html lang=\"en\"><head><title>Garden field notes</title><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"Organization\",\"@id\":\"{{origin}}/#second\",\"name\":\"انجمن می‌رود\"}</script></head><body><main><h1>Garden field notes</h1><p>Dragonflies travel between pools.</p></main></body></html>"
+          }
+        }
+      }
+    },
+    {
+      "case_id": "schema-entity-split.single-page",
+      "rule_id": "schema-entity-split",
+      "intent": "unavailable",
+      "scenario": "No comparison corpus exists in an offline single-page audit.",
+      "mode": "context",
+      "prerequisites": "At least two pages need to be in the comparable crawl.",
+      "expected": {
+        "status": "not-measured",
+        "evidence": {
+          "/details/pageUrl": "{{url}}"
+        },
+        "advisory": false,
+        "reason": "needs-crawl",
+        "message_contains": "at least two pages"
+      },
+      "fixture": "plain"
+    },
+    {
+      "case_id": "schema-entity-split.no-structured-data",
+      "rule_id": "schema-entity-split",
+      "intent": "not-applicable",
+      "scenario": "The loopback crawl contains two successful pages and no structured nodes.",
+      "mode": "crawl",
+      "prerequisites": "At least two pages need to be in the comparable crawl.",
+      "expected": {
+        "status": "not-measured",
+        "evidence": {
+          "/details/pageUrl": "{{url}}"
+        },
+        "advisory": false,
+        "reason": "not-applicable",
+        "message_contains": "No structured data",
+        "requests": {
+          "/notes": {
+            "min": 1
+          }
+        }
+      },
+      "input": {
+        "routes": {
+          "/": {
+            "status": 200,
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ],
+            "body": "<!DOCTYPE html><html lang=\"en\"><head><meta charset=utf-8><title>Garden field notes</title></head><body><main><a href=\"/notes\">Field notes</a></main></body></html>"
+          },
+          "/notes": {
+            "status": 200,
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ],
+            "body": "<!DOCTYPE html><html lang=\"en\"><head><meta charset=utf-8><title>Garden field notes</title></head><body><main><p>Dragonflies travel between pools.</p></main></body></html>"
+          }
+        }
+      }
+    }
+  ]
+}

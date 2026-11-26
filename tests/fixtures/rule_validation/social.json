@@ -1,0 +1,3668 @@
+{
+  "version": 1,
+  "category": "social",
+  "contracts": [
+    {
+      "rule_id": "social-og-title",
+      "behavior": "Require nonempty Open Graph title markup for a share preview audit, using property= on metadata in the document head.",
+      "page_types": "Any HTML document",
+      "prerequisites": "A document collected for audit",
+      "kinds": [
+        "objective"
+      ],
+      "sources": [
+        {
+          "url": "https://ogp.me/",
+          "section": "Basic Metadata",
+          "reviewed": "2026-11-26",
+          "basis": "requirement"
+        }
+      ],
+      "evidence": "Presence, title and any validation issue.",
+      "required_modes": [
+        "context"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "fail"
+          ]
+        },
+        "boundary": {
+          "outcomes": [
+            "warn"
+          ]
+        },
+        "not-applicable": {
+          "exemption": "The signal is defined for all audited documents, including documents with no matching elements."
+        },
+        "unavailable": {
+          "exemption": "The required evidence is the supplied HTML or response header fields. A missing document prevents the page audit upstream."
+        }
+      },
+      "binary_defect_statuses": [
+        "warn",
+        "fail"
+      ],
+      "review": {
+        "reviewer": "browser_rules",
+        "date": "2026-11-26",
+        "note": "Checked the Open Graph Basic Metadata examples. Fixtures cover a valid multilingual title, missing or blank content, a name/property syntax difference, and an element present only outside head."
+      }
+    },
+    {
+      "rule_id": "social-og-description",
+      "behavior": "Require nonempty Open Graph description markup for a share preview audit, using property= on metadata in the document head.",
+      "page_types": "Any HTML document",
+      "prerequisites": "A document collected for audit",
+      "kinds": [
+        "heuristic"
+      ],
+      "sources": [
+        {
+          "url": "https://ogp.me/",
+          "section": "Optional Metadata",
+          "reviewed": "2026-11-26",
+          "basis": "recommendation"
+        }
+      ],
+      "evidence": "Presence, description and any validation issue.",
+      "required_modes": [
+        "context"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "fail"
+          ]
+        },
+        "boundary": {
+          "outcomes": [
+            "warn"
+          ]
+        },
+        "not-applicable": {
+          "exemption": "The signal is defined for all audited documents, including documents with no matching elements."
+        },
+        "unavailable": {
+          "exemption": "The required evidence is the supplied HTML or response header fields. A missing document prevents the page audit upstream."
+        }
+      },
+      "policy": "Sonjoo checks recommended descriptive fields for complete share previews.",
+      "binary_defect_statuses": [
+        "warn",
+        "fail"
+      ],
+      "review": {
+        "reviewer": "browser_rules",
+        "date": "2026-11-26",
+        "note": "Checked Open Graph Optional Metadata. The fixture correctly treats the description as recommended preview hygiene under Sonjoo policy and includes a multilingual value and invalid metadata forms."
+      }
+    },
+    {
+      "rule_id": "social-og-image",
+      "behavior": "Require nonempty Open Graph image URL markup for a share preview audit, using property= on metadata in the document head.",
+      "page_types": "Any HTML document",
+      "prerequisites": "A document collected for audit",
+      "kinds": [
+        "objective"
+      ],
+      "sources": [
+        {
+          "url": "https://ogp.me/",
+          "section": "Basic Metadata",
+          "reviewed": "2026-11-26",
+          "basis": "requirement"
+        }
+      ],
+      "evidence": "Presence, image URL and any validation issue.",
+      "required_modes": [
+        "context"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "fail"
+          ]
+        },
+        "boundary": {
+          "outcomes": [
+            "warn"
+          ]
+        },
+        "not-applicable": {
+          "exemption": "The signal is defined for all audited documents, including documents with no matching elements."
+        },
+        "unavailable": {
+          "exemption": "The required evidence is the supplied HTML or response header fields. A missing document prevents the page audit upstream."
+        }
+      },
+      "binary_defect_statuses": [
+        "warn",
+        "fail"
+      ],
+      "review": {
+        "reviewer": "browser_rules",
+        "date": "2026-11-26",
+        "note": "Checked the Open Graph Basic Metadata definition of og:image. Cases verify a declared image URL, missing and blank content, noncanonical attribute, relative URL and body-only markup."
+      }
+    },
+    {
+      "rule_id": "social-og-url",
+      "behavior": "Require nonempty Open Graph object URL markup for a share preview audit, using property= on metadata in the document head.",
+      "page_types": "Any HTML document",
+      "prerequisites": "A document collected for audit",
+      "kinds": [
+        "objective"
+      ],
+      "sources": [
+        {
+          "url": "https://ogp.me/",
+          "section": "Basic Metadata",
+          "reviewed": "2026-11-26",
+          "basis": "requirement"
+        }
+      ],
+      "evidence": "Presence, object URL and any validation issue.",
+      "required_modes": [
+        "context"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "fail"
+          ]
+        },
+        "boundary": {
+          "outcomes": [
+            "warn"
+          ]
+        },
+        "not-applicable": {
+          "exemption": "The signal is defined for all audited documents, including documents with no matching elements."
+        },
+        "unavailable": {
+          "exemption": "The required evidence is the supplied HTML or response header fields. A missing document prevents the page audit upstream."
+        }
+      },
+      "binary_defect_statuses": [
+        "warn",
+        "fail"
+      ],
+      "review": {
+        "reviewer": "browser_rules",
+        "date": "2026-11-26",
+        "note": "Checked the Open Graph Basic Metadata definition of og:url as the permanent object identifier. Cases verify the declared absolute URL, the syntax variants, omission and body-only metadata."
+      }
+    },
+    {
+      "rule_id": "social-twitter-card",
+      "behavior": "Recognize an explicit, nonempty name=twitter:card declaration and check the type against Sonjoo's supported list.",
+      "page_types": "Any HTML document",
+      "prerequisites": "A document collected for audit",
+      "kinds": [
+        "heuristic"
+      ],
+      "sources": [
+        {
+          "url": "https://github.com/xdevplatform/cards-player-samples/blob/main/player/page.html",
+          "section": "Official Player Card HTML sample in the document head",
+          "reviewed": "2026-11-26",
+          "basis": "observation"
+        }
+      ],
+      "evidence": "Declared type and whether it is valid.",
+      "required_modes": [
+        "context"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "fail",
+            "warn"
+          ]
+        },
+        "boundary": {
+          "outcomes": [
+            "fail"
+          ]
+        },
+        "not-applicable": {
+          "exemption": "The signal is defined for all audited documents, including documents with no matching elements."
+        },
+        "unavailable": {
+          "exemption": "The required evidence is the supplied HTML or response header fields. A missing document prevents the page audit upstream."
+        }
+      },
+      "binary_defect_statuses": [
+        "warn",
+        "fail"
+      ],
+      "policy": "The explicit card type allowlist is summary, summary_large_image, app and player; this rule checks authored declarations and does not predict how the service renders cards from fallbacks.",
+      "review": {
+        "reviewer": "browser_rules",
+        "date": "2026-11-26",
+        "note": "Checked the official Player Card source example. The contract documents the allowlist as an explicit declaration policy, and its independent test inputs enumerate four supported types, an unrecognized one, and no declaration."
+      }
+    },
+    {
+      "rule_id": "social-og-url-canonical",
+      "behavior": "Compare the Open Graph object URL and the HTML canonical URL when both are present.",
+      "page_types": "Any HTML document",
+      "prerequisites": "A document collected for audit",
+      "kinds": [
+        "heuristic"
+      ],
+      "sources": [
+        {
+          "url": "https://ogp.me/",
+          "section": "Basic Metadata, og:url describes the canonical URL",
+          "reviewed": "2026-11-26",
+          "basis": "recommendation"
+        },
+        {
+          "url": "https://www.rfc-editor.org/rfc/rfc3986.html#section-6.2.2",
+          "section": "Syntax-Based Normalization; path and query remain part of URI identity",
+          "reviewed": "2026-11-26",
+          "basis": "requirement"
+        }
+      ],
+      "evidence": "Presence flags and match decision, with original URL evidence.",
+      "required_modes": [
+        "context"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "boundary": {
+          "outcomes": [
+            "pass",
+            "fail"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "fail",
+            "warn"
+          ]
+        },
+        "not-applicable": {
+          "exemption": "The signal is defined for all audited documents, including documents with no matching elements."
+        },
+        "unavailable": {
+          "exemption": "The required evidence is the supplied HTML or response header fields. A missing document prevents the page audit upstream."
+        }
+      },
+      "policy": "Resolve relative canonical references against the document URL and compare valid HTTP or HTTPS identifiers without their fragments. Non-root trailing slashes and query data remain significant. Disagreement, invalid URL, or missing og:url when canonical exists fails; a missing HTML canonical warns. This checks declared signals.",
+      "binary_defect_statuses": [
+        "warn",
+        "fail"
+      ],
+      "review": {
+        "reviewer": "browser_rules",
+        "date": "2026-11-26",
+        "note": "Checked the Open Graph definition of the object URL. Relative URL resolution and fragment-only equivalence follow the explicit Sonjoo policy, while an unrelated path or missing declaration exercises the anticipated adverse outcome."
+      }
+    },
+    {
+      "rule_id": "social-share-buttons",
+      "behavior": "Detect common outbound share-intent controls and recognized share widgets.",
+      "page_types": "Any HTML document",
+      "prerequisites": "A document collected for audit",
+      "kinds": [
+        "heuristic"
+      ],
+      "sources": [
+        {
+          "url": "https://ogp.me/",
+          "section": "Introduction, objects in a social graph",
+          "reviewed": "2026-11-26",
+          "basis": "recommendation"
+        },
+        {
+          "url": "https://publish.x.com/?url=https",
+          "section": "Share Button and published Web Intent markup",
+          "reviewed": "2026-11-26",
+          "basis": "observation"
+        }
+      ],
+      "evidence": "Distinct platforms and sampled URLs or widget type.",
+      "required_modes": [
+        "context"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "warn"
+          ]
+        },
+        "boundary": {
+          "outcomes": [
+            "warn",
+            "pass"
+          ]
+        },
+        "not-applicable": {
+          "exemption": "The signal is defined for all audited documents, including documents with no matching elements."
+        },
+        "unavailable": {
+          "exemption": "The required evidence is the supplied HTML or response header fields. A missing document prevents the page audit upstream."
+        }
+      },
+      "policy": "Two distinct known share destinations, or a known widget, satisfies the optional Sonjoo discoverability heuristic.",
+      "binary_defect_statuses": [
+        "warn"
+      ],
+      "review": {
+        "reviewer": "browser_rules",
+        "date": "2026-11-26",
+        "note": "Verified X Publish’s Web Intent sample and the explicit Sonjoo threshold. One provider with two distinct intents stays below the threshold, two providers satisfy it, a known widget qualifies, and a lookalike substring in another host’s query is insufficient."
+      }
+    },
+    {
+      "rule_id": "social-profiles",
+      "behavior": "Count recognized social profile links or structured sameAs links across distinct platforms.",
+      "page_types": "Any HTML document",
+      "prerequisites": "A document collected for audit",
+      "kinds": [
+        "heuristic"
+      ],
+      "sources": [
+        {
+          "url": "https://schema.org/sameAs",
+          "section": "URL of a reference page that unambiguously indicates the item's identity",
+          "reviewed": "2026-11-26",
+          "basis": "recommendation"
+        }
+      ],
+      "evidence": "Platform tally and concrete profile URLs.",
+      "required_modes": [
+        "context"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "warn"
+          ]
+        },
+        "boundary": {
+          "outcomes": [
+            "warn",
+            "pass"
+          ]
+        },
+        "not-applicable": {
+          "exemption": "The signal is defined for all audited documents, including documents with no matching elements."
+        },
+        "unavailable": {
+          "exemption": "The required evidence is the supplied HTML or response header fields. A missing document prevents the page audit upstream."
+        }
+      },
+      "policy": "Sonjoo treats three unique recognized networks as adequate social-profile discoverability. This is not a requirement to maintain three accounts.",
+      "binary_defect_statuses": [
+        "warn"
+      ],
+      "review": {
+        "reviewer": "browser_rules",
+        "date": "2026-11-26",
+        "note": "Reviewed the Schema.org sameAs identity-link contract and Sonjoo’s three-platform threshold. Individual account links and the structured Organization case qualify; Boolean controls suppress platform homepages and repeated links from the distinct count."
+      }
+    },
+    {
+      "rule_id": "social-og-image-size",
+      "behavior": "Compare positive declared Open Graph image dimensions for the primary image against that image's fetched header.",
+      "page_types": "Any HTML document",
+      "prerequisites": "Local share image with recognized header and an explicit dimension in metadata",
+      "kinds": [
+        "objective",
+        "conditional"
+      ],
+      "sources": [
+        {
+          "url": "https://ogp.me/",
+          "section": "Structured Properties, og:image:width and og:image:height",
+          "reviewed": "2026-11-26",
+          "basis": "requirement"
+        }
+      ],
+      "evidence": "Declared and actual width and height with the share image URL.",
+      "required_modes": [
+        "http"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "warn"
+          ]
+        },
+        "boundary": {
+          "outcomes": [
+            "warn",
+            "pass"
+          ]
+        },
+        "not-applicable": {
+          "outcomes": [
+            "not-measured"
+          ]
+        },
+        "unavailable": {
+          "outcomes": [
+            "not-measured"
+          ]
+        }
+      },
+      "binary_defect_statuses": [
+        "warn"
+      ],
+      "policy": "Use the first declared preview image according to Open Graph array precedence. Structured dimensions attach only to the image declaration that precedes them.",
+      "review": {
+        "reviewer": "browser_rules",
+        "date": "2026-11-26",
+        "note": "Checked the Open Graph Structured Properties and Arrays requirements. Confirmed fixture PNG widths and heights directly from IHDR bytes. The two-image controls assert the primary image remains paired with its own dimensions and avoids fetching irrelevant alternatives."
+      }
+    },
+    {
+      "rule_id": "social-og-image-reachable",
+      "behavior": "Verify the advertised share resource is reachable and assess the image's media type, dimensions and documented preview quality limits.",
+      "page_types": "Any HTML document",
+      "prerequisites": "Local HTTP asset is advertised by share metadata",
+      "kinds": [
+        "heuristic",
+        "advisory",
+        "conditional"
+      ],
+      "sources": [
+        {
+          "url": "https://ogp.me/",
+          "section": "Structured Properties for og:image",
+          "reviewed": "2026-11-26",
+          "basis": "recommendation"
+        }
+      ],
+      "evidence": "URL, response status, detected media dimensions, and rationale for failures or uncertainty.",
+      "required_modes": [
+        "http"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "fail"
+          ]
+        },
+        "boundary": {
+          "outcomes": [
+            "fail",
+            "warn",
+            "pass"
+          ]
+        },
+        "not-applicable": {
+          "outcomes": [
+            "not-measured"
+          ]
+        },
+        "unavailable": {
+          "outcomes": [
+            "not-measured"
+          ]
+        }
+      },
+      "policy": "For landscape images: minimum 600×315, recommended 1200×630 and aspect ratio 1.91 with a tolerance of five percent. Maximum 5 MiB. The rule is advisory.",
+      "binary_defect_statuses": [
+        "warn",
+        "fail"
+      ],
+      "review": {
+        "reviewer": "browser_rules",
+        "date": "2026-11-26",
+        "note": "Reviewed the Sonjoo size and ratio thresholds separately from the Open Graph syntax. Verified PNG IHDR sizes, calculated the 1.8145 to 2.0055 range, and checked the partial-response size headers below, at, and above 5 MiB. The controls exercise actual HTTP resource responses, unavailability and malformed image payloads."
+      }
+    },
+    {
+      "rule_id": "social-meta-multiple",
+      "behavior": "Warn when a social singleton property has conflicting declarations; preserve repeated values for defined Open Graph arrays.",
+      "page_types": "Any HTML document",
+      "prerequisites": "A document collected for audit",
+      "kinds": [
+        "heuristic",
+        "advisory"
+      ],
+      "sources": [
+        {
+          "url": "https://ogp.me/",
+          "section": "Arrays",
+          "reviewed": "2026-11-26",
+          "basis": "recommendation"
+        }
+      ],
+      "evidence": "Property names and distinct conflicting values.",
+      "required_modes": [
+        "context"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "warn"
+          ]
+        },
+        "boundary": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "not-applicable": {
+          "outcomes": [
+            "not-measured"
+          ]
+        },
+        "unavailable": {
+          "exemption": "The required evidence is the supplied HTML or response header fields. A missing document prevents the page audit upstream."
+        }
+      },
+      "policy": "Identify conflicts among declarations rather than treating identical duplicates or supported arrays as ambiguous.",
+      "binary_defect_statuses": [
+        "warn"
+      ],
+      "review": {
+        "reviewer": "browser_rules",
+        "date": "2026-11-26",
+        "note": "Checked the Open Graph Arrays section and the explicit Sonjoo singleton-conflict policy. Two image values remain valid, identical titles agree, conflicting titles report both observed values, and a document with no social declarations is not applicable."
+      }
+    },
+    {
+      "rule_id": "social-twitter-attribute",
+      "behavior": "Review X Card metadata for the preferred native name= syntax.",
+      "page_types": "Any HTML document",
+      "prerequisites": "A document collected for audit",
+      "kinds": [
+        "advisory",
+        "heuristic"
+      ],
+      "sources": [
+        {
+          "url": "https://github.com/xdevplatform/cards-player-samples/blob/main/player/page.html",
+          "section": "Official Player Card HTML sample in the document head",
+          "reviewed": "2026-11-26",
+          "basis": "observation"
+        }
+      ],
+      "evidence": "Count of correctly marked tags or list of incorrectly marked properties.",
+      "required_modes": [
+        "context"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "warn"
+          ]
+        },
+        "not-applicable": {
+          "outcomes": [
+            "not-measured"
+          ]
+        },
+        "boundary": {
+          "exemption": "The asserted behavior is categorical and has no additional numeric transition."
+        },
+        "unavailable": {
+          "exemption": "The required evidence is the supplied HTML or response header fields. A missing document prevents the page audit upstream."
+        }
+      },
+      "binary_defect_statuses": [
+        "warn"
+      ],
+      "policy": "Sonjoo recommends name= to match the official sample. A property= declaration raises an advisory markup finding, since a card parser may accept alternate attribute forms; the lab does not measure X Card rendering.",
+      "review": {
+        "reviewer": "browser_rules",
+        "date": "2026-11-26",
+        "note": "Checked the official Player Card source example, which uses name=. The reviewed contract describes a Sonjoo advisory syntax preference and does not make a claim about the service accepting other declarations."
+      }
+    },
+    {
+      "rule_id": "social-duplicate-og",
+      "behavior": "Compare share titles and descriptions across eligible crawl pages, excluding the current page and ineligible peers by default.",
+      "page_types": "Any HTML document",
+      "prerequisites": "A collected crawl with eligible peer pages and share metadata",
+      "kinds": [
+        "heuristic",
+        "advisory",
+        "conditional"
+      ],
+      "sources": [
+        {
+          "url": "https://ogp.me/",
+          "section": "Basic and Optional Metadata",
+          "reviewed": "2026-11-26",
+          "basis": "recommendation"
+        }
+      ],
+      "evidence": "Affected peer URLs and shared share title or description.",
+      "required_modes": [
+        "crawl"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "warn"
+          ]
+        },
+        "boundary": {
+          "outcomes": [
+            "pass",
+            "warn"
+          ]
+        },
+        "not-applicable": {
+          "outcomes": [
+            "not-measured"
+          ]
+        },
+        "unavailable": {
+          "outcomes": [
+            "not-measured"
+          ]
+        }
+      },
+      "policy": "Sonjoo recommends a distinct share title and description for each eligible page. Non-indexable and paginated pages are excluded unless the corresponding rule option is enabled.",
+      "binary_defect_statuses": [
+        "warn"
+      ],
+      "review": {
+        "reviewer": "browser_rules",
+        "date": "2026-11-26",
+        "note": "Reviewed eligible-peer policy against independent crawl graphs. Duplicate titles or descriptions identify the affected peer. Noindex and pagination comparisons each have default and explicit opt-in controls, and missing inputs remain unmeasured."
+      }
+    }
+  ],
+  "fixtures": {},
+  "cases": [
+    {
+      "case_id": "social-og-title.valid-property",
+      "rule_id": "social-og-title",
+      "intent": "healthy",
+      "scenario": "A correctly named nonempty Open Graph declaration supplies a readable value.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title><meta property=\"og:title\" content=\"راهنمای بازار میوه‌های تازه\"></head><body><main><h1>Validation workshop</h1><p>A locally hosted public guide to image and navigation behavior.</p></main></body></html>"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/found": true,
+          "/details/ogTitle": "راهنمای بازار میوه‌های تازه"
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "social-og-title.missing-property",
+      "rule_id": "social-og-title",
+      "intent": "defect",
+      "scenario": "No metadata supplies this property.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title></head><body><main><h1>Validation workshop</h1><p>A locally hosted public guide to image and navigation behavior.</p></main></body></html>"
+      },
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/found": false
+        },
+        "advisory": false,
+        "message_contains": "og:title"
+      }
+    },
+    {
+      "case_id": "social-og-title.empty-property",
+      "rule_id": "social-og-title",
+      "intent": "defect",
+      "scenario": "Whitespace-only property provides no content.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title><meta property=\"og:title\" content=\"  \"></head><body><main><h1>Validation workshop</h1><p>A locally hosted public guide to image and navigation behavior.</p></main></body></html>"
+      },
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/found": true,
+          "/details/empty": true
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "social-og-title.name-instead-of-property",
+      "rule_id": "social-og-title",
+      "intent": "boundary",
+      "scenario": "Correct value is supplied under name= rather than the OGP property attribute.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title><meta name=\"og:title\" content=\"راهنمای بازار میوه‌های تازه\"></head><body><main><h1>Validation workshop</h1><p>A locally hosted public guide to image and navigation behavior.</p></main></body></html>"
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/found": true,
+          "/details/ogTitle": "راهنمای بازار میوه‌های تازه",
+          "/details/attribute": "name"
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "social-og-description.valid-property",
+      "rule_id": "social-og-description",
+      "intent": "healthy",
+      "scenario": "A correctly named nonempty Open Graph declaration supplies a readable value.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title><meta property=\"og:description\" content=\"Apprenez à choisir les pêches mûres.\"></head><body><main><h1>Validation workshop</h1><p>A locally hosted public guide to image and navigation behavior.</p></main></body></html>"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/found": true,
+          "/details/ogDescription": "Apprenez à choisir les pêches mûres."
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "social-og-description.missing-property",
+      "rule_id": "social-og-description",
+      "intent": "defect",
+      "scenario": "No metadata supplies this property.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title></head><body><main><h1>Validation workshop</h1><p>A locally hosted public guide to image and navigation behavior.</p></main></body></html>"
+      },
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/found": false
+        },
+        "advisory": false,
+        "message_contains": "og:description"
+      }
+    },
+    {
+      "case_id": "social-og-description.empty-property",
+      "rule_id": "social-og-description",
+      "intent": "defect",
+      "scenario": "Whitespace-only property provides no content.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title><meta property=\"og:description\" content=\"  \"></head><body><main><h1>Validation workshop</h1><p>A locally hosted public guide to image and navigation behavior.</p></main></body></html>"
+      },
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/found": true,
+          "/details/empty": true
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "social-og-description.name-instead-of-property",
+      "rule_id": "social-og-description",
+      "intent": "boundary",
+      "scenario": "Correct value is supplied under name= rather than the OGP property attribute.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title><meta name=\"og:description\" content=\"Apprenez à choisir les pêches mûres.\"></head><body><main><h1>Validation workshop</h1><p>A locally hosted public guide to image and navigation behavior.</p></main></body></html>"
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/found": true,
+          "/details/ogDescription": "Apprenez à choisir les pêches mûres.",
+          "/details/attribute": "name"
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "social-og-image.valid-property",
+      "rule_id": "social-og-image",
+      "intent": "healthy",
+      "scenario": "A correctly named nonempty Open Graph declaration supplies a readable value.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title><meta property=\"og:image\" content=\"https://example.test/card.png\"></head><body><main><h1>Validation workshop</h1><p>A locally hosted public guide to image and navigation behavior.</p></main></body></html>"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/found": true,
+          "/details/ogImage": "https://example.test/card.png",
+          "/details/isValidUrl": true
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "social-og-image.missing-property",
+      "rule_id": "social-og-image",
+      "intent": "defect",
+      "scenario": "No metadata supplies this property.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title></head><body><main><h1>Validation workshop</h1><p>A locally hosted public guide to image and navigation behavior.</p></main></body></html>"
+      },
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/found": false
+        },
+        "advisory": false,
+        "message_contains": "og:image"
+      }
+    },
+    {
+      "case_id": "social-og-image.empty-property",
+      "rule_id": "social-og-image",
+      "intent": "defect",
+      "scenario": "Whitespace-only property provides no content.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title><meta property=\"og:image\" content=\"  \"></head><body><main><h1>Validation workshop</h1><p>A locally hosted public guide to image and navigation behavior.</p></main></body></html>"
+      },
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/found": true,
+          "/details/empty": true
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "social-og-image.name-instead-of-property",
+      "rule_id": "social-og-image",
+      "intent": "boundary",
+      "scenario": "Correct value is supplied under name= rather than the OGP property attribute.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title><meta name=\"og:image\" content=\"https://example.test/card.png\"></head><body><main><h1>Validation workshop</h1><p>A locally hosted public guide to image and navigation behavior.</p></main></body></html>"
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/found": true,
+          "/details/ogImage": "https://example.test/card.png",
+          "/details/isValidUrl": true,
+          "/details/attribute": "name"
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "social-og-image.relative-url",
+      "rule_id": "social-og-image",
+      "intent": "boundary",
+      "scenario": "A relative reference is not a valid absolute Open Graph identifier.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title><meta property=\"og:image\" content=\"/market\"></head><body><main><h1>Validation workshop</h1><p>A locally hosted public guide to image and navigation behavior.</p></main></body></html>"
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/ogImage": "/market",
+          "/details/isValidUrl": false
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "social-og-url.valid-property",
+      "rule_id": "social-og-url",
+      "intent": "healthy",
+      "scenario": "A correctly named nonempty Open Graph declaration supplies a readable value.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title><meta property=\"og:url\" content=\"https://example.test/market\"></head><body><main><h1>Validation workshop</h1><p>A locally hosted public guide to image and navigation behavior.</p></main></body></html>"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/found": true,
+          "/details/ogUrl": "https://example.test/market",
+          "/details/isValidUrl": true
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "social-og-url.missing-property",
+      "rule_id": "social-og-url",
+      "intent": "defect",
+      "scenario": "No metadata supplies this property.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title></head><body><main><h1>Validation workshop</h1><p>A locally hosted public guide to image and navigation behavior.</p></main></body></html>"
+      },
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/found": false
+        },
+        "advisory": false,
+        "message_contains": "og:url"
+      }
+    },
+    {
+      "case_id": "social-og-url.empty-property",
+      "rule_id": "social-og-url",
+      "intent": "defect",
+      "scenario": "Whitespace-only property provides no content.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title><meta property=\"og:url\" content=\"  \"></head><body><main><h1>Validation workshop</h1><p>A locally hosted public guide to image and navigation behavior.</p></main></body></html>"
+      },
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/found": true,
+          "/details/empty": true
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "social-og-url.name-instead-of-property",
+      "rule_id": "social-og-url",
+      "intent": "boundary",
+      "scenario": "Correct value is supplied under name= rather than the OGP property attribute.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title><meta name=\"og:url\" content=\"https://example.test/market\"></head><body><main><h1>Validation workshop</h1><p>A locally hosted public guide to image and navigation behavior.</p></main></body></html>"
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/found": true,
+          "/details/ogUrl": "https://example.test/market",
+          "/details/isValidUrl": true,
+          "/details/attribute": "name"
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "social-og-url.relative-url",
+      "rule_id": "social-og-url",
+      "intent": "boundary",
+      "scenario": "A relative reference is not a valid absolute Open Graph identifier.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title><meta property=\"og:url\" content=\"/market\"></head><body><main><h1>Validation workshop</h1><p>A locally hosted public guide to image and navigation behavior.</p></main></body></html>"
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/ogUrl": "/market",
+          "/details/isValidUrl": false
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "social-twitter-card.card-summary",
+      "rule_id": "social-twitter-card",
+      "intent": "healthy",
+      "scenario": "X defines the summary type.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title><meta name=\"twitter:card\" content=\"summary\"></head><body><main><h1>Validation workshop</h1><p>A locally hosted public guide to image and navigation behavior.</p></main></body></html>"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/twitterCard": "summary",
+          "/details/isValidType": true
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "social-twitter-card.card-summary-large-image",
+      "rule_id": "social-twitter-card",
+      "intent": "healthy",
+      "scenario": "X defines the summary_large_image type.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title><meta name=\"twitter:card\" content=\"summary_large_image\"></head><body><main><h1>Validation workshop</h1><p>A locally hosted public guide to image and navigation behavior.</p></main></body></html>"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/twitterCard": "summary_large_image",
+          "/details/isValidType": true
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "social-twitter-card.card-app",
+      "rule_id": "social-twitter-card",
+      "intent": "healthy",
+      "scenario": "X defines the app type.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title><meta name=\"twitter:card\" content=\"app\"></head><body><main><h1>Validation workshop</h1><p>A locally hosted public guide to image and navigation behavior.</p></main></body></html>"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/twitterCard": "app",
+          "/details/isValidType": true
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "social-twitter-card.card-player",
+      "rule_id": "social-twitter-card",
+      "intent": "healthy",
+      "scenario": "X defines the player type.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title><meta name=\"twitter:card\" content=\"player\"></head><body><main><h1>Validation workshop</h1><p>A locally hosted public guide to image and navigation behavior.</p></main></body></html>"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/twitterCard": "player",
+          "/details/isValidType": true
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "social-twitter-card.missing-card",
+      "rule_id": "social-twitter-card",
+      "intent": "defect",
+      "scenario": "No named card declaration selects an X Card type.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title></head><body><main><h1>Validation workshop</h1><p>A locally hosted public guide to image and navigation behavior.</p></main></body></html>"
+      },
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/found": false
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "social-twitter-card.unknown-card",
+      "rule_id": "social-twitter-card",
+      "intent": "defect",
+      "scenario": "A named card is present but its content is not a defined type.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title><meta name=\"twitter:card\" content=\"picture\"></head><body><main><h1>Validation workshop</h1><p>A locally hosted public guide to image and navigation behavior.</p></main></body></html>"
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/twitterCard": "picture",
+          "/details/isValidType": false
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "social-twitter-card.blank-card",
+      "rule_id": "social-twitter-card",
+      "intent": "boundary",
+      "scenario": "An empty content value supplies no type.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title><meta name=\"twitter:card\" content=\" \"></head><body><main><h1>Validation workshop</h1><p>A locally hosted public guide to image and navigation behavior.</p></main></body></html>"
+      },
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/found": true,
+          "/details/empty": true
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "social-og-url-canonical.same-object",
+      "rule_id": "social-og-url-canonical",
+      "intent": "healthy",
+      "scenario": "Both properties identify the same public object.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title><meta property=\"og:url\" content=\"https://example.test/market\"><link rel=\"canonical\" href=\"https://example.test/market\"></head><body><main><h1>Validation workshop</h1><p>A locally hosted public guide to image and navigation behavior.</p></main></body></html>"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/match": true,
+          "/details/canonical": "https://example.test/market",
+          "/details/ogUrl": "https://example.test/market"
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "social-og-url-canonical.relative-canonical",
+      "rule_id": "social-og-url-canonical",
+      "intent": "boundary",
+      "scenario": "A valid relative canonical URI points to the same object.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title><meta property=\"og:url\" content=\"https://example.test/market\"><link rel=\"canonical\" href=\"/market\"></head><body><main><h1>Validation workshop</h1><p>A locally hosted public guide to image and navigation behavior.</p></main></body></html>"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/match": true,
+          "/details/canonical": "/market",
+          "/details/ogUrl": "https://example.test/market"
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "social-og-url-canonical.different-object",
+      "rule_id": "social-og-url-canonical",
+      "intent": "defect",
+      "scenario": "The canonical HTML URL and share object URL identify separate routes.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title><meta property=\"og:url\" content=\"https://example.test/cart\"><link rel=\"canonical\" href=\"https://example.test/market\"></head><body><main><h1>Validation workshop</h1><p>A locally hosted public guide to image and navigation behavior.</p></main></body></html>"
+      },
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/match": false,
+          "/details/canonical": "https://example.test/market"
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "social-og-url-canonical.missing-og-url",
+      "rule_id": "social-og-url-canonical",
+      "intent": "defect",
+      "scenario": "The page declares its canonical URL without the matching Open Graph property.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title><link rel=\"canonical\" href=\"https://example.test/market\"></head><body><main><h1>Validation workshop</h1><p>A locally hosted public guide to image and navigation behavior.</p></main></body></html>"
+      },
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/hasCanonical": true,
+          "/details/hasOgUrl": false
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "social-og-url-canonical.missing-canonical",
+      "rule_id": "social-og-url-canonical",
+      "intent": "defect",
+      "scenario": "There is an Open Graph URL without an HTML canonical declaration.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title><meta property=\"og:url\" content=\"https://example.test/market\"></head><body><main><h1>Validation workshop</h1><p>A locally hosted public guide to image and navigation behavior.</p></main></body></html>"
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/hasCanonical": false,
+          "/details/hasOgUrl": true
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "social-og-url-canonical.both-missing",
+      "rule_id": "social-og-url-canonical",
+      "intent": "defect",
+      "scenario": "Neither canonical signal is provided.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title></head><body><main><h1>Validation workshop</h1><p>A locally hosted public guide to image and navigation behavior.</p></main></body></html>"
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/hasCanonical": false,
+          "/details/hasOgUrl": false
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "social-share-buttons.two-platforms",
+      "rule_id": "social-share-buttons",
+      "intent": "healthy",
+      "scenario": "Two established provider share intents are linked.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<a href=\"https://facebook.com/sharer/sharer.php\">Share on Facebook</a><a href=\"https://linkedin.com/shareArticle\">Share on LinkedIn</a>"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/platformCount": 2,
+          "/details/platforms": [
+            "Facebook",
+            "LinkedIn"
+          ]
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "social-share-buttons.no-share-controls",
+      "rule_id": "social-share-buttons",
+      "intent": "defect",
+      "scenario": "An article has only ordinary navigation links.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<a href=\"/market\">Market</a>"
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/hasShareButtons": false,
+          "/details/platformCount": 0
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "social-share-buttons.platforms-1",
+      "rule_id": "social-share-buttons",
+      "intent": "boundary",
+      "scenario": "Exactly 1 distinct provider share intents are present.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<a href=\"https://facebook.com/sharer/sharer.php\">Share on Facebook</a>"
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/platformCount": 1
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "social-share-buttons.platforms-2",
+      "rule_id": "social-share-buttons",
+      "intent": "boundary",
+      "scenario": "Exactly 2 distinct provider share intents are present.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<a href=\"https://facebook.com/sharer/sharer.php\">Share on Facebook</a><a href=\"https://linkedin.com/shareArticle\">Share on LinkedIn</a>"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/platformCount": 2
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "social-share-buttons.platforms-3",
+      "rule_id": "social-share-buttons",
+      "intent": "boundary",
+      "scenario": "Exactly 3 distinct provider share intents are present.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<a href=\"https://facebook.com/sharer/sharer.php\">Share on Facebook</a><a href=\"https://linkedin.com/shareArticle\">Share on LinkedIn</a><a href=\"https://www.reddit.com/submit\">Share on Reddit</a>"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/platformCount": 3
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "social-share-buttons.widget",
+      "rule_id": "social-share-buttons",
+      "intent": "healthy",
+      "scenario": "A recognized sharing integration is explicitly marked.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<div class=\"addtoany_share\"></div>"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/hasShareContainer": true
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "social-profiles.distinct-platforms",
+      "rule_id": "social-profiles",
+      "intent": "healthy",
+      "scenario": "A brand footer links to three distinct marked profiles.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<footer><a href=\"https://www.instagram.com/sonjoo_lab\">Instagram</a><a href=\"https://github.com/sonjoo-lab\">GitHub</a><a href=\"https://www.linkedin.com/company/sonjoo-lab\">LinkedIn</a></footer>"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/profileCount": 3
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "social-profiles.generic-homepage",
+      "rule_id": "social-profiles",
+      "intent": "defect",
+      "scenario": "A link to a provider homepage is not a brand profile.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<a href=\"https://www.instagram.com/\">Instagram</a>"
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/hasProfiles": false,
+          "/details/profileCount": 0
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "social-profiles.profiles-2",
+      "rule_id": "social-profiles",
+      "intent": "boundary",
+      "scenario": "Footer contains exactly 2 distinct platform profiles.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<footer><a href=\"https://www.instagram.com/sonjoo_lab\">Instagram</a><a href=\"https://github.com/sonjoo-lab\">GitHub</a><a href=\"https://www.instagram.com/sonjoo_lab\">Instagram</a></footer>"
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/profileCount": 2
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "social-profiles.profiles-3",
+      "rule_id": "social-profiles",
+      "intent": "boundary",
+      "scenario": "Footer contains exactly 3 distinct platform profiles.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<footer><a href=\"https://www.instagram.com/sonjoo_lab\">Instagram</a><a href=\"https://github.com/sonjoo-lab\">GitHub</a><a href=\"https://www.linkedin.com/company/sonjoo-lab\">LinkedIn</a><a href=\"https://www.instagram.com/sonjoo_lab\">Instagram</a></footer>"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/profileCount": 3
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "social-profiles.profiles-4",
+      "rule_id": "social-profiles",
+      "intent": "boundary",
+      "scenario": "Footer contains exactly 4 distinct platform profiles.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<footer><a href=\"https://www.instagram.com/sonjoo_lab\">Instagram</a><a href=\"https://github.com/sonjoo-lab\">GitHub</a><a href=\"https://www.linkedin.com/company/sonjoo-lab\">LinkedIn</a><a href=\"https://www.youtube.com/@sonjoo-lab\">YouTube</a><a href=\"https://www.instagram.com/sonjoo_lab\">Instagram</a></footer>"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/profileCount": 4
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "social-og-image-size.dimensions-match",
+      "rule_id": "social-og-image-size",
+      "intent": "healthy",
+      "scenario": "Valid local PNG has the same dimensions declared in metadata.",
+      "mode": "http",
+      "prerequisites": "Local share image with recognized header and an explicit dimension in metadata",
+      "input": {
+        "route": "/",
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title><meta property=\"og:image\" content=\"{{origin}}/card.png\"><meta property=\"og:image:width\" content=\"1200\"><meta property=\"og:image:height\" content=\"630\"></head><body></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/card.png": {
+            "status": 200,
+            "headers": [
+              [
+                "Content-Type",
+                "image/png"
+              ]
+            ],
+            "body_file": "share-1200x630.png"
+          }
+        }
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/declared/width": 1200,
+          "/details/declared/height": 630,
+          "/details/actual/width": 1200,
+          "/details/actual/height": 630
+        },
+        "advisory": false,
+        "requests": {
+          "/card.png": {
+            "min": 1
+          }
+        }
+      }
+    },
+    {
+      "case_id": "social-og-image-size.width-mismatch",
+      "rule_id": "social-og-image-size",
+      "intent": "defect",
+      "scenario": "Metadata promises one fewer pixel than the real PNG width.",
+      "mode": "http",
+      "prerequisites": "Local share image with recognized header and an explicit dimension in metadata",
+      "input": {
+        "route": "/",
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title><meta property=\"og:image\" content=\"{{origin}}/card.png\"><meta property=\"og:image:width\" content=\"1199\"><meta property=\"og:image:height\" content=\"630\"></head><body></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/card.png": {
+            "status": 200,
+            "headers": [
+              [
+                "Content-Type",
+                "image/png"
+              ]
+            ],
+            "body_file": "share-1200x630.png"
+          }
+        }
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/declared/width": 1199,
+          "/details/actual/width": 1200,
+          "/details/ogImage": "{{origin}}/card.png"
+        },
+        "advisory": false,
+        "requests": {
+          "/card.png": {
+            "min": 1
+          }
+        }
+      }
+    },
+    {
+      "case_id": "social-og-image-size.invalid-zero",
+      "rule_id": "social-og-image-size",
+      "intent": "boundary",
+      "scenario": "Zero is invalid for an image dimension.",
+      "mode": "http",
+      "prerequisites": "Local share image with recognized header and an explicit dimension in metadata",
+      "input": {
+        "route": "/",
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title><meta property=\"og:image\" content=\"{{origin}}/card.png\"><meta property=\"og:image:width\" content=\"0\"></head><body></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/card.png": {
+            "status": 200,
+            "headers": [
+              [
+                "Content-Type",
+                "image/png"
+              ]
+            ],
+            "body_file": "share-1200x630.png"
+          }
+        }
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/widthMeta": "0"
+        },
+        "advisory": false,
+        "requests": {
+          "/card.png": {
+            "min": 0,
+            "max": 0
+          }
+        }
+      }
+    },
+    {
+      "case_id": "social-og-image-size.no-size-metadata",
+      "rule_id": "social-og-image-size",
+      "intent": "not-applicable",
+      "scenario": "Optional dimension tags are omitted.",
+      "mode": "http",
+      "prerequisites": "Local share image with recognized header and an explicit dimension in metadata",
+      "input": {
+        "route": "/",
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title><meta property=\"og:image\" content=\"{{origin}}/card.png\"></head><body></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/card.png": {
+            "status": 200,
+            "headers": [
+              [
+                "Content-Type",
+                "image/png"
+              ]
+            ],
+            "body_file": "share-1200x630.png"
+          }
+        }
+      },
+      "expected": {
+        "status": "not-measured",
+        "evidence": {
+          "/details/pageUrl": "{{url}}"
+        },
+        "advisory": false,
+        "reason": "not-applicable",
+        "message_contains": "not declared",
+        "requests": {
+          "/card.png": {
+            "min": 0,
+            "max": 0
+          }
+        }
+      }
+    },
+    {
+      "case_id": "social-og-image-size.unreadable-image",
+      "rule_id": "social-og-image-size",
+      "intent": "unavailable",
+      "scenario": "The advertised PNG has no readable image header.",
+      "mode": "http",
+      "prerequisites": "Local share image with recognized header and an explicit dimension in metadata",
+      "input": {
+        "route": "/",
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title><meta property=\"og:image\" content=\"{{origin}}/card.png\"><meta property=\"og:image:width\" content=\"1200\"></head><body></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/card.png": {
+            "status": 200,
+            "body": "not really an image",
+            "headers": [
+              [
+                "Content-Type",
+                "image/png"
+              ]
+            ]
+          }
+        }
+      },
+      "expected": {
+        "status": "not-measured",
+        "evidence": {
+          "/details/ogImage": "{{origin}}/card.png"
+        },
+        "advisory": false,
+        "reason": "could-not-verify",
+        "requests": {
+          "/card.png": {
+            "min": 1
+          }
+        }
+      }
+    },
+    {
+      "case_id": "social-og-image-reachable.share-preview",
+      "rule_id": "social-og-image-reachable",
+      "intent": "healthy",
+      "scenario": "A valid 1200 by 630 PNG is advertised at a reachable local URL.",
+      "mode": "http",
+      "prerequisites": "Local HTTP asset is advertised by share metadata",
+      "input": {
+        "route": "/",
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title><meta property=\"og:image\" content=\"{{origin}}/card.png\"></head><body></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/card.png": {
+            "status": 200,
+            "headers": [
+              [
+                "Content-Type",
+                "image/png"
+              ]
+            ],
+            "body_file": "share-1200x630.png"
+          }
+        }
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/images/0/status": 200,
+          "/details/images/0/format": "png",
+          "/details/images/0/width": 1200,
+          "/details/images/0/height": 630
+        },
+        "advisory": true,
+        "requests": {
+          "/card.png": {
+            "min": 1
+          }
+        }
+      }
+    },
+    {
+      "case_id": "social-og-image-reachable.missing-resource",
+      "rule_id": "social-og-image-reachable",
+      "intent": "defect",
+      "scenario": "The advertised image endpoint returns HTTP 404.",
+      "mode": "http",
+      "prerequisites": "Local HTTP asset is advertised by share metadata",
+      "input": {
+        "route": "/",
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title><meta property=\"og:image\" content=\"{{origin}}/card.png\"></head><body></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/card.png": {
+            "status": 404,
+            "body": "Not found"
+          }
+        }
+      },
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/images/0/status": 404,
+          "/details/images/0/url": "{{origin}}/card.png"
+        },
+        "advisory": true,
+        "requests": {
+          "/card.png": {
+            "min": 1
+          }
+        }
+      }
+    },
+    {
+      "case_id": "social-og-image-reachable.non-image-resource",
+      "rule_id": "social-og-image-reachable",
+      "intent": "defect",
+      "scenario": "The advertised URL returns an ordinary HTML document.",
+      "mode": "http",
+      "prerequisites": "Local HTTP asset is advertised by share metadata",
+      "input": {
+        "route": "/",
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title><meta property=\"og:image\" content=\"{{origin}}/card.png\"></head><body></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/card.png": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title></head><body><main><h1>Validation workshop</h1><p>A locally hosted public guide to image and navigation behavior.</p></main></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          }
+        }
+      },
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/images/0/status": 200,
+          "/details/images/0/contentType": "text/html"
+        },
+        "advisory": true,
+        "requests": {
+          "/card.png": {
+            "min": 1
+          }
+        }
+      }
+    },
+    {
+      "case_id": "social-og-image-reachable.dimensions-599x315",
+      "rule_id": "social-og-image-reachable",
+      "intent": "boundary",
+      "scenario": "The PNG header reliably reports 599 by 315 pixels.",
+      "mode": "http",
+      "prerequisites": "Local HTTP asset is advertised by share metadata",
+      "input": {
+        "route": "/",
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title><meta property=\"og:image\" content=\"{{origin}}/card.png\"></head><body></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/card.png": {
+            "status": 200,
+            "headers": [
+              [
+                "Content-Type",
+                "image/png"
+              ]
+            ],
+            "body_file": "share-599x315.png"
+          }
+        }
+      },
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/images/0/width": 599,
+          "/details/images/0/height": 315
+        },
+        "advisory": true,
+        "requests": {
+          "/card.png": {
+            "min": 1
+          }
+        }
+      }
+    },
+    {
+      "case_id": "social-og-image-reachable.dimensions-600x315",
+      "rule_id": "social-og-image-reachable",
+      "intent": "boundary",
+      "scenario": "The PNG header reliably reports 600 by 315 pixels.",
+      "mode": "http",
+      "prerequisites": "Local HTTP asset is advertised by share metadata",
+      "input": {
+        "route": "/",
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title><meta property=\"og:image\" content=\"{{origin}}/card.png\"></head><body></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/card.png": {
+            "status": 200,
+            "headers": [
+              [
+                "Content-Type",
+                "image/png"
+              ]
+            ],
+            "body_file": "share-600x315.png"
+          }
+        }
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/images/0/width": 600,
+          "/details/images/0/height": 315
+        },
+        "advisory": true,
+        "requests": {
+          "/card.png": {
+            "min": 1
+          }
+        }
+      }
+    },
+    {
+      "case_id": "social-og-image-reachable.dimensions-601x315",
+      "rule_id": "social-og-image-reachable",
+      "intent": "boundary",
+      "scenario": "The PNG header reliably reports 601 by 315 pixels.",
+      "mode": "http",
+      "prerequisites": "Local HTTP asset is advertised by share metadata",
+      "input": {
+        "route": "/",
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title><meta property=\"og:image\" content=\"{{origin}}/card.png\"></head><body></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/card.png": {
+            "status": 200,
+            "headers": [
+              [
+                "Content-Type",
+                "image/png"
+              ]
+            ],
+            "body_file": "share-601x315.png"
+          }
+        }
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/images/0/width": 601,
+          "/details/images/0/height": 315
+        },
+        "advisory": true,
+        "requests": {
+          "/card.png": {
+            "min": 1
+          }
+        }
+      }
+    },
+    {
+      "case_id": "social-og-image-reachable.dimensions-1199x630",
+      "rule_id": "social-og-image-reachable",
+      "intent": "boundary",
+      "scenario": "The PNG header reliably reports 1199 by 630 pixels.",
+      "mode": "http",
+      "prerequisites": "Local HTTP asset is advertised by share metadata",
+      "input": {
+        "route": "/",
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title><meta property=\"og:image\" content=\"{{origin}}/card.png\"></head><body></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/card.png": {
+            "status": 200,
+            "headers": [
+              [
+                "Content-Type",
+                "image/png"
+              ]
+            ],
+            "body_file": "share-1199x630.png"
+          }
+        }
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/images/0/width": 1199,
+          "/details/images/0/height": 630
+        },
+        "advisory": true,
+        "requests": {
+          "/card.png": {
+            "min": 1
+          }
+        }
+      }
+    },
+    {
+      "case_id": "social-og-image-reachable.dimensions-1200x630",
+      "rule_id": "social-og-image-reachable",
+      "intent": "boundary",
+      "scenario": "The PNG header reliably reports 1200 by 630 pixels.",
+      "mode": "http",
+      "prerequisites": "Local HTTP asset is advertised by share metadata",
+      "input": {
+        "route": "/",
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title><meta property=\"og:image\" content=\"{{origin}}/card.png\"></head><body></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/card.png": {
+            "status": 200,
+            "headers": [
+              [
+                "Content-Type",
+                "image/png"
+              ]
+            ],
+            "body_file": "share-1200x630.png"
+          }
+        }
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/images/0/width": 1200,
+          "/details/images/0/height": 630
+        },
+        "advisory": true,
+        "requests": {
+          "/card.png": {
+            "min": 1
+          }
+        }
+      }
+    },
+    {
+      "case_id": "social-og-image-reachable.dimensions-1201x630",
+      "rule_id": "social-og-image-reachable",
+      "intent": "boundary",
+      "scenario": "The PNG header reliably reports 1201 by 630 pixels.",
+      "mode": "http",
+      "prerequisites": "Local HTTP asset is advertised by share metadata",
+      "input": {
+        "route": "/",
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title><meta property=\"og:image\" content=\"{{origin}}/card.png\"></head><body></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/card.png": {
+            "status": 200,
+            "headers": [
+              [
+                "Content-Type",
+                "image/png"
+              ]
+            ],
+            "body_file": "share-1201x630.png"
+          }
+        }
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/images/0/width": 1201,
+          "/details/images/0/height": 630
+        },
+        "advisory": true,
+        "requests": {
+          "/card.png": {
+            "min": 1
+          }
+        }
+      }
+    },
+    {
+      "case_id": "social-og-image-reachable.absent-advertisement",
+      "rule_id": "social-og-image-reachable",
+      "intent": "not-applicable",
+      "scenario": "No social image metadata names a resource.",
+      "mode": "http",
+      "prerequisites": "Local HTTP asset is advertised by share metadata",
+      "input": {
+        "route": "/",
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title></head><body></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/card.png": {
+            "status": 200,
+            "headers": [
+              [
+                "Content-Type",
+                "image/png"
+              ]
+            ],
+            "body_file": "share-1200x630.png"
+          }
+        }
+      },
+      "expected": {
+        "status": "not-measured",
+        "evidence": {
+          "/details/pageUrl": "{{url}}"
+        },
+        "advisory": true,
+        "reason": "not-applicable",
+        "message_contains": "No og:image",
+        "requests": {
+          "/card.png": {
+            "min": 0,
+            "max": 0
+          }
+        }
+      }
+    },
+    {
+      "case_id": "social-og-image-reachable.temporarily-unavailable",
+      "rule_id": "social-og-image-reachable",
+      "intent": "unavailable",
+      "scenario": "The local image service consistently returns 503.",
+      "mode": "http",
+      "prerequisites": "Local HTTP asset is advertised by share metadata",
+      "input": {
+        "route": "/",
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title><meta property=\"og:image\" content=\"{{origin}}/card.png\"></head><body></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/card.png": {
+            "status": 503,
+            "body": "try again later",
+            "headers": [
+              [
+                "Retry-After",
+                "0"
+              ]
+            ]
+          }
+        }
+      },
+      "expected": {
+        "status": "not-measured",
+        "evidence": {
+          "/details/images/0/status": 503
+        },
+        "advisory": true,
+        "reason": "could-not-verify",
+        "requests": {
+          "/card.png": {
+            "min": 1
+          }
+        }
+      }
+    },
+    {
+      "case_id": "social-meta-multiple.allowed-array",
+      "rule_id": "social-meta-multiple",
+      "intent": "healthy",
+      "scenario": "Two og:image values intentionally form an Open Graph image array.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title><meta property=\"og:title\" content=\"Market\"><meta property=\"og:image\" content=\"https://example.test/a.png\"><meta property=\"og:image\" content=\"https://example.test/b.png\"></head><body><main><h1>Validation workshop</h1><p>A locally hosted public guide to image and navigation behavior.</p></main></body></html>"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/properties": 2
+        },
+        "advisory": true
+      }
+    },
+    {
+      "case_id": "social-meta-multiple.conflicting-titles",
+      "rule_id": "social-meta-multiple",
+      "intent": "defect",
+      "scenario": "Two distinct values compete for the same title metadata.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title><meta property=\"og:title\" content=\"Marché\"><meta property=\"og:title\" content=\"Verger\"></head><body><main><h1>Validation workshop</h1><p>A locally hosted public guide to image and navigation behavior.</p></main></body></html>"
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/conflicting/0/property": "og:title",
+          "/details/conflicting/0/values": [
+            "Marché",
+            "Verger"
+          ]
+        },
+        "advisory": true
+      }
+    },
+    {
+      "case_id": "social-meta-multiple.repeated-identical-title",
+      "rule_id": "social-meta-multiple",
+      "intent": "boundary",
+      "scenario": "Equal declarations do not produce an ambiguous preview choice.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title><meta property=\"og:title\" content=\"Marché\"><meta property=\"og:title\" content=\"Marché\"></head><body><main><h1>Validation workshop</h1><p>A locally hosted public guide to image and navigation behavior.</p></main></body></html>"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/properties": 1
+        },
+        "advisory": true
+      }
+    },
+    {
+      "case_id": "social-meta-multiple.no-social-metadata",
+      "rule_id": "social-meta-multiple",
+      "intent": "not-applicable",
+      "scenario": "There are no applicable declarations.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title></head><body><main><h1>Validation workshop</h1><p>A locally hosted public guide to image and navigation behavior.</p></main></body></html>"
+      },
+      "expected": {
+        "status": "not-measured",
+        "evidence": {
+          "/details/pageUrl": "{{url}}"
+        },
+        "advisory": true,
+        "reason": "not-applicable",
+        "message_contains": "No Open Graph"
+      }
+    },
+    {
+      "case_id": "social-twitter-attribute.name-attribute",
+      "rule_id": "social-twitter-attribute",
+      "intent": "healthy",
+      "scenario": "A declared X Card uses name=.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title><meta name=\"twitter:card\" content=\"summary\"></head><body><main><h1>Validation workshop</h1><p>A locally hosted public guide to image and navigation behavior.</p></main></body></html>"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/tags": 1
+        },
+        "advisory": true
+      }
+    },
+    {
+      "case_id": "social-twitter-attribute.property-attribute",
+      "rule_id": "social-twitter-attribute",
+      "intent": "defect",
+      "scenario": "The X Card mistakenly uses the Open Graph property attribute.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title><meta property=\"twitter:card\" content=\"summary\"></head><body><main><h1>Validation workshop</h1><p>A locally hosted public guide to image and navigation behavior.</p></main></body></html>"
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/properties": [
+            "twitter:card"
+          ]
+        },
+        "advisory": true
+      }
+    },
+    {
+      "case_id": "social-twitter-attribute.no-card",
+      "rule_id": "social-twitter-attribute",
+      "intent": "not-applicable",
+      "scenario": "There are no X Card tags to assess.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title></head><body><main><h1>Validation workshop</h1><p>A locally hosted public guide to image and navigation behavior.</p></main></body></html>"
+      },
+      "expected": {
+        "status": "not-measured",
+        "evidence": {
+          "/details/pageUrl": "{{url}}"
+        },
+        "advisory": true,
+        "reason": "not-applicable",
+        "message_contains": "No Twitter card tags"
+      }
+    },
+    {
+      "case_id": "social-duplicate-og.distinct-titles",
+      "rule_id": "social-duplicate-og",
+      "intent": "healthy",
+      "scenario": "Both collected pages have independently descriptive titles.",
+      "mode": "crawl",
+      "prerequisites": "A collected crawl with eligible peer pages and share metadata",
+      "input": {
+        "route": "/",
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title><meta property=\"og:title\" content=\"Pear market\"></head><body><a href=\"/other\">Other market</a></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/other": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title><meta property=\"og:title\" content=\"Peach market\"></head><body><p>Other market article</p></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          }
+        },
+        "target_route": "/"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/pageUrl": "{{url}}"
+        },
+        "advisory": true,
+        "message_contains": "unique across the crawl",
+        "requests": {
+          "/other": {
+            "min": 1
+          }
+        }
+      }
+    },
+    {
+      "case_id": "social-duplicate-og.duplicate-titles",
+      "rule_id": "social-duplicate-og",
+      "intent": "defect",
+      "scenario": "A collected peer repeats the page share title.",
+      "mode": "crawl",
+      "prerequisites": "A collected crawl with eligible peer pages and share metadata",
+      "input": {
+        "route": "/",
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title><meta property=\"og:title\" content=\"Pear market\"></head><body><a href=\"/other\">Other market</a></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/other": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title><meta property=\"og:title\" content=\"Pear market\"></head><body><p>Other market article</p></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          }
+        },
+        "target_route": "/"
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/ogTitle": "Pear market",
+          "/details/sameTitleUrls/0": "{{origin}}/other"
+        },
+        "advisory": true,
+        "requests": {
+          "/other": {
+            "min": 1
+          }
+        }
+      }
+    },
+    {
+      "case_id": "social-duplicate-og.non-indexable-peer",
+      "rule_id": "social-duplicate-og",
+      "intent": "boundary",
+      "scenario": "A collected noindex peer does not enter the default duplicate comparison.",
+      "mode": "crawl",
+      "prerequisites": "A collected crawl with eligible peer pages and share metadata",
+      "input": {
+        "route": "/",
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title><meta property=\"og:title\" content=\"Pear market\"></head><body><a href=\"/other\">Other market</a></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/other": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title><meta property=\"og:title\" content=\"Pear market\"><meta name=\"robots\" content=\"noindex\"></head><body><p>Other market article</p></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          }
+        },
+        "target_route": "/"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/pageUrl": "{{url}}"
+        },
+        "advisory": true,
+        "message_contains": "unique across the crawl",
+        "requests": {
+          "/other": {
+            "min": 1
+          }
+        }
+      }
+    },
+    {
+      "case_id": "social-duplicate-og.include-non-indexable-peer",
+      "rule_id": "social-duplicate-og",
+      "intent": "boundary",
+      "scenario": "An explicit override includes that same noindex peer.",
+      "mode": "crawl",
+      "prerequisites": "A collected crawl with eligible peer pages and share metadata",
+      "input": {
+        "route": "/",
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title><meta property=\"og:title\" content=\"Pear market\"></head><body><a href=\"/other\">Other market</a></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/other": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title><meta property=\"og:title\" content=\"Pear market\"><meta name=\"robots\" content=\"noindex\"></head><body><p>Other market article</p></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          }
+        },
+        "target_route": "/"
+      },
+      "config": {
+        "rule_options": {
+          "social-duplicate-og": {
+            "include_non_indexable": true
+          }
+        }
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/sameTitleUrls/0": "{{origin}}/other"
+        },
+        "advisory": true,
+        "requests": {
+          "/other": {
+            "min": 1
+          }
+        }
+      }
+    },
+    {
+      "case_id": "social-duplicate-og.no-share-fields",
+      "rule_id": "social-duplicate-og",
+      "intent": "not-applicable",
+      "scenario": "The audited page has neither share title nor description.",
+      "mode": "crawl",
+      "prerequisites": "A collected crawl with eligible peer pages and share metadata",
+      "input": {
+        "route": "/",
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title></head><body><a href=\"/other\">Other market</a></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/other": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title><meta property=\"og:title\" content=\"Peach market\"></head><body><p>Other market article</p></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          }
+        },
+        "target_route": "/"
+      },
+      "expected": {
+        "status": "not-measured",
+        "evidence": {
+          "/details/pageUrl": "{{url}}"
+        },
+        "advisory": true,
+        "reason": "not-applicable",
+        "message_contains": "No og:title",
+        "requests": {
+          "/other": {
+            "min": 1
+          }
+        }
+      }
+    },
+    {
+      "case_id": "social-duplicate-og.single-context",
+      "rule_id": "social-duplicate-og",
+      "intent": "unavailable",
+      "scenario": "A synthetic page has appropriate share markup but no crawl peers.",
+      "mode": "context",
+      "prerequisites": "A collected crawl with eligible peer pages and share metadata",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title><meta property=\"og:title\" content=\"Pear market\"></head><body><main><h1>Validation workshop</h1><p>A locally hosted public guide to image and navigation behavior.</p></main></body></html>"
+      },
+      "expected": {
+        "status": "not-measured",
+        "evidence": {
+          "/details/pageUrl": "{{url}}"
+        },
+        "advisory": true,
+        "reason": "needs-crawl",
+        "message_contains": "Needs other pages"
+      }
+    },
+    {
+      "case_id": "social-og-title.body-only-property",
+      "rule_id": "social-og-title",
+      "intent": "defect",
+      "scenario": "A tag inside the body is outside the Open Graph metadata head.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title></head><body><main><p>Public market article</p><meta property=\"og:title\" content=\"Market\"></main></body></html>"
+      },
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/found": false
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "social-og-description.body-only-property",
+      "rule_id": "social-og-description",
+      "intent": "defect",
+      "scenario": "A tag inside the body is outside the Open Graph metadata head.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title></head><body><main><p>Public market article</p><meta property=\"og:description\" content=\"A local guide\"></main></body></html>"
+      },
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/found": false
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "social-og-image.body-only-property",
+      "rule_id": "social-og-image",
+      "intent": "defect",
+      "scenario": "A tag inside the body is outside the Open Graph metadata head.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title></head><body><main><p>Public market article</p><meta property=\"og:image\" content=\"https://example.test/card.png\"></main></body></html>"
+      },
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/found": false
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "social-og-url.body-only-property",
+      "rule_id": "social-og-url",
+      "intent": "defect",
+      "scenario": "A tag inside the body is outside the Open Graph metadata head.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title></head><body><main><p>Public market article</p><meta property=\"og:url\" content=\"https://example.test/market\"></main></body></html>"
+      },
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/found": false
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "social-og-url-canonical.fragment-equivalence",
+      "rule_id": "social-og-url-canonical",
+      "intent": "boundary",
+      "scenario": "Canonical and share URL point to the same document through different individual fragments.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title><meta property=\"og:url\" content=\"https://example.test/market#stalls\"><link rel=\"canonical\" href=\"https://example.test/market#hours\"></head><body><main><h1>Validation workshop</h1><p>A locally hosted public guide to image and navigation behavior.</p></main></body></html>"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/match": true,
+          "/details/canonical": "https://example.test/market#hours",
+          "/details/ogUrl": "https://example.test/market#stalls"
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "social-og-image-size.secondary-metadata-only",
+      "rule_id": "social-og-image-size",
+      "intent": "not-applicable",
+      "scenario": "Only the second image declares dimensions; its metadata must never apply to the primary preview.",
+      "mode": "http",
+      "prerequisites": "Local share image with recognized header and an explicit dimension in metadata",
+      "input": {
+        "route": "/",
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title><meta property=\"og:image\" content=\"{{origin}}/card.png\"><meta property=\"og:image\" content=\"{{origin}}/alternate.png\"><meta property=\"og:image:width\" content=\"600\"><meta property=\"og:image:height\" content=\"315\"></head><body></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/card.png": {
+            "status": 200,
+            "headers": [
+              [
+                "Content-Type",
+                "image/png"
+              ]
+            ],
+            "body_file": "share-1200x630.png"
+          },
+          "/alternate.png": {
+            "status": 200,
+            "headers": [
+              [
+                "Content-Type",
+                "image/png"
+              ]
+            ],
+            "body_file": "share-600x315.png"
+          }
+        }
+      },
+      "expected": {
+        "status": "not-measured",
+        "evidence": {
+          "/details/pageUrl": "{{url}}"
+        },
+        "advisory": false,
+        "reason": "not-applicable",
+        "message_contains": "not declared",
+        "requests": {
+          "/card.png": {
+            "min": 0,
+            "max": 0
+          },
+          "/alternate.png": {
+            "min": 0,
+            "max": 0
+          }
+        }
+      }
+    },
+    {
+      "case_id": "social-og-image-size.separate-image-metadata",
+      "rule_id": "social-og-image-size",
+      "intent": "boundary",
+      "scenario": "The primary and secondary image each declare separate dimensions; only the primary is compared and fetched.",
+      "mode": "http",
+      "prerequisites": "Local share image with recognized header and an explicit dimension in metadata",
+      "input": {
+        "route": "/",
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title><meta property=\"og:image\" content=\"{{origin}}/card.png\"><meta property=\"og:image:width\" content=\"1200\"><meta property=\"og:image:height\" content=\"630\"><meta property=\"og:image\" content=\"{{origin}}/alternate.png\"><meta property=\"og:image:width\" content=\"600\"><meta property=\"og:image:height\" content=\"315\"></head><body></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/card.png": {
+            "status": 200,
+            "headers": [
+              [
+                "Content-Type",
+                "image/png"
+              ]
+            ],
+            "body_file": "share-1200x630.png"
+          },
+          "/alternate.png": {
+            "status": 200,
+            "headers": [
+              [
+                "Content-Type",
+                "image/png"
+              ]
+            ],
+            "body_file": "share-600x315.png"
+          }
+        }
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/ogImage": "{{origin}}/card.png",
+          "/details/declared/width": 1200,
+          "/details/actual/width": 1200
+        },
+        "advisory": false,
+        "requests": {
+          "/card.png": {
+            "min": 1
+          },
+          "/alternate.png": {
+            "min": 0,
+            "max": 0
+          }
+        }
+      }
+    },
+    {
+      "case_id": "social-og-image-size.image-error-response",
+      "rule_id": "social-og-image-size",
+      "intent": "unavailable",
+      "scenario": "The server returns a PNG error document instead of a successful image resource.",
+      "mode": "http",
+      "prerequisites": "Local share image with recognized header and an explicit dimension in metadata",
+      "input": {
+        "route": "/",
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title><meta property=\"og:image\" content=\"{{origin}}/card.png\"><meta property=\"og:image:width\" content=\"1200\"></head><body></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/card.png": {
+            "status": 404,
+            "headers": [
+              [
+                "Content-Type",
+                "image/png"
+              ]
+            ],
+            "body_file": "share-1200x630.png"
+          }
+        }
+      },
+      "expected": {
+        "status": "not-measured",
+        "evidence": {
+          "/details/ogImage": "{{origin}}/card.png"
+        },
+        "advisory": false,
+        "reason": "could-not-verify",
+        "message_contains": "HTTP 404",
+        "requests": {
+          "/card.png": {
+            "min": 1
+          }
+        }
+      }
+    },
+    {
+      "case_id": "social-og-image-reachable.ratio-3628x2000",
+      "rule_id": "social-og-image-reachable",
+      "intent": "boundary",
+      "scenario": "Real PNG of 3628 by 2000 pixels tests the inclusive five-percent tolerance around 1.91:1.",
+      "mode": "http",
+      "prerequisites": "Local HTTP asset is advertised by share metadata",
+      "input": {
+        "route": "/",
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title><meta property=\"og:image\" content=\"{{origin}}/card.png\"></head><body></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/card.png": {
+            "status": 200,
+            "headers": [
+              [
+                "Content-Type",
+                "image/png"
+              ]
+            ],
+            "body_file": "share-3628x2000.png"
+          }
+        }
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/images/0/width": 3628,
+          "/details/images/0/height": 2000
+        },
+        "advisory": true,
+        "message_contains": "cards crop",
+        "requests": {
+          "/card.png": {
+            "min": 1
+          }
+        }
+      }
+    },
+    {
+      "case_id": "social-og-image-reachable.ratio-3629x2000",
+      "rule_id": "social-og-image-reachable",
+      "intent": "boundary",
+      "scenario": "Real PNG of 3629 by 2000 pixels tests the inclusive five-percent tolerance around 1.91:1.",
+      "mode": "http",
+      "prerequisites": "Local HTTP asset is advertised by share metadata",
+      "input": {
+        "route": "/",
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title><meta property=\"og:image\" content=\"{{origin}}/card.png\"></head><body></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/card.png": {
+            "status": 200,
+            "headers": [
+              [
+                "Content-Type",
+                "image/png"
+              ]
+            ],
+            "body_file": "share-3629x2000.png"
+          }
+        }
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/images/0/width": 3629,
+          "/details/images/0/height": 2000
+        },
+        "advisory": true,
+        "requests": {
+          "/card.png": {
+            "min": 1
+          }
+        }
+      }
+    },
+    {
+      "case_id": "social-og-image-reachable.ratio-3630x2000",
+      "rule_id": "social-og-image-reachable",
+      "intent": "boundary",
+      "scenario": "Real PNG of 3630 by 2000 pixels tests the inclusive five-percent tolerance around 1.91:1.",
+      "mode": "http",
+      "prerequisites": "Local HTTP asset is advertised by share metadata",
+      "input": {
+        "route": "/",
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title><meta property=\"og:image\" content=\"{{origin}}/card.png\"></head><body></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/card.png": {
+            "status": 200,
+            "headers": [
+              [
+                "Content-Type",
+                "image/png"
+              ]
+            ],
+            "body_file": "share-3630x2000.png"
+          }
+        }
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/images/0/width": 3630,
+          "/details/images/0/height": 2000
+        },
+        "advisory": true,
+        "requests": {
+          "/card.png": {
+            "min": 1
+          }
+        }
+      }
+    },
+    {
+      "case_id": "social-og-image-reachable.ratio-4010x2000",
+      "rule_id": "social-og-image-reachable",
+      "intent": "boundary",
+      "scenario": "Real PNG of 4010 by 2000 pixels tests the inclusive five-percent tolerance around 1.91:1.",
+      "mode": "http",
+      "prerequisites": "Local HTTP asset is advertised by share metadata",
+      "input": {
+        "route": "/",
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title><meta property=\"og:image\" content=\"{{origin}}/card.png\"></head><body></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/card.png": {
+            "status": 200,
+            "headers": [
+              [
+                "Content-Type",
+                "image/png"
+              ]
+            ],
+            "body_file": "share-4010x2000.png"
+          }
+        }
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/images/0/width": 4010,
+          "/details/images/0/height": 2000
+        },
+        "advisory": true,
+        "requests": {
+          "/card.png": {
+            "min": 1
+          }
+        }
+      }
+    },
+    {
+      "case_id": "social-og-image-reachable.ratio-4011x2000",
+      "rule_id": "social-og-image-reachable",
+      "intent": "boundary",
+      "scenario": "Real PNG of 4011 by 2000 pixels tests the inclusive five-percent tolerance around 1.91:1.",
+      "mode": "http",
+      "prerequisites": "Local HTTP asset is advertised by share metadata",
+      "input": {
+        "route": "/",
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title><meta property=\"og:image\" content=\"{{origin}}/card.png\"></head><body></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/card.png": {
+            "status": 200,
+            "headers": [
+              [
+                "Content-Type",
+                "image/png"
+              ]
+            ],
+            "body_file": "share-4011x2000.png"
+          }
+        }
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/images/0/width": 4011,
+          "/details/images/0/height": 2000
+        },
+        "advisory": true,
+        "requests": {
+          "/card.png": {
+            "min": 1
+          }
+        }
+      }
+    },
+    {
+      "case_id": "social-og-image-reachable.ratio-4012x2000",
+      "rule_id": "social-og-image-reachable",
+      "intent": "boundary",
+      "scenario": "Real PNG of 4012 by 2000 pixels tests the inclusive five-percent tolerance around 1.91:1.",
+      "mode": "http",
+      "prerequisites": "Local HTTP asset is advertised by share metadata",
+      "input": {
+        "route": "/",
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title><meta property=\"og:image\" content=\"{{origin}}/card.png\"></head><body></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/card.png": {
+            "status": 200,
+            "headers": [
+              [
+                "Content-Type",
+                "image/png"
+              ]
+            ],
+            "body_file": "share-4012x2000.png"
+          }
+        }
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/images/0/width": 4012,
+          "/details/images/0/height": 2000
+        },
+        "advisory": true,
+        "message_contains": "cards crop",
+        "requests": {
+          "/card.png": {
+            "min": 1
+          }
+        }
+      }
+    },
+    {
+      "case_id": "social-og-image-reachable.transfer-bytes-5242879",
+      "rule_id": "social-og-image-reachable",
+      "intent": "boundary",
+      "scenario": "An explicit partial-range response declares total resource size of 5242879 bytes.",
+      "mode": "http",
+      "prerequisites": "Local HTTP asset is advertised by share metadata",
+      "input": {
+        "route": "/",
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title><meta property=\"og:image\" content=\"{{origin}}/card.png\"></head><body></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/card.png": {
+            "status": 206,
+            "headers": [
+              [
+                "Content-Type",
+                "image/png"
+              ],
+              [
+                "Content-Range",
+                "bytes 0-3632/5242879"
+              ]
+            ],
+            "body_file": "share-1200x630.png"
+          }
+        }
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/images/0/bytes": 5242879,
+          "/details/images/0/status": 206
+        },
+        "advisory": true,
+        "requests": {
+          "/card.png": {
+            "min": 1
+          }
+        }
+      }
+    },
+    {
+      "case_id": "social-og-image-reachable.transfer-bytes-5242880",
+      "rule_id": "social-og-image-reachable",
+      "intent": "boundary",
+      "scenario": "An explicit partial-range response declares total resource size of 5242880 bytes.",
+      "mode": "http",
+      "prerequisites": "Local HTTP asset is advertised by share metadata",
+      "input": {
+        "route": "/",
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title><meta property=\"og:image\" content=\"{{origin}}/card.png\"></head><body></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/card.png": {
+            "status": 206,
+            "headers": [
+              [
+                "Content-Type",
+                "image/png"
+              ],
+              [
+                "Content-Range",
+                "bytes 0-3632/5242880"
+              ]
+            ],
+            "body_file": "share-1200x630.png"
+          }
+        }
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/images/0/bytes": 5242880,
+          "/details/images/0/status": 206
+        },
+        "advisory": true,
+        "requests": {
+          "/card.png": {
+            "min": 1
+          }
+        }
+      }
+    },
+    {
+      "case_id": "social-og-image-reachable.transfer-bytes-5242881",
+      "rule_id": "social-og-image-reachable",
+      "intent": "boundary",
+      "scenario": "An explicit partial-range response declares total resource size of 5242881 bytes.",
+      "mode": "http",
+      "prerequisites": "Local HTTP asset is advertised by share metadata",
+      "input": {
+        "route": "/",
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title><meta property=\"og:image\" content=\"{{origin}}/card.png\"></head><body></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/card.png": {
+            "status": 206,
+            "headers": [
+              [
+                "Content-Type",
+                "image/png"
+              ],
+              [
+                "Content-Range",
+                "bytes 0-3632/5242881"
+              ]
+            ],
+            "body_file": "share-1200x630.png"
+          }
+        }
+      },
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/images/0/bytes": 5242881,
+          "/details/images/0/status": 206
+        },
+        "advisory": true,
+        "requests": {
+          "/card.png": {
+            "min": 1
+          }
+        }
+      }
+    },
+    {
+      "case_id": "social-og-image-reachable.not-really-an-image",
+      "rule_id": "social-og-image-reachable",
+      "intent": "defect",
+      "scenario": "An image MIME field cannot establish image validity when returned bytes are unrelated text.",
+      "mode": "http",
+      "prerequisites": "Local HTTP asset is advertised by share metadata",
+      "input": {
+        "route": "/",
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title><meta property=\"og:image\" content=\"{{origin}}/card.png\"></head><body></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/card.png": {
+            "status": 200,
+            "body": "This is not image data",
+            "headers": [
+              [
+                "Content-Type",
+                "image/png"
+              ]
+            ]
+          }
+        }
+      },
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/images/0/status": 200,
+          "/details/images/0/format": "unknown",
+          "/details/images/0/contentType": "image/png"
+        },
+        "advisory": true,
+        "requests": {
+          "/card.png": {
+            "min": 1
+          }
+        }
+      }
+    },
+    {
+      "case_id": "social-share-buttons.one-platform-two-intents",
+      "rule_id": "social-share-buttons",
+      "intent": "boundary",
+      "scenario": "Two recognized Web Intent URLs for the same network count as one distinct sharing platform.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<a href=\"https://twitter.com/intent/tweet?url=https%3A%2F%2Fexample.test%2Fone\">Share market guide</a><a href=\"https://x.com/intent/tweet?url=https%3A%2F%2Fexample.test%2Ftwo\">Share stall directory</a>"
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/platformCount": 1,
+          "/details/platforms": [
+            "Twitter/X"
+          ]
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "social-share-buttons.provider-text-in-unrelated-url",
+      "rule_id": "social-share-buttons",
+      "intent": "defect",
+      "scenario": "A normal help-page URL includes a provider path only in its query text.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<a href=\"https://help.example.test/explainer?reference=facebook.com/sharer/sharer.php\">Share documentation</a>"
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/hasShareButtons": false,
+          "/details/platformCount": 0
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "social-profiles.organization-same-as",
+      "rule_id": "social-profiles",
+      "intent": "healthy",
+      "scenario": "Organization markup references three distinct platform profiles without visible footer links.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title><script type=\"application/ld+json\">{\"@context\": \"https://schema.org\", \"@type\": \"Organization\", \"name\": \"Produce Market Guild\", \"sameAs\": [\"https://www.instagram.com/sonjoo_lab\", \"https://github.com/sonjoo-lab\", \"https://www.linkedin.com/company/sonjoo-lab\"]}</script></head><body><main><h1>Validation workshop</h1><p>A locally hosted public guide to image and navigation behavior.</p></main></body></html>"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/profileCount": 3,
+          "/details/profiles/0/url": "https://www.instagram.com/sonjoo_lab",
+          "/details/profiles/1/url": "https://github.com/sonjoo-lab",
+          "/details/profiles/2/url": "https://www.linkedin.com/company/sonjoo-lab"
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "social-duplicate-og.duplicate-descriptions",
+      "rule_id": "social-duplicate-og",
+      "intent": "defect",
+      "scenario": "Unique page titles do not prevent a duplicate share-description finding.",
+      "mode": "crawl",
+      "prerequisites": "A collected crawl with eligible peer pages and share metadata",
+      "input": {
+        "route": "/",
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title><meta property=\"og:title\" content=\"Pear market\"><meta property=\"og:description\" content=\"Public produce guild's local market directory\"></head><body><a href=\"/other\">Other market</a></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/other": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title><meta property=\"og:title\" content=\"Peach market\"><meta property=\"og:description\" content=\"Public produce guild's local market directory\"></head><body><p>Peer market article</p></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          }
+        },
+        "target_route": "/"
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/ogDescription": "Public produce guild's local market directory",
+          "/details/sameDescriptionUrls/0": "{{origin}}/other"
+        },
+        "advisory": true,
+        "requests": {
+          "/other": {
+            "min": 1
+          }
+        }
+      }
+    },
+    {
+      "case_id": "social-duplicate-og.exclude-pagination",
+      "rule_id": "social-duplicate-og",
+      "intent": "boundary",
+      "scenario": "A collected later page in a sequence is excluded from the default comparison.",
+      "mode": "crawl",
+      "prerequisites": "A collected crawl with eligible peer pages and share metadata",
+      "input": {
+        "route": "/",
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title><meta property=\"og:title\" content=\"Pear market\"></head><body><a href=\"/other\">Other market</a></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/other": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title><meta property=\"og:title\" content=\"Pear market\"><link rel=\"prev\" href=\"/\"></head><body><p>Other market article</p></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          }
+        },
+        "target_route": "/"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/pageUrl": "{{url}}"
+        },
+        "advisory": true,
+        "message_contains": "unique across the crawl",
+        "requests": {
+          "/other": {
+            "min": 1
+          }
+        }
+      }
+    },
+    {
+      "case_id": "social-duplicate-og.include-pagination",
+      "rule_id": "social-duplicate-og",
+      "intent": "boundary",
+      "scenario": "The same duplicate on a later page is included by explicit configuration.",
+      "mode": "crawl",
+      "prerequisites": "A collected crawl with eligible peer pages and share metadata",
+      "input": {
+        "route": "/",
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title><meta property=\"og:title\" content=\"Pear market\"></head><body><a href=\"/other\">Other market</a></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/other": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title><meta property=\"og:title\" content=\"Pear market\"><link rel=\"prev\" href=\"/\"></head><body><p>Other market article</p></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          }
+        },
+        "target_route": "/"
+      },
+      "config": {
+        "rule_options": {
+          "social-duplicate-og": {
+            "include_paginated": true
+          }
+        }
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/sameTitleUrls/0": "{{origin}}/other"
+        },
+        "advisory": true,
+        "requests": {
+          "/other": {
+            "min": 1
+          }
+        }
+      }
+    },
+    {
+      "case_id": "social-og-url-canonical.trailing-slash-is-significant",
+      "rule_id": "social-og-url-canonical",
+      "intent": "boundary",
+      "scenario": "The two URLs differ by a path delimiter and can identify different HTTP resources.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title><meta property=\"og:url\" content=\"https://example.test/market/\"><link rel=\"canonical\" href=\"https://example.test/market\"></head><body><main><h1>Validation workshop</h1><p>A locally hosted public guide to image and navigation behavior.</p></main></body></html>"
+      },
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/match": false,
+          "/details/normalizedOgUrl": "https://example.test/market/",
+          "/details/normalizedCanonical": "https://example.test/market"
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "social-og-url-canonical.matching-invalid-strings",
+      "rule_id": "social-og-url-canonical",
+      "intent": "defect",
+      "scenario": "Identical strings containing an incomplete host cannot establish canonical URI equality.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title><meta property=\"og:url\" content=\"http://[\"><link rel=\"canonical\" href=\"http://[\"></head><body><main><h1>Validation workshop</h1><p>A locally hosted public guide to image and navigation behavior.</p></main></body></html>"
+      },
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/match": false,
+          "/details/invalidOgUrl": true,
+          "/details/invalidCanonical": true
+        },
+        "advisory": false
+      }
+    }
+  ]
+}

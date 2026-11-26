@@ -3,7 +3,7 @@
   "cases": [
     {
       "id": "content-mojibake",
-      "html": "<p>That\u00e2\u20ac\u2122s broken</p>",
+      "html": "<p>Thatâ€™s broken</p>",
       "url": "https://example.com/page",
       "expected": {
         "ruleId": "content-mojibake",
@@ -12,7 +12,7 @@
         "score": 0,
         "details": {
           "samples": [
-            "That\u00e2\u20ac\u2122s broken"
+            "Thatâ€™s broken"
           ],
           "recommendation": "Serve the HTML as UTF-8 and re-save the source as UTF-8. Typical corruption is a curly quote or accented letter decoded as Latin-1."
         }
@@ -203,7 +203,7 @@
       "expected": {
         "ruleId": "content-title-pixel-width",
         "status": "fail",
-        "message": "Title will be truncated in SERP: estimated 998px (max ~580px)",
+        "message": "Title exceeds Sonjoo’s estimated width budget: 998px (target 580px)",
         "score": 0,
         "details": {
           "title": "Long title with upper and lower case characters Long title with upper and lower case characters Long title with upper and lower case characters",
@@ -213,7 +213,7 @@
             "good": 580,
             "warn": 620
           },
-          "impact": "Truncated titles hide important keywords and reduce click-through rates in search results",
+          "impact": "Long titles may display partially depending on the search query and device",
           "recommendation": "Shorten the title to fit within 580px. Move the most important keywords to the beginning."
         }
       }
@@ -868,15 +868,17 @@
       "url": "https://example.com/page",
       "expected": {
         "ruleId": "social-og-url-canonical",
-        "status": "pass",
-        "message": "og:url matches canonical URL",
-        "score": 100,
+        "status": "fail",
+        "message": "og:url (https://example.com/page/) does not match canonical URL (https://example.com/page)",
+        "score": 0,
         "details": {
           "hasOgUrl": true,
           "hasCanonical": true,
           "ogUrl": "https://example.com/page/",
           "canonical": "https://example.com/page",
-          "match": true
+          "match": false,
+          "normalizedOgUrl": "https://example.com/page/",
+          "normalizedCanonical": "https://example.com/page"
         }
       }
     },

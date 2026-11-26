@@ -1,0 +1,4093 @@
+{
+  "version": 1,
+  "category": "security",
+  "contracts": [
+    {
+      "rule_id": "security-https",
+      "behavior": "Report whether the collected page URL has an HTTPS scheme.",
+      "page_types": "Any HTML document",
+      "prerequisites": "A document collected for audit",
+      "kinds": [
+        "objective"
+      ],
+      "sources": [
+        {
+          "url": "https://www.rfc-editor.org/rfc/rfc9110.html#section-4.2.2",
+          "section": "HTTPS URI scheme",
+          "reviewed": "2026-11-26",
+          "basis": "requirement"
+        }
+      ],
+      "evidence": "Collected URL and protocol.",
+      "required_modes": [
+        "context"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "fail"
+          ]
+        },
+        "boundary": {
+          "exemption": "The asserted behavior is categorical and has no additional numeric transition."
+        },
+        "not-applicable": {
+          "exemption": "The signal is defined for all audited documents, including documents with no matching elements."
+        },
+        "unavailable": {
+          "exemption": "The required evidence is the supplied HTML or response header fields. A missing document prevents the page audit upstream."
+        }
+      },
+      "binary_defect_statuses": [
+        "fail"
+      ],
+      "review": {
+        "reviewer": "browser_rules",
+        "date": "2026-11-26",
+        "note": "Checked RFC 9110’s HTTPS scheme definition. The cases assert the collected URL scheme and the corresponding hygiene classification without inferring TLS details from the URL."
+      }
+    },
+    {
+      "rule_id": "security-https-redirect",
+      "behavior": "Probe the HTTP counterpart for a redirect to an HTTPS URL.",
+      "page_types": "Any HTML document",
+      "prerequisites": "Local fixture provides an independent HEAD response for the HTTP entry",
+      "kinds": [
+        "heuristic",
+        "conditional"
+      ],
+      "sources": [
+        {
+          "url": "https://www.rfc-editor.org/rfc/rfc9110.html#section-15",
+          "section": "Redirection 3xx and Location",
+          "reviewed": "2026-11-26",
+          "basis": "recommendation"
+        }
+      ],
+      "evidence": "Status code and Location of the HTTP response.",
+      "required_modes": [
+        "http"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "fail"
+          ]
+        },
+        "boundary": {
+          "outcomes": [
+            "warn"
+          ]
+        },
+        "unavailable": {
+          "outcomes": [
+            "not-measured"
+          ]
+        },
+        "not-applicable": {
+          "exemption": "The signal is defined for all audited documents, including documents with no matching elements."
+        }
+      },
+      "policy": "A redirect is verified by inspecting its first Location value; HTTPS destinations are not contacted by this rule.",
+      "binary_defect_statuses": [
+        "warn",
+        "fail"
+      ],
+      "review": {
+        "reviewer": "browser_rules",
+        "date": "2026-11-26",
+        "note": "Reviewed RFC 9110 redirect response semantics and Sonjoo’s first Location probe scope. The local HTTP cases distinguish HTTPS and cleartext destinations, absent and malformed Locations, no redirect and unavailable probe evidence."
+      }
+    },
+    {
+      "rule_id": "security-hsts",
+      "behavior": "Validate HTTPS HSTS setting and flag lifetimes weaker than the Sonjoo recommendation.",
+      "page_types": "Any HTML document",
+      "prerequisites": "A document collected for audit",
+      "kinds": [
+        "heuristic"
+      ],
+      "sources": [
+        {
+          "url": "https://www.rfc-editor.org/rfc/rfc6797.html#section-6.1",
+          "section": "Strict-Transport-Security response header",
+          "reviewed": "2026-11-26",
+          "basis": "recommendation"
+        }
+      ],
+      "evidence": "HSTS max-age, subdomain and preload tokens.",
+      "required_modes": [
+        "context"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "fail"
+          ]
+        },
+        "boundary": {
+          "outcomes": [
+            "warn",
+            "pass",
+            "fail"
+          ]
+        },
+        "not-applicable": {
+          "outcomes": [
+            "warn"
+          ]
+        },
+        "unavailable": {
+          "exemption": "The required evidence is the supplied HTML or response header fields. A missing document prevents the page audit upstream."
+        }
+      },
+      "policy": "Sonjoo recommends at least one year (31,536,000 s). Invalid or missing directives fail. Zero disables HSTS and fails; short nonzero values warn. HSTS cannot be learned from HTTP.",
+      "binary_defect_statuses": [
+        "warn",
+        "fail"
+      ],
+      "review": {
+        "reviewer": "browser_rules",
+        "date": "2026-11-26",
+        "note": "Checked RFC 6797 syntax and zero-lifetime behavior. Fixtures cover a directive that expires immediately, positive short lifetimes, invalid or duplicate directives, the inclusive one-year policy boundary, and information sent over an ineligible HTTP response."
+      }
+    },
+    {
+      "rule_id": "security-csp",
+      "behavior": "Check for an enforced Content Security Policy with baseline directives or applicable fallback.",
+      "page_types": "HTML documents with observed HTTP response headers",
+      "prerequisites": "The collected response header fields are available. Meta-delivered policies are outside this response-header check.",
+      "kinds": [
+        "heuristic"
+      ],
+      "sources": [
+        {
+          "url": "https://www.w3.org/TR/CSP3/",
+          "section": "Policy delivery and fetch directive fallback",
+          "reviewed": "2026-11-26",
+          "basis": "recommendation"
+        }
+      ],
+      "evidence": "Directives, mode and omitted recommendations.",
+      "required_modes": [
+        "context"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "warn"
+          ]
+        },
+        "boundary": {
+          "outcomes": [
+            "warn"
+          ]
+        },
+        "not-applicable": {
+          "exemption": "The signal is defined for all audited documents, including documents with no matching elements."
+        },
+        "unavailable": {
+          "exemption": "The required evidence is the supplied HTML or response header fields. A missing document prevents the page audit upstream."
+        }
+      },
+      "policy": "Recommend default, script, style and image scope plus frame protection. Report-only is advisory and does not enforce these restrictions.",
+      "binary_defect_statuses": [
+        "warn"
+      ],
+      "review": {
+        "reviewer": "browser_rules",
+        "date": "2026-11-26",
+        "note": "Checked the CSP distinction between enforced and report-only response headers and the independent frame-ancestors directive. The fixtures exercise a complete baseline, missing frame protection, report-only and omitted policy."
+      }
+    },
+    {
+      "rule_id": "security-x-frame-options",
+      "behavior": "Review whether the response provides a valid explicit frame policy via X-Frame-Options or CSP frame-ancestors.",
+      "page_types": "Any HTML document",
+      "prerequisites": "A document collected for audit",
+      "kinds": [
+        "heuristic"
+      ],
+      "sources": [
+        {
+          "url": "https://www.rfc-editor.org/rfc/rfc7034.html#section-2",
+          "section": "X-Frame-Options header field",
+          "reviewed": "2026-11-26",
+          "basis": "recommendation"
+        }
+      ],
+      "evidence": "Header value, effective CSP directive presence.",
+      "required_modes": [
+        "context"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "fail"
+          ]
+        },
+        "boundary": {
+          "outcomes": [
+            "warn"
+          ]
+        },
+        "not-applicable": {
+          "exemption": "The signal is defined for all audited documents, including documents with no matching elements."
+        },
+        "unavailable": {
+          "exemption": "The required evidence is the supplied HTML or response header fields. A missing document prevents the page audit upstream."
+        }
+      },
+      "policy": "DENY and SAMEORIGIN pass, obsolete ALLOW-FROM warns, invalid or absent protection fails.",
+      "binary_defect_statuses": [
+        "warn",
+        "fail"
+      ],
+      "review": {
+        "reviewer": "browser_rules",
+        "date": "2026-11-26",
+        "note": "Checked the RFC 7034 values and CSP frame-ancestors relationship. The controls distinguish valid policies, an obsolete value and malformed, missing or misleading substrings in an unrelated CSP directive."
+      }
+    },
+    {
+      "rule_id": "security-x-content-type-options",
+      "behavior": "Check for nosniff in the X-Content-Type-Options response field.",
+      "page_types": "Any HTML document",
+      "prerequisites": "A document collected for audit",
+      "kinds": [
+        "objective"
+      ],
+      "sources": [
+        {
+          "url": "https://fetch.spec.whatwg.org/#x-content-type-options-header",
+          "section": "X-Content-Type-Options header",
+          "reviewed": "2026-11-26",
+          "basis": "requirement"
+        }
+      ],
+      "evidence": "HTTP field value or affected URL.",
+      "required_modes": [
+        "context"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "fail"
+          ]
+        },
+        "boundary": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "not-applicable": {
+          "exemption": "The signal is defined for all audited documents, including documents with no matching elements."
+        },
+        "unavailable": {
+          "exemption": "The required evidence is the supplied HTML or response header fields. A missing document prevents the page audit upstream."
+        }
+      },
+      "binary_defect_statuses": [
+        "fail"
+      ],
+      "review": {
+        "reviewer": "browser_rules",
+        "date": "2026-11-26",
+        "note": "Checked Fetch’s X-Content-Type-Options parsing. The fixtures distinguish nosniff case-insensitively from the absent field and a different token."
+      }
+    },
+    {
+      "rule_id": "security-external-links",
+      "behavior": "Review explicit opener policy on external new-window anchors.",
+      "page_types": "Any HTML document",
+      "prerequisites": "A document collected for audit",
+      "kinds": [
+        "heuristic"
+      ],
+      "sources": [
+        {
+          "url": "https://html.spec.whatwg.org/multipage/links.html#link-type-noopener",
+          "section": "Link type noopener",
+          "reviewed": "2026-11-26",
+          "basis": "recommendation"
+        }
+      ],
+      "evidence": "Source href and sampled opener relation flags.",
+      "required_modes": [
+        "context"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "warn"
+          ]
+        },
+        "not-applicable": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "boundary": {
+          "exemption": "The asserted behavior is categorical and has no additional numeric transition."
+        },
+        "unavailable": {
+          "exemption": "The required evidence is the supplied HTML or response header fields. A missing document prevents the page audit upstream."
+        }
+      },
+      "policy": "Sonjoo prefers explicit noopener or noreferrer for cross-site target=_blank markup. Modern browsers generally default _blank anchors to noopener, so absence alone is a warning for compatibility and clarity.",
+      "binary_defect_statuses": [
+        "warn"
+      ]
+    },
+    {
+      "rule_id": "security-form-https",
+      "behavior": "Find form submissions whose resolved action would transmit data through HTTP.",
+      "page_types": "Any HTML document",
+      "prerequisites": "A document collected for audit",
+      "kinds": [
+        "heuristic"
+      ],
+      "sources": [
+        {
+          "url": "https://www.w3.org/TR/mixed-content/#form-submission",
+          "section": "Form submission",
+          "reviewed": "2026-11-26",
+          "basis": "recommendation"
+        }
+      ],
+      "evidence": "Action, submission method and source page scheme.",
+      "required_modes": [
+        "context"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "fail"
+          ]
+        },
+        "boundary": {
+          "outcomes": [
+            "warn"
+          ]
+        },
+        "not-applicable": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "unavailable": {
+          "exemption": "The required evidence is the supplied HTML or response header fields. A missing document prevents the page audit upstream."
+        }
+      },
+      "policy": "Group form-level action checks by method. Cleartext POST fails and other cleartext actions warn. A relative action inherits the actual document URL's scheme.",
+      "binary_defect_statuses": [
+        "warn",
+        "fail"
+      ],
+      "review": {
+        "reviewer": "browser_rules",
+        "date": "2026-11-26",
+        "note": "Checked the Mixed Content form-submission distinction and the explicit Sonjoo method policy. The examples cover relative action resolution under both schemes, explicit cleartext, and the absence of forms."
+      }
+    },
+    {
+      "rule_id": "security-mixed-content",
+      "behavior": "Detect insecure HTTP subresource references from HTTPS documents and distinguish active resource classes.",
+      "page_types": "Any HTML document",
+      "prerequisites": "A document collected for audit",
+      "kinds": [
+        "heuristic"
+      ],
+      "sources": [
+        {
+          "url": "https://www.w3.org/TR/mixed-content/",
+          "section": "Upgradable and blockable content",
+          "reviewed": "2026-11-26",
+          "basis": "recommendation"
+        }
+      ],
+      "evidence": "Affected resource URLs/types and active-resource classification.",
+      "required_modes": [
+        "context"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "fail"
+          ]
+        },
+        "boundary": {
+          "outcomes": [
+            "warn",
+            "fail"
+          ]
+        },
+        "not-applicable": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "unavailable": {
+          "exemption": "The required evidence is the supplied HTML or response header fields. A missing document prevents the page audit upstream."
+        }
+      },
+      "policy": "Active references such as scripts and frames fail, while image/audio/video alone warn. Only scoped HTML subresources are claimed.",
+      "binary_defect_statuses": [
+        "warn",
+        "fail"
+      ],
+      "review": {
+        "reviewer": "browser_rules",
+        "date": "2026-11-26",
+        "note": "Checked the specification’s distinction between blockable and upgradeable classes. The static fixtures separate active script and passive image indicators, scheme case, and HTTP pages outside the check."
+      }
+    },
+    {
+      "rule_id": "security-permissions-policy",
+      "behavior": "Check for current Permissions-Policy syntax and warn on missing or legacy-only policy.",
+      "page_types": "Any HTML document",
+      "prerequisites": "A document collected for audit",
+      "kinds": [
+        "heuristic"
+      ],
+      "sources": [
+        {
+          "url": "https://www.w3.org/TR/permissions-policy-1/#permissions-policy-http-header-field",
+          "section": "Permissions-Policy HTTP Header Field",
+          "reviewed": "2026-11-26",
+          "basis": "recommendation"
+        }
+      ],
+      "evidence": "Feature names and field source.",
+      "required_modes": [
+        "context"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "warn"
+          ]
+        },
+        "not-applicable": {
+          "exemption": "The signal is defined for all audited documents, including documents with no matching elements."
+        },
+        "unavailable": {
+          "exemption": "The required evidence is the supplied HTML or response header fields. A missing document prevents the page audit upstream."
+        },
+        "boundary": {
+          "outcomes": [
+            "warn"
+          ]
+        }
+      },
+      "policy": "Presence of named declarations is a baseline private-feature hygiene signal. This does not verify the efficacy of every allowlist.",
+      "binary_defect_statuses": [
+        "warn"
+      ],
+      "review": {
+        "reviewer": "browser_rules",
+        "date": "2026-11-26",
+        "note": "Checked the Permissions Policy response-header syntax against the heuristic’s declared named-feature scope. The cases distinguish valid declarations, empty and malformed syntax, a legacy field and no field."
+      }
+    },
+    {
+      "rule_id": "security-referrer-policy",
+      "behavior": "Recognize current referrer policy tokens and warn on invalid or overly permissive policy.",
+      "page_types": "Any HTML document",
+      "prerequisites": "A document collected for audit",
+      "kinds": [
+        "heuristic"
+      ],
+      "sources": [
+        {
+          "url": "https://www.w3.org/TR/referrer-policy/",
+          "section": "Delivery and policy tokens",
+          "reviewed": "2026-11-26",
+          "basis": "recommendation"
+        }
+      ],
+      "evidence": "Policy source, effective policy, and recommendation status.",
+      "required_modes": [
+        "context"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "warn"
+          ]
+        },
+        "boundary": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "not-applicable": {
+          "exemption": "The signal is defined for all audited documents, including documents with no matching elements."
+        },
+        "unavailable": {
+          "exemption": "The required evidence is the supplied HTML or response header fields. A missing document prevents the page audit upstream."
+        }
+      },
+      "policy": "Warn when missing, unsupported, or unsafe-url. The final recognized header token supports ordered fallbacks.",
+      "binary_defect_statuses": [
+        "warn"
+      ],
+      "review": {
+        "reviewer": "browser_rules",
+        "date": "2026-11-26",
+        "note": "Checked the Referrer Policy parsing and meta declaration guidance. The fixtures isolate the last recognized fallback with a trailing unknown value and check a permissive token, no policy and standalone metadata."
+      }
+    },
+    {
+      "rule_id": "security-leaked-secrets",
+      "behavior": "Flag explicitly recognized credential-shaped markers in public markup without exposing matched credential text in evidence.",
+      "page_types": "Any HTML document",
+      "prerequisites": "A document collected for audit",
+      "kinds": [
+        "heuristic"
+      ],
+      "sources": [
+        {
+          "url": "https://docs.github.com/en/code-security/secret-scanning/about-secret-scanning",
+          "section": "Potential secret exposures",
+          "reviewed": "2026-11-26",
+          "basis": "recommendation"
+        }
+      ],
+      "evidence": "Matched type, redacted token, and sanitized context.",
+      "required_modes": [
+        "context"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "fail"
+          ]
+        },
+        "boundary": {
+          "outcomes": [
+            "fail"
+          ]
+        },
+        "not-applicable": {
+          "exemption": "The signal is defined for all audited documents, including documents with no matching elements."
+        },
+        "unavailable": {
+          "exemption": "The required evidence is the supplied HTML or response header fields. A missing document prevents the page audit upstream."
+        }
+      },
+      "policy": "Static pattern matching produces review signals only. No value is tested with an external provider, and matching secrets must remain redacted even in adjacent context.",
+      "binary_defect_statuses": [
+        "fail"
+      ]
+    },
+    {
+      "rule_id": "security-password-http",
+      "behavior": "Identify password inputs embedded in HTTP documents.",
+      "page_types": "Any HTML document",
+      "prerequisites": "A document collected for audit",
+      "kinds": [
+        "heuristic"
+      ],
+      "sources": [
+        {
+          "url": "https://www.w3.org/TR/secure-contexts/",
+          "section": "Potentially trustworthy origins",
+          "reviewed": "2026-11-26",
+          "basis": "recommendation"
+        }
+      ],
+      "evidence": "Password input count and page transport scheme.",
+      "required_modes": [
+        "context"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "fail"
+          ]
+        },
+        "not-applicable": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "boundary": {
+          "exemption": "The asserted behavior is categorical and has no additional numeric transition."
+        },
+        "unavailable": {
+          "exemption": "The required evidence is the supplied HTML or response header fields. A missing document prevents the page audit upstream."
+        }
+      },
+      "policy": "The source document is itself sensitive. Form action protocol is checked independently.",
+      "binary_defect_statuses": [
+        "fail"
+      ],
+      "review": {
+        "reviewer": "browser_rules",
+        "date": "2026-11-26",
+        "note": "Checked HTTPS trust guidance. The inputs isolate whether a password control is delivered in a cleartext document and show a cleartext document without that control."
+      }
+    },
+    {
+      "rule_id": "security-protocol-relative",
+      "behavior": "Flag network-path references in subresources as potential scheme inheritance review.",
+      "page_types": "Any HTML document",
+      "prerequisites": "A document collected for audit",
+      "kinds": [
+        "heuristic"
+      ],
+      "sources": [
+        {
+          "url": "https://www.rfc-editor.org/rfc/rfc3986.html#section-4.2",
+          "section": "Relative Reference",
+          "reviewed": "2026-11-26",
+          "basis": "recommendation"
+        }
+      ],
+      "evidence": "Affected tag and reference count.",
+      "required_modes": [
+        "context"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "warn"
+          ]
+        },
+        "boundary": {
+          "outcomes": [
+            "warn"
+          ]
+        },
+        "not-applicable": {
+          "exemption": "The signal is defined for all audited documents, including documents with no matching elements."
+        },
+        "unavailable": {
+          "exemption": "The required evidence is the supplied HTML or response header fields. A missing document prevents the page audit upstream."
+        }
+      },
+      "policy": "Network-path references inherit document scheme; Sonjoo prefers explicit HTTPS for externally hosted assets.",
+      "binary_defect_statuses": [
+        "warn"
+      ],
+      "review": {
+        "reviewer": "browser_rules",
+        "date": "2026-11-26",
+        "note": "Checked RFC 3986’s network-path resolution. The static check reports a potential inheritance signal in a resource URL or srcset and accepts an explicit HTTPS resource."
+      }
+    },
+    {
+      "rule_id": "security-ssl-expiry",
+      "behavior": "Determine TLS peer certificate validity and remaining lifetime from the peer certificate's validity interval.",
+      "page_types": "Any HTML document",
+      "prerequisites": "Verified TLS peer metadata from the production fetcher",
+      "kinds": [
+        "objective"
+      ],
+      "sources": [
+        {
+          "url": "https://www.rfc-editor.org/rfc/rfc5280.html#section-4.1.2.5",
+          "section": "TLS certificate or handshake observation",
+          "reviewed": "2026-11-26",
+          "basis": "requirement"
+        }
+      ],
+      "evidence": "Actual certificate validity values or negotiated protocol, plus explicit unavailable reason.",
+      "required_modes": [
+        "context"
+      ],
+      "intents": {
+        "healthy": {
+          "exemption": "The production fetcher has no peer metadata for a valid-certificate or modern handshake fixture."
+        },
+        "defect": {
+          "exemption": "The production fetcher has no peer metadata for an expiring certificate or deprecated negotiated handshake fixture."
+        },
+        "boundary": {
+          "exemption": "The underlying certificate lifetime or negotiated protocol is not available to this rule."
+        },
+        "not-applicable": {
+          "outcomes": [
+            "not-measured"
+          ]
+        },
+        "unavailable": {
+          "outcomes": [
+            "not-measured"
+          ]
+        }
+      },
+      "known_gaps": [
+        "The production HTTP collector does not expose verified TLS peer validity or negotiated protocol. HSTS is intentionally excluded as a substitute for those measurements."
+      ]
+    },
+    {
+      "rule_id": "security-ssl-protocol",
+      "behavior": "Determine the negotiated TLS version from handshake metadata and grade against the supported transport policy.",
+      "page_types": "Any HTML document",
+      "prerequisites": "Verified TLS peer metadata from the production fetcher",
+      "kinds": [
+        "objective"
+      ],
+      "sources": [
+        {
+          "url": "https://www.rfc-editor.org/rfc/rfc8446.html#section-4.2.1",
+          "section": "TLS certificate or handshake observation",
+          "reviewed": "2026-11-26",
+          "basis": "requirement"
+        }
+      ],
+      "evidence": "Actual certificate validity values or negotiated protocol, plus explicit unavailable reason.",
+      "required_modes": [
+        "context"
+      ],
+      "intents": {
+        "healthy": {
+          "exemption": "The production fetcher has no peer metadata for a valid-certificate or modern handshake fixture."
+        },
+        "defect": {
+          "exemption": "The production fetcher has no peer metadata for an expiring certificate or deprecated negotiated handshake fixture."
+        },
+        "boundary": {
+          "exemption": "The underlying certificate lifetime or negotiated protocol is not available to this rule."
+        },
+        "not-applicable": {
+          "outcomes": [
+            "not-measured"
+          ]
+        },
+        "unavailable": {
+          "outcomes": [
+            "not-measured"
+          ]
+        }
+      },
+      "known_gaps": [
+        "The production HTTP collector does not expose verified TLS peer validity or negotiated protocol. HSTS is intentionally excluded as a substitute for those measurements."
+      ]
+    },
+    {
+      "rule_id": "security-cookie-flags",
+      "behavior": "Review Secure, HttpOnly and SameSite attributes, distinguish browser rejection from softer missing controls.",
+      "page_types": "Any HTML document",
+      "prerequisites": "HTTP fixture sends local Set-Cookie responses; HTTPS-specific checks have synthetic captured inputs",
+      "kinds": [
+        "heuristic",
+        "conditional"
+      ],
+      "sources": [
+        {
+          "url": "https://httpwg.org/http-extensions/draft-ietf-httpbis-rfc6265bis.html",
+          "section": "The Secure, HttpOnly and SameSite attributes",
+          "reviewed": "2026-11-26",
+          "basis": "recommendation"
+        }
+      ],
+      "evidence": "Cookie names and flag counts without exposing cookie values.",
+      "required_modes": [
+        "http"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "fail"
+          ]
+        },
+        "boundary": {
+          "outcomes": [
+            "warn"
+          ]
+        },
+        "not-applicable": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "unavailable": {
+          "outcomes": [
+            "not-measured"
+          ]
+        }
+      },
+      "policy": "HttpOnly is expected for session-like names; insecure SameSite=None fails and absent SameSite warns.",
+      "binary_defect_statuses": [
+        "warn",
+        "fail"
+      ],
+      "review": {
+        "reviewer": "browser_rules",
+        "date": "2026-11-26",
+        "note": "Checked the observed Set-Cookie attributes and Sonjoo’s session-name policy. The local responses separately remove HttpOnly and SameSite, test SameSite=None without Secure and verify no-cookie and unavailable states."
+      }
+    },
+    {
+      "rule_id": "security-cookie-lifetime",
+      "behavior": "Report persistent cookie lifetimes that exceed the documented browser cap.",
+      "page_types": "Any HTML document",
+      "prerequisites": "Local fixture provides deterministic Max-Age values",
+      "kinds": [
+        "heuristic",
+        "conditional"
+      ],
+      "sources": [
+        {
+          "url": "https://developer.chrome.com/blog/cookie-max-age-expires",
+          "section": "Chrome cookie expiration limit",
+          "reviewed": "2026-11-26",
+          "basis": "recommendation"
+        }
+      ],
+      "evidence": "Cookie name, cap, and lifetime length.",
+      "required_modes": [
+        "http"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "warn"
+          ]
+        },
+        "boundary": {
+          "outcomes": [
+            "pass",
+            "warn"
+          ]
+        },
+        "not-applicable": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "unavailable": {
+          "outcomes": [
+            "not-measured"
+          ]
+        }
+      },
+      "policy": "Strictly greater than 400 days warns. Max-Age takes precedence over Expires when both are set.",
+      "binary_defect_statuses": [
+        "warn"
+      ],
+      "review": {
+        "reviewer": "browser_rules",
+        "date": "2026-11-26",
+        "note": "Verified the 400-day threshold and Max-Age precedence using independently calculated seconds. Cases check exact adjacent values, the Expires conflict, and session-only or unavailable cookies."
+      }
+    },
+    {
+      "rule_id": "security-coop",
+      "behavior": "Review explicit cross-origin opener isolation policy in the top-level response.",
+      "page_types": "Any HTML document",
+      "prerequisites": "A document collected for audit",
+      "kinds": [
+        "heuristic"
+      ],
+      "sources": [
+        {
+          "url": "https://html.spec.whatwg.org/multipage/browsers.html#cross-origin-opener-policy",
+          "section": "Cross-origin opener policies",
+          "reviewed": "2026-11-26",
+          "basis": "recommendation"
+        }
+      ],
+      "evidence": "Header value or missing-policy evidence.",
+      "required_modes": [
+        "context"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "warn"
+          ]
+        },
+        "boundary": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "not-applicable": {
+          "exemption": "The signal is defined for all audited documents, including documents with no matching elements."
+        },
+        "unavailable": {
+          "exemption": "The required evidence is the supplied HTML or response header fields. A missing document prevents the page audit upstream."
+        }
+      },
+      "policy": "same-origin or same-origin-allow-popups satisfy baseline policy. Missing, default unsafe-none and unknown declarations warn.",
+      "binary_defect_statuses": [
+        "warn"
+      ],
+      "review": {
+        "reviewer": "browser_rules",
+        "date": "2026-11-26",
+        "note": "Checked the documented opener policy tokens and explicit Sonjoo preference. The cases cover both accepted values and differentiate default, missing and unrecognized declarations."
+      }
+    },
+    {
+      "rule_id": "security-csp-xss",
+      "behavior": "Grade observable script policy restrictions in an enforced CSP; report-only cannot earn an enforced-policy pass.",
+      "page_types": "HTML documents with observed HTTP response headers",
+      "prerequisites": "The collected response header fields are available. Meta-delivered policies are outside this response-header check.",
+      "kinds": [
+        "heuristic"
+      ],
+      "sources": [
+        {
+          "url": "https://www.w3.org/TR/CSP3/",
+          "section": "Script directives and policy disposition",
+          "reviewed": "2026-11-26",
+          "basis": "recommendation"
+        }
+      ],
+      "evidence": "Enforcement mode, script expressions, and categorized issues.",
+      "required_modes": [
+        "context"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "fail"
+          ]
+        },
+        "boundary": {
+          "outcomes": [
+            "warn",
+            "pass"
+          ]
+        },
+        "not-applicable": {
+          "outcomes": [
+            "not-measured"
+          ]
+        },
+        "unavailable": {
+          "exemption": "The required evidence is the supplied HTML or response header fields. A missing document prevents the page audit upstream."
+        }
+      },
+      "policy": "Warn when an otherwise restricted policy is report-only or lacks hardening; fail broad unsolicited source expressions. This is a policy-lint heuristic, not proof of protection.",
+      "binary_defect_statuses": [
+        "warn",
+        "fail"
+      ],
+      "review": {
+        "reviewer": "browser_rules",
+        "date": "2026-11-26",
+        "note": "Checked CSP first-directive precedence and the difference between enforced and report-only response policies. Fixtures exercise a restricted source policy, broad source policy, absent evidence and a later duplicate directive."
+      }
+    },
+    {
+      "rule_id": "security-info-disclosure",
+      "behavior": "Identify response fields that expose framework or software version information.",
+      "page_types": "Any HTML document",
+      "prerequisites": "A document collected for audit",
+      "kinds": [
+        "heuristic"
+      ],
+      "sources": [
+        {
+          "url": "https://cheatsheetseries.owasp.org/cheatsheets/HTTP_Headers_Cheat_Sheet.html",
+          "section": "Server and X-Powered-By",
+          "reviewed": "2026-11-26",
+          "basis": "recommendation"
+        }
+      ],
+      "evidence": "Header names and disclosure values.",
+      "required_modes": [
+        "context"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "warn"
+          ]
+        },
+        "boundary": {
+          "outcomes": [
+            "warn"
+          ]
+        },
+        "not-applicable": {
+          "exemption": "The signal is defined for all audited documents, including documents with no matching elements."
+        },
+        "unavailable": {
+          "exemption": "The required evidence is the supplied HTML or response header fields. A missing document prevents the page audit upstream."
+        }
+      },
+      "policy": "An identifiable software stack or dotted Server version is a defensive information-disclosure review signal.",
+      "binary_defect_statuses": [
+        "warn"
+      ],
+      "review": {
+        "reviewer": "browser_rules",
+        "date": "2026-11-26",
+        "note": "Reviewed the defensive exposure heuristic against the disclosed response fields. The software version and identifying framework header are tested independently, with a generic product label as the control."
+      }
+    },
+    {
+      "rule_id": "security-paste-blocking",
+      "behavior": "Identify explicit blocking of paste on input or textarea in inline handlers.",
+      "page_types": "Any HTML document",
+      "prerequisites": "A document collected for audit",
+      "kinds": [
+        "heuristic"
+      ],
+      "sources": [
+        {
+          "url": "https://pages.nist.gov/800-63-4/sp800-63b.html",
+          "section": "Passwords: allow paste functionality",
+          "reviewed": "2026-11-26",
+          "basis": "recommendation"
+        }
+      ],
+      "evidence": "Affected control and handler evidence.",
+      "required_modes": [
+        "context"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "fail"
+          ]
+        },
+        "boundary": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "not-applicable": {
+          "exemption": "The signal is defined for all audited documents, including documents with no matching elements."
+        },
+        "unavailable": {
+          "exemption": "The required evidence is the supplied HTML or response header fields. A missing document prevents the page audit upstream."
+        }
+      },
+      "policy": "Static markup signal for compatibility with password managers. Dynamic listeners are outside this rule's claim.",
+      "binary_defect_statuses": [
+        "fail"
+      ]
+    },
+    {
+      "rule_id": "security-trusted-types",
+      "behavior": "Check whether enforced CSP requires Trusted Types for script sinks; a named policy or report-only field alone is insufficient.",
+      "page_types": "HTML documents with observed HTTP response headers",
+      "prerequisites": "The collected response header fields are available. Meta-delivered policies are outside this response-header check.",
+      "kinds": [
+        "heuristic"
+      ],
+      "sources": [
+        {
+          "url": "https://w3c.github.io/trusted-types/dist/spec/",
+          "section": "require-trusted-types-for",
+          "reviewed": "2026-11-26",
+          "basis": "recommendation"
+        }
+      ],
+      "evidence": "Enforcement indicator and named policy directive presence.",
+      "required_modes": [
+        "context"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "warn"
+          ]
+        },
+        "boundary": {
+          "outcomes": [
+            "warn"
+          ]
+        },
+        "not-applicable": {
+          "outcomes": [
+            "not-measured"
+          ]
+        },
+        "unavailable": {
+          "exemption": "The required evidence is the supplied HTML or response header fields. A missing document prevents the page audit upstream."
+        }
+      },
+      "policy": "Warn if a candidate CSP does not enforce the script sink requirement. Missing CSP is not applicable.",
+      "binary_defect_statuses": [
+        "warn"
+      ],
+      "review": {
+        "reviewer": "browser_rules",
+        "date": "2026-11-26",
+        "note": "Checked the require-trusted-types-for script sink requirement. A named policy alone, report-only policy and a later duplicate requirement do not establish an enforced requirement."
+      }
+    },
+    {
+      "rule_id": "security-sri",
+      "behavior": "Check that static cross-origin scripts and stylesheets declare an integrity attribute.",
+      "page_types": "Any HTML document",
+      "prerequisites": "A document collected for audit",
+      "kinds": [
+        "heuristic"
+      ],
+      "sources": [
+        {
+          "url": "https://www.w3.org/TR/SRI/",
+          "section": "Subresource Integrity metadata",
+          "reviewed": "2026-11-26",
+          "basis": "recommendation"
+        }
+      ],
+      "evidence": "Asset kind and resolved resource URL.",
+      "required_modes": [
+        "context"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "warn"
+          ]
+        },
+        "not-applicable": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "boundary": {
+          "outcomes": [
+            "warn"
+          ]
+        },
+        "unavailable": {
+          "exemption": "The required evidence is the supplied HTML or response header fields. A missing document prevents the page audit upstream."
+        }
+      },
+      "policy": "This is a presence check; static analysis of the attribute does not verify the fetched content hash or CORS behavior.",
+      "binary_defect_statuses": [
+        "warn"
+      ],
+      "review": {
+        "reviewer": "browser_rules",
+        "date": "2026-11-26",
+        "note": "Checked the SRI integrity-attribute contract and the explicit presence-only scope. A nonblank hash annotation and same-origin resource qualify. A missing script annotation and a blank stylesheet annotation each identify the affected asset."
+      }
+    },
+    {
+      "rule_id": "security-obfuscated-script",
+      "behavior": "Flag inline script that combines an opaque character distribution with decode or evaluation markers.",
+      "page_types": "Any HTML document",
+      "prerequisites": "A document collected for audit",
+      "kinds": [
+        "heuristic"
+      ],
+      "sources": [
+        {
+          "url": "https://cheatsheetseries.owasp.org/cheatsheets/HTTP_Headers_Cheat_Sheet.html",
+          "section": "Content Security Policy and script controls",
+          "reviewed": "2026-11-26",
+          "basis": "recommendation"
+        }
+      ],
+      "evidence": "Inline script length and entropy estimate.",
+      "required_modes": [
+        "context"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "warn"
+          ]
+        },
+        "boundary": {
+          "outcomes": [
+            "pass",
+            "warn"
+          ]
+        },
+        "not-applicable": {
+          "exemption": "The signal is defined for all audited documents, including documents with no matching elements."
+        },
+        "unavailable": {
+          "exemption": "The required evidence is the supplied HTML or response header fields. A missing document prevents the page audit upstream."
+        }
+      },
+      "policy": "Sonjoo's diagnostic uses at least 1500 characters, entropy of at least 4.8 bits per character and a known eval-style call signature. It is only a review clue.",
+      "binary_defect_statuses": [
+        "warn"
+      ]
+    },
+    {
+      "rule_id": "security-brand-impersonation",
+      "behavior": "Review explicit third-party sign-in labels paired with an unexpected destination host.",
+      "page_types": "Any HTML document",
+      "prerequisites": "A document collected for audit",
+      "kinds": [
+        "heuristic"
+      ],
+      "sources": [
+        {
+          "url": "https://developers.google.com/identity/openid-connect/openid-connect",
+          "section": "Google OpenID Connect endpoints",
+          "reviewed": "2026-11-26",
+          "basis": "recommendation"
+        }
+      ],
+      "evidence": "Visible label and observed host.",
+      "required_modes": [
+        "context"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "warn"
+          ]
+        },
+        "boundary": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "not-applicable": {
+          "exemption": "The signal is defined for all audited documents, including documents with no matching elements."
+        },
+        "unavailable": {
+          "exemption": "The required evidence is the supplied HTML or response header fields. A missing document prevents the page audit upstream."
+        }
+      },
+      "policy": "A finite Google, Apple and Microsoft label and host list supplies a manual-review signal. Local sign-in start routes are allowed; no identity claim is made.",
+      "binary_defect_statuses": [
+        "warn"
+      ]
+    }
+  ],
+  "fixtures": {},
+  "cases": [
+    {
+      "case_id": "security-https.secure-url",
+      "rule_id": "security-https",
+      "intent": "healthy",
+      "scenario": "Collected page identifies an HTTPS endpoint.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "url": "https://example.test/"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/url": "https://example.test/",
+          "/details/protocol": "https:"
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "security-https.cleartext-url",
+      "rule_id": "security-https",
+      "intent": "defect",
+      "scenario": "Collected page identifies an HTTP endpoint.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "url": "http://example.test/"
+      },
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/url": "http://example.test/",
+          "/details/protocol": "http:"
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "security-https-redirect.secure-redirect",
+      "rule_id": "security-https-redirect",
+      "intent": "healthy",
+      "scenario": "HTTP HEAD returns 301 with https://example.test/.",
+      "mode": "http",
+      "prerequisites": "Local fixture provides an independent HEAD response for the HTTP entry",
+      "input": {
+        "route": "/",
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title></head><body><p>Local article</p></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ],
+              [
+                "Location",
+                "https://example.test/"
+              ]
+            ],
+            "head_status": 301
+          }
+        }
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/statusCode": 301,
+          "/details/redirectLocation": "https://example.test/",
+          "/details/httpUrl": "{{url}}"
+        },
+        "advisory": false,
+        "requests": {
+          "/": {
+            "min": 1
+          }
+        }
+      }
+    },
+    {
+      "case_id": "security-https-redirect.cleartext-redirect",
+      "rule_id": "security-https-redirect",
+      "intent": "defect",
+      "scenario": "HTTP HEAD returns 302 with /next.",
+      "mode": "http",
+      "prerequisites": "Local fixture provides an independent HEAD response for the HTTP entry",
+      "input": {
+        "route": "/",
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title></head><body><p>Local article</p></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ],
+              [
+                "Location",
+                "/next"
+              ]
+            ],
+            "head_status": 302
+          }
+        }
+      },
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/statusCode": 302,
+          "/details/redirectLocation": "/next",
+          "/details/httpUrl": "{{url}}"
+        },
+        "advisory": false,
+        "requests": {
+          "/": {
+            "min": 1
+          }
+        }
+      }
+    },
+    {
+      "case_id": "security-https-redirect.no-redirect",
+      "rule_id": "security-https-redirect",
+      "intent": "defect",
+      "scenario": "HTTP HEAD returns 200 with no Location value.",
+      "mode": "http",
+      "prerequisites": "Local fixture provides an independent HEAD response for the HTTP entry",
+      "input": {
+        "route": "/",
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title></head><body><p>Local article</p></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ],
+            "head_status": 200
+          }
+        }
+      },
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/statusCode": 200,
+          "/details/redirectLocation": null,
+          "/details/httpUrl": "{{url}}"
+        },
+        "advisory": false,
+        "requests": {
+          "/": {
+            "min": 1
+          }
+        }
+      }
+    },
+    {
+      "case_id": "security-https-redirect.missing-location",
+      "rule_id": "security-https-redirect",
+      "intent": "boundary",
+      "scenario": "HTTP HEAD returns 301 with no Location value.",
+      "mode": "http",
+      "prerequisites": "Local fixture provides an independent HEAD response for the HTTP entry",
+      "input": {
+        "route": "/",
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title></head><body><p>Local article</p></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ],
+            "head_status": 301
+          }
+        }
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/statusCode": 301,
+          "/details/redirectLocation": null,
+          "/details/httpUrl": "{{url}}"
+        },
+        "advisory": false,
+        "requests": {
+          "/": {
+            "min": 1
+          }
+        }
+      }
+    },
+    {
+      "case_id": "security-https-redirect.invalid-location",
+      "rule_id": "security-https-redirect",
+      "intent": "boundary",
+      "scenario": "HTTP HEAD returns 302 with http://[.",
+      "mode": "http",
+      "prerequisites": "Local fixture provides an independent HEAD response for the HTTP entry",
+      "input": {
+        "route": "/",
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title></head><body><p>Local article</p></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ],
+              [
+                "Location",
+                "http://["
+              ]
+            ],
+            "head_status": 302
+          }
+        }
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/statusCode": 302,
+          "/details/redirectLocation": "http://[",
+          "/details/httpUrl": "{{url}}"
+        },
+        "advisory": false,
+        "requests": {
+          "/": {
+            "min": 1
+          }
+        }
+      }
+    },
+    {
+      "case_id": "security-https-redirect.rate-limited",
+      "rule_id": "security-https-redirect",
+      "intent": "unavailable",
+      "scenario": "HTTP HEAD returns 503 with no Location value.",
+      "mode": "http",
+      "prerequisites": "Local fixture provides an independent HEAD response for the HTTP entry",
+      "input": {
+        "route": "/",
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title></head><body><p>Local article</p></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ],
+              [
+                "Retry-After",
+                "0"
+              ]
+            ],
+            "head_status": 503
+          }
+        }
+      },
+      "expected": {
+        "status": "not-measured",
+        "evidence": {
+          "/details/statusCode": 503,
+          "/details/redirectLocation": null,
+          "/details/httpUrl": "{{url}}"
+        },
+        "advisory": false,
+        "requests": {
+          "/": {
+            "min": 1
+          }
+        },
+        "reason": "could-not-verify",
+        "message_contains": "Could not verify"
+      }
+    },
+    {
+      "case_id": "security-hsts.one-year-hsts",
+      "rule_id": "security-hsts",
+      "intent": "healthy",
+      "scenario": "HTTPS response explicitly requests one year of HSTS protection with subdomains.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "headers": {
+          "strict-transport-security": "max-age=31536000; includeSubDomains"
+        }
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/maxAge": 31536000,
+          "/details/includeSubDomains": true
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "security-hsts.missing-hsts",
+      "rule_id": "security-hsts",
+      "intent": "defect",
+      "scenario": "The HTTPS response omits an HSTS policy.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {},
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/url": "https://example.test/"
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "security-hsts.age-31535999",
+      "rule_id": "security-hsts",
+      "intent": "boundary",
+      "scenario": "HSTS max-age is exactly 31535999 seconds.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "headers": {
+          "strict-transport-security": "max-age=31535999"
+        }
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/maxAge": 31535999
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "security-hsts.age-31536000",
+      "rule_id": "security-hsts",
+      "intent": "boundary",
+      "scenario": "HSTS max-age is exactly 31536000 seconds.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "headers": {
+          "strict-transport-security": "max-age=31536000"
+        }
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/maxAge": 31536000
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "security-hsts.age-31536001",
+      "rule_id": "security-hsts",
+      "intent": "boundary",
+      "scenario": "HSTS max-age is exactly 31536001 seconds.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "headers": {
+          "strict-transport-security": "max-age=31536001"
+        }
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/maxAge": 31536001
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "security-hsts.spaced-directive",
+      "rule_id": "security-hsts",
+      "intent": "boundary",
+      "scenario": "HSTS allows whitespace around the directive separator and quoted digits.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "headers": {
+          "strict-transport-security": "max-age = \"31536000\""
+        }
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/maxAge": 31536000
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "security-hsts.duplicate-max-age",
+      "rule_id": "security-hsts",
+      "intent": "defect",
+      "scenario": "Duplicate max-age directives invalidate HSTS field processing.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "headers": {
+          "strict-transport-security": "max-age=31536000; max-age=0"
+        }
+      },
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/maxAge": null
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "security-hsts.invalid-hsts",
+      "rule_id": "security-hsts",
+      "intent": "defect",
+      "scenario": "A present field without a valid max-age cannot establish HSTS.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "headers": {
+          "strict-transport-security": "not-max-age=31536000"
+        }
+      },
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/maxAge": null
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "security-hsts.http-scheme",
+      "rule_id": "security-hsts",
+      "intent": "not-applicable",
+      "scenario": "A cleartext page cannot apply HSTS policy.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "url": "http://example.test/",
+        "headers": {
+          "strict-transport-security": "max-age=31536000"
+        }
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/protocol": "http:"
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "security-csp.default-and-frames",
+      "rule_id": "security-csp",
+      "intent": "healthy",
+      "scenario": "Enforced default-src applies to script/style/image and frame-ancestors separately denies framing.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "headers": {
+          "content-security-policy": "default-src 'self'; frame-ancestors 'none'"
+        }
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/directives": [
+            "default-src",
+            "frame-ancestors"
+          ],
+          "/details/missingRecommended": []
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "security-csp.report-only",
+      "rule_id": "security-csp",
+      "intent": "defect",
+      "scenario": "A report-only field cannot enforce directives.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "headers": {
+          "content-security-policy-report-only": "default-src 'self'"
+        }
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/mode": "report-only",
+          "/details/directives": [
+            "default-src"
+          ]
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "security-csp.framing-without-ancestors",
+      "rule_id": "security-csp",
+      "intent": "boundary",
+      "scenario": "default-src does not cover frame-ancestors.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "headers": {
+          "content-security-policy": "default-src 'self'"
+        }
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/missingRecommended": [
+            "frame-ancestors"
+          ]
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "security-csp.missing-policy",
+      "rule_id": "security-csp",
+      "intent": "defect",
+      "scenario": "Neither policy field is supplied.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {},
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/url": "https://example.test/"
+        },
+        "advisory": false,
+        "message_contains": "header is missing"
+      }
+    },
+    {
+      "case_id": "security-x-frame-options.deny",
+      "rule_id": "security-x-frame-options",
+      "intent": "healthy",
+      "scenario": "DENY is a supported defensive header.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "headers": {
+          "x-frame-options": "DENY"
+        }
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/value": "DENY"
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "security-x-frame-options.sameorigin",
+      "rule_id": "security-x-frame-options",
+      "intent": "healthy",
+      "scenario": "SAMEORIGIN is a supported defensive header.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "headers": {
+          "x-frame-options": "SAMEORIGIN"
+        }
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/value": "SAMEORIGIN"
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "security-x-frame-options.csp-frame-ancestors",
+      "rule_id": "security-x-frame-options",
+      "intent": "healthy",
+      "scenario": "An explicitly enforced CSP frame protection provides the modern equivalent.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "headers": {
+          "content-security-policy": "frame-ancestors 'none'"
+        }
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/xFrameOptions": null,
+          "/details/hasFrameAncestors": true
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "security-x-frame-options.substring-is-not-directive",
+      "rule_id": "security-x-frame-options",
+      "intent": "defect",
+      "scenario": "Text containing the substring inside a URL does not declare CSP frame protection.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "headers": {
+          "content-security-policy": "report-uri /frame-ancestors"
+        }
+      },
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/hasFrameAncestors": false
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "security-x-frame-options.obsolete-allow-from",
+      "rule_id": "security-x-frame-options",
+      "intent": "boundary",
+      "scenario": "The historic option is not relied on for current browsers.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "headers": {
+          "x-frame-options": "ALLOW-FROM https://example.test"
+        }
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/value": "ALLOW-FROM https://example.test"
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "security-x-frame-options.no-framing-policy",
+      "rule_id": "security-x-frame-options",
+      "intent": "defect",
+      "scenario": "Response declares neither frame control.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {},
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/xFrameOptions": null
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "security-x-content-type-options.nosniff",
+      "rule_id": "security-x-content-type-options",
+      "intent": "healthy",
+      "scenario": "The documented nosniff value disables MIME type sniffing.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "headers": {
+          "x-content-type-options": "nosniff"
+        }
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/value": "nosniff"
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "security-x-content-type-options.unknown-token",
+      "rule_id": "security-x-content-type-options",
+      "intent": "defect",
+      "scenario": "A different token does not enable the policy.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "headers": {
+          "x-content-type-options": "allow"
+        }
+      },
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/value": "allow"
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "security-x-content-type-options.uppercase-token",
+      "rule_id": "security-x-content-type-options",
+      "intent": "boundary",
+      "scenario": "The field value comparison is ASCII case-insensitive.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "headers": {
+          "x-content-type-options": "NoSniff"
+        }
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/value": "NoSniff"
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "security-x-content-type-options.missing-field",
+      "rule_id": "security-x-content-type-options",
+      "intent": "defect",
+      "scenario": "No response hint disables MIME sniffing.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {},
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/url": "https://example.test/"
+        },
+        "advisory": false,
+        "message_contains": "header is missing"
+      }
+    },
+    {
+      "case_id": "security-external-links.explicit-noopener",
+      "rule_id": "security-external-links",
+      "intent": "healthy",
+      "scenario": "An external link opening a tab explicitly requests noopener.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<a href=\"https://outside.test/resource\" target=\"_blank\" rel=\"noopener\">External article</a>"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/checkedLinks": 1
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "security-external-links.implicit-opener-policy",
+      "rule_id": "security-external-links",
+      "intent": "defect",
+      "scenario": "A cross-site blank-target link has no explicit opener policy.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<a href=\"https://outside.test/resource\" target=\"_blank\">External article</a>"
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/totalInsecure": 1,
+          "/details/insecureLinks/0/href": "https://outside.test/resource"
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "security-external-links.same-site-tab",
+      "rule_id": "security-external-links",
+      "intent": "not-applicable",
+      "scenario": "The explicit-opener recommendation is scoped to external sites.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<a href=\"/other\" target=\"_blank\">Same site route</a>"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/checkedLinks": 1
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "security-form-https.relative-secure-action",
+      "rule_id": "security-form-https",
+      "intent": "healthy",
+      "scenario": "Relative POST action resolves against an HTTPS document.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<form action=\"/submit\" method=\"post\"></form>"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/formCount": 1,
+          "/details/isHttpsPage": true
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "security-form-https.explicit-cleartext-action",
+      "rule_id": "security-form-https",
+      "intent": "defect",
+      "scenario": "Form submits its data via HTTP from an HTTPS page.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<form action=\"http://example.test/submit\" method=\"post\"></form>"
+      },
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/insecureForms/0/action": "http://example.test/submit",
+          "/details/insecureForms/0/method": "post"
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "security-form-https.relative-cleartext-action",
+      "rule_id": "security-form-https",
+      "intent": "defect",
+      "scenario": "The document is HTTP, making its relative POST destination HTTP as well.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "url": "http://example.test/",
+        "html": "<form action=\"/submit\" method=\"post\"></form>"
+      },
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/insecureForms/0/action": "/submit",
+          "/details/isHttpsPage": false
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "security-form-https.cleartext-get",
+      "rule_id": "security-form-https",
+      "intent": "boundary",
+      "scenario": "Explicit HTTP GET is a lower-severity cleartext form finding.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<form action=\"http://example.test/submit\"></form>"
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/insecureForms/0/method": "get"
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "security-form-https.no-forms",
+      "rule_id": "security-form-https",
+      "intent": "not-applicable",
+      "scenario": "No form action needs review.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<p>Static guide</p>"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/formCount": 0
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "security-mixed-content.secure-script",
+      "rule_id": "security-mixed-content",
+      "intent": "healthy",
+      "scenario": "HTTPS document references a secure script URL.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<script src=\"https://example.test/app.js\"></script>"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/isHttps": true
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "security-mixed-content.active-mixed",
+      "rule_id": "security-mixed-content",
+      "intent": "defect",
+      "scenario": "HTTPS document references an HTTP script resource.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<script src=\"http://example.test/app.js\"></script>"
+      },
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/totalMixed": 1,
+          "/details/hasActiveMixed": true,
+          "/details/mixedContent/0/type": "script"
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "security-mixed-content.passive-mixed",
+      "rule_id": "security-mixed-content",
+      "intent": "boundary",
+      "scenario": "An HTTP image on HTTPS is a passive mixed-resource signal.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<img src=\"http://example.test/photo.webp\" >"
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/totalMixed": 1,
+          "/details/hasActiveMixed": false,
+          "/details/mixedContent/0/type": "image"
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "security-mixed-content.scheme-case",
+      "rule_id": "security-mixed-content",
+      "intent": "boundary",
+      "scenario": "URL scheme matching is ASCII case-insensitive.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<script src=\"HTTP://example.test/app.js\"></script>"
+      },
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/totalMixed": 1,
+          "/details/mixedContent/0/type": "script"
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "security-mixed-content.cleartext-page",
+      "rule_id": "security-mixed-content",
+      "intent": "not-applicable",
+      "scenario": "An HTTP document has no HTTPS subresource downgrade to classify.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "url": "http://example.test/",
+        "html": "<script src=\"http://example.test/app.js\"></script>"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/isHttps": false
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "security-permissions-policy.current-policy",
+      "rule_id": "security-permissions-policy",
+      "intent": "healthy",
+      "scenario": "A modern header declares two controlled browser features.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "headers": {
+          "permissions-policy": "camera=(), geolocation=(self)"
+        }
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/features": [
+            "camera",
+            "geolocation"
+          ]
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "security-permissions-policy.legacy-policy",
+      "rule_id": "security-permissions-policy",
+      "intent": "defect",
+      "scenario": "An older Feature-Policy field is present instead of the current field.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "headers": {
+          "feature-policy": "camera 'none'"
+        }
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/headerName": "Feature-Policy"
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "security-permissions-policy.missing-policy",
+      "rule_id": "security-permissions-policy",
+      "intent": "defect",
+      "scenario": "The response does not set either feature-control field.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {},
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/url": "https://example.test/"
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "security-referrer-policy.strict-policy",
+      "rule_id": "security-referrer-policy",
+      "intent": "healthy",
+      "scenario": "The response explicitly sends a strict known policy.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "headers": {
+          "referrer-policy": "strict-origin-when-cross-origin"
+        }
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/policy": "strict-origin-when-cross-origin",
+          "/details/source": "header",
+          "/details/isRecommended": true
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "security-referrer-policy.unsafe-policy",
+      "rule_id": "security-referrer-policy",
+      "intent": "defect",
+      "scenario": "A broad explicit token opts into full referrer URLs.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "headers": {
+          "referrer-policy": "unsafe-url"
+        }
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/policy": "unsafe-url",
+          "/details/recommendation": "strict-origin-when-cross-origin"
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "security-referrer-policy.unknown-policy",
+      "rule_id": "security-referrer-policy",
+      "intent": "defect",
+      "scenario": "A made-up policy token cannot be relied upon.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "headers": {
+          "referrer-policy": "invented"
+        }
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/policy": "invented"
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "security-referrer-policy.ordered-fallback",
+      "rule_id": "security-referrer-policy",
+      "intent": "boundary",
+      "scenario": "A list ends with a supported, stricter policy.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "headers": {
+          "referrer-policy": "no-referrer, strict-origin"
+        }
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/policy": "strict-origin",
+          "/details/source": "header"
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "security-referrer-policy.meta-policy",
+      "rule_id": "security-referrer-policy",
+      "intent": "boundary",
+      "scenario": "A recognized meta referrer policy supplies the fallback when no response field is set.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title><meta name=\"referrer\" content=\"no-referrer\"></head><body><main><h1>Validation workshop</h1><p>A locally hosted public guide to image and navigation behavior.</p></main></body></html>"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/source": "meta",
+          "/details/policy": "no-referrer"
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "security-leaked-secrets.ordinary-markup",
+      "rule_id": "security-leaked-secrets",
+      "intent": "healthy",
+      "scenario": "No private credential-shaped marker appears.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<pre>PUBLIC_SAMPLE_VALUE</pre>"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/patternsChecked": 25
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "security-leaked-secrets.inert-secret-marker",
+      "rule_id": "security-leaked-secrets",
+      "intent": "defect",
+      "scenario": "A deliberately invalid zero-filled example matches the structural GitHub token detector; evidence must be redacted.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<p>example: ghp_000000000000000000000000000000000000</p>"
+      },
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/totalSecrets": 1,
+          "/details/byType/GitHub Token": 1,
+          "/details/secrets/0/match": "ghp_0000...0000",
+          "/details/secrets/0/context": "[redacted]"
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "security-leaked-secrets.persistent-duplicate",
+      "rule_id": "security-leaked-secrets",
+      "intent": "boundary",
+      "scenario": "The identical synthetic marker occurs twice; one distinct secret is reported.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<p>ghp_000000000000000000000000000000000000</p><p>ghp_000000000000000000000000000000000000</p>"
+      },
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/totalSecrets": 1
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "security-password-http.secure-password-page",
+      "rule_id": "security-password-http",
+      "intent": "healthy",
+      "scenario": "The password control is presented by an HTTPS document.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<input type=\"password\" name=\"login_password\">"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/isHttps": true
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "security-password-http.cleartext-password-page",
+      "rule_id": "security-password-http",
+      "intent": "defect",
+      "scenario": "The password input is presented by an HTTP document.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "url": "http://example.test/",
+        "html": "<input type=\"password\" name=\"login_password\">"
+      },
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/isHttps": false,
+          "/details/passwordInputCount": 1
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "security-password-http.no-password",
+      "rule_id": "security-password-http",
+      "intent": "not-applicable",
+      "scenario": "A cleartext page has ordinary data entry but no password input.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "url": "http://example.test/",
+        "html": "<input type=\"text\">"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/isHttps": false,
+          "/details/passwordInputCount": 0
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "security-protocol-relative.explicit-https",
+      "rule_id": "security-protocol-relative",
+      "intent": "healthy",
+      "scenario": "The resource can only resolve through HTTPS.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<script src=\"https://cdn.example.test/library.js\"></script>"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/count": 0
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "security-protocol-relative.network-path-reference",
+      "rule_id": "security-protocol-relative",
+      "intent": "defect",
+      "scenario": "The script inherits the current page protocol.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<script src=\"//cdn.example.test/library.js\"></script>"
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/count": 1,
+          "/details/byTag/script": 1
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "security-protocol-relative.mixed-source-set",
+      "rule_id": "security-protocol-relative",
+      "intent": "boundary",
+      "scenario": "Only the network-path candidate in a responsive source list should be counted.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<picture><source srcset=\"/regular.png 1x, //cdn.example.test/large.png 2x\"><img src=\"/regular.png\"></picture>"
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/count": 1,
+          "/details/byTag/source": 1
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "security-ssl-expiry.http-without-tls",
+      "rule_id": "security-ssl-expiry",
+      "intent": "not-applicable",
+      "scenario": "A cleartext page provides no TLS peer observation.",
+      "mode": "context",
+      "prerequisites": "Verified TLS peer metadata from the production fetcher",
+      "input": {
+        "url": "http://example.test/"
+      },
+      "expected": {
+        "status": "not-measured",
+        "evidence": {
+          "/details/isHttps": false
+        },
+        "advisory": false,
+        "reason": "not-applicable"
+      }
+    },
+    {
+      "case_id": "security-ssl-expiry.hsts-is-not-tls-metadata",
+      "rule_id": "security-ssl-expiry",
+      "intent": "unavailable",
+      "scenario": "An HTTPS URL and strong HSTS field still supply neither a certificate interval nor negotiated protocol.",
+      "mode": "context",
+      "prerequisites": "Verified TLS peer metadata from the production fetcher",
+      "input": {
+        "headers": {
+          "strict-transport-security": "max-age=31536000; includeSubDomains; preload"
+        }
+      },
+      "expected": {
+        "status": "not-measured",
+        "evidence": {
+          "/details/isHttps": true
+        },
+        "advisory": false,
+        "reason": "could-not-verify"
+      }
+    },
+    {
+      "case_id": "security-ssl-protocol.http-without-tls",
+      "rule_id": "security-ssl-protocol",
+      "intent": "not-applicable",
+      "scenario": "A cleartext page provides no TLS peer observation.",
+      "mode": "context",
+      "prerequisites": "Verified TLS peer metadata from the production fetcher",
+      "input": {
+        "url": "http://example.test/"
+      },
+      "expected": {
+        "status": "not-measured",
+        "evidence": {
+          "/details/isHttps": false
+        },
+        "advisory": false,
+        "reason": "not-applicable"
+      }
+    },
+    {
+      "case_id": "security-ssl-protocol.hsts-is-not-tls-metadata",
+      "rule_id": "security-ssl-protocol",
+      "intent": "unavailable",
+      "scenario": "An HTTPS URL and strong HSTS field still supply neither a certificate interval nor negotiated protocol.",
+      "mode": "context",
+      "prerequisites": "Verified TLS peer metadata from the production fetcher",
+      "input": {
+        "headers": {
+          "strict-transport-security": "max-age=31536000; includeSubDomains; preload"
+        }
+      },
+      "expected": {
+        "status": "not-measured",
+        "evidence": {
+          "/details/isHttps": true
+        },
+        "advisory": false,
+        "reason": "could-not-verify"
+      }
+    },
+    {
+      "case_id": "security-cookie-flags.protected-session",
+      "rule_id": "security-cookie-flags",
+      "intent": "healthy",
+      "scenario": "Captured session cookie declares all protective attributes.",
+      "mode": "http",
+      "prerequisites": "HTTP fixture sends local Set-Cookie responses; HTTPS-specific checks have synthetic captured inputs",
+      "input": {
+        "route": "/",
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title></head><body><p>Cookie attribute validation</p></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ],
+              [
+                "Set-Cookie",
+                "session=fixturevalue; Secure; HttpOnly; SameSite=Lax"
+              ]
+            ]
+          }
+        }
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/cookieCount": 1,
+          "/details/sessionCookieCount": 1,
+          "/details/cookieNames": [
+            "session"
+          ]
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "security-cookie-flags.session-without-httponly",
+      "rule_id": "security-cookie-flags",
+      "intent": "defect",
+      "scenario": "A session-looking cookie fails the HttpOnly recommendation.",
+      "mode": "http",
+      "prerequisites": "HTTP fixture sends local Set-Cookie responses; HTTPS-specific checks have synthetic captured inputs",
+      "input": {
+        "route": "/",
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title></head><body><p>Cookie attribute validation</p></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ],
+              [
+                "Set-Cookie",
+                "session=fixturevalue; Secure; SameSite=Lax"
+              ]
+            ]
+          }
+        }
+      },
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/missingHttpOnly": [
+            "session"
+          ]
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "security-cookie-flags.invalid-samesite-none",
+      "rule_id": "security-cookie-flags",
+      "intent": "defect",
+      "scenario": "SameSite=None without Secure cannot be accepted by current browsers.",
+      "mode": "http",
+      "prerequisites": "HTTP fixture sends local Set-Cookie responses; HTTPS-specific checks have synthetic captured inputs",
+      "input": {
+        "route": "/",
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title></head><body><p>Cookie attribute validation</p></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ],
+              [
+                "Set-Cookie",
+                "prefs=fixturevalue; SameSite=None"
+              ]
+            ]
+          }
+        }
+      },
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/invalidSameSiteNone": [
+            "prefs"
+          ]
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "security-cookie-flags.missing-samesite",
+      "rule_id": "security-cookie-flags",
+      "intent": "boundary",
+      "scenario": "Less sensitive cookie lacks an explicit SameSite policy.",
+      "mode": "http",
+      "prerequisites": "HTTP fixture sends local Set-Cookie responses; HTTPS-specific checks have synthetic captured inputs",
+      "input": {
+        "route": "/",
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title></head><body><p>Cookie attribute validation</p></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ],
+              [
+                "Set-Cookie",
+                "prefs=fixturevalue; Secure"
+              ]
+            ]
+          }
+        }
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/missingSameSite": [
+            "prefs"
+          ]
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "security-cookie-flags.missing-secure",
+      "rule_id": "security-cookie-flags",
+      "intent": "boundary",
+      "scenario": "Recorded HTTPS evidence includes a preference cookie without Secure.",
+      "mode": "context",
+      "prerequisites": "HTTP fixture sends local Set-Cookie responses; HTTPS-specific checks have synthetic captured inputs",
+      "input": {
+        "cookies": [
+          {
+            "name": "prefs",
+            "secure": false,
+            "httpOnly": false,
+            "sameSite": "Lax"
+          }
+        ]
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/missingSecure": [
+            "prefs"
+          ]
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "security-cookie-flags.no-cookies",
+      "rule_id": "security-cookie-flags",
+      "intent": "not-applicable",
+      "scenario": "No cookies are sent on the response.",
+      "mode": "http",
+      "prerequisites": "HTTP fixture sends local Set-Cookie responses; HTTPS-specific checks have synthetic captured inputs",
+      "input": {
+        "route": "/",
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title></head><body><p>Cookie attribute validation</p></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          }
+        }
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/cookieCount": 0
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "security-cookie-flags.no-cookie-record",
+      "rule_id": "security-cookie-flags",
+      "intent": "unavailable",
+      "scenario": "The context has no cookie collection record.",
+      "mode": "context",
+      "prerequisites": "HTTP fixture sends local Set-Cookie responses; HTTPS-specific checks have synthetic captured inputs",
+      "input": {
+        "cookies_unavailable": true
+      },
+      "expected": {
+        "status": "not-measured",
+        "evidence": {
+          "/details/pageUrl": "{{url}}"
+        },
+        "advisory": false,
+        "reason": "could-not-verify",
+        "message_contains": "not available"
+      }
+    },
+    {
+      "case_id": "security-cookie-lifetime.ordinary-lifetime",
+      "rule_id": "security-cookie-lifetime",
+      "intent": "healthy",
+      "scenario": "A preference cookie has a one-day lifetime.",
+      "mode": "http",
+      "prerequisites": "Local fixture provides deterministic Max-Age values",
+      "input": {
+        "route": "/",
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title></head><body><p>Cookie attribute validation</p></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ],
+              [
+                "Set-Cookie",
+                "prefs=fixturevalue; Max-Age=86400"
+              ]
+            ]
+          }
+        }
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/cookieCount": 1,
+          "/details/capDays": 400,
+          "/details/excessiveLifetime": []
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "security-cookie-lifetime.extended-lifetime",
+      "rule_id": "security-cookie-lifetime",
+      "intent": "defect",
+      "scenario": "A long-lived preference cookie requests 420 days.",
+      "mode": "http",
+      "prerequisites": "Local fixture provides deterministic Max-Age values",
+      "input": {
+        "route": "/",
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title></head><body><p>Cookie attribute validation</p></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ],
+              [
+                "Set-Cookie",
+                "prefs=fixturevalue; Max-Age=36288000"
+              ]
+            ]
+          }
+        }
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/excessiveLifetime/0/name": "prefs",
+          "/details/excessiveLifetime/0/days": 420
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "security-cookie-lifetime.seconds-34559999",
+      "rule_id": "security-cookie-lifetime",
+      "intent": "boundary",
+      "scenario": "A cookie has exactly 34559999 seconds of configured lifetime.",
+      "mode": "http",
+      "prerequisites": "Local fixture provides deterministic Max-Age values",
+      "input": {
+        "route": "/",
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title></head><body><p>Cookie attribute validation</p></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ],
+              [
+                "Set-Cookie",
+                "prefs=fixturevalue; Max-Age=34559999"
+              ]
+            ]
+          }
+        }
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/capDays": 400,
+          "/details/excessiveLifetime": []
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "security-cookie-lifetime.seconds-34560000",
+      "rule_id": "security-cookie-lifetime",
+      "intent": "boundary",
+      "scenario": "A cookie has exactly 34560000 seconds of configured lifetime.",
+      "mode": "http",
+      "prerequisites": "Local fixture provides deterministic Max-Age values",
+      "input": {
+        "route": "/",
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title></head><body><p>Cookie attribute validation</p></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ],
+              [
+                "Set-Cookie",
+                "prefs=fixturevalue; Max-Age=34560000"
+              ]
+            ]
+          }
+        }
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/capDays": 400,
+          "/details/excessiveLifetime": []
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "security-cookie-lifetime.seconds-34560001",
+      "rule_id": "security-cookie-lifetime",
+      "intent": "boundary",
+      "scenario": "A cookie has exactly 34560001 seconds of configured lifetime.",
+      "mode": "http",
+      "prerequisites": "Local fixture provides deterministic Max-Age values",
+      "input": {
+        "route": "/",
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title></head><body><p>Cookie attribute validation</p></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ],
+              [
+                "Set-Cookie",
+                "prefs=fixturevalue; Max-Age=34560001"
+              ]
+            ]
+          }
+        }
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/capDays": 400,
+          "/details/excessiveLifetime/0/name": "prefs"
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "security-cookie-lifetime.session-cookie",
+      "rule_id": "security-cookie-lifetime",
+      "intent": "not-applicable",
+      "scenario": "A cookie without expiry attributes is session-scoped.",
+      "mode": "http",
+      "prerequisites": "Local fixture provides deterministic Max-Age values",
+      "input": {
+        "route": "/",
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title></head><body><p>Cookie attribute validation</p></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ],
+              [
+                "Set-Cookie",
+                "prefs=fixturevalue"
+              ]
+            ]
+          }
+        }
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/sessionCookieCount": 1,
+          "/details/excessiveLifetime": []
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "security-cookie-lifetime.no-cookie-record",
+      "rule_id": "security-cookie-lifetime",
+      "intent": "unavailable",
+      "scenario": "The context has no cookie collection record.",
+      "mode": "context",
+      "prerequisites": "Local fixture provides deterministic Max-Age values",
+      "input": {
+        "cookies_unavailable": true
+      },
+      "expected": {
+        "status": "not-measured",
+        "evidence": {
+          "/details/pageUrl": "{{url}}"
+        },
+        "advisory": false,
+        "reason": "could-not-verify",
+        "message_contains": "not available"
+      }
+    },
+    {
+      "case_id": "security-coop.same-origin",
+      "rule_id": "security-coop",
+      "intent": "healthy",
+      "scenario": "The page opts into same-origin opener policy.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "headers": {
+          "cross-origin-opener-policy": "same-origin"
+        }
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/value": "same-origin"
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "security-coop.unsafe-none",
+      "rule_id": "security-coop",
+      "intent": "defect",
+      "scenario": "The page explicitly preserves the default opener behavior.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "headers": {
+          "cross-origin-opener-policy": "unsafe-none"
+        }
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/value": "unsafe-none"
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "security-coop.allow-popup",
+      "rule_id": "security-coop",
+      "intent": "boundary",
+      "scenario": "The defined same-origin-allow-popups policy is a known opt-in.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "headers": {
+          "cross-origin-opener-policy": "same-origin-allow-popups"
+        }
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/value": "same-origin-allow-popups"
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "security-coop.no-coop",
+      "rule_id": "security-coop",
+      "intent": "defect",
+      "scenario": "No opener policy is declared.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {},
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/value": null
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "security-csp-xss.constrained-script",
+      "rule_id": "security-csp-xss",
+      "intent": "healthy",
+      "scenario": "Only same-origin scripts are allowed in the enforced field and other hardening directives are set.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "headers": {
+          "content-security-policy": "default-src 'none'; script-src 'self'; object-src 'none'; base-uri 'none'"
+        }
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/reportOnly": false,
+          "/details/critical": [],
+          "/details/advisory": []
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "security-csp-xss.unrestricted-script",
+      "rule_id": "security-csp-xss",
+      "intent": "defect",
+      "scenario": "A wildcard script source removes origin restrictions.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "headers": {
+          "content-security-policy": "default-src 'none'; script-src *; base-uri 'none'"
+        }
+      },
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/critical": [
+            "script-src allows any host"
+          ],
+          "/details/scriptSrc": [
+            "*"
+          ]
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "security-csp-xss.report-only",
+      "rule_id": "security-csp-xss",
+      "intent": "boundary",
+      "scenario": "A restrictive policy in report-only mode does not restrict browser execution.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "headers": {
+          "content-security-policy-report-only": "default-src 'none'; script-src 'self'; object-src 'none'; base-uri 'none'"
+        }
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/reportOnly": true,
+          "/details/critical": []
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "security-csp-xss.no-csp",
+      "rule_id": "security-csp-xss",
+      "intent": "not-applicable",
+      "scenario": "No candidate script policy was supplied.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {},
+      "expected": {
+        "status": "not-measured",
+        "evidence": {
+          "/details/url": "https://example.test/"
+        },
+        "advisory": false,
+        "reason": "not-applicable"
+      }
+    },
+    {
+      "case_id": "security-info-disclosure.generic-server",
+      "rule_id": "security-info-disclosure",
+      "intent": "healthy",
+      "scenario": "A generic Server token omits the version.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "headers": {
+          "server": "gateway"
+        }
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/disclosed": []
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "security-info-disclosure.versioned-server",
+      "rule_id": "security-info-disclosure",
+      "intent": "defect",
+      "scenario": "Server exposes a synthetic product and version.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "headers": {
+          "server": "fixture/1.2"
+        }
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/disclosed/0/header": "server",
+          "/details/disclosed/0/value": "fixture/1.2"
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "security-info-disclosure.framework-header",
+      "rule_id": "security-info-disclosure",
+      "intent": "boundary",
+      "scenario": "An X-Powered-By field discloses framework information even without a version.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "headers": {
+          "x-powered-by": "fixture-application"
+        }
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/disclosed/0/header": "x-powered-by"
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "security-paste-blocking.paste-allowed",
+      "rule_id": "security-paste-blocking",
+      "intent": "healthy",
+      "scenario": "Password control has no blocking listener.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<input type=\"password\" name=\"login_password\">"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/blocked": []
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "security-paste-blocking.password-paste-blocked",
+      "rule_id": "security-paste-blocking",
+      "intent": "defect",
+      "scenario": "Inline onpaste returns false on a password control.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<input type=\"password\" onpaste=\"return false\">"
+      },
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/blocked/0/type": "password",
+          "/details/blocked/0/handler": "return false"
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "security-paste-blocking.nonblocking-handler",
+      "rule_id": "security-paste-blocking",
+      "intent": "boundary",
+      "scenario": "An inline handler observes the event without canceling it.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<textarea onpaste=\"this.dataset.pasted = true\"></textarea>"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/blocked": []
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "security-trusted-types.enforced-requirement",
+      "rule_id": "security-trusted-types",
+      "intent": "healthy",
+      "scenario": "The enforced CSP includes the script sink requirement.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "headers": {
+          "content-security-policy": "require-trusted-types-for 'script'; trusted-types app"
+        }
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/requiresTrustedTypes": true,
+          "/details/hasTrustedTypesDirective": true
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "security-trusted-types.named-policy-only",
+      "rule_id": "security-trusted-types",
+      "intent": "defect",
+      "scenario": "Named policy controls do not themselves require typed script sinks.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "headers": {
+          "content-security-policy": "trusted-types app"
+        }
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/requiresTrustedTypes": false,
+          "/details/hasTrustedTypesDirective": true
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "security-trusted-types.report-only",
+      "rule_id": "security-trusted-types",
+      "intent": "boundary",
+      "scenario": "Report-only disposition does not enforce the requirement.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "headers": {
+          "content-security-policy-report-only": "require-trusted-types-for 'script'; trusted-types app"
+        }
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/requiresTrustedTypes": false,
+          "/details/hasTrustedTypesDirective": true
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "security-trusted-types.no-csp",
+      "rule_id": "security-trusted-types",
+      "intent": "not-applicable",
+      "scenario": "No policy is in scope for Trusted Types enforcement.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {},
+      "expected": {
+        "status": "not-measured",
+        "evidence": {
+          "/details/url": "https://example.test/"
+        },
+        "advisory": false,
+        "reason": "not-applicable"
+      }
+    },
+    {
+      "case_id": "security-sri.integrity-provided",
+      "rule_id": "security-sri",
+      "intent": "healthy",
+      "scenario": "Cross-origin script declares SRI metadata.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<script src=\"https://cdn.example.test/library.js\" integrity=\"sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=\" crossorigin=\"anonymous\"></script>"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/assets": []
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "security-sri.integrity-missing",
+      "rule_id": "security-sri",
+      "intent": "defect",
+      "scenario": "Cross-origin script has no integrity metadata.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<script src=\"https://cdn.example.test/library.js\"></script>"
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/assets/0/url": "https://cdn.example.test/library.js",
+          "/details/assets/0/kind": "script"
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "security-sri.same-origin-asset",
+      "rule_id": "security-sri",
+      "intent": "not-applicable",
+      "scenario": "A relative first-party resource does not trigger the cross-origin requirement.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<script src=\"/app.js\"></script>"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/assets": []
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "security-sri.empty-hash",
+      "rule_id": "security-sri",
+      "intent": "boundary",
+      "scenario": "An empty attribute is not integrity metadata.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<link rel=\"stylesheet\" href=\"https://cdn.example.test/site.css\" integrity=\" \">"
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/assets/0/kind": "stylesheet"
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "security-obfuscated-script.clear-script",
+      "rule_id": "security-obfuscated-script",
+      "intent": "healthy",
+      "scenario": "Readable inline configuration has no opaque script signals.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<script>const pageName = \"market\";</script>"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/hits": []
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "security-obfuscated-script.combined-signals",
+      "rule_id": "security-obfuscated-script",
+      "intent": "defect",
+      "scenario": "An inert inline code sample combines the documented length, diversity and marker cues.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<script>/* atob( is referenced in this inert source fixture. *//*ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0*/</script>"
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/hits/0/length": 1600
+        },
+        "advisory": false,
+        "numeric_evidence": {
+          "/details/hits/0/entropy": {
+            "min": 4.8,
+            "max": 7
+          }
+        }
+      }
+    },
+    {
+      "case_id": "security-obfuscated-script.length-1499",
+      "rule_id": "security-obfuscated-script",
+      "intent": "boundary",
+      "scenario": "Inline script body contains exactly 1499 characters.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<script>/* atob( is referenced in this inert source fixture. *//*ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMN*/</script>"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/hits": []
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "security-obfuscated-script.length-1500",
+      "rule_id": "security-obfuscated-script",
+      "intent": "boundary",
+      "scenario": "Inline script body contains exactly 1500 characters.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<script>/* atob( is referenced in this inert source fixture. *//*ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNO*/</script>"
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/hits/0/length": 1500
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "security-obfuscated-script.length-1501",
+      "rule_id": "security-obfuscated-script",
+      "intent": "boundary",
+      "scenario": "Inline script body contains exactly 1501 characters.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<script>/* atob( is referenced in this inert source fixture. *//*ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOP*/</script>"
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/hits/0/length": 1501
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "security-obfuscated-script.no-evaluator-marker",
+      "rule_id": "security-obfuscated-script",
+      "intent": "boundary",
+      "scenario": "High-entropy length alone is insufficient.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<script>/* Inert fixture with no evaluator signature. *//*ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuv*/</script>"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/hits": []
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "security-brand-impersonation.known-provider-host",
+      "rule_id": "security-brand-impersonation",
+      "intent": "healthy",
+      "scenario": "The branded sign-in label points to the documented Google accounts origin.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<a href=\"https://accounts.google.com/\">Sign in with Google</a>"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/found": []
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "security-brand-impersonation.unexpected-host",
+      "rule_id": "security-brand-impersonation",
+      "intent": "defect",
+      "scenario": "The branded label is paired with a reserved unrelated host.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<a href=\"https://unrelated.test/\">Sign in with Google</a>"
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/found/0/host": "unrelated.test",
+          "/details/found/0/text": "Sign in with Google"
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "security-brand-impersonation.same-site-start",
+      "rule_id": "security-brand-impersonation",
+      "intent": "boundary",
+      "scenario": "A same-origin endpoint can initiate the normal federated sign-in flow.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<a href=\"/login/google\">Continue with Google</a>"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/found": []
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "security-hsts.age-0",
+      "rule_id": "security-hsts",
+      "intent": "boundary",
+      "scenario": "An HTTPS HSTS field requests exactly 0 seconds of lifetime.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "headers": {
+          "strict-transport-security": "max-age=0"
+        }
+      },
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/maxAge": 0
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "security-hsts.age-1",
+      "rule_id": "security-hsts",
+      "intent": "boundary",
+      "scenario": "An HTTPS HSTS field requests exactly 1 seconds of lifetime.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "headers": {
+          "strict-transport-security": "max-age=1"
+        }
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/maxAge": 1
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "security-hsts.age-2",
+      "rule_id": "security-hsts",
+      "intent": "boundary",
+      "scenario": "An HTTPS HSTS field requests exactly 2 seconds of lifetime.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "headers": {
+          "strict-transport-security": "max-age=2"
+        }
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/maxAge": 2
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "security-cookie-lifetime.max-age-overrides-expires",
+      "rule_id": "security-cookie-lifetime",
+      "intent": "boundary",
+      "scenario": "Max-Age one day overrides an Expires value well beyond the policy threshold.",
+      "mode": "http",
+      "prerequisites": "Local fixture provides deterministic Max-Age values",
+      "input": {
+        "route": "/",
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title></head><body><p>Cookie attribute validation</p></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ],
+              [
+                "Set-Cookie",
+                "prefs=fixturevalue; Expires=Fri, 31 Dec 9999 23:59:59 GMT; Max-Age=86400"
+              ]
+            ]
+          }
+        }
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/cookieCount": 1,
+          "/details/excessiveLifetime": []
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "security-permissions-policy.malformed-policy",
+      "rule_id": "security-permissions-policy",
+      "intent": "defect",
+      "scenario": "A nonempty response header has no named allowlist of the supported syntax.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "headers": {
+          "permissions-policy": "camera=unsupported"
+        }
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/features": [],
+          "/details/headerValue": "camera=unsupported"
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "security-permissions-policy.blank-policy",
+      "rule_id": "security-permissions-policy",
+      "intent": "boundary",
+      "scenario": "An empty field cannot express a feature policy.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "headers": {
+          "permissions-policy": ""
+        }
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/url": "https://example.test/"
+        },
+        "advisory": false,
+        "message_contains": "header is missing"
+      }
+    },
+    {
+      "case_id": "security-coop.unknown-policy",
+      "rule_id": "security-coop",
+      "intent": "defect",
+      "scenario": "An unrecognized token does not elect a supported opener policy.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "headers": {
+          "cross-origin-opener-policy": "future-policy"
+        }
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/value": "future-policy"
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "security-referrer-policy.later-unrecognized-token",
+      "rule_id": "security-referrer-policy",
+      "intent": "boundary",
+      "scenario": "Only the last supported policy in a list is effective; a future token is ignored.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "headers": {
+          "referrer-policy": "no-referrer, strict-origin, future-token"
+        }
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/policy": "strict-origin",
+          "/details/source": "header"
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "security-referrer-policy.no-policy",
+      "rule_id": "security-referrer-policy",
+      "intent": "defect",
+      "scenario": "The response and document omit explicit policy where Sonjoo recommends one.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {},
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/url": "https://example.test/"
+        },
+        "advisory": false,
+        "message_contains": "is not set"
+      }
+    },
+    {
+      "case_id": "security-x-frame-options.malformed-header",
+      "rule_id": "security-x-frame-options",
+      "intent": "defect",
+      "scenario": "An unrecognized nonempty token supplies no supported X-Frame-Options policy.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "headers": {
+          "x-frame-options": "FRAMING-CONTROL"
+        }
+      },
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/value": "FRAMING-CONTROL"
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "security-csp-xss.duplicate-script-directive",
+      "rule_id": "security-csp-xss",
+      "intent": "boundary",
+      "scenario": "The first script-src directive in one policy takes precedence over duplicate directives.",
+      "mode": "context",
+      "prerequisites": "The collected response header fields are available. Meta-delivered policies are outside this response-header check.",
+      "input": {
+        "headers": {
+          "content-security-policy": "default-src 'none'; script-src 'self'; object-src 'none'; base-uri 'none'; script-src *"
+        }
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/reportOnly": false,
+          "/details/scriptSrc": [
+            "'self'"
+          ],
+          "/details/critical": []
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "security-trusted-types.duplicate-requirement-directive",
+      "rule_id": "security-trusted-types",
+      "intent": "boundary",
+      "scenario": "A later duplicate requirement does not override the first directive's token.",
+      "mode": "context",
+      "prerequisites": "The collected response header fields are available. Meta-delivered policies are outside this response-header check.",
+      "input": {
+        "headers": {
+          "content-security-policy": "require-trusted-types-for unknown; require-trusted-types-for 'script'; trusted-types app"
+        }
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/requiresTrustedTypes": false,
+          "/details/hasTrustedTypesDirective": true
+        },
+        "advisory": false
+      }
+    }
+  ]
+}

@@ -1,0 +1,879 @@
+use crate::{
+    model::{Case, Category, Input, Mode},
+    network_support::{Response, Server},
+    suite::{asset_path, command_version, input_for, inventory, write_report},
+};
+use anyhow::{bail, ensure, Context as _, Result};
+use serde_json::{json, Value};
+use sonjoo::{
+    browser::{self, BrowserOptions, BrowserSession},
+    config::{default_config, merge_configs},
+    context::{Context, FetchedPage, Fetcher},
+    engine::{
+        analyze_contexts_configured, audit_configured, collect_pages_configured, AuditOptions,
+        Collected,
+    },
+};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs,
+    process::Command,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc, Condvar, Mutex, OnceLock,
+    },
+    time::Duration,
+};
+use url::Url;
+
+struct Scenario<'a> {
+    case: &'a Case,
+    input: &'a Input,
+    category: &'a str,
+}
+
+pub fn execute(mode: Mode) -> Result<()> {
+    let suite = inventory()?;
+    let cases = suite
+        .categories
+        .iter()
+        .flat_map(|category| {
+            category
+                .cases
+                .iter()
+                .filter(move |case| case.mode == mode)
+                .map(move |case| scenario(case, category))
+        })
+        .collect::<Result<Vec<_>>>()?;
+    let mut session = None;
+    let mut browser_version = None;
+    let mut results = Vec::with_capacity(cases.len());
+    if mode == Mode::Browser && !cases.is_empty() {
+        let browser = open_browser();
+        match browser {
+            Ok((version, opened)) => {
+                browser_version = Some(version);
+                session = Some(opened);
+            }
+            Err(error) => {
+                for scenario in &cases {
+                    results.push(record(
+                        scenario,
+                        "skipped",
+                        Value::Null,
+                        vec![format!("Chromium unavailable: {error:#}")],
+                        Value::Null,
+                    ));
+                }
+            }
+        }
+    }
+    if results.is_empty() {
+        for group in batches(mode, cases) {
+            run_batch(&group, mode, session.as_ref(), &mut results);
+        }
+    }
+    results.sort_by(|a, b| a["case_id"].as_str().cmp(&b["case_id"].as_str()));
+    write_report(
+        mode.name(),
+        &json!({
+            "metadata":suite.metadata,"mode":mode,"browser_version":browser_version,"results":results,
+        }),
+    )?;
+    let bad = results
+        .iter()
+        .filter(|row| row["outcome"] != "passed")
+        .collect::<Vec<_>>();
+    if !bad.is_empty() {
+        for result in &bad {
+            eprintln!(
+                "{} [{}]: {}",
+                result["case_id"].as_str().unwrap(),
+                result["outcome"].as_str().unwrap(),
+                result["diagnostics"]
+            );
+        }
+        bail!(
+            "{} of {} {} validation cases failed or did not execute",
+            bad.len(),
+            results.len(),
+            mode.name()
+        );
+    }
+    Ok(())
+}
+
+fn scenario<'a>(case: &'a Case, category: &'a Category) -> Result<Scenario<'a>> {
+    Ok(Scenario {
+        case,
+        input: input_for(case, category)?,
+        category: &category.category,
+    })
+}
+
+fn open_browser() -> Result<(String, BrowserSession)> {
+    let path = browser::discover_executable()?;
+    let version = command_version(Command::new(&path).arg("--version"))?;
+    ensure!(!version.is_empty(), "Chromium version output is empty");
+    let browser = BrowserSession::new(
+        &BrowserOptions {
+            executable: Some(path),
+            timeout_ms: 8_000,
+            ..Default::default()
+        },
+        Arc::new(AtomicBool::new(false)),
+    )?;
+    Ok((version, browser))
+}
+
+fn batches(mode: Mode, cases: Vec<Scenario<'_>>) -> Vec<Vec<Scenario<'_>>> {
+    let mut groups: Vec<Vec<Scenario<'_>>> = Vec::new();
+    for next in cases {
+        let isolated = |case: &Case| {
+            case.control.is_some()
+                || !case.expected.requests.is_empty()
+                || !case.expected.report.is_empty()
+        };
+        let existing = (mode == Mode::Browser && !isolated(next.case))
+            .then(|| {
+                groups.iter_mut().find(|group| {
+                    let base = &group[0];
+                    !isolated(base.case)
+                        && base.input == next.input
+                        && base.case.config == next.case.config
+                        && base.case.options == next.case.options
+                })
+            })
+            .flatten();
+        match existing {
+            Some(group) => group.push(next),
+            None => groups.push(vec![next]),
+        }
+    }
+    groups
+}
+
+fn run_batch(
+    group: &[Scenario<'_>],
+    mode: Mode,
+    browser: Option<&BrowserSession>,
+    results: &mut Vec<Value>,
+) {
+    let primary = &group[0];
+    let output = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        if mode == Mode::Context {
+            run_context(primary)
+        } else {
+            run_network(group, mode, browser)
+        }
+    }));
+    let error = match output {
+        Ok(Ok(output)) => {
+            results.extend(group.iter().map(|item| assert_case(item, &output)));
+            return;
+        }
+        Ok(Err(error)) => format!("production audit: {error:#}"),
+        Err(panic) => format!(
+            "production audit panicked: {}",
+            panic
+                .downcast_ref::<String>()
+                .map(String::as_str)
+                .or_else(|| panic.downcast_ref::<&str>().copied())
+                .unwrap_or("no panic message")
+        ),
+    };
+    results.extend(group.iter().map(|item| {
+        record(
+            item,
+            "failed",
+            Value::Null,
+            vec![error.clone()],
+            Value::Null,
+        )
+    }));
+}
+
+#[derive(Clone)]
+struct Location {
+    origin: String,
+    url: String,
+    alias: Option<String>,
+    www_origin: Option<String>,
+    port: Option<u16>,
+}
+
+impl Location {
+    fn substitute(&self, value: &str) -> String {
+        let mut value = value
+            .replace("{{origin}}", &self.origin)
+            .replace("{{url}}", &self.url);
+        if let (Some(alias), Some(port)) = (&self.alias, self.port) {
+            value = value
+                .replace("{{loopback_alias}}", alias)
+                .replace("{{port}}", &port.to_string());
+        }
+        if let Some(www) = &self.www_origin {
+            value = value.replace("{{www_origin}}", www);
+        }
+        value
+    }
+
+    fn json(&self, value: &Value) -> Value {
+        match value {
+            Value::String(value) => Value::String(self.substitute(value)),
+            Value::Object(values) => Value::Object(
+                values
+                    .iter()
+                    .map(|(key, value)| (self.substitute(key), self.json(value)))
+                    .collect(),
+            ),
+            Value::Array(values) => {
+                Value::Array(values.iter().map(|value| self.json(value)).collect())
+            }
+            value => value.clone(),
+        }
+    }
+}
+
+struct Output {
+    report: Value,
+    location: Location,
+    target_url: String,
+    server: Option<Server>,
+}
+
+fn configuration(
+    group: &[Scenario<'_>],
+    location: &Location,
+    origins: Vec<String>,
+) -> Result<Value> {
+    let primary = &group[0];
+    let mut config = merge_configs(&default_config(), &location.json(&primary.case.config));
+    let targets = group
+        .iter()
+        .map(|item| item.case.rule_id.as_str())
+        .collect::<BTreeSet<_>>();
+    config["rules"]["enable"] = json!(targets);
+    // Keep cache and scheduler state local to this run, and DNS/HTTP within its fixture origin.
+    config["external_links"]["cache_ttl_days"] = json!(0);
+    config["crawler"]["delay_ms"] = json!(0);
+    config["crawler"]["per_host_delay_ms"] = json!(0);
+    config["_runtime"]["network"]["allowedOrigins"] = json!(origins);
+    let aliases = [&location.alias, &location.www_origin]
+        .into_iter()
+        .flatten()
+        .map(|alias| Ok(Url::parse(alias)?.authority().to_owned()))
+        .collect::<Result<Vec<_>>>()?;
+    config["_runtime"]["network"]["allowHosts"] = json!(aliases);
+    Ok(config)
+}
+
+fn options(group: &[Scenario<'_>], mode: Mode, location: &Location) -> AuditOptions {
+    let primary = &group[0];
+    let options = &primary.case.options;
+    AuditOptions {
+        url: location.url.clone(),
+        crawl: mode == Mode::Crawl
+            || (mode == Mode::Context && !primary.input.site_pages.is_empty()),
+        max_pages: options.max_pages.unwrap_or(10),
+        timeout: if mode == Mode::Browser { 8_000 } else { 2_000 },
+        max_duration: Some(12),
+        measure_cwv: mode == Mode::Browser || options.render_requested,
+        mobile: options.mobile,
+        simulate_interaction: options.simulate_interaction,
+        staging: options.staging,
+        seed_urls: options
+            .seed_routes
+            .iter()
+            .map(|route| format!("{}{route}", location.origin))
+            .collect(),
+        categories: group
+            .iter()
+            .map(|item| item.category.to_owned())
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect(),
+        save: false,
+        ..AuditOptions::default()
+    }
+}
+
+fn run_context(scenario: &Scenario<'_>) -> Result<Output> {
+    let input = scenario.input;
+    let url = Url::parse(input.url.as_deref().unwrap_or("https://example.test/"))?;
+    let location = Location {
+        origin: url.origin().ascii_serialization(),
+        url: url.to_string(),
+        alias: None,
+        www_origin: None,
+        port: None,
+    };
+    let input: Input = serde_json::from_value(location.json(&serde_json::to_value(input)?))?;
+    let mut html = input.html.unwrap_or_default();
+    if let Some(append) = input.append_html {
+        html.push_str(&append.text.repeat(append.count));
+    }
+    let mut context = Context::from_page(
+        FetchedPage {
+            url: url.clone(),
+            bytes: html.as_bytes().to_vec(),
+            html,
+            headers: input
+                .headers
+                .into_iter()
+                .map(|(name, value)| (name.to_ascii_lowercase(), value))
+                .collect(),
+            status: input.status.unwrap_or(200),
+            response_time_ms: input.response_time_ms.unwrap_or(0.),
+            redirect_chain: input.redirect_chain,
+        },
+        Fetcher::offline(&url, 2_000),
+    );
+    context.robots_txt = input.robots_txt;
+    context.sitemap_content = input.sitemap_content.map(Arc::from);
+    context.sitemap_urls = Arc::new(input.sitemap_urls);
+    context.sitemap_entries = Arc::new(input.sitemap_entries);
+    context.sitemap_documents = Arc::new(input.sitemap_documents);
+    context.sitemap_inventory = input.sitemap_inventory.map(Arc::new);
+    context.site_pages = Arc::new(input.site_pages);
+    context.rendered_html = input.rendered_html;
+    context.mobile_html = input.mobile_html;
+    context.assets = input.assets;
+    context.cwv = input.cwv;
+    context.coverage = input.coverage;
+    context.probes = input.probes;
+    context.render_diagnostics = input.render_diagnostics;
+    context.now = input.now;
+    if input.cookies_unavailable {
+        context.cookies = None;
+    } else if let Some(cookies) = input.cookies {
+        context.cookies = Some(cookies);
+    }
+    if let Some(external) = input.external_link_check {
+        context.external_link_check = Arc::new(external);
+    }
+    let group = std::slice::from_ref(scenario);
+    let options = options(group, Mode::Context, &location);
+    let mut config = configuration(group, &location, vec![])?;
+    if options.crawl {
+        config["_runtime"]["storedAnalysis"] = json!(true);
+    }
+    let report = with_deadline(|cancel| {
+        analyze_contexts_configured(
+            &options,
+            &config,
+            Collected {
+                pages: vec![context],
+                attempted: 1,
+                ..Default::default()
+            },
+            cancel,
+            |_| {},
+        )
+    })?;
+    Ok(Output {
+        report,
+        target_url: location.url.clone(),
+        location,
+        server: None,
+    })
+}
+
+struct RouteResponse {
+    status: u16,
+    head_status: Option<u16>,
+    headers: Vec<(String, String)>,
+    body: Vec<u8>,
+    accept_markdown_body: Option<Vec<u8>>,
+    delay: Duration,
+}
+
+fn run_network(
+    group: &[Scenario<'_>],
+    mode: Mode,
+    browser: Option<&BrowserSession>,
+) -> Result<Output> {
+    let primary = &group[0];
+    let entry = primary.input.route.as_deref().unwrap_or("/");
+    type RouteTable = BTreeMap<String, RouteResponse>;
+    let routes: Arc<OnceLock<(RouteTable, RouteTable)>> = Arc::new(OnceLock::new());
+    let route_table = routes.clone();
+    let server = Server::new(move |request| {
+        let (plain, www) = route_table.get().expect("route fixtures initialized");
+        let is_www = request
+            .headers
+            .get("host")
+            .is_some_and(|host| host.starts_with("www.localhost:"));
+        let table = if is_www { www } else { plain };
+        let Some(route) = table.get(&request.path).or_else(|| {
+            table
+                .iter()
+                .filter(|(pattern, _)| {
+                    pattern.ends_with('*') && path_matches(pattern, &request.path)
+                })
+                .max_by_key(|(pattern, _)| pattern.len())
+                .map(|(_, result)| result)
+        }) else {
+            return Response::new(404, "No configured fixture at this path")
+                .header("Content-Type", "text/plain");
+        };
+        if !route.delay.is_zero() {
+            std::thread::sleep(route.delay);
+        }
+        if let Some(body) = route.accept_markdown_body.as_ref().filter(|_| {
+            request.headers.get("accept").is_some_and(|header| {
+                header.split(',').any(|value| {
+                    value
+                        .split(';')
+                        .next()
+                        .is_some_and(|media| media.trim() == "text/markdown")
+                })
+            })
+        }) {
+            let mut response = Response::new(200, body.clone())
+                .header("Content-Type", "text/markdown; charset=utf-8");
+            response.headers.extend(
+                route
+                    .headers
+                    .iter()
+                    .filter(|(name, _)| !name.eq_ignore_ascii_case("Content-Type"))
+                    .cloned(),
+            );
+            return response;
+        }
+        let status = if request.method == "HEAD" {
+            route.head_status.unwrap_or(route.status)
+        } else {
+            route.status
+        };
+        let mut response = Response::new(status, route.body.clone());
+        response.headers.clone_from(&route.headers);
+        response
+    });
+    let url = Url::parse(&server.url(entry))?;
+    let port = url.port().context("fixture has no port")?;
+    let localhost = format!("http://localhost:{port}");
+    let (origin, alias, www_origin) = if primary.input.www_routes.is_empty() {
+        (server.base.clone(), Some(localhost), None)
+    } else {
+        (
+            localhost,
+            Some(server.base.clone()),
+            Some(format!("http://www.localhost:{port}")),
+        )
+    };
+    let location = Location {
+        url: Url::parse(&format!("{origin}{entry}"))?.to_string(),
+        origin,
+        alias,
+        www_origin,
+        port: Some(port),
+    };
+    let load = |definitions: &BTreeMap<String, crate::model::Route>| -> Result<RouteTable> {
+        let mut table = BTreeMap::new();
+        for (path, route) in definitions {
+            let mut headers = route
+                .headers
+                .iter()
+                .map(|(name, value)| (name.clone(), location.substitute(value)))
+                .collect::<Vec<_>>();
+            if !headers
+                .iter()
+                .any(|(name, _)| name.eq_ignore_ascii_case("Content-Type"))
+            {
+                headers.push((
+                    "Content-Type".to_owned(),
+                    "text/html; charset=utf-8".to_owned(),
+                ));
+            }
+            let body = if let Some(file) = &route.body_file {
+                fs::read(asset_path(file)?)?
+            } else {
+                location
+                    .substitute(route.body.as_deref().unwrap_or_default())
+                    .into_bytes()
+            };
+            table.insert(
+                path.clone(),
+                RouteResponse {
+                    status: route.status.unwrap_or(200),
+                    head_status: route.head_status,
+                    headers,
+                    body,
+                    accept_markdown_body: route
+                        .accept_markdown_body
+                        .as_ref()
+                        .map(|body| location.substitute(body).into_bytes()),
+                    delay: Duration::from_millis(route.delay_ms),
+                },
+            );
+        }
+        Ok(table)
+    };
+    routes
+        .set((
+            load(&primary.input.routes)?,
+            load(&primary.input.www_routes)?,
+        ))
+        .map_err(|_| anyhow::anyhow!("fixture routes initialized twice"))?;
+    let origins = [
+        Some(location.origin.clone()),
+        location.alias.clone(),
+        location.www_origin.clone(),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    let config = configuration(group, &location, origins)?;
+    let options = options(group, mode, &location);
+    let report = with_deadline(|cancel| {
+        if let Some(browser) = browser {
+            let mut collected =
+                collect_pages_configured(&options, &config, cancel.clone(), |_| {})?;
+            let browser_options = BrowserOptions {
+                timeout_ms: options.timeout,
+                mobile: options.mobile,
+                simulate_interaction: options.simulate_interaction,
+                user_agent: config["crawler"]["user_agent"]
+                    .as_str()
+                    .filter(|value| !value.trim().is_empty())
+                    .map(str::to_owned),
+                ..Default::default()
+            };
+            for page in &mut collected.pages {
+                let rendered = browser
+                    .render(
+                        page.url.as_str(),
+                        &page.fetcher,
+                        &browser_options,
+                        cancel.clone(),
+                    )
+                    .context("real Chromium collection failed")?;
+                ensure!(
+                    !rendered.html.trim().is_empty(),
+                    "Chromium returned an empty DOM"
+                );
+                ensure!(
+                    !options.mobile || rendered.mobile_html.is_some(),
+                    "Chromium mobile collection failed: {}",
+                    rendered.diagnostics
+                );
+                page.apply_browser_result(rendered);
+            }
+            analyze_contexts_configured(&options, &config, collected, cancel, |_| {})
+        } else {
+            audit_configured(&options, &config, cancel, |_| {})
+        }
+    })?;
+    let target_url = match &primary.input.target_route {
+        Some(path) => Url::parse(&format!("{}{path}", location.origin))?.to_string(),
+        None => location.url.clone(),
+    };
+    Ok(Output {
+        report,
+        location,
+        target_url,
+        server: Some(server),
+    })
+}
+
+fn with_deadline<T>(operation: impl FnOnce(Arc<AtomicBool>) -> Result<T>) -> Result<T> {
+    std::thread::scope(|scope| {
+        let finished = Arc::new((Mutex::new(false), Condvar::new()));
+        struct WakeOnDrop(Arc<(Mutex<bool>, Condvar)>);
+        impl Drop for WakeOnDrop {
+            fn drop(&mut self) {
+                *self.0 .0.lock().unwrap() = true;
+                self.0 .1.notify_all();
+            }
+        }
+        let _wake = WakeOnDrop(finished.clone());
+        let cancel = Arc::new(AtomicBool::new(false));
+        let watcher = cancel.clone();
+        scope.spawn(move || {
+            let (lock, wake) = &*finished;
+            let (_guard, time) = wake
+                .wait_timeout_while(lock.lock().unwrap(), Duration::from_secs(20), |done| !*done)
+                .unwrap();
+            if time.timed_out() {
+                watcher.store(true, Ordering::Relaxed);
+            }
+        });
+        operation(cancel)
+    })
+}
+
+fn path_matches(pattern: &str, actual: &str) -> bool {
+    if let Some(prefix) = pattern.strip_suffix('*') {
+        actual.starts_with(prefix)
+    } else {
+        pattern == actual
+    }
+}
+
+fn compare_at(
+    label: &str,
+    data: &Value,
+    pointer: &str,
+    expected: Value,
+    diagnostics: &mut Vec<String>,
+) {
+    let actual = data.pointer(pointer);
+    if actual != Some(&expected) {
+        diagnostics.push(format!(
+            "{label} {pointer}: expected {expected}; observed {}",
+            actual
+                .map(Value::to_string)
+                .unwrap_or_else(|| "<missing>".to_owned())
+        ));
+    }
+}
+
+fn assert_case(scenario: &Scenario<'_>, output: &Output) -> Value {
+    let case = scenario.case;
+    let expected = &case.expected;
+    let mut diagnostics = Vec::new();
+    let rows = output.report["categoryResults"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .flat_map(|category| category["results"].as_array().into_iter().flatten())
+        .filter(|row| {
+            row["ruleId"] == case.rule_id && row["details"]["pageUrl"] == output.target_url
+        })
+        .collect::<Vec<_>>();
+    if rows.len() != 1 {
+        diagnostics.push(format!(
+            "expected exactly one {} result for {}; observed {}",
+            case.rule_id,
+            output.target_url,
+            rows.len()
+        ));
+    }
+    let actual = rows.first().copied().cloned().unwrap_or(Value::Null);
+    if rows.len() == 1 {
+        if actual["reason"] == "unsupported" {
+            diagnostics.push("production returned unsupported".to_owned());
+        }
+        compare_at(
+            "result",
+            &actual,
+            "/status",
+            json!(expected.status),
+            &mut diagnostics,
+        );
+        if let Some(reason) = &expected.reason {
+            compare_at(
+                "result",
+                &actual,
+                "/reason",
+                json!(reason),
+                &mut diagnostics,
+            );
+        } else if !actual["reason"].is_null() {
+            diagnostics.push(format!("unexpected reason {}", actual["reason"]));
+        }
+        if actual["advisory"].as_bool().unwrap_or(false) != expected.advisory {
+            diagnostics.push(format!(
+                "expected advisory={}; observed {}",
+                expected.advisory, actual["advisory"]
+            ));
+        }
+        for (pointer, value) in &expected.evidence {
+            compare_at(
+                "evidence",
+                &actual,
+                pointer,
+                output.location.json(value),
+                &mut diagnostics,
+            );
+        }
+        for (pointer, bounds) in &expected.numeric_evidence {
+            let value = actual.pointer(pointer);
+            if !value
+                .and_then(Value::as_f64)
+                .is_some_and(|value| bounds.includes(&value))
+            {
+                diagnostics.push(format!(
+                    "numeric evidence {pointer}: expected {bounds:?}; observed {value:?}"
+                ));
+            }
+        }
+        if let Some(message) = &expected.message_contains {
+            let fragment = output.location.substitute(message);
+            if !actual["message"]
+                .as_str()
+                .is_some_and(|value| value.contains(&fragment))
+            {
+                diagnostics.push(format!(
+                    "message should contain {fragment:?}; observed {}",
+                    actual["message"]
+                ));
+            }
+        }
+    }
+    for (pointer, value) in &expected.report {
+        compare_at(
+            "report",
+            &output.report,
+            pointer,
+            output.location.json(value),
+            &mut diagnostics,
+        );
+    }
+    let mut requests = BTreeMap::new();
+    if let Some(server) = &output.server {
+        for (route, bounds) in &expected.requests {
+            let count = if route.ends_with('*') {
+                server
+                    .requests
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .filter(|(request, _)| path_matches(route, &request.path))
+                    .count()
+            } else {
+                server.count(route)
+            };
+            requests.insert(route, count);
+            if !bounds.includes(&count) {
+                diagnostics.push(format!(
+                    "requests for {route}: expected {bounds:?}; observed {count}"
+                ));
+            }
+        }
+    }
+    let outcome = if diagnostics.is_empty() {
+        "passed"
+    } else {
+        "failed"
+    };
+    record(
+        scenario,
+        outcome,
+        actual,
+        diagnostics,
+        json!({
+            "target_url":output.target_url,
+            "entry_url":output.location.url,
+            "origin":output.location.origin,
+            "loopback_alias":output.location.alias,
+            "www_origin":output.location.www_origin,
+            "requests":requests,
+            "report_evidence":expected.report.keys().map(|pointer| (pointer, output.report.pointer(pointer))).collect::<BTreeMap<_,_>>(),
+        }),
+    )
+}
+
+fn record(
+    scenario: &Scenario<'_>,
+    outcome: &str,
+    actual: Value,
+    diagnostics: Vec<String>,
+    observation: Value,
+) -> Value {
+    json!({"case_id":scenario.case.case_id,"rule_id":scenario.case.rule_id,"outcome":outcome,"actual":actual,"diagnostics":diagnostics,"observation":observation})
+}
+
+#[cfg(test)]
+mod assertion_tests {
+    use super::*;
+
+    #[test]
+    fn rejects_redirects_outside_the_fixture_origin() {
+        let unrelated = Server::new(|_| Response::html("<title>Outside the fixture</title>"));
+        let destination = unrelated.url("/outside");
+        let entry = Server::new(move |_| Response::new(302, "").header("Location", &destination));
+        let mut config = default_config();
+        config["external_links"]["cache_ttl_days"] = json!(0);
+        config["_runtime"]["network"]["allowedOrigins"] = json!([entry.base]);
+        let error = audit_configured(
+            &AuditOptions {
+                url: entry.url("/"),
+                timeout: 2_000,
+                save: false,
+                ..Default::default()
+            },
+            &config,
+            Arc::new(AtomicBool::new(false)),
+            |_| {},
+        )
+        .unwrap_err();
+        assert!(
+            error.to_string().contains("outside the allowed origins"),
+            "{error:#}"
+        );
+        assert_eq!(unrelated.count("/outside"), 0);
+    }
+
+    #[test]
+    fn rejects_wrong_result_missing_duplicate_and_unsupported_rows() {
+        let case: Case = serde_json::from_value(json!({
+            "case_id":"core-title-present.missing-title",
+            "rule_id":"core-title-present",
+            "intent":"defect",
+            "scenario":"A document without a title must fail.",
+            "mode":"context",
+            "prerequisites":"Complete HTML source.",
+            "input":{"html":"<!doctype html><h1>Garden</h1>"},
+            "expected":{"status":"fail","advisory":false,"evidence":{"/details/pageUrl":"{{url}}"}}
+        }))
+        .unwrap();
+        let url = "https://example.test/".to_owned();
+        let mut output = Output {
+            report: Value::Null,
+            location: Location {
+                origin: "https://example.test".to_owned(),
+                url: url.clone(),
+                alias: None,
+                www_origin: None,
+                port: None,
+            },
+            target_url: url.clone(),
+            server: None,
+        };
+        let scenario = Scenario {
+            case: &case,
+            input: case.input.as_ref().unwrap(),
+            category: "core",
+        };
+        let healthy_report =
+            json!({"ruleId":"core-title-present", "status":"fail", "details":{"pageUrl":url}});
+        let mut incorrect = healthy_report.clone();
+        incorrect["status"] = json!("pass");
+        let mut unsupported = healthy_report.clone();
+        unsupported["status"] = json!("not-measured");
+        unsupported["reason"] = json!("unsupported");
+        let mut missing_evidence = healthy_report.clone();
+        missing_evidence["details"]["pageUrl"] = json!("https://example.test/unrelated");
+        for (rows, outcome, diagnostic) in [
+            (vec![healthy_report.clone()], "passed", ""),
+            (vec![incorrect], "failed", "expected \"fail\""),
+            (
+                vec![unsupported],
+                "failed",
+                "production returned unsupported",
+            ),
+            (vec![missing_evidence], "failed", "observed 0"),
+            (vec![], "failed", "observed 0"),
+            (
+                vec![healthy_report.clone(), healthy_report],
+                "failed",
+                "observed 2",
+            ),
+        ] {
+            output.report = json!({"categoryResults":[{"results":rows}]});
+            let result = assert_case(&scenario, &output);
+            assert_eq!(result["outcome"], outcome);
+            assert!(
+                result["diagnostics"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|value| value.as_str().unwrap().contains(diagnostic))
+                    || diagnostic.is_empty(),
+                "{result}"
+            );
+        }
+    }
+}

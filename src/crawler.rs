@@ -978,12 +978,18 @@ pub(crate) fn crawl_with_journal(
                             }
                             state.consecutive_failures += 1;
                             state.abandoned = state.consecutive_failures >= HOST_FAILURE_LIMIT;
-                            let error = json!({"url":url,"error":error.to_string(),"rateLimited":false,"statusCode":0,"depth":depths.get(&url).copied().unwrap_or(0)});
-                            if let Some(journal) = journal {
-                                journal.finish_url(&url, &error, None, std::iter::empty())?;
+                            let mut record = json!({"url":url,"error":error.to_string(),"rateLimited":false,"statusCode":0,"depth":depths.get(&url).copied().unwrap_or(0)});
+                            if let Some(loop_error) =
+                                error.downcast_ref::<crate::context::RedirectLoop>()
+                            {
+                                record["redirectLoop"] = json!(true);
+                                record["redirectChain"] = json!(loop_error.0);
                             }
-                            errors.push(error.clone());
-                            records.push(error);
+                            if let Some(journal) = journal {
+                                journal.finish_url(&url, &record, None, std::iter::empty())?;
+                            }
+                            errors.push(record.clone());
+                            records.push(record);
                         }
                         Ok(mut page) => {
                             if matches!(page.status, 429 | 503) {
@@ -1097,14 +1103,7 @@ pub(crate) fn crawl_with_journal(
                             context.url_filter_options = options.filter.clone();
                             if let Some(rendered) = rendered {
                                 if let Ok(render) = *rendered {
-                                    context.rendered_html =
-                                        (!render.html.is_empty()).then_some(render.html);
-                                    context.cwv = Some(render.cwv);
-                                    context.render_diagnostics = Some(render.diagnostics);
-                                    context.assets = Some(render.assets);
-                                    context.probes = Some(render.probes);
-                                    context.coverage = render.coverage;
-                                    context.mobile_html = render.mobile_html;
+                                    context.apply_browser_result(render);
                                 }
                             }
                             let depth = depths.get(&url).copied().unwrap_or(0);

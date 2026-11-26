@@ -1,0 +1,260 @@
+{
+  "version": 1,
+  "category": "legal",
+  "contracts": [
+    {
+      "rule_id": "legal-cookie-consent",
+      "behavior": "Identify observable tracking and consent UI signals for human review without inferring legal compliance.",
+      "page_types": "Static HTML with identifiable consent or tracking signals",
+      "prerequisites": "A document collected for audit",
+      "kinds": [
+        "heuristic"
+      ],
+      "sources": [
+        {
+          "url": "https://ico.org.uk/for-organisations/uk-gdpr-guidance-and-resources/online-tracking/guidance-on-the-use-of-storage-and-access-technologies/what-are-the-rules-on-cookies-and-similar-technologies/",
+          "section": "Consent rules for storage and access technologies",
+          "reviewed": "2026-11-26",
+          "basis": "recommendation"
+        }
+      ],
+      "evidence": "Consent indicator, tracking detection and applicable caution.",
+      "required_modes": [
+        "context"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "warn"
+          ]
+        },
+        "boundary": {
+          "outcomes": [
+            "warn",
+            "pass"
+          ]
+        },
+        "unavailable": {
+          "exemption": "The detector reads supplied static HTML. Without a document the audit cannot evaluate these signals upstream."
+        },
+        "not-applicable": {
+          "outcomes": [
+            "pass"
+          ]
+        }
+      },
+      "policy": "Recognized provider and element markers and cookie-specific English control labels are evidence of possible tracking or consent UI. Inspect inline JavaScript only below 50,000 UTF-16 code units to bound scanning of large scripts. This static triage rule cannot inspect consent timing, exemptions, or enforceability.",
+      "binary_defect_statuses": [
+        "warn"
+      ],
+      "review": {
+        "reviewer": "coverage_ci and other_rules",
+        "date": "2026-11-26",
+        "note": "Coverage review isolated banner removal and restoration, generic unrelated controls, and the no-tracking branch. A separate review confirmed the exact UTF-16 cutoff cases and standalone cookie-control label. Findings describe static signals for follow-up."
+      }
+    }
+  ],
+  "fixtures": {},
+  "cases": [
+    {
+      "case_id": "legal-cookie-consent.consent-baseline",
+      "rule_id": "legal-cookie-consent",
+      "intent": "healthy",
+      "scenario": "One consent banner is removed or restored while the tracking signal stays constant.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<div id=\"cookie-consent-banner\"><button>Accept cookies</button></div><script src=\"/analytics.js\"></script>"
+      },
+      "control": {
+        "group": "legal-cookie-consent",
+        "variant": "baseline"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/hasConsent": true,
+          "/details/detected/0": "Element: cookie-consent"
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "legal-cookie-consent.consent-mutated",
+      "rule_id": "legal-cookie-consent",
+      "intent": "defect",
+      "scenario": "One consent banner is removed or restored while the tracking signal stays constant.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<script src=\"/analytics.js\"></script>"
+      },
+      "control": {
+        "group": "legal-cookie-consent",
+        "variant": "mutated"
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/hasConsent": false,
+          "/details/hasTracking": true
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "legal-cookie-consent.consent-restored",
+      "rule_id": "legal-cookie-consent",
+      "intent": "healthy",
+      "scenario": "One consent banner is removed or restored while the tracking signal stays constant.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<div id=\"cookie-consent-banner\"><button>Accept cookies</button></div><script src=\"/analytics.js\"></script>"
+      },
+      "control": {
+        "group": "legal-cookie-consent",
+        "variant": "restored"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/hasConsent": true,
+          "/details/detected/0": "Element: cookie-consent"
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "legal-cookie-consent.unrelated-preferences-button",
+      "rule_id": "legal-cookie-consent",
+      "intent": "boundary",
+      "scenario": "Generic labels in unrelated product settings cannot substitute for cookie-specific consent evidence.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<button>Preferences</button><button>Accept all</button><script src=\"/analytics.js\"></script>"
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/hasConsent": false,
+          "/details/hasTracking": true
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "legal-cookie-consent.explicit-cookie-button",
+      "rule_id": "legal-cookie-consent",
+      "intent": "boundary",
+      "scenario": "An explicit Accept cookies control can provide a consent indicator without vendor script or banner identifiers.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<button>Accept cookies</button><script src=\"/analytics.js\"></script>"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/hasConsent": true,
+          "/details/detected/0": "Button: \"Accept cookies...\""
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "legal-cookie-consent.inline-below-budget",
+      "rule_id": "legal-cookie-consent",
+      "intent": "boundary",
+      "scenario": "A recognizable inline identifier remains eligible at 49,999 UTF-16 code units. Accented characters distinguish UTF-16 units from UTF-8 bytes.",
+      "mode": "context",
+      "prerequisites": "The inline script text runs to the end of the parsed document.",
+      "input": {
+        "html": "<script src=\"/analytics.js\"></script><script>const cookieConsent = true; // ",
+        "append_html": {
+          "text": "é",
+          "count": 49968
+        }
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/hasConsent": true,
+          "/details/detected/0": "Inline consent script"
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "legal-cookie-consent.inline-at-budget",
+      "rule_id": "legal-cookie-consent",
+      "intent": "boundary",
+      "scenario": "At 50,000 UTF-16 code units the inline script is outside the scan budget. The separate tracking marker remains visible.",
+      "mode": "context",
+      "prerequisites": "The inline script text runs to the end of the parsed document.",
+      "input": {
+        "html": "<script src=\"/analytics.js\"></script><script>const cookieConsent = true; // ",
+        "append_html": {
+          "text": "é",
+          "count": 49969
+        }
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/hasConsent": false,
+          "/details/hasTracking": true
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "legal-cookie-consent.inline-above-budget",
+      "rule_id": "legal-cookie-consent",
+      "intent": "boundary",
+      "scenario": "At 50,001 UTF-16 code units the inline script remains outside the scan budget.",
+      "mode": "context",
+      "prerequisites": "The inline script text runs to the end of the parsed document.",
+      "input": {
+        "html": "<script src=\"/analytics.js\"></script><script>const cookieConsent = true; // ",
+        "append_html": {
+          "text": "é",
+          "count": 49970
+        }
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/hasConsent": false,
+          "/details/hasTracking": true
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "legal-cookie-consent.no-tracking-signal",
+      "rule_id": "legal-cookie-consent",
+      "intent": "not-applicable",
+      "scenario": "Text-only HTML supplies neither a consent marker nor known tracking marker.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<p>Local resource</p>"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/hasConsent": false,
+          "/details/hasTracking": false
+        },
+        "advisory": false
+      }
+    }
+  ]
+}

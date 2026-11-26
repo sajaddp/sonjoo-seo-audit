@@ -10,6 +10,82 @@ def wait(url,process):
         try:urllib.request.urlopen(url,timeout=1);return
         except OSError:time.sleep(.05)
     raise RuntimeError(f'Server did not start: {url}')
+
+
+def verify_rule_reporting(cli, workdir, target, catalog_size):
+    title = 'core-title-present'
+    unique = 'core-title-unique'
+    advisory = 'geo-llms-txt'
+    browser_only = 'js-rendered-canonical'
+    audited = target.replace('127.0.0.1', 'localhost', 1)
+    defect = f'{audited}?remove-title=1'
+    config = workdir / 'rule-reporting.toml'
+    counter = target.rsplit('/', 1)[0] + '/_fixture/llms-requests'
+
+    def requests():
+        with urllib.request.urlopen(counter, timeout=5) as response:
+            return int(response.read())
+
+    def run(url, enable, disable=(), fmt='json'):
+        config.write_text(
+            f'[rules]\nenable = {json.dumps(list(enable))}\n'
+            f'disable = {json.dumps(list(disable))}\n', encoding='utf-8',
+        )
+        output = cli([
+            'audit', url, '--config', str(config), '--no-save', '--timeout', '5000', '--fail-under', '0',
+            '--format', fmt,
+        ]).stdout
+        return json.loads(output) if fmt == 'json' else output
+
+    def findings(report):
+        rows = [row for category in report['categoryResults'] for row in category['results']]
+        by_id = {row['ruleId']: row for row in rows}
+        assert len(by_id) == len(rows)
+        return by_id
+
+    before = requests()
+    healthy = run(audited, [title, advisory], disable=[advisory])
+    assert requests() == before, 'Disabling geo-llms-txt must suppress its HTTP probe'
+    assert set(findings(healthy)) == {title}
+    assert healthy['overallScore'] == 100
+    assert findings(healthy)[title]['status'] == 'pass'
+
+    blocked = run(defect, [title, browser_only])
+    row = findings(blocked)[title]
+    assert blocked['overallScore'] == 0
+    assert blocked['coverage']['pages'] == [defect]
+    assert row['status'] == 'fail' and row['details']['found'] is False
+    assert row['details']['pageUrl'] == defect
+    fix, = blocked['reportSummary']['fixQueue']
+    assert fix['ruleId'] == title and fix['affectedUrls'] == 1
+    assert 'title' in fix['recommendation'].lower()
+    assert fix['estimatedPoints'] == 100
+
+    restored = run(audited, [title, unique, advisory, browser_only])
+    assert requests() > before, 'The enabled llms.txt rule must make its HTTP probe'
+    rows = findings(restored)
+    assert set(rows) == {title, unique, advisory, browser_only}
+    assert rows[title] == findings(healthy)[title]
+    assert rows[unique]['status'] == 'not-measured' and rows[unique]['reason'] == 'needs-crawl'
+    assert rows[browser_only]['status'] == 'not-measured'
+    assert rows[browser_only]['reason'] == 'needs-render'
+    assert rows[advisory]['status'] == 'warn' and rows[advisory]['advisory'] is True
+    assert rows[advisory]['details']['direct']['state'] == 'html-fallback'
+    assert restored['overallScore'] == healthy['overallScore']
+    assert restored['reportSummary']['fixQueue'] == []
+    assert restored['ruleCoverage'] == {
+        'catalogSize': catalog_size, 'selectedRules': 4, 'measuredResults': 1,
+        'advisoryResults': 1, 'notMeasuredResults': 2, 'inferred': False,
+        'unmeasuredReasons': {'needs-crawl': 1, 'needs-render': 1},
+    }
+
+    html = run(defect, [title, browser_only], fmt='html')
+    assert f'data-rule-id="{title}" data-page-url="{defect}"' in html
+    assert '<strong class="tag fail">Failed</strong>' in html
+    assert 'How to fix it' in html and fix['recommendation'] in html
+    assert f'{catalog_size} catalog rules · 2 selected · 1 measured results' in html
+
+
 def main():
     parser=argparse.ArgumentParser();parser.add_argument('--playwright',action='store_true');parser.add_argument('--output',type=pathlib.Path,default=ROOT/'parity-artifacts');args=parser.parse_args();args.output.mkdir(parents=True,exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='seo-workflow-') as tmp:
@@ -94,6 +170,8 @@ def main():
             assert counts in cli(['report', ids[0]]).stdout
             compared=json.loads(cli(['compare','127.0.0.1','--json']).stdout);assert compared['current'] and compared['previous']
             checks.append('CLI help, invalid options/URLs, CI exit1, explain, stored crawl/analyze, report and compare')
+            verify_rule_reporting(cli, pathlib.Path(tmp), target, info['ruleCount'])
+            checks.append('Controlled title removal preserves finding evidence, coverage, and scores across CLI JSON and HTML. Disabled llms.txt checks suppress probes.')
             if args.playwright:
                 pw_env = dict(env, BASE_URL=base, TARGET_URL=target)
                 subprocess.run(

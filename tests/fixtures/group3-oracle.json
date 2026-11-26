@@ -19,7 +19,8 @@
         "details": {
           "metric": "LCP",
           "reason": "Metric not available"
-        }
+        },
+        "reason": "could-not-verify"
       },
       {
         "ruleId": "cwv-cls",
@@ -30,7 +31,8 @@
         "details": {
           "metric": "CLS",
           "reason": "Metric not available"
-        }
+        },
+        "reason": "could-not-verify"
       },
       {
         "ruleId": "cwv-inp",
@@ -41,7 +43,8 @@
         "details": {
           "metric": "INP",
           "reason": "INP requires user interaction and cannot be measured in a lab crawl"
-        }
+        },
+        "reason": "could-not-verify"
       },
       {
         "ruleId": "cwv-ttfb",
@@ -52,7 +55,8 @@
         "details": {
           "metric": "TTFB",
           "reason": "Metric not available"
-        }
+        },
+        "reason": "could-not-verify"
       },
       {
         "ruleId": "cwv-fcp",
@@ -63,7 +67,8 @@
         "details": {
           "metric": "FCP",
           "reason": "Metric not available"
-        }
+        },
+        "reason": "could-not-verify"
       },
       {
         "ruleId": "perf-dom-size",
@@ -220,7 +225,8 @@
         "weight": 0,
         "details": {
           "reason": "Asset data not available"
-        }
+        },
+        "reason": "probe-failed"
       },
       {
         "ruleId": "perf-cache-policy",
@@ -242,7 +248,8 @@
         "weight": 0,
         "details": {
           "reason": "Asset data not available"
-        }
+        },
+        "reason": "probe-failed"
       },
       {
         "ruleId": "perf-minify-css",
@@ -287,12 +294,14 @@
       },
       {
         "ruleId": "perf-http2",
-        "status": "warn",
-        "message": "No alt-svc header found — server may not support HTTP/2 or HTTP/3 (informational)",
+        "status": "not-measured",
+        "message": "The negotiated HTTP protocol was not measured and no HTTP/2 or HTTP/3 alternative service was advertised",
         "score": 50,
         "details": {
           "altSvc": "not set"
-        }
+        },
+        "weight": 0,
+        "reason": "could-not-verify"
       },
       {
         "ruleId": "perf-page-weight",
@@ -356,7 +365,8 @@
         "weight": 0,
         "details": {
           "reason": "Asset data not available"
-        }
+        },
+        "reason": "probe-failed"
       },
       {
         "ruleId": "perf-duplicate-js",
@@ -379,16 +389,16 @@
       {
         "ruleId": "perf-unused-js",
         "status": "not-measured",
-        "message": "This renderer does not collect code coverage (the desktop app cannot yet)",
-        "reason": "unsupported",
+        "message": "The browser code coverage probe did not return results",
+        "reason": "probe-failed",
         "score": 50,
         "weight": 0
       },
       {
         "ruleId": "perf-unused-css",
         "status": "not-measured",
-        "message": "This renderer does not collect code coverage (the desktop app cannot yet)",
-        "reason": "unsupported",
+        "message": "The browser code coverage probe did not return results",
+        "reason": "probe-failed",
         "score": 50,
         "weight": 0
       },
@@ -855,22 +865,24 @@
       },
       {
         "ruleId": "security-ssl-expiry",
-        "status": "fail",
-        "message": "Page is served over HTTP; no SSL certificate in use",
-        "score": 0,
+        "status": "not-measured",
+        "message": "No TLS session for an HTTP page",
+        "score": 50,
+        "weight": 0,
+        "reason": "not-applicable",
         "details": {
-          "isHttps": false,
-          "recommendation": "Install an SSL certificate and serve the site over HTTPS"
+          "isHttps": false
         }
       },
       {
         "ruleId": "security-ssl-protocol",
-        "status": "fail",
-        "message": "Page is served over HTTP; TLS configuration check not applicable",
-        "score": 0,
+        "status": "not-measured",
+        "message": "No TLS session for an HTTP page",
+        "score": 50,
+        "weight": 0,
+        "reason": "not-applicable",
         "details": {
-          "isHttps": false,
-          "recommendation": "Migrate to HTTPS to enable TLS protection"
+          "isHttps": false
         }
       },
       {
@@ -1002,7 +1014,8 @@
         "details": {
           "metric": "LCP",
           "reason": "Metric not available"
-        }
+        },
+        "reason": "could-not-verify"
       },
       {
         "ruleId": "cwv-cls",
@@ -1013,7 +1026,8 @@
         "details": {
           "metric": "CLS",
           "reason": "Metric not available"
-        }
+        },
+        "reason": "could-not-verify"
       },
       {
         "ruleId": "cwv-inp",
@@ -1024,7 +1038,8 @@
         "details": {
           "metric": "INP",
           "reason": "INP requires user interaction and cannot be measured in a lab crawl"
-        }
+        },
+        "reason": "could-not-verify"
       },
       {
         "ruleId": "cwv-ttfb",
@@ -1035,7 +1050,8 @@
         "details": {
           "metric": "TTFB",
           "reason": "Metric not available"
-        }
+        },
+        "reason": "could-not-verify"
       },
       {
         "ruleId": "cwv-fcp",
@@ -1046,7 +1062,8 @@
         "details": {
           "metric": "FCP",
           "reason": "Metric not available"
-        }
+        },
+        "reason": "could-not-verify"
       },
       {
         "ruleId": "perf-dom-size",
@@ -1206,7 +1223,8 @@
         "weight": 0,
         "details": {
           "reason": "Asset data not available"
-        }
+        },
+        "reason": "probe-failed"
       },
       {
         "ruleId": "perf-cache-policy",
@@ -1228,7 +1246,8 @@
         "weight": 0,
         "details": {
           "reason": "Asset data not available"
-        }
+        },
+        "reason": "probe-failed"
       },
       {
         "ruleId": "perf-minify-css",
@@ -1273,12 +1292,14 @@
       },
       {
         "ruleId": "perf-http2",
-        "status": "warn",
-        "message": "No alt-svc header found — server may not support HTTP/2 or HTTP/3 (informational)",
+        "status": "not-measured",
+        "message": "The negotiated HTTP protocol was not measured and no HTTP/2 or HTTP/3 alternative service was advertised",
         "score": 50,
         "details": {
           "altSvc": "not set"
-        }
+        },
+        "weight": 0,
+        "reason": "could-not-verify"
       },
       {
         "ruleId": "perf-page-weight",
@@ -1342,7 +1363,8 @@
         "weight": 0,
         "details": {
           "reason": "Asset data not available"
-        }
+        },
+        "reason": "probe-failed"
       },
       {
         "ruleId": "perf-duplicate-js",
@@ -1365,16 +1387,16 @@
       {
         "ruleId": "perf-unused-js",
         "status": "not-measured",
-        "message": "This renderer does not collect code coverage (the desktop app cannot yet)",
-        "reason": "unsupported",
+        "message": "The browser code coverage probe did not return results",
+        "reason": "probe-failed",
         "score": 50,
         "weight": 0
       },
       {
         "ruleId": "perf-unused-css",
         "status": "not-measured",
-        "message": "This renderer does not collect code coverage (the desktop app cannot yet)",
-        "reason": "unsupported",
+        "message": "The browser code coverage probe did not return results",
+        "reason": "probe-failed",
         "score": 50,
         "weight": 0
       },
@@ -1865,28 +1887,24 @@
       },
       {
         "ruleId": "security-ssl-expiry",
-        "status": "pass",
-        "message": "SSL health indicators are good: HSTS max-age is 365 days",
-        "score": 100,
+        "status": "not-measured",
+        "message": "TLS peer certificate validity was not collected",
+        "score": 50,
+        "weight": 0,
+        "reason": "could-not-verify",
         "details": {
-          "isHttps": true,
-          "hasHsts": true,
-          "maxAge": 31536000,
-          "maxAgeDays": 365
+          "isHttps": true
         }
       },
       {
         "ruleId": "security-ssl-protocol",
-        "status": "pass",
-        "message": "TLS configuration is robust: HSTS with includeSubDomains and preload enabled",
-        "score": 100,
+        "status": "not-measured",
+        "message": "The negotiated TLS protocol was not collected",
+        "score": 50,
+        "weight": 0,
+        "reason": "could-not-verify",
         "details": {
-          "isHttps": true,
-          "hasHsts": true,
-          "hstsHeader": "max-age=31536000; includeSubDomains; preload",
-          "hasIncludeSubDomains": true,
-          "hasPreload": true,
-          "hasUpgradeInsecureRequests": false
+          "isHttps": true
         }
       },
       {
@@ -1966,7 +1984,7 @@
         "details": {
           "url": "https://127.0.0.1:1/",
           "requiresTrustedTypes": true,
-          "hasTrustedTypesDirective": true
+          "hasTrustedTypesDirective": false
         }
       },
       {
@@ -2027,7 +2045,8 @@
         "details": {
           "metric": "LCP",
           "reason": "Metric not available"
-        }
+        },
+        "reason": "could-not-verify"
       },
       {
         "ruleId": "cwv-cls",
@@ -2038,7 +2057,8 @@
         "details": {
           "metric": "CLS",
           "reason": "Metric not available"
-        }
+        },
+        "reason": "could-not-verify"
       },
       {
         "ruleId": "cwv-inp",
@@ -2049,7 +2069,8 @@
         "details": {
           "metric": "INP",
           "reason": "INP requires user interaction and cannot be measured in a lab crawl"
-        }
+        },
+        "reason": "could-not-verify"
       },
       {
         "ruleId": "cwv-ttfb",
@@ -2060,7 +2081,8 @@
         "details": {
           "metric": "TTFB",
           "reason": "Metric not available"
-        }
+        },
+        "reason": "could-not-verify"
       },
       {
         "ruleId": "cwv-fcp",
@@ -2071,7 +2093,8 @@
         "details": {
           "metric": "FCP",
           "reason": "Metric not available"
-        }
+        },
+        "reason": "could-not-verify"
       },
       {
         "ruleId": "perf-dom-size",
@@ -2252,7 +2275,8 @@
         "weight": 0,
         "details": {
           "reason": "Asset data not available"
-        }
+        },
+        "reason": "probe-failed"
       },
       {
         "ruleId": "perf-cache-policy",
@@ -2274,7 +2298,8 @@
         "weight": 0,
         "details": {
           "reason": "Asset data not available"
-        }
+        },
+        "reason": "probe-failed"
       },
       {
         "ruleId": "perf-minify-css",
@@ -2319,12 +2344,14 @@
       },
       {
         "ruleId": "perf-http2",
-        "status": "warn",
-        "message": "No alt-svc header found — server may not support HTTP/2 or HTTP/3 (informational)",
+        "status": "not-measured",
+        "message": "The negotiated HTTP protocol was not measured and no HTTP/2 or HTTP/3 alternative service was advertised",
         "score": 50,
         "details": {
           "altSvc": "not set"
-        }
+        },
+        "weight": 0,
+        "reason": "could-not-verify"
       },
       {
         "ruleId": "perf-page-weight",
@@ -2388,7 +2415,8 @@
         "weight": 0,
         "details": {
           "reason": "Asset data not available"
-        }
+        },
+        "reason": "probe-failed"
       },
       {
         "ruleId": "perf-duplicate-js",
@@ -2413,16 +2441,16 @@
       {
         "ruleId": "perf-unused-js",
         "status": "not-measured",
-        "message": "This renderer does not collect code coverage (the desktop app cannot yet)",
-        "reason": "unsupported",
+        "message": "The browser code coverage probe did not return results",
+        "reason": "probe-failed",
         "score": 50,
         "weight": 0
       },
       {
         "ruleId": "perf-unused-css",
         "status": "not-measured",
-        "message": "This renderer does not collect code coverage (the desktop app cannot yet)",
-        "reason": "unsupported",
+        "message": "The browser code coverage probe did not return results",
+        "reason": "probe-failed",
         "score": 50,
         "weight": 0
       },
@@ -2695,7 +2723,7 @@
       {
         "ruleId": "images-lazy-loading",
         "status": "pass",
-        "message": "Only 1 image(s) found (considered above fold)",
+        "message": "Found 1 image(s). The rule starts at the fourth image.",
         "score": 100,
         "details": {
           "totalImages": 1,
@@ -2742,7 +2770,7 @@
           "imagesWithSizes": 0,
           "images": [
             {
-              "src": "red-shoes.jpg",
+              "src": "http://127.0.0.1:1/red-shoes.jpg",
               "width": "500",
               "height": "300"
             }
@@ -2752,24 +2780,27 @@
       },
       {
         "ruleId": "images-broken",
-        "status": "pass",
-        "message": "All 1 checked image(s) are accessible",
-        "score": 100,
+        "status": "not-measured",
+        "message": "Could not verify 1 sampled image(s)",
+        "score": 50,
+        "weight": 0,
+        "reason": "could-not-verify",
         "details": {
-          "checkedCount": 1,
-          "totalImages": 1
+          "checkedCount": 0,
+          "totalImages": 1,
+          "uncheckedCount": 1,
+          "uncheckedImages": [
+            "red-shoes.jpg"
+          ]
         }
       },
       {
         "ruleId": "images-figure-captions",
-        "status": "warn",
-        "message": "1 figure(s) missing figcaption; 1 figure(s) without images",
-        "score": 50,
+        "status": "pass",
+        "message": "No image figure elements found on page",
+        "score": 100,
         "details": {
-          "totalFigures": 1,
-          "withoutCaptions": 1,
-          "emptyFigures": 1,
-          "suggestion": "Add figcaption elements to describe figure content for accessibility"
+          "figureCount": 0
         }
       },
       {
@@ -2962,22 +2993,24 @@
       },
       {
         "ruleId": "security-ssl-expiry",
-        "status": "fail",
-        "message": "Page is served over HTTP; no SSL certificate in use",
-        "score": 0,
+        "status": "not-measured",
+        "message": "No TLS session for an HTTP page",
+        "score": 50,
+        "weight": 0,
+        "reason": "not-applicable",
         "details": {
-          "isHttps": false,
-          "recommendation": "Install an SSL certificate and serve the site over HTTPS"
+          "isHttps": false
         }
       },
       {
         "ruleId": "security-ssl-protocol",
-        "status": "fail",
-        "message": "Page is served over HTTP; TLS configuration check not applicable",
-        "score": 0,
+        "status": "not-measured",
+        "message": "No TLS session for an HTTP page",
+        "score": 50,
+        "weight": 0,
+        "reason": "not-applicable",
         "details": {
-          "isHttps": false,
-          "recommendation": "Migrate to HTTPS to enable TLS protection"
+          "isHttps": false
         }
       },
       {
@@ -3122,7 +3155,8 @@
         "details": {
           "metric": "LCP",
           "reason": "Metric not available"
-        }
+        },
+        "reason": "could-not-verify"
       },
       {
         "ruleId": "cwv-cls",
@@ -3133,7 +3167,8 @@
         "details": {
           "metric": "CLS",
           "reason": "Metric not available"
-        }
+        },
+        "reason": "could-not-verify"
       },
       {
         "ruleId": "cwv-inp",
@@ -3144,7 +3179,8 @@
         "details": {
           "metric": "INP",
           "reason": "INP requires user interaction and cannot be measured in a lab crawl"
-        }
+        },
+        "reason": "could-not-verify"
       },
       {
         "ruleId": "cwv-ttfb",
@@ -3155,7 +3191,8 @@
         "details": {
           "metric": "TTFB",
           "reason": "Metric not available"
-        }
+        },
+        "reason": "could-not-verify"
       },
       {
         "ruleId": "cwv-fcp",
@@ -3166,7 +3203,8 @@
         "details": {
           "metric": "FCP",
           "reason": "Metric not available"
-        }
+        },
+        "reason": "could-not-verify"
       },
       {
         "ruleId": "perf-dom-size",
@@ -3335,7 +3373,8 @@
         "weight": 0,
         "details": {
           "reason": "Asset data not available"
-        }
+        },
+        "reason": "probe-failed"
       },
       {
         "ruleId": "perf-cache-policy",
@@ -3357,7 +3396,8 @@
         "weight": 0,
         "details": {
           "reason": "Asset data not available"
-        }
+        },
+        "reason": "probe-failed"
       },
       {
         "ruleId": "perf-minify-css",
@@ -3402,12 +3442,14 @@
       },
       {
         "ruleId": "perf-http2",
-        "status": "warn",
-        "message": "No alt-svc header found — server may not support HTTP/2 or HTTP/3 (informational)",
+        "status": "not-measured",
+        "message": "The negotiated HTTP protocol was not measured and no HTTP/2 or HTTP/3 alternative service was advertised",
         "score": 50,
         "details": {
           "altSvc": "not set"
-        }
+        },
+        "weight": 0,
+        "reason": "could-not-verify"
       },
       {
         "ruleId": "perf-page-weight",
@@ -3471,7 +3513,8 @@
         "weight": 0,
         "details": {
           "reason": "Asset data not available"
-        }
+        },
+        "reason": "probe-failed"
       },
       {
         "ruleId": "perf-duplicate-js",
@@ -3494,16 +3537,16 @@
       {
         "ruleId": "perf-unused-js",
         "status": "not-measured",
-        "message": "This renderer does not collect code coverage (the desktop app cannot yet)",
-        "reason": "unsupported",
+        "message": "The browser code coverage probe did not return results",
+        "reason": "probe-failed",
         "score": 50,
         "weight": 0
       },
       {
         "ruleId": "perf-unused-css",
         "status": "not-measured",
-        "message": "This renderer does not collect code coverage (the desktop app cannot yet)",
-        "reason": "unsupported",
+        "message": "The browser code coverage probe did not return results",
+        "reason": "probe-failed",
         "score": 50,
         "weight": 0
       },
@@ -4003,7 +4046,7 @@
             {
               "type": "AWS Access Key",
               "match": "AKIA0123...CDEF",
-              "context": "<script>var secret='AKIA0123456789ABCDEF';</script></body></"
+              "context": "[redacted]"
             }
           ],
           "totalSecrets": 1,
@@ -4039,34 +4082,24 @@
       },
       {
         "ruleId": "security-ssl-expiry",
-        "status": "warn",
-        "message": "HSTS max-age is very short (3600 seconds / 1.0 hours); this provides minimal protection",
+        "status": "not-measured",
+        "message": "TLS peer certificate validity was not collected",
         "score": 50,
+        "weight": 0,
+        "reason": "could-not-verify",
         "details": {
-          "isHttps": true,
-          "hasHsts": true,
-          "maxAge": 3600,
-          "maxAgeHours": 1,
-          "recommendation": "Increase HSTS max-age to at least 1 year (31536000 seconds) for proper browser enforcement"
+          "isHttps": true
         }
       },
       {
         "ruleId": "security-ssl-protocol",
-        "status": "warn",
-        "message": "HSTS is present but missing includeSubDomains and preload; full protection requires both directives",
+        "status": "not-measured",
+        "message": "The negotiated TLS protocol was not collected",
         "score": 50,
+        "weight": 0,
+        "reason": "could-not-verify",
         "details": {
-          "isHttps": true,
-          "hasHsts": true,
-          "hstsHeader": "max-age=3600",
-          "hasIncludeSubDomains": false,
-          "hasPreload": false,
-          "hasUpgradeInsecureRequests": false,
-          "missingDirectives": [
-            "includeSubDomains",
-            "preload"
-          ],
-          "recommendation": "Add includeSubDomains and preload to the Strict-Transport-Security header for complete TLS enforcement"
+          "isHttps": true
         }
       },
       {
@@ -4313,9 +4346,9 @@
     "results": [
       {
         "ruleId": "cwv-lcp",
-        "status": "warn",
-        "message": "LCP is 2.50s (needs improvement, should be under 2.5s)",
-        "score": 50,
+        "status": "pass",
+        "message": "LCP is 2.50s (good, at or under 2.5s)",
+        "score": 100,
         "details": {
           "metric": "LCP",
           "value": 2500,
@@ -4357,7 +4390,8 @@
             "good": 200,
             "poor": 500
           }
-        }
+        },
+        "reason": "synthetic-only"
       },
       {
         "ruleId": "cwv-ttfb",
@@ -4377,7 +4411,7 @@
       {
         "ruleId": "cwv-fcp",
         "status": "pass",
-        "message": "FCP is 1.50s (good, under 1.8s)",
+        "message": "FCP is 1.50s (good, at or under 1.8s)",
         "score": 100,
         "details": {
           "metric": "FCP",
@@ -4637,12 +4671,14 @@
       },
       {
         "ruleId": "perf-http2",
-        "status": "warn",
-        "message": "No alt-svc header found — server may not support HTTP/2 or HTTP/3 (informational)",
+        "status": "not-measured",
+        "message": "The negotiated HTTP protocol was not measured and no HTTP/2 or HTTP/3 alternative service was advertised",
         "score": 50,
         "details": {
           "altSvc": "not set"
-        }
+        },
+        "weight": 0,
+        "reason": "could-not-verify"
       },
       {
         "ruleId": "perf-page-weight",
@@ -5251,24 +5287,24 @@
       },
       {
         "ruleId": "security-ssl-expiry",
-        "status": "warn",
-        "message": "HTTPS is enabled but no Strict-Transport-Security header found; browsers can be downgraded to HTTP",
+        "status": "not-measured",
+        "message": "TLS peer certificate validity was not collected",
         "score": 50,
+        "weight": 0,
+        "reason": "could-not-verify",
         "details": {
-          "isHttps": true,
-          "hasHsts": false,
-          "recommendation": "Add Strict-Transport-Security header with max-age of at least 1 year (31536000 seconds)"
+          "isHttps": true
         }
       },
       {
         "ruleId": "security-ssl-protocol",
-        "status": "fail",
-        "message": "No Strict-Transport-Security header on HTTPS site; browsers cannot enforce secure connections",
-        "score": 0,
+        "status": "not-measured",
+        "message": "The negotiated TLS protocol was not collected",
+        "score": 50,
+        "weight": 0,
+        "reason": "could-not-verify",
         "details": {
-          "isHttps": true,
-          "hasHsts": false,
-          "recommendation": "Add Strict-Transport-Security: max-age=31536000; includeSubDomains; preload"
+          "isHttps": true
         }
       },
       {
@@ -5390,7 +5426,8 @@
         "details": {
           "metric": "LCP",
           "reason": "Metric not available"
-        }
+        },
+        "reason": "could-not-verify"
       },
       {
         "ruleId": "cwv-cls",
@@ -5401,7 +5438,8 @@
         "details": {
           "metric": "CLS",
           "reason": "Metric not available"
-        }
+        },
+        "reason": "could-not-verify"
       },
       {
         "ruleId": "cwv-inp",
@@ -5412,7 +5450,8 @@
         "details": {
           "metric": "INP",
           "reason": "INP requires user interaction and cannot be measured in a lab crawl"
-        }
+        },
+        "reason": "could-not-verify"
       },
       {
         "ruleId": "cwv-ttfb",
@@ -5423,7 +5462,8 @@
         "details": {
           "metric": "TTFB",
           "reason": "Metric not available"
-        }
+        },
+        "reason": "could-not-verify"
       },
       {
         "ruleId": "cwv-fcp",
@@ -5434,7 +5474,8 @@
         "details": {
           "metric": "FCP",
           "reason": "Metric not available"
-        }
+        },
+        "reason": "could-not-verify"
       },
       {
         "ruleId": "perf-dom-size",
@@ -5625,7 +5666,8 @@
         "weight": 0,
         "details": {
           "reason": "Asset data not available"
-        }
+        },
+        "reason": "probe-failed"
       },
       {
         "ruleId": "perf-cache-policy",
@@ -5647,7 +5689,8 @@
         "weight": 0,
         "details": {
           "reason": "Asset data not available"
-        }
+        },
+        "reason": "probe-failed"
       },
       {
         "ruleId": "perf-minify-css",
@@ -5694,12 +5737,14 @@
       },
       {
         "ruleId": "perf-http2",
-        "status": "warn",
-        "message": "No alt-svc header found — server may not support HTTP/2 or HTTP/3 (informational)",
+        "status": "not-measured",
+        "message": "The negotiated HTTP protocol was not measured and no HTTP/2 or HTTP/3 alternative service was advertised",
         "score": 50,
         "details": {
           "altSvc": "not set"
-        }
+        },
+        "weight": 0,
+        "reason": "could-not-verify"
       },
       {
         "ruleId": "perf-page-weight",
@@ -5768,7 +5813,8 @@
         "weight": 0,
         "details": {
           "reason": "Asset data not available"
-        }
+        },
+        "reason": "probe-failed"
       },
       {
         "ruleId": "perf-duplicate-js",
@@ -5800,16 +5846,16 @@
       {
         "ruleId": "perf-unused-js",
         "status": "not-measured",
-        "message": "This renderer does not collect code coverage (the desktop app cannot yet)",
-        "reason": "unsupported",
+        "message": "The browser code coverage probe did not return results",
+        "reason": "probe-failed",
         "score": 50,
         "weight": 0
       },
       {
         "ruleId": "perf-unused-css",
         "status": "not-measured",
-        "message": "This renderer does not collect code coverage (the desktop app cannot yet)",
-        "reason": "unsupported",
+        "message": "The browser code coverage probe did not return results",
+        "reason": "probe-failed",
         "score": 50,
         "weight": 0
       },
@@ -6276,22 +6322,24 @@
       },
       {
         "ruleId": "security-ssl-expiry",
-        "status": "fail",
-        "message": "Page is served over HTTP; no SSL certificate in use",
-        "score": 0,
+        "status": "not-measured",
+        "message": "No TLS session for an HTTP page",
+        "score": 50,
+        "weight": 0,
+        "reason": "not-applicable",
         "details": {
-          "isHttps": false,
-          "recommendation": "Install an SSL certificate and serve the site over HTTPS"
+          "isHttps": false
         }
       },
       {
         "ruleId": "security-ssl-protocol",
-        "status": "fail",
-        "message": "Page is served over HTTP; TLS configuration check not applicable",
-        "score": 0,
+        "status": "not-measured",
+        "message": "No TLS session for an HTTP page",
+        "score": 50,
+        "weight": 0,
+        "reason": "not-applicable",
         "details": {
-          "isHttps": false,
-          "recommendation": "Migrate to HTTPS to enable TLS protection"
+          "isHttps": false
         }
       },
       {
@@ -6419,7 +6467,8 @@
         "details": {
           "metric": "LCP",
           "reason": "Metric not available"
-        }
+        },
+        "reason": "could-not-verify"
       },
       {
         "ruleId": "cwv-cls",
@@ -6430,7 +6479,8 @@
         "details": {
           "metric": "CLS",
           "reason": "Metric not available"
-        }
+        },
+        "reason": "could-not-verify"
       },
       {
         "ruleId": "cwv-inp",
@@ -6441,7 +6491,8 @@
         "details": {
           "metric": "INP",
           "reason": "INP requires user interaction and cannot be measured in a lab crawl"
-        }
+        },
+        "reason": "could-not-verify"
       },
       {
         "ruleId": "cwv-ttfb",
@@ -6452,7 +6503,8 @@
         "details": {
           "metric": "TTFB",
           "reason": "Metric not available"
-        }
+        },
+        "reason": "could-not-verify"
       },
       {
         "ruleId": "cwv-fcp",
@@ -6463,7 +6515,8 @@
         "details": {
           "metric": "FCP",
           "reason": "Metric not available"
-        }
+        },
+        "reason": "could-not-verify"
       },
       {
         "ruleId": "perf-dom-size",
@@ -6620,7 +6673,8 @@
         "weight": 0,
         "details": {
           "reason": "Asset data not available"
-        }
+        },
+        "reason": "probe-failed"
       },
       {
         "ruleId": "perf-cache-policy",
@@ -6642,7 +6696,8 @@
         "weight": 0,
         "details": {
           "reason": "Asset data not available"
-        }
+        },
+        "reason": "probe-failed"
       },
       {
         "ruleId": "perf-minify-css",
@@ -6687,12 +6742,14 @@
       },
       {
         "ruleId": "perf-http2",
-        "status": "warn",
-        "message": "No alt-svc header found — server may not support HTTP/2 or HTTP/3 (informational)",
+        "status": "not-measured",
+        "message": "The negotiated HTTP protocol was not measured and no HTTP/2 or HTTP/3 alternative service was advertised",
         "score": 50,
         "details": {
           "altSvc": "not set"
-        }
+        },
+        "weight": 0,
+        "reason": "could-not-verify"
       },
       {
         "ruleId": "perf-page-weight",
@@ -6756,7 +6813,8 @@
         "weight": 0,
         "details": {
           "reason": "Asset data not available"
-        }
+        },
+        "reason": "probe-failed"
       },
       {
         "ruleId": "perf-duplicate-js",
@@ -6779,16 +6837,16 @@
       {
         "ruleId": "perf-unused-js",
         "status": "not-measured",
-        "message": "This renderer does not collect code coverage (the desktop app cannot yet)",
-        "reason": "unsupported",
+        "message": "The browser code coverage probe did not return results",
+        "reason": "probe-failed",
         "score": 50,
         "weight": 0
       },
       {
         "ruleId": "perf-unused-css",
         "status": "not-measured",
-        "message": "This renderer does not collect code coverage (the desktop app cannot yet)",
-        "reason": "unsupported",
+        "message": "The browser code coverage probe did not return results",
+        "reason": "probe-failed",
         "score": 50,
         "weight": 0
       },
@@ -7255,22 +7313,24 @@
       },
       {
         "ruleId": "security-ssl-expiry",
-        "status": "fail",
-        "message": "Page is served over HTTP; no SSL certificate in use",
-        "score": 0,
+        "status": "not-measured",
+        "message": "No TLS session for an HTTP page",
+        "score": 50,
+        "weight": 0,
+        "reason": "not-applicable",
         "details": {
-          "isHttps": false,
-          "recommendation": "Install an SSL certificate and serve the site over HTTPS"
+          "isHttps": false
         }
       },
       {
         "ruleId": "security-ssl-protocol",
-        "status": "fail",
-        "message": "Page is served over HTTP; TLS configuration check not applicable",
-        "score": 0,
+        "status": "not-measured",
+        "message": "No TLS session for an HTTP page",
+        "score": 50,
+        "weight": 0,
+        "reason": "not-applicable",
         "details": {
-          "isHttps": false,
-          "recommendation": "Migrate to HTTPS to enable TLS protection"
+          "isHttps": false
         }
       },
       {

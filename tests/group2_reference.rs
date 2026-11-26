@@ -2,8 +2,13 @@
 //! social/share-image, eeat and geo tests at the pinned reference commit.
 use serde_json::{json, Value};
 use sonjoo::{context::Context, rules::group2};
+fn local_context(url: &str, html: &str, rule_id: &str) -> Context {
+    let mut context = Context::from_html(url, html);
+    context.active_rule_ids = Some([rule_id.to_owned()].into_iter().collect());
+    context
+}
 fn result(html: &str, id: &str) -> Value {
-    group2::run(&Context::from_html("https://example.com/page", html))
+    group2::run(&local_context("https://example.com/page", html, id))
         .into_iter()
         .find(|v| v["ruleId"] == id)
         .unwrap_or_else(|| panic!("Missing {id}"))
@@ -111,7 +116,11 @@ fn legal_tracking_without_consent_warns() {
 }
 #[test]
 fn ai_policy_training_opt_out_does_not_penalize() {
-    let mut ctx = Context::from_html("https://example.com/", "<main><h1>Heading</h1></main>");
+    let mut ctx = local_context(
+        "https://example.com/",
+        "<main><h1>Heading</h1></main>",
+        "geo-content-signals",
+    );
     ctx.robots_txt =
         Some("User-agent: GPTBot\nDisallow: /\nContent-Signal: ai-train=no".to_owned());
     let out = group2::run(&ctx);
@@ -128,9 +137,11 @@ fn matches_pinned_reference_rule_goldens() {
     let fixture: Value = serde_json::from_str(include_str!("fixtures/group2-golden.json")).unwrap();
     let mut failures = vec![];
     for case in fixture["cases"].as_array().unwrap() {
-        let mut ctx = Context::from_html(
+        let id = case["id"].as_str().unwrap();
+        let mut ctx = local_context(
             case["url"].as_str().unwrap(),
             case["html"].as_str().unwrap(),
+            id,
         );
         ctx.headers.clear();
         if let Some(headers) = case["headers"].as_object() {
@@ -140,7 +151,6 @@ fn matches_pinned_reference_rule_goldens() {
             }
         }
         ctx.robots_txt = case["robots"].as_str().map(str::to_owned);
-        let id = case["id"].as_str().unwrap();
         let category = id.split('-').next().unwrap().to_owned();
         let actual = group2::run_filtered(&ctx, &[category])
             .into_iter()

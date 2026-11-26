@@ -20,6 +20,51 @@ pub struct LinkInfo {
     pub is_no_follow: bool,
     pub in_chrome: bool,
 }
+
+pub(crate) fn anchor_text(link: ElementRef<'_>) -> String {
+    static IMAGES: std::sync::LazyLock<Selector> =
+        std::sync::LazyLock::new(|| Selector::parse("img[alt]").unwrap());
+    let label = link.text().collect::<String>();
+    if !label.trim().is_empty() {
+        return label.trim().to_owned();
+    }
+    let alternatives = link
+        .select(&IMAGES)
+        .filter_map(|image| image.value().attr("alt"))
+        .map(str::trim)
+        .filter(|alt| !alt.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ");
+    if !alternatives.is_empty() {
+        return alternatives;
+    }
+    link.value().attr("title").unwrap_or("").to_owned()
+}
+
+pub(crate) fn has_link_rel(link: ElementRef<'_>, token: &str) -> bool {
+    link.value().attr("rel").is_some_and(|rel| {
+        rel.split_ascii_whitespace()
+            .any(|part| part.eq_ignore_ascii_case(token))
+    })
+}
+
+pub(crate) fn image_source(image: ElementRef<'_>, document_url: &Url) -> Option<String> {
+    let source = image
+        .value()
+        .attr("src")
+        .filter(|source| !source.is_empty())
+        .or_else(|| image.value().attr("data-src"))?;
+    if source.is_empty() || source.starts_with("data:") {
+        return None;
+    }
+    Some(
+        document_url
+            .join(source)
+            .map(|url| url.to_string())
+            .unwrap_or_else(|_| source.to_owned()),
+    )
+}
+
 #[derive(Clone, Debug)]
 pub struct ImageInfo {
     pub src: String,
@@ -54,6 +99,7 @@ impl FetchedPage {
 }
 #[path = "context_transport.rs"]
 mod transport;
+pub(crate) use transport::RedirectLoop;
 pub use transport::{parse_retry_after, Fetcher, RequestOptions, StatusCache, TransportOptions};
 pub fn is_blocked_address(ip: IpAddr) -> bool {
     private_ip(ip)
@@ -224,6 +270,17 @@ pub struct Context {
     pub sitemap_inventory: Option<Arc<Value>>,
 }
 impl Context {
+    /// Attach measurements and DOM snapshots from the production renderer.
+    pub fn apply_browser_result(&mut self, result: crate::browser::BrowserResult) {
+        self.rendered_html = (!result.html.is_empty()).then_some(result.html);
+        self.mobile_html = result.mobile_html;
+        self.cwv = Some(result.cwv);
+        self.assets = Some(result.assets);
+        self.probes = Some(result.probes);
+        self.coverage = result.coverage;
+        self.render_diagnostics = Some(result.diagnostics);
+    }
+
     pub fn from_html(url: &str, html: &str) -> Self {
         let url = Url::parse(url).expect("test URL must parse");
         let fetcher = Fetcher::offline(&url, 30000);
@@ -274,71 +331,20 @@ impl Context {
             external_link_check: Arc::new(Value::Null),
             sitemap_inventory: None,
         };
-        let document_url = ctx.document_url().into_owned();
-        ctx.links = ctx
-            .select("a[href]")
-            .into_iter()
-            .filter_map(|e| {
-                let href = e.value().attr("href")?;
-                if href.is_empty() || href == "#" {
-                    return None;
-                }
-                let u = document_url.join(href).ok()?;
-                if ["javascript", "mailto", "tel", "data"].contains(&u.scheme()) {
-                    return None;
-                }
-                Some(LinkInfo {
-                    is_internal: u.host_str() == document_url.host_str(),
-                    href: u.to_string(),
-                    text: {
-                        let text = e.text().collect::<String>();
-                        let text = if text.trim().is_empty() {
-                            e.value().attr("title").unwrap_or("")
-                        } else {
-                            text.trim()
-                        };
-                        text.chars().take(200).collect()
-                    },
-                    is_no_follow: e
-                        .value()
-                        .attr("rel")
-                        .unwrap_or("")
-                        .to_ascii_lowercase()
-                        .contains("nofollow"),
-                    in_chrome: e.ancestors().filter_map(ElementRef::wrap).any(|a| {
-                        matches!(a.value().name(), "nav" | "header" | "footer")
-                            || matches!(
-                                a.value().attr("role"),
-                                Some("navigation" | "banner" | "contentinfo")
-                            )
-                    }),
-                })
-            })
-            .collect();
+        ctx.links = ctx.links_with_elements().map(|(link, _)| link).collect();
         ctx.cookies = Some(
             ctx.headers
                 .get("set-cookie")
                 .map(|s| s.lines().filter_map(parse_cookie).collect())
                 .unwrap_or_default(),
         );
+        let document_url = ctx.document_url().into_owned();
         ctx.images = ctx
             .select("img")
             .into_iter()
             .filter_map(|e| {
-                let src = e
-                    .value()
-                    .attr("src")
-                    .filter(|s| !s.is_empty())
-                    .or_else(|| e.value().attr("data-src"))
-                    .unwrap_or("");
-                if src.is_empty() || src.starts_with("data:") {
-                    return None;
-                }
                 Some(ImageInfo {
-                    src: document_url
-                        .join(src)
-                        .map(|u| u.to_string())
-                        .unwrap_or_else(|_| src.into()),
+                    src: image_source(e, &document_url)?,
                     alt: e.value().attr("alt").unwrap_or("").into(),
                     has_alt: e.value().attr("alt").is_some(),
                     width: e.value().attr("width").map(str::to_owned),
@@ -349,6 +355,38 @@ impl Context {
             })
             .collect();
         ctx
+    }
+    pub(crate) fn links_with_elements(
+        &self,
+    ) -> impl Iterator<Item = (LinkInfo, ElementRef<'_>)> + '_ {
+        let document_url = self.document_url();
+        self.select("a[href]").into_iter().filter_map(move |link| {
+            let href = link.value().attr("href")?;
+            if href.is_empty() || href == "#" {
+                return None;
+            }
+            let url = document_url.join(href).ok()?;
+            if ["javascript", "mailto", "tel", "data"].contains(&url.scheme()) {
+                return None;
+            }
+            let info = LinkInfo {
+                is_internal: url.host_str() == document_url.host_str(),
+                href: url.to_string(),
+                text: anchor_text(link).chars().take(200).collect(),
+                is_no_follow: has_link_rel(link, "nofollow"),
+                in_chrome: link
+                    .ancestors()
+                    .filter_map(ElementRef::wrap)
+                    .any(|element| {
+                        matches!(element.value().name(), "nav" | "header" | "footer")
+                            || matches!(
+                                element.value().attr("role"),
+                                Some("navigation" | "banner" | "contentinfo")
+                            )
+                    }),
+            };
+            Some((info, link))
+        })
     }
     pub fn document_url(&self) -> std::borrow::Cow<'_, Url> {
         use std::borrow::Cow;
@@ -388,6 +426,24 @@ impl Context {
             .first()
             .map(|e| e.text().collect::<String>().trim().into())
             .unwrap_or_default()
+    }
+    pub(crate) fn html_title_elements(&self) -> impl Iterator<Item = ElementRef<'_>> {
+        const HTML_NAMESPACE: &str = "http://www.w3.org/1999/xhtml";
+        self.select("title").into_iter().filter(|title| {
+            title.value().name.ns.as_ref() == HTML_NAMESPACE
+                && !title
+                    .ancestors()
+                    .filter_map(ElementRef::wrap)
+                    .any(|ancestor| {
+                        ancestor.value().name.ns.as_ref() == HTML_NAMESPACE
+                            && ancestor.value().name() == "template"
+                    })
+        })
+    }
+    pub fn document_title(&self) -> Option<String> {
+        self.html_title_elements()
+            .next()
+            .map(|title| title.text().collect::<String>().trim().to_owned())
     }
     pub fn attr(&self, s: &str, n: &str) -> Option<String> {
         self.select(s)
@@ -636,12 +692,15 @@ mod transport_audit_tests {
         }
     }
     #[test]
-    fn parsed_links_match_reference_schemes_nofollow_and_chrome_roles() {
-        let c=Context::from_html("https://example.com/","<body class='nav'><div role='navigation'><a href='ftp://files.example.com/pub' rel='nofollowed'>Download</a></div><a href='mailto:person@example.com'>Email</a><a href='javascript:alert(1)'>Action</a><main>Article</main></body>");
-        assert_eq!(c.links.len(), 1);
+    fn parsed_links_preserve_schemes_and_match_nofollow_tokens() {
+        let c=Context::from_html("https://example.com/","<body class='nav'><div role='navigation'><a href='ftp://files.example.com/pub' rel='nofollowed'>Download</a><a href='/guide' rel='ugc NOFOLLOW'>Guide</a></div><a href='mailto:person@example.com'>Email</a><a href='javascript:alert(1)'>Action</a><main>Article</main></body>");
+        assert_eq!(c.links.len(), 2);
         assert_eq!(c.links[0].href, "ftp://files.example.com/pub");
-        assert!(c.links[0].is_no_follow);
+        assert!(!c.links[0].is_no_follow);
         assert!(c.links[0].in_chrome);
+        assert_eq!(c.links[1].href, "https://example.com/guide");
+        assert!(c.links[1].is_no_follow);
+        assert!(c.links[1].in_chrome);
         assert_eq!(c.main_text(), "EmailActionArticle");
         assert_eq!(c.main_text_with_block_boundaries(), "EmailAction Article");
     }
