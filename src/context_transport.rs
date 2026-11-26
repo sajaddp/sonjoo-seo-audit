@@ -2,6 +2,12 @@
 use super::{check_cancellation, private_ip, validate_url, FetchedPage, MAX_BODY_BYTES};
 use anyhow::{anyhow, bail, Context as _, Result};
 use futures_util::{StreamExt, TryStreamExt};
+use hickory_resolver::{
+    config::LookupIpStrategy,
+    net::{runtime::TokioRuntimeProvider, DnsError, NetError},
+    proto::op::ResponseCode,
+    ResolverBuilder, TokioResolver,
+};
 use reqwest::{Client, Method};
 use serde_json::json;
 use std::{
@@ -1060,11 +1066,9 @@ fn page_headers() -> Vec<(String, String)> {
     ]
 }
 fn all_address_families(
-    mut builder: hickory_resolver::ResolverBuilder<
-        hickory_resolver::name_server::TokioConnectionProvider,
-    >,
-) -> hickory_resolver::TokioResolver {
-    builder.options_mut().ip_strategy = hickory_resolver::config::LookupIpStrategy::Ipv4AndIpv6;
+    mut builder: ResolverBuilder<TokioRuntimeProvider>,
+) -> Result<TokioResolver, NetError> {
+    builder.options_mut().ip_strategy = LookupIpStrategy::Ipv4AndIpv6;
     builder.build()
 }
 async fn resolve_addresses(
@@ -1099,44 +1103,35 @@ async fn resolve_addresses(
         }
         cache.remove(hostname);
     }
-    let resolver = all_address_families(
-        hickory_resolver::TokioResolver::builder_tokio()
-            .context("network: Name resolver initialization failed")?,
-    );
-    let ips = resolver.lookup_ip(hostname).await.map_err(|error| {
-        use hickory_resolver::proto::{op::ResponseCode, ProtoErrorKind};
-        if error.proto().is_some_and(|error| {
-            matches!(
-                error.kind(),
-                ProtoErrorKind::NoRecordsFound {
-                    response_code: ResponseCode::NXDomain | ResponseCode::NoError,
-                    ..
-                }
-            )
-        }) {
-            let message = "dns: Domain does not resolve";
-            if let Some(ProtoErrorKind::NoRecordsFound {
-                negative_ttl: Some(ttl),
-                ..
-            }) = error.proto().map(|e| e.kind())
+    let resolver = TokioResolver::builder_tokio()
+        .and_then(all_address_families)
+        .context("network: Name resolver initialization failed")?;
+    let ips = resolver
+        .lookup_ip(hostname)
+        .await
+        .map_err(|error| match error {
+            NetError::Dns(DnsError::NoRecordsFound(records))
+                if matches!(
+                    records.response_code,
+                    ResponseCode::NXDomain | ResponseCode::NoError
+                ) =>
             {
-                if *ttl > 0 {
+                let message = "dns: Domain does not resolve";
+                if let Some(ttl) = records.negative_ttl.filter(|ttl| *ttl > 0) {
                     if let Ok(mut cache) = cache.lock() {
                         cache.insert(
                             hostname.into(),
                             DnsEntry {
                                 result: Err(message.into()),
-                                valid_until: Instant::now() + Duration::from_secs(*ttl as u64),
+                                valid_until: Instant::now() + Duration::from_secs(u64::from(ttl)),
                             },
                         );
                     }
                 }
+                anyhow!(message)
             }
-            anyhow!(message)
-        } else {
-            anyhow!("network: Name resolution did not return a usable answer")
-        }
-    })?;
+            _ => anyhow!("network: Name resolution did not return a usable answer"),
+        })?;
     let addresses = ips.iter().collect::<Vec<_>>();
     if let Ok(mut cache) = cache.lock() {
         cache.insert(
@@ -1267,10 +1262,17 @@ fn metadata_address(ip: IpAddr) -> bool {
 #[cfg(test)]
 mod recovery_regressions {
     use super::*;
-    use hickory_resolver::{
-        config::{NameServerConfigGroup, ResolverConfig},
-        name_server::TokioConnectionProvider,
-    };
+    use hickory_resolver::config::{NameServerConfig, ResolverConfig};
+
+    fn local_resolver(address: SocketAddr) -> ResolverBuilder<TokioRuntimeProvider> {
+        let mut nameserver = NameServerConfig::udp_and_tcp(address.ip());
+        nameserver.trust_negative_responses = false;
+        for connection in &mut nameserver.connections {
+            connection.port = address.port();
+        }
+        let config = ResolverConfig::from_name_servers(vec![nameserver]);
+        TokioResolver::builder_with_config(config, TokioRuntimeProvider::default())
+    }
     #[test]
     fn legacy_tokens_match_pinned_v8_at_fixed_clocks_and_preserve_local_time() {
         let oracle: serde_json::Value =
@@ -1305,16 +1307,7 @@ mod recovery_regressions {
         .with_cancel(cancel.clone());
         let worker = std::thread::spawn(move || {
             f.run_io(Duration::from_secs(300), None, async {
-                let config = ResolverConfig::from_parts(
-                    None,
-                    vec![],
-                    NameServerConfigGroup::from_ips_clear(&[address.ip()], address.port(), false),
-                );
-                let resolver = hickory_resolver::TokioResolver::builder_with_config(
-                    config,
-                    TokioConnectionProvider::default(),
-                )
-                .build();
+                let resolver = local_resolver(address).build()?;
                 resolver.lookup_ip("pending.invalid.example.").await?;
                 Ok(())
             })
@@ -1403,7 +1396,7 @@ mod recovery_regressions {
     #[test]
     fn real_dns_collects_both_families_before_rejecting_a_mixed_private_answer() {
         use hickory_resolver::proto::{
-            op::{Message, MessageType},
+            op::Message,
             rr::{
                 rdata::{A, AAAA},
                 RData, Record, RecordType,
@@ -1419,19 +1412,17 @@ mod recovery_regressions {
                 let mut bytes = [0; 1024];
                 let (size, peer) = socket.recv_from(&mut bytes).unwrap();
                 let request = Message::from_vec(&bytes[..size]).unwrap();
-                let query = request.queries()[0].clone();
+                let query = request.queries[0].clone();
                 let data = match query.query_type() {
                     RecordType::A => RData::A(A("8.8.8.8".parse().unwrap())),
                     RecordType::AAAA => RData::AAAA(AAAA("::1".parse().unwrap())),
                     kind => panic!("Unexpected query {kind:?}"),
                 };
-                let mut response = Message::new();
+                let mut response = Message::response(request.metadata.id, request.metadata.op_code);
+                response.metadata.authoritative = true;
+                response.metadata.recursion_available = true;
                 response
-                    .set_id(request.id())
-                    .set_message_type(MessageType::Response)
-                    .set_authoritative(true)
-                    .set_recursion_available(true)
-                    .add_query(query.clone())
+                    .add_queries([query.clone()])
                     .add_answer(Record::from_rdata(query.name().clone(), 60, data));
                 socket.send_to(&response.to_vec().unwrap(), peer).unwrap();
             }
@@ -1440,16 +1431,7 @@ mod recovery_regressions {
         let f = Fetcher::offline(&url, 1000);
         let ips = f
             .run_io(Duration::from_secs(1), None, async {
-                let config = ResolverConfig::from_parts(
-                    None,
-                    vec![],
-                    NameServerConfigGroup::from_ips_clear(&[address.ip()], address.port(), false),
-                );
-                let resolver =
-                    all_address_families(hickory_resolver::TokioResolver::builder_with_config(
-                        config,
-                        TokioConnectionProvider::default(),
-                    ));
+                let resolver = all_address_families(local_resolver(address))?;
                 Ok(resolver
                     .lookup_ip("mixed.example.")
                     .await?
