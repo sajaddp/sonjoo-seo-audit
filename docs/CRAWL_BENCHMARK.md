@@ -2,14 +2,16 @@
 
 Status: Proposed (P1; local performance and scalability)
 Scope: Crawl collection, rule analysis, persistence, reporting and recovery
+Maximum crawl budget: 10,000 page records per run (hard limit)
 Related: [Independent Rule Validation](RULE_VALIDATION.md), [Roadmap](todo.md)
 
 ## 1. Objective
 
 Build a reproducible, repository-local benchmark suite that measures the
 capacity, correctness, resource consumption and stability of Sonjoo on
-large websites. Establish evidence-based performance baselines and detect
-regressions across releases.
+websites within a maximum crawl budget of 10,000 page records per run.
+Establish evidence-based performance baselines and detect regressions
+across releases.
 
 Use deterministic synthetic websites served locally. The benchmark must
 exercise Sonjoo's actual production crawler and audit pipeline, not a mock
@@ -43,23 +45,21 @@ contains the following relevant components:
   `tests/transport_crawler.rs`: existing local test infrastructure.
 - `.github/workflows/checks.yml`: existing mandatory checks.
 
-At specification time, engine and configuration validation cap a crawl at
-10,000 pages, the dashboard API caps it at 1,000, list mode caps seed URLs
-at 1,000, and CLI page-limit arguments use `u16`. The engine also limits
-concurrency to 20. These are real constraints, not benchmark failures.
+The maximum crawl budget is fixed at 10,000 page records per run.
+Preserve the existing engine and configuration limit of 10,000, the
+dashboard API limit of 1,000, the list-mode limit of 1,000 seed URLs, and
+the engine concurrency limit of 20. Run the scale workload through the
+normal engine/CLI path and dashboard workloads within the existing API
+limit.
 
-Do not bypass these limits by calling lower-level functions and then claim
-the corresponding workload is supported by the product. Verify limits at
-the relevant entry points and report unsupported tiers as `blocked`,
-with the exact constraint. Keep any optional internal diagnostic result
-clearly separate from supported production measurements.
-
-Before attempting supported 50,000- or 100,000-page runs, deliberately review
-page-limit types and validation, memory growth, persistent frontier design,
-storage/reporting bounds, CLI/API/UI contracts and safety. The existing
-disk-backed resumable-crawl roadmap item is a prerequisite for claiming
-durable large-scale recovery. Do not implement unrelated architectural
-changes as part of benchmark scaffolding or merely raise numeric limits.
+Enforce the 10,000-page ceiling in the scenario loader, fixture generator,
+benchmark runner and CI profile selection. Preserve production CLI,
+configuration and engine validation. Reject out-of-range workloads before
+allocating fixtures, starting servers or launching the crawler. Test the
+upper boundary and immediate out-of-range rejection. Do not introduce
+alternative execution paths, limit overrides, compatibility aliases or
+reserved profiles. Do not change production capacity limits or safety
+checks as part of this milestone.
 
 ## 3. Deliverables and repository layout
 
@@ -96,8 +96,9 @@ their methodology and machine profile are documented.
 Implement a loopback-only HTTP fixture server that serves pages on demand
 from a versioned scenario and seed. The same seed, scenario version and
 parameters must reproduce the same graph, content, expected statuses and
-fault locations. Do not pre-generate 100,000 HTML files or hold a second
-copy of the entire site in fixture-server memory.
+fault locations. Generate HTML on demand rather than pre-generating files
+or holding a second copy of the entire site in fixture-server memory.
+The total declared page-record budget must not exceed 10,000.
 
 Use stable URL IDs and generate realistic site sections (home, category,
 listing/pagination, article and product pages). Configure:
@@ -129,26 +130,22 @@ verify deduplication and recovery; bound storage overhead.
 
 ### 5.1 HTML crawl tiers
 
-| Eligible HTML pages | Tier | Intended use |
+| Maximum page records | Tier | Intended use |
 | ---: | --- | --- |
 | 100 | Smoke | Fast correctness and harness sanity check |
 | 1,000 | Baseline | First meaningful throughput/resource baseline |
-| 10,000 | Scale | Current engine/CLI upper-bound validation |
-| 50,000 | Stress | Expanded capacity after product support is implemented |
-| 100,000 | Capacity | Explicit opt-in architecture stress test after support |
+| 10,000 | Scale | Maximum engine/CLI crawl budget |
 
-Page counts refer to unique eligible HTML pages; separately report redirect,
-error, resource, excluded and sitemap request counts. The fixture definition
-must make the requested number of eligible pages reachable through the
-configured discovery mode and give sufficient crawl budget for any additional
-terminal URL records. Validate the production budget semantics; do not
-silently treat a page-limit stop as a complete crawl.
-
-The 50,000 and 100,000 tiers must be defined by the harness even when blocked
-by current product limits. Do not count them as successful or available
-until the normal production path completes them. The dashboard's existing
-limit is independently reported; a CLI result does not establish dashboard
-support.
+The tier denotes the maximum number of page records admitted by the
+production crawl budget, not the number of HTTP requests. Healthy
+workloads must collect exactly the tier's number of unique eligible HTML
+pages. Mixed workloads must allocate the budget across successful pages
+and additional terminal URL records according to production accounting,
+and declare the expected eligible HTML count separately. Redirect hops,
+error responses, resource requests, excluded URLs and sitemap requests
+must be reported separately. Construct the fixture and oracle to fit the
+selected budget; do not treat a page-limit stop as a complete crawl.
+The scale tier is the final and largest permitted tier.
 
 ### 5.2 Scenario profiles
 
@@ -163,7 +160,8 @@ support.
 
 Avoid an exhaustive cross-product of every scenario, size, concurrency and
 mode. Require a healthy and a mixed/discovery workload at the 1,000- and
-10,000-page tiers; add larger and recovery workloads deliberately.
+10,000-page tiers, plus the dedicated recovery workload within the same
+10,000-page ceiling.
 Version the scenario definitions and document exact parameters.
 
 ### 5.3 Separate measurement modes
@@ -176,8 +174,7 @@ Version the scenario definitions and document exact parameters.
   analysis, persistence and selected export(s). A collection-only result
   is not an audit-performance claim.
 - **Rendered crawl/audit:** real Chromium, with rendering enabled and
-  failures reported. Start with 100 and 1,000 eligible pages; larger
-  rendered tiers are opt-in after a safe baseline is established.
+  failures reported. Use exactly the 100- and 1,000-page rendered tiers.
 - **Recovery:** checkpoint, stop, reopen, resume and final correctness check.
 
 For full audit mode, use all default built-in rules where applicable.
@@ -218,7 +215,7 @@ record any local rule probes performed.
 
 Sweep supported concurrency values (e.g. 1, 3, 10, 20) on the 1,000-page
 baseline; report effective per-host concurrency and delay. Choose and pin
-a representative configuration for each larger tier. Use a warm-up run
+a representative configuration for the 10,000-page scale tier. Use a warm-up run
 followed by at least three measured runs for a published baseline; smoke
 runs may use one measurement. Report median, minimum, maximum and
 individual runs. Report per-request p95 latency only when sufficient
@@ -240,8 +237,7 @@ latency from real elapsed time.
 
 Use explicit wall-clock, memory and disk budgets for every tier. Define
 budgets in the scenario/runner configuration before executing it; abort
-safely on breach and report the exact reason and partial coverage. Do not
-automatically attempt large tiers on an undersized machine.
+safely on breach and report the exact reason and partial coverage. Reject runs that fail the selected tier's resource preflight.
 
 ## 7. Metrics and correctness gates
 
@@ -269,7 +265,7 @@ Record fixture/benchmark-driver resources separately. Required baseline
 metrics must be available on the reference benchmark platform.
 
 Compare the actual URL and terminal-outcome sets with the fixture oracle.
-Assert exact coverage for complete supported scenarios, no unexpected
+Assert exact coverage for complete scenarios, no unexpected
 missing or duplicate final records, correct exclusion/robots decisions,
 expected redirects/errors and correct broken-link sources. Distinguish
 logical terminal page records from legitimate repeated network requests
@@ -297,8 +293,8 @@ only successful runs or silently exclude slow runs from a baseline.
 
 ## 8. Recovery and persistence benchmark
 
-At the current supported scale, exercise the existing graceful snapshot and
-resume mechanism through supported production paths. Start a deterministic
+Exercise the graceful snapshot and resume mechanism through the production
+path using a 10,000-page healthy fixture. Start a deterministic
 crawl, stop after a defined number of completed URLs (or a documented
 deadline), persist its state, terminate the process, and reopen/resume in
 a fresh process with the same scope and effective settings.
@@ -310,16 +306,10 @@ collection is not unnecessarily repeated. Allow explicitly documented
 in-flight retry/recovery behavior and independent rule/asset probes.
 Validate that incomplete runs are not reported as fully crawled.
 
-When the existing disk-backed-frontier roadmap item is implemented, add
-durability scenarios above 1,000 URLs, including controlled interruption
-during persistence, restart after abnormal process termination and recovery
-from a partially written checkpoint. Define the durable commit boundary;
-only require retention of work that has actually been committed. Verify
-that in-flight work can be retried without duplicate final records or
-corruption. Keep graceful recovery distinct from crash recovery in reports.
-
-If any recovery mode is currently unsupported, mark it blocked, link the
-roadmap dependency and measure it after implementation. Never fake
+This milestone measures graceful recovery and persisted snapshots. The
+separate disk-backed-frontier task in [todo.md](todo.md) owns crash recovery
+and durability testing within the same 10,000-page ceiling. Do not expand
+that task's scope or report graceful recovery as crash recovery. Never fake
 persistence by retaining the prior in-memory process state.
 
 ## 9. Developer commands and artifacts
@@ -337,7 +327,7 @@ SONJOO_BENCH_PROFILE=baseline \
   cargo test --release --locked --test crawl_benchmark -- \
   --ignored --nocapture --test-threads=1
 
-# Supported 10,000-page scale tier
+# Maximum 10,000-page scale tier
 SONJOO_BENCH_PROFILE=scale \
   cargo test --release --locked --test crawl_benchmark -- \
   --ignored --nocapture --test-threads=1
@@ -347,11 +337,8 @@ SONJOO_CHROMIUM=/path/to/chromium SONJOO_BENCH_PROFILE=rendered \
   cargo test --release --locked --test crawl_benchmark -- \
   --ignored --nocapture --test-threads=1
 
-# Explicit large-tier opt-in, after capacity support and preflight checks
-SONJOO_BENCH_PROFILE=stress \
-  cargo test --release --locked --test crawl_benchmark -- \
-  --ignored --nocapture --test-threads=1
-SONJOO_BENCH_PROFILE=capacity \
+# Graceful recovery workload (10,000-page budget)
+SONJOO_BENCH_PROFILE=recovery \
   cargo test --release --locked --test crawl_benchmark -- \
   --ignored --nocapture --test-threads=1
 
@@ -362,8 +349,9 @@ python3 scripts/compare_crawl_benchmarks.py \
 ```
 
 Define the profile-to-scenario mapping explicitly. The ignored target must
-require a named valid profile (or use a documented safe baseline); never
-launch every stress tier implicitly. Add a dedicated recovery profile.
+accept exactly `baseline`, `scale`, `rendered` and `recovery`; require an
+explicit profile and reject any unknown profile. The normal smoke test
+uses the 100-page fixture. Apply the 10,000-page hard limit to all profiles.
 Allow an optional `SONJOO_BENCH_OUTPUT` directory, defaulting to a unique
 run directory under `target/crawl-benchmark/`.
 
@@ -404,18 +392,19 @@ tests explicitly ignored by default.
 
 Provide a separate opt-in GitHub Actions benchmark workflow with selectable
 profiles, bounded timeouts, isolated storage and uploaded JSON/Markdown
-artifacts even on failure. Start with baseline/scale on a suitable runner.
-Gate large tiers behind explicit capability and resource preflight checks.
+artifacts even on failure. Expose exactly the four named profiles and
+apply resource preflight checks before each run. Enforce the fixed page
+budget for each profile.
 Use a stable dedicated runner for enforceable performance comparisons;
 shared hosted runners can provide informative measurements, not an
 unqualified wall-time regression gate. Do not add paid services or require
 third-party credentials.
 
-A release performance summary must disclose the largest successfully
-completed tested crawl in each mode and identify untested, blocked or
-inconclusive tiers. Do not equate the largest tested crawl with a proven
-absolute limit, or advertise 100,000-page support before that production
-path is validated.
+A release performance summary must disclose the measured results for the
+required workloads and identify failed, blocked or inconclusive runs.
+Report the actual successfully completed page count and measured scope
+for each mode. The maximum advertised benchmark scope is 10,000 page
+records.
 
 ## 12. Implementation milestones and acceptance
 
@@ -427,15 +416,15 @@ path is validated.
    release-mode workers; implement phase timing, process-tree resource
    measurement, preflight limits and versioned result artifacts. Establish
    the 1,000-page baseline.
-3. **Supported-scale validation:** execute 1,000- and 10,000-page HTML
+3. **Scale validation:** execute 1,000- and 10,000-page HTML
    healthy/mixed workloads, full audits and rendered baselines. Investigate
    bottlenecks and correctness issues; fix confirmed defects in scoped
    changes with regression tests. Document any failed or blocked workload.
-4. **Recovery and expanded capacity:** benchmark existing supported recovery;
-   complete and validate durable recovery in conjunction with the existing
-   frontier roadmap item. Only after production support and preflight,
-   execute 50,000- and 100,000-page tiers. Preserve failed attempts and
-   report limitations rather than bypassing safety or capacity checks.
+4. **Recovery and boundary validation:** execute the 10,000-page graceful
+   recovery workload and verify persisted state, final coverage and request
+   accounting. Verify that out-of-range budgets are rejected before
+   execution at every benchmark entry point. Preserve failed attempts
+   and fix confirmed defects without bypassing safety or page-limit checks.
 5. **Regression infrastructure:** implement comparable-run analysis, approve
    budgets from actual measurements, add the optional benchmark workflow
    and document repeatable commands. Independently review the oracle,
@@ -443,10 +432,10 @@ path is validated.
 
 The P1 benchmark-infrastructure milestone is complete only when the
 harness, oracle, smoke suite, result schema, comparison tooling and CI
-integration are implemented; required supported-scale and rendered
-baselines have successful reproducible measurements; and existing checks
-remain green. All remaining blocked capacity or recovery work must stay
-visible as open roadmap items with exact reasons. Never mark those
-capabilities complete on the strength of the benchmark infrastructure
-alone. Document measured results and limitations before updating the
-roadmap checkbox or publishing performance claims.
+integration are implemented; the required 1,000- and 10,000-page HTML,
+100- and 1,000-page rendered, and 10,000-page graceful recovery workloads
+have successful reproducible measurements; all out-of-range and unknown
+profile rejection tests pass; and existing checks remain green. Document
+measured results before updating the roadmap checkbox or publishing
+performance claims. Do not add any benchmark workload outside the fixed
+10,000-page limit.
