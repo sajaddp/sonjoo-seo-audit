@@ -331,7 +331,7 @@ async function mountScoreHistory() {
       change.hidden = previous == null;
       const delta = latest - previous;
       change.textContent = delta === 0 ? 'No change from previous audit' :
-        `${delta > 0 ? '+' : ''}${delta} points from previous audit`;
+        `${delta > 0 ? '+' : ''}${delta} ${Math.abs(delta) === 1 ? 'point' : 'points'} from previous audit`;
       score.hidden = false;
 
       const recent = measured.slice(-8);

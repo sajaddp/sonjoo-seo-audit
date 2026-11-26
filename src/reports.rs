@@ -18,7 +18,7 @@ fn array<'a>(v: &'a Value, key: &str) -> &'a [Value] {
         .map(Vec::as_slice)
         .unwrap_or(&[])
 }
-fn xml(text: &str) -> String {
+pub(crate) fn xml(text: &str) -> String {
     text.replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('>', "&gt;")
@@ -1282,21 +1282,21 @@ fn html_report(result: &Value) -> String {
 <style>
 {theme}
 @font-face{{font-family:"DM Sans";src:url("data:font/woff2;base64,{font}") format("woff2");font-weight:400 700;font-display:swap}}
-:root{{color-scheme:light;font:16px/1.55 "DM Sans",system-ui,sans-serif;background:var(--color-canvas);color:var(--color-ink)}}
+:root{{color-scheme:light;font:16px/1.55 "DM Sans",system-ui,sans-serif;background:var(--color-surface);color:var(--color-ink)}}
 *{{box-sizing:border-box}}
 body{{width:min(100% - 2rem,68rem);margin:auto;padding-block:2rem}}
 a{{color:var(--color-accent);text-underline-offset:3px}}
 :focus-visible{{outline:2px solid var(--color-accent);outline-offset:3px}}
-h1{{font-size:2.5rem;font-weight:650;line-height:1.15;letter-spacing:-.025em}}
+h1{{color:var(--color-accent);font-size:clamp(2.5rem,6vw,4.5rem);font-weight:650;line-height:1.15;letter-spacing:-.025em}}
 h1,h2,p{{margin:.35rem 0}}
 .report-brand{{display:flex;align-items:center;gap:.35rem;font-weight:700}}
 .address,li,pre{{overflow-wrap:anywhere}}
 .address{{color:var(--color-muted);font: .875rem/1.55 ui-monospace,monospace}}
-.metrics{{display:grid;grid-template-columns:repeat(auto-fit,minmax(8rem,1fr));gap:.6rem;margin:1.25rem 0 .5rem}}
-.metrics div{{border:1px solid var(--color-line);border-radius:9px;background:#fff;padding:.7rem}}
+.metrics{{display:grid;grid-template-columns:repeat(auto-fit,minmax(8rem,1fr));gap:2px;margin:1.5rem 0 .5rem;background:var(--color-surface)}}
+.metrics div{{background:var(--color-accent-soft);padding:1rem}}
 .metrics dt{{font-size:.875rem;color:var(--color-muted)}}
 .metrics dd{{font-size:1.6rem;font-weight:650;margin:0;font-variant-numeric:tabular-nums}}
-.metrics .score{{background:var(--color-night);color:#fff;border-color:transparent}}
+.metrics .score{{border-radius:10px 0 0 10px;background:var(--color-night);color:var(--color-gold)}}
 .metrics .score dt{{color:var(--color-night-muted)}}
 .coverage{{color:var(--color-muted);font-size:.875rem}}
 section{{margin-block:1.5rem}}

@@ -4,6 +4,7 @@
 }
 @source "./index.html";
 @source "./support.html";
+@source "./document.html";
 
 @theme static {
   --color-canvas: #f3f6fa;

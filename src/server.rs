@@ -791,6 +791,43 @@ async fn dispatch(State(app): State<App>, req: Request) -> Response {
     }
     secured(response)
 }
+fn document_page(path: &str, source: &str) -> String {
+    use std::fmt::Write as _;
+    let mut body = String::new();
+    let (title, heading) = if path == "/license" {
+        let mut blocks = source.trim().split("\n\n");
+        let title = blocks.next().unwrap_or("License");
+        for block in blocks {
+            let is_heading = block
+                .split_once(". ")
+                .is_some_and(|(n, _)| n.parse::<u32>().is_ok());
+            let tag = if is_heading { "h2" } else { "p" };
+            let _ = write!(body, "<{tag}>{}</{tag}>", crate::reports::xml(block));
+        }
+        (title, crate::reports::xml(title))
+    } else {
+        body.push_str("<p>Read the attributions and license terms for materials distributed with Sonjoo. Each section contains the original notice. The <a href=\"?format=text\">full notice index</a> also lists development tools and their licenses.</p>");
+        for part in source.split("\n--- ").skip(1) {
+            if let Some((name, text)) = part.split_once(" ---\n") {
+                let _ = write!(
+                    body,
+                    "<details><summary>{}</summary><pre>{}</pre></details>",
+                    crate::reports::xml(name),
+                    crate::reports::xml(text.trim())
+                );
+            }
+        }
+        (
+            "Third-party notices",
+            "Third-party <span>notices</span>".into(),
+        )
+    };
+    include_str!("../ui/document.html")
+        .replace("{{title}}", &crate::reports::xml(title))
+        .replace("{{heading}}", &heading)
+        .replace("{{content}}", &body)
+}
+
 async fn dispatch_inner(app: App, req: Request) -> Response {
     if let Err(r) = guard(&app, req.headers()) {
         return *r;
@@ -1251,6 +1288,16 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
             "font/woff2",
             false,
         ),
+        "/images/history-whiteboard.webp" => (
+            include_bytes!("../ui/images/history-whiteboard.webp"),
+            "image/webp",
+            false,
+        ),
+        "/images/support-whiteboard.webp" => (
+            include_bytes!("../ui/images/support-whiteboard.webp"),
+            "image/webp",
+            false,
+        ),
         "/images/sonjoo-mark.png" => (
             include_bytes!("../ui/images/sonjoo-mark.png"),
             "image/png",
@@ -1310,16 +1357,38 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
         }
         _ => return StatusCode::NOT_FOUND.into_response(),
     };
+    let document = matches!(path.as_str(), "/license" | "/third-party-notices");
+    let read_document = document
+        && field(&query, "format") != Some("text")
+        && req
+            .headers()
+            .get(header::ACCEPT)
+            .and_then(|h| h.to_str().ok())
+            .is_some_and(|accept| accept.split(',').any(|entry| entry.trim() == "text/html"));
     let mut r = Response::new(if method == "HEAD" {
         Body::empty()
+    } else if read_document {
+        Body::from(document_page(
+            &path,
+            std::str::from_utf8(content).expect("embedded legal text is UTF-8"),
+        ))
     } else {
         Body::from(content)
     });
+    if document {
+        r.headers_mut()
+            .insert(header::VARY, HeaderValue::from_static("Accept"));
+    }
+    let mime = if read_document {
+        "text/html; charset=utf-8"
+    } else {
+        mime
+    };
     r.headers_mut()
         .insert(header::CONTENT_TYPE, HeaderValue::from_static(mime));
     r.headers_mut()
         .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
-    if is_page {
+    if is_page || read_document {
         r.headers_mut().insert(
             header::SET_COOKIE,
             HeaderValue::from_str(&format!(

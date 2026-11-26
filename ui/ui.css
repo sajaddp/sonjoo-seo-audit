@@ -176,19 +176,6 @@ footer { display: flex; flex-wrap: wrap; gap: .35rem 1rem; border-block-start: 1
 footer a { color: inherit; }
 footer a:hover { color: var(--color-accent); }
 
-.support { max-width: 710px; }
-.support .form > p { margin-block: 6px 16px; }
-.payment-address { padding: 14px; border-radius: 8px; background: var(--color-soft); }
-.payment-address .actions { justify-content: space-between; margin-block-start: 6px; }
-.payment-address code { min-width: 0; font: .9rem / 1.5 var(--mono); overflow-wrap: anywhere; }
-#copy-status { margin-block: 0; color: var(--color-pass); font-size: .875rem; }
-#copy-status:not(:empty) { margin-block-start: 6px; }
-#wallet-payment { margin-block-start: 20px; padding-block-start: 14px; border-block-start: 1px solid var(--color-line); }
-#wallet-payment .actions { margin-block-start: 4px; }
-#wallet-payment > .filter-control:first-child { margin-block-end: 10px; }
-#payment-amount { width: 125px; }
-#payment-range, #wallet-help { margin-block: 6px 0; font-size: .875rem; }
-
 @media (max-width: 900px) {
   body:has(:is(#start, #history, #report):not([hidden])) { --workspace-shell-width: calc(100% - 40px); }
   .shell { width: calc(100% - 40px); }
@@ -242,3 +229,62 @@ textarea { width: 100%; min-width: 0; border: 1px solid var(--color-line); borde
 #crawl-url-facts { display: grid; grid-template-columns: minmax(90px, auto) minmax(0, 1fr); gap: 8px 12px; }
 #crawl-url-facts dt { font-weight: 650; }
 #crawl-url-facts dd { margin: 0; }
+
+/* Report and document pages share the audit form's paper, type and measure. */
+body.reading-space, body:has(:is(#history, #report, #report-unavailable):not([hidden])) {
+  background: var(--color-surface);
+  --workspace-shell-width: min(1120px, calc(100% - 64px));
+}
+.reading-space .shell, body:has(#report-unavailable:not([hidden])) .shell { width: var(--workspace-shell-width); }
+.sheet-heading { display: grid; grid-template-columns: minmax(0, 1fr) minmax(130px, 30%); align-items: center; gap: 16px; padding-block: 4px 26px; }
+.sheet-heading h1, .report-identity h1, .missing-report h1, .legal-heading h1 {
+  margin: 0;
+  font: 750 clamp(2.6rem, 5.8vw, 5.2rem)/1 var(--display);
+  letter-spacing: -.04em;
+}
+.sheet-heading h1 span, .report-identity h1 span, .missing-report h1 span, .legal-heading h1 span { color: var(--color-accent); }
+.sheet-heading p { max-width: 46ch; margin: 14px 0 0; color: var(--color-muted); font-size: 1.07rem; }
+.sheet-art { width: 100%; height: clamp(110px, 12vw, 170px); object-fit: contain; }
+.payment-desk { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(0, .85fr); gap: clamp(24px, 5vw, 68px); align-items: start; }
+.transfer-panel { min-width: 0; padding: clamp(18px, 3vw, 36px); border-radius: 16px; background: var(--color-night); color: var(--color-night-text); }
+.transfer-panel h2, .payment-terms h2 { font: 680 1.6rem / 1.15 var(--display); }
+.transfer-panel > p, .transfer-panel .muted { color: var(--color-night-muted); }
+.transfer-panel > p { margin: 8px 0 18px; font-size: .92rem; }
+.payment-address { padding: 16px; background: var(--color-night-panel); border: 1px solid var(--color-night-line); border-radius: 8px; }
+.payment-address .actions { justify-content: space-between; margin-block-start: 7px; }
+.payment-address code { min-width: 0; font: .94rem/1.6 var(--mono); overflow-wrap: anywhere; }
+#copy-wallet, .transfer-panel :is(input, select) { color: var(--color-ink); background: var(--color-surface); }
+#copy-status { margin: 0; color: var(--color-highlight); }
+#copy-status:not(:empty) { margin-top: 6px; }
+#wallet-payment { display: grid; gap: 7px; padding-top: 20px; border-top: 1px solid var(--color-night-line); }
+#wallet-payment .filter-control:first-child { margin-bottom: 8px; }
+#wallet-payment label { color: var(--color-night-text); }
+#payment-amount { flex: 1 1 8rem; width: auto; }
+#wallet-payment .primary { color: var(--color-night); background: var(--color-gold); border-color: transparent; padding-inline: 21px; }
+#wallet-payment .primary:hover { background: var(--color-warn-bg); }
+.transfer-panel :focus-visible { outline-color: var(--color-highlight); }
+#payment-range, #wallet-help { margin: 0; font-size: .88rem; }
+.payment-terms { padding-block: 14px; }
+.payment-terms dl { margin: 1rem 0; }
+.payment-terms dt { padding-top: 14px; border-top: 1px solid var(--color-line); font-weight: 700; }
+.payment-terms dd { margin: 4px 0 15px; color: var(--color-muted); }
+.missing-report { max-width: 48rem; margin: 3vh auto; }
+.missing-art { object-fit: contain; margin-bottom: 18px; }
+.missing-report p { margin: 16px 0 24px; color: var(--color-muted); }
+.legal-heading { margin: 1rem 0 2rem; }
+.legal-heading h1 { text-wrap: balance; }
+.legal-heading a { display: inline-block; margin-top: 14px; }
+.legal-body { max-width: 76ch; }
+.legal-body h2 { padding-block-start: 18px; border-top: 1px solid var(--color-line); margin-top: 28px; font-family: var(--display); }
+.legal-body p { overflow-wrap: anywhere; }
+.legal-body details { border-top: 1px solid var(--color-line); }
+.legal-body summary { padding: 16px 0; font-weight: 650; color: var(--color-accent); }
+.legal-body pre { max-height: none; font: inherit; }
+@media (max-width: 700px) {
+  body.reading-space, body:has(:is(#history, #report, #report-unavailable):not([hidden])) { --workspace-shell-width: calc(100% - 28px); }
+  .sheet-heading { grid-template-columns: minmax(0,1fr) 25%; gap: 10px; padding-block-end: 20px; }
+  .sheet-heading h1 { font-size: clamp(2.4rem, 9.5vw, 3.55rem); }
+  .sheet-heading p { font-size: .95rem; }
+  .sheet-art { height: auto; }
+  .payment-desk { grid-template-columns: minmax(0,1fr); gap: 15px; }
+}

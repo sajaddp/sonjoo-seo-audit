@@ -112,18 +112,21 @@
     <section id="report" aria-labelledby="report-title" hidden>
       <header class="report-masthead">
         <div class="report-identity">
-          <h1 id="report-title" tabindex="-1">Audit report</h1>
+          <a class="report-back" href="/history">Audit history</a>
+          <h1 id="report-title" tabindex="-1">Audit <span>report</span></h1>
           <p id="report-url" class="site-url"></p>
           <p id="report-state" class="report-state"></p>
-          <div class="actions report-actions">
-            <button type="button" id="save-result" class="primary" hidden>Save report</button>
-            <a id="repeat" class="button" href="/run">Audit again</a>
-            <details id="exports" class="exports">
-              <summary>Export report</summary>
-              <div class="panel export-items" id="export-links"></div>
-            </details>
-          </div>
         </div>
+        <div class="actions report-actions">
+          <button type="button" id="save-result" class="primary" hidden>Save report</button>
+          <a id="repeat" class="button" href="/run">Audit again</a>
+          <details id="exports" class="exports">
+            <summary>Export report</summary>
+            <div class="panel export-items" id="export-links"></div>
+          </details>
+        </div>
+      </header>
+      <div class="report-dashboard">
         <section class="report-instrument" aria-labelledby="score-label">
           <h2 id="score-label">Audit score</h2>
           <strong id="score"></strong>
@@ -132,7 +135,15 @@
             <ul id="measurement-legend" class="measurement-legend" aria-label="Rule result coverage"></ul>
           </div>
         </section>
-      </header>
+        <div class="result-totals">
+          <dl class="report-stats">
+            <div><dt>Pages checked</dt><dd id="pages"></dd></div>
+            <div><dt>Failed rules</dt><dd id="failures"></dd></div>
+            <div><dt>Rules with warnings</dt><dd id="warnings"></dd></div>
+          </dl>
+          <p id="coverage" class="coverage" hidden></p>
+        </div>
+      </div>
       <div class="report-workspace">
         <nav class="report-rail" id="report-rail" aria-label="Report sections">
           <a href="#report" aria-current="location">Overview</a>
@@ -143,12 +154,6 @@
         </nav>
         <div class="report-body">
           <section class="report-overview" id="report-overview" aria-label="Overview" tabindex="-1">
-            <dl class="report-stats">
-              <div><dt>Pages checked</dt><dd id="pages"></dd></div>
-              <div><dt>Failed rules</dt><dd id="failures"></dd></div>
-              <div><dt>Rules with warnings</dt><dd id="warnings"></dd></div>
-            </dl>
-            <p id="coverage" class="coverage" hidden></p>
             <div class="report-context">
               <section class="report-focus" aria-labelledby="audit-focus-title">
                 <h2 id="audit-focus-title">Audit focus</h2>
@@ -276,46 +281,49 @@
       </div>
     </section>
     <section id="history" aria-labelledby="history-title" hidden>
-      <header class="workspace-heading history-heading">
+      <header class="sheet-heading">
         <div>
-          <h1 id="history-title">Audit history</h1>
+          <h1 id="history-title">Audit <span>history</span></h1>
           <p>Review saved reports and track how a domain’s score changes.</p>
         </div>
-        <a id="history-start" class="button" href="/run" hidden>Start an audit</a>
+        <img src="/images/history-whiteboard.webp" class="sheet-art" width="300" height="160" alt="">
       </header>
-      <section class="score-history" id="score-history" aria-labelledby="trend-title" hidden>
-        <div class="trend-context">
-          <h2 id="trend-title">Domain score history</h2>
-          <div class="filter-control"><label for="history-domain">Domain</label><select id="history-domain"></select></div>
-          <div class="trend-score" id="trend-score" hidden>
-            <p>Latest score</p>
-            <strong id="trend-value"></strong>
-            <p id="trend-change"></p>
+      <div class="history-desk">
+        <section class="history" aria-labelledby="saved-audits-title">
+          <header class="library-heading"><h2 id="saved-audits-title">Saved audits</h2><a id="history-start" href="/run" hidden>Start an audit</a></header>
+          <p id="history-loading" class="route-status" role="status" hidden>Loading saved reports…</p>
+          <div id="history-head" class="history-head" hidden><span>Website</span><span class="history-pages">Pages</span><span>Audit score</span></div>
+          <div id="history-items"></div>
+          <button id="more-history" type="button" hidden>Load more</button>
+        </section>
+        <section class="score-history" id="score-history" aria-labelledby="trend-title" hidden>
+          <div class="trend-context">
+            <h2 id="trend-title">Domain score history</h2>
+            <div class="filter-control"><label for="history-domain">Domain</label><select id="history-domain"></select></div>
+            <div class="trend-score" id="trend-score" hidden>
+              <p>Latest score</p>
+              <strong id="trend-value"></strong>
+              <p id="trend-change"></p>
+            </div>
           </div>
-        </div>
-        <div class="trend-visual">
-          <p id="trend-status" role="status"></p>
-          <div id="trend-plot" class="trend-plot" hidden>
-            <div class="trend-axis" aria-hidden="true"><span>100</span><span>50</span><span>0</span></div>
-            <ol id="trend-points" class="trend-points" role="list" aria-label="Recent audit scores"></ol>
-            <div class="trend-dates" aria-hidden="true"><span id="trend-start"></span><span id="trend-end"></span></div>
+          <div class="trend-visual">
+            <p id="trend-status" role="status"></p>
+            <div id="trend-plot" class="trend-plot" hidden>
+              <div class="trend-axis" aria-hidden="true"><span>100</span><span>50</span><span>0</span></div>
+              <ol id="trend-points" class="trend-points" role="list" aria-label="Recent audit scores"></ol>
+              <div class="trend-dates" aria-hidden="true"><span id="trend-start"></span><span id="trend-end"></span></div>
+            </div>
+            <details id="trend-details" hidden>
+              <summary>View all scores</summary>
+              <div id="history-chart"></div>
+            </details>
           </div>
-          <details id="trend-details" hidden>
-            <summary>View all scores</summary>
-            <div id="history-chart"></div>
-          </details>
-        </div>
-      </section>
-      <section class="history" aria-labelledby="saved-audits-title">
-        <h2 id="saved-audits-title">Saved audits</h2>
-        <p id="history-loading" class="route-status" role="status" hidden>Loading saved reports…</p>
-        <div id="history-head" class="history-head" hidden><span>Website</span><span class="history-pages">Pages</span><span>Audit score</span></div>
-        <div id="history-items"></div>
-        <button id="more-history" type="button" hidden>Load more</button>
-      </section>
+        </section>
+      </div>
     </section>
-    <section id="report-unavailable" class="panel empty" aria-labelledby="unavailable-title" hidden>
-      <h1 id="unavailable-title">Report unavailable</h1>
+    <section id="report-unavailable" class="missing-report" aria-labelledby="unavailable-title" hidden>
+      <img src="/images/history-whiteboard.webp" width="220" height="128" class="missing-art" alt="">
+      <h1 id="unavailable-title">Report <span>unavailable</span></h1>
       <p id="unavailable-message"></p>
       <div class="actions">
         <a class="button primary" href="/history">Open saved reports</a>

@@ -5,7 +5,7 @@ Sonjoo embeds the dashboard files from `ui/`. Edit them directly and restart
 
 The dashboard and offline HTML report share the palette in
 `ui/theme.tailwind.css`. After changing the palette or Tailwind classes in
-either HTML template, regenerate `ui/theme.css` from the repository root
+the HTML templates, regenerate `ui/theme.css` from the repository root
 and include the generated file with the change. Rust embeds it at compile time.
 
 ```sh
