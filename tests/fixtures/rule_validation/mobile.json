@@ -60,7 +60,22 @@
       "review": {
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
-        "note": "Chromium checks actual user-agent-dependent changes to page content. Source word counts independently bracket reduced content ratios and the low-sample unmeasured state."
+        "note": "Chromium checks actual user-agent-dependent changes to page content. Source word counts independently bracket reduced content ratios and the low-sample unmeasured state.",
+        "case_ids": [
+          "mobile-parity-content.both-user-agents-retain-copy",
+          "mobile-parity-content.desktop-minimum-100-words",
+          "mobile-parity-content.desktop-minimum-101-words",
+          "mobile-parity-content.desktop-minimum-99-words",
+          "mobile-parity-content.desktop-only-mobile-evidence-missing",
+          "mobile-parity-content.mobile-removes-copy",
+          "mobile-parity-content.render-disabled",
+          "mobile-parity-content.unicode-mobile-49-of-100",
+          "mobile-parity-content.unicode-mobile-50-of-100",
+          "mobile-parity-content.unicode-mobile-51-of-100",
+          "mobile-parity-content.unicode-mobile-79-of-100",
+          "mobile-parity-content.unicode-mobile-80-of-100",
+          "mobile-parity-content.unicode-mobile-81-of-100"
+        ]
       }
     },
     {
@@ -119,7 +134,15 @@
       "review": {
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
-        "note": "Actual paired renders distinguish unchanged title, modification, and description-only effects. MathML and HTML namespace handling is checked with browser DOM evidence."
+        "note": "Actual paired renders distinguish unchanged title, modification, and description-only effects. MathML and HTML namespace handling is checked with browser DOM evidence.",
+        "case_ids": [
+          "mobile-parity-title.both-user-agents-agree",
+          "mobile-parity-title.desktop-only-mobile-evidence-missing",
+          "mobile-parity-title.mobile-description-only",
+          "mobile-parity-title.mobile-formula-title-is-not-document-title",
+          "mobile-parity-title.mobile-removes-or-changes-signal",
+          "mobile-parity-title.render-disabled"
+        ]
       }
     },
     {
@@ -174,7 +197,13 @@
       "review": {
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
-        "note": "The local render comparison observes a canonical declaration pointing to a different path under mobile conditions. The result is annotation parity evidence rather than indexing behavior."
+        "note": "The local render comparison observes a canonical declaration pointing to a different path under mobile conditions. The result is annotation parity evidence rather than indexing behavior.",
+        "case_ids": [
+          "mobile-parity-canonical.both-user-agents-agree",
+          "mobile-parity-canonical.desktop-only-mobile-evidence-missing",
+          "mobile-parity-canonical.mobile-removes-or-changes-signal",
+          "mobile-parity-canonical.render-disabled"
+        ]
       }
     },
     {
@@ -229,7 +258,13 @@
       "review": {
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
-        "note": "Mobile-first guidance supports checking the presence of structured data on mobile. Exact observed block counts demonstrate loss without claiming semantic validation."
+        "note": "Mobile-first guidance supports checking the presence of structured data on mobile. Exact observed block counts demonstrate loss without claiming semantic validation.",
+        "case_ids": [
+          "mobile-parity-structured-data.both-user-agents-agree",
+          "mobile-parity-structured-data.desktop-only-mobile-evidence-missing",
+          "mobile-parity-structured-data.mobile-removes-or-changes-signal",
+          "mobile-parity-structured-data.render-disabled"
+        ]
       }
     },
     {
@@ -288,7 +323,19 @@
       "review": {
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
-        "note": "The fixture independently controls desktop and mobile anchor populations. Observations around ten desktop anchors and one-half parity distinguish unmeasured, warning and pass."
+        "note": "The fixture independently controls desktop and mobile anchor populations. Observations around ten desktop anchors and one-half parity distinguish unmeasured, warning and pass.",
+        "case_ids": [
+          "mobile-parity-links.both-user-agents-agree",
+          "mobile-parity-links.desktop-minimum-10-links",
+          "mobile-parity-links.desktop-minimum-11-links",
+          "mobile-parity-links.desktop-minimum-9-links",
+          "mobile-parity-links.desktop-only-mobile-evidence-missing",
+          "mobile-parity-links.mobile-links-4-of-10",
+          "mobile-parity-links.mobile-links-5-of-10",
+          "mobile-parity-links.mobile-links-6-of-10",
+          "mobile-parity-links.mobile-removes-or-changes-signal",
+          "mobile-parity-links.render-disabled"
+        ]
       }
     },
     {
@@ -343,7 +390,13 @@
       "review": {
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
-        "note": "The fixture varies width independently from height and treats fixed numeric width as a policy warning signal at fail severity, not a universal browser or indexing rule."
+        "note": "The fixture varies width independently from height and treats fixed numeric width as a policy warning signal at fail severity, not a universal browser or indexing rule.",
+        "case_ids": [
+          "mobile-viewport-width.control",
+          "mobile-viewport-width.height-is-not-width",
+          "mobile-viewport-width.missing-viewport-checked-by-core",
+          "mobile-viewport-width.violation"
+        ]
       }
     },
     {
@@ -396,7 +449,12 @@
       "review": {
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
-        "note": "The case count and exact conflicting content attributes support the duplicated-declaration hygiene check. A missing viewport is assigned to the dedicated presence rule."
+        "note": "The case count and exact conflicting content attributes support the duplicated-declaration hygiene check. A missing viewport is assigned to the dedicated presence rule.",
+        "case_ids": [
+          "mobile-multiple-viewports.control",
+          "mobile-multiple-viewports.no-viewports-checked-by-core",
+          "mobile-multiple-viewports.violation"
+        ]
       }
     },
     {
@@ -447,7 +505,11 @@
       "review": {
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
-        "note": "The original semantic HTML fixture deliberately adds a coordinate area under a map and checks both counts. This static warning does not infer actual difficulty using the map."
+        "note": "The original semantic HTML fixture deliberately adds a coordinate area under a map and checks both counts. This static warning does not infer actual difficulty using the map.",
+        "case_ids": [
+          "mobile-image-maps.control",
+          "mobile-image-maps.violation"
+        ]
       }
     },
     {
@@ -503,7 +565,16 @@
       "review": {
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
-        "note": "The ordinary width and scale, scale perturbations, explicit zoom constraint, and missing viewport separately exercise the metadata recommendations and scope."
+        "note": "The ordinary width and scale, scale perturbations, explicit zoom constraint, and missing viewport separately exercise the metadata recommendations and scope.",
+        "case_ids": [
+          "mobile-viewport-content.control",
+          "mobile-viewport-content.initial-scale-0-9",
+          "mobile-viewport-content.initial-scale-1",
+          "mobile-viewport-content.initial-scale-1-1",
+          "mobile-viewport-content.minimum-scale-restricts-zoom",
+          "mobile-viewport-content.no-viewport",
+          "mobile-viewport-content.violation"
+        ]
       }
     },
     {
@@ -559,7 +630,20 @@
       "review": {
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
-        "note": "The exact CSS sizes and unitless spacing controls are Sonjoo readability heuristics. WCAG text-spacing success remains separate from these static measurements."
+        "note": "The exact CSS sizes and unitless spacing controls are Sonjoo readability heuristics. WCAG text-spacing success remains separate from these static measurements.",
+        "case_ids": [
+          "mobile-font-size.boundary-font-11px",
+          "mobile-font-size.boundary-font-12px",
+          "mobile-font-size.boundary-font-13px",
+          "mobile-font-size.boundary-font-15px",
+          "mobile-font-size.boundary-font-16px",
+          "mobile-font-size.boundary-font-17px",
+          "mobile-font-size.defect-font-11px",
+          "mobile-font-size.healthy-font-17px",
+          "mobile-font-size.line-height-1-1",
+          "mobile-font-size.line-height-1-2",
+          "mobile-font-size.line-height-1-3"
+        ]
       }
     },
     {
@@ -614,7 +698,14 @@
       "review": {
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
-        "note": "The context controls isolate the 400 px fixed-width threshold. Evidence identifies the element and cause without claiming computed overflow or WCAG conformance."
+        "note": "The context controls isolate the 400 px fixed-width threshold. Evidence identifies the element and cause without claiming computed overflow or WCAG conformance.",
+        "case_ids": [
+          "mobile-horizontal-scroll.boundary-fixed-width-399",
+          "mobile-horizontal-scroll.boundary-fixed-width-400",
+          "mobile-horizontal-scroll.boundary-fixed-width-401",
+          "mobile-horizontal-scroll.defect-fixed-width-401",
+          "mobile-horizontal-scroll.healthy-fixed-width-399"
+        ]
       }
     },
     {
@@ -670,7 +761,15 @@
       "review": {
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
-        "note": "Static controls separately check ordinary layout, potential overlays and critical fixed coverage. The 50 percent boundary is an editorial signal with clear uncertainty."
+        "note": "Static controls separately check ordinary layout, potential overlays and critical fixed coverage. The 50 percent boundary is an editorial signal with clear uncertainty.",
+        "case_ids": [
+          "mobile-interstitials.control",
+          "mobile-interstitials.noncritical-overlay-warning",
+          "mobile-interstitials.overlay-height-49vh",
+          "mobile-interstitials.overlay-height-50vh",
+          "mobile-interstitials.overlay-height-51vh",
+          "mobile-interstitials.violation"
+        ]
       }
     },
     {
@@ -729,7 +828,17 @@
       "review": {
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
-        "note": "Loopback collection verifies positive and negative relationships, candidate media width boundaries, fetch failure and absent alternate. No indexing or ranking outcome is implied."
+        "note": "Loopback collection verifies positive and negative relationships, candidate media width boundaries, fetch failure and absent alternate. No indexing or ranking outcome is implied.",
+        "case_ids": [
+          "mobile-separate-urls.alternate-unavailable",
+          "mobile-separate-urls.maximum-width-639",
+          "mobile-separate-urls.maximum-width-640",
+          "mobile-separate-urls.maximum-width-641",
+          "mobile-separate-urls.missing-alternate",
+          "mobile-separate-urls.missing-canonical",
+          "mobile-separate-urls.reciprocal-canonical",
+          "mobile-separate-urls.responsive-page-without-alternate"
+        ]
       }
     }
   ],

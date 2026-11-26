@@ -51,7 +51,13 @@
       "review": {
         "reviewer": "Independent images, links and security implementation agent",
         "date": "2026-11-26",
-        "note": "Search Central's Who guidance supports attribution discoverability. Relative and same-origin absolute destinations establish the intended behavior and a rival off-site About link is a separate negative control."
+        "note": "Search Central's Who guidance supports attribution discoverability. Relative and same-origin absolute destinations establish the intended behavior and a rival off-site About link is a separate negative control.",
+        "case_ids": [
+          "eeat-about-page.absolute-in-body",
+          "eeat-about-page.no-about",
+          "eeat-about-page.other-site-nav",
+          "eeat-about-page.relative-nav"
+        ]
       }
     },
     {
@@ -106,7 +112,12 @@
       "review": {
         "reviewer": "Independent images, links and security implementation agent",
         "date": "2026-11-26",
-        "note": "FTC material-connection disclosure guidance supplies the observation basis. The examples isolate a visible commission disclosure from the same independently labeled affiliate URL marker, avoiding legal conclusions."
+        "note": "FTC material-connection disclosure guidance supplies the observation basis. The examples isolate a visible commission disclosure from the same independently labeled affiliate URL marker, avoiding legal conclusions.",
+        "case_ids": [
+          "eeat-affiliate-disclosure.ordinary-reference",
+          "eeat-affiliate-disclosure.undisclosed-marker",
+          "eeat-affiliate-disclosure.visible-disclosure"
+        ]
       }
     },
     {
@@ -161,7 +172,12 @@
       "review": {
         "reviewer": "Independent images, links and security implementation agent",
         "date": "2026-11-26",
-        "note": "Search Central recommends bylines when readers expect attribution. The markup and Unicode byline supply actual author evidence, with missing and irrelevant-page controls."
+        "note": "Search Central recommends bylines when readers expect attribution. The markup and Unicode byline supply actual author evidence, with missing and irrelevant-page controls.",
+        "case_ids": [
+          "eeat-author-byline.no-article",
+          "eeat-author-byline.no-byline",
+          "eeat-author-byline.unicode-author"
+        ]
       }
     },
     {
@@ -219,7 +235,12 @@
       "review": {
         "reviewer": "Independent images, links and security implementation agent",
         "date": "2026-11-26",
-        "note": "The Google Who and E-E-A-T guidance supports collecting authored credentials as signals. A Schema.org job title supplies positive evidence; an author name alone is correctly routed to manual review."
+        "note": "The Google Who and E-E-A-T guidance supports collecting authored credentials as signals. A Schema.org job title supplies positive evidence; an author name alone is correctly routed to manual review.",
+        "case_ids": [
+          "eeat-author-expertise.declared-job-title",
+          "eeat-author-expertise.outside-editorial",
+          "eeat-author-expertise.personal-name-only"
+        ]
       }
     },
     {
@@ -271,7 +292,13 @@
       "review": {
         "reviewer": "Independent images, links and security implementation agent",
         "date": "2026-11-26",
-        "note": "The isolated government citation and a navigation-only link support the editorial-body boundary. Missing qualifying citations preserve explicit manual-review uncertainty."
+        "note": "The isolated government citation and a navigation-only link support the editorial-body boundary. Missing qualifying citations preserve explicit manual-review uncertainty.",
+        "case_ids": [
+          "eeat-citations.government-reference",
+          "eeat-citations.nav-is-not-a-source",
+          "eeat-citations.no-claims-source",
+          "eeat-citations.outside-article"
+        ]
       }
     },
     {
@@ -326,7 +353,14 @@
       "review": {
         "reviewer": "Independent images, links and security implementation agent",
         "date": "2026-11-26",
-        "note": "The Sonjoo policy is discoverability of authored methods. The dedicated Contact route and zero-to-two contact-method threshold fixtures do not claim that contact details are verified."
+        "note": "The Sonjoo policy is discoverability of authored methods. The dedicated Contact route and zero-to-two contact-method threshold fixtures do not claim that contact details are verified.",
+        "case_ids": [
+          "eeat-contact-page.methods-0",
+          "eeat-contact-page.methods-1",
+          "eeat-contact-page.methods-2",
+          "eeat-contact-page.nav-link",
+          "eeat-contact-page.none"
+        ]
       }
     },
     {
@@ -381,7 +415,13 @@
       "review": {
         "reviewer": "Independent images, links and security implementation agent",
         "date": "2026-11-26",
-        "note": "Google's byline guidance distinguishes visible article dates from unrelated timing metadata. The fixture asserts a leap-day publication marker and uses HTTP Last-Modified and footer metadata as negative controls."
+        "note": "Google's byline guidance distinguishes visible article dates from unrelated timing metadata. The fixture asserts a leap-day publication marker and uses HTTP Last-Modified and footer metadata as negative controls.",
+        "case_ids": [
+          "eeat-content-dates.authored-time",
+          "eeat-content-dates.cache-modified-only",
+          "eeat-content-dates.footer-date-only",
+          "eeat-content-dates.no-article"
+        ]
       }
     },
     {
@@ -436,7 +476,13 @@
       "review": {
         "reviewer": "Independent images, links and security implementation agent",
         "date": "2026-11-26",
-        "note": "The category-specific and generic disclaimer controls are separate from topic classification. Omission on a sensitive example and a non-sensitive page exercise the scoped local recommendation without legal or medical sufficiency claims."
+        "note": "The category-specific and generic disclaimer controls are separate from topic classification. Omission on a sensitive example and a non-sensitive page exercise the scoped local recommendation without legal or medical sufficiency claims.",
+        "case_ids": [
+          "eeat-disclaimers.generic-only",
+          "eeat-disclaimers.medical-copy",
+          "eeat-disclaimers.missing-on-medical",
+          "eeat-disclaimers.non-sensitive"
+        ]
       }
     },
     {
@@ -491,7 +537,12 @@
       "review": {
         "reviewer": "Independent images, links and security implementation agent",
         "date": "2026-11-26",
-        "note": "The explicit Sonjoo editorial-signal policy is consistent with Search Central's How guidance. Authored policy navigation, missing signal and outside-scope cases maintain an observable claim."
+        "note": "The explicit Sonjoo editorial-signal policy is consistent with Search Central's How guidance. Authored policy navigation, missing signal and outside-scope cases maintain an observable claim.",
+        "case_ids": [
+          "eeat-editorial-policy.article-no-policy",
+          "eeat-editorial-policy.editorial-nav",
+          "eeat-editorial-policy.general-page"
+        ]
       }
     },
     {
@@ -549,7 +600,15 @@
       "review": {
         "reviewer": "Independent images, links and security implementation agent",
         "date": "2026-11-26",
-        "note": "Google LocalBusiness markup supports a structured postal address as an authored signal. The fixture tests one, two and three separately authored nonempty components, plus absence on commerce and on general pages."
+        "note": "Google LocalBusiness markup supports a structured postal address as an authored signal. The fixture tests one, two and three separately authored nonempty components, plus absence on commerce and on general pages.",
+        "case_ids": [
+          "eeat-physical-address.address-unpublished",
+          "eeat-physical-address.components-1",
+          "eeat-physical-address.components-2",
+          "eeat-physical-address.components-3",
+          "eeat-physical-address.general-page",
+          "eeat-physical-address.structured-address"
+        ]
       }
     },
     {
@@ -593,7 +652,11 @@
       "review": {
         "reviewer": "Independent images, links and security implementation agent",
         "date": "2026-11-26",
-        "note": "The explicit Sonjoo policy concerns navigation only. The positive fixture exposes the authored footer URL and a separate terms link does not substitute for the privacy signal."
+        "note": "The explicit Sonjoo policy concerns navigation only. The positive fixture exposes the authored footer URL and a separate terms link does not substitute for the privacy signal.",
+        "case_ids": [
+          "eeat-privacy-policy.footer-link",
+          "eeat-privacy-policy.unrelated-legal"
+        ]
       }
     },
     {
@@ -640,7 +703,12 @@
       "review": {
         "reviewer": "Independent images, links and security implementation agent",
         "date": "2026-11-26",
-        "note": "The contract scopes the recommendation to identifiable site signals instead of legal effect. The visible footer link, apparent commerce without terms, and ordinary blog isolate the relevant scenarios."
+        "note": "The contract scopes the recommendation to identifiable site signals instead of legal effect. The visible footer link, apparent commerce without terms, and ordinary blog isolate the relevant scenarios.",
+        "case_ids": [
+          "eeat-terms-of-service.footer-link",
+          "eeat-terms-of-service.ordinary-blog",
+          "eeat-terms-of-service.shop-no-terms"
+        ]
       }
     },
     {
@@ -689,7 +757,11 @@
       "review": {
         "reviewer": "Independent images, links and security implementation agent",
         "date": "2026-11-26",
-        "note": "A declared rating and an unrelated article isolate positive and empty evidence. Both are scored under existing local policy, with no assertion that the publisher or rating was externally verified."
+        "note": "A declared rating and an unrelated article isolate positive and empty evidence. Both are scored under existing local policy, with no assertion that the publisher or rating was externally verified.",
+        "case_ids": [
+          "eeat-trust-signals.rating-markup",
+          "eeat-trust-signals.zero-signals"
+        ]
       }
     },
     {
@@ -738,7 +810,33 @@
       "review": {
         "reviewer": "Independent images, links and security implementation agent",
         "date": "2026-11-26",
-        "note": "Search Central's topic guidance is distinct from the local regex policy. The cases independently enumerate each topic boundary, low/medium/high count transitions and the two-topic positive control, and the expected evidence includes the observed classifications."
+        "note": "Search Central's topic guidance is distinct from the local regex policy. The cases independently enumerate each topic boundary, low/medium/high count transitions and the two-topic positive control, and the expected evidence includes the observed classifications.",
+        "case_ids": [
+          "eeat-ymyl-detection.confidence-count-14",
+          "eeat-ymyl-detection.confidence-count-15",
+          "eeat-ymyl-detection.confidence-count-16",
+          "eeat-ymyl-detection.confidence-count-7",
+          "eeat-ymyl-detection.confidence-count-8",
+          "eeat-ymyl-detection.confidence-count-9",
+          "eeat-ymyl-detection.financial-terms-3",
+          "eeat-ymyl-detection.financial-terms-4",
+          "eeat-ymyl-detection.financial-terms-5",
+          "eeat-ymyl-detection.health-terms-4",
+          "eeat-ymyl-detection.health-terms-5",
+          "eeat-ymyl-detection.health-terms-6",
+          "eeat-ymyl-detection.legal-terms-3",
+          "eeat-ymyl-detection.legal-terms-4",
+          "eeat-ymyl-detection.legal-terms-5",
+          "eeat-ymyl-detection.medical-topic",
+          "eeat-ymyl-detection.neutral-topic",
+          "eeat-ymyl-detection.news-terms-2",
+          "eeat-ymyl-detection.news-terms-3",
+          "eeat-ymyl-detection.news-terms-4",
+          "eeat-ymyl-detection.safety-terms-2",
+          "eeat-ymyl-detection.safety-terms-3",
+          "eeat-ymyl-detection.safety-terms-4",
+          "eeat-ymyl-detection.two-topics"
+        ]
       }
     },
     {
@@ -793,7 +891,12 @@
       "review": {
         "reviewer": "Independent images, links and security implementation agent",
         "date": "2026-11-26",
-        "note": "The contract distinguishes Site Audit geo metadata policy from Google's LocalBusiness markup guidance. The recognized local business fixture, matched meta name and general-page control exercise that limited claim."
+        "note": "The contract distinguishes Site Audit geo metadata policy from Google's LocalBusiness markup guidance. The recognized local business fixture, matched meta name and general-page control exercise that limited claim.",
+        "case_ids": [
+          "eeat-geo-meta.geo-region",
+          "eeat-geo-meta.no-geo-meta",
+          "eeat-geo-meta.non-business"
+        ]
       }
     },
     {
@@ -851,7 +954,15 @@
       "review": {
         "reviewer": "Independent images, links and security implementation agent",
         "date": "2026-11-26",
-        "note": "The crawl isolates observed organization phone/address inconsistencies without seeking external identity verification. Separately formatted identical numbers and Persian-script names and numbers are concrete controls."
+        "note": "The crawl isolates observed organization phone/address inconsistencies without seeking external identity verification. Separately formatted identical numbers and Persian-script names and numbers are concrete controls.",
+        "case_ids": [
+          "eeat-nap-consistency.different-address",
+          "eeat-nap-consistency.different-phone",
+          "eeat-nap-consistency.local-normalized",
+          "eeat-nap-consistency.no-corpus",
+          "eeat-nap-consistency.no-structured-data",
+          "eeat-nap-consistency.unicode-number"
+        ]
       }
     }
   ],

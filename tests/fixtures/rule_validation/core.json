@@ -58,7 +58,17 @@
       "review": {
         "reviewer": "browser_rules",
         "date": "2026-11-26",
-        "note": "Checked the WHATWG document.title getter and fixture namespaces. The ordinary HTML title survives removal and restoration, foreign SVG and MathML titles and inert template content remain out of scope, and a foreignObject HTML title still supplies the document title."
+        "note": "Checked the WHATWG document.title getter and fixture namespaces. The ordinary HTML title survives removal and restoration, foreign SVG and MathML titles and inert template content remain out of scope, and a foreignObject HTML title still supplies the document title.",
+        "case_ids": [
+          "core-title-present.blank",
+          "core-title-present.foreign-object-html-title",
+          "core-title-present.mathml-only",
+          "core-title-present.missing",
+          "core-title-present.present",
+          "core-title-present.restored",
+          "core-title-present.svg-only",
+          "core-title-present.template-only"
+        ]
       }
     },
     {
@@ -115,7 +125,19 @@
       "review": {
         "reviewer": "browser_rules",
         "date": "2026-11-26",
-        "note": "Checked Google’s descriptive-title guidance and the separate Sonjoo 30–60 UTF-16 policy. Cases distinguish all adjacent limits, blank or absent titles, and a supplementary code point counted as two code units."
+        "note": "Checked Google’s descriptive-title guidance and the separate Sonjoo 30–60 UTF-16 policy. Cases distinguish all adjacent limits, blank or absent titles, and a supplementary code point counted as two code units.",
+        "case_ids": [
+          "core-title-length.above-maximum",
+          "core-title-length.above-minimum",
+          "core-title-length.below-maximum",
+          "core-title-length.below-minimum",
+          "core-title-length.blank",
+          "core-title-length.maximum",
+          "core-title-length.middle",
+          "core-title-length.minimum",
+          "core-title-length.missing",
+          "core-title-length.supplementary-code-point"
+        ]
       }
     },
     {
@@ -170,7 +192,20 @@
       "review": {
         "reviewer": "browser_rules",
         "date": "2026-11-26",
-        "note": "Checked Google’s meta-description guidance against the separate Sonjoo width-independent budget. Cases cover both UTF-16 boundaries, a supplementary code point, empty or missing metadata, and a configured alternate budget."
+        "note": "Checked Google’s meta-description guidance against the separate Sonjoo width-independent budget. Cases cover both UTF-16 boundaries, a supplementary code point, empty or missing metadata, and a configured alternate budget.",
+        "case_ids": [
+          "core-description-length.above-maximum",
+          "core-description-length.above-minimum",
+          "core-description-length.below-maximum",
+          "core-description-length.below-minimum",
+          "core-description-length.blank",
+          "core-description-length.configured-range",
+          "core-description-length.maximum",
+          "core-description-length.middle",
+          "core-description-length.minimum",
+          "core-description-length.missing",
+          "core-description-length.supplementary-code-point"
+        ]
       }
     },
     {
@@ -223,7 +258,12 @@
       "review": {
         "reviewer": "browser_rules",
         "date": "2026-11-26",
-        "note": "Checked Google Search Central’s explicit meta description guidance. The three fixtures distinguish a substantive value, an empty declaration and no declaration without asserting what snippet a search engine selects."
+        "note": "Checked Google Search Central’s explicit meta description guidance. The three fixtures distinguish a substantive value, an empty declaration and no declaration without asserting what snippet a search engine selects.",
+        "case_ids": [
+          "core-description-present.blank",
+          "core-description-present.missing",
+          "core-description-present.present"
+        ]
       }
     },
     {
@@ -276,7 +316,12 @@
       "review": {
         "reviewer": "browser_rules",
         "date": "2026-11-26",
-        "note": "Checked the CSS Viewport specification’s viewport meta syntax. The rule is limited to explicit presence. A usable declaration differs from omitted and whitespace-only metadata in the fixtures."
+        "note": "Checked the CSS Viewport specification’s viewport meta syntax. The rule is limited to explicit presence. A usable declaration differs from omitted and whitespace-only metadata in the fixtures.",
+        "case_ids": [
+          "core-viewport-present.blank",
+          "core-viewport-present.missing",
+          "core-viewport-present.present"
+        ]
       }
     },
     {
@@ -329,7 +374,12 @@
       "review": {
         "reviewer": "browser_rules",
         "date": "2026-11-26",
-        "note": "Checked the HTML link type icon definition. The fixtures distinguish an explicit icon URL from an omitted or blank annotation, without assuming anything about a browser’s automatic favicon request."
+        "note": "Checked the HTML link type icon definition. The fixtures distinguish an explicit icon URL from an omitted or blank annotation, without assuming anything about a browser’s automatic favicon request.",
+        "case_ids": [
+          "core-favicon-present.blank",
+          "core-favicon-present.missing",
+          "core-favicon-present.present"
+        ]
       }
     },
     {
@@ -382,7 +432,12 @@
       "review": {
         "reviewer": "browser_rules",
         "date": "2026-11-26",
-        "note": "Checked the Google Search Central canonical link syntax. The fixtures isolate a nonblank annotation, omitted link and empty href. Canonical URL validity and actual canonical selection are separate."
+        "note": "Checked the Google Search Central canonical link syntax. The fixtures isolate a nonblank annotation, omitted link and empty href. Canonical URL validity and actual canonical selection are separate.",
+        "case_ids": [
+          "core-canonical-present.blank",
+          "core-canonical-present.missing",
+          "core-canonical-present.present"
+        ]
       }
     },
     {
@@ -439,7 +494,14 @@
       "review": {
         "reviewer": "browser_rules",
         "date": "2026-11-26",
-        "note": "Checked Google Search Central’s preference for absolute URL annotations. Reviewed the absolute HTTP URL, rejected relative path and mail scheme, empty markup and missing-element outcomes against the explicit Sonjoo absolute-URL policy."
+        "note": "Checked Google Search Central’s preference for absolute URL annotations. Reviewed the absolute HTTP URL, rejected relative path and mail scheme, empty markup and missing-element outcomes against the explicit Sonjoo absolute-URL policy.",
+        "case_ids": [
+          "core-canonical-valid.absolute",
+          "core-canonical-valid.blank",
+          "core-canonical-valid.mail-scheme",
+          "core-canonical-valid.no-element",
+          "core-canonical-valid.relative"
+        ]
       }
     },
     {
@@ -493,7 +555,12 @@
       "review": {
         "reviewer": "browser_rules",
         "date": "2026-11-26",
-        "note": "Checked the HTML heading levels. A nonblank h1 meets the Sonjoo policy; an h2 alone and a blank h1 produce distinct structured findings."
+        "note": "Checked the HTML heading levels. A nonblank h1 meets the Sonjoo policy; an h2 alone and a blank h1 produce distinct structured findings.",
+        "case_ids": [
+          "core-h1-present.blank",
+          "core-h1-present.missing",
+          "core-h1-present.one"
+        ]
       }
     },
     {
@@ -547,7 +614,12 @@
       "review": {
         "reviewer": "browser_rules",
         "date": "2026-11-26",
-        "note": "Checked HTML heading semantics against the explicit Sonjoo editorial convention. One top-level heading qualifies, two trigger review, and no h1 fails. Multiple h1 elements remain legal HTML."
+        "note": "Checked HTML heading semantics against the explicit Sonjoo editorial convention. One top-level heading qualifies, two trigger review, and no h1 fails. Multiple h1 elements remain legal HTML.",
+        "case_ids": [
+          "core-h1-single.missing",
+          "core-h1-single.one",
+          "core-h1-single.two"
+        ]
       }
     },
     {
@@ -608,7 +680,14 @@
       "review": {
         "reviewer": "browser_rules",
         "date": "2026-11-26",
-        "note": "Checked RFC 6596 URI resolution and Google’s canonical preference. Fixtures distinguish equivalent relative/absolute URLs, case-sensitive path differences and one missing signal while preserving both observed declarations."
+        "note": "Checked RFC 6596 URI resolution and Google’s canonical preference. Fixtures distinguish equivalent relative/absolute URLs, case-sensitive path differences and one missing signal while preserving both observed declarations.",
+        "case_ids": [
+          "core-canonical-header.agree",
+          "core-canonical-header.case-sensitive-path",
+          "core-canonical-header.disagree",
+          "core-canonical-header.relative-equals-absolute",
+          "core-canonical-header.single-source"
+        ]
       }
     },
     {
@@ -669,7 +748,14 @@
       "review": {
         "reviewer": "browser_rules",
         "date": "2026-11-26",
-        "note": "Verified the same document can declare canonical intent using HTTP Link and HTML. The fixtures isolate conflicting targets, case-sensitive path differences and relative spelling of the same resolved target. A single declaration is not a conflict."
+        "note": "Verified the same document can declare canonical intent using HTTP Link and HTML. The fixtures isolate conflicting targets, case-sensitive path differences and relative spelling of the same resolved target. A single declaration is not a conflict.",
+        "case_ids": [
+          "core-canonical-conflicting.agree",
+          "core-canonical-conflicting.case-sensitive-path",
+          "core-canonical-conflicting.disagree",
+          "core-canonical-conflicting.relative-equals-absolute",
+          "core-canonical-conflicting.single-source"
+        ]
       }
     },
     {
@@ -724,7 +810,13 @@
       "review": {
         "reviewer": "browser_rules",
         "date": "2026-11-26",
-        "note": "Checked the recommendation to send a consistent canonical signal. The fixtures independently distinguish zero, one, repeated equal and conflicting link targets, asserting their counts and the observed candidate values."
+        "note": "Checked the recommendation to send a consistent canonical signal. The fixtures independently distinguish zero, one, repeated equal and conflicting link targets, asserting their counts and the observed candidate values.",
+        "case_ids": [
+          "core-canonical-multiple.conflict",
+          "core-canonical-multiple.duplicate",
+          "core-canonical-multiple.one",
+          "core-canonical-multiple.zero"
+        ]
       }
     },
     {
@@ -774,7 +866,11 @@
       "review": {
         "reviewer": "browser_rules",
         "date": "2026-11-26",
-        "note": "Checked Google Search Central’s restriction to valid head markup. The fixtures keep the URL constant and move the element from head to body; the adverse finding asserts both the affected href and count."
+        "note": "Checked Google Search Central’s restriction to valid head markup. The fixtures keep the URL constant and move the element from head to body; the adverse finding asserts both the affected href and count.",
+        "case_ids": [
+          "core-canonical-outside-head.body",
+          "core-canonical-outside-head.head"
+        ]
       }
     },
     {
@@ -810,11 +906,14 @@
         },
         "boundary": {
           "outcomes": [
-            "warn"
+            "warn",
+            "fail"
           ]
         },
         "not-applicable": {
-          "exemption": "The check applies to every page within the stated scope."
+          "outcomes": [
+            "pass"
+          ]
         },
         "unavailable": {
           "exemption": "Successful audit collection supplies the parsed HTML and headers. A missing declaration is an observable input, and a missing response is a collection error before this rule runs."
@@ -824,7 +923,22 @@
       "binary_defect_statuses": [
         "warn",
         "fail"
-      ]
+      ],
+      "review": {
+        "reviewer": "browser_rules",
+        "date": "2026-11-26",
+        "note": "Checked Google’s list of four attributes incompatible with canonical processing. Fixtures isolate each one, a merely superfluous ID, precedence when both classes appear, and markup without a canonical.",
+        "case_ids": [
+          "core-canonical-attributes.hreflang",
+          "core-canonical-attributes.id",
+          "core-canonical-attributes.invalid-with-extra",
+          "core-canonical-attributes.lang-is-ignored",
+          "core-canonical-attributes.media-is-ignored",
+          "core-canonical-attributes.no-canonical",
+          "core-canonical-attributes.standard",
+          "core-canonical-attributes.type-is-ignored"
+        ]
+      }
     },
     {
       "rule_id": "core-canonical-fragment",
@@ -877,12 +991,17 @@
       "review": {
         "reviewer": "browser_rules",
         "date": "2026-11-26",
-        "note": "Checked Google Search Central’s canonical fragment guidance. The literal URL and independently determined fragment-free URL are both asserted; absence of an annotation is a documented advisory exemption."
+        "note": "Checked Google Search Central’s canonical fragment guidance. The literal URL and independently determined fragment-free URL are both asserted; absence of an annotation is a documented advisory exemption.",
+        "case_ids": [
+          "core-canonical-fragment.clean",
+          "core-canonical-fragment.fragment",
+          "core-canonical-fragment.none"
+        ]
       }
     },
     {
       "rule_id": "core-canonical-http-mismatch",
-      "behavior": "Compare the page protocol with the declared canonical protocol.",
+      "behavior": "Flag HTTPS pages declaring a downgrade to an HTTP canonical. An HTTP page may declare an HTTPS canonical.",
       "evidence": "Page and canonical target comparison with context flags.",
       "page_types": "HTML documents",
       "prerequisites": "A parsed response body is available",
@@ -891,8 +1010,8 @@
       ],
       "sources": [
         {
-          "url": "https://developers.google.com/search/docs/crawling-indexing/consolidate-duplicate-urls#rel-canonical-method",
-          "section": "Use rel=\"canonical\" link annotations",
+          "url": "https://developers.google.com/search/docs/crawling-indexing/consolidate-duplicate-urls#prefer-https-over-http-for-canonical-urls",
+          "section": "Prefer HTTPS over HTTP for canonical URLs",
           "basis": "recommendation",
           "reviewed": "2026-11-26"
         }
@@ -912,19 +1031,38 @@
           ]
         },
         "boundary": {
-          "exemption": "No numeric cutoff or additional boundary beyond the two signal states."
+          "outcomes": [
+            "pass"
+          ]
         },
         "not-applicable": {
-          "exemption": "The check applies to every page within the stated scope."
+          "outcomes": [
+            "pass"
+          ]
         },
         "unavailable": {
-          "exemption": "Successful audit collection supplies the parsed HTML and headers. A missing declaration is an observable input, and a missing response is a collection error before this rule runs."
+          "outcomes": [
+            "not-measured"
+          ]
         }
       },
-      "policy": "Sonjoo flags the declared configuration for review. Only cross-page crawl rules establish whether the target loops or is noindexed.",
+      "policy": "Google prefers HTTPS for equivalent HTTP and HTTPS URLs. The rule checks the declared protocol direction without inferring browser or search-engine outcomes.",
       "binary_defect_statuses": [
         "fail"
-      ]
+      ],
+      "review": {
+        "reviewer": "browser_rules",
+        "date": "2026-11-26",
+        "note": "Checked Google’s HTTPS preference. The fixtures distinguish an HTTPS-to-HTTP downgrade, a permissible HTTPS upgrade and relative URLs that inherit the page scheme. Missing and unusable declarations are covered.",
+        "case_ids": [
+          "core-canonical-http-mismatch.changed",
+          "core-canonical-http-mismatch.http-to-https",
+          "core-canonical-http-mismatch.no-canonical",
+          "core-canonical-http-mismatch.non-http-target",
+          "core-canonical-http-mismatch.relative-inherits-scheme",
+          "core-canonical-http-mismatch.self"
+        ]
+      }
     },
     {
       "rule_id": "core-canonical-to-homepage",
@@ -958,19 +1096,41 @@
           ]
         },
         "boundary": {
-          "exemption": "No numeric cutoff or additional boundary beyond the two signal states."
+          "outcomes": [
+            "pass",
+            "fail"
+          ]
         },
         "not-applicable": {
-          "exemption": "The check applies to every page within the stated scope."
+          "outcomes": [
+            "pass"
+          ]
         },
         "unavailable": {
-          "exemption": "Successful audit collection supplies the parsed HTML and headers. A missing declaration is an observable input, and a missing response is a collection error before this rule runs."
+          "outcomes": [
+            "not-measured"
+          ]
         }
       },
       "policy": "Sonjoo flags the declared configuration for review. Only cross-page crawl rules establish whether the target loops or is noindexed.",
       "binary_defect_statuses": [
         "fail"
-      ]
+      ],
+      "review": {
+        "reviewer": "browser_rules",
+        "date": "2026-11-26",
+        "note": "Reviewed site-root identity separately from canonical selection. Fixtures distinguish a non-root page pointing to its own bare root, a foreign root, a query-bearing root, a query-bearing source and a homepage itself.",
+        "case_ids": [
+          "core-canonical-to-homepage.changed",
+          "core-canonical-to-homepage.foreign-root",
+          "core-canonical-to-homepage.homepage-self-canonical",
+          "core-canonical-to-homepage.no-canonical",
+          "core-canonical-to-homepage.non-http-target",
+          "core-canonical-to-homepage.query-page-to-homepage",
+          "core-canonical-to-homepage.root-query-identifies-other-resource",
+          "core-canonical-to-homepage.self"
+        ]
+      }
     },
     {
       "rule_id": "core-canonical-loop",
@@ -1004,19 +1164,40 @@
           ]
         },
         "boundary": {
-          "exemption": "No numeric cutoff or additional boundary beyond the two signal states."
+          "outcomes": [
+            "warn",
+            "pass"
+          ]
         },
         "not-applicable": {
-          "exemption": "The check applies to every page within the stated scope."
+          "outcomes": [
+            "pass"
+          ]
         },
         "unavailable": {
-          "exemption": "Successful audit collection supplies the parsed HTML and headers. A missing declaration is an observable input, and a missing response is a collection error before this rule runs."
+          "outcomes": [
+            "not-measured"
+          ]
         }
       },
       "policy": "Sonjoo flags the declared configuration for review. Only cross-page crawl rules establish whether the target loops or is noindexed.",
       "binary_defect_statuses": [
         "warn"
-      ]
+      ],
+      "review": {
+        "reviewer": "browser_rules",
+        "date": "2026-11-26",
+        "note": "Reviewed this as a hint to investigate a non-self canonical. The fixtures preserve case and trailing slash identity while ignoring fragments. A malformed target cannot supply comparison evidence.",
+        "case_ids": [
+          "core-canonical-loop.case-sensitive-path",
+          "core-canonical-loop.changed",
+          "core-canonical-loop.fragment-only",
+          "core-canonical-loop.no-canonical",
+          "core-canonical-loop.non-http-target",
+          "core-canonical-loop.self",
+          "core-canonical-loop.slash-sensitive-path"
+        ]
+      }
     },
     {
       "rule_id": "core-canonical-to-noindex",
@@ -1050,19 +1231,40 @@
           ]
         },
         "boundary": {
-          "exemption": "No numeric cutoff or additional boundary beyond the two signal states."
+          "outcomes": [
+            "pass",
+            "warn"
+          ]
         },
         "not-applicable": {
-          "exemption": "The check applies to every page within the stated scope."
+          "outcomes": [
+            "pass"
+          ]
         },
         "unavailable": {
-          "exemption": "Successful audit collection supplies the parsed HTML and headers. A missing declaration is an observable input, and a missing response is a collection error before this rule runs."
+          "outcomes": [
+            "not-measured"
+          ]
         }
       },
       "policy": "Sonjoo flags the declared configuration for review. Only cross-page crawl rules establish whether the target loops or is noindexed.",
       "binary_defect_statuses": [
         "warn"
-      ]
+      ],
+      "review": {
+        "reviewer": "browser_rules",
+        "date": "2026-11-26",
+        "note": "Reviewed declared noindex/canonical interactions. Fixtures exercise self-reference, a cross-page target with and without an applicable restriction, and truthful source noindex evidence when no target exists.",
+        "case_ids": [
+          "core-canonical-to-noindex.changed",
+          "core-canonical-to-noindex.cross-target-without-noindex",
+          "core-canonical-to-noindex.no-canonical",
+          "core-canonical-to-noindex.noindex-on-canonical-self",
+          "core-canonical-to-noindex.non-http-target",
+          "core-canonical-to-noindex.scoped-header-conflict",
+          "core-canonical-to-noindex.self"
+        ]
+      }
     },
     {
       "rule_id": "core-canonical-external",
@@ -1099,13 +1301,29 @@
           ]
         },
         "not-applicable": {
-          "exemption": "The check applies to every page within the stated scope."
+          "outcomes": [
+            "pass"
+          ]
         },
         "unavailable": {
-          "exemption": "Successful audit collection supplies the parsed HTML and headers. A missing declaration is an observable input, and a missing response is a collection error before this rule runs."
+          "outcomes": [
+            "not-measured"
+          ]
         }
       },
-      "policy": "Cross-domain canonicals require editorial intent. Both same-site and cross-domain targets are observable."
+      "policy": "Cross-domain canonicals require editorial intent. Both same-site and cross-domain targets are observable.",
+      "review": {
+        "reviewer": "browser_rules",
+        "date": "2026-11-26",
+        "note": "Reviewed authority comparison without treating syndication as adverse. Same and different hosts and an alternate port distinguish what is observed. Missing and non-web targets leave no comparable authority.",
+        "case_ids": [
+          "core-canonical-external.alternate-port",
+          "core-canonical-external.external",
+          "core-canonical-external.internal",
+          "core-canonical-external.no-canonical",
+          "core-canonical-external.non-http-target"
+        ]
+      }
     },
     {
       "rule_id": "core-nosnippet",
@@ -1157,12 +1375,22 @@
       "review": {
         "reviewer": "browser_rules",
         "date": "2026-11-26",
-        "note": "Checked Google’s directive semantics for nosnippet and max-snippet values −1, 0 and 1. The fixtures distinguish valid restrictions, unlimited snippets, an unrelated crawler scope and a similar-looking non-directive."
+        "note": "Checked Google’s directive semantics for nosnippet and max-snippet values −1, 0 and 1. The fixtures distinguish valid restrictions, unlimited snippets, an unrelated crawler scope and a similar-looking non-directive.",
+        "case_ids": [
+          "core-nosnippet.bing-only",
+          "core-nosnippet.default",
+          "core-nosnippet.header-limit-0",
+          "core-nosnippet.header-limit-1",
+          "core-nosnippet.header-limit-negative-1",
+          "core-nosnippet.lookalike-token",
+          "core-nosnippet.nosnippet",
+          "core-nosnippet.unlimited-meta"
+        ]
       }
     },
     {
       "rule_id": "core-robots-meta",
-      "behavior": "Surface restrictions that can limit crawling links, indexing, or serving indexed content.",
+      "behavior": "Surface supported standalone robots restrictions, including noindex, nofollow, noarchive, nosnippet, noimageindex and none, from generic or crawler-scoped markup and headers.",
       "evidence": "Directive source and the identified restriction.",
       "page_types": "HTML documents",
       "prerequisites": "HTML and HTTP indexing declarations are observed",
@@ -1192,7 +1420,10 @@
           ]
         },
         "boundary": {
-          "exemption": "No numeric cutoff or additional boundary beyond the two signal states."
+          "outcomes": [
+            "warn",
+            "pass"
+          ]
         },
         "not-applicable": {
           "exemption": "The check applies to every page within the stated scope."
@@ -1204,7 +1435,20 @@
       "policy": "Restriction findings are warnings because noindex and related directives can be intentional.",
       "binary_defect_statuses": [
         "warn"
-      ]
+      ],
+      "review": {
+        "reviewer": "browser_rules",
+        "date": "2026-11-26",
+        "note": "Reviewed standalone restrictive directive tokens across source markup and response headers. Cases distinguish spaced option arguments, case-insensitive crawler declarations, compact scope syntax, permissive flags and no declaration.",
+        "case_ids": [
+          "core-robots-meta.default",
+          "core-robots-meta.googlebot-restriction-case-insensitive",
+          "core-robots-meta.header-without-space",
+          "core-robots-meta.image-preview-argument-is-not-none",
+          "core-robots-meta.permissive-directives",
+          "core-robots-meta.restrictive"
+        ]
+      }
     },
     {
       "rule_id": "core-robots-directive-mismatch",
@@ -1239,21 +1483,39 @@
         },
         "boundary": {
           "outcomes": [
-            "warn"
+            "warn",
+            "pass",
+            "fail"
           ]
         },
         "not-applicable": {
-          "exemption": "The check applies to every page within the stated scope."
+          "outcomes": [
+            "pass"
+          ]
         },
         "unavailable": {
           "exemption": "Successful audit collection supplies the parsed HTML and headers. A missing declaration is an observable input, and a missing response is a collection error before this rule runs."
         }
       },
-      "policy": "The restrictive rule takes precedence. Redundant restrictions warn and contradictory declarations fail.",
+      "policy": "Compare conflicting generic flags between HTML and the response header. A crawler-scoped response policy does not conflict with a generic HTML declaration. The restrictive flag takes precedence; redundant restrictions warn.",
       "binary_defect_statuses": [
         "warn",
         "fail"
-      ]
+      ],
+      "review": {
+        "reviewer": "browser_rules",
+        "date": "2026-11-26",
+        "note": "Reviewed Google’s most-restrictive precedence and crawler scopes. Fixtures separate opposing or redundant generic flags from scoped header values and argument text, including uppercase HTML and none shorthand.",
+        "case_ids": [
+          "core-robots-directive-mismatch.argument-none-is-not-restrictive",
+          "core-robots-directive-mismatch.consistent",
+          "core-robots-directive-mismatch.neither-source",
+          "core-robots-directive-mismatch.none-conflicts-with-explicit-follow",
+          "core-robots-directive-mismatch.opposed",
+          "core-robots-directive-mismatch.redundant",
+          "core-robots-directive-mismatch.scope-applies-across-commas"
+        ]
+      }
     },
     {
       "rule_id": "core-obsolete-robots-directives",
@@ -1272,6 +1534,12 @@
           "section": "DMOZ shutdown and noodp",
           "basis": "observation",
           "reviewed": "2026-11-26"
+        },
+        {
+          "url": "https://sg.finance.yahoo.com/news/20-years-yahoo-killing-founding-124102310.html",
+          "section": "Yahoo senior vice president’s published statement on retiring the Yahoo Directory in 2014",
+          "reviewed": "2026-11-26",
+          "basis": "observation"
         }
       ],
       "required_modes": [
@@ -1289,7 +1557,10 @@
           ]
         },
         "boundary": {
-          "exemption": "No numeric cutoff or additional boundary beyond the two signal states."
+          "outcomes": [
+            "warn",
+            "pass"
+          ]
         },
         "not-applicable": {
           "outcomes": [
@@ -1303,7 +1574,19 @@
       "policy": "The flag is advisory because the former directories are unavailable and these directives cannot restore them.",
       "binary_defect_statuses": [
         "warn"
-      ]
+      ],
+      "review": {
+        "reviewer": "browser_rules",
+        "date": "2026-11-26",
+        "note": "Checked Google’s DMOZ retirement notice and Yahoo’s announced Directory closure. Fixture controls distinguish a current directive, obsolete HTML and scoped HTTP tokens, a similar argument value, duplicate declarations and absent evidence.",
+        "case_ids": [
+          "core-obsolete-robots-directives.current",
+          "core-obsolete-robots-directives.legacy-yahoo-header",
+          "core-obsolete-robots-directives.lookalike-argument",
+          "core-obsolete-robots-directives.no-directives",
+          "core-obsolete-robots-directives.obsolete"
+        ]
+      }
     },
     {
       "rule_id": "core-unavailable-after",
@@ -1343,7 +1626,8 @@
           "outcomes": [
             "fail",
             "warn",
-            "pass"
+            "pass",
+            "not-measured"
           ]
         },
         "not-applicable": {
@@ -1359,7 +1643,25 @@
       "binary_defect_statuses": [
         "warn",
         "fail"
-      ]
+      ],
+      "review": {
+        "reviewer": "browser_rules",
+        "date": "2026-11-26",
+        "note": "Checked supported date forms and scoped directives in Google’s documentation. Boundary cases verify expiry and the exact 30-day Sonjoo warning window. A weekday-comma HTTP date, unrelated agent, multiple deadlines and malformed date supply negative controls.",
+        "case_ids": [
+          "core-unavailable-after.earliest-valid-date",
+          "core-unavailable-after.exactly-now",
+          "core-unavailable-after.expired",
+          "core-unavailable-after.future",
+          "core-unavailable-after.header-rfc822-with-comma",
+          "core-unavailable-after.malformed",
+          "core-unavailable-after.next-second",
+          "core-unavailable-after.non-google-scope",
+          "core-unavailable-after.none",
+          "core-unavailable-after.past-warning-window",
+          "core-unavailable-after.thirty-days"
+        ]
+      }
     },
     {
       "rule_id": "core-title-unique",
@@ -1396,10 +1698,15 @@
           ]
         },
         "boundary": {
-          "exemption": "No numeric cutoff or additional boundary beyond the two signal states."
+          "outcomes": [
+            "pass",
+            "warn"
+          ]
         },
         "not-applicable": {
-          "exemption": "The check applies to every page within the stated scope."
+          "outcomes": [
+            "not-measured"
+          ]
         },
         "unavailable": {
           "outcomes": [
@@ -1407,11 +1714,28 @@
           ]
         }
       },
-      "policy": "Sonjoo normalizes whitespace and letter case when comparing titles. Missing titles fail and duplicate titles warn.",
+      "policy": "Normalize title whitespace and case. Compare actual collected eligible pages. The include_non_indexable and include_paginated settings opt their corresponding peers in. Preserve case and slash in each URL path.",
       "binary_defect_statuses": [
         "warn",
         "fail"
-      ]
+      ],
+      "review": {
+        "reviewer": "browser_rules",
+        "date": "2026-11-26",
+        "note": "Reviewed title normalization and crawl page eligibility against local graphs. Fixtures distinguish truly separate URLs, normalized duplicate titles, absent title or crawl evidence, a non-compared page, and default and opt-in handling of noindex and paginated peers.",
+        "case_ids": [
+          "core-title-unique.case-distinct-peer",
+          "core-title-unique.distinct",
+          "core-title-unique.duplicate",
+          "core-title-unique.no-crawl",
+          "core-title-unique.no-title",
+          "core-title-unique.noindex-excluded",
+          "core-title-unique.noindex-opt-in",
+          "core-title-unique.own-page-ineligible",
+          "core-title-unique.pagination-excluded",
+          "core-title-unique.pagination-opt-in"
+        ]
+      }
     }
   ],
   "cases": [
@@ -3731,6 +4055,1146 @@
           "/details/directives": [
             "x-nosnippet"
           ]
+        }
+      }
+    },
+    {
+      "case_id": "core-canonical-attributes.lang-is-ignored",
+      "rule_id": "core-canonical-attributes",
+      "intent": "defect",
+      "scenario": "A canonical has an attribute Google reserves from canonical processing.",
+      "mode": "context",
+      "prerequisites": "A parsed response body is available",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><link rel=\"canonical\" href=\"/article\" lang=\"en\"></head><body></body></html>"
+      },
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/invalidAttributes": [
+            "lang"
+          ]
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "core-canonical-attributes.type-is-ignored",
+      "rule_id": "core-canonical-attributes",
+      "intent": "defect",
+      "scenario": "A canonical has an attribute Google reserves from canonical processing.",
+      "mode": "context",
+      "prerequisites": "A parsed response body is available",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><link rel=\"canonical\" href=\"/article\" type=\"text/html\"></head><body></body></html>"
+      },
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/invalidAttributes": [
+            "type"
+          ]
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "core-canonical-attributes.media-is-ignored",
+      "rule_id": "core-canonical-attributes",
+      "intent": "defect",
+      "scenario": "A canonical has an attribute Google reserves from canonical processing.",
+      "mode": "context",
+      "prerequisites": "A parsed response body is available",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><link rel=\"canonical\" href=\"/article\" media=\"print\"></head><body></body></html>"
+      },
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/invalidAttributes": [
+            "media"
+          ]
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "core-canonical-attributes.no-canonical",
+      "rule_id": "core-canonical-attributes",
+      "intent": "not-applicable",
+      "scenario": "There is no canonical declaration whose attributes can be checked.",
+      "mode": "context",
+      "prerequisites": "A parsed response body is available",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head></head><body></body></html>"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/found": false
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "core-canonical-attributes.invalid-with-extra",
+      "rule_id": "core-canonical-attributes",
+      "intent": "boundary",
+      "scenario": "A disqualifying attribute takes precedence over a superfluous attribute.",
+      "mode": "context",
+      "prerequisites": "A parsed response body is available",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><link rel=\"canonical\" href=\"/article\" id=\"preferred\" media=\"screen\"></head><body></body></html>"
+      },
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/invalidAttributes": [
+            "media"
+          ],
+          "/details/superfluousAttributes": [
+            "id"
+          ]
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "core-canonical-http-mismatch.no-canonical",
+      "rule_id": "core-canonical-http-mismatch",
+      "intent": "not-applicable",
+      "scenario": "There is no target. The dedicated presence rule owns the missing annotation finding.",
+      "mode": "context",
+      "prerequisites": "A parsed response body is available",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head></head><body></body></html>"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/canonicalFound": false
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "core-canonical-http-mismatch.non-http-target",
+      "rule_id": "core-canonical-http-mismatch",
+      "intent": "unavailable",
+      "scenario": "A non-HTTP canonical cannot provide evidence for this diagnostic.",
+      "mode": "context",
+      "prerequisites": "A parsed response body is available",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><link rel=\"canonical\" href=\"mailto:editor@example.test\"></head><body></body></html>"
+      },
+      "expected": {
+        "status": "not-measured",
+        "evidence": {
+          "/details/canonicalHref": "mailto:editor@example.test"
+        },
+        "advisory": false,
+        "reason": "could-not-verify"
+      }
+    },
+    {
+      "case_id": "core-canonical-loop.no-canonical",
+      "rule_id": "core-canonical-loop",
+      "intent": "not-applicable",
+      "scenario": "There is no target. The dedicated presence rule owns the missing annotation finding.",
+      "mode": "context",
+      "prerequisites": "A parsed response body is available",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head></head><body></body></html>"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/canonicalFound": false
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "core-canonical-loop.non-http-target",
+      "rule_id": "core-canonical-loop",
+      "intent": "unavailable",
+      "scenario": "A non-HTTP canonical cannot provide evidence for this diagnostic.",
+      "mode": "context",
+      "prerequisites": "A parsed response body is available",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><link rel=\"canonical\" href=\"mailto:editor@example.test\"></head><body></body></html>"
+      },
+      "expected": {
+        "status": "not-measured",
+        "evidence": {
+          "/details/canonicalHref": "mailto:editor@example.test"
+        },
+        "advisory": false,
+        "reason": "could-not-verify"
+      }
+    },
+    {
+      "case_id": "core-canonical-to-homepage.no-canonical",
+      "rule_id": "core-canonical-to-homepage",
+      "intent": "not-applicable",
+      "scenario": "There is no target. The dedicated presence rule owns the missing annotation finding.",
+      "mode": "context",
+      "prerequisites": "A parsed response body is available",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head></head><body></body></html>"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/canonicalFound": false
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "core-canonical-to-homepage.non-http-target",
+      "rule_id": "core-canonical-to-homepage",
+      "intent": "unavailable",
+      "scenario": "A non-HTTP canonical cannot provide evidence for this diagnostic.",
+      "mode": "context",
+      "prerequisites": "A parsed response body is available",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><link rel=\"canonical\" href=\"mailto:editor@example.test\"></head><body></body></html>"
+      },
+      "expected": {
+        "status": "not-measured",
+        "evidence": {
+          "/details/canonicalHref": "mailto:editor@example.test"
+        },
+        "advisory": false,
+        "reason": "could-not-verify"
+      }
+    },
+    {
+      "case_id": "core-canonical-to-noindex.no-canonical",
+      "rule_id": "core-canonical-to-noindex",
+      "intent": "not-applicable",
+      "scenario": "There is no target. The dedicated presence rule owns the missing annotation finding.",
+      "mode": "context",
+      "prerequisites": "A parsed response body is available",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><meta name=\"robots\" content=\"noindex\"></head><body></body></html>"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/canonicalFound": false,
+          "/details/hasNoindex": true
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "core-canonical-to-noindex.non-http-target",
+      "rule_id": "core-canonical-to-noindex",
+      "intent": "unavailable",
+      "scenario": "A non-HTTP canonical cannot provide evidence for this diagnostic.",
+      "mode": "context",
+      "prerequisites": "A parsed response body is available",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><link rel=\"canonical\" href=\"mailto:editor@example.test\"></head><body></body></html>"
+      },
+      "expected": {
+        "status": "not-measured",
+        "evidence": {
+          "/details/canonicalHref": "mailto:editor@example.test"
+        },
+        "advisory": false,
+        "reason": "could-not-verify"
+      }
+    },
+    {
+      "case_id": "core-canonical-external.no-canonical",
+      "rule_id": "core-canonical-external",
+      "intent": "not-applicable",
+      "scenario": "There is no target. The dedicated presence rule owns the missing annotation finding.",
+      "mode": "context",
+      "prerequisites": "A parsed response body is available",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head></head><body></body></html>"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/found": false
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "core-canonical-external.non-http-target",
+      "rule_id": "core-canonical-external",
+      "intent": "unavailable",
+      "scenario": "A non-HTTP canonical cannot provide evidence for this diagnostic.",
+      "mode": "context",
+      "prerequisites": "A parsed response body is available",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><link rel=\"canonical\" href=\"mailto:editor@example.test\"></head><body></body></html>"
+      },
+      "expected": {
+        "status": "not-measured",
+        "evidence": {
+          "/details/canonicalHref": "mailto:editor@example.test"
+        },
+        "advisory": false,
+        "reason": "could-not-verify"
+      }
+    },
+    {
+      "case_id": "core-canonical-http-mismatch.http-to-https",
+      "rule_id": "core-canonical-http-mismatch",
+      "intent": "boundary",
+      "scenario": "The declared canonical uses the preferred HTTPS scheme for the HTTP page.",
+      "mode": "context",
+      "prerequisites": "A parsed response body is available",
+      "input": {
+        "url": "http://example.test/article",
+        "html": "<!doctype html><html lang=\"en\"><head><link rel=\"canonical\" href=\"https://example.test/article\"></head><body></body></html>"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/pageProtocol": "http:",
+          "/details/canonicalProtocol": "https:",
+          "/details/isDowngrade": false
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "core-canonical-http-mismatch.relative-inherits-scheme",
+      "rule_id": "core-canonical-http-mismatch",
+      "intent": "boundary",
+      "scenario": "Resolving a relative canonical preserves the document’s scheme.",
+      "mode": "context",
+      "prerequisites": "A parsed response body is available",
+      "input": {
+        "url": "https://example.test/article",
+        "html": "<!doctype html><html lang=\"en\"><head><link rel=\"canonical\" href=\"/article\"></head><body></body></html>"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/pageProtocol": "https:",
+          "/details/canonicalProtocol": "https:",
+          "/details/canonicalUrl": "https://example.test/article"
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "core-canonical-to-homepage.foreign-root",
+      "rule_id": "core-canonical-to-homepage",
+      "intent": "boundary",
+      "scenario": "The canonical does not identify the audited site’s bare homepage.",
+      "mode": "context",
+      "prerequisites": "A parsed response body is available",
+      "input": {
+        "url": "https://example.test/article",
+        "html": "<!doctype html><html lang=\"en\"><head><link rel=\"canonical\" href=\"https://publisher.example.test/\"></head><body></body></html>"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/canonicalUrl": "https://publisher.example.test/"
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "core-canonical-to-homepage.root-query-identifies-other-resource",
+      "rule_id": "core-canonical-to-homepage",
+      "intent": "boundary",
+      "scenario": "The canonical does not identify the audited site’s bare homepage.",
+      "mode": "context",
+      "prerequisites": "A parsed response body is available",
+      "input": {
+        "url": "https://example.test/article",
+        "html": "<!doctype html><html lang=\"en\"><head><link rel=\"canonical\" href=\"https://example.test/?article=1\"></head><body></body></html>"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/canonicalUrl": "https://example.test/?article=1"
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "core-canonical-to-homepage.homepage-self-canonical",
+      "rule_id": "core-canonical-to-homepage",
+      "intent": "boundary",
+      "scenario": "The homepage itself can name its URL as canonical.",
+      "mode": "context",
+      "prerequisites": "A parsed response body is available",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><link rel=\"canonical\" href=\"/\"></head><body></body></html>"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/pagePath": "/"
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "core-canonical-to-homepage.query-page-to-homepage",
+      "rule_id": "core-canonical-to-homepage",
+      "intent": "boundary",
+      "scenario": "The query-bearing page and the bare site root have distinct identities.",
+      "mode": "context",
+      "prerequisites": "A parsed response body is available",
+      "input": {
+        "url": "https://example.test/?article=1",
+        "html": "<!doctype html><html lang=\"en\"><head><link rel=\"canonical\" href=\"/\"></head><body></body></html>"
+      },
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/canonicalPath": "/",
+          "/details/pagePath": "/",
+          "/details/canonicalUrl": "https://example.test/"
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "core-canonical-loop.case-sensitive-path",
+      "rule_id": "core-canonical-loop",
+      "intent": "boundary",
+      "scenario": "Compare canonical identities while preserving path characters and ignoring the fragment.",
+      "mode": "context",
+      "prerequisites": "A parsed response body is available",
+      "input": {
+        "url": "https://example.test/article",
+        "html": "<!doctype html><html lang=\"en\"><head><link rel=\"canonical\" href=\"/Article\"></head><body></body></html>"
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/selfReferencing": false,
+          "/details/canonicalUrl": "https://example.test/Article"
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "core-canonical-loop.slash-sensitive-path",
+      "rule_id": "core-canonical-loop",
+      "intent": "boundary",
+      "scenario": "Compare canonical identities while preserving path characters and ignoring the fragment.",
+      "mode": "context",
+      "prerequisites": "A parsed response body is available",
+      "input": {
+        "url": "https://example.test/article",
+        "html": "<!doctype html><html lang=\"en\"><head><link rel=\"canonical\" href=\"/article/\"></head><body></body></html>"
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/selfReferencing": false,
+          "/details/canonicalUrl": "https://example.test/article/"
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "core-canonical-loop.fragment-only",
+      "rule_id": "core-canonical-loop",
+      "intent": "boundary",
+      "scenario": "Compare canonical identities while preserving path characters and ignoring the fragment.",
+      "mode": "context",
+      "prerequisites": "A parsed response body is available",
+      "input": {
+        "url": "https://example.test/article",
+        "html": "<!doctype html><html lang=\"en\"><head><link rel=\"canonical\" href=\"/article#notes\"></head><body></body></html>"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/selfReferencing": true,
+          "/details/canonicalUrl": "https://example.test/article#notes"
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "core-canonical-to-noindex.noindex-on-canonical-self",
+      "rule_id": "core-canonical-to-noindex",
+      "intent": "boundary",
+      "scenario": "A page can declare a self-canonical and also intentionally remain unindexed.",
+      "mode": "context",
+      "prerequisites": "A parsed response body is available",
+      "input": {
+        "url": "https://example.test/article",
+        "html": "<!doctype html><html lang=\"en\"><head><link rel=\"canonical\" href=\"/article\"><meta name=\"robots\" content=\"noindex\"></head><body></body></html>"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/selfReferencing": true,
+          "/details/hasNoindex": true
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "core-canonical-to-noindex.cross-target-without-noindex",
+      "rule_id": "core-canonical-to-noindex",
+      "intent": "boundary",
+      "scenario": "A cross-page canonical is not a noindex conflict by itself.",
+      "mode": "context",
+      "prerequisites": "A parsed response body is available",
+      "input": {
+        "url": "https://example.test/article",
+        "html": "<!doctype html><html lang=\"en\"><head><link rel=\"canonical\" href=\"/another\"></head><body></body></html>"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/selfReferencing": false,
+          "/details/hasNoindex": false
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "core-canonical-to-noindex.scoped-header-conflict",
+      "rule_id": "core-canonical-to-noindex",
+      "intent": "boundary",
+      "scenario": "The Googlebot response restriction conflicts with a cross-page canonical.",
+      "mode": "context",
+      "prerequisites": "A parsed response body is available",
+      "input": {
+        "url": "https://example.test/article",
+        "html": "<!doctype html><html lang=\"en\"><head><link rel=\"canonical\" href=\"/another\"></head><body></body></html>",
+        "headers": {
+          "x-robots-tag": "googlebot: none"
+        }
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/selfReferencing": false,
+          "/details/hasNoindex": true
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "core-canonical-external.alternate-port",
+      "rule_id": "core-canonical-external",
+      "intent": "boundary",
+      "scenario": "The hostname matches but an explicit alternate port is another authority.",
+      "mode": "context",
+      "prerequisites": "A parsed response body is available",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><link rel=\"canonical\" href=\"https://example.test:8443/article\"></head><body></body></html>"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/external": true,
+          "/details/canonicalHost": "example.test:8443",
+          "/details/pageHost": "example.test"
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "core-robots-meta.header-without-space",
+      "rule_id": "core-robots-meta",
+      "intent": "boundary",
+      "scenario": "A Googlebot-specific restriction can follow the scope colon without a space.",
+      "mode": "context",
+      "prerequisites": "HTML and HTTP indexing declarations are observed",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head></head><body></body></html>",
+        "headers": {
+          "x-robots-tag": "Googlebot:noindex"
+        }
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/issues": [
+            "X-Robots-Tag: \"noindex\""
+          ],
+          "/details/allDirectives/0/directives": [
+            "googlebot:noindex"
+          ]
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "core-robots-meta.image-preview-argument-is-not-none",
+      "rule_id": "core-robots-meta",
+      "intent": "boundary",
+      "scenario": "A directive argument reading none cannot act as a standalone index/follow restriction.",
+      "mode": "context",
+      "prerequisites": "HTML and HTTP indexing declarations are observed",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><meta name=\"ROBOTS\" content=\"max-image-preview: none\"></head><body></body></html>"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/allDirectives/0/directives": [
+            "max-image-preview:",
+            "none"
+          ]
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "core-robots-meta.googlebot-restriction-case-insensitive",
+      "rule_id": "core-robots-meta",
+      "intent": "boundary",
+      "scenario": "Case in the name and recognized directive does not affect the restriction.",
+      "mode": "context",
+      "prerequisites": "HTML and HTTP indexing declarations are observed",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><meta name=\"GoogleBot\" content=\"NoFollow\"></head><body></body></html>"
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/issues": [
+            "googlebot: \"nofollow\""
+          ]
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "core-robots-meta.permissive-directives",
+      "rule_id": "core-robots-meta",
+      "intent": "boundary",
+      "scenario": "Explicit permissive tokens do not introduce a restriction.",
+      "mode": "context",
+      "prerequisites": "HTML and HTTP indexing declarations are observed",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><meta name=\"robots\" content=\"index, follow\"></head><body></body></html>"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/allDirectives/0/directives": [
+            "index",
+            "follow"
+          ]
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "core-robots-directive-mismatch.scope-applies-across-commas",
+      "rule_id": "core-robots-directive-mismatch",
+      "intent": "boundary",
+      "scenario": "A crawler prefix applies to both comma-separated restrictions. Neither conflicts with generic HTML.",
+      "mode": "context",
+      "prerequisites": "Both response channels are available",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><meta name=\"robots\" content=\"index, follow\"></head><body></body></html>",
+        "headers": {
+          "x-robots-tag": "bingbot: noindex, nofollow"
+        }
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/header/noindex": false,
+          "/details/header/nofollow": false,
+          "/details/htmlDeclarations/0/index": true
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "core-robots-directive-mismatch.none-conflicts-with-explicit-follow",
+      "rule_id": "core-robots-directive-mismatch",
+      "intent": "boundary",
+      "scenario": "The generic none shorthand restricts both indexing and following.",
+      "mode": "context",
+      "prerequisites": "Both response channels are available",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><meta name=\"ROBOTS\" content=\"index,follow\"></head><body></body></html>",
+        "headers": {
+          "x-robots-tag": "none"
+        }
+      },
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/header/noindex": true,
+          "/details/header/nofollow": true,
+          "/details/mismatches": [
+            "noindex",
+            "nofollow"
+          ]
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "core-robots-directive-mismatch.argument-none-is-not-restrictive",
+      "rule_id": "core-robots-directive-mismatch",
+      "intent": "boundary",
+      "scenario": "A metadata argument cannot contradict the permissive HTML directives.",
+      "mode": "context",
+      "prerequisites": "Both response channels are available",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><meta name=\"robots\" content=\"index,follow\"></head><body></body></html>",
+        "headers": {
+          "x-robots-tag": "max-image-preview: none"
+        }
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/header/noindex": false,
+          "/details/header/nofollow": false
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "core-robots-directive-mismatch.neither-source",
+      "rule_id": "core-robots-directive-mismatch",
+      "intent": "not-applicable",
+      "scenario": "A document without a generic declaration has no declared conflict.",
+      "mode": "context",
+      "prerequisites": "Both response channels are available",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head></head><body></body></html>"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/htmlDeclarations": 0,
+          "/details/header": null
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "core-obsolete-robots-directives.legacy-yahoo-header",
+      "rule_id": "core-obsolete-robots-directives",
+      "intent": "boundary",
+      "scenario": "A scoped HTTP directive repeats the obsolete Yahoo Directory control.",
+      "mode": "context",
+      "prerequisites": "At least one robots declaration is available",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head></head><body></body></html>",
+        "headers": {
+          "x-robots-tag": "slurp: NOYDIR, noydir"
+        }
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/found": [
+            {
+              "directive": "noydir",
+              "where": "X-Robots-Tag"
+            }
+          ]
+        },
+        "advisory": true
+      }
+    },
+    {
+      "case_id": "core-obsolete-robots-directives.lookalike-argument",
+      "rule_id": "core-obsolete-robots-directives",
+      "intent": "boundary",
+      "scenario": "An argument bearing a legacy token’s spelling is not that directive.",
+      "mode": "context",
+      "prerequisites": "At least one robots declaration is available",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head></head><body></body></html>",
+        "headers": {
+          "x-robots-tag": "max-image-preview: noydir"
+        }
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/checked": [
+            "X-Robots-Tag"
+          ]
+        },
+        "advisory": true
+      }
+    },
+    {
+      "case_id": "core-unavailable-after.header-rfc822-with-comma",
+      "rule_id": "core-unavailable-after",
+      "intent": "boundary",
+      "scenario": "A Googlebot header with a legacy date and weekday has already elapsed.",
+      "mode": "context",
+      "prerequisites": "The audit clock is fixed and Googlebot applicable directives are available",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head></head><body></body></html>",
+        "now": 1767225600000,
+        "headers": {
+          "x-robots-tag": "googlebot: unavailable_after: Wed, 31 Dec 2025 12:00:00 +0000"
+        }
+      },
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/declared/0/source": "header",
+          "/details/earliest": "2025-12-31T12:00:00.000Z"
+        },
+        "advisory": true
+      }
+    },
+    {
+      "case_id": "core-unavailable-after.non-google-scope",
+      "rule_id": "core-unavailable-after",
+      "intent": "boundary",
+      "scenario": "A deadline scoped to another crawler does not govern this Google directive check.",
+      "mode": "context",
+      "prerequisites": "The audit clock is fixed and Googlebot applicable directives are available",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head></head><body></body></html>",
+        "now": 1767225600000,
+        "headers": {
+          "x-robots-tag": "bingbot: unavailable_after: 2025-12-31T00:00:00Z"
+        }
+      },
+      "expected": {
+        "status": "not-measured",
+        "evidence": {
+          "/details/pageUrl": "{{url}}"
+        },
+        "advisory": true,
+        "reason": "not-applicable"
+      }
+    },
+    {
+      "case_id": "core-unavailable-after.earliest-valid-date",
+      "rule_id": "core-unavailable-after",
+      "intent": "boundary",
+      "scenario": "The nearer time governs when multiple valid deadlines are declared.",
+      "mode": "context",
+      "prerequisites": "The audit clock is fixed and Googlebot applicable directives are available",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><meta name=\"robots\" content=\"unavailable_after: 2026-06-01T00:00:00Z\"></head><body></body></html>",
+        "headers": {
+          "x-robots-tag": "unavailable_after: 2026-01-10T00:00:00Z"
+        },
+        "now": 1767225600000
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/earliest": "2026-01-10T00:00:00.000Z"
+        },
+        "advisory": true
+      }
+    },
+    {
+      "case_id": "core-title-unique.noindex-excluded",
+      "rule_id": "core-title-unique",
+      "intent": "boundary",
+      "scenario": "A peer with the same normalized title is subject to the eligibility filter.",
+      "mode": "crawl",
+      "prerequisites": "A page title and eligible crawl records are required.",
+      "input": {
+        "route": "/article",
+        "routes": {
+          "/article": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Fix a chain</title></head><body><a href=\"/chain-repair\">A destination</a></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/chain-repair": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>  FIX   A CHAIN  </title><meta name=\"robots\" content=\"noindex\"></head><body></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          }
+        }
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/title": "Fix a chain",
+          "/details/url": "{{url}}"
+        },
+        "advisory": false,
+        "requests": {
+          "/chain-repair": {
+            "min": 1
+          }
+        }
+      }
+    },
+    {
+      "case_id": "core-title-unique.noindex-opt-in",
+      "rule_id": "core-title-unique",
+      "intent": "boundary",
+      "scenario": "A peer with the same normalized title is subject to the eligibility filter.",
+      "mode": "crawl",
+      "prerequisites": "A page title and eligible crawl records are required.",
+      "input": {
+        "route": "/article",
+        "routes": {
+          "/article": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Fix a chain</title></head><body><a href=\"/chain-repair\">A destination</a></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/chain-repair": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>  FIX   A CHAIN  </title><meta name=\"robots\" content=\"noindex\"></head><body></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          }
+        }
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/duplicateCount": 1,
+          "/details/duplicateUrls": [
+            "{{origin}}/chain-repair"
+          ]
+        },
+        "advisory": false,
+        "requests": {
+          "/chain-repair": {
+            "min": 1
+          }
+        }
+      },
+      "config": {
+        "rule_options": {
+          "core-title-unique": {
+            "include_non_indexable": true
+          }
+        }
+      }
+    },
+    {
+      "case_id": "core-title-unique.pagination-excluded",
+      "rule_id": "core-title-unique",
+      "intent": "boundary",
+      "scenario": "A peer with the same normalized title is subject to the eligibility filter.",
+      "mode": "crawl",
+      "prerequisites": "A page title and eligible crawl records are required.",
+      "input": {
+        "route": "/article",
+        "routes": {
+          "/article": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Fix a chain</title></head><body><a href=\"/chain-repair\">A destination</a></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/chain-repair": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>  FIX   A CHAIN  </title><link rel=\"prev\" href=\"/article\"></head><body></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          }
+        }
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/title": "Fix a chain",
+          "/details/url": "{{url}}"
+        },
+        "advisory": false,
+        "requests": {
+          "/chain-repair": {
+            "min": 1
+          }
+        }
+      }
+    },
+    {
+      "case_id": "core-title-unique.pagination-opt-in",
+      "rule_id": "core-title-unique",
+      "intent": "boundary",
+      "scenario": "A peer with the same normalized title is subject to the eligibility filter.",
+      "mode": "crawl",
+      "prerequisites": "A page title and eligible crawl records are required.",
+      "input": {
+        "route": "/article",
+        "routes": {
+          "/article": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Fix a chain</title></head><body><a href=\"/chain-repair\">A destination</a></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/chain-repair": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>  FIX   A CHAIN  </title><link rel=\"prev\" href=\"/article\"></head><body></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          }
+        }
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/duplicateCount": 1,
+          "/details/duplicateUrls": [
+            "{{origin}}/chain-repair"
+          ]
+        },
+        "advisory": false,
+        "requests": {
+          "/chain-repair": {
+            "min": 1
+          }
+        }
+      },
+      "config": {
+        "rule_options": {
+          "core-title-unique": {
+            "include_paginated": true
+          }
+        }
+      }
+    },
+    {
+      "case_id": "core-title-unique.case-distinct-peer",
+      "rule_id": "core-title-unique",
+      "intent": "boundary",
+      "scenario": "Two case-sensitive URLs each return the same title and must be compared.",
+      "mode": "crawl",
+      "prerequisites": "A page title and eligible crawl records are required.",
+      "input": {
+        "route": "/article",
+        "routes": {
+          "/article": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Fix a chain</title></head><body><a href=\"/Article\">A destination</a></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/Article": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>  FIX   A CHAIN  </title></head><body></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          }
+        }
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/duplicateCount": 1,
+          "/details/duplicateUrls": [
+            "{{origin}}/Article"
+          ]
+        },
+        "advisory": false,
+        "requests": {
+          "/Article": {
+            "min": 1
+          }
+        }
+      }
+    },
+    {
+      "case_id": "core-title-unique.own-page-ineligible",
+      "rule_id": "core-title-unique",
+      "intent": "not-applicable",
+      "scenario": "A noindex page is outside comparison scope unless configured otherwise.",
+      "mode": "crawl",
+      "prerequisites": "A page title and eligible crawl records are required.",
+      "input": {
+        "route": "/article",
+        "routes": {
+          "/article": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Fix a chain</title><meta name=\"robots\" content=\"noindex\"></head><body><a href=\"/other\">Peer</a></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/other": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Fix a chain</title></head><body></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          }
+        }
+      },
+      "expected": {
+        "status": "not-measured",
+        "evidence": {
+          "/details/title": "Fix a chain"
+        },
+        "advisory": false,
+        "reason": "not-compared",
+        "requests": {
+          "/other": {
+            "min": 1
+          }
         }
       }
     }

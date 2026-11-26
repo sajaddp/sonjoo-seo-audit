@@ -99,8 +99,12 @@ impl FetchedPage {
 }
 #[path = "context_transport.rs"]
 mod transport;
+
+pub(crate) use transport::BodyLimitExceeded;
 pub(crate) use transport::RedirectLoop;
-pub use transport::{parse_retry_after, Fetcher, RequestOptions, StatusCache, TransportOptions};
+pub use transport::{
+    parse_retry_after, Fetcher, RequestOptions, StatusCache, TlsObservation, TransportOptions,
+};
 pub fn is_blocked_address(ip: IpAddr) -> bool {
     private_ip(ip)
 }
@@ -253,6 +257,8 @@ pub struct Context {
     pub rendered_html: Option<String>,
     pub mobile_html: Option<String>,
     pub cwv: Option<Value>,
+    pub tls_observation: Option<TlsObservation>,
+    pub(crate) collect_tls: bool,
     pub coverage: Option<Value>,
     pub assets: Option<Vec<Value>>,
     pub probes: Option<Value>,
@@ -315,6 +321,8 @@ impl Context {
             rendered_html: None,
             mobile_html: None,
             cwv: None,
+            tls_observation: None,
+            collect_tls: false,
             coverage: None,
             assets: None,
             probes: None,
@@ -415,6 +423,18 @@ impl Context {
     }
     pub fn normalize_site_url(&self, url: &str) -> String {
         crate::url_filter::UrlFilter::normalize_with_options(url, &self.url_filter_options)
+    }
+
+    pub(crate) fn tls_peer(&self) -> Option<TlsObservation> {
+        let url = self.document_url();
+        if url.scheme() != "https" {
+            return None;
+        }
+        self.tls_observation.clone().or_else(|| {
+            self.collect_tls
+                .then(|| self.fetcher.observe_tls(&url).ok())
+                .flatten()
+        })
     }
     pub fn select(&self, s: &str) -> Vec<ElementRef<'_>> {
         Selector::parse(s)

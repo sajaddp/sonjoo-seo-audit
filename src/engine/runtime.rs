@@ -76,6 +76,9 @@ fn configure_fetcher(
             .collect::<Result<Vec<_>>>()?;
         fetcher = fetcher.restrict_origins(origins);
     }
+    if let Some(root) = network.get("fixtureRootDer") {
+        fetcher = fetcher.with_fixture_root(serde_json::from_value(root.clone())?)?;
+    }
     if let Some(cache) = open_link_cache(config) {
         fetcher = fetcher.with_status_cache(cache);
     }
@@ -217,6 +220,7 @@ pub fn collect_pages_with_journal(
         )?;
         for page in &mut outcome.pages {
             page.now = Some(started_at);
+            page.collect_tls = true;
         }
         let mut records = outcome.records;
         for record in &mut records {
@@ -263,6 +267,7 @@ pub fn collect_pages_with_journal(
     let mut context = Context::from_page(page, fetcher);
     validate_entry(&context)?;
     context.now = Some(started_at);
+    context.collect_tls = true;
     context.robots_txt = context
         .fetch_url(url.join("/robots.txt")?.as_str())
         .ok()

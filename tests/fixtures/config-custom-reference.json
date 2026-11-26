@@ -37618,7 +37618,7 @@
       "expected": {
         "ruleId": "core-unavailable-after",
         "status": "fail",
-        "message": "unavailable_after 2026-09-03T00:00:00Z has passed: Google no longer shows this page",
+        "message": "The Google unavailable_after deadline has passed (2026-09-03T00:00:00Z)",
         "score": 0,
         "details": {
           "declared": [
@@ -37640,7 +37640,7 @@
       "expected": {
         "ruleId": "core-unavailable-after",
         "status": "warn",
-        "message": "unavailable_after 2026-09-09T12:00:00Z is 6 day(s) away: the page will leave search results then",
+        "message": "The Google unavailable_after deadline is 6 day(s) away (2026-09-09T12:00:00Z)",
         "score": 50,
         "details": {
           "declared": [
@@ -37661,7 +37661,7 @@
       "expected": {
         "ruleId": "core-unavailable-after",
         "status": "warn",
-        "message": "unavailable_after 2026-10-04T00:00:00Z is 30 day(s) away: the page will leave search results then",
+        "message": "The Google unavailable_after deadline is 30 day(s) away (2026-10-04T00:00:00Z)",
         "score": 50,
         "details": {
           "declared": [

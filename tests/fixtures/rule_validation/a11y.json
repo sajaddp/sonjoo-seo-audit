@@ -56,7 +56,20 @@
       "review": {
         "reviewer": "Integration review",
         "date": "2026-11-26",
-        "note": "Reviewed the WCAG name criterion and the bounded static rule. Fixtures isolate empty and unresolved labels, native names, duplicate role matching and hidden subtrees, with 4/5/6 unnamed controls across the configured cutoff."
+        "note": "Reviewed the WCAG name criterion and the bounded static rule. Fixtures isolate empty and unresolved labels, native names, duplicate role matching and hidden subtrees, with 4/5/6 unnamed controls across the configured cutoff.",
+        "case_ids": [
+          "a11y-aria-labels.blank-aria-label",
+          "a11y-aria-labels.control",
+          "a11y-aria-labels.hidden-subtree",
+          "a11y-aria-labels.native-and-explicit-role-count-once",
+          "a11y-aria-labels.native-image-alt",
+          "a11y-aria-labels.native-submit-default-name",
+          "a11y-aria-labels.unnamed-count-4",
+          "a11y-aria-labels.unnamed-count-5",
+          "a11y-aria-labels.unnamed-count-6",
+          "a11y-aria-labels.unresolved-labelledby",
+          "a11y-aria-labels.violation"
+        ]
       }
     },
     {
@@ -113,7 +126,18 @@
       "review": {
         "reviewer": "Integration review",
         "date": "2026-11-26",
-        "note": "Reviewed the distinction between an accessible name and placeholder text. Cases isolate associated labels, missing names, absence of form inputs and both Sonjoo escalation boundaries."
+        "note": "Reviewed the distinction between an accessible name and placeholder text. Cases isolate associated labels, missing names, absence of form inputs and both Sonjoo escalation boundaries.",
+        "case_ids": [
+          "a11y-form-labels.control",
+          "a11y-form-labels.no-form-inputs",
+          "a11y-form-labels.rounded-29-percent",
+          "a11y-form-labels.rounded-33-percent",
+          "a11y-form-labels.unlabeled-2-of-10",
+          "a11y-form-labels.unlabeled-3-of-10",
+          "a11y-form-labels.unlabeled-3-of-9",
+          "a11y-form-labels.unlabeled-4-of-15",
+          "a11y-form-labels.violation"
+        ]
       }
     },
     {
@@ -168,7 +192,16 @@
       "review": {
         "reviewer": "Integration review",
         "date": "2026-11-26",
-        "note": "Reviewed WCAG relationships as guidance for a hierarchy heuristic. Verified single and repeated level skips, no headings and a non-H1 starting level combined with a skip."
+        "note": "Reviewed WCAG relationships as guidance for a hierarchy heuristic. Verified single and repeated level skips, no headings and a non-H1 starting level combined with a skip.",
+        "case_ids": [
+          "a11y-heading-order.control",
+          "a11y-heading-order.missing-all-headings",
+          "a11y-heading-order.skip-count-3",
+          "a11y-heading-order.skip-count-4",
+          "a11y-heading-order.skip-count-5",
+          "a11y-heading-order.starts-below-h1-and-skips",
+          "a11y-heading-order.violation"
+        ]
       }
     },
     {
@@ -185,6 +218,12 @@
           "section": "Landmark roles",
           "reviewed": "2026-11-26",
           "basis": "recommendation"
+        },
+        {
+          "url": "https://www.w3.org/TR/html-aam-1.0/#el-header",
+          "section": "Computed role for header",
+          "basis": "requirement",
+          "reviewed": "2026-11-26"
         }
       ],
       "evidence": "Counted roles and missing landmark identifiers.",
@@ -207,7 +246,10 @@
           ]
         },
         "boundary": {
-          "exemption": "This contract tests a discrete attribute, structure or signal; there is no numeric cutoff."
+          "outcomes": [
+            "pass",
+            "warn"
+          ]
         },
         "not-applicable": {
           "exemption": "The detector applies to any auditable HTML page; the healthy control exercises the absence of this adverse signal."
@@ -215,6 +257,20 @@
         "unavailable": {
           "exemption": "The rule evaluates the supplied document or response directly and does not depend on a separate evidence collector."
         }
+      },
+      "review": {
+        "reviewer": "Technical contract reviewer",
+        "date": "2026-11-26",
+        "note": "HTML-AAM assigns different landmark semantics to site and scoped headers and footers. The local cases independently exercise both along with exposed main counts.",
+        "case_ids": [
+          "a11y-landmark-regions.article-heading-and-footer",
+          "a11y-landmark-regions.control",
+          "a11y-landmark-regions.main-count-1",
+          "a11y-landmark-regions.main-count-2",
+          "a11y-landmark-regions.main-count-3",
+          "a11y-landmark-regions.violation",
+          "a11y-landmark-regions.wrapped-site-landmarks"
+        ]
       }
     },
     {
@@ -231,6 +287,12 @@
           "section": "2.4.4 Link Purpose (In Context)",
           "reviewed": "2026-11-26",
           "basis": "requirement"
+        },
+        {
+          "url": "https://www.w3.org/TR/accname-1.2/#mapping_additional_nd_name",
+          "section": "Accessible name calculation",
+          "basis": "observation",
+          "reviewed": "2026-11-26"
         }
       ],
       "evidence": "Element names, counts or matched conditions in the finding.",
@@ -265,6 +327,23 @@
         "unavailable": {
           "exemption": "The rule evaluates the supplied document or response directly and does not depend on a separate evidence collector."
         }
+      },
+      "review": {
+        "reviewer": "Technical contract reviewer",
+        "date": "2026-11-26",
+        "note": "The generic-label and distinct-target fixtures independently bracket both Sonjoo warning thresholds. Referenced accessible names and query-distinct destinations are explicit.",
+        "case_ids": [
+          "a11y-link-text.control",
+          "a11y-link-text.descriptive-multi-reference",
+          "a11y-link-text.distinct-query-destinations",
+          "a11y-link-text.duplicate-labels-5",
+          "a11y-link-text.duplicate-labels-6",
+          "a11y-link-text.duplicate-labels-7",
+          "a11y-link-text.generic-links-3",
+          "a11y-link-text.generic-links-4",
+          "a11y-link-text.generic-links-5",
+          "a11y-link-text.violation"
+        ]
       }
     },
     {
@@ -320,7 +399,25 @@
       "review": {
         "reviewer": "Integration review",
         "date": "2026-11-26",
-        "note": "Reviewed WCAG bypass-blocks intent and the limited static source heuristic. Confirmed earlier broken anchors, focus-order exclusion, encoded target IDs, false role-only matches, and adjacent boundaries for header sizing and candidate scanning."
+        "note": "Reviewed WCAG bypass-blocks intent and the limited static source heuristic. Confirmed earlier broken anchors, focus-order exclusion, encoded target IDs, false role-only matches, and adjacent boundaries for header sizing and candidate scanning. Cross-checked document and effective base URL semantics against the HTML standard.",
+        "case_ids": [
+          "a11y-skip-link.base-moves-fragment",
+          "a11y-skip-link.body-base-moves-fragment",
+          "a11y-skip-link.broken-first-candidate",
+          "a11y-skip-link.control",
+          "a11y-skip-link.fragment-position-14",
+          "a11y-skip-link.fragment-position-15",
+          "a11y-skip-link.fragment-position-16",
+          "a11y-skip-link.header-length-100",
+          "a11y-skip-link.header-length-101",
+          "a11y-skip-link.header-length-99",
+          "a11y-skip-link.redirected-entry",
+          "a11y-skip-link.removed-from-focus-order",
+          "a11y-skip-link.role-only",
+          "a11y-skip-link.simple-page-without-navigation",
+          "a11y-skip-link.unicode-id",
+          "a11y-skip-link.violation"
+        ]
       }
     },
     {
@@ -371,6 +468,20 @@
         "unavailable": {
           "exemption": "The rule evaluates the supplied document or response directly and does not depend on a separate evidence collector."
         }
+      },
+      "review": {
+        "reviewer": "Technical contract reviewer",
+        "date": "2026-11-26",
+        "note": "The fixtures remove outlines with and without a concrete replacement, then bracket Sonjoo’s escalation threshold. Computed indicators remain outside this static check.",
+        "case_ids": [
+          "a11y-focus-visible.control",
+          "a11y-focus-visible.explicit-alternate-indicator",
+          "a11y-focus-visible.invisible-shadow",
+          "a11y-focus-visible.outlines-removed-3",
+          "a11y-focus-visible.outlines-removed-4",
+          "a11y-focus-visible.outlines-removed-5",
+          "a11y-focus-visible.violation"
+        ]
       }
     },
     {
@@ -427,7 +538,14 @@
       "review": {
         "reviewer": "Integration review",
         "date": "2026-11-26",
-        "note": "Checked WCAG 4.5:1 ordinary text criterion. Compared the two near-boundary grayscale colors and explicit low contrast in real Chromium, using stable axe evidence and the no-render reason."
+        "note": "Checked WCAG 4.5:1 ordinary text criterion. Compared the two near-boundary grayscale colors and explicit low contrast in real Chromium, using stable axe evidence and the no-render reason.",
+        "case_ids": [
+          "a11y-color-contrast.low-computed-contrast",
+          "a11y-color-contrast.missing-style-evidence",
+          "a11y-color-contrast.ratio-above-aa",
+          "a11y-color-contrast.ratio-below-aa",
+          "a11y-color-contrast.readable-contrast"
+        ]
       }
     },
     {
@@ -486,6 +604,20 @@
         "unavailable": {
           "exemption": "The rule evaluates the supplied document or response directly and does not depend on a separate evidence collector."
         }
+      },
+      "review": {
+        "reviewer": "Technical contract reviewer",
+        "date": "2026-11-26",
+        "note": "Chromium exercises actual axe target-size checks. Independent styled controls bracket the 44 CSS pixel heuristic and distinguish width constraints from dimensions.",
+        "case_ids": [
+          "a11y-touch-targets.adequately-sized-controls",
+          "a11y-touch-targets.fractional-width",
+          "a11y-touch-targets.min-width-is-not-width",
+          "a11y-touch-targets.static-size-43px",
+          "a11y-touch-targets.static-size-44px",
+          "a11y-touch-targets.static-size-45px",
+          "a11y-touch-targets.tiny-adjacent-controls"
+        ]
       }
     },
     {
@@ -508,7 +640,7 @@
       "required_modes": [
         "context"
       ],
-      "policy": "Two or more rows and columns distinguish candidate data tables; broader data-table associations may require manual review. Use source rows owned by the table and logical column counts that include colspan; declared layout tables are excluded.",
+      "policy": "Two or more rows and columns distinguish candidate data tables; broader data-table associations may require manual review. Use source rows owned by the table and logical column counts that include colspan; declared layout tables are excluded. Sonjoo asks for explicit header scope above two rows and recommends additional table labels above five rows or explicit associations for spanning cells.",
       "binary_defect_statuses": [
         "warn",
         "fail"
@@ -525,7 +657,10 @@
           ]
         },
         "boundary": {
-          "exemption": "This contract tests a discrete attribute, structure or signal; there is no numeric cutoff."
+          "outcomes": [
+            "pass",
+            "warn"
+          ]
         },
         "not-applicable": {
           "outcomes": [
@@ -535,6 +670,20 @@
         "unavailable": {
           "exemption": "The rule evaluates the supplied document or response directly and does not depend on a separate evidence collector."
         }
+      },
+      "review": {
+        "reviewer": "Technical contract reviewer",
+        "date": "2026-11-26",
+        "note": "The fixtures use owned table rows, colspan, and layout declarations. Missing headers and the local row-dependent scope recommendation are independently exercised.",
+        "case_ids": [
+          "a11y-table-headers.control",
+          "a11y-table-headers.presentation-layout-table",
+          "a11y-table-headers.scope-rows-2",
+          "a11y-table-headers.scope-rows-3",
+          "a11y-table-headers.scope-rows-4",
+          "a11y-table-headers.spanning-first-row",
+          "a11y-table-headers.violation"
+        ]
       }
     },
     {
@@ -586,11 +735,25 @@
         "unavailable": {
           "exemption": "The rule evaluates the supplied document or response directly and does not depend on a separate evidence collector."
         }
+      },
+      "review": {
+        "reviewer": "Technical contract reviewer",
+        "date": "2026-11-26",
+        "note": "A genuine caption, no caption, spanning substitute, and redundant summary verify distinct observations. The layout filter and row boundary are explicit.",
+        "case_ids": [
+          "a11y-table-caption.control",
+          "a11y-table-caption.redundant-summary",
+          "a11y-table-caption.single-cell-layout",
+          "a11y-table-caption.spanning-row-count-1",
+          "a11y-table-caption.spanning-row-count-2",
+          "a11y-table-caption.spanning-row-count-3",
+          "a11y-table-caption.violation"
+        ]
       }
     },
     {
       "rule_id": "a11y-video-captions",
-      "behavior": "Report detected native videos without observable captions or transcript signals.",
+      "behavior": "Inventory caption or transcript cues for native media and common embedded players. Chapter and metadata tracks do not supply a captions cue.",
       "page_types": "HTML pages",
       "prerequisites": "HTML must be available.",
       "kinds": [
@@ -602,13 +765,25 @@
           "section": "1.2.2 Captions (Prerecorded)",
           "reviewed": "2026-11-26",
           "basis": "requirement"
+        },
+        {
+          "url": "https://html.spec.whatwg.org/multipage/media.html#attr-track-kind",
+          "section": "Text track kinds",
+          "basis": "requirement",
+          "reviewed": "2026-11-26"
+        },
+        {
+          "url": "https://www.w3.org/TR/WCAG22/#audio-only-and-video-only-prerecorded",
+          "section": "1.2.1 Audio-only and Video-only (Prerecorded)",
+          "basis": "requirement",
+          "reviewed": "2026-11-26"
         }
       ],
       "evidence": "Element names, counts or matched conditions in the finding.",
       "required_modes": [
         "context"
       ],
-      "policy": "Inspect observable track/transcript cues. Absence flags review; cue presence does not establish caption quality.",
+      "policy": "Inspect observable track/transcript cues. Absence flags review; cue presence does not establish caption quality. A majority of detected media lacking a cue fails. A smaller subset warns. Audio-only transcripts are distinct from timed video captions. A transcript cue must belong to a single-media container.",
       "binary_defect_statuses": [
         "fail"
       ],
@@ -620,7 +795,8 @@
         },
         "defect": {
           "outcomes": [
-            "fail"
+            "fail",
+            "warn"
           ]
         },
         "boundary": {
@@ -634,6 +810,20 @@
         "unavailable": {
           "exemption": "The rule evaluates the supplied document or response directly and does not depend on a separate evidence collector."
         }
+      },
+      "review": {
+        "reviewer": "Technical contract reviewer",
+        "date": "2026-11-26",
+        "note": "HTML track kinds distinguish a chapter cue from subtitles or captions. Audio transcript and mixed-media controls separately verify inventory and scoring.",
+        "case_ids": [
+          "a11y-video-captions.audio-transcript",
+          "a11y-video-captions.chapters-only",
+          "a11y-video-captions.control",
+          "a11y-video-captions.no-time-based-media",
+          "a11y-video-captions.one-of-two-missing",
+          "a11y-video-captions.unrelated-transcript",
+          "a11y-video-captions.violation"
+        ]
       }
     },
     {
@@ -687,7 +877,14 @@
       "review": {
         "reviewer": "Integration review",
         "date": "2026-11-26",
-        "note": "Checked the WCAG 200 percent resize threshold; verified source-only viewport evidence for disabled zoom and the three adjacent maximum scale settings."
+        "note": "Checked the WCAG 200 percent resize threshold; verified source-only viewport evidence for disabled zoom and the three adjacent maximum scale settings.",
+        "case_ids": [
+          "a11y-zoom-disabled.control",
+          "a11y-zoom-disabled.maximum-scale-1-9",
+          "a11y-zoom-disabled.maximum-scale-2",
+          "a11y-zoom-disabled.maximum-scale-2-1",
+          "a11y-zoom-disabled.violation"
+        ]
       }
     },
     {
@@ -704,6 +901,12 @@
           "section": "4.1.2 Name, Role, Value",
           "reviewed": "2026-11-26",
           "basis": "requirement"
+        },
+        {
+          "url": "https://www.w3.org/TR/accname-1.2/#mapping_additional_nd_name",
+          "section": "Text equivalent computation",
+          "basis": "requirement",
+          "reviewed": "2026-11-26"
         }
       ],
       "evidence": "Element names, counts or matched conditions in the finding.",
@@ -733,6 +936,16 @@
         "unavailable": {
           "exemption": "The rule evaluates the supplied document or response directly and does not depend on a separate evidence collector."
         }
+      },
+      "review": {
+        "reviewer": "Technical contract reviewer",
+        "date": "2026-11-26",
+        "note": "The independent markup exercises a titled iframe, an unnamed iframe, and a missing label target. The report identifies the affected source.",
+        "case_ids": [
+          "a11y-iframe-title.control",
+          "a11y-iframe-title.unresolved-name-reference",
+          "a11y-iframe-title.violation"
+        ]
       }
     },
     {
@@ -749,6 +962,12 @@
           "section": "1.1.1 Non-text Content",
           "reviewed": "2026-11-26",
           "basis": "requirement"
+        },
+        {
+          "url": "https://www.w3.org/TR/accname-1.2/#mapping_additional_nd_name",
+          "section": "Text equivalent computation",
+          "basis": "requirement",
+          "reviewed": "2026-11-26"
         }
       ],
       "evidence": "Element names, counts or matched conditions in the finding.",
@@ -778,6 +997,16 @@
         "unavailable": {
           "exemption": "The rule evaluates the supplied document or response directly and does not depend on a separate evidence collector."
         }
+      },
+      "review": {
+        "reviewer": "Technical contract reviewer",
+        "date": "2026-11-26",
+        "note": "A usable text fallback and an absent or unresolved label are independently contrasted for a local object representation.",
+        "case_ids": [
+          "a11y-object-alt.control",
+          "a11y-object-alt.unresolved-name-reference",
+          "a11y-object-alt.violation"
+        ]
       }
     },
     {
@@ -794,6 +1023,12 @@
           "section": "1.1.1 Non-text Content",
           "reviewed": "2026-11-26",
           "basis": "requirement"
+        },
+        {
+          "url": "https://www.w3.org/TR/accname-1.2/#mapping_additional_nd_name",
+          "section": "Text equivalent computation",
+          "basis": "requirement",
+          "reviewed": "2026-11-26"
         }
       ],
       "evidence": "Element names, counts or matched conditions in the finding.",
@@ -823,6 +1058,16 @@
         "unavailable": {
           "exemption": "The rule evaluates the supplied document or response directly and does not depend on a separate evidence collector."
         }
+      },
+      "review": {
+        "reviewer": "Technical contract reviewer",
+        "date": "2026-11-26",
+        "note": "The fixture isolates the image button alternative and an unresolved ARIA name. Report evidence preserves the control name.",
+        "case_ids": [
+          "a11y-input-image-alt.control",
+          "a11y-input-image-alt.unresolved-name-reference",
+          "a11y-input-image-alt.violation"
+        ]
       }
     },
     {
@@ -839,6 +1084,18 @@
           "section": "1.1.1 Non-text Content",
           "reviewed": "2026-11-26",
           "basis": "requirement"
+        },
+        {
+          "url": "https://www.w3.org/TR/accname-1.2/#mapping_additional_nd_name",
+          "section": "Text equivalent computation",
+          "basis": "requirement",
+          "reviewed": "2026-11-26"
+        },
+        {
+          "url": "https://www.w3.org/TR/svg-aam-1.0/#mapping_additional_nd_name",
+          "section": "SVG name computation",
+          "basis": "requirement",
+          "reviewed": "2026-11-26"
         }
       ],
       "evidence": "Element names, counts or matched conditions in the finding.",
@@ -868,6 +1125,17 @@
         "unavailable": {
           "exemption": "The rule evaluates the supplied document or response directly and does not depend on a separate evidence collector."
         }
+      },
+      "review": {
+        "reviewer": "Technical contract reviewer",
+        "date": "2026-11-26",
+        "note": "SVG title scope and ARIA ID references distinguish the root image's title from a descendant group's title or a missing name.",
+        "case_ids": [
+          "a11y-svg-img-alt.control",
+          "a11y-svg-img-alt.descendant-title",
+          "a11y-svg-img-alt.unresolved-name-reference",
+          "a11y-svg-img-alt.violation"
+        ]
       }
     },
     {
@@ -914,6 +1182,17 @@
         "unavailable": {
           "exemption": "The rule evaluates the supplied document or response directly and does not depend on a separate evidence collector."
         }
+      },
+      "review": {
+        "reviewer": "Technical contract reviewer",
+        "date": "2026-11-26",
+        "note": "The controls distinguish visible meaningful content, a visible empty heading, an unresolved label, and an empty heading outside the exposed tree.",
+        "case_ids": [
+          "a11y-empty-heading.control",
+          "a11y-empty-heading.dangling-heading-label",
+          "a11y-empty-heading.hidden-ancestor",
+          "a11y-empty-heading.violation"
+        ]
       }
     },
     {
@@ -966,7 +1245,13 @@
       "review": {
         "reviewer": "Integration review",
         "date": "2026-11-26",
-        "note": "Reviewed the WAI-ARIA main landmark and native source control. Checked zero, one and multiple candidates, plus a hidden inactive duplicate."
+        "note": "Reviewed the WAI-ARIA main landmark and native source control. Checked zero, one and multiple candidates, plus a hidden inactive duplicate.",
+        "case_ids": [
+          "a11y-main-landmark.control",
+          "a11y-main-landmark.hidden-second-main",
+          "a11y-main-landmark.no-main-landmark",
+          "a11y-main-landmark.violation"
+        ]
       }
     },
     {
@@ -1013,6 +1298,17 @@
         "unavailable": {
           "exemption": "The rule evaluates the supplied document or response directly and does not depend on a separate evidence collector."
         }
+      },
+      "review": {
+        "reviewer": "Technical contract reviewer",
+        "date": "2026-11-26",
+        "note": "The original HTML fixtures independently test native list ownership and invalid children and orphan items, including the description list branch.",
+        "case_ids": [
+          "a11y-list-structure.control",
+          "a11y-list-structure.orphaned-definition",
+          "a11y-list-structure.orphaned-item",
+          "a11y-list-structure.violation"
+        ]
       }
     },
     {
@@ -1061,6 +1357,17 @@
         "unavailable": {
           "exemption": "The rule evaluates the supplied document or response directly and does not depend on a separate evidence collector."
         }
+      },
+      "review": {
+        "reviewer": "Technical contract reviewer",
+        "date": "2026-11-26",
+        "note": "The cases distinguish unique IDs, visible duplicate scope, ARIA-referenced duplicates and a collision across HTML and inline SVG.",
+        "case_ids": [
+          "a11y-duplicate-id.ambiguous-id-unreferenced",
+          "a11y-duplicate-id.control",
+          "a11y-duplicate-id.duplicate-across-inline-svg",
+          "a11y-duplicate-id.violation"
+        ]
       }
     },
     {
@@ -1114,7 +1421,14 @@
       "review": {
         "reviewer": "Integration review",
         "date": "2026-11-26",
-        "note": "Checked keyboard sequence behavior and the Sonjoo risk label. Verified negative, zero and positive values and the affected ID evidence."
+        "note": "Checked keyboard sequence behavior and the Sonjoo risk label. Verified negative, zero and positive values and the affected ID evidence.",
+        "case_ids": [
+          "a11y-tabindex-positive.control",
+          "a11y-tabindex-positive.tabindex--1",
+          "a11y-tabindex-positive.tabindex-0",
+          "a11y-tabindex-positive.tabindex-1",
+          "a11y-tabindex-positive.violation"
+        ]
       }
     },
     {
@@ -1165,7 +1479,13 @@
       "review": {
         "reviewer": "Integration review",
         "date": "2026-11-26",
-        "note": "Checked WHATWG space-separated shortcut hints and Sonjoo’s collision policy. Two controls sharing one candidate warn; a repeated candidate on one control and multi-character invalid hints do not create a collision."
+        "note": "Checked WHATWG space-separated shortcut hints and Sonjoo’s collision policy. Two controls sharing one candidate warn; a repeated candidate on one control and multi-character invalid hints do not create a collision.",
+        "case_ids": [
+          "a11y-accesskey-unique.control",
+          "a11y-accesskey-unique.repeated-within-control",
+          "a11y-accesskey-unique.shared-fallback-key",
+          "a11y-accesskey-unique.violation"
+        ]
       }
     },
     {
@@ -1216,12 +1536,18 @@
       "review": {
         "reviewer": "Integration review",
         "date": "2026-11-26",
-        "note": "Checked WHATWG label association, including that multiple labels are permitted. Explicit labels on a native input warn for review. Div and hidden-input controls do not associate."
+        "note": "Checked WHATWG label association, including that multiple labels are permitted. Explicit labels on a native input warn for review. Div and hidden-input controls do not associate.",
+        "case_ids": [
+          "a11y-form-multiple-labels.control",
+          "a11y-form-multiple-labels.div-is-not-labelable",
+          "a11y-form-multiple-labels.hidden-input-is-not-labelable",
+          "a11y-form-multiple-labels.violation"
+        ]
       }
     },
     {
       "rule_id": "a11y-aria-valid",
-      "behavior": "Report unrecognized WAI-ARIA roles or attribute names.",
+      "behavior": "Report unrecognized WAI-ARIA roles, unrecognized property names and invalid values in the checked Boolean property subset.",
       "page_types": "HTML pages",
       "prerequisites": "HTML must be available.",
       "kinds": [
@@ -1262,6 +1588,16 @@
         "unavailable": {
           "exemption": "The rule evaluates the supplied document or response directly and does not depend on a separate evidence collector."
         }
+      },
+      "review": {
+        "reviewer": "Technical contract reviewer",
+        "date": "2026-11-26",
+        "note": "An unknown token and an out-of-vocabulary Boolean property are separate authored defects. Passing fixtures use published role and property values.",
+        "case_ids": [
+          "a11y-aria-valid.control",
+          "a11y-aria-valid.invalid-boolean-property",
+          "a11y-aria-valid.violation"
+        ]
       }
     },
     {
@@ -1278,6 +1614,12 @@
           "section": "Excluding a subtree from accessibility APIs",
           "reviewed": "2026-11-26",
           "basis": "requirement"
+        },
+        {
+          "url": "https://www.w3.org/WAI/standards-guidelines/act/rules/6cfa84/",
+          "section": "ARIA hidden element contains no focusable content",
+          "basis": "requirement",
+          "reviewed": "2026-11-26"
         }
       ],
       "evidence": "Element names, counts or matched conditions in the finding.",
@@ -1307,6 +1649,19 @@
         "unavailable": {
           "exemption": "The rule evaluates the supplied document or response directly and does not depend on a separate evidence collector."
         }
+      },
+      "review": {
+        "reviewer": "Technical contract reviewer",
+        "date": "2026-11-26",
+        "note": "A directly hidden focusable control and a hidden focusable descendant exercise the keyboard conflict. Disabled, removed-from-tab-order, and otherwise hidden controls stay outside that conflict.",
+        "case_ids": [
+          "a11y-aria-hidden-focusable.control",
+          "a11y-aria-hidden-focusable.directly-hidden-button",
+          "a11y-aria-hidden-focusable.disabled-button",
+          "a11y-aria-hidden-focusable.hidden-focus-target",
+          "a11y-aria-hidden-focusable.negative-tabindex",
+          "a11y-aria-hidden-focusable.violation"
+        ]
       }
     },
     {
@@ -1352,6 +1707,16 @@
         "unavailable": {
           "exemption": "The rule evaluates the supplied document or response directly and does not depend on a separate evidence collector."
         }
+      },
+      "review": {
+        "reviewer": "Technical contract reviewer",
+        "date": "2026-11-26",
+        "note": "The role conflict controls distinguish a focus-neutral element from explicit tabindex and a natively focusable link.",
+        "case_ids": [
+          "a11y-presentation-role-conflict.control",
+          "a11y-presentation-role-conflict.native-focusable-link",
+          "a11y-presentation-role-conflict.violation"
+        ]
       }
     },
     {
@@ -1368,6 +1733,18 @@
           "section": "3.1.2 Language of Parts",
           "reviewed": "2026-11-26",
           "basis": "requirement"
+        },
+        {
+          "url": "https://html.spec.whatwg.org/multipage/dom.html#the-lang-and-xml:lang-attributes",
+          "section": "HTML language tags and explicit unknown",
+          "basis": "requirement",
+          "reviewed": "2026-11-26"
+        },
+        {
+          "url": "https://www.rfc-editor.org/rfc/rfc5646.html#section-2.2.7",
+          "section": "Private Use Subtags",
+          "basis": "requirement",
+          "reviewed": "2026-11-26"
         }
       ],
       "evidence": "Element names, counts or matched conditions in the finding.",
@@ -1398,6 +1775,17 @@
         "unavailable": {
           "exemption": "The rule evaluates the supplied document or response directly and does not depend on a separate evidence collector."
         }
+      },
+      "review": {
+        "reviewer": "Technical contract reviewer",
+        "date": "2026-11-26",
+        "note": "The cases distinguish the HTML unknown-language value and BCP 47 private-use syntax from an underscore-separated invalid tag.",
+        "case_ids": [
+          "a11y-valid-lang-element.bcp47-private-use",
+          "a11y-valid-lang-element.control",
+          "a11y-valid-lang-element.explicit-unknown",
+          "a11y-valid-lang-element.violation"
+        ]
       }
     },
     {
@@ -1448,7 +1836,12 @@
       "review": {
         "reviewer": "Integration review",
         "date": "2026-11-26",
-        "note": "Checked text-alternative guidance and the limited duplication heuristic. Verified nonempty Persian alt duplication and distinct descriptions against decorative empty alt."
+        "note": "Checked text-alternative guidance and the limited duplication heuristic. Verified nonempty Persian alt duplication and distinct descriptions against decorative empty alt.",
+        "case_ids": [
+          "a11y-redundant-alt.control",
+          "a11y-redundant-alt.non-english-alt-is-distinct",
+          "a11y-redundant-alt.violation"
+        ]
       }
     },
     {
@@ -1499,7 +1892,15 @@
       "review": {
         "reviewer": "Integration review",
         "date": "2026-11-26",
-        "note": "Checked WCAG link-purpose language and Sonjoo’s explicit heuristic limitation. Distinct labels are healthy and the same label with distinct destinations is a review signal."
+        "note": "Checked WCAG link-purpose language and Sonjoo’s explicit heuristic limitation. Distinct labels are healthy and the same label with distinct destinations is a review signal. Cross-checked document and effective base URL semantics against the HTML standard.",
+        "case_ids": [
+          "a11y-identical-links-purpose.base-aligns-destinations",
+          "a11y-identical-links-purpose.base-turns-fragment-into-other-page",
+          "a11y-identical-links-purpose.control",
+          "a11y-identical-links-purpose.relative-and-absolute",
+          "a11y-identical-links-purpose.same-path-different-origins",
+          "a11y-identical-links-purpose.violation"
+        ]
       }
     },
     {
@@ -1516,6 +1917,12 @@
           "section": "2.5.3 Label in Name",
           "reviewed": "2026-11-26",
           "basis": "requirement"
+        },
+        {
+          "url": "https://www.w3.org/TR/accname-1.2/#mapping_additional_nd_name",
+          "section": "Name computation and precedence",
+          "basis": "requirement",
+          "reviewed": "2026-11-26"
         }
       ],
       "evidence": "Element names, counts or matched conditions in the finding.",
@@ -1545,6 +1952,16 @@
         "unavailable": {
           "exemption": "The rule evaluates the supplied document or response directly and does not depend on a separate evidence collector."
         }
+      },
+      "review": {
+        "reviewer": "Technical contract reviewer",
+        "date": "2026-11-26",
+        "note": "Case facts preserve the visible label and independently vary the effective accessible name, including reference precedence and Persian text.",
+        "case_ids": [
+          "a11y-label-name-mismatch.control",
+          "a11y-label-name-mismatch.referenced-label-overrides-inline-label",
+          "a11y-label-name-mismatch.violation"
+        ]
       }
     },
     {
@@ -1595,7 +2012,14 @@
       "review": {
         "reviewer": "Integration review",
         "date": "2026-11-26",
-        "note": "Checked named native buttons against unlabeled controls, present native default names, value text and unresolved ID references."
+        "note": "Checked named native buttons against unlabeled controls, present native default names, value text and unresolved ID references.",
+        "case_ids": [
+          "a11y-button-name.control",
+          "a11y-button-name.native-button-value",
+          "a11y-button-name.native-submit-default-name",
+          "a11y-button-name.unresolved-labelled-by",
+          "a11y-button-name.violation"
+        ]
       }
     },
     {
@@ -1612,13 +2036,19 @@
           "section": "1.3.5 Identify Input Purpose",
           "reviewed": "2026-11-26",
           "basis": "requirement"
+        },
+        {
+          "url": "https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#autofill",
+          "section": "Autofill field names",
+          "basis": "requirement",
+          "reviewed": "2026-11-26"
         }
       ],
       "evidence": "Element names, counts or matched conditions in the finding.",
       "required_modes": [
         "context"
       ],
-      "policy": "Mechanically inspect email and telephone controls as a limited subset of field purposes.",
+      "policy": "Mechanically inspect email and telephone controls as a limited subset of field purposes. Recognized telephone component tokens also identify the field purpose.",
       "binary_defect_statuses": [
         "warn"
       ],
@@ -1642,6 +2072,16 @@
         "unavailable": {
           "exemption": "The rule evaluates the supplied document or response directly and does not depend on a separate evidence collector."
         }
+      },
+      "review": {
+        "reviewer": "Technical contract reviewer",
+        "date": "2026-11-26",
+        "note": "HTML autofill field names separate an actual email or telephone purpose from missing metadata. The national telephone token exercises a legitimate component.",
+        "case_ids": [
+          "a11y-autocomplete.control",
+          "a11y-autocomplete.telephone-national",
+          "a11y-autocomplete.violation"
+        ]
       }
     },
     {
@@ -1693,7 +2133,12 @@
       "review": {
         "reviewer": "Integration review",
         "date": "2026-11-26",
-        "note": "Checked WHATWG language metadata agreement. Reviewed equal values, conflicting values, and only one supplied language declaration."
+        "note": "Checked WHATWG language metadata agreement. Reviewed equal values, conflicting values, and only one supplied language declaration.",
+        "case_ids": [
+          "a11y-xml-lang-mismatch.control",
+          "a11y-xml-lang-mismatch.only-html-language-supplied",
+          "a11y-xml-lang-mismatch.violation"
+        ]
       }
     },
     {
@@ -1743,7 +2188,12 @@
       "review": {
         "reviewer": "Integration review",
         "date": "2026-11-26",
-        "note": "Checked WAI-ARIA hidden semantics and separated absent aria-hidden, hidden body, and hidden root. Kept the evidence anchored to the source attributes."
+        "note": "Checked WAI-ARIA hidden semantics and separated absent aria-hidden, hidden body, and hidden root. Kept the evidence anchored to the source attributes.",
+        "case_ids": [
+          "a11y-aria-hidden-body.control",
+          "a11y-aria-hidden-body.root-attribute",
+          "a11y-aria-hidden-body.violation"
+        ]
       }
     },
     {
@@ -1766,7 +2216,7 @@
       "required_modes": [
         "context"
       ],
-      "policy": "Static subset limited to explicit tab, menuitem, option and corresponding container roles.",
+      "policy": "This checks selected explicit widget and list roles in the static DOM. Matching native list and select semantics can satisfy the required role.",
       "binary_defect_statuses": [
         "warn"
       ],
@@ -1790,13 +2240,24 @@
         "unavailable": {
           "exemption": "The rule evaluates the supplied document or response directly and does not depend on a separate evidence collector."
         }
+      },
+      "review": {
+        "reviewer": "Technical contract reviewer",
+        "date": "2026-11-26",
+        "note": "The cases verify tab relationship scope and independently distinguish an accepted menu variant and a native list satisfying its explicit child role.",
+        "case_ids": [
+          "a11y-aria-required.control",
+          "a11y-aria-required.implicit-list-container",
+          "a11y-aria-required.menu-checkbox-only",
+          "a11y-aria-required.violation"
+        ]
       }
     },
     {
       "rule_id": "a11y-axe-names",
       "behavior": "Report findings from the mapped axe-core names group, including the observable aria-dialog-name signal.",
-      "page_types": "HTML pages",
-      "prerequisites": "Chromium successfully collects axe results for the page.",
+      "page_types": "Rendered HTML pages with applicable axe-core 4.14.1 observations",
+      "prerequisites": "The pinned bundled axe probe evaluated the rendered document and returned violation and manual-review groups.",
       "kinds": [
         "heuristic",
         "conditional",
@@ -1808,14 +2269,20 @@
           "section": "Rule description and impact level",
           "reviewed": "2026-11-26",
           "basis": "observation"
+        },
+        {
+          "url": "https://github.com/dequelabs/axe-core/blob/v4.14.1/doc/API.md",
+          "section": "AxeResults and result groups (violations and incomplete)",
+          "reviewed": "2026-11-26",
+          "basis": "observation"
         }
       ],
-      "evidence": "Reported axe rule ID, impact and nodes.",
+      "evidence": "Report the bundled collector version, each relevant axe ID, impact and affected nodes or explicit collection/review reason.",
       "required_modes": [
         "browser",
         "context"
       ],
-      "policy": "Use advisory scoring; no violations passes, serious or critical fails, and lesser impact warns.",
+      "policy": "Group mappings use only serious or critical automated violations; those fail. Clean observations pass. If review candidates are the only observations, report not-measured with their evidence. A confirmed finding retains priority and carries review evidence when both occur. The disable_axe_rules list suppresses the specified axe rule only within this advisory group. A result describes the selected automated observations, with conformance requiring separate assessment.",
       "intents": {
         "healthy": {
           "outcomes": [
@@ -1828,23 +2295,40 @@
           ]
         },
         "boundary": {
-          "exemption": "This contract tests a discrete attribute, structure or signal; there is no numeric cutoff."
+          "outcomes": [
+            "pass"
+          ]
         },
         "not-applicable": {
-          "exemption": "The detector applies to any auditable HTML page; the healthy control exercises the absence of this adverse signal."
+          "exemption": "The group runs on each usable rendered HTML document. No applicable node produces an empty observation and passes; no separate applicability result exists."
         },
         "unavailable": {
           "outcomes": [
             "not-measured"
           ]
         }
+      },
+      "review": {
+        "reviewer": "Independent image, link and security implementation agent",
+        "date": "2026-11-26",
+        "note": "Deque identifies an accessible name independently of visible dialog text. The single-attribute Chromium mutation and restoration, exact serious result, suppression and unavailable cases establish the advisory group behavior.",
+        "case_ids": [
+          "a11y-axe-names.applicable-healthy-markup",
+          "a11y-axe-names.dialog-name-baseline",
+          "a11y-axe-names.dialog-name-restored",
+          "a11y-axe-names.no-observed-group-violations",
+          "a11y-axe-names.observed-aria-dialog-name",
+          "a11y-axe-names.override-excludes-specific-axe-signal",
+          "a11y-axe-names.render-disabled",
+          "a11y-axe-names.rendered-probe-missing"
+        ]
       }
     },
     {
       "rule_id": "a11y-axe-landmarks",
       "behavior": "Report findings from the mapped axe-core landmarks group, including the observable landmark-no-duplicate-main signal.",
-      "page_types": "HTML pages",
-      "prerequisites": "Chromium successfully collects axe results for the page.",
+      "page_types": "Rendered HTML pages with applicable axe-core 4.14.1 observations",
+      "prerequisites": "The pinned bundled axe probe evaluated the rendered document and returned violation and manual-review groups.",
       "kinds": [
         "heuristic",
         "conditional",
@@ -1856,14 +2340,20 @@
           "section": "Rule description and impact level",
           "reviewed": "2026-11-26",
           "basis": "observation"
+        },
+        {
+          "url": "https://github.com/dequelabs/axe-core/blob/v4.14.1/doc/API.md",
+          "section": "AxeResults and result groups (violations and incomplete)",
+          "reviewed": "2026-11-26",
+          "basis": "observation"
         }
       ],
-      "evidence": "Reported axe rule ID, impact and nodes.",
+      "evidence": "Report the bundled collector version, each relevant axe ID, impact and affected nodes or explicit collection/review reason.",
       "required_modes": [
         "browser",
         "context"
       ],
-      "policy": "Use advisory scoring; no violations passes, serious or critical fails, and lesser impact warns.",
+      "policy": "Group mappings use only moderate or minor automated violations; those warn. Clean observations pass. If review candidates are the only observations, report not-measured with their evidence. A confirmed finding retains priority and carries review evidence when both occur. The disable_axe_rules list suppresses the specified axe rule only within this advisory group. A result describes the selected automated observations, with conformance requiring separate assessment.",
       "intents": {
         "healthy": {
           "outcomes": [
@@ -1876,23 +2366,38 @@
           ]
         },
         "boundary": {
-          "exemption": "This contract tests a discrete attribute, structure or signal; there is no numeric cutoff."
+          "outcomes": [
+            "pass"
+          ]
         },
         "not-applicable": {
-          "exemption": "The detector applies to any auditable HTML page; the healthy control exercises the absence of this adverse signal."
+          "exemption": "The group runs on each usable rendered HTML document. No applicable node produces an empty observation and passes; no separate applicability result exists."
         },
         "unavailable": {
           "outcomes": [
             "not-measured"
           ]
         }
+      },
+      "review": {
+        "reviewer": "Independent image, link and security implementation agent",
+        "date": "2026-11-26",
+        "note": "The pinned best-practice check and moderate impact match a document with a single native main versus an added second role=main. The separate suppressed case and explicit missing collection reasons distinguish absence from nonmeasurement.",
+        "case_ids": [
+          "a11y-axe-landmarks.applicable-healthy-markup",
+          "a11y-axe-landmarks.no-observed-group-violations",
+          "a11y-axe-landmarks.observed-landmark-no-duplicate-main",
+          "a11y-axe-landmarks.override-excludes-specific-axe-signal",
+          "a11y-axe-landmarks.render-disabled",
+          "a11y-axe-landmarks.rendered-probe-missing"
+        ]
       }
     },
     {
       "rule_id": "a11y-axe-keyboard",
       "behavior": "Report findings from the mapped axe-core keyboard group, including the observable nested-interactive signal.",
-      "page_types": "HTML pages",
-      "prerequisites": "Chromium successfully collects axe results for the page.",
+      "page_types": "Rendered HTML pages with applicable axe-core 4.14.1 observations",
+      "prerequisites": "The pinned bundled axe probe evaluated the rendered document and returned violation and manual-review groups.",
       "kinds": [
         "heuristic",
         "conditional",
@@ -1904,14 +2409,20 @@
           "section": "Rule description and impact level",
           "reviewed": "2026-11-26",
           "basis": "observation"
+        },
+        {
+          "url": "https://github.com/dequelabs/axe-core/blob/v4.14.1/doc/API.md",
+          "section": "AxeResults and result groups (violations and incomplete)",
+          "reviewed": "2026-11-26",
+          "basis": "observation"
         }
       ],
-      "evidence": "Reported axe rule ID, impact and nodes.",
+      "evidence": "Report the bundled collector version, each relevant axe ID, impact and affected nodes or explicit collection/review reason.",
       "required_modes": [
         "browser",
         "context"
       ],
-      "policy": "Use advisory scoring; no violations passes, serious or critical fails, and lesser impact warns.",
+      "policy": "Group mappings use only serious or critical automated violations; those fail. Clean observations pass. If review candidates are the only observations, report not-measured with their evidence. A confirmed finding retains priority and carries review evidence when both occur. The disable_axe_rules list suppresses the specified axe rule only within this advisory group. A result describes the selected automated observations, with conformance requiring separate assessment.",
       "intents": {
         "healthy": {
           "outcomes": [
@@ -1924,23 +2435,38 @@
           ]
         },
         "boundary": {
-          "exemption": "This contract tests a discrete attribute, structure or signal; there is no numeric cutoff."
+          "outcomes": [
+            "pass"
+          ]
         },
         "not-applicable": {
-          "exemption": "The detector applies to any auditable HTML page; the healthy control exercises the absence of this adverse signal."
+          "exemption": "The group runs on each usable rendered HTML document. No applicable node produces an empty observation and passes; no separate applicability result exists."
         },
         "unavailable": {
           "outcomes": [
             "not-measured"
           ]
         }
+      },
+      "review": {
+        "reviewer": "Independent image, link and security implementation agent",
+        "date": "2026-11-26",
+        "note": "The nested native button inside a focusable role=button is independently interactive markup. The standalone control, exact serious evidence and a scoped disabled-rule test demonstrate the relevant mapping.",
+        "case_ids": [
+          "a11y-axe-keyboard.applicable-healthy-markup",
+          "a11y-axe-keyboard.no-observed-group-violations",
+          "a11y-axe-keyboard.observed-nested-interactive",
+          "a11y-axe-keyboard.override-excludes-specific-axe-signal",
+          "a11y-axe-keyboard.render-disabled",
+          "a11y-axe-keyboard.rendered-probe-missing"
+        ]
       }
     },
     {
       "rule_id": "a11y-axe-tables",
       "behavior": "Report findings from the mapped axe-core tables group, including the observable scope-attr-valid signal.",
-      "page_types": "HTML pages",
-      "prerequisites": "Chromium successfully collects axe results for the page.",
+      "page_types": "Rendered HTML pages with applicable axe-core 4.14.1 observations",
+      "prerequisites": "The pinned bundled axe probe evaluated the rendered document and returned violation and manual-review groups.",
       "kinds": [
         "heuristic",
         "conditional",
@@ -1952,14 +2478,20 @@
           "section": "Rule description and impact level",
           "reviewed": "2026-11-26",
           "basis": "observation"
+        },
+        {
+          "url": "https://github.com/dequelabs/axe-core/blob/v4.14.1/doc/API.md",
+          "section": "AxeResults and result groups (violations and incomplete)",
+          "reviewed": "2026-11-26",
+          "basis": "observation"
         }
       ],
-      "evidence": "Reported axe rule ID, impact and nodes.",
+      "evidence": "Report the bundled collector version, each relevant axe ID, impact and affected nodes or explicit collection/review reason.",
       "required_modes": [
         "browser",
         "context"
       ],
-      "policy": "Use advisory scoring; no violations passes, serious or critical fails, and lesser impact warns.",
+      "policy": "Group mappings use only moderate or minor automated violations; those warn. Clean observations pass. If review candidates are the only observations, report not-measured with their evidence. A confirmed finding retains priority and carries review evidence when both occur. The disable_axe_rules list suppresses the specified axe rule only within this advisory group. A result describes the selected automated observations, with conformance requiring separate assessment.",
       "intents": {
         "healthy": {
           "outcomes": [
@@ -1972,23 +2504,38 @@
           ]
         },
         "boundary": {
-          "exemption": "This contract tests a discrete attribute, structure or signal; there is no numeric cutoff."
+          "outcomes": [
+            "pass"
+          ]
         },
         "not-applicable": {
-          "exemption": "The detector applies to any auditable HTML page; the healthy control exercises the absence of this adverse signal."
+          "exemption": "The group runs on each usable rendered HTML document. No applicable node produces an empty observation and passes; no separate applicability result exists."
         },
         "unavailable": {
           "outcomes": [
             "not-measured"
           ]
         }
+      },
+      "review": {
+        "reviewer": "Independent image, link and security implementation agent",
+        "date": "2026-11-26",
+        "note": "HTML header scope is an enumerated attribute; the fixture's bad token is independent of expected report labels. Valid scoped markup is a negative control, moderate impact warns and an override isolates this observation.",
+        "case_ids": [
+          "a11y-axe-tables.applicable-healthy-markup",
+          "a11y-axe-tables.no-observed-group-violations",
+          "a11y-axe-tables.observed-scope-attr-valid",
+          "a11y-axe-tables.override-excludes-specific-axe-signal",
+          "a11y-axe-tables.render-disabled",
+          "a11y-axe-tables.rendered-probe-missing"
+        ]
       }
     },
     {
       "rule_id": "a11y-axe-lists",
       "behavior": "Report findings from the mapped axe-core lists group, including the observable definition-list signal.",
-      "page_types": "HTML pages",
-      "prerequisites": "Chromium successfully collects axe results for the page.",
+      "page_types": "Rendered HTML pages with applicable axe-core 4.14.1 observations",
+      "prerequisites": "The pinned bundled axe probe evaluated the rendered document and returned violation and manual-review groups.",
       "kinds": [
         "heuristic",
         "conditional",
@@ -2000,14 +2547,20 @@
           "section": "Rule description and impact level",
           "reviewed": "2026-11-26",
           "basis": "observation"
+        },
+        {
+          "url": "https://github.com/dequelabs/axe-core/blob/v4.14.1/doc/API.md",
+          "section": "AxeResults and result groups (violations and incomplete)",
+          "reviewed": "2026-11-26",
+          "basis": "observation"
         }
       ],
-      "evidence": "Reported axe rule ID, impact and nodes.",
+      "evidence": "Report the bundled collector version, each relevant axe ID, impact and affected nodes or explicit collection/review reason.",
       "required_modes": [
         "browser",
         "context"
       ],
-      "policy": "Use advisory scoring; no violations passes, serious or critical fails, and lesser impact warns.",
+      "policy": "Group mappings use only serious or critical automated violations; those fail. Clean observations pass. If review candidates are the only observations, report not-measured with their evidence. A confirmed finding retains priority and carries review evidence when both occur. The disable_axe_rules list suppresses the specified axe rule only within this advisory group. A result describes the selected automated observations, with conformance requiring separate assessment.",
       "intents": {
         "healthy": {
           "outcomes": [
@@ -2020,23 +2573,38 @@
           ]
         },
         "boundary": {
-          "exemption": "This contract tests a discrete attribute, structure or signal; there is no numeric cutoff."
+          "outcomes": [
+            "pass"
+          ]
         },
         "not-applicable": {
-          "exemption": "The detector applies to any auditable HTML page; the healthy control exercises the absence of this adverse signal."
+          "exemption": "The group runs on each usable rendered HTML document. No applicable node produces an empty observation and passes; no separate applicability result exists."
         },
         "unavailable": {
           "outcomes": [
             "not-measured"
           ]
         }
+      },
+      "review": {
+        "reviewer": "Independent image, link and security implementation agent",
+        "date": "2026-11-26",
+        "note": "The dl fixture has a wrapper without a term/description pair, unlike the valid dt/dd control. The bundled definition-list rule's serious impact, mapped node count and suppression behavior are explicitly tested.",
+        "case_ids": [
+          "a11y-axe-lists.applicable-healthy-markup",
+          "a11y-axe-lists.no-observed-group-violations",
+          "a11y-axe-lists.observed-definition-list",
+          "a11y-axe-lists.override-excludes-specific-axe-signal",
+          "a11y-axe-lists.render-disabled",
+          "a11y-axe-lists.rendered-probe-missing"
+        ]
       }
     },
     {
       "rule_id": "a11y-axe-media",
       "behavior": "Report findings from the mapped axe-core media group, including the observable blink signal.",
-      "page_types": "HTML pages",
-      "prerequisites": "Chromium successfully collects axe results for the page.",
+      "page_types": "Rendered HTML pages with applicable axe-core 4.14.1 observations",
+      "prerequisites": "The pinned bundled axe probe evaluated the rendered document and returned violation and manual-review groups.",
       "kinds": [
         "heuristic",
         "conditional",
@@ -2048,14 +2616,26 @@
           "section": "Rule description and impact level",
           "reviewed": "2026-11-26",
           "basis": "observation"
+        },
+        {
+          "url": "https://github.com/dequelabs/axe-core/blob/v4.14.1/doc/API.md",
+          "section": "AxeResults and result groups (violations and incomplete)",
+          "reviewed": "2026-11-26",
+          "basis": "observation"
+        },
+        {
+          "url": "https://dequeuniversity.com/rules/axe/4.14/no-autoplay-audio",
+          "section": "Control of autoplaying audio and contextual review",
+          "reviewed": "2026-11-26",
+          "basis": "observation"
         }
       ],
-      "evidence": "Reported axe rule ID, impact and nodes.",
+      "evidence": "Report the bundled collector version, each relevant axe ID, impact and affected nodes or explicit collection/review reason.",
       "required_modes": [
         "browser",
         "context"
       ],
-      "policy": "Use advisory scoring; no violations passes, serious or critical fails, and lesser impact warns.",
+      "policy": "Group mappings use only serious or critical automated violations; those fail. Clean observations pass. If review candidates are the only observations, report not-measured with their evidence. A confirmed finding retains priority and carries review evidence when both occur. The disable_axe_rules list suppresses the specified axe rule only within this advisory group. A result describes the selected automated observations, with conformance requiring separate assessment.",
       "intents": {
         "healthy": {
           "outcomes": [
@@ -2068,23 +2648,39 @@
           ]
         },
         "boundary": {
-          "exemption": "This contract tests a discrete attribute, structure or signal; there is no numeric cutoff."
+          "outcomes": [
+            "pass"
+          ]
         },
         "not-applicable": {
-          "exemption": "The detector applies to any auditable HTML page; the healthy control exercises the absence of this adverse signal."
+          "exemption": "The group runs on each usable rendered HTML document. No applicable node produces an empty observation and passes; no separate applicability result exists."
         },
         "unavailable": {
           "outcomes": [
             "not-measured"
           ]
         }
+      },
+      "review": {
+        "reviewer": "Independent image, link and security implementation agent",
+        "date": "2026-11-26",
+        "note": "Deque's blink check reports a serious automated finding. The pinned no-autoplay-audio rule designates hidden controls on a looping clip as review-only. Local rendered fixtures and the silent text control ensure those distinct results retain their evidence.",
+        "case_ids": [
+          "a11y-axe-media.applicable-healthy-markup",
+          "a11y-axe-media.looping-audio-needs-review",
+          "a11y-axe-media.no-observed-group-violations",
+          "a11y-axe-media.observed-blink",
+          "a11y-axe-media.override-excludes-specific-axe-signal",
+          "a11y-axe-media.render-disabled",
+          "a11y-axe-media.rendered-probe-missing"
+        ]
       }
     },
     {
       "rule_id": "a11y-axe-aria",
       "behavior": "Report findings from the mapped axe-core aria group, including the observable aria-required-attr signal.",
-      "page_types": "HTML pages",
-      "prerequisites": "Chromium successfully collects axe results for the page.",
+      "page_types": "Rendered HTML pages with applicable axe-core 4.14.1 observations",
+      "prerequisites": "The pinned bundled axe probe evaluated the rendered document and returned violation and manual-review groups.",
       "kinds": [
         "heuristic",
         "conditional",
@@ -2096,14 +2692,32 @@
           "section": "Rule description and impact level",
           "reviewed": "2026-11-26",
           "basis": "observation"
+        },
+        {
+          "url": "https://github.com/dequelabs/axe-core/blob/v4.14.1/doc/API.md",
+          "section": "AxeResults and result groups (violations and incomplete)",
+          "reviewed": "2026-11-26",
+          "basis": "observation"
+        },
+        {
+          "url": "https://dequeuniversity.com/rules/axe/4.14/aria-allowed-role",
+          "section": "Authoring guidance and minor impact",
+          "reviewed": "2026-11-26",
+          "basis": "observation"
+        },
+        {
+          "url": "https://dequeuniversity.com/rules/axe/4.14/aria-braille-equivalent",
+          "section": "Non-braille equivalents and serious impact",
+          "reviewed": "2026-11-26",
+          "basis": "observation"
         }
       ],
-      "evidence": "Reported axe rule ID, impact and nodes.",
+      "evidence": "Report the bundled collector version, each relevant axe ID, impact and affected nodes or explicit collection/review reason.",
       "required_modes": [
         "browser",
         "context"
       ],
-      "policy": "Use advisory scoring; no violations passes, serious or critical fails, and lesser impact warns.",
+      "policy": "Serious or critical automated violations fail; moderate or minor automated violations warn. Clean observations pass. If review candidates are the only observations, report not-measured with their evidence. A confirmed finding retains priority and carries review evidence when both occur. The disable_axe_rules list suppresses the specified axe rule only within this advisory group. A result describes the selected automated observations, with conformance requiring separate assessment.",
       "intents": {
         "healthy": {
           "outcomes": [
@@ -2112,27 +2726,46 @@
         },
         "defect": {
           "outcomes": [
-            "fail"
+            "fail",
+            "warn"
           ]
         },
         "boundary": {
-          "exemption": "This contract tests a discrete attribute, structure or signal; there is no numeric cutoff."
+          "outcomes": [
+            "pass"
+          ]
         },
         "not-applicable": {
-          "exemption": "The detector applies to any auditable HTML page; the healthy control exercises the absence of this adverse signal."
+          "exemption": "The group runs on each usable rendered HTML document. No applicable node produces an empty observation and passes; no separate applicability result exists."
         },
         "unavailable": {
           "outcomes": [
             "not-measured"
           ]
         }
+      },
+      "review": {
+        "reviewer": "Independent image, link and security implementation agent",
+        "date": "2026-11-26",
+        "note": "The checkbox's omitted state and a heading role on a native button independently exercise critical and minor results. The separate Braille equivalent check uses reviewOnFail, and the mixed case asserts retained review evidence next to a confirmed violation.",
+        "case_ids": [
+          "a11y-axe-aria.applicable-healthy-markup",
+          "a11y-axe-aria.braille-role-needs-review",
+          "a11y-axe-aria.confirmed-violation-with-review",
+          "a11y-axe-aria.minor-role-warning",
+          "a11y-axe-aria.no-observed-group-violations",
+          "a11y-axe-aria.observed-aria-required-attr",
+          "a11y-axe-aria.override-excludes-specific-axe-signal",
+          "a11y-axe-aria.render-disabled",
+          "a11y-axe-aria.rendered-probe-missing"
+        ]
       }
     },
     {
       "rule_id": "a11y-axe-language",
       "behavior": "Report findings from the mapped axe-core language group, including the observable html-lang-valid signal.",
-      "page_types": "HTML pages",
-      "prerequisites": "Chromium successfully collects axe results for the page.",
+      "page_types": "Rendered HTML pages with applicable axe-core 4.14.1 observations",
+      "prerequisites": "The pinned bundled axe probe evaluated the rendered document and returned violation and manual-review groups.",
       "kinds": [
         "heuristic",
         "conditional",
@@ -2144,14 +2777,20 @@
           "section": "Rule description and impact level",
           "reviewed": "2026-11-26",
           "basis": "observation"
+        },
+        {
+          "url": "https://github.com/dequelabs/axe-core/blob/v4.14.1/doc/API.md",
+          "section": "AxeResults and result groups (violations and incomplete)",
+          "reviewed": "2026-11-26",
+          "basis": "observation"
         }
       ],
-      "evidence": "Reported axe rule ID, impact and nodes.",
+      "evidence": "Report the bundled collector version, each relevant axe ID, impact and affected nodes or explicit collection/review reason.",
       "required_modes": [
         "browser",
         "context"
       ],
-      "policy": "Use advisory scoring; no violations passes, serious or critical fails, and lesser impact warns.",
+      "policy": "Group mappings use only serious or critical automated violations; those fail. Clean observations pass. If review candidates are the only observations, report not-measured with their evidence. A confirmed finding retains priority and carries review evidence when both occur. The disable_axe_rules list suppresses the specified axe rule only within this advisory group. A result describes the selected automated observations, with conformance requiring separate assessment.",
       "intents": {
         "healthy": {
           "outcomes": [
@@ -2164,23 +2803,39 @@
           ]
         },
         "boundary": {
-          "exemption": "This contract tests a discrete attribute, structure or signal; there is no numeric cutoff."
+          "outcomes": [
+            "pass"
+          ]
         },
         "not-applicable": {
-          "exemption": "The detector applies to any auditable HTML page; the healthy control exercises the absence of this adverse signal."
+          "exemption": "The group runs on each usable rendered HTML document. No applicable node produces an empty observation and passes; no separate applicability result exists."
         },
         "unavailable": {
           "outcomes": [
             "not-measured"
           ]
         }
+      },
+      "review": {
+        "reviewer": "Independent image, link and security implementation agent",
+        "date": "2026-11-26",
+        "note": "The registered Persian locale provides a valid root value and the invalid token shows the Deque rule's serious grade. Missing syntax is a separate presence signal rather than a validity failure, alongside suppression and missing collection controls.",
+        "case_ids": [
+          "a11y-axe-language.applicable-healthy-markup",
+          "a11y-axe-language.missing-is-separate-signal",
+          "a11y-axe-language.no-observed-group-violations",
+          "a11y-axe-language.observed-html-lang-valid",
+          "a11y-axe-language.override-excludes-specific-axe-signal",
+          "a11y-axe-language.render-disabled",
+          "a11y-axe-language.rendered-probe-missing"
+        ]
       }
     },
     {
       "rule_id": "a11y-axe-other",
       "behavior": "Report findings from the mapped axe-core other group, including the observable avoid-inline-spacing signal.",
-      "page_types": "HTML pages",
-      "prerequisites": "Chromium successfully collects axe results for the page.",
+      "page_types": "Rendered HTML pages with applicable axe-core 4.14.1 observations",
+      "prerequisites": "The pinned bundled axe probe evaluated the rendered document and returned violation and manual-review groups.",
       "kinds": [
         "heuristic",
         "conditional",
@@ -2192,14 +2847,32 @@
           "section": "Rule description and impact level",
           "reviewed": "2026-11-26",
           "basis": "observation"
+        },
+        {
+          "url": "https://github.com/dequelabs/axe-core/blob/v4.14.1/doc/API.md",
+          "section": "AxeResults and result groups (violations and incomplete)",
+          "reviewed": "2026-11-26",
+          "basis": "observation"
+        },
+        {
+          "url": "https://dequeuniversity.com/rules/axe/4.14/server-side-image-map",
+          "section": "Server-side image map and minor impact",
+          "reviewed": "2026-11-26",
+          "basis": "observation"
+        },
+        {
+          "url": "https://github.com/dequelabs/axe-core/tree/v4.14.1/lib",
+          "section": "server-side-image-map rule and exists-evaluate check in the pinned engine",
+          "reviewed": "2026-11-26",
+          "basis": "observation"
         }
       ],
-      "evidence": "Reported axe rule ID, impact and nodes.",
+      "evidence": "Report the bundled collector version, each relevant axe ID, impact and affected nodes or explicit collection/review reason.",
       "required_modes": [
         "browser",
         "context"
       ],
-      "policy": "Use advisory scoring; no violations passes, serious or critical fails, and lesser impact warns.",
+      "policy": "The pinned unassigned automated violations are serious and fail. A server-side image map is a minor review candidate because the bundled check indexes its existence without deciding a violation. Clean observations pass. If review candidates are the only observations, report not-measured with their evidence. A confirmed finding retains priority and carries review evidence when both occur. The disable_axe_rules list suppresses the specified axe rule only within this advisory group. A result describes the selected automated observations, with conformance requiring separate assessment. Other collects only axe rules without a mapped group or a delegated standalone Sonjoo rule.",
       "intents": {
         "healthy": {
           "outcomes": [
@@ -2217,20 +2890,35 @@
           ]
         },
         "not-applicable": {
-          "exemption": "The detector applies to any auditable HTML page; the healthy control exercises the absence of this adverse signal."
+          "exemption": "The group runs on each usable rendered HTML document. No applicable node produces an empty observation and passes; no separate applicability result exists."
         },
         "unavailable": {
           "outcomes": [
             "not-measured"
           ]
         }
+      },
+      "review": {
+        "reviewer": "Independent image, link and security implementation agent",
+        "date": "2026-11-26",
+        "note": "Pinned active unassigned automated findings are serious; the minor server-side image map uses axe's always-indeterminate exists check and therefore supplies a review candidate. The inline-spacing control and delegated button-name exclusion separately exercise routing and scope.",
+        "case_ids": [
+          "a11y-axe-other.applicable-healthy-markup",
+          "a11y-axe-other.delegated-standalone-rule",
+          "a11y-axe-other.no-observed-group-violations",
+          "a11y-axe-other.observed-avoid-inline-spacing",
+          "a11y-axe-other.override-excludes-specific-axe-signal",
+          "a11y-axe-other.render-disabled",
+          "a11y-axe-other.rendered-probe-missing",
+          "a11y-axe-other.server-side-image-map"
+        ]
       }
     },
     {
       "rule_id": "a11y-axe-frames",
       "behavior": "Surface an axe frame result that requires manual review and preserve the engine's uncertainty.",
       "page_types": "HTML pages",
-      "prerequisites": "Chromium successfully collects axe frame evidence.",
+      "prerequisites": "The pinned axe collector ran for the rendered document and exposed frame observations.",
       "kinds": [
         "heuristic",
         "conditional",
@@ -2242,6 +2930,18 @@
           "section": "Unique frame titles; contextual review required",
           "reviewed": "2026-11-26",
           "basis": "observation"
+        },
+        {
+          "url": "https://dequeuniversity.com/rules/axe/4.14/frame-tested",
+          "section": "Test coverage and contextual review",
+          "reviewed": "2026-11-26",
+          "basis": "observation"
+        },
+        {
+          "url": "https://github.com/dequelabs/axe-core/blob/v4.14.1/doc/API.md",
+          "section": "AxeResults incomplete group",
+          "reviewed": "2026-11-26",
+          "basis": "observation"
         }
       ],
       "evidence": "Axe check ID and reviewed frame count.",
@@ -2249,7 +2949,7 @@
         "browser",
         "context"
       ],
-      "policy": "Duplicate titles require review of whether frames have identical purposes. Absence of review candidates passes; the group excludes automated standalone frame naming.",
+      "policy": "The pinned frame-tested and frame-title-unique checks report review candidates for untested nested frame contents or ambiguous duplicate titles. An automated violation cannot be emitted by these configured checks. With no review candidates the advisory group passes. Disabling one check leaves any other frame review item visible. Standalone frame naming is separate.",
       "intents": {
         "healthy": {
           "outcomes": [
@@ -2257,19 +2957,36 @@
           ]
         },
         "defect": {
-          "exemption": "The current collector only reports availability or an advisory measurement for this signal."
+          "exemption": "The bundled frame-tested check sets isViolation=false and frame-title-unique sets reviewOnFail=true. Both adverse signals are covered as manual-review, not automatic violations."
         },
         "boundary": {
-          "exemption": "This contract tests a discrete attribute, structure or signal; there is no numeric cutoff."
+          "outcomes": [
+            "not-measured",
+            "pass"
+          ]
         },
         "not-applicable": {
-          "exemption": "The detector applies to any auditable HTML page; the healthy control exercises the absence of this adverse signal."
+          "exemption": "The frame group is executed for each rendered HTML page. A page without frames yields the measured empty observation exercised in the healthy case."
         },
         "unavailable": {
           "outcomes": [
             "not-measured"
           ]
         }
+      },
+      "review": {
+        "reviewer": "Independent image, link and security implementation agent",
+        "date": "2026-11-26",
+        "note": "Pinned frame-tested explicitly uses isViolation=false and frame-title-unique uses reviewOnFail=true. Two local frames with duplicate titles require both distinct observations. The overrides isolate and suppress them without manufacturing an automatic fail.",
+        "case_ids": [
+          "a11y-axe-frames.duplicate-titles-need-review",
+          "a11y-axe-frames.no-frame-review-needed",
+          "a11y-axe-frames.override-excludes-both-frame-observations",
+          "a11y-axe-frames.override-leaves-duplicate-title-review",
+          "a11y-axe-frames.override-leaves-untested-frames",
+          "a11y-axe-frames.render-disabled",
+          "a11y-axe-frames.rendered-probe-missing"
+        ]
       }
     }
   ],
@@ -2517,6 +3234,182 @@
       "routes": {
         "/": {
           "body": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Shipping guide</title></head><body><main><h1>Shipping guide</h1><iframe title=\"Tools\" srcdoc=\"<p>Shipping estimate</p>\"></iframe><iframe title=\"Tools\" srcdoc=\"<p>Tracking history</p>\"></iframe></main></body></html>",
+          "headers": [
+            [
+              "Content-Type",
+              "text/html; charset=utf-8"
+            ]
+          ]
+        },
+        "/favicon.ico": {
+          "status": 204
+        }
+      }
+    },
+    "axe-reviewed-valid-markup": {
+      "route": "/",
+      "routes": {
+        "/": {
+          "body": "<!doctype html><html lang=\"fa-IR\"><head><meta charset=\"utf-8\"><title>Shipping guide</title><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"></head><body><main><h1>Shipping guide</h1><div role=\"dialog\" aria-label=\"جزئیات ارسال\"><p>جزئیات ارسال بسته</p></div><button type=\"button\">پیگیری بسته</button><table><caption>گزینه‌های ارسال</caption><tr><th scope=\"col\">گزینه</th><th scope=\"col\">زمان</th></tr><tr><td>محلی</td><td>دو روز</td></tr></table><dl><dt>بسته</dt><dd>یک مرسولهٔ پستی</dd></dl><p>وضعیت ارسال</p><div role=\"checkbox\" aria-checked=\"false\" tabindex=\"0\">ارسال ثبت شد</div></main></body></html>",
+          "headers": [
+            [
+              "Content-Type",
+              "text/html; charset=utf-8"
+            ]
+          ]
+        },
+        "/favicon.ico": {
+          "status": 204
+        }
+      }
+    },
+    "axe-reviewed-render-without-probe": {
+      "html": "<!doctype html><html lang=en><head><title>Shipping guide</title></head><body><main><h1>Shipping guide</h1></main></body></html>",
+      "rendered_html": "<!doctype html><html lang=en><head><title>Shipping guide</title></head><body><main><h1>Shipping guide</h1></main></body></html>",
+      "probes": {}
+    },
+    "axe-reviewed-named-dialog": {
+      "route": "/",
+      "routes": {
+        "/": {
+          "body": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Shipping guide</title></head><body><main><h1>Shipping guide</h1><div role=\"dialog\" aria-label=\"Delivery details\">Delivery details</div></main></body></html>",
+          "headers": [
+            [
+              "Content-Type",
+              "text/html; charset=utf-8"
+            ]
+          ]
+        },
+        "/favicon.ico": {
+          "status": 204
+        }
+      }
+    },
+    "axe-reviewed-ariarole-minor": {
+      "route": "/",
+      "routes": {
+        "/": {
+          "body": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Shipping guide</title><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"></head><body><main><h1>Shipping guide</h1><button role=\"heading\" aria-level=\"2\">Parcel tracking</button></main></body></html>",
+          "headers": [
+            [
+              "Content-Type",
+              "text/html; charset=utf-8"
+            ]
+          ]
+        },
+        "/favicon.ico": {
+          "status": 204
+        }
+      }
+    },
+    "axe-reviewed-braille-manual": {
+      "route": "/",
+      "routes": {
+        "/": {
+          "body": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Shipping guide</title><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"></head><body><main><h1>Shipping guide</h1><button aria-brailleroledescription=\"⠏⠁⠗⠉⠑⠇\">Parcel tracking</button></main></body></html>",
+          "headers": [
+            [
+              "Content-Type",
+              "text/html; charset=utf-8"
+            ]
+          ]
+        },
+        "/favicon.ico": {
+          "status": 204
+        }
+      }
+    },
+    "axe-reviewed-braille-mixed": {
+      "route": "/",
+      "routes": {
+        "/": {
+          "body": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Shipping guide</title><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"></head><body><main><h1>Shipping guide</h1><button aria-brailleroledescription=\"⠏⠁⠗⠉⠑⠇\">Parcel tracking</button><div role=\"checkbox\">Parcel signed</div></main></body></html>",
+          "headers": [
+            [
+              "Content-Type",
+              "text/html; charset=utf-8"
+            ]
+          ]
+        },
+        "/favicon.ico": {
+          "status": 204
+        }
+      }
+    },
+    "axe-reviewed-autoplay": {
+      "route": "/",
+      "routes": {
+        "/": {
+          "body": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Shipping guide</title><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"></head><body><main><h1>Shipping guide</h1><audio src=\"/loop.wav\" autoplay loop></audio></main></body></html>",
+          "headers": [
+            [
+              "Content-Type",
+              "text/html; charset=utf-8"
+            ]
+          ]
+        },
+        "/favicon.ico": {
+          "status": 204
+        },
+        "/loop.wav": {
+          "body_file": "axe-loop.wav",
+          "headers": [
+            [
+              "Content-Type",
+              "audio/wav"
+            ]
+          ]
+        }
+      }
+    },
+    "axe-reviewed-server-image-map": {
+      "route": "/",
+      "routes": {
+        "/": {
+          "body": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Shipping guide</title><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"></head><body><main><h1>Shipping guide</h1><a href=\"/estimate\"><img src=\"/map.svg\" width=\"100\" height=\"50\" alt=\"Delivery region map\" ismap></a></main></body></html>",
+          "headers": [
+            [
+              "Content-Type",
+              "text/html; charset=utf-8"
+            ]
+          ]
+        },
+        "/favicon.ico": {
+          "status": 204
+        },
+        "/map.svg": {
+          "body": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"100\" height=\"50\"><rect width=\"100\" height=\"50\" fill=\"#267653\"/></svg>",
+          "headers": [
+            [
+              "Content-Type",
+              "image/svg+xml"
+            ]
+          ]
+        }
+      }
+    },
+    "axe-reviewed-delegated-button-name": {
+      "route": "/",
+      "routes": {
+        "/": {
+          "body": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Shipping guide</title><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"></head><body><main><h1>Shipping guide</h1><button id=\"tracking\"></button></main></body></html>",
+          "headers": [
+            [
+              "Content-Type",
+              "text/html; charset=utf-8"
+            ]
+          ]
+        },
+        "/favicon.ico": {
+          "status": 204
+        }
+      }
+    },
+    "axe-reviewed-missing-language": {
+      "route": "/",
+      "routes": {
+        "/": {
+          "body": "<!doctype html><html><head><meta charset=\"utf-8\"><title>Shipping guide</title><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"></head><body><main><h1>Shipping guide</h1><p>Parcel delivery information</p></main></body></html>",
           "headers": [
             [
               "Content-Type",
@@ -4645,7 +5538,8 @@
         "status": "pass",
         "advisory": true,
         "evidence": {
-          "/details/pageUrl": "{{url}}"
+          "/details/pageUrl": "{{url}}",
+          "/details/engine": "axe-core 4.14.1"
         },
         "message_contains": "axe "
       },
@@ -4659,25 +5553,27 @@
       "case_id": "a11y-axe-names.observed-aria-dialog-name",
       "rule_id": "a11y-axe-names",
       "intent": "defect",
-      "scenario": "Observed aria dialog name.",
+      "scenario": "A dialog containing readable text still needs an accessible name.",
       "mode": "browser",
       "prerequisites": "Chromium successfully collects axe results for the page.",
       "expected": {
         "status": "fail",
         "advisory": true,
         "evidence": {
-          "/details/violations/0/axeRule": "aria-dialog-name"
-        },
-        "numeric_evidence": {
-          "/details/violations/0/elements": {
-            "min": 1
-          }
+          "/details/violations/0/axeRule": "aria-dialog-name",
+          "/details/engine": "axe-core 4.14.1",
+          "/details/violations/0/impact": "serious",
+          "/details/violations/0/elements": 1
         }
       },
       "fixture": "axe-names-defect",
       "options": {
         "mobile": false,
         "simulate_interaction": false
+      },
+      "control": {
+        "group": "axe-dialog-accessible-name",
+        "variant": "mutated"
       }
     },
     {
@@ -4691,7 +5587,8 @@
         "status": "not-measured",
         "advisory": true,
         "evidence": {
-          "/details/pageUrl": "{{url}}"
+          "/details/pageUrl": "{{url}}",
+          "/weight": 0
         },
         "reason": "needs-render"
       },
@@ -4710,7 +5607,8 @@
         "status": "pass",
         "advisory": true,
         "evidence": {
-          "/details/pageUrl": "{{url}}"
+          "/details/pageUrl": "{{url}}",
+          "/details/engine": "axe-core 4.14.1"
         },
         "message_contains": "axe "
       },
@@ -4724,19 +5622,17 @@
       "case_id": "a11y-axe-landmarks.observed-landmark-no-duplicate-main",
       "rule_id": "a11y-axe-landmarks",
       "intent": "defect",
-      "scenario": "Observed landmark no duplicate main.",
+      "scenario": "Two visible main landmarks violate the bundled best-practice check even if the second is labelled.",
       "mode": "browser",
       "prerequisites": "Chromium successfully collects axe results for the page.",
       "expected": {
         "status": "warn",
         "advisory": true,
         "evidence": {
-          "/details/violations/0/axeRule": "landmark-no-duplicate-main"
-        },
-        "numeric_evidence": {
-          "/details/violations/0/elements": {
-            "min": 1
-          }
+          "/details/violations/0/axeRule": "landmark-no-duplicate-main",
+          "/details/engine": "axe-core 4.14.1",
+          "/details/violations/0/impact": "moderate",
+          "/details/violations/0/elements": 1
         }
       },
       "fixture": "axe-landmarks-defect",
@@ -4756,7 +5652,8 @@
         "status": "not-measured",
         "advisory": true,
         "evidence": {
-          "/details/pageUrl": "{{url}}"
+          "/details/pageUrl": "{{url}}",
+          "/weight": 0
         },
         "reason": "needs-render"
       },
@@ -4775,7 +5672,8 @@
         "status": "pass",
         "advisory": true,
         "evidence": {
-          "/details/pageUrl": "{{url}}"
+          "/details/pageUrl": "{{url}}",
+          "/details/engine": "axe-core 4.14.1"
         },
         "message_contains": "axe "
       },
@@ -4789,19 +5687,17 @@
       "case_id": "a11y-axe-keyboard.observed-nested-interactive",
       "rule_id": "a11y-axe-keyboard",
       "intent": "defect",
-      "scenario": "Observed nested interactive.",
+      "scenario": "An interactive button is nested inside a focusable element with a button role.",
       "mode": "browser",
       "prerequisites": "Chromium successfully collects axe results for the page.",
       "expected": {
         "status": "fail",
         "advisory": true,
         "evidence": {
-          "/details/violations/0/axeRule": "nested-interactive"
-        },
-        "numeric_evidence": {
-          "/details/violations/0/elements": {
-            "min": 1
-          }
+          "/details/violations/0/axeRule": "nested-interactive",
+          "/details/engine": "axe-core 4.14.1",
+          "/details/violations/0/impact": "serious",
+          "/details/violations/0/elements": 1
         }
       },
       "fixture": "axe-keyboard-defect",
@@ -4821,7 +5717,8 @@
         "status": "not-measured",
         "advisory": true,
         "evidence": {
-          "/details/pageUrl": "{{url}}"
+          "/details/pageUrl": "{{url}}",
+          "/weight": 0
         },
         "reason": "needs-render"
       },
@@ -4840,7 +5737,8 @@
         "status": "pass",
         "advisory": true,
         "evidence": {
-          "/details/pageUrl": "{{url}}"
+          "/details/pageUrl": "{{url}}",
+          "/details/engine": "axe-core 4.14.1"
         },
         "message_contains": "axe "
       },
@@ -4854,19 +5752,17 @@
       "case_id": "a11y-axe-tables.observed-scope-attr-valid",
       "rule_id": "a11y-axe-tables",
       "intent": "defect",
-      "scenario": "Observed scope attr valid.",
+      "scenario": "The first table header declares an unrecognized scope token.",
       "mode": "browser",
       "prerequisites": "Chromium successfully collects axe results for the page.",
       "expected": {
         "status": "warn",
         "advisory": true,
         "evidence": {
-          "/details/violations/0/axeRule": "scope-attr-valid"
-        },
-        "numeric_evidence": {
-          "/details/violations/0/elements": {
-            "min": 1
-          }
+          "/details/violations/0/axeRule": "scope-attr-valid",
+          "/details/engine": "axe-core 4.14.1",
+          "/details/violations/0/impact": "moderate",
+          "/details/violations/0/elements": 1
         }
       },
       "fixture": "axe-tables-defect",
@@ -4886,7 +5782,8 @@
         "status": "not-measured",
         "advisory": true,
         "evidence": {
-          "/details/pageUrl": "{{url}}"
+          "/details/pageUrl": "{{url}}",
+          "/weight": 0
         },
         "reason": "needs-render"
       },
@@ -4905,7 +5802,8 @@
         "status": "pass",
         "advisory": true,
         "evidence": {
-          "/details/pageUrl": "{{url}}"
+          "/details/pageUrl": "{{url}}",
+          "/details/engine": "axe-core 4.14.1"
         },
         "message_contains": "axe "
       },
@@ -4919,19 +5817,17 @@
       "case_id": "a11y-axe-lists.observed-definition-list",
       "rule_id": "a11y-axe-lists",
       "intent": "defect",
-      "scenario": "Observed definition list.",
+      "scenario": "The dl's group contains neither a properly ordered term nor a description.",
       "mode": "browser",
       "prerequisites": "Chromium successfully collects axe results for the page.",
       "expected": {
         "status": "fail",
         "advisory": true,
         "evidence": {
-          "/details/violations/0/axeRule": "definition-list"
-        },
-        "numeric_evidence": {
-          "/details/violations/0/elements": {
-            "min": 1
-          }
+          "/details/violations/0/axeRule": "definition-list",
+          "/details/engine": "axe-core 4.14.1",
+          "/details/violations/0/impact": "serious",
+          "/details/violations/0/elements": 1
         }
       },
       "fixture": "axe-lists-defect",
@@ -4951,7 +5847,8 @@
         "status": "not-measured",
         "advisory": true,
         "evidence": {
-          "/details/pageUrl": "{{url}}"
+          "/details/pageUrl": "{{url}}",
+          "/weight": 0
         },
         "reason": "needs-render"
       },
@@ -4970,7 +5867,8 @@
         "status": "pass",
         "advisory": true,
         "evidence": {
-          "/details/pageUrl": "{{url}}"
+          "/details/pageUrl": "{{url}}",
+          "/details/engine": "axe-core 4.14.1"
         },
         "message_contains": "axe "
       },
@@ -4984,19 +5882,17 @@
       "case_id": "a11y-axe-media.observed-blink",
       "rule_id": "a11y-axe-media",
       "intent": "defect",
-      "scenario": "Observed blink.",
+      "scenario": "The rendered DOM contains a deprecated blink element.",
       "mode": "browser",
       "prerequisites": "Chromium successfully collects axe results for the page.",
       "expected": {
         "status": "fail",
         "advisory": true,
         "evidence": {
-          "/details/violations/0/axeRule": "blink"
-        },
-        "numeric_evidence": {
-          "/details/violations/0/elements": {
-            "min": 1
-          }
+          "/details/violations/0/axeRule": "blink",
+          "/details/engine": "axe-core 4.14.1",
+          "/details/violations/0/impact": "serious",
+          "/details/violations/0/elements": 1
         }
       },
       "fixture": "axe-media-defect",
@@ -5016,7 +5912,8 @@
         "status": "not-measured",
         "advisory": true,
         "evidence": {
-          "/details/pageUrl": "{{url}}"
+          "/details/pageUrl": "{{url}}",
+          "/weight": 0
         },
         "reason": "needs-render"
       },
@@ -5035,7 +5932,8 @@
         "status": "pass",
         "advisory": true,
         "evidence": {
-          "/details/pageUrl": "{{url}}"
+          "/details/pageUrl": "{{url}}",
+          "/details/engine": "axe-core 4.14.1"
         },
         "message_contains": "axe "
       },
@@ -5049,19 +5947,17 @@
       "case_id": "a11y-axe-aria.observed-aria-required-attr",
       "rule_id": "a11y-axe-aria",
       "intent": "defect",
-      "scenario": "Observed aria required attr.",
+      "scenario": "The custom checkbox omits its required checked state.",
       "mode": "browser",
       "prerequisites": "Chromium successfully collects axe results for the page.",
       "expected": {
         "status": "fail",
         "advisory": true,
         "evidence": {
-          "/details/violations/0/axeRule": "aria-required-attr"
-        },
-        "numeric_evidence": {
-          "/details/violations/0/elements": {
-            "min": 1
-          }
+          "/details/violations/0/axeRule": "aria-required-attr",
+          "/details/engine": "axe-core 4.14.1",
+          "/details/violations/0/impact": "critical",
+          "/details/violations/0/elements": 1
         }
       },
       "fixture": "axe-aria-defect",
@@ -5081,7 +5977,8 @@
         "status": "not-measured",
         "advisory": true,
         "evidence": {
-          "/details/pageUrl": "{{url}}"
+          "/details/pageUrl": "{{url}}",
+          "/weight": 0
         },
         "reason": "needs-render"
       },
@@ -5100,7 +5997,8 @@
         "status": "pass",
         "advisory": true,
         "evidence": {
-          "/details/pageUrl": "{{url}}"
+          "/details/pageUrl": "{{url}}",
+          "/details/engine": "axe-core 4.14.1"
         },
         "message_contains": "axe "
       },
@@ -5114,19 +6012,17 @@
       "case_id": "a11y-axe-language.observed-html-lang-valid",
       "rule_id": "a11y-axe-language",
       "intent": "defect",
-      "scenario": "Observed html lang valid.",
+      "scenario": "The root language attribute contains an unregistered language.",
       "mode": "browser",
       "prerequisites": "Chromium successfully collects axe results for the page.",
       "expected": {
         "status": "fail",
         "advisory": true,
         "evidence": {
-          "/details/violations/0/axeRule": "html-lang-valid"
-        },
-        "numeric_evidence": {
-          "/details/violations/0/elements": {
-            "min": 1
-          }
+          "/details/violations/0/axeRule": "html-lang-valid",
+          "/details/engine": "axe-core 4.14.1",
+          "/details/violations/0/impact": "serious",
+          "/details/violations/0/elements": 1
         }
       },
       "fixture": "axe-language-defect",
@@ -5146,7 +6042,8 @@
         "status": "not-measured",
         "advisory": true,
         "evidence": {
-          "/details/pageUrl": "{{url}}"
+          "/details/pageUrl": "{{url}}",
+          "/weight": 0
         },
         "reason": "needs-render"
       },
@@ -5165,7 +6062,8 @@
         "status": "pass",
         "advisory": true,
         "evidence": {
-          "/details/pageUrl": "{{url}}"
+          "/details/pageUrl": "{{url}}",
+          "/details/engine": "axe-core 4.14.1"
         },
         "message_contains": "axe "
       },
@@ -5179,19 +6077,17 @@
       "case_id": "a11y-axe-other.observed-avoid-inline-spacing",
       "rule_id": "a11y-axe-other",
       "intent": "defect",
-      "scenario": "Observed avoid inline spacing.",
+      "scenario": "Inline !important spacing locks make text spacing unadjustable.",
       "mode": "browser",
       "prerequisites": "Chromium successfully collects axe results for the page.",
       "expected": {
         "status": "fail",
         "advisory": true,
         "evidence": {
-          "/details/violations/0/axeRule": "avoid-inline-spacing"
-        },
-        "numeric_evidence": {
-          "/details/violations/0/elements": {
-            "min": 1
-          }
+          "/details/violations/0/axeRule": "avoid-inline-spacing",
+          "/details/engine": "axe-core 4.14.1",
+          "/details/violations/0/impact": "serious",
+          "/details/violations/0/elements": 1
         }
       },
       "fixture": "axe-other-defect",
@@ -5211,7 +6107,8 @@
         "status": "not-measured",
         "advisory": true,
         "evidence": {
-          "/details/pageUrl": "{{url}}"
+          "/details/pageUrl": "{{url}}",
+          "/weight": 0
         },
         "reason": "needs-render"
       },
@@ -5230,7 +6127,8 @@
         "status": "pass",
         "advisory": true,
         "evidence": {
-          "/details/pageUrl": "{{url}}"
+          "/details/pageUrl": "{{url}}",
+          "/details/engine": "axe-core 4.14.1"
         },
         "message_contains": "axe "
       },
@@ -5252,7 +6150,10 @@
         "advisory": true,
         "evidence": {
           "/details/review/frame-title-unique/nodes": 2,
-          "/details/review/frame-tested/nodes": 2
+          "/details/review/frame-tested/nodes": 2,
+          "/weight": 0,
+          "/details/review/frame-title-unique/impact": "serious",
+          "/details/review/frame-tested/impact": "critical"
         },
         "reason": "could-not-verify"
       },
@@ -5273,7 +6174,8 @@
         "status": "not-measured",
         "advisory": true,
         "evidence": {
-          "/details/pageUrl": "{{url}}"
+          "/details/pageUrl": "{{url}}",
+          "/weight": 0
         },
         "reason": "needs-render"
       },
@@ -5346,7 +6248,8 @@
         "status": "pass",
         "advisory": true,
         "evidence": {
-          "/details/pageUrl": "{{url}}"
+          "/details/pageUrl": "{{url}}",
+          "/details/engine": "axe-core 4.14.1"
         },
         "message_contains": "axe "
       },
@@ -5862,6 +6765,1733 @@
         "advisory": false,
         "evidence": {
           "/details/recommendation": "Add heading structure for accessibility and SEO"
+        }
+      }
+    },
+    {
+      "case_id": "a11y-axe-names.applicable-healthy-markup",
+      "rule_id": "a11y-axe-names",
+      "intent": "healthy",
+      "scenario": "A labelled dialog, standalone native button, scoped data table, valid description list, static text and checked state use valid markup with a Persian root language tag.",
+      "mode": "browser",
+      "prerequisites": "Chromium loads the declared loopback fixture and the bundled axe-core collector completes.",
+      "fixture": "axe-reviewed-valid-markup",
+      "expected": {
+        "status": "pass",
+        "advisory": true,
+        "evidence": {
+          "/details/engine": "axe-core 4.14.1"
+        }
+      }
+    },
+    {
+      "case_id": "a11y-axe-names.rendered-probe-missing",
+      "rule_id": "a11y-axe-names",
+      "intent": "unavailable",
+      "scenario": "The HTML was rendered, but the axe collector did not return observations.",
+      "mode": "context",
+      "prerequisites": "A rendered HTML snapshot exists but the collection has no axe results.",
+      "fixture": "axe-reviewed-render-without-probe",
+      "expected": {
+        "status": "not-measured",
+        "advisory": true,
+        "evidence": {
+          "/details/pageUrl": "{{url}}",
+          "/weight": 0
+        },
+        "reason": "probe-failed",
+        "message_contains": "did not run"
+      }
+    },
+    {
+      "case_id": "a11y-axe-names.override-excludes-specific-axe-signal",
+      "rule_id": "a11y-axe-names",
+      "intent": "boundary",
+      "scenario": "The unchanged aria-dialog-name fixture has only the selected mapping disabled for this group.",
+      "mode": "browser",
+      "prerequisites": "Chromium loads the declared loopback fixture and the bundled axe-core collector completes.",
+      "fixture": "axe-names-defect",
+      "expected": {
+        "status": "pass",
+        "advisory": true,
+        "evidence": {
+          "/details/engine": "axe-core 4.14.1"
+        }
+      },
+      "config": {
+        "rule_options": {
+          "a11y-axe-names": {
+            "disable_axe_rules": [
+              "aria-dialog-name"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "case_id": "a11y-axe-landmarks.applicable-healthy-markup",
+      "rule_id": "a11y-axe-landmarks",
+      "intent": "healthy",
+      "scenario": "A labelled dialog, standalone native button, scoped data table, valid description list, static text and checked state use valid markup with a Persian root language tag.",
+      "mode": "browser",
+      "prerequisites": "Chromium loads the declared loopback fixture and the bundled axe-core collector completes.",
+      "fixture": "axe-reviewed-valid-markup",
+      "expected": {
+        "status": "pass",
+        "advisory": true,
+        "evidence": {
+          "/details/engine": "axe-core 4.14.1"
+        }
+      }
+    },
+    {
+      "case_id": "a11y-axe-landmarks.rendered-probe-missing",
+      "rule_id": "a11y-axe-landmarks",
+      "intent": "unavailable",
+      "scenario": "The HTML was rendered, but the axe collector did not return observations.",
+      "mode": "context",
+      "prerequisites": "A rendered HTML snapshot exists but the collection has no axe results.",
+      "fixture": "axe-reviewed-render-without-probe",
+      "expected": {
+        "status": "not-measured",
+        "advisory": true,
+        "evidence": {
+          "/details/pageUrl": "{{url}}",
+          "/weight": 0
+        },
+        "reason": "probe-failed",
+        "message_contains": "did not run"
+      }
+    },
+    {
+      "case_id": "a11y-axe-landmarks.override-excludes-specific-axe-signal",
+      "rule_id": "a11y-axe-landmarks",
+      "intent": "boundary",
+      "scenario": "The unchanged landmark-no-duplicate-main fixture has only the selected mapping disabled for this group.",
+      "mode": "browser",
+      "prerequisites": "Chromium loads the declared loopback fixture and the bundled axe-core collector completes.",
+      "fixture": "axe-landmarks-defect",
+      "expected": {
+        "status": "pass",
+        "advisory": true,
+        "evidence": {
+          "/details/engine": "axe-core 4.14.1"
+        }
+      },
+      "config": {
+        "rule_options": {
+          "a11y-axe-landmarks": {
+            "disable_axe_rules": [
+              "landmark-no-duplicate-main"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "case_id": "a11y-axe-keyboard.applicable-healthy-markup",
+      "rule_id": "a11y-axe-keyboard",
+      "intent": "healthy",
+      "scenario": "A labelled dialog, standalone native button, scoped data table, valid description list, static text and checked state use valid markup with a Persian root language tag.",
+      "mode": "browser",
+      "prerequisites": "Chromium loads the declared loopback fixture and the bundled axe-core collector completes.",
+      "fixture": "axe-reviewed-valid-markup",
+      "expected": {
+        "status": "pass",
+        "advisory": true,
+        "evidence": {
+          "/details/engine": "axe-core 4.14.1"
+        }
+      }
+    },
+    {
+      "case_id": "a11y-axe-keyboard.rendered-probe-missing",
+      "rule_id": "a11y-axe-keyboard",
+      "intent": "unavailable",
+      "scenario": "The HTML was rendered, but the axe collector did not return observations.",
+      "mode": "context",
+      "prerequisites": "A rendered HTML snapshot exists but the collection has no axe results.",
+      "fixture": "axe-reviewed-render-without-probe",
+      "expected": {
+        "status": "not-measured",
+        "advisory": true,
+        "evidence": {
+          "/details/pageUrl": "{{url}}",
+          "/weight": 0
+        },
+        "reason": "probe-failed",
+        "message_contains": "did not run"
+      }
+    },
+    {
+      "case_id": "a11y-axe-keyboard.override-excludes-specific-axe-signal",
+      "rule_id": "a11y-axe-keyboard",
+      "intent": "boundary",
+      "scenario": "The unchanged nested-interactive fixture has only the selected mapping disabled for this group.",
+      "mode": "browser",
+      "prerequisites": "Chromium loads the declared loopback fixture and the bundled axe-core collector completes.",
+      "fixture": "axe-keyboard-defect",
+      "expected": {
+        "status": "pass",
+        "advisory": true,
+        "evidence": {
+          "/details/engine": "axe-core 4.14.1"
+        }
+      },
+      "config": {
+        "rule_options": {
+          "a11y-axe-keyboard": {
+            "disable_axe_rules": [
+              "nested-interactive"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "case_id": "a11y-axe-tables.applicable-healthy-markup",
+      "rule_id": "a11y-axe-tables",
+      "intent": "healthy",
+      "scenario": "A labelled dialog, standalone native button, scoped data table, valid description list, static text and checked state use valid markup with a Persian root language tag.",
+      "mode": "browser",
+      "prerequisites": "Chromium loads the declared loopback fixture and the bundled axe-core collector completes.",
+      "fixture": "axe-reviewed-valid-markup",
+      "expected": {
+        "status": "pass",
+        "advisory": true,
+        "evidence": {
+          "/details/engine": "axe-core 4.14.1"
+        }
+      }
+    },
+    {
+      "case_id": "a11y-axe-tables.rendered-probe-missing",
+      "rule_id": "a11y-axe-tables",
+      "intent": "unavailable",
+      "scenario": "The HTML was rendered, but the axe collector did not return observations.",
+      "mode": "context",
+      "prerequisites": "A rendered HTML snapshot exists but the collection has no axe results.",
+      "fixture": "axe-reviewed-render-without-probe",
+      "expected": {
+        "status": "not-measured",
+        "advisory": true,
+        "evidence": {
+          "/details/pageUrl": "{{url}}",
+          "/weight": 0
+        },
+        "reason": "probe-failed",
+        "message_contains": "did not run"
+      }
+    },
+    {
+      "case_id": "a11y-axe-tables.override-excludes-specific-axe-signal",
+      "rule_id": "a11y-axe-tables",
+      "intent": "boundary",
+      "scenario": "The unchanged scope-attr-valid fixture has only the selected mapping disabled for this group.",
+      "mode": "browser",
+      "prerequisites": "Chromium loads the declared loopback fixture and the bundled axe-core collector completes.",
+      "fixture": "axe-tables-defect",
+      "expected": {
+        "status": "pass",
+        "advisory": true,
+        "evidence": {
+          "/details/engine": "axe-core 4.14.1"
+        }
+      },
+      "config": {
+        "rule_options": {
+          "a11y-axe-tables": {
+            "disable_axe_rules": [
+              "scope-attr-valid"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "case_id": "a11y-axe-lists.applicable-healthy-markup",
+      "rule_id": "a11y-axe-lists",
+      "intent": "healthy",
+      "scenario": "A labelled dialog, standalone native button, scoped data table, valid description list, static text and checked state use valid markup with a Persian root language tag.",
+      "mode": "browser",
+      "prerequisites": "Chromium loads the declared loopback fixture and the bundled axe-core collector completes.",
+      "fixture": "axe-reviewed-valid-markup",
+      "expected": {
+        "status": "pass",
+        "advisory": true,
+        "evidence": {
+          "/details/engine": "axe-core 4.14.1"
+        }
+      }
+    },
+    {
+      "case_id": "a11y-axe-lists.rendered-probe-missing",
+      "rule_id": "a11y-axe-lists",
+      "intent": "unavailable",
+      "scenario": "The HTML was rendered, but the axe collector did not return observations.",
+      "mode": "context",
+      "prerequisites": "A rendered HTML snapshot exists but the collection has no axe results.",
+      "fixture": "axe-reviewed-render-without-probe",
+      "expected": {
+        "status": "not-measured",
+        "advisory": true,
+        "evidence": {
+          "/details/pageUrl": "{{url}}",
+          "/weight": 0
+        },
+        "reason": "probe-failed",
+        "message_contains": "did not run"
+      }
+    },
+    {
+      "case_id": "a11y-axe-lists.override-excludes-specific-axe-signal",
+      "rule_id": "a11y-axe-lists",
+      "intent": "boundary",
+      "scenario": "The unchanged definition-list fixture has only the selected mapping disabled for this group.",
+      "mode": "browser",
+      "prerequisites": "Chromium loads the declared loopback fixture and the bundled axe-core collector completes.",
+      "fixture": "axe-lists-defect",
+      "expected": {
+        "status": "pass",
+        "advisory": true,
+        "evidence": {
+          "/details/engine": "axe-core 4.14.1"
+        }
+      },
+      "config": {
+        "rule_options": {
+          "a11y-axe-lists": {
+            "disable_axe_rules": [
+              "definition-list"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "case_id": "a11y-axe-media.applicable-healthy-markup",
+      "rule_id": "a11y-axe-media",
+      "intent": "healthy",
+      "scenario": "A labelled dialog, standalone native button, scoped data table, valid description list, static text and checked state use valid markup with a Persian root language tag.",
+      "mode": "browser",
+      "prerequisites": "Chromium loads the declared loopback fixture and the bundled axe-core collector completes.",
+      "fixture": "axe-reviewed-valid-markup",
+      "expected": {
+        "status": "pass",
+        "advisory": true,
+        "evidence": {
+          "/details/engine": "axe-core 4.14.1"
+        }
+      }
+    },
+    {
+      "case_id": "a11y-axe-media.rendered-probe-missing",
+      "rule_id": "a11y-axe-media",
+      "intent": "unavailable",
+      "scenario": "The HTML was rendered, but the axe collector did not return observations.",
+      "mode": "context",
+      "prerequisites": "A rendered HTML snapshot exists but the collection has no axe results.",
+      "fixture": "axe-reviewed-render-without-probe",
+      "expected": {
+        "status": "not-measured",
+        "advisory": true,
+        "evidence": {
+          "/details/pageUrl": "{{url}}",
+          "/weight": 0
+        },
+        "reason": "probe-failed",
+        "message_contains": "did not run"
+      }
+    },
+    {
+      "case_id": "a11y-axe-media.override-excludes-specific-axe-signal",
+      "rule_id": "a11y-axe-media",
+      "intent": "boundary",
+      "scenario": "The unchanged blink fixture has only the selected mapping disabled for this group.",
+      "mode": "browser",
+      "prerequisites": "Chromium loads the declared loopback fixture and the bundled axe-core collector completes.",
+      "fixture": "axe-media-defect",
+      "expected": {
+        "status": "pass",
+        "advisory": true,
+        "evidence": {
+          "/details/engine": "axe-core 4.14.1"
+        }
+      },
+      "config": {
+        "rule_options": {
+          "a11y-axe-media": {
+            "disable_axe_rules": [
+              "blink"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "case_id": "a11y-axe-aria.applicable-healthy-markup",
+      "rule_id": "a11y-axe-aria",
+      "intent": "healthy",
+      "scenario": "A labelled dialog, standalone native button, scoped data table, valid description list, static text and checked state use valid markup with a Persian root language tag.",
+      "mode": "browser",
+      "prerequisites": "Chromium loads the declared loopback fixture and the bundled axe-core collector completes.",
+      "fixture": "axe-reviewed-valid-markup",
+      "expected": {
+        "status": "pass",
+        "advisory": true,
+        "evidence": {
+          "/details/engine": "axe-core 4.14.1"
+        }
+      }
+    },
+    {
+      "case_id": "a11y-axe-aria.rendered-probe-missing",
+      "rule_id": "a11y-axe-aria",
+      "intent": "unavailable",
+      "scenario": "The HTML was rendered, but the axe collector did not return observations.",
+      "mode": "context",
+      "prerequisites": "A rendered HTML snapshot exists but the collection has no axe results.",
+      "fixture": "axe-reviewed-render-without-probe",
+      "expected": {
+        "status": "not-measured",
+        "advisory": true,
+        "evidence": {
+          "/details/pageUrl": "{{url}}",
+          "/weight": 0
+        },
+        "reason": "probe-failed",
+        "message_contains": "did not run"
+      }
+    },
+    {
+      "case_id": "a11y-axe-aria.override-excludes-specific-axe-signal",
+      "rule_id": "a11y-axe-aria",
+      "intent": "boundary",
+      "scenario": "The unchanged aria-required-attr fixture has only the selected mapping disabled for this group.",
+      "mode": "browser",
+      "prerequisites": "Chromium loads the declared loopback fixture and the bundled axe-core collector completes.",
+      "fixture": "axe-aria-defect",
+      "expected": {
+        "status": "pass",
+        "advisory": true,
+        "evidence": {
+          "/details/engine": "axe-core 4.14.1"
+        }
+      },
+      "config": {
+        "rule_options": {
+          "a11y-axe-aria": {
+            "disable_axe_rules": [
+              "aria-required-attr"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "case_id": "a11y-axe-language.applicable-healthy-markup",
+      "rule_id": "a11y-axe-language",
+      "intent": "healthy",
+      "scenario": "A labelled dialog, standalone native button, scoped data table, valid description list, static text and checked state use valid markup with a Persian root language tag.",
+      "mode": "browser",
+      "prerequisites": "Chromium loads the declared loopback fixture and the bundled axe-core collector completes.",
+      "fixture": "axe-reviewed-valid-markup",
+      "expected": {
+        "status": "pass",
+        "advisory": true,
+        "evidence": {
+          "/details/engine": "axe-core 4.14.1"
+        }
+      }
+    },
+    {
+      "case_id": "a11y-axe-language.rendered-probe-missing",
+      "rule_id": "a11y-axe-language",
+      "intent": "unavailable",
+      "scenario": "The HTML was rendered, but the axe collector did not return observations.",
+      "mode": "context",
+      "prerequisites": "A rendered HTML snapshot exists but the collection has no axe results.",
+      "fixture": "axe-reviewed-render-without-probe",
+      "expected": {
+        "status": "not-measured",
+        "advisory": true,
+        "evidence": {
+          "/details/pageUrl": "{{url}}",
+          "/weight": 0
+        },
+        "reason": "probe-failed",
+        "message_contains": "did not run"
+      }
+    },
+    {
+      "case_id": "a11y-axe-language.override-excludes-specific-axe-signal",
+      "rule_id": "a11y-axe-language",
+      "intent": "boundary",
+      "scenario": "The unchanged html-lang-valid fixture has only the selected mapping disabled for this group.",
+      "mode": "browser",
+      "prerequisites": "Chromium loads the declared loopback fixture and the bundled axe-core collector completes.",
+      "fixture": "axe-language-defect",
+      "expected": {
+        "status": "pass",
+        "advisory": true,
+        "evidence": {
+          "/details/engine": "axe-core 4.14.1"
+        }
+      },
+      "config": {
+        "rule_options": {
+          "a11y-axe-language": {
+            "disable_axe_rules": [
+              "html-lang-valid"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "case_id": "a11y-axe-other.applicable-healthy-markup",
+      "rule_id": "a11y-axe-other",
+      "intent": "healthy",
+      "scenario": "A labelled dialog, standalone native button, scoped data table, valid description list, static text and checked state use valid markup with a Persian root language tag.",
+      "mode": "browser",
+      "prerequisites": "Chromium loads the declared loopback fixture and the bundled axe-core collector completes.",
+      "fixture": "axe-reviewed-valid-markup",
+      "expected": {
+        "status": "pass",
+        "advisory": true,
+        "evidence": {
+          "/details/engine": "axe-core 4.14.1"
+        }
+      }
+    },
+    {
+      "case_id": "a11y-axe-other.rendered-probe-missing",
+      "rule_id": "a11y-axe-other",
+      "intent": "unavailable",
+      "scenario": "The HTML was rendered, but the axe collector did not return observations.",
+      "mode": "context",
+      "prerequisites": "A rendered HTML snapshot exists but the collection has no axe results.",
+      "fixture": "axe-reviewed-render-without-probe",
+      "expected": {
+        "status": "not-measured",
+        "advisory": true,
+        "evidence": {
+          "/details/pageUrl": "{{url}}",
+          "/weight": 0
+        },
+        "reason": "probe-failed",
+        "message_contains": "did not run"
+      }
+    },
+    {
+      "case_id": "a11y-axe-names.dialog-name-baseline",
+      "rule_id": "a11y-axe-names",
+      "intent": "healthy",
+      "scenario": "The same dialog has a programmatic accessible name through its aria-label.",
+      "mode": "browser",
+      "prerequisites": "Chromium loads the declared loopback fixture and the bundled axe-core collector completes.",
+      "fixture": "axe-reviewed-named-dialog",
+      "expected": {
+        "status": "pass",
+        "advisory": true,
+        "evidence": {
+          "/details/engine": "axe-core 4.14.1"
+        }
+      },
+      "control": {
+        "group": "axe-dialog-accessible-name",
+        "variant": "baseline"
+      }
+    },
+    {
+      "case_id": "a11y-axe-names.dialog-name-restored",
+      "rule_id": "a11y-axe-names",
+      "intent": "healthy",
+      "scenario": "The same dialog has a programmatic accessible name through its aria-label.",
+      "mode": "browser",
+      "prerequisites": "Chromium loads the declared loopback fixture and the bundled axe-core collector completes.",
+      "fixture": "axe-reviewed-named-dialog",
+      "expected": {
+        "status": "pass",
+        "advisory": true,
+        "evidence": {
+          "/details/engine": "axe-core 4.14.1"
+        }
+      },
+      "control": {
+        "group": "axe-dialog-accessible-name",
+        "variant": "restored"
+      }
+    },
+    {
+      "case_id": "a11y-axe-aria.minor-role-warning",
+      "rule_id": "a11y-axe-aria",
+      "intent": "defect",
+      "scenario": "A native button is assigned an inappropriate heading role. The heading level is provided to isolate the role-compatibility check.",
+      "mode": "browser",
+      "prerequisites": "Chromium loads the declared loopback fixture and the bundled axe-core collector completes.",
+      "fixture": "axe-reviewed-ariarole-minor",
+      "expected": {
+        "status": "warn",
+        "advisory": true,
+        "evidence": {
+          "/details/engine": "axe-core 4.14.1",
+          "/details/violations/0/axeRule": "aria-allowed-role",
+          "/details/violations/0/impact": "minor",
+          "/details/violations/0/elements": 1
+        }
+      }
+    },
+    {
+      "case_id": "a11y-axe-aria.braille-role-needs-review",
+      "rule_id": "a11y-axe-aria",
+      "intent": "unavailable",
+      "scenario": "A Braille role description lacks the paired non-Braille role description. The bundled rule requires contextual review.",
+      "mode": "browser",
+      "prerequisites": "Chromium loads the declared loopback fixture and the bundled axe-core collector completes.",
+      "fixture": "axe-reviewed-braille-manual",
+      "expected": {
+        "status": "not-measured",
+        "advisory": true,
+        "evidence": {
+          "/weight": 0,
+          "/details/review/aria-braille-equivalent/nodes": 1,
+          "/details/review/aria-braille-equivalent/impact": "serious"
+        },
+        "reason": "could-not-verify",
+        "message_contains": "manual review"
+      }
+    },
+    {
+      "case_id": "a11y-axe-aria.confirmed-violation-with-review",
+      "rule_id": "a11y-axe-aria",
+      "intent": "defect",
+      "scenario": "A definite missing checkbox state coexists with an unrelated Braille review candidate. Preserve both kinds of evidence.",
+      "mode": "browser",
+      "prerequisites": "Chromium loads the declared loopback fixture and the bundled axe-core collector completes.",
+      "fixture": "axe-reviewed-braille-mixed",
+      "expected": {
+        "status": "fail",
+        "advisory": true,
+        "evidence": {
+          "/details/engine": "axe-core 4.14.1",
+          "/details/violations/0/axeRule": "aria-required-attr",
+          "/details/violations/0/impact": "critical",
+          "/details/violations/0/elements": 1,
+          "/details/review/aria-braille-equivalent/nodes": 1
+        }
+      }
+    },
+    {
+      "case_id": "a11y-axe-media.looping-audio-needs-review",
+      "rule_id": "a11y-axe-media",
+      "intent": "unavailable",
+      "scenario": "Looping autoplay audio has no playback controls, prompting review in the pinned axe rule.",
+      "mode": "browser",
+      "prerequisites": "Chromium loads the declared loopback fixture and the bundled axe-core collector completes.",
+      "fixture": "axe-reviewed-autoplay",
+      "expected": {
+        "status": "not-measured",
+        "advisory": true,
+        "evidence": {
+          "/weight": 0,
+          "/details/review/no-autoplay-audio/nodes": 1,
+          "/details/review/no-autoplay-audio/impact": "moderate"
+        },
+        "reason": "could-not-verify",
+        "message_contains": "manual review"
+      }
+    },
+    {
+      "case_id": "a11y-axe-other.server-side-image-map",
+      "rule_id": "a11y-axe-other",
+      "intent": "unavailable",
+      "scenario": "A linked image uses a server-side map. The pinned rule's exists check recognizes the node but leaves its outcome for manual review.",
+      "mode": "browser",
+      "prerequisites": "Chromium loads the declared loopback fixture and the bundled axe-core collector completes.",
+      "fixture": "axe-reviewed-server-image-map",
+      "expected": {
+        "status": "not-measured",
+        "reason": "could-not-verify",
+        "advisory": true,
+        "evidence": {
+          "/weight": 0,
+          "/details/review/server-side-image-map/nodes": 1,
+          "/details/review/server-side-image-map/impact": "minor"
+        },
+        "message_contains": "manual review"
+      }
+    },
+    {
+      "case_id": "a11y-axe-other.delegated-standalone-rule",
+      "rule_id": "a11y-axe-other",
+      "intent": "boundary",
+      "scenario": "A nameless button exercises axe button-name, which is delegated to the registered standalone button naming rule.",
+      "mode": "browser",
+      "prerequisites": "Chromium loads the declared loopback fixture and the bundled axe-core collector completes.",
+      "fixture": "axe-reviewed-delegated-button-name",
+      "expected": {
+        "status": "pass",
+        "advisory": true,
+        "evidence": {
+          "/details/engine": "axe-core 4.14.1"
+        }
+      }
+    },
+    {
+      "case_id": "a11y-axe-language.missing-is-separate-signal",
+      "rule_id": "a11y-axe-language",
+      "intent": "boundary",
+      "scenario": "No language is declared, so the syntactic validity group has no value to grade. Presence has a separate rule.",
+      "mode": "browser",
+      "prerequisites": "Chromium loads the declared loopback fixture and the bundled axe-core collector completes.",
+      "fixture": "axe-reviewed-missing-language",
+      "expected": {
+        "status": "pass",
+        "advisory": true,
+        "evidence": {
+          "/details/engine": "axe-core 4.14.1"
+        }
+      }
+    },
+    {
+      "case_id": "a11y-axe-frames.rendered-probe-missing",
+      "rule_id": "a11y-axe-frames",
+      "intent": "unavailable",
+      "scenario": "The rendered document is available but has no axe observations.",
+      "mode": "context",
+      "prerequisites": "A rendered HTML snapshot exists but the collection has no axe results.",
+      "fixture": "axe-reviewed-render-without-probe",
+      "expected": {
+        "status": "not-measured",
+        "advisory": true,
+        "evidence": {
+          "/details/pageUrl": "{{url}}",
+          "/weight": 0
+        },
+        "reason": "probe-failed"
+      }
+    },
+    {
+      "case_id": "a11y-axe-frames.override-leaves-duplicate-title-review",
+      "rule_id": "a11y-axe-frames",
+      "intent": "boundary",
+      "scenario": "The coverage check is disabled, but the duplicate titles still require manual review.",
+      "mode": "browser",
+      "prerequisites": "Chromium loads the declared loopback fixture and the bundled axe-core collector completes.",
+      "fixture": "duplicate-frame-titles",
+      "expected": {
+        "status": "not-measured",
+        "advisory": true,
+        "evidence": {
+          "/weight": 0,
+          "/details/review/frame-title-unique/nodes": 2,
+          "/details/review/frame-title-unique/impact": "serious"
+        },
+        "reason": "could-not-verify"
+      },
+      "config": {
+        "rule_options": {
+          "a11y-axe-frames": {
+            "disable_axe_rules": [
+              "frame-tested"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "case_id": "a11y-axe-frames.override-leaves-untested-frames",
+      "rule_id": "a11y-axe-frames",
+      "intent": "boundary",
+      "scenario": "Only duplicate title review is disabled. Both iframe bodies still require inspection.",
+      "mode": "browser",
+      "prerequisites": "Chromium loads the declared loopback fixture and the bundled axe-core collector completes.",
+      "fixture": "duplicate-frame-titles",
+      "expected": {
+        "status": "not-measured",
+        "advisory": true,
+        "evidence": {
+          "/weight": 0,
+          "/details/review/frame-tested/nodes": 2,
+          "/details/review/frame-tested/impact": "critical"
+        },
+        "reason": "could-not-verify"
+      },
+      "config": {
+        "rule_options": {
+          "a11y-axe-frames": {
+            "disable_axe_rules": [
+              "frame-title-unique"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "case_id": "a11y-axe-frames.override-excludes-both-frame-observations",
+      "rule_id": "a11y-axe-frames",
+      "intent": "boundary",
+      "scenario": "The same document has both frame-specific review signals disabled through the rule option.",
+      "mode": "browser",
+      "prerequisites": "Chromium loads the declared loopback fixture and the bundled axe-core collector completes.",
+      "fixture": "duplicate-frame-titles",
+      "expected": {
+        "status": "pass",
+        "advisory": true,
+        "evidence": {
+          "/details/engine": "axe-core 4.14.1"
+        }
+      },
+      "config": {
+        "rule_options": {
+          "a11y-axe-frames": {
+            "disable_axe_rules": [
+              "frame-tested",
+              "frame-title-unique"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "case_id": "a11y-landmark-regions.article-heading-and-footer",
+      "rule_id": "a11y-landmark-regions",
+      "intent": "defect",
+      "scenario": "An article's header and footer are scoped to the article. They do not supply page-level landmarks.",
+      "mode": "context",
+      "prerequisites": "HTML must be available.",
+      "expected": {
+        "status": "warn",
+        "advisory": false,
+        "evidence": {
+          "/details/missing": [
+            "banner/header",
+            "contentinfo/footer"
+          ],
+          "/details/landmarks/main/count": 1
+        }
+      },
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><title>Parcel desk</title></head><body><nav>Main navigation</nav><main><article><header>Parcel repairs</header><footer>Article contributors</footer></article></main></body></html>"
+      }
+    },
+    {
+      "case_id": "a11y-landmark-regions.wrapped-site-landmarks",
+      "rule_id": "a11y-landmark-regions",
+      "intent": "healthy",
+      "scenario": "A layout wrapper preserves the banner and contentinfo semantics of the site header and footer.",
+      "mode": "context",
+      "prerequisites": "HTML must be available.",
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/landmarks/banner/count": 1,
+          "/details/landmarks/contentinfo/count": 1
+        }
+      },
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><title>Parcel desk</title></head><body><div><header>Parcel repairs</header><nav>Main navigation</nav><main>Instructions</main><footer>Site contact</footer></div></body></html>"
+      }
+    },
+    {
+      "case_id": "a11y-landmark-regions.main-count-1",
+      "rule_id": "a11y-landmark-regions",
+      "intent": "boundary",
+      "scenario": "Keep site landmarks present and vary the count of exposed main landmarks to 1.",
+      "mode": "context",
+      "prerequisites": "HTML must be available.",
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/landmarks/main/count": 1
+        }
+      },
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><title>Parcel desk</title></head><body><header>Parcel desk</header><nav>Main navigation</nav><main>Information</main><footer>Contact</footer></body></html>"
+      }
+    },
+    {
+      "case_id": "a11y-landmark-regions.main-count-2",
+      "rule_id": "a11y-landmark-regions",
+      "intent": "boundary",
+      "scenario": "Keep site landmarks present and vary the count of exposed main landmarks to 2.",
+      "mode": "context",
+      "prerequisites": "HTML must be available.",
+      "expected": {
+        "status": "warn",
+        "advisory": false,
+        "evidence": {
+          "/details/landmarks/main/count": 2
+        }
+      },
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><title>Parcel desk</title></head><body><header>Parcel desk</header><nav>Main navigation</nav><main>Information</main><main>Information</main><footer>Contact</footer></body></html>"
+      }
+    },
+    {
+      "case_id": "a11y-landmark-regions.main-count-3",
+      "rule_id": "a11y-landmark-regions",
+      "intent": "boundary",
+      "scenario": "Keep site landmarks present and vary the count of exposed main landmarks to 3.",
+      "mode": "context",
+      "prerequisites": "HTML must be available.",
+      "expected": {
+        "status": "warn",
+        "advisory": false,
+        "evidence": {
+          "/details/landmarks/main/count": 3
+        }
+      },
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><title>Parcel desk</title></head><body><header>Parcel desk</header><nav>Main navigation</nav><main>Information</main><main>Information</main><main>Information</main><footer>Contact</footer></body></html>"
+      }
+    },
+    {
+      "case_id": "a11y-link-text.distinct-query-destinations",
+      "rule_id": "a11y-link-text",
+      "intent": "defect",
+      "scenario": "Two descriptive identical names point to different queries on the same path.",
+      "mode": "context",
+      "prerequisites": "HTML must be available.",
+      "expected": {
+        "status": "warn",
+        "advisory": false,
+        "evidence": {
+          "/details/duplicates/0/text": "track the parcel",
+          "/details/duplicates/0/count": 2,
+          "/details/totalLinks": 2
+        }
+      },
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><title>Parcel desk</title></head><body><a href=\"/track?package=1\">Track the parcel</a><a href=\"/track?package=2\">Track the parcel</a></body></html>"
+      }
+    },
+    {
+      "case_id": "a11y-link-text.descriptive-multi-reference",
+      "rule_id": "a11y-link-text",
+      "intent": "healthy",
+      "scenario": "The effective link name is assembled from two separate referenced elements.",
+      "mode": "context",
+      "prerequisites": "HTML must be available.",
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/totalLinks": 1
+        }
+      },
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><title>Parcel desk</title></head><body><span id=\"verb\">Track</span><span id=\"item\">the parcel</span><a href=\"/track\" aria-labelledby=\"verb item\"></a></body></html>"
+      }
+    },
+    {
+      "case_id": "a11y-link-text.duplicate-labels-5",
+      "rule_id": "a11y-link-text",
+      "intent": "boundary",
+      "scenario": "5 distinct descriptive names each label two different destinations; there are no generic labels.",
+      "mode": "context",
+      "prerequisites": "HTML must be available.",
+      "expected": {
+        "status": "warn",
+        "advisory": false,
+        "evidence": {
+          "/details/duplicates/0/count": 2,
+          "/details/totalLinks": 10
+        }
+      },
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><title>Parcel desk</title></head><body><a href=\"/parcels/0/a\">Parcel route 0</a><a href=\"/parcels/0/b\">Parcel route 0</a><a href=\"/parcels/1/a\">Parcel route 1</a><a href=\"/parcels/1/b\">Parcel route 1</a><a href=\"/parcels/2/a\">Parcel route 2</a><a href=\"/parcels/2/b\">Parcel route 2</a><a href=\"/parcels/3/a\">Parcel route 3</a><a href=\"/parcels/3/b\">Parcel route 3</a><a href=\"/parcels/4/a\">Parcel route 4</a><a href=\"/parcels/4/b\">Parcel route 4</a></body></html>"
+      }
+    },
+    {
+      "case_id": "a11y-link-text.duplicate-labels-6",
+      "rule_id": "a11y-link-text",
+      "intent": "boundary",
+      "scenario": "6 distinct descriptive names each label two different destinations; there are no generic labels.",
+      "mode": "context",
+      "prerequisites": "HTML must be available.",
+      "expected": {
+        "status": "fail",
+        "advisory": false,
+        "evidence": {
+          "/details/duplicates/0/count": 2,
+          "/details/totalLinks": 12
+        }
+      },
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><title>Parcel desk</title></head><body><a href=\"/parcels/0/a\">Parcel route 0</a><a href=\"/parcels/0/b\">Parcel route 0</a><a href=\"/parcels/1/a\">Parcel route 1</a><a href=\"/parcels/1/b\">Parcel route 1</a><a href=\"/parcels/2/a\">Parcel route 2</a><a href=\"/parcels/2/b\">Parcel route 2</a><a href=\"/parcels/3/a\">Parcel route 3</a><a href=\"/parcels/3/b\">Parcel route 3</a><a href=\"/parcels/4/a\">Parcel route 4</a><a href=\"/parcels/4/b\">Parcel route 4</a><a href=\"/parcels/5/a\">Parcel route 5</a><a href=\"/parcels/5/b\">Parcel route 5</a></body></html>"
+      }
+    },
+    {
+      "case_id": "a11y-link-text.duplicate-labels-7",
+      "rule_id": "a11y-link-text",
+      "intent": "boundary",
+      "scenario": "7 distinct descriptive names each label two different destinations; there are no generic labels.",
+      "mode": "context",
+      "prerequisites": "HTML must be available.",
+      "expected": {
+        "status": "fail",
+        "advisory": false,
+        "evidence": {
+          "/details/duplicates/0/count": 2,
+          "/details/totalLinks": 14
+        }
+      },
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><title>Parcel desk</title></head><body><a href=\"/parcels/0/a\">Parcel route 0</a><a href=\"/parcels/0/b\">Parcel route 0</a><a href=\"/parcels/1/a\">Parcel route 1</a><a href=\"/parcels/1/b\">Parcel route 1</a><a href=\"/parcels/2/a\">Parcel route 2</a><a href=\"/parcels/2/b\">Parcel route 2</a><a href=\"/parcels/3/a\">Parcel route 3</a><a href=\"/parcels/3/b\">Parcel route 3</a><a href=\"/parcels/4/a\">Parcel route 4</a><a href=\"/parcels/4/b\">Parcel route 4</a><a href=\"/parcels/5/a\">Parcel route 5</a><a href=\"/parcels/5/b\">Parcel route 5</a><a href=\"/parcels/6/a\">Parcel route 6</a><a href=\"/parcels/6/b\">Parcel route 6</a></body></html>"
+      }
+    },
+    {
+      "case_id": "a11y-focus-visible.explicit-alternate-indicator",
+      "rule_id": "a11y-focus-visible",
+      "intent": "healthy",
+      "scenario": "A focus style replaces the removed outline with a visible box shadow.",
+      "mode": "context",
+      "prerequisites": "HTML must be available.",
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/hasFocusVisibleSupport": false,
+          "/details/customTabindexElements": 0
+        }
+      },
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><title>Parcel desk</title><style>button:focus { outline: none; box-shadow: 0 0 0 3px blue; }</style></head><body><button>Register parcel</button></body></html>"
+      }
+    },
+    {
+      "case_id": "a11y-focus-visible.invisible-shadow",
+      "rule_id": "a11y-focus-visible",
+      "intent": "defect",
+      "scenario": "Setting both outline and box-shadow to none leaves no detectable replacement.",
+      "mode": "context",
+      "prerequisites": "HTML must be available.",
+      "expected": {
+        "status": "warn",
+        "advisory": false,
+        "evidence": {
+          "/details/issues/0": "Stylesheet removes focus outline without alternative"
+        }
+      },
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><title>Parcel desk</title><style>button:focus { outline: none; box-shadow: none; }</style></head><body><button>Register parcel</button></body></html>"
+      }
+    },
+    {
+      "case_id": "a11y-touch-targets.min-width-is-not-width",
+      "rule_id": "a11y-touch-targets",
+      "intent": "healthy",
+      "scenario": "The property min-width is a sizing constraint. The button has an actual explicit width over the heuristic threshold.",
+      "mode": "context",
+      "prerequisites": "HTML must be available.",
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/note": "Full touch target analysis requires visual rendering"
+        }
+      },
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><title>Parcel desk</title></head><body><button id=\"target\" style=\"min-width:12px;width:60px;height:44px\">Parcel intake</button></body></html>"
+      }
+    },
+    {
+      "case_id": "a11y-touch-targets.fractional-width",
+      "rule_id": "a11y-touch-targets",
+      "intent": "boundary",
+      "scenario": "A CSS pixel width slightly below 44 remains below Sonjoo’s static 44px threshold.",
+      "mode": "context",
+      "prerequisites": "HTML must be available.",
+      "expected": {
+        "status": "warn",
+        "advisory": false,
+        "evidence": {
+          "/details/issues/0/element": "button#target"
+        }
+      },
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><title>Parcel desk</title></head><body><button id=\"target\" style=\"width:43.5px;height:44px\">Parcel intake</button></body></html>"
+      }
+    },
+    {
+      "case_id": "a11y-table-headers.scope-rows-2",
+      "rule_id": "a11y-table-headers",
+      "intent": "boundary",
+      "scenario": "The header scope is omitted on a simple authored table with 2 rows. Sonjoo asks for scope above two rows.",
+      "mode": "context",
+      "prerequisites": "HTML must be available.",
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/tablesWithHeaders": 1
+        }
+      },
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><title>Parcel desk</title></head><body><table id=\"sizes\"><caption>Sizes by locker</caption><tr><th>Locker</th><th>Volume</th></tr><tr><td>Locker A</td><td>1 m³</td></tr></table></body></html>"
+      }
+    },
+    {
+      "case_id": "a11y-table-headers.scope-rows-3",
+      "rule_id": "a11y-table-headers",
+      "intent": "boundary",
+      "scenario": "The header scope is omitted on a simple authored table with 3 rows. Sonjoo asks for scope above two rows.",
+      "mode": "context",
+      "prerequisites": "HTML must be available.",
+      "expected": {
+        "status": "warn",
+        "advisory": false,
+        "evidence": {
+          "/details/issues/0/table": "sizes",
+          "/details/issues/0/rows": 3,
+          "/details/issues/0/issue": "2 header(s) missing scope attribute"
+        }
+      },
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><title>Parcel desk</title></head><body><table id=\"sizes\"><caption>Sizes by locker</caption><tr><th>Locker</th><th>Volume</th></tr><tr><td>Locker A</td><td>1 m³</td></tr><tr><td>Locker A</td><td>1 m³</td></tr></table></body></html>"
+      }
+    },
+    {
+      "case_id": "a11y-table-headers.scope-rows-4",
+      "rule_id": "a11y-table-headers",
+      "intent": "boundary",
+      "scenario": "The header scope is omitted on a simple authored table with 4 rows. Sonjoo asks for scope above two rows.",
+      "mode": "context",
+      "prerequisites": "HTML must be available.",
+      "expected": {
+        "status": "warn",
+        "advisory": false,
+        "evidence": {
+          "/details/issues/0/table": "sizes",
+          "/details/issues/0/rows": 4,
+          "/details/issues/0/issue": "2 header(s) missing scope attribute"
+        }
+      },
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><title>Parcel desk</title></head><body><table id=\"sizes\"><caption>Sizes by locker</caption><tr><th>Locker</th><th>Volume</th></tr><tr><td>Locker A</td><td>1 m³</td></tr><tr><td>Locker A</td><td>1 m³</td></tr><tr><td>Locker A</td><td>1 m³</td></tr></table></body></html>"
+      }
+    },
+    {
+      "case_id": "a11y-table-caption.redundant-summary",
+      "rule_id": "a11y-table-caption",
+      "intent": "defect",
+      "scenario": "An obsolete summary attribute repeats the visible table caption.",
+      "mode": "context",
+      "prerequisites": "HTML must be available.",
+      "expected": {
+        "status": "warn",
+        "advisory": false,
+        "evidence": {
+          "/details/dataTables": 1,
+          "/details/issues/0/problem": "duplicate-summary"
+        }
+      },
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><title>Parcel desk</title></head><body><table summary=\"Sizes by locker\"><caption>Sizes by locker</caption><tr><th>Locker</th><th>Volume</th></tr><tr><td>Locker A</td><td>1 m³</td></tr></table></body></html>"
+      }
+    },
+    {
+      "case_id": "a11y-video-captions.chapters-only",
+      "rule_id": "a11y-video-captions",
+      "intent": "defect",
+      "scenario": "A chapters track supplies navigation and no observed caption or subtitle cue.",
+      "mode": "context",
+      "prerequisites": "HTML must be available.",
+      "expected": {
+        "status": "fail",
+        "advisory": false,
+        "evidence": {
+          "/details/issues/0/video": "workshop",
+          "/details/totalMedia": 1
+        }
+      },
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><title>Parcel desk</title></head><body><video id=\"workshop\" src=\"/workshop.webm\"><track kind=\"chapters\" src=\"/parts.vtt\"></video></body></html>"
+      }
+    },
+    {
+      "case_id": "a11y-video-captions.audio-transcript",
+      "rule_id": "a11y-video-captions",
+      "intent": "healthy",
+      "scenario": "An audio player has an adjacent explicitly marked transcript link.",
+      "mode": "context",
+      "prerequisites": "HTML must be available.",
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/mediaWithCaptions": 1
+        }
+      },
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><title>Parcel desk</title></head><body><section><audio id=\"workshop\" src=\"/workshop.ogg\"></audio><a href=\"/transcript-workshop\">Workshop transcript</a></section></body></html>"
+      }
+    },
+    {
+      "case_id": "a11y-video-captions.one-of-two-missing",
+      "rule_id": "a11y-video-captions",
+      "intent": "defect",
+      "scenario": "One video explicitly supplies captions and a second one has no caption or transcript cue.",
+      "mode": "context",
+      "prerequisites": "HTML must be available.",
+      "expected": {
+        "status": "warn",
+        "advisory": false,
+        "evidence": {
+          "/details/totalMedia": 2,
+          "/details/validMedia": 1,
+          "/details/issues/0/video": "second"
+        }
+      },
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><title>Parcel desk</title></head><body><video id=\"first\" src=\"/first.webm\"><track kind=\"captions\" src=\"/first.vtt\"></video><video id=\"second\" src=\"/second.webm\"></video></body></html>"
+      }
+    },
+    {
+      "case_id": "a11y-iframe-title.unresolved-name-reference",
+      "rule_id": "a11y-iframe-title",
+      "intent": "defect",
+      "scenario": "The frame points at a missing reference and supplies no other name source.",
+      "mode": "context",
+      "prerequisites": "HTML must be available.",
+      "expected": {
+        "status": "fail",
+        "advisory": false,
+        "evidence": {
+          "/details/untitled/0/src": "/maps",
+          "/details/total": 1
+        }
+      },
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><title>Parcel desk</title></head><body><iframe src=\"/maps\" aria-labelledby=\"missing\"></iframe></body></html>"
+      }
+    },
+    {
+      "case_id": "a11y-object-alt.unresolved-name-reference",
+      "rule_id": "a11y-object-alt",
+      "intent": "defect",
+      "scenario": "The object points at a missing reference and supplies no other name source.",
+      "mode": "context",
+      "prerequisites": "HTML must be available.",
+      "expected": {
+        "status": "fail",
+        "advisory": false,
+        "evidence": {
+          "/details/missing/0/data": "/map.pdf",
+          "/details/total": 1
+        }
+      },
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><title>Parcel desk</title></head><body><object data=\"/map.pdf\" aria-labelledby=\"missing\"></object></body></html>"
+      }
+    },
+    {
+      "case_id": "a11y-input-image-alt.unresolved-name-reference",
+      "rule_id": "a11y-input-image-alt",
+      "intent": "defect",
+      "scenario": "The image button points at a missing reference and supplies no other name source.",
+      "mode": "context",
+      "prerequisites": "HTML must be available.",
+      "expected": {
+        "status": "fail",
+        "advisory": false,
+        "evidence": {
+          "/details/missing/0/name": "send",
+          "/details/total": 1
+        }
+      },
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><title>Parcel desk</title></head><body><input type=\"image\" name=\"send\" src=\"/send.png\" aria-labelledby=\"missing\"></body></html>"
+      }
+    },
+    {
+      "case_id": "a11y-svg-img-alt.unresolved-name-reference",
+      "rule_id": "a11y-svg-img-alt",
+      "intent": "defect",
+      "scenario": "The SVG image points at a missing reference and supplies no other name source.",
+      "mode": "context",
+      "prerequisites": "HTML must be available.",
+      "expected": {
+        "status": "fail",
+        "advisory": false,
+        "evidence": {
+          "/details/missing/0/classes": "symbol",
+          "/details/total": 1
+        }
+      },
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><title>Parcel desk</title></head><body><svg role=\"img\" class=\"symbol\" aria-labelledby=\"missing\"><title></title></svg></body></html>"
+      }
+    },
+    {
+      "case_id": "a11y-svg-img-alt.descendant-title",
+      "rule_id": "a11y-svg-img-alt",
+      "intent": "defect",
+      "scenario": "A nested SVG group title describes the group and does not supply a title for the root image.",
+      "mode": "context",
+      "prerequisites": "HTML must be available.",
+      "expected": {
+        "status": "fail",
+        "advisory": false,
+        "evidence": {
+          "/details/missing/0/classes": "symbol",
+          "/details/total": 1
+        }
+      },
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><title>Parcel desk</title></head><body><svg role=\"img\" class=\"symbol\"><g><title>Needle</title><path d=\"M0 0L1 1\"/></g></svg></body></html>"
+      }
+    },
+    {
+      "case_id": "a11y-empty-heading.hidden-ancestor",
+      "rule_id": "a11y-empty-heading",
+      "intent": "healthy",
+      "scenario": "The only empty heading is hidden with its containing section.",
+      "mode": "context",
+      "prerequisites": "HTML must be available.",
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/total": 1,
+          "/details/empty": []
+        }
+      },
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><title>Parcel desk</title></head><body><section hidden><h2></h2></section></body></html>"
+      }
+    },
+    {
+      "case_id": "a11y-empty-heading.dangling-heading-label",
+      "rule_id": "a11y-empty-heading",
+      "intent": "defect",
+      "scenario": "An empty heading whose ARIA name target is missing remains unnamed.",
+      "mode": "context",
+      "prerequisites": "HTML must be available.",
+      "expected": {
+        "status": "fail",
+        "advisory": false,
+        "evidence": {
+          "/details/total": 1,
+          "/details/empty/0/tag": "h2"
+        }
+      },
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><title>Parcel desk</title></head><body><h2 aria-labelledby=\"missing\"></h2></body></html>"
+      }
+    },
+    {
+      "case_id": "a11y-list-structure.orphaned-item",
+      "rule_id": "a11y-list-structure",
+      "intent": "defect",
+      "scenario": "The list item is not owned by a list.",
+      "mode": "context",
+      "prerequisites": "HTML must be available.",
+      "expected": {
+        "status": "fail",
+        "advisory": false,
+        "evidence": {
+          "/details/total": 1,
+          "/details/issues/0/problem": "orphan-li"
+        }
+      },
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><title>Parcel desk</title></head><body><main><li>Unowned item</li></main></body></html>"
+      }
+    },
+    {
+      "case_id": "a11y-list-structure.orphaned-definition",
+      "rule_id": "a11y-list-structure",
+      "intent": "defect",
+      "scenario": "The definition term is outside a description list.",
+      "mode": "context",
+      "prerequisites": "HTML must be available.",
+      "expected": {
+        "status": "fail",
+        "advisory": false,
+        "evidence": {
+          "/details/total": 1,
+          "/details/issues/0/problem": "orphan-definition"
+        }
+      },
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><title>Parcel desk</title></head><body><main><dt>Unowned term</dt></main></body></html>"
+      }
+    },
+    {
+      "case_id": "a11y-duplicate-id.duplicate-across-inline-svg",
+      "rule_id": "a11y-duplicate-id",
+      "intent": "defect",
+      "scenario": "An inline SVG shares the document tree with the HTML element carrying the same ID.",
+      "mode": "context",
+      "prerequisites": "HTML must be available.",
+      "expected": {
+        "status": "warn",
+        "advisory": false,
+        "evidence": {
+          "/details/duplicates/0/id": "route",
+          "/details/duplicates/0/referenced": false,
+          "/details/duplicates/0/svgInternal": false
+        }
+      },
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><title>Parcel desk</title></head><body><p id=\"route\">Routes</p><svg id=\"route\" role=\"img\"><title>Route map</title></svg></body></html>"
+      }
+    },
+    {
+      "case_id": "a11y-aria-valid.invalid-boolean-property",
+      "rule_id": "a11y-aria-valid",
+      "intent": "defect",
+      "scenario": "The property aria-hidden expects true, false, or its undefined state. The string maybe is outside that vocabulary.",
+      "mode": "context",
+      "prerequisites": "HTML must be available.",
+      "expected": {
+        "status": "fail",
+        "advisory": false,
+        "evidence": {
+          "/details/total": 1,
+          "/details/issues/0/problem": "invalid-value",
+          "/details/issues/0/detail": "aria-hidden=\"maybe\""
+        }
+      },
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><title>Parcel desk</title></head><body><div aria-hidden=\"maybe\">Parcel guidance</div></body></html>"
+      }
+    },
+    {
+      "case_id": "a11y-aria-hidden-focusable.disabled-button",
+      "rule_id": "a11y-aria-hidden-focusable",
+      "intent": "healthy",
+      "scenario": "The source exposes no sequential keyboard focus for the control.",
+      "mode": "context",
+      "prerequisites": "HTML must be available.",
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/issues": []
+        }
+      },
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><title>Parcel desk</title></head><body><div aria-hidden=\"true\"><button disabled>Send</button></div></body></html>"
+      }
+    },
+    {
+      "case_id": "a11y-aria-hidden-focusable.hidden-focus-target",
+      "rule_id": "a11y-aria-hidden-focusable",
+      "intent": "healthy",
+      "scenario": "The source exposes no sequential keyboard focus for the control.",
+      "mode": "context",
+      "prerequisites": "HTML must be available.",
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/issues": []
+        }
+      },
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><title>Parcel desk</title></head><body><div aria-hidden=\"true\"><div hidden><button>Send</button></div></div></body></html>"
+      }
+    },
+    {
+      "case_id": "a11y-aria-hidden-focusable.negative-tabindex",
+      "rule_id": "a11y-aria-hidden-focusable",
+      "intent": "healthy",
+      "scenario": "The source exposes no sequential keyboard focus for the control.",
+      "mode": "context",
+      "prerequisites": "HTML must be available.",
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/issues": []
+        }
+      },
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><title>Parcel desk</title></head><body><div aria-hidden=\"true\"><button tabindex=\"-1\">Send</button></div></body></html>"
+      }
+    },
+    {
+      "case_id": "a11y-aria-hidden-focusable.directly-hidden-button",
+      "rule_id": "a11y-aria-hidden-focusable",
+      "intent": "defect",
+      "scenario": "The native button itself takes keyboard focus and its aria-hidden hides that same node from accessibility APIs.",
+      "mode": "context",
+      "prerequisites": "HTML must be available.",
+      "expected": {
+        "status": "fail",
+        "advisory": false,
+        "evidence": {
+          "/details/issues/0/problem": "focusable-self"
+        }
+      },
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><title>Parcel desk</title></head><body><button aria-hidden=\"true\">Send</button></body></html>"
+      }
+    },
+    {
+      "case_id": "a11y-presentation-role-conflict.native-focusable-link",
+      "rule_id": "a11y-presentation-role-conflict",
+      "intent": "defect",
+      "scenario": "The link is focusable without an explicit tabindex, so its requested presentation role is ignored.",
+      "mode": "context",
+      "prerequisites": "HTML must be available.",
+      "expected": {
+        "status": "warn",
+        "advisory": false,
+        "evidence": {
+          "/details/conflicts/0/tag": "a",
+          "/details/conflicts/0/reason": "natively focusable"
+        }
+      },
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><title>Parcel desk</title></head><body><a href=\"/parcel\" role=\"presentation\">Parcel route</a></body></html>"
+      }
+    },
+    {
+      "case_id": "a11y-valid-lang-element.explicit-unknown",
+      "rule_id": "a11y-valid-lang-element",
+      "intent": "healthy",
+      "scenario": "HTML defines the empty language attribute as explicitly unknown rather than malformed.",
+      "mode": "context",
+      "prerequisites": "HTML must be available.",
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/total": 1,
+          "/details/invalid": []
+        }
+      },
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><title>Parcel desk</title></head><body><p lang=\"\">Language is unknown.</p></body></html>"
+      }
+    },
+    {
+      "case_id": "a11y-valid-lang-element.bcp47-private-use",
+      "rule_id": "a11y-valid-lang-element",
+      "intent": "healthy",
+      "scenario": "A private-use-only BCP 47 tag is structurally valid.",
+      "mode": "context",
+      "prerequisites": "HTML must be available.",
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/total": 1,
+          "/details/invalid": []
+        }
+      },
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><title>Parcel desk</title></head><body><p lang=\"x-parcel\">Language uses an internal tag.</p></body></html>"
+      }
+    },
+    {
+      "case_id": "a11y-label-name-mismatch.referenced-label-overrides-inline-label",
+      "rule_id": "a11y-label-name-mismatch",
+      "intent": "defect",
+      "scenario": "A referenced name takes precedence over the explicit aria-label matching the visible button label.",
+      "mode": "context",
+      "prerequisites": "HTML must be available.",
+      "expected": {
+        "status": "warn",
+        "advisory": false,
+        "evidence": {
+          "/details/mismatched/0/visible": "Track parcel",
+          "/details/mismatched/0/accessible": "Discard parcel"
+        }
+      },
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><title>Parcel desk</title></head><body><span id=\"name\">Discard parcel</span><button aria-label=\"Track parcel\" aria-labelledby=\"name\">Track parcel</button></body></html>"
+      }
+    },
+    {
+      "case_id": "a11y-autocomplete.telephone-national",
+      "rule_id": "a11y-autocomplete",
+      "intent": "healthy",
+      "scenario": "The national telephone number is identified by its standard autocomplete token.",
+      "mode": "context",
+      "prerequisites": "HTML must be available.",
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/missing": []
+        }
+      },
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><title>Parcel desk</title></head><body><input type=\"tel\" name=\"phone\" autocomplete=\"shipping tel-national\"></body></html>"
+      }
+    },
+    {
+      "case_id": "a11y-aria-required.menu-checkbox-only",
+      "rule_id": "a11y-aria-required",
+      "intent": "healthy",
+      "scenario": "The explicit menu owns a menuitemcheckbox, an allowed menu child role.",
+      "mode": "context",
+      "prerequisites": "HTML must be available.",
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/issues": []
+        }
+      },
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><title>Parcel desk</title></head><body><div role=\"menu\" aria-label=\"Parcel settings\"><div role=\"menuitemcheckbox\" aria-checked=\"true\">Alerts</div></div></body></html>"
+      }
+    },
+    {
+      "case_id": "a11y-aria-required.implicit-list-container",
+      "rule_id": "a11y-aria-required",
+      "intent": "healthy",
+      "scenario": "An ordinary HTML list supplies the required context for its explicit listitem child.",
+      "mode": "context",
+      "prerequisites": "HTML must be available.",
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/issues": []
+        }
+      },
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><title>Parcel desk</title></head><body><ul><li role=\"listitem\">First parcel</li></ul></body></html>"
+      }
+    },
+    {
+      "case_id": "a11y-video-captions.unrelated-transcript",
+      "rule_id": "a11y-video-captions",
+      "intent": "defect",
+      "scenario": "An audio transcript elsewhere on the page does not supply evidence for the separate video.",
+      "mode": "context",
+      "prerequisites": "HTML must be available.",
+      "expected": {
+        "status": "warn",
+        "advisory": false,
+        "evidence": {
+          "/details/totalMedia": 2,
+          "/details/validMedia": 1,
+          "/details/issues/0/video": "workshop"
+        }
+      },
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><title>Parcel workshop</title></head><body><video id=\"workshop\" src=\"/workshop.webm\"></video><section><audio id=\"interview\" src=\"/interview.ogg\"></audio><a href=\"/transcript-interview\">Interview transcript</a></section></body></html>"
+      }
+    },
+    {
+      "case_id": "a11y-skip-link.redirected-entry",
+      "rule_id": "a11y-skip-link",
+      "intent": "healthy",
+      "mode": "http",
+      "scenario": "A skip link resolves against the final document after a real entry redirect.",
+      "prerequisites": "An auditable HTML page and known document link base.",
+      "input": {
+        "route": "/old",
+        "routes": {
+          "/old": {
+            "status": 301,
+            "headers": [
+              [
+                "Location",
+                "/guide"
+              ]
+            ]
+          },
+          "/guide": {
+            "body": "<!doctype html><html lang=en><head><title>Field guide</title></head><body><a href=\"#main\">Skip to content</a><nav><a href=\"/routes\">Routes</a></nav><main id=\"main\">Guide</main></body></html>"
+          }
+        }
+      },
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/skipLink/href": "#main"
+        }
+      }
+    },
+    {
+      "case_id": "a11y-skip-link.base-moves-fragment",
+      "rule_id": "a11y-skip-link",
+      "intent": "defect",
+      "mode": "context",
+      "scenario": "The same-looking fragment resolves to a different page under an explicit base URL.",
+      "prerequisites": "An auditable HTML page and known document link base.",
+      "input": {
+        "url": "https://example.test/guide",
+        "html": "<!doctype html><html lang=en><head><title>Field guide</title><base href=\"/other/\"></head><body><a href=\"#main\">Skip to content</a><nav><a href=\"/routes\">Routes</a></nav><main id=\"main\">Guide</main></body></html>"
+      },
+      "expected": {
+        "status": "warn",
+        "advisory": false,
+        "evidence": {
+          "/details/hasMainLandmark": true
+        }
+      }
+    },
+    {
+      "case_id": "a11y-identical-links-purpose.base-aligns-destinations",
+      "rule_id": "a11y-identical-links-purpose",
+      "intent": "healthy",
+      "mode": "context",
+      "scenario": "The base URL resolves two differently authored links to the same page.",
+      "prerequisites": "An auditable HTML page and known document link base.",
+      "input": {
+        "url": "https://example.test/guide",
+        "html": "<!doctype html><html lang=en><head><title>Field guide</title><base href=\"/library/\"></head><body><a href=\"catalog\">Catalog</a><a href=\"/library/catalog\">Catalog</a></body></html>"
+      },
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/ambiguous": []
+        }
+      }
+    },
+    {
+      "case_id": "a11y-skip-link.body-base-moves-fragment",
+      "rule_id": "a11y-skip-link",
+      "intent": "defect",
+      "scenario": "A malformed base tag in body still alters the browser-effective base URL. The fragment now points outside the document.",
+      "mode": "context",
+      "prerequisites": "The HTML parser constructs the document tree and the first HTML base href applies.",
+      "input": {
+        "url": "https://example.test/guide",
+        "html": "<!doctype html><head><title>Field guide</title></head><body><base href=\"/other/\"><a href=\"#main\">Skip to content</a><nav><a href=\"/routes\">Routes</a></nav><main id=\"main\">Guide</main></body>"
+      },
+      "expected": {
+        "status": "warn",
+        "advisory": false,
+        "evidence": {
+          "/details/hasMainLandmark": true
+        }
+      }
+    },
+    {
+      "case_id": "a11y-identical-links-purpose.base-turns-fragment-into-other-page",
+      "rule_id": "a11y-identical-links-purpose",
+      "intent": "defect",
+      "scenario": "A fragment-only source link resolves to a second document when the effective base differs. Its name conflicts with a link to the audited guide.",
+      "mode": "context",
+      "prerequisites": "The HTML parser constructs the document tree and the first HTML base href applies.",
+      "input": {
+        "url": "https://example.test/guide",
+        "html": "<!doctype html><head><title>Field guide</title><base href=\"/other/\"></head><body><a href=\"#map\">Map</a><a href=\"/guide\">Map</a></body>"
+      },
+      "expected": {
+        "status": "warn",
+        "advisory": false,
+        "evidence": {
+          "/details/ambiguous/0/destinations": [
+            "https://example.test/other/",
+            "https://example.test/guide"
+          ]
         }
       }
     }

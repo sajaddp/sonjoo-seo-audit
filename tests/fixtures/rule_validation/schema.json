@@ -53,7 +53,13 @@
       "review": {
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
-        "note": "Cases use each supported serialization and empty markup. Google accepts each serialization. The JSON-LD preference is Sonjoo policy."
+        "note": "Cases use each supported serialization and empty markup. Google accepts each serialization. The JSON-LD preference is Sonjoo policy.",
+        "case_ids": [
+          "schema-present.jsonld",
+          "schema-present.microdata-only",
+          "schema-present.none",
+          "schema-present.rdfa-only"
+        ]
       }
     },
     {
@@ -116,7 +122,13 @@
       "review": {
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
-        "note": "A trailing comma violates the RFC 8259 grammar. Mixed scripts and absent markup exercise partial validation and applicability."
+        "note": "A trailing comma violates the RFC 8259 grammar. Mixed scripts and absent markup exercise partial validation and applicability.",
+        "case_ids": [
+          "schema-valid.mixed",
+          "schema-valid.no-jsonld",
+          "schema-valid.trailing-comma",
+          "schema-valid.valid-json"
+        ]
       }
     },
     {
@@ -173,7 +185,15 @@
       "review": {
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
-        "note": "Ordinary nodes, top-level arrays, and graph nodes contain explicit types in the independent fixtures. Separate untyped and mixed cases confirm classifications."
+        "note": "Ordinary nodes, top-level arrays, and graph nodes contain explicit types in the independent fixtures. Separate untyped and mixed cases confirm classifications.",
+        "case_ids": [
+          "schema-type.mixed-type",
+          "schema-type.no-jsonld",
+          "schema-type.typed",
+          "schema-type.typed-array",
+          "schema-type.typed-graph",
+          "schema-type.untyped"
+        ]
       }
     },
     {
@@ -236,7 +256,15 @@
       "review": {
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
-        "note": "Null headline activates the local Article requirement. Removing image isolates the recommendation, and unknown node types do not acquire a profile."
+        "note": "Null headline activates the local Article requirement. Removing image isolates the recommendation, and unknown node types do not acquire a profile.",
+        "case_ids": [
+          "schema-required-fields.array-profile",
+          "schema-required-fields.article-profile",
+          "schema-required-fields.no-jsonld",
+          "schema-required-fields.null-required",
+          "schema-required-fields.recommended-image",
+          "schema-required-fields.unknown-profile"
+        ]
       }
     },
     {
@@ -293,7 +321,13 @@
       "review": {
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
-        "note": "Complete markup, absent publication date, and a plain-string author map independently to the specified local profile severities."
+        "note": "Complete markup, absent publication date, and a plain-string author map independently to the specified local profile severities.",
+        "case_ids": [
+          "schema-article.complete",
+          "schema-article.no-article",
+          "schema-article.no-publication-date",
+          "schema-article.plain-author"
+        ]
       }
     },
     {
@@ -351,7 +385,16 @@
       "review": {
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
-        "note": "The published two-item minimum is bracketed by one, two, and three ordered items. Root and non-root omission verify the separate Sonjoo scope."
+        "note": "The published two-item minimum is bracketed by one, two, and three ordered items. Root and non-root omission verify the separate Sonjoo scope.",
+        "case_ids": [
+          "schema-breadcrumb.home",
+          "schema-breadcrumb.no-list",
+          "schema-breadcrumb.nonhome-missing",
+          "schema-breadcrumb.trail-1",
+          "schema-breadcrumb.trail-2",
+          "schema-breadcrumb.trail-3",
+          "schema-breadcrumb.two-items"
+        ]
       }
     },
     {
@@ -406,7 +449,12 @@
       "review": {
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
-        "note": "The authored FAQ question and answer isolate a valid declaration from an empty accepted answer. The scope concerns authored shape."
+        "note": "The authored FAQ question and answer isolate a valid declaration from an empty accepted answer. The scope concerns authored shape.",
+        "case_ids": [
+          "schema-faq.complete-faq",
+          "schema-faq.empty-answer",
+          "schema-faq.untagged"
+        ]
       }
     },
     {
@@ -463,7 +511,13 @@
       "review": {
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
-        "note": "The control includes PostalAddress and paired coordinates. Cases independently remove address and longitude to establish different severities."
+        "note": "The control includes PostalAddress and paired coordinates. Cases independently remove address and longitude to establish different severities.",
+        "case_ids": [
+          "schema-local-business.location",
+          "schema-local-business.no-address",
+          "schema-local-business.no-location-markup",
+          "schema-local-business.no-longitude"
+        ]
       }
     },
     {
@@ -518,7 +572,13 @@
       "review": {
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
-        "note": "Google publishes recommended Organization properties. Tests use the specific Sonjoo identity field and absolute-logo preferences."
+        "note": "Google publishes recommended Organization properties. Tests use the specific Sonjoo identity field and absolute-logo preferences.",
+        "case_ids": [
+          "schema-organization.identified",
+          "schema-organization.logo-relative",
+          "schema-organization.name-absent",
+          "schema-organization.no-organization"
+        ]
       }
     },
     {
@@ -575,7 +635,13 @@
       "review": {
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
-        "note": "The fixture explicitly supplies merchant price, currency, and availability, then removes currency and recommended SKU separately."
+        "note": "The fixture explicitly supplies merchant price, currency, and availability, then removes currency and recommended SKU separately.",
+        "case_ids": [
+          "schema-product.merchant-offer",
+          "schema-product.no-currency",
+          "schema-product.no-product",
+          "schema-product.no-sku"
+        ]
       }
     },
     {
@@ -632,7 +698,13 @@
       "review": {
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
-        "note": "The authored review and aggregate rating values independently isolate an omitted rating and a default scale warning."
+        "note": "The authored review and aggregate rating values independently isolate an omitted rating and a default scale warning.",
+        "case_ids": [
+          "schema-review.book-review",
+          "schema-review.default-scale",
+          "schema-review.no-ratings",
+          "schema-review.no-value"
+        ]
       }
     },
     {
@@ -689,7 +761,13 @@
       "review": {
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
-        "note": "The control supplies authored VideoObject fields and independently removes a thumbnail or supplies a prose duration."
+        "note": "The control supplies authored VideoObject fields and independently removes a thumbnail or supplies a prose duration.",
+        "case_ids": [
+          "schema-video.complete",
+          "schema-video.no-thumbnail",
+          "schema-video.no-video",
+          "schema-video.wrong-duration"
+        ]
       }
     },
     {
@@ -756,7 +834,14 @@
       "review": {
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
-        "note": "The fixtures preserve the distinction between current WebSite identification and optional SearchAction vocabulary, with homepage scope explicit."
+        "note": "The fixtures preserve the distinction between current WebSite identification and optional SearchAction vocabulary, with homepage scope explicit.",
+        "case_ids": [
+          "schema-website-search.action-missing-target",
+          "schema-website-search.subpage",
+          "schema-website-search.web-site",
+          "schema-website-search.website-missing",
+          "schema-website-search.well-formed-action"
+        ]
       }
     },
     {
@@ -811,7 +896,13 @@
       "review": {
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
-        "note": "JSON-LD permits relative identifiers. The fixtures exercise the Sonjoo portability recommendation for stable absolute identifiers."
+        "note": "JSON-LD permits relative identifiers. The fixtures exercise the Sonjoo portability recommendation for stable absolute identifiers.",
+        "case_ids": [
+          "schema-entity-id.no-identifier",
+          "schema-entity-id.plain",
+          "schema-entity-id.short-identifier",
+          "schema-entity-id.stable-identifier"
+        ]
       }
     },
     {
@@ -866,7 +957,13 @@
       "review": {
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
-        "note": "The rating value appears only in JSON-LD for one negative and appears in ordinary text on the operational route. Message assertions identify the separate policy signals."
+        "note": "The rating value appears only in JSON-LD for one negative and appears in ordinary text on the operational route. Message assertions identify the separate policy signals.",
+        "case_ids": [
+          "schema-rating-scope.hidden-rating",
+          "schema-rating-scope.no-rating",
+          "schema-rating-scope.privacy-page",
+          "schema-rating-scope.visible"
+        ]
       }
     },
     {
@@ -924,7 +1021,13 @@
       "review": {
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
-        "note": "Two locally crawled pages retain one identifier and supply equal or competing logo URLs. The warning concerns observed data representations."
+        "note": "Two locally crawled pages retain one identifier and supply equal or competing logo URLs. The warning concerns observed data representations.",
+        "case_ids": [
+          "schema-entity-conflict.competing-logo",
+          "schema-entity-conflict.no-structured-data",
+          "schema-entity-conflict.single-page",
+          "schema-entity-conflict.stable-identity"
+        ]
       }
     },
     {
@@ -982,7 +1085,14 @@
       "review": {
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
-        "note": "The crawl distinguishes an unresolved identifier from both a separate page declaration and an inline publisher object with its own fields. JSON-LD permits a node description without an explicit type."
+        "note": "The crawl distinguishes an unresolved identifier from both a separate page declaration and an inline publisher object with its own fields. JSON-LD permits a node description without an explicit type.",
+        "case_ids": [
+          "schema-entity-dangling.declared-publisher",
+          "schema-entity-dangling.inline-untyped-publisher",
+          "schema-entity-dangling.no-structured-data",
+          "schema-entity-dangling.single-page",
+          "schema-entity-dangling.undeclared-publisher"
+        ]
       }
     },
     {
@@ -1040,7 +1150,14 @@
       "review": {
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
-        "note": "Separate pages assign Organization and Person to one identifier. An intentional array of compatible types serves as the negative control."
+        "note": "Separate pages assign Organization and Person to one identifier. An intentional array of compatible types serves as the negative control.",
+        "case_ids": [
+          "schema-entity-type-drift.both-organizations",
+          "schema-entity-type-drift.intentional-multiple-types",
+          "schema-entity-type-drift.no-structured-data",
+          "schema-entity-type-drift.org-person",
+          "schema-entity-type-drift.single-page"
+        ]
       }
     },
     {
@@ -1098,7 +1215,13 @@
       "review": {
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
-        "note": "The local crawl deliberately varies the entity IDs while retaining a Persian name containing ZWNJ. The warning calls for disambiguation."
+        "note": "The local crawl deliberately varies the entity IDs while retaining a Persian name containing ZWNJ. The warning calls for disambiguation.",
+        "case_ids": [
+          "schema-entity-split.no-structured-data",
+          "schema-entity-split.single-page",
+          "schema-entity-split.unicode-one-id",
+          "schema-entity-split.unicode-two-ids"
+        ]
       }
     }
   ],

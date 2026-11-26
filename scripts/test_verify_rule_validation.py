@@ -51,7 +51,8 @@ class GateTests(unittest.TestCase):
             },
             'binary_defect_statuses': ['fail'],
             'review': {'reviewer': 'fixture reviewer', 'date': '2026-11-26',
-                       'note': 'Reviewed source and independent labels.'},
+                       'note': 'Reviewed source and independent labels.',
+                       'case_ids': [f'{RULE}.healthy', f'{RULE}.defect']},
         }
         self.scenarios = [self.scenario('healthy', 'pass', True), self.scenario('defect', 'fail', False)]
         self.inventory = {
@@ -125,9 +126,16 @@ class GateTests(unittest.TestCase):
     def test_missing_outcome_for_reviewed_rule_blocks_incremental_coverage(self):
         self.inventory['cases'].pop()
         self.modes['context']['results'].pop()
+        self.contract['review']['case_ids'].remove(f'{RULE}.defect')
         status, report = self.verify('--allow-incomplete')
         self.assertEqual(status, 1)
         self.assertEqual(report['rules'][RULE]['missing_requirements'], ['defect [fail]'])
+
+    def test_removing_a_reviewed_scenario_fails_even_if_its_outcome_remains(self):
+        self.contract['review']['case_ids'].append(f'{RULE}.another-defect')
+        status, report = self.verify()
+        self.assertEqual(status, 1)
+        self.assertIn('reviewed scenario list differs', report['error'])
 
     def test_unknown_rule_id_is_invalid(self):
         self.contract['rule_id'] = 'other-rule'

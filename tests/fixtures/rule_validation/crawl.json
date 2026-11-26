@@ -4,7 +4,7 @@
   "contracts": [
     {
       "rule_id": "crawl-schema-noindex-conflict",
-      "behavior": "Flag a page that advertises rich results structured data and instructs Google to exclude it from search.",
+      "behavior": "Flag a noindex directive alongside recognized Schema.org types that may be used in structured search features, without deciding eligibility.",
       "evidence": "Detected schema type and applicable noindex flag.",
       "page_types": "Pages within the declared sitemap, document or crawl scope",
       "prerequisites": "The fixture supplies the relevant parsed documents and explicitly stated collection state.",
@@ -54,7 +54,23 @@
       },
       "binary_defect_statuses": [
         "fail"
-      ]
+      ],
+      "policy": "A recognized type declaration and a noindex directive fail the Sonjoo consistency check. This inventories declarations and does not determine Google eligibility, whether a specific search feature is active, or whether an intentional exclusion is wrong.",
+      "review": {
+        "reviewer": "Independent crawl standards reviewer",
+        "date": "2026-11-26",
+        "note": "Checked Google structured-data access guidance and the distinction between recognized markup and actual feature eligibility. The graph case checks accessible types inside nested JSON-LD; an unrelated vocabulary URL cannot create this conflict.",
+        "case_ids": [
+          "crawl-schema-noindex-conflict.array-node",
+          "crawl-schema-noindex-conflict.foreign-vocabulary",
+          "crawl-schema-noindex-conflict.graph-node",
+          "crawl-schema-noindex-conflict.indexable",
+          "crawl-schema-noindex-conflict.noindex-header",
+          "crawl-schema-noindex-conflict.noindexed",
+          "crawl-schema-noindex-conflict.none-alias",
+          "crawl-schema-noindex-conflict.nongoogle-scope"
+        ]
+      }
     },
     {
       "rule_id": "crawl-pagination-canonical",
@@ -90,7 +106,8 @@
         },
         "boundary": {
           "outcomes": [
-            "warn"
+            "warn",
+            "pass"
           ]
         },
         "not-applicable": {
@@ -106,11 +123,25 @@
       "binary_defect_statuses": [
         "warn",
         "fail"
-      ]
+      ],
+      "review": {
+        "reviewer": "Independent crawl standards reviewer",
+        "date": "2026-11-26",
+        "note": "Checked Google's pagination guidance and RFC 6596. Relative self-canonical and HTTP Link headers exercise equivalent positive declarations, while canonicalizing later content to page one produces the conflict.",
+        "case_ids": [
+          "crawl-pagination-canonical.first",
+          "crawl-pagination-canonical.header-self",
+          "crawl-pagination-canonical.later",
+          "crawl-pagination-canonical.not-a-series",
+          "crawl-pagination-canonical.omitted",
+          "crawl-pagination-canonical.relative-self",
+          "crawl-pagination-canonical.self"
+        ]
+      }
     },
     {
       "rule_id": "crawl-pagination-broken",
-      "behavior": "Check syntax of pagination link targets without assuming their remote status.",
+      "behavior": "Check whether authored pagination links resolve to HTTP(S) page destinations without assuming how those URLs respond.",
       "evidence": "Relation, source href and resolved target, or invalid URL.",
       "page_types": "Pages within the declared sitemap, document or crawl scope",
       "prerequisites": "The fixture supplies the relevant parsed documents and explicitly stated collection state.",
@@ -147,7 +178,10 @@
           ]
         },
         "boundary": {
-          "exemption": "No numeric cutoff or additional boundary beyond the two signal states."
+          "outcomes": [
+            "pass",
+            "fail"
+          ]
         },
         "not-applicable": {
           "outcomes": [
@@ -161,7 +195,21 @@
       "policy": "This check resolves the HTML link. It identifies malformed destinations and does not assert that a reachable URL returned a successful response.",
       "binary_defect_statuses": [
         "fail"
-      ]
+      ],
+      "review": {
+        "reviewer": "Independent crawl standards reviewer",
+        "date": "2026-11-26",
+        "note": "Checked HTTP final response classes and resolution of pagination targets. Missing 404, chunked crawl reachability, and unavailable targets have separate expectations; absent declarations do not create a fetch defect.",
+        "case_ids": [
+          "crawl-pagination-broken.case-insensitive-rel",
+          "crawl-pagination-broken.fragment-only",
+          "crawl-pagination-broken.malformed",
+          "crawl-pagination-broken.no-links",
+          "crawl-pagination-broken.non-web",
+          "crawl-pagination-broken.valid",
+          "crawl-pagination-broken.zero-length"
+        ]
+      }
     },
     {
       "rule_id": "crawl-pagination-loop",
@@ -202,7 +250,10 @@
           ]
         },
         "boundary": {
-          "exemption": "No numeric cutoff or additional boundary beyond the two signal states."
+          "outcomes": [
+            "pass",
+            "fail"
+          ]
         },
         "not-applicable": {
           "outcomes": [
@@ -216,7 +267,20 @@
       "policy": "The document-level rule observes direct self-links. It does not infer cycles through uncrawled pages.",
       "binary_defect_statuses": [
         "fail"
-      ]
+      ],
+      "review": {
+        "reviewer": "Independent crawl standards reviewer",
+        "date": "2026-11-26",
+        "note": "Checked WHATWG URL resolution and rel-token semantics. A resolved self-reference and paths returning to a previously visited page exercise distinct loop controls.",
+        "case_ids": [
+          "crawl-pagination-loop.next",
+          "crawl-pagination-loop.next-self",
+          "crawl-pagination-loop.none",
+          "crawl-pagination-loop.path-case",
+          "crawl-pagination-loop.path-slash",
+          "crawl-pagination-loop.same-document-fragment"
+        ]
+      }
     },
     {
       "rule_id": "crawl-pagination-sequence",
@@ -275,7 +339,12 @@
       "review": {
         "reviewer": "coverage_ci",
         "date": "2026-11-26",
-        "note": "Reviewed pagination link semantics and fixture URLs. Matching previous and next destinations conflict, distinct previous and next destinations do not, and a one-direction page cannot establish a conflict."
+        "note": "Reviewed pagination link semantics and fixture URLs. Matching previous and next destinations conflict, distinct previous and next destinations do not, and a one-direction page cannot establish a conflict.",
+        "case_ids": [
+          "crawl-pagination-sequence.first-page",
+          "crawl-pagination-sequence.previous-1",
+          "crawl-pagination-sequence.previous-3"
+        ]
       }
     },
     {
@@ -318,7 +387,8 @@
         },
         "boundary": {
           "outcomes": [
-            "warn"
+            "warn",
+            "pass"
           ]
         },
         "not-applicable": {
@@ -333,7 +403,19 @@
       "policy": "Intentional exclusions are possible, so report this conflict as a warning.",
       "binary_defect_statuses": [
         "warn"
-      ]
+      ],
+      "review": {
+        "reviewer": "Independent crawl standards reviewer",
+        "date": "2026-11-26",
+        "note": "Checked Google robots documentation; explicit noindex on a retrieved next page is separated from failed retrieval and from an indexable destination.",
+        "case_ids": [
+          "crawl-pagination-noindex.generic-none",
+          "crawl-pagination-noindex.googlebot",
+          "crawl-pagination-noindex.image-preview-none",
+          "crawl-pagination-noindex.none",
+          "crawl-pagination-noindex.plain"
+        ]
+      }
     },
     {
       "rule_id": "crawl-pagination-orphaned",
@@ -392,7 +474,12 @@
       "review": {
         "reviewer": "coverage_ci",
         "date": "2026-11-26",
-        "note": "Reviewed the documented URL-pattern heuristic and optional relationship signals. The fixtures distinguish a linked page-number URL, the same pattern without relationships, and an ordinary article."
+        "note": "Reviewed the documented URL-pattern heuristic and optional relationship signals. The fixtures distinguish a linked page-number URL, the same pattern without relationships, and an ordinary article.",
+        "case_ids": [
+          "crawl-pagination-orphaned.article",
+          "crawl-pagination-orphaned.missing",
+          "crawl-pagination-orphaned.related"
+        ]
       }
     },
     {
@@ -452,7 +539,21 @@
       "policy": "The rule reports candidate block patterns. It does not infer whether the page actually uses matching assets or whether a narrower Allow rule applies.",
       "binary_defect_statuses": [
         "warn"
-      ]
+      ],
+      "review": {
+        "reviewer": "Independent crawl standards reviewer",
+        "date": "2026-11-26",
+        "note": "Checked RFC 9309 longest matching rule and Google render-resource guidance. Tested matching Allow precedence, a denied script, and exclusion of unrelated agents or resources outside the robots policy origin.",
+        "case_ids": [
+          "crawl-blocked-resources.asset-folder",
+          "crawl-blocked-resources.content-only",
+          "crawl-blocked-resources.empty-collected-robots",
+          "crawl-blocked-resources.no-policy",
+          "crawl-blocked-resources.shared-crawler-group",
+          "crawl-blocked-resources.suffix",
+          "crawl-blocked-resources.unrelated-agent"
+        ]
+      }
     },
     {
       "rule_id": "crawl-blocked-images",
@@ -493,7 +594,9 @@
           ]
         },
         "not-applicable": {
-          "exemption": "The check applies to every page within the stated scope."
+          "outcomes": [
+            "pass"
+          ]
         },
         "unavailable": {
           "outcomes": [
@@ -503,7 +606,22 @@
       },
       "binary_defect_statuses": [
         "fail"
-      ]
+      ],
+      "review": {
+        "reviewer": "Independent crawl standards reviewer",
+        "date": "2026-11-26",
+        "note": "Checked Google image robots guidance and REP specificity. An image denied by the applicable rule is a distinct positive detection from an allowed image or an inaccessible policy.",
+        "case_ids": [
+          "crawl-blocked-images.allow-override",
+          "crawl-blocked-images.allowed",
+          "crawl-blocked-images.blocked",
+          "crawl-blocked-images.empty-collected-robots",
+          "crawl-blocked-images.image-agent-group",
+          "crawl-blocked-images.no-image-document",
+          "crawl-blocked-images.no-policy",
+          "crawl-blocked-images.other-origin"
+        ]
+      }
     },
     {
       "rule_id": "crawl-crawl-delay",
@@ -558,10 +676,29 @@
           ]
         }
       },
-      "policy": "Sonjoo warns above 10 seconds for applicable wildcard or major crawler groups. Crawl-delay is not part of RFC 9309 and Google ignores it.",
+      "policy": "Sonjoo reports the highest finite nonnegative Crawl-delay advertised for wildcard, Googlebot or Bingbot. Values above 10 seconds warn. Crawl-delay is outside RFC 9309 and Google does not honor it.",
       "binary_defect_statuses": [
         "warn"
-      ]
+      ],
+      "review": {
+        "reviewer": "Independent crawl standards reviewer",
+        "date": "2026-11-26",
+        "note": "Checked Google documentation excluding crawl-delay and the rule's explicit compatibility policy. Zero, decimal, malformed, and highest valid configured delay are distinct cases.",
+        "case_ids": [
+          "crawl-crawl-delay.commented-delay",
+          "crawl-crawl-delay.empty-collected-robots",
+          "crawl-crawl-delay.fraction-above",
+          "crawl-crawl-delay.fraction-below",
+          "crawl-crawl-delay.invalid-negative",
+          "crawl-crawl-delay.invalid-text",
+          "crawl-crawl-delay.later-supported-group",
+          "crawl-crawl-delay.no-policy",
+          "crawl-crawl-delay.seconds-1",
+          "crawl-crawl-delay.seconds-10",
+          "crawl-crawl-delay.seconds-11",
+          "crawl-crawl-delay.seconds-9"
+        ]
+      }
     },
     {
       "rule_id": "crawl-sitemap-in-robotstxt",
@@ -598,7 +735,8 @@
         },
         "boundary": {
           "outcomes": [
-            "warn"
+            "warn",
+            "pass"
           ]
         },
         "not-applicable": {
@@ -613,7 +751,20 @@
       "policy": "Advertise sitemaps for discoverability where useful. This is optional and submission via other mechanisms remains possible.",
       "binary_defect_statuses": [
         "warn"
-      ]
+      ],
+      "review": {
+        "reviewer": "Independent crawl standards reviewer",
+        "date": "2026-11-26",
+        "note": "Checked sitemap protocol requirements for absolute Sitemap declarations, plus robots comment syntax. Covered relative and non-web origins, ordinary HTTPS declarations, and a declaration preceding an inline comment.",
+        "case_ids": [
+          "crawl-sitemap-in-robotstxt.absolute-with-comment",
+          "crawl-sitemap-in-robotstxt.advertised",
+          "crawl-sitemap-in-robotstxt.empty-collected-robots",
+          "crawl-sitemap-in-robotstxt.no-policy",
+          "crawl-sitemap-in-robotstxt.omitted",
+          "crawl-sitemap-in-robotstxt.relative-location"
+        ]
+      }
     },
     {
       "rule_id": "crawl-indexability-conflict",
@@ -656,7 +807,8 @@
         },
         "boundary": {
           "outcomes": [
-            "warn"
+            "warn",
+            "pass"
           ]
         },
         "not-applicable": {
@@ -671,7 +823,20 @@
       "policy": "A disallow prevents Google from reading noindex. A noindex on an allowed page is a functional configuration.",
       "binary_defect_statuses": [
         "warn"
-      ]
+      ],
+      "review": {
+        "reviewer": "Independent crawl standards reviewer",
+        "date": "2026-11-26",
+        "note": "Checked Google noindex and robots documentation. Scenarios distinguish combined crawl exclusion and indexing directives from either fact independently and from lack of robots evidence.",
+        "case_ids": [
+          "crawl-indexability-conflict.allowed-noindex",
+          "crawl-indexability-conflict.blocked-indexable",
+          "crawl-indexability-conflict.blocked-noindex",
+          "crawl-indexability-conflict.effective-googlebot-winner",
+          "crawl-indexability-conflict.more-specific-allow",
+          "crawl-indexability-conflict.policy-unavailable"
+        ]
+      }
     },
     {
       "rule_id": "crawl-canonical-redirect",
@@ -735,7 +900,17 @@
       "review": {
         "reviewer": "Coverage and technical cross-review",
         "date": "2026-11-26",
-        "note": "The local fixture independently verifies the initial 301 and final 404 response and both observed requests. Chain thresholds remain observable, and a transport failure does not establish a destination status."
+        "note": "The local fixture independently verifies the initial 301 and final 404 response and both observed requests. Chain thresholds remain observable, and a transport failure does not establish a destination status.",
+        "case_ids": [
+          "crawl-canonical-redirect.hops-0",
+          "crawl-canonical-redirect.hops-1",
+          "crawl-canonical-redirect.hops-2",
+          "crawl-canonical-redirect.hops-3",
+          "crawl-canonical-redirect.missing-target",
+          "crawl-canonical-redirect.no-declaration",
+          "crawl-canonical-redirect.redirect-to-error",
+          "crawl-canonical-redirect.target-outside-fixture"
+        ]
       }
     },
     {
@@ -773,7 +948,8 @@
         },
         "boundary": {
           "outcomes": [
-            "warn"
+            "warn",
+            "pass"
           ]
         },
         "not-applicable": {
@@ -781,7 +957,7 @@
         },
         "unavailable": {
           "outcomes": [
-            "warn"
+            "not-measured"
           ]
         }
       },
@@ -789,7 +965,20 @@
       "binary_defect_statuses": [
         "warn",
         "fail"
-      ]
+      ],
+      "review": {
+        "reviewer": "Independent crawl standards reviewer",
+        "date": "2026-11-26",
+        "note": "Checked sitemap protocol host restrictions and its cross-submit guidance. Covered same host, mixed external entries, and external hosting limitations without diagnosing index coverage.",
+        "case_ids": [
+          "crawl-sitemap-domain.one-of-10",
+          "crawl-sitemap-domain.one-of-11",
+          "crawl-sitemap-domain.one-of-9",
+          "crawl-sitemap-domain.same-host",
+          "crawl-sitemap-domain.unavailable",
+          "crawl-sitemap-domain.www-bare-policy"
+        ]
+      }
     },
     {
       "rule_id": "crawl-noindex-in-sitemap",
@@ -840,14 +1029,27 @@
         },
         "unavailable": {
           "outcomes": [
-            "warn"
+            "not-measured"
           ]
         }
       },
       "policy": "A sitemap communicates a preferred indexable set. A noindexed page may be legitimately excluded. URL comparison retains query keys that are in the effective crawl URL scope.",
       "binary_defect_statuses": [
         "fail"
-      ]
+      ],
+      "review": {
+        "reviewer": "Independent crawl standards reviewer",
+        "date": "2026-11-26",
+        "note": "Checked Google sitemap canonical inventory guidance and indexing directives. Constructed inclusion of an observed noindex page, healthy inventory, and non-scoring incomplete evidence as separate outcomes.",
+        "case_ids": [
+          "crawl-noindex-in-sitemap.different-query",
+          "crawl-noindex-in-sitemap.indexable-listed",
+          "crawl-noindex-in-sitemap.inventory-missing",
+          "crawl-noindex-in-sitemap.listed",
+          "crawl-noindex-in-sitemap.partial-inventory",
+          "crawl-noindex-in-sitemap.unlisted"
+        ]
+      }
     },
     {
       "rule_id": "crawl-sitemap-duplicate-urls",
@@ -883,7 +1085,10 @@
           ]
         },
         "boundary": {
-          "exemption": "No numeric cutoff or additional boundary beyond the two signal states."
+          "outcomes": [
+            "pass",
+            "warn"
+          ]
         },
         "not-applicable": {
           "exemption": "The check applies to every page within the stated scope."
@@ -897,7 +1102,21 @@
       "policy": "Repeated entries are a maintenance warning. Cross-document ownership is covered by a separate rule.",
       "binary_defect_statuses": [
         "warn"
-      ]
+      ],
+      "review": {
+        "reviewer": "Independent crawl standards reviewer",
+        "date": "2026-11-26",
+        "note": "Checked RFC 3986 URI equivalence for escaped unreserved characters, and independently verified that slash, query and path-case differences are preserved. Exact and normalized duplicate cases assert duplicate counts.",
+        "case_ids": [
+          "crawl-sitemap-duplicate-urls.case-variants",
+          "crawl-sitemap-duplicate-urls.collected-unique",
+          "crawl-sitemap-duplicate-urls.distinct",
+          "crawl-sitemap-duplicate-urls.duplicate",
+          "crawl-sitemap-duplicate-urls.equivalent-unreserved",
+          "crawl-sitemap-duplicate-urls.no-urls",
+          "crawl-sitemap-duplicate-urls.trailing-slashes"
+        ]
+      }
     },
     {
       "rule_id": "crawl-sitemap-url-limit",
@@ -939,7 +1158,9 @@
           ]
         },
         "not-applicable": {
-          "exemption": "The check applies to every page within the stated scope."
+          "outcomes": [
+            "not-measured"
+          ]
         },
         "unavailable": {
           "outcomes": [
@@ -947,11 +1168,31 @@
           ]
         }
       },
-      "policy": "The protocol caps a file at 50000 entries. Sonjoo reports a warning above 40000 and fails above 50000.",
+      "policy": "The protocol caps a file at 50000 entries. Sonjoo reports a warning above 40000 and fails above 50000. Both ordinary sitemap documents and sitemap index files are subject to the corresponding bound. A partially read inventory cannot establish that the remaining documents satisfy it.",
       "binary_defect_statuses": [
         "warn",
         "fail"
-      ]
+      ],
+      "review": {
+        "reviewer": "Independent crawl standards reviewer",
+        "date": "2026-11-26",
+        "note": "Checked the sitemap protocol limit of 50,000 entries per file and index. The explicit entry-count fixtures cover 49,999, 50,000 and 50,001 and distinguish absent publication.",
+        "case_ids": [
+          "crawl-sitemap-url-limit.children-unavailable",
+          "crawl-sitemap-url-limit.collected-sitemap",
+          "crawl-sitemap-url-limit.entries-100",
+          "crawl-sitemap-url-limit.entries-39999",
+          "crawl-sitemap-url-limit.entries-40000",
+          "crawl-sitemap-url-limit.entries-40001",
+          "crawl-sitemap-url-limit.entries-49999",
+          "crawl-sitemap-url-limit.entries-50000",
+          "crawl-sitemap-url-limit.entries-50001",
+          "crawl-sitemap-url-limit.index-entries-49999",
+          "crawl-sitemap-url-limit.index-entries-50000",
+          "crawl-sitemap-url-limit.index-entries-50001",
+          "crawl-sitemap-url-limit.no-published-sitemap"
+        ]
+      }
     },
     {
       "rule_id": "crawl-sitemap-size-limit",
@@ -993,7 +1234,9 @@
           ]
         },
         "not-applicable": {
-          "exemption": "The check applies to every page within the stated scope."
+          "outcomes": [
+            "not-measured"
+          ]
         },
         "unavailable": {
           "outcomes": [
@@ -1001,11 +1244,30 @@
           ]
         }
       },
-      "policy": "The protocol caps a file at 52428800 uncompressed bytes. Sonjoo reports a warning above 41943040 and fails above 52428800.",
+      "policy": "The protocol caps a file at 52428800 uncompressed bytes. Sonjoo reports a warning above 41943040 and fails above 52428800. Both ordinary sitemap documents and sitemap index files are subject to the corresponding bound. A partially read inventory cannot establish that the remaining documents satisfy it.",
       "binary_defect_statuses": [
         "warn",
         "fail"
-      ]
+      ],
+      "review": {
+        "reviewer": "Independent crawl standards reviewer",
+        "date": "2026-11-26",
+        "note": "Checked the sitemap protocol limit of 52,428,800 uncompressed bytes. Reviewed below/at/above controls and the same authored over-limit payload served as a gzip document and as HTTP content coding.",
+        "case_ids": [
+          "crawl-sitemap-size-limit.children-unavailable",
+          "crawl-sitemap-size-limit.collected-sitemap",
+          "crawl-sitemap-size-limit.http-content-encoding-over-limit",
+          "crawl-sitemap-size-limit.implicit-gzip-over-limit",
+          "crawl-sitemap-size-limit.no-published-sitemap",
+          "crawl-sitemap-size-limit.uncompressed-100",
+          "crawl-sitemap-size-limit.uncompressed-41943039",
+          "crawl-sitemap-size-limit.uncompressed-41943040",
+          "crawl-sitemap-size-limit.uncompressed-41943041",
+          "crawl-sitemap-size-limit.uncompressed-52428799",
+          "crawl-sitemap-size-limit.uncompressed-52428800",
+          "crawl-sitemap-size-limit.uncompressed-52428801"
+        ]
+      }
     },
     {
       "rule_id": "crawl-sitemap-orphan-urls",
@@ -1047,7 +1309,9 @@
           ]
         },
         "boundary": {
-          "exemption": "No numeric cutoff or additional boundary beyond the two signal states."
+          "outcomes": [
+            "warn"
+          ]
         },
         "not-applicable": {
           "exemption": "The check applies to every page within the stated scope."
@@ -1061,7 +1325,18 @@
       "policy": "The finding concerns the observed crawl graph, which may omit other parts of the site. The crawl entry is exempt.",
       "binary_defect_statuses": [
         "warn"
-      ]
+      ],
+      "review": {
+        "reviewer": "Independent crawl standards reviewer",
+        "date": "2026-11-26",
+        "note": "Checked Google crawlable-link guidance and the scoped definition of site inbound links. Sitemap seeds and a page's own self-anchor do not establish an inbound site link.",
+        "case_ids": [
+          "crawl-sitemap-orphan-urls.canonical-and-sitemap",
+          "crawl-sitemap-orphan-urls.linked",
+          "crawl-sitemap-orphan-urls.no-crawl",
+          "crawl-sitemap-orphan-urls.self-link-only"
+        ]
+      }
     },
     {
       "rule_id": "crawl-pagination-isolated",
@@ -1103,7 +1378,9 @@
           ]
         },
         "boundary": {
-          "exemption": "No numeric cutoff or additional boundary beyond the two signal states."
+          "outcomes": [
+            "fail"
+          ]
         },
         "not-applicable": {
           "outcomes": [
@@ -1119,7 +1396,19 @@
       "policy": "The crawl start URL is a seed, so is exempt. Markup and sitemap entries may expose a page without an incoming anchor.",
       "binary_defect_statuses": [
         "fail"
-      ]
+      ],
+      "review": {
+        "reviewer": "Independent crawl standards reviewer",
+        "date": "2026-11-26",
+        "note": "Checked Google pagination linking guidance and audited the explicit actionable inbound-link policy. A nofollow link and a genuine followable inbound link exercise opposite expectations.",
+        "case_ids": [
+          "crawl-pagination-isolated.article",
+          "crawl-pagination-isolated.canonical-and-sitemap",
+          "crawl-pagination-isolated.linked",
+          "crawl-pagination-isolated.no-crawl",
+          "crawl-pagination-isolated.nofollow-anchor"
+        ]
+      }
     },
     {
       "rule_id": "crawl-sitemap-lastmod",
@@ -1181,7 +1470,21 @@
       "review": {
         "reviewer": "coverage_ci",
         "date": "2026-11-26",
-        "note": "Reviewed the Sitemap protocol optional date and Sonjoo thresholds. Verified fixed-time date calculations, valid and malformed values, and the ten-entry and 90-percent uniformity cutoffs."
+        "note": "Reviewed the Sitemap protocol optional date and Sonjoo thresholds. Verified fixed-time date calculations, valid and malformed values, and the ten-entry and 90-percent uniformity cutoffs.",
+        "case_ids": [
+          "crawl-sitemap-lastmod.at-limit",
+          "crawl-sitemap-lastmod.bad-calendar-date",
+          "crawl-sitemap-lastmod.before-limit",
+          "crawl-sitemap-lastmod.future-next-second",
+          "crawl-sitemap-lastmod.missing-optional",
+          "crawl-sitemap-lastmod.no-sitemap",
+          "crawl-sitemap-lastmod.uniform-10-of-10",
+          "crawl-sitemap-lastmod.uniform-10-of-11",
+          "crawl-sitemap-lastmod.uniform-8-of-10",
+          "crawl-sitemap-lastmod.uniform-9-of-10",
+          "crawl-sitemap-lastmod.uniform-9-of-9",
+          "crawl-sitemap-lastmod.valid"
+        ]
       }
     },
     {
@@ -1243,7 +1546,13 @@
       "review": {
         "reviewer": "coverage_ci",
         "date": "2026-11-26",
-        "note": "Reviewed the two source date fields and UTC normalization. The cases distinguish equal dates, unequal dates, a missing counterpart and absent sitemap data."
+        "note": "Reviewed the two source date fields and UTC normalization. The cases distinguish equal dates, unequal dates, a missing counterpart and absent sitemap data.",
+        "case_ids": [
+          "crawl-sitemap-date-drift.modified-2025-12-29",
+          "crawl-sitemap-date-drift.modified-2025-12-31",
+          "crawl-sitemap-date-drift.no-sitemap",
+          "crawl-sitemap-date-drift.unpaired"
+        ]
       }
     },
     {
@@ -1307,7 +1616,15 @@
       "review": {
         "reviewer": "coverage_ci",
         "date": "2026-11-26",
-        "note": "Reviewed HTTP status families and source URL identity in the crawl. Terminal 200, redirect 301, 404 and 500, and absent or budget-limited crawl evidence have distinct labels."
+        "note": "Reviewed HTTP status families and source URL identity in the crawl. Terminal 200, redirect 301, 404 and 500, and absent or budget-limited crawl evidence have distinct labels.",
+        "case_ids": [
+          "crawl-sitemap-non-200.no-crawl",
+          "crawl-sitemap-non-200.outside-crawl-budget",
+          "crawl-sitemap-non-200.status-200",
+          "crawl-sitemap-non-200.status-301",
+          "crawl-sitemap-non-200.status-404",
+          "crawl-sitemap-non-200.status-500"
+        ]
       }
     },
     {
@@ -1350,7 +1667,9 @@
           ]
         },
         "boundary": {
-          "exemption": "No numeric cutoff or additional boundary beyond the two signal states."
+          "outcomes": [
+            "fail"
+          ]
         },
         "not-applicable": {
           "exemption": "The check applies to every page within the stated scope."
@@ -1363,7 +1682,19 @@
       },
       "binary_defect_statuses": [
         "fail"
-      ]
+      ],
+      "review": {
+        "reviewer": "Independent crawl standards reviewer",
+        "date": "2026-11-26",
+        "note": "Checked Google sitemap canonical guidance and RFC 6596. HTTP canonical headers, explicitly differing destinations, and unavailable destination evidence have separate outcomes.",
+        "case_ids": [
+          "crawl-sitemap-non-canonical.http-link-canonical",
+          "crawl-sitemap-non-canonical.no-crawl",
+          "crawl-sitemap-non-canonical.other",
+          "crawl-sitemap-non-canonical.self",
+          "crawl-sitemap-non-canonical.uncrawled-entry"
+        ]
+      }
     },
     {
       "rule_id": "crawl-sitemap-disallowed",
@@ -1420,7 +1751,20 @@
       },
       "binary_defect_statuses": [
         "fail"
-      ]
+      ],
+      "review": {
+        "reviewer": "Independent crawl standards reviewer",
+        "date": "2026-11-26",
+        "note": "Checked RFC 9309 page-path policy and Google sitemap inclusion guidance. Reviewed denied and allowed target cases without treating missing policy as evidence of permission.",
+        "case_ids": [
+          "crawl-sitemap-disallowed.allowed",
+          "crawl-sitemap-disallowed.blocked",
+          "crawl-sitemap-disallowed.empty-collected-robots",
+          "crawl-sitemap-disallowed.longer-allow",
+          "crawl-sitemap-disallowed.no-crawl",
+          "crawl-sitemap-disallowed.robots-unavailable"
+        ]
+      }
     },
     {
       "rule_id": "crawl-sitemap-cross-duplicates",
@@ -1474,7 +1818,12 @@
       "review": {
         "reviewer": "coverage_ci",
         "date": "2026-11-26",
-        "note": "Reviewed sitemap ownership scope and the local sitemap index graph. The case URLs distinguish disjoint documents from a shared location recorded by two different child sitemaps."
+        "note": "Reviewed sitemap ownership scope and the local sitemap index graph. The case URLs distinguish disjoint documents from a shared location recorded by two different child sitemaps.",
+        "case_ids": [
+          "crawl-sitemap-cross-duplicates.distinct",
+          "crawl-sitemap-cross-duplicates.no-crawl",
+          "crawl-sitemap-cross-duplicates.overlap"
+        ]
       }
     },
     {
@@ -1532,7 +1881,20 @@
       },
       "binary_defect_statuses": [
         "fail"
-      ]
+      ],
+      "review": {
+        "reviewer": "Independent crawl standards reviewer",
+        "date": "2026-11-26",
+        "note": "Checked Google canonicalization guidance and noindex directives. Reviewed requested source, observed destination, and missing or unavailable destination controls independently.",
+        "case_ids": [
+          "crawl-canonical-to-noindex.ambiguous-canonical-for-404",
+          "crawl-canonical-to-noindex.blocked-destination",
+          "crawl-canonical-to-noindex.no-canonical",
+          "crawl-canonical-to-noindex.no-crawl",
+          "crawl-canonical-to-noindex.uncrawled-target",
+          "crawl-canonical-to-noindex.valid-destination"
+        ]
+      }
     },
     {
       "rule_id": "crawl-canonical-to-disallowed",
@@ -1589,7 +1951,20 @@
       },
       "binary_defect_statuses": [
         "fail"
-      ]
+      ],
+      "review": {
+        "reviewer": "Independent crawl standards reviewer",
+        "date": "2026-11-26",
+        "note": "Checked RFC 6596 canonical relation and RFC 9309 source and matching constraints. Verified same-origin applicable policy, unrelated-agent rules, and unavailable robots evidence.",
+        "case_ids": [
+          "crawl-canonical-to-disallowed.blocked-destination",
+          "crawl-canonical-to-disallowed.no-canonical",
+          "crawl-canonical-to-disallowed.no-crawl",
+          "crawl-canonical-to-disallowed.uncrawled-target",
+          "crawl-canonical-to-disallowed.unknown-robots-for-collected-target",
+          "crawl-canonical-to-disallowed.valid-destination"
+        ]
+      }
     },
     {
       "rule_id": "crawl-canonical-chain",
@@ -1647,7 +2022,19 @@
       "policy": "The chain diagnostic warns only on forward chains. The separate loop diagnostic fails for repeated destinations.",
       "binary_defect_statuses": [
         "warn"
-      ]
+      ],
+      "review": {
+        "reviewer": "Independent crawl standards reviewer",
+        "date": "2026-11-26",
+        "note": "Checked RFC 6596 bad practice guidance against canonical chains. Independently verified that the local acyclic graph requires two distinct referrals and that an ordinary single referral is a control.",
+        "case_ids": [
+          "crawl-canonical-chain.adverse",
+          "crawl-canonical-chain.no-canonical",
+          "crawl-canonical-chain.no-crawl",
+          "crawl-canonical-chain.single-hop",
+          "crawl-canonical-chain.uncrawled-target"
+        ]
+      }
     },
     {
       "rule_id": "crawl-canonical-loop",
@@ -1705,7 +2092,19 @@
       "policy": "The chain diagnostic warns only on forward chains. The separate loop diagnostic fails for repeated destinations.",
       "binary_defect_statuses": [
         "fail"
-      ]
+      ],
+      "review": {
+        "reviewer": "Independent crawl standards reviewer",
+        "date": "2026-11-26",
+        "note": "Checked RFC 6596 canonical destinations and independently traced the two-node cycle fixtures. A self-canonical is treated as an ordinary declaration and a nonreturning chain does not satisfy the cycle rule.",
+        "case_ids": [
+          "crawl-canonical-loop.adverse",
+          "crawl-canonical-loop.no-canonical",
+          "crawl-canonical-loop.no-crawl",
+          "crawl-canonical-loop.single-hop",
+          "crawl-canonical-loop.uncrawled-target"
+        ]
+      }
     },
     {
       "rule_id": "crawl-hreflang-to-noindex",
@@ -1762,7 +2161,20 @@
       },
       "binary_defect_statuses": [
         "fail"
-      ]
+      ],
+      "review": {
+        "reviewer": "Independent crawl standards reviewer",
+        "date": "2026-11-26",
+        "note": "Checked Google localized-alternates and robots guidance. Observed noindex destinations, healthy fetched destinations and unavailable evidence are distinguished.",
+        "case_ids": [
+          "crawl-hreflang-to-noindex.adverse",
+          "crawl-hreflang-to-noindex.erroring-peer",
+          "crawl-hreflang-to-noindex.no-annotations",
+          "crawl-hreflang-to-noindex.no-crawl",
+          "crawl-hreflang-to-noindex.uncrawled-target",
+          "crawl-hreflang-to-noindex.valid"
+        ]
+      }
     },
     {
       "rule_id": "crawl-hreflang-to-disallowed",
@@ -1819,7 +2231,19 @@
       },
       "binary_defect_statuses": [
         "fail"
-      ]
+      ],
+      "review": {
+        "reviewer": "Independent crawl standards reviewer",
+        "date": "2026-11-26",
+        "note": "Checked Google alternate localization and RFC 9309. Tests separate page-specific Googlebot denial, permission, and unavailable robots data.",
+        "case_ids": [
+          "crawl-hreflang-to-disallowed.adverse",
+          "crawl-hreflang-to-disallowed.no-annotations",
+          "crawl-hreflang-to-disallowed.no-crawl",
+          "crawl-hreflang-to-disallowed.uncrawled-target",
+          "crawl-hreflang-to-disallowed.valid"
+        ]
+      }
     },
     {
       "rule_id": "crawl-hreflang-reciprocity",
@@ -1870,7 +2294,20 @@
       },
       "binary_defect_statuses": [
         "warn"
-      ]
+      ],
+      "review": {
+        "reviewer": "Independent crawl standards reviewer",
+        "date": "2026-11-26",
+        "note": "Checked Google's requirement that alternates point to each other. The local reciprocal, missing return, and unavailable target cases are distinguishable from a malformed or absent candidate.",
+        "case_ids": [
+          "crawl-hreflang-reciprocity.adverse",
+          "crawl-hreflang-reciprocity.erroring-peer",
+          "crawl-hreflang-reciprocity.no-annotations",
+          "crawl-hreflang-reciprocity.no-crawl",
+          "crawl-hreflang-reciprocity.uncrawled-target",
+          "crawl-hreflang-reciprocity.valid"
+        ]
+      }
     },
     {
       "rule_id": "crawl-hreflang-incoming-conflict",
@@ -1919,7 +2356,17 @@
       },
       "binary_defect_statuses": [
         "fail"
-      ]
+      ],
+      "review": {
+        "reviewer": "Independent crawl standards reviewer",
+        "date": "2026-11-26",
+        "note": "Checked Google locale target semantics. Independently traced the crawl graph evidence for distinct language assignments to one destination versus a consistent assignment.",
+        "case_ids": [
+          "crawl-hreflang-incoming-conflict.conflicting",
+          "crawl-hreflang-incoming-conflict.consistent",
+          "crawl-hreflang-incoming-conflict.no-crawl"
+        ]
+      }
     },
     {
       "rule_id": "crawl-hreflang-disallowed-target",
@@ -1960,7 +2407,10 @@
           ]
         },
         "boundary": {
-          "exemption": "No numeric cutoff or additional boundary beyond the two signal states."
+          "outcomes": [
+            "fail",
+            "pass"
+          ]
         },
         "not-applicable": {
           "exemption": "The check applies to every page within the stated scope."
@@ -1973,7 +2423,20 @@
       },
       "binary_defect_statuses": [
         "fail"
-      ]
+      ],
+      "review": {
+        "reviewer": "Independent crawl standards reviewer",
+        "date": "2026-11-26",
+        "note": "Checked Google guidance for alternate crawl access and RFC 9309. Reviewed same-scope robots winner, unrelated-agent allowance, and unavailable origin policy.",
+        "case_ids": [
+          "crawl-hreflang-disallowed-target.allowed",
+          "crawl-hreflang-disallowed-target.blocked",
+          "crawl-hreflang-disallowed-target.googlebot-group",
+          "crawl-hreflang-disallowed-target.no-crawl",
+          "crawl-hreflang-disallowed-target.other-crawler-only",
+          "crawl-hreflang-disallowed-target.policy-unavailable"
+        ]
+      }
     },
     {
       "rule_id": "crawl-isolated-url",
@@ -2010,7 +2473,8 @@
         },
         "boundary": {
           "outcomes": [
-            "pass"
+            "pass",
+            "fail"
           ]
         },
         "not-applicable": {
@@ -2025,7 +2489,20 @@
       "policy": "The finding applies to observed discovery edges only. The entry is reachable by definition.",
       "binary_defect_statuses": [
         "fail"
-      ]
+      ],
+      "review": {
+        "reviewer": "Independent crawl standards reviewer",
+        "date": "2026-11-26",
+        "note": "Checked Google's crawlable links guidance and the declared inbound-link policy. Independently traced the seed-only, multiple-hop, isolated-component and nofollow controls; an index directive on the source does not remove its followable link.",
+        "case_ids": [
+          "crawl-isolated-url.anchor",
+          "crawl-isolated-url.canonical-and-sitemap",
+          "crawl-isolated-url.entry",
+          "crawl-isolated-url.link-from-noindexed-page",
+          "crawl-isolated-url.no-crawl",
+          "crawl-isolated-url.three-hops-from-isolated-discovery"
+        ]
+      }
     },
     {
       "rule_id": "crawl-canonical-form-drift",
@@ -2061,7 +2538,9 @@
           ]
         },
         "boundary": {
-          "exemption": "No numeric cutoff or additional boundary beyond the two signal states."
+          "outcomes": [
+            "pass"
+          ]
         },
         "not-applicable": {
           "exemption": "The check applies to every page within the stated scope."
@@ -2075,7 +2554,18 @@
       "policy": "Consistency is a Sonjoo maintenance guideline. Slash styles can be intentional for unrelated pages and trigger a review.",
       "binary_defect_statuses": [
         "warn"
-      ]
+      ],
+      "review": {
+        "reviewer": "Independent crawl standards reviewer",
+        "date": "2026-11-26",
+        "note": "Checked RFC 3986 normalization allowances and Google canonical preference guidance. Root empty-path representation and meaningful path/trailing-slash differences have separate outcomes.",
+        "case_ids": [
+          "crawl-canonical-form-drift.consistent",
+          "crawl-canonical-form-drift.mixed",
+          "crawl-canonical-form-drift.no-crawl",
+          "crawl-canonical-form-drift.root-slash-is-neutral"
+        ]
+      }
     },
     {
       "rule_id": "crawl-indexable-not-in-sitemap",
@@ -2128,7 +2618,20 @@
       "policy": "This is advisory. Sitemaps are optional and an incomplete inventory cannot prove absence.",
       "binary_defect_statuses": [
         "warn"
-      ]
+      ],
+      "review": {
+        "reviewer": "Independent crawl standards reviewer",
+        "date": "2026-11-26",
+        "note": "Checked Google sitemap canonical inventory guidance. Reviewed indexable and excluded pages, complete inventory, some failed child sitemaps, and all child sitemaps unavailable; these remain advisory observations.",
+        "case_ids": [
+          "crawl-indexable-not-in-sitemap.all-children-unavailable",
+          "crawl-indexable-not-in-sitemap.no-crawl",
+          "crawl-indexable-not-in-sitemap.no-sitemap",
+          "crawl-indexable-not-in-sitemap.omitted",
+          "crawl-indexable-not-in-sitemap.partial-index",
+          "crawl-indexable-not-in-sitemap.present"
+        ]
+      }
     },
     {
       "rule_id": "crawl-pdf-size",
@@ -2164,7 +2667,8 @@
         },
         "boundary": {
           "outcomes": [
-            "pass"
+            "pass",
+            "warn"
           ]
         },
         "not-applicable": {
@@ -2178,10 +2682,24 @@
           ]
         }
       },
-      "policy": "Sonjoo samples up to eight linked PDFs using headers. A missing or failed size measurement cannot show that a document is small.",
+      "policy": "Sonjoo probes at most eight distinct linked PDFs with HEAD, ignoring fragments of the same representation. A missing or failed size measurement does not show that the document is small.",
       "binary_defect_statuses": [
         "warn"
-      ]
+      ],
+      "review": {
+        "reviewer": "Independent crawl standards reviewer",
+        "date": "2026-11-26",
+        "note": "Checked RFC 9110 HEAD Content-Length meaning and explicit product sample/size limits. Reviewed two measured sizes, unavailable lengths, and repeated fragment links competing for the eight-target cap.",
+        "case_ids": [
+          "crawl-pdf-size.bytes-1000",
+          "crawl-pdf-size.bytes-10485759",
+          "crawl-pdf-size.bytes-10485760",
+          "crawl-pdf-size.bytes-10485761",
+          "crawl-pdf-size.no-pdfs",
+          "crawl-pdf-size.no-size",
+          "crawl-pdf-size.repeat-does-not-use-budget"
+        ]
+      }
     }
   ],
   "cases": [
@@ -2252,6 +2770,85 @@
       }
     },
     {
+      "case_id": "crawl-schema-noindex-conflict.foreign-vocabulary",
+      "rule_id": "crawl-schema-noindex-conflict",
+      "intent": "boundary",
+      "scenario": "Recognized Schema.org type declarations can be provided in arrays or graphs, while a foreign vocabulary lookalike is not equivalent.",
+      "prerequisites": "The fixture supplies the relevant parsed documents and explicitly stated collection state.",
+      "mode": "context",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><script type=\"application/ld+json\">{\"@type\": \"https://vocabulary.example/Article\"}</script></head><body><main>Pond report</main></body></html>",
+        "headers": {
+          "x-robots-tag": "noindex"
+        }
+      },
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/isNoindexed": true,
+          "/details/schemaTypes": [
+            "https://vocabulary.example/Article"
+          ],
+          "/details/richResultTypes": []
+        }
+      }
+    },
+    {
+      "case_id": "crawl-schema-noindex-conflict.graph-node",
+      "rule_id": "crawl-schema-noindex-conflict",
+      "intent": "boundary",
+      "scenario": "Recognized Schema.org type declarations can be provided in arrays or graphs, while a foreign vocabulary lookalike is not equivalent.",
+      "prerequisites": "The fixture supplies the relevant parsed documents and explicitly stated collection state.",
+      "mode": "context",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><script type=\"application/ld+json\">{\"@context\": \"https://schema.org\", \"@graph\": [{\"@type\": \"https://schema.org/Article\", \"headline\": \"Wetland report\"}]}</script></head><body><main>Pond report</main></body></html>",
+        "headers": {
+          "x-robots-tag": "noindex"
+        }
+      },
+      "expected": {
+        "status": "fail",
+        "advisory": false,
+        "evidence": {
+          "/details/isNoindexed": true,
+          "/details/schemaTypes": [
+            "https://schema.org/Article"
+          ],
+          "/details/richResultTypes": [
+            "https://schema.org/Article"
+          ]
+        }
+      }
+    },
+    {
+      "case_id": "crawl-schema-noindex-conflict.array-node",
+      "rule_id": "crawl-schema-noindex-conflict",
+      "intent": "boundary",
+      "scenario": "Recognized Schema.org type declarations can be provided in arrays or graphs, while a foreign vocabulary lookalike is not equivalent.",
+      "prerequisites": "The fixture supplies the relevant parsed documents and explicitly stated collection state.",
+      "mode": "context",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><script type=\"application/ld+json\">[{\"@context\": \"https://schema.org\", \"@type\": \"Article\", \"headline\": \"Wetland report\"}]</script></head><body><main>Pond report</main></body></html>",
+        "headers": {
+          "x-robots-tag": "noindex"
+        }
+      },
+      "expected": {
+        "status": "fail",
+        "advisory": false,
+        "evidence": {
+          "/details/isNoindexed": true,
+          "/details/schemaTypes": [
+            "Article"
+          ],
+          "/details/richResultTypes": [
+            "Article"
+          ]
+        }
+      }
+    },
+    {
       "case_id": "crawl-schema-noindex-conflict.nongoogle-scope",
       "rule_id": "crawl-schema-noindex-conflict",
       "intent": "boundary",
@@ -2314,6 +2911,49 @@
           "/details/canonical": "https://example.test/catalog?page=2"
         },
         "advisory": false
+      }
+    },
+    {
+      "case_id": "crawl-pagination-canonical.header-self",
+      "rule_id": "crawl-pagination-canonical",
+      "intent": "boundary",
+      "scenario": "An HTTP Link header with rel=canonical identifies the selected page and is accounted for by the canonical comparison.",
+      "prerequisites": "The fixture supplies the relevant parsed documents and explicitly stated collection state.",
+      "mode": "context",
+      "input": {
+        "url": "https://example.test/catalog?page=2",
+        "html": "<!doctype html><html lang=\"en\"><head><link rel=\"next\" href=\"?page=3\"></head><body><main>Pond report</main></body></html>",
+        "headers": {
+          "link": "<?page=2>; rel=\"canonical\""
+        }
+      },
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/canonical": "https://example.test/catalog?page=2",
+          "/details/pageNumber": 2
+        }
+      }
+    },
+    {
+      "case_id": "crawl-pagination-canonical.relative-self",
+      "rule_id": "crawl-pagination-canonical",
+      "intent": "boundary",
+      "scenario": "An HTML canonical may be expressed as a relative reference. Resolving the selected query against the document yields the same paginated page.",
+      "prerequisites": "The fixture supplies the relevant parsed documents and explicitly stated collection state.",
+      "mode": "context",
+      "input": {
+        "url": "https://example.test/catalog?page=2",
+        "html": "<!doctype html><html lang=\"en\"><head><link rel=\"canonical\" href=\"?page=2\"><link rel=\"next\" href=\"?page=3\"></head><body><main>Pond report</main></body></html>"
+      },
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/canonical": "https://example.test/catalog?page=2",
+          "/details/pageNumber": 2
+        }
       }
     },
     {
@@ -2422,6 +3062,85 @@
       }
     },
     {
+      "case_id": "crawl-pagination-broken.case-insensitive-rel",
+      "rule_id": "crawl-pagination-broken",
+      "intent": "boundary",
+      "scenario": "A pagination relation must identify a usable web-page destination and rel values are ASCII case-insensitive tokens.",
+      "prerequisites": "The fixture supplies the relevant parsed documents and explicitly stated collection state.",
+      "mode": "context",
+      "input": {
+        "url": "https://example.test/catalog?page=2",
+        "html": "<!doctype html><html lang=\"en\"><head><link rel=\"NEXT prefetch\" href=\"?page=3\"></head><body><main>Pond report</main></body></html>"
+      },
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/validLinks/0/resolved": "https://example.test/catalog?page=3"
+        }
+      }
+    },
+    {
+      "case_id": "crawl-pagination-broken.non-web",
+      "rule_id": "crawl-pagination-broken",
+      "intent": "boundary",
+      "scenario": "A pagination relation must identify a usable web-page destination and rel values are ASCII case-insensitive tokens.",
+      "prerequisites": "The fixture supplies the relevant parsed documents and explicitly stated collection state.",
+      "mode": "context",
+      "input": {
+        "url": "https://example.test/catalog?page=2",
+        "html": "<!doctype html><html lang=\"en\"><head><link rel=\"NEXT prefetch\" href=\"mailto:editor@example.test\"></head><body><main>Pond report</main></body></html>"
+      },
+      "expected": {
+        "status": "fail",
+        "advisory": false,
+        "evidence": {
+          "/details/issues/0/href": "mailto:editor@example.test",
+          "/details/issues/0/rel": "next"
+        }
+      }
+    },
+    {
+      "case_id": "crawl-pagination-broken.fragment-only",
+      "rule_id": "crawl-pagination-broken",
+      "intent": "boundary",
+      "scenario": "A pagination relation must identify a usable web-page destination and rel values are ASCII case-insensitive tokens.",
+      "prerequisites": "The fixture supplies the relevant parsed documents and explicitly stated collection state.",
+      "mode": "context",
+      "input": {
+        "url": "https://example.test/catalog?page=2",
+        "html": "<!doctype html><html lang=\"en\"><head><link rel=\"NEXT prefetch\" href=\"#items\"></head><body><main>Pond report</main></body></html>"
+      },
+      "expected": {
+        "status": "fail",
+        "advisory": false,
+        "evidence": {
+          "/details/issues/0/href": "#items",
+          "/details/issues/0/rel": "next"
+        }
+      }
+    },
+    {
+      "case_id": "crawl-pagination-broken.zero-length",
+      "rule_id": "crawl-pagination-broken",
+      "intent": "boundary",
+      "scenario": "A pagination relation must identify a usable web-page destination and rel values are ASCII case-insensitive tokens.",
+      "prerequisites": "The fixture supplies the relevant parsed documents and explicitly stated collection state.",
+      "mode": "context",
+      "input": {
+        "url": "https://example.test/catalog?page=2",
+        "html": "<!doctype html><html lang=\"en\"><head><link rel=\"NEXT prefetch\" href=\"\"></head><body><main>Pond report</main></body></html>"
+      },
+      "expected": {
+        "status": "fail",
+        "advisory": false,
+        "evidence": {
+          "/details/issues/0/href": "",
+          "/details/issues/0/rel": "next"
+        }
+      }
+    },
+    {
       "case_id": "crawl-pagination-broken.malformed",
       "rule_id": "crawl-pagination-broken",
       "intent": "defect",
@@ -2478,6 +3197,68 @@
           "/details/loops": []
         },
         "advisory": false
+      }
+    },
+    {
+      "case_id": "crawl-pagination-loop.same-document-fragment",
+      "rule_id": "crawl-pagination-loop",
+      "intent": "boundary",
+      "scenario": "Page-less fragments are ignored by URL identity, while path case and trailing slashes can identify distinct web resources.",
+      "prerequisites": "The fixture supplies the relevant parsed documents and explicitly stated collection state.",
+      "mode": "context",
+      "input": {
+        "url": "https://example.test/catalog?page=2",
+        "html": "<!doctype html><html lang=\"en\"><head><link rel=\"next\" href=\"/catalog?page=2#items\"></head><body><main>Pond report</main></body></html>"
+      },
+      "expected": {
+        "status": "fail",
+        "advisory": false,
+        "evidence": {
+          "/details/loops": [
+            {
+              "rel": "next",
+              "href": "/catalog?page=2#items"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "case_id": "crawl-pagination-loop.path-slash",
+      "rule_id": "crawl-pagination-loop",
+      "intent": "boundary",
+      "scenario": "Page-less fragments are ignored by URL identity, while path case and trailing slashes can identify distinct web resources.",
+      "prerequisites": "The fixture supplies the relevant parsed documents and explicitly stated collection state.",
+      "mode": "context",
+      "input": {
+        "url": "https://example.test/catalog/?page=2",
+        "html": "<!doctype html><html lang=\"en\"><head><link rel=\"next\" href=\"/catalog?page=2\"></head><body><main>Pond report</main></body></html>"
+      },
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/loops": []
+        }
+      }
+    },
+    {
+      "case_id": "crawl-pagination-loop.path-case",
+      "rule_id": "crawl-pagination-loop",
+      "intent": "boundary",
+      "scenario": "Page-less fragments are ignored by URL identity, while path case and trailing slashes can identify distinct web resources.",
+      "prerequisites": "The fixture supplies the relevant parsed documents and explicitly stated collection state.",
+      "mode": "context",
+      "input": {
+        "url": "https://example.test/Catalog?page=2",
+        "html": "<!doctype html><html lang=\"en\"><head><link rel=\"next\" href=\"/catalog?page=2\"></head><body><main>Pond report</main></body></html>"
+      },
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/loops": []
+        }
       }
     },
     {
@@ -2629,6 +3410,27 @@
       }
     },
     {
+      "case_id": "crawl-pagination-noindex.image-preview-none",
+      "rule_id": "crawl-pagination-noindex",
+      "intent": "boundary",
+      "scenario": "The parameter value none in max-image-preview is not the separate exclusion directive none.",
+      "prerequisites": "The fixture supplies the relevant parsed documents and explicitly stated collection state.",
+      "mode": "context",
+      "input": {
+        "url": "https://example.test/catalog?page=2",
+        "html": "<!doctype html><html lang=\"en\"><head><link rel=\"prev\" href=\"?page=1\"><meta name=\"googlebot\" content=\"max-image-preview: none\"></head><body><main>Pond report</main></body></html>"
+      },
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/isPaginated": true,
+          "/details/isNoindexed": false,
+          "/details/noindexSources": []
+        }
+      }
+    },
+    {
       "case_id": "crawl-pagination-noindex.generic-none",
       "rule_id": "crawl-pagination-noindex",
       "intent": "boundary",
@@ -2770,6 +3572,45 @@
           "/robots.txt": {
             "min": 1
           }
+        }
+      }
+    },
+    {
+      "case_id": "crawl-blocked-resources.unrelated-agent",
+      "rule_id": "crawl-blocked-resources",
+      "intent": "boundary",
+      "scenario": "A private tool group may exclude its own assets. The exclusion is not a generic, Bingbot or Googlebot resource policy.",
+      "prerequisites": "The fixture supplies the relevant parsed documents and explicitly stated collection state.",
+      "mode": "http",
+      "input": {
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head></head><body></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/robots.txt": {
+            "status": 200,
+            "body": "User-agent: ArchiveFixtureBot\nDisallow: /css/\n",
+            "headers": [
+              [
+                "Content-Type",
+                "text/plain"
+              ]
+            ]
+          }
+        }
+      },
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/disallowRuleCount": 0
         }
       }
     },
@@ -3008,6 +3849,46 @@
       }
     },
     {
+      "case_id": "crawl-blocked-images.other-origin",
+      "rule_id": "crawl-blocked-images",
+      "intent": "boundary",
+      "scenario": "An external image is outside the current origin’s robots policy even when its path matches the local block.",
+      "prerequisites": "The fixture supplies the relevant parsed documents and explicitly stated collection state.",
+      "mode": "http",
+      "input": {
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head></head><body><main>Pond report</main></body></html><img src=\"https://outside.example.test/images/banner.png\" alt=\"Pond crest\">",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/robots.txt": {
+            "status": 200,
+            "body": "User-agent: Googlebot-Image\nDisallow: /images/\n",
+            "headers": [
+              [
+                "Content-Type",
+                "text/plain"
+              ]
+            ]
+          }
+        }
+      },
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/imageCount": 0,
+          "/details/blockedImages": []
+        }
+      }
+    },
+    {
       "case_id": "crawl-blocked-images.no-policy",
       "rule_id": "crawl-blocked-images",
       "intent": "unavailable",
@@ -3024,6 +3905,25 @@
         },
         "advisory": false,
         "reason": "could-not-verify"
+      }
+    },
+    {
+      "case_id": "crawl-blocked-images.no-image-document",
+      "rule_id": "crawl-blocked-images",
+      "intent": "not-applicable",
+      "scenario": "Without a same-origin image there is no candidate requiring a fetched robots document.",
+      "prerequisites": "The fixture supplies the relevant parsed documents and explicitly stated collection state.",
+      "mode": "context",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><title>Notes</title></head><body><main>Pond report</main></body></html>"
+      },
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/imageCount": 0,
+          "/details/blockedCount": 0
+        }
       }
     },
     {
@@ -3067,6 +3967,82 @@
       }
     },
     {
+      "case_id": "crawl-crawl-delay.invalid-text",
+      "rule_id": "crawl-crawl-delay",
+      "intent": "boundary",
+      "scenario": "The largest advertised finite nonnegative delay is compared with the configured 10-second ceiling.",
+      "prerequisites": "The fixture supplies the relevant parsed documents and explicitly stated collection state.",
+      "mode": "context",
+      "input": {
+        "robots_txt": "User-agent: *\nCrawl-delay: many\n"
+      },
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/hasCrawlDelay": false
+        }
+      }
+    },
+    {
+      "case_id": "crawl-crawl-delay.invalid-negative",
+      "rule_id": "crawl-crawl-delay",
+      "intent": "boundary",
+      "scenario": "The largest advertised finite nonnegative delay is compared with the configured 10-second ceiling.",
+      "prerequisites": "The fixture supplies the relevant parsed documents and explicitly stated collection state.",
+      "mode": "context",
+      "input": {
+        "robots_txt": "User-agent: *\nCrawl-delay: -1\n"
+      },
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/hasCrawlDelay": false
+        }
+      }
+    },
+    {
+      "case_id": "crawl-crawl-delay.fraction-above",
+      "rule_id": "crawl-crawl-delay",
+      "intent": "defect",
+      "scenario": "The largest advertised finite nonnegative delay is compared with the configured 10-second ceiling.",
+      "prerequisites": "The fixture supplies the relevant parsed documents and explicitly stated collection state.",
+      "mode": "context",
+      "input": {
+        "robots_txt": "User-agent: *\nCrawl-delay: 10.01\n"
+      },
+      "expected": {
+        "status": "warn",
+        "advisory": false,
+        "evidence": {
+          "/details/crawlDelay": 10.01,
+          "/details/thresholdSeconds": 10,
+          "/details/userAgent": "*"
+        }
+      }
+    },
+    {
+      "case_id": "crawl-crawl-delay.fraction-below",
+      "rule_id": "crawl-crawl-delay",
+      "intent": "boundary",
+      "scenario": "The largest advertised finite nonnegative delay is compared with the configured 10-second ceiling.",
+      "prerequisites": "The fixture supplies the relevant parsed documents and explicitly stated collection state.",
+      "mode": "context",
+      "input": {
+        "robots_txt": "User-agent: *\nCrawl-delay: 9.99\n"
+      },
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/crawlDelay": 9.99,
+          "/details/thresholdSeconds": 10,
+          "/details/userAgent": "*"
+        }
+      }
+    },
+    {
       "case_id": "crawl-crawl-delay.seconds-10",
       "rule_id": "crawl-crawl-delay",
       "intent": "boundary",
@@ -3104,6 +4080,26 @@
           "/details/userAgent": "*"
         },
         "advisory": false
+      }
+    },
+    {
+      "case_id": "crawl-crawl-delay.later-supported-group",
+      "rule_id": "crawl-crawl-delay",
+      "intent": "defect",
+      "scenario": "A wildcard group’s small delay does not hide a stronger declaration advertised for Bingbot.",
+      "prerequisites": "The fixture supplies the relevant parsed documents and explicitly stated collection state.",
+      "mode": "context",
+      "input": {
+        "robots_txt": "User-agent: *\nCrawl-delay: 1\n\nUser-agent: Bingbot\nCrawl-delay: 12\n"
+      },
+      "expected": {
+        "status": "warn",
+        "advisory": false,
+        "evidence": {
+          "/details/crawlDelay": 12.0,
+          "/details/userAgent": "Bingbot",
+          "/details/thresholdSeconds": 10
+        }
       }
     },
     {
@@ -3302,6 +4298,48 @@
       }
     },
     {
+      "case_id": "crawl-indexability-conflict.more-specific-allow",
+      "rule_id": "crawl-indexability-conflict",
+      "intent": "boundary",
+      "scenario": "A more specific Googlebot Allow takes precedence over the broader matched Disallow.",
+      "prerequisites": "The fixture supplies the relevant parsed documents and explicitly stated collection state.",
+      "mode": "http",
+      "input": {
+        "route": "/private/manual",
+        "routes": {
+          "/private/manual": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><meta name=\"robots\" content=\"noindex\"></head><body></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/robots.txt": {
+            "status": 200,
+            "body": "User-agent: Googlebot\nDisallow: /private\nAllow: /private/manual\n",
+            "headers": [
+              [
+                "Content-Type",
+                "text/plain"
+              ]
+            ]
+          }
+        }
+      },
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/hasNoindex": true,
+          "/details/isDisallowedByRobotsTxt": false,
+          "/details/matchedDisallowRule": null
+        }
+      }
+    },
+    {
       "case_id": "crawl-indexability-conflict.blocked-noindex",
       "rule_id": "crawl-indexability-conflict",
       "intent": "defect",
@@ -3345,6 +4383,48 @@
           "/robots.txt": {
             "min": 1
           }
+        }
+      }
+    },
+    {
+      "case_id": "crawl-indexability-conflict.effective-googlebot-winner",
+      "rule_id": "crawl-indexability-conflict",
+      "intent": "boundary",
+      "scenario": "Report the exact rule winning for Googlebot, not a longer or earlier prefix intended for Bingbot.",
+      "prerequisites": "The fixture supplies the relevant parsed documents and explicitly stated collection state.",
+      "mode": "http",
+      "input": {
+        "route": "/private/manual",
+        "routes": {
+          "/private/manual": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><meta name=\"robots\" content=\"noindex\"></head><body></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/robots.txt": {
+            "status": 200,
+            "body": "User-agent: Bingbot\nDisallow: /private/manual\n\nUser-agent: Googlebot\nDisallow: /private*$\n",
+            "headers": [
+              [
+                "Content-Type",
+                "text/plain"
+              ]
+            ]
+          }
+        }
+      },
+      "expected": {
+        "status": "warn",
+        "advisory": false,
+        "evidence": {
+          "/details/isDisallowedByRobotsTxt": true,
+          "/details/matchedDisallowRule": "/private*$",
+          "/details/conflictType": "redundant-noindex"
         }
       }
     },
@@ -3947,6 +5027,32 @@
       }
     },
     {
+      "case_id": "crawl-sitemap-domain.www-bare-policy",
+      "rule_id": "crawl-sitemap-domain",
+      "intent": "boundary",
+      "scenario": "Sonjoo accepts the paired www and bare versions of the assessed hostname as an explicit local policy.",
+      "prerequisites": "The fixture supplies the relevant parsed documents and explicitly stated collection state.",
+      "mode": "context",
+      "input": {
+        "sitemap_urls": [
+          "https://www.example.test/pool"
+        ],
+        "sitemap_content": "<urlset><url><loc>https://www.example.test/pool</loc></url></urlset>"
+      },
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/totalUrls": 1,
+          "/details/invalidCount": 0,
+          "/details/expectedHostnames": [
+            "example.test",
+            "www.example.test"
+          ]
+        }
+      }
+    },
+    {
       "case_id": "crawl-sitemap-domain.one-of-11",
       "rule_id": "crawl-sitemap-domain",
       "intent": "boundary",
@@ -3993,14 +5099,15 @@
       "mode": "context",
       "input": {},
       "expected": {
-        "status": "warn",
+        "status": "not-measured",
         "evidence": {
           "/details/checkedUrls": [
             "https://example.test/sitemap.xml",
             "https://example.test/robots.txt"
           ]
         },
-        "advisory": false
+        "advisory": false,
+        "reason": "could-not-verify"
       }
     },
     {
@@ -4145,7 +5252,7 @@
         }
       },
       "expected": {
-        "status": "warn",
+        "status": "not-measured",
         "evidence": {
           "/details/isNoindexed": true,
           "/details/sitemapChecked": false
@@ -4155,7 +5262,33 @@
           "/sitemap.xml": {
             "min": 1
           }
+        },
+        "reason": "could-not-verify"
+      }
+    },
+    {
+      "case_id": "crawl-noindex-in-sitemap.partial-inventory",
+      "rule_id": "crawl-noindex-in-sitemap",
+      "intent": "unavailable",
+      "scenario": "The selected URL is absent from the available portion but an unread child sitemap prevents confirming that it is excluded.",
+      "prerequisites": "The fixture supplies the relevant parsed documents and explicitly stated collection state.",
+      "mode": "context",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><meta name=\"robots\" content=\"noindex\"></head><body><main>Pond report</main></body></html>",
+        "sitemap_content": "<sitemapindex></sitemapindex>",
+        "sitemap_inventory": {
+          "complete": false,
+          "skippedSitemaps": 1
         }
+      },
+      "expected": {
+        "status": "not-measured",
+        "advisory": false,
+        "evidence": {
+          "/details/isNoindexed": true,
+          "/details/sitemapChecked": false
+        },
+        "reason": "could-not-verify"
       }
     },
     {
@@ -6231,6 +7364,81 @@
       }
     },
     {
+      "case_id": "crawl-sitemap-non-canonical.uncrawled-entry",
+      "rule_id": "crawl-sitemap-non-canonical",
+      "intent": "unavailable",
+      "scenario": "The sitemap lists the manual but the crawl is limited to one page, so no canonical conclusion is possible.",
+      "prerequisites": "The fixture supplies the relevant parsed documents and explicitly stated collection state.",
+      "mode": "crawl",
+      "input": {
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head></head><body><a href=\"/manual\">A destination</a></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/manual": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><link rel=\"canonical\" href=\"/manual\"></head><body></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/other": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Bicycle workshop</title></head><body><h1>Service and repairs</h1></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/robots.txt": {
+            "status": 200,
+            "body": "User-agent: *\nDisallow:\n",
+            "headers": [
+              [
+                "Content-Type",
+                "text/plain"
+              ]
+            ]
+          },
+          "/sitemap.xml": {
+            "status": 200,
+            "body": "<?xml version=\"1.0\" encoding=\"UTF-8\"?><urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\"><url><loc>{{origin}}/manual</loc></url></urlset>",
+            "headers": [
+              [
+                "Content-Type",
+                "application/xml"
+              ]
+            ]
+          }
+        }
+      },
+      "expected": {
+        "status": "not-measured",
+        "advisory": false,
+        "evidence": {
+          "/details/uncheckedCanonicalUrls": [
+            "{{origin}}/manual"
+          ]
+        },
+        "reason": "could-not-verify"
+      },
+      "options": {
+        "max_pages": 1
+      }
+    },
+    {
       "case_id": "crawl-sitemap-non-canonical.other",
       "rule_id": "crawl-sitemap-non-canonical",
       "intent": "defect",
@@ -6256,6 +7464,96 @@
               [
                 "Content-Type",
                 "text/html"
+              ]
+            ]
+          },
+          "/other": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Bicycle workshop</title></head><body><h1>Service and repairs</h1></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/robots.txt": {
+            "status": 200,
+            "body": "User-agent: *\nDisallow:\n",
+            "headers": [
+              [
+                "Content-Type",
+                "text/plain"
+              ]
+            ]
+          },
+          "/sitemap.xml": {
+            "status": 200,
+            "body": "<?xml version=\"1.0\" encoding=\"UTF-8\"?><urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\"><url><loc>{{origin}}/manual</loc></url></urlset>",
+            "headers": [
+              [
+                "Content-Type",
+                "application/xml"
+              ]
+            ]
+          }
+        }
+      },
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/canonicalisedCount": 1,
+          "/details/canonicalisedUrls": [
+            {
+              "url": "{{origin}}/manual",
+              "canonical": "{{origin}}/other"
+            }
+          ]
+        },
+        "advisory": false,
+        "requests": {
+          "/manual": {
+            "min": 1
+          },
+          "/sitemap.xml": {
+            "min": 1
+          }
+        }
+      },
+      "options": {
+        "max_pages": 5
+      }
+    },
+    {
+      "case_id": "crawl-sitemap-non-canonical.http-link-canonical",
+      "rule_id": "crawl-sitemap-non-canonical",
+      "intent": "boundary",
+      "scenario": "An HTTP Link rel=canonical header may name a different preferred URL without an HTML canonical.",
+      "prerequisites": "The fixture supplies the relevant parsed documents and explicitly stated collection state.",
+      "mode": "crawl",
+      "input": {
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head></head><body><a href=\"/manual\">A destination</a></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/manual": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Manual</title></head><body><main>Pond report</main></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ],
+              [
+                "Link",
+                "<{{origin}}/other>; rel=\"canonical\""
               ]
             ]
           },
@@ -8380,6 +9678,70 @@
       }
     },
     {
+      "case_id": "crawl-hreflang-disallowed-target.policy-unavailable",
+      "rule_id": "crawl-hreflang-disallowed-target",
+      "intent": "unavailable",
+      "scenario": "Incoming links were collected but the pertinent robots policy could not be obtained.",
+      "prerequisites": "The fixture supplies the relevant parsed documents and explicitly stated collection state.",
+      "mode": "context",
+      "input": {
+        "url": "https://example.test/target",
+        "html": "<!doctype html><html lang=\"en\"><head><title>Bicycle workshop</title></head><body><h1>Service and repairs</h1></body></html>",
+        "site_pages": [
+          {
+            "url": "https://example.test/fr",
+            "statusCode": 200,
+            "html": "<!doctype html><html lang=\"en\"><head><link rel=\"alternate\" hreflang=\"en\" href=\"/target\"></head><body></body></html>"
+          },
+          {
+            "url": "https://example.test/target",
+            "statusCode": 200,
+            "html": "<!doctype html><html lang=\"en\"><head></head><body></body></html>"
+          }
+        ]
+      },
+      "expected": {
+        "status": "not-measured",
+        "advisory": false,
+        "evidence": {
+          "/details/referringCount": 1
+        },
+        "reason": "could-not-verify"
+      }
+    },
+    {
+      "case_id": "crawl-hreflang-disallowed-target.other-crawler-only",
+      "rule_id": "crawl-hreflang-disallowed-target",
+      "intent": "boundary",
+      "scenario": "A different crawler’s robots exclusion does not govern Googlebot’s assessment of alternate-language targets.",
+      "prerequisites": "The fixture supplies the relevant parsed documents and explicitly stated collection state.",
+      "mode": "context",
+      "input": {
+        "url": "https://example.test/target",
+        "html": "<!doctype html><html lang=\"en\"><head><title>Bicycle workshop</title></head><body><h1>Service and repairs</h1></body></html>",
+        "robots_txt": "User-agent: Bingbot\nDisallow: /target\n",
+        "site_pages": [
+          {
+            "url": "https://example.test/fr",
+            "statusCode": 200,
+            "html": "<!doctype html><html lang=\"en\"><head><link rel=\"alternate\" hreflang=\"en\" href=\"/target\"></head><body></body></html>"
+          },
+          {
+            "url": "https://example.test/target",
+            "statusCode": 200,
+            "html": "<!doctype html><html lang=\"en\"><head></head><body></body></html>"
+          }
+        ]
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/pageUrl": "{{url}}"
+        },
+        "advisory": false
+      }
+    },
+    {
       "case_id": "crawl-hreflang-disallowed-target.blocked",
       "rule_id": "crawl-hreflang-disallowed-target",
       "intent": "defect",
@@ -8390,6 +9752,41 @@
         "url": "https://example.test/target",
         "html": "<!doctype html><html lang=\"en\"><head><title>Bicycle workshop</title></head><body><h1>Service and repairs</h1></body></html>",
         "robots_txt": "User-agent: *\nDisallow: /target\n",
+        "site_pages": [
+          {
+            "url": "https://example.test/fr",
+            "statusCode": 200,
+            "html": "<!doctype html><html lang=\"en\"><head><link rel=\"alternate\" hreflang=\"en\" href=\"/target\"></head><body></body></html>"
+          },
+          {
+            "url": "https://example.test/target",
+            "statusCode": 200,
+            "html": "<!doctype html><html lang=\"en\"><head></head><body></body></html>"
+          }
+        ]
+      },
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/referringCount": 1,
+          "/details/referringPages": [
+            "https://example.test/fr"
+          ]
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "crawl-hreflang-disallowed-target.googlebot-group",
+      "rule_id": "crawl-hreflang-disallowed-target",
+      "intent": "boundary",
+      "scenario": "Googlebot-specific exclusion applies even though the default audit crawler can retrieve the target.",
+      "prerequisites": "The fixture supplies the relevant parsed documents and explicitly stated collection state.",
+      "mode": "context",
+      "input": {
+        "url": "https://example.test/target",
+        "html": "<!doctype html><html lang=\"en\"><head><title>Bicycle workshop</title></head><body><h1>Service and repairs</h1></body></html>",
+        "robots_txt": "User-agent: *\nAllow: /\n\nUser-agent: Googlebot\nDisallow: /target\n",
         "site_pages": [
           {
             "url": "https://example.test/fr",
@@ -9020,6 +10417,41 @@
       }
     },
     {
+      "case_id": "crawl-indexable-not-in-sitemap.all-children-unavailable",
+      "rule_id": "crawl-indexable-not-in-sitemap",
+      "intent": "unavailable",
+      "scenario": "A published sitemap index was observed but all children were unavailable. This is not equivalent to no sitemap.",
+      "prerequisites": "The fixture supplies the relevant parsed documents and explicitly stated collection state.",
+      "mode": "context",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><title>Manual</title></head><body><main>Pond report</main></body></html>",
+        "sitemap_content": "<sitemapindex></sitemapindex>",
+        "sitemap_inventory": {
+          "complete": false,
+          "skippedSitemaps": 1
+        },
+        "site_pages": [
+          {
+            "url": "https://example.test/",
+            "html": "<!doctype html><html lang=\"en\"><head><title>Manual</title></head><body><main>Pond report</main></body></html>",
+            "statusCode": 200
+          }
+        ]
+      },
+      "expected": {
+        "status": "not-measured",
+        "advisory": true,
+        "evidence": {
+          "/details/pageUrl": "{{url}}"
+        },
+        "message_contains": "could not be read in full",
+        "reason": "could-not-verify"
+      },
+      "options": {
+        "max_pages": 5
+      }
+    },
+    {
       "case_id": "crawl-indexable-not-in-sitemap.no-crawl",
       "rule_id": "crawl-indexable-not-in-sitemap",
       "intent": "unavailable",
@@ -9090,6 +10522,84 @@
         "advisory": false,
         "requests": {
           "/manual.pdf": {
+            "min": 1,
+            "max": 1
+          }
+        }
+      }
+    },
+    {
+      "case_id": "crawl-pdf-size.repeat-does-not-use-budget",
+      "rule_id": "crawl-pdf-size",
+      "intent": "boundary",
+      "scenario": "Eight fragment links share one PDF representation. The next distinct PDF is still sampled and its oversized response is identified.",
+      "prerequisites": "The fixture supplies the relevant parsed documents and explicitly stated collection state.",
+      "mode": "http",
+      "input": {
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head></head><body><main>Pond report</main></body></html><a href=\"/small.pdf#page=1\">Read page 1</a><a href=\"/small.pdf#page=2\">Read page 2</a><a href=\"/small.pdf#page=3\">Read page 3</a><a href=\"/small.pdf#page=4\">Read page 4</a><a href=\"/small.pdf#page=5\">Read page 5</a><a href=\"/small.pdf#page=6\">Read page 6</a><a href=\"/small.pdf#page=7\">Read page 7</a><a href=\"/small.pdf#page=8\">Read page 8</a><a href=\"/large.pdf\">Read entire manual</a>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/robots.txt": {
+            "status": 200,
+            "body": "User-agent: *\nDisallow:\n",
+            "headers": [
+              [
+                "Content-Type",
+                "text/plain"
+              ]
+            ]
+          },
+          "/small.pdf": {
+            "headers": [
+              [
+                "Content-Type",
+                "application/pdf"
+              ],
+              [
+                "Content-Length",
+                "1000"
+              ]
+            ],
+            "body": ""
+          },
+          "/large.pdf": {
+            "headers": [
+              [
+                "Content-Type",
+                "application/pdf"
+              ],
+              [
+                "Content-Length",
+                "10485761"
+              ]
+            ],
+            "body": ""
+          }
+        }
+      },
+      "expected": {
+        "status": "warn",
+        "advisory": false,
+        "evidence": {
+          "/details/checked": 2,
+          "/details/unmeasuredCount": 0,
+          "/details/oversized/0/url": "{{origin}}/large.pdf",
+          "/details/oversized/0/bytes": 10485761
+        },
+        "requests": {
+          "/small.pdf": {
+            "min": 1,
+            "max": 1
+          },
+          "/large.pdf": {
             "min": 1,
             "max": 1
           }
@@ -9651,6 +11161,37 @@
       }
     },
     {
+      "case_id": "crawl-canonical-to-noindex.ambiguous-canonical-for-404",
+      "rule_id": "crawl-canonical-to-noindex",
+      "intent": "unavailable",
+      "scenario": "A recorded 404 does not establish that a target serves an indexable canonical document.",
+      "prerequisites": "The fixture supplies the relevant parsed documents and explicitly stated collection state.",
+      "mode": "context",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><link rel=\"canonical\" href=\"https://example.test/target\"></head><body></body></html>",
+        "site_pages": [
+          {
+            "url": "https://example.test/",
+            "html": "<!doctype html><html lang=\"en\"><head><link rel=\"canonical\" href=\"https://example.test/target\"></head><body></body></html>",
+            "statusCode": 200
+          },
+          {
+            "url": "https://example.test/target",
+            "html": "<!doctype html><html lang=\"en\"><head><title>404</title></head><body><main>Pond report</main></body></html>",
+            "statusCode": 404
+          }
+        ]
+      },
+      "expected": {
+        "status": "not-measured",
+        "advisory": false,
+        "evidence": {
+          "/details/canonical": "https://example.test/target"
+        },
+        "reason": "could-not-verify"
+      }
+    },
+    {
       "case_id": "crawl-canonical-to-disallowed.uncrawled-target",
       "rule_id": "crawl-canonical-to-disallowed",
       "intent": "unavailable",
@@ -9663,6 +11204,37 @@
           {
             "url": "https://example.test/",
             "html": "<!doctype html><html lang=\"en\"><head><link rel=\"canonical\" href=\"https://example.test/target\"></head><body></body></html>",
+            "statusCode": 200
+          }
+        ]
+      },
+      "expected": {
+        "status": "not-measured",
+        "evidence": {
+          "/details/pageUrl": "{{url}}"
+        },
+        "advisory": false,
+        "reason": "could-not-verify"
+      }
+    },
+    {
+      "case_id": "crawl-canonical-to-disallowed.unknown-robots-for-collected-target",
+      "rule_id": "crawl-canonical-to-disallowed",
+      "intent": "unavailable",
+      "scenario": "A successful crawl record alone does not establish current Googlebot permissions; the robots document was never observed.",
+      "prerequisites": "The fixture supplies the relevant parsed documents and explicitly stated collection state.",
+      "mode": "context",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><link rel=\"canonical\" href=\"https://example.test/target\"></head><body></body></html>",
+        "site_pages": [
+          {
+            "url": "https://example.test/",
+            "html": "<!doctype html><html lang=\"en\"><head><link rel=\"canonical\" href=\"https://example.test/target\"></head><body></body></html>",
+            "statusCode": 200
+          },
+          {
+            "url": "https://example.test/target",
+            "html": "<!doctype html><html lang=\"en\"><head><title>Destination</title></head><body><main>Pond report</main></body></html>",
             "statusCode": 200
           }
         ]
@@ -9699,6 +11271,37 @@
           "/details/pageUrl": "{{url}}"
         },
         "advisory": false,
+        "reason": "could-not-verify"
+      }
+    },
+    {
+      "case_id": "crawl-hreflang-to-noindex.erroring-peer",
+      "rule_id": "crawl-hreflang-to-noindex",
+      "intent": "unavailable",
+      "scenario": "A recorded temporary error is not observable evidence of the target’s noindex directives or its return relation.",
+      "prerequisites": "The fixture supplies the relevant parsed documents and explicitly stated collection state.",
+      "mode": "context",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><link rel=\"alternate\" hreflang=\"fr\" href=\"https://example.test/fr\"></head><body></body></html>",
+        "site_pages": [
+          {
+            "url": "https://example.test/",
+            "html": "<!doctype html><html lang=\"en\"><head><link rel=\"alternate\" hreflang=\"fr\" href=\"https://example.test/fr\"></head><body></body></html>",
+            "statusCode": 200
+          },
+          {
+            "url": "https://example.test/fr",
+            "html": "<!doctype html><html lang=\"en\"><head><title>Temporarily unavailable</title></head><body><main>Pond report</main></body></html>",
+            "statusCode": 503
+          }
+        ]
+      },
+      "expected": {
+        "status": "not-measured",
+        "advisory": false,
+        "evidence": {
+          "/details/hreflangCount": 1
+        },
         "reason": "could-not-verify"
       }
     },
@@ -9752,6 +11355,654 @@
         },
         "advisory": false,
         "reason": "could-not-verify"
+      }
+    },
+    {
+      "case_id": "crawl-hreflang-reciprocity.erroring-peer",
+      "rule_id": "crawl-hreflang-reciprocity",
+      "intent": "unavailable",
+      "scenario": "A recorded temporary error is not observable evidence of the target’s noindex directives or its return relation.",
+      "prerequisites": "The fixture supplies the relevant parsed documents and explicitly stated collection state.",
+      "mode": "context",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><link rel=\"alternate\" hreflang=\"fr\" href=\"https://example.test/fr\"></head><body></body></html>",
+        "site_pages": [
+          {
+            "url": "https://example.test/",
+            "html": "<!doctype html><html lang=\"en\"><head><link rel=\"alternate\" hreflang=\"fr\" href=\"https://example.test/fr\"></head><body></body></html>",
+            "statusCode": 200
+          },
+          {
+            "url": "https://example.test/fr",
+            "html": "<!doctype html><html lang=\"en\"><head><title>Temporarily unavailable</title></head><body><main>Pond report</main></body></html>",
+            "statusCode": 503
+          }
+        ]
+      },
+      "expected": {
+        "status": "not-measured",
+        "advisory": false,
+        "evidence": {
+          "/details/hreflangCount": 1
+        },
+        "reason": "could-not-verify"
+      }
+    },
+    {
+      "case_id": "crawl-sitemap-url-limit.no-published-sitemap",
+      "rule_id": "crawl-sitemap-url-limit",
+      "intent": "not-applicable",
+      "mode": "context",
+      "scenario": "With no observed sitemap document, there is no file eligible for protocol size assessment.",
+      "prerequisites": "Collection must make the observed sitemap protocol fields available. Loopback fixtures bound all requests to a local origin.",
+      "input": {},
+      "expected": {
+        "status": "not-measured",
+        "advisory": false,
+        "evidence": {
+          "/details/sitemapsChecked": 0,
+          "/details/sitemapAvailable": false
+        },
+        "reason": "not-applicable"
+      }
+    },
+    {
+      "case_id": "crawl-sitemap-size-limit.no-published-sitemap",
+      "rule_id": "crawl-sitemap-size-limit",
+      "intent": "not-applicable",
+      "mode": "context",
+      "scenario": "With no observed sitemap document, there is no file eligible for protocol size assessment.",
+      "prerequisites": "Collection must make the observed sitemap protocol fields available. Loopback fixtures bound all requests to a local origin.",
+      "input": {},
+      "expected": {
+        "status": "not-measured",
+        "advisory": false,
+        "evidence": {
+          "/details/sitemapsChecked": 0,
+          "/details/sitemapAvailable": false
+        },
+        "reason": "not-applicable"
+      }
+    },
+    {
+      "case_id": "crawl-sitemap-url-limit.index-entries-49999",
+      "rule_id": "crawl-sitemap-url-limit",
+      "intent": "boundary",
+      "mode": "context",
+      "scenario": "The collected index explicitly lists 49,999 child sitemaps. The count is independent of how many linked files were subsequently fetched.",
+      "prerequisites": "Collection must make the observed sitemap protocol fields available. Loopback fixtures bound all requests to a local origin.",
+      "input": {
+        "sitemap_documents": [
+          {
+            "url": "https://example.test/archive.xml",
+            "isIndex": true,
+            "urlCount": 0,
+            "sitemapCount": 49999,
+            "bytes": 7310000
+          }
+        ]
+      },
+      "expected": {
+        "status": "warn",
+        "advisory": false,
+        "evidence": {
+          "/details/largestUrlCount": 49999,
+          "/details/entryKind": "sitemaps",
+          "/details/sitemapsChecked": 1
+        }
+      }
+    },
+    {
+      "case_id": "crawl-sitemap-url-limit.index-entries-50000",
+      "rule_id": "crawl-sitemap-url-limit",
+      "intent": "boundary",
+      "mode": "context",
+      "scenario": "The collected index explicitly lists 50,000 child sitemaps. The count is independent of how many linked files were subsequently fetched.",
+      "prerequisites": "Collection must make the observed sitemap protocol fields available. Loopback fixtures bound all requests to a local origin.",
+      "input": {
+        "sitemap_documents": [
+          {
+            "url": "https://example.test/archive.xml",
+            "isIndex": true,
+            "urlCount": 0,
+            "sitemapCount": 50000,
+            "bytes": 7310000
+          }
+        ]
+      },
+      "expected": {
+        "status": "warn",
+        "advisory": false,
+        "evidence": {
+          "/details/largestUrlCount": 50000,
+          "/details/entryKind": "sitemaps",
+          "/details/sitemapsChecked": 1
+        }
+      }
+    },
+    {
+      "case_id": "crawl-sitemap-url-limit.index-entries-50001",
+      "rule_id": "crawl-sitemap-url-limit",
+      "intent": "defect",
+      "mode": "context",
+      "scenario": "The collected index explicitly lists 50,001 child sitemaps. The count is independent of how many linked files were subsequently fetched.",
+      "prerequisites": "Collection must make the observed sitemap protocol fields available. Loopback fixtures bound all requests to a local origin.",
+      "input": {
+        "sitemap_documents": [
+          {
+            "url": "https://example.test/archive.xml",
+            "isIndex": true,
+            "urlCount": 0,
+            "sitemapCount": 50001,
+            "bytes": 7310000
+          }
+        ]
+      },
+      "expected": {
+        "status": "fail",
+        "advisory": false,
+        "evidence": {
+          "/details/largestUrlCount": 50001,
+          "/details/entryKind": "sitemaps",
+          "/details/sitemapsChecked": 1
+        }
+      }
+    },
+    {
+      "case_id": "crawl-sitemap-size-limit.implicit-gzip-over-limit",
+      "rule_id": "crawl-sitemap-size-limit",
+      "intent": "defect",
+      "mode": "http",
+      "scenario": "The served fixture is a small gzip payload that decompresses to exactly 52,428,801 bytes. Collection stops at the existing safety bound and reports a verified lower bound.",
+      "prerequisites": "Collection must make the observed sitemap protocol fields available. Loopback fixtures bound all requests to a local origin.",
+      "input": {
+        "routes": {
+          "/": {
+            "body": "<!doctype html><html lang=en><head><title>Pond notes</title></head><body><p>Bathymetric survey notes</p></body></html>"
+          },
+          "/robots.txt": {
+            "headers": [
+              [
+                "Content-Type",
+                "text/plain"
+              ]
+            ],
+            "body": "Sitemap: {{origin}}/index.xml.gz\n"
+          },
+          "/index.xml.gz": {
+            "headers": [
+              [
+                "Content-Type",
+                "application/gzip"
+              ]
+            ],
+            "body_file": "sitemap-over-limit.xml.gz"
+          }
+        }
+      },
+      "expected": {
+        "status": "fail",
+        "advisory": false,
+        "evidence": {
+          "/details/largestSitemap": "{{origin}}/index.xml.gz",
+          "/details/maxSizeBytes": 52428800,
+          "/details/sizeBytesAtLeast": 52428801
+        },
+        "requests": {
+          "/index.xml.gz": {
+            "min": 1,
+            "max": 1
+          }
+        }
+      }
+    },
+    {
+      "case_id": "crawl-sitemap-size-limit.http-content-encoding-over-limit",
+      "rule_id": "crawl-sitemap-size-limit",
+      "intent": "defect",
+      "mode": "http",
+      "scenario": "The served fixture is a small gzip payload that decompresses to exactly 52,428,801 bytes. Collection stops at the existing safety bound and reports a verified lower bound.",
+      "prerequisites": "Collection must make the observed sitemap protocol fields available. Loopback fixtures bound all requests to a local origin.",
+      "input": {
+        "routes": {
+          "/": {
+            "body": "<!doctype html><html lang=en><head><title>Pond notes</title></head><body><p>Bathymetric survey notes</p></body></html>"
+          },
+          "/robots.txt": {
+            "headers": [
+              [
+                "Content-Type",
+                "text/plain"
+              ]
+            ],
+            "body": "Sitemap: {{origin}}/sitemap.xml\n"
+          },
+          "/sitemap.xml": {
+            "headers": [
+              [
+                "Content-Type",
+                "application/xml"
+              ],
+              [
+                "Content-Encoding",
+                "gzip"
+              ]
+            ],
+            "body_file": "sitemap-over-limit.xml.gz"
+          }
+        }
+      },
+      "expected": {
+        "status": "fail",
+        "advisory": false,
+        "evidence": {
+          "/details/largestSitemap": "{{origin}}/sitemap.xml",
+          "/details/maxSizeBytes": 52428800,
+          "/details/sizeBytesAtLeast": 52428801
+        },
+        "requests": {
+          "/sitemap.xml": {
+            "min": 1,
+            "max": 1
+          }
+        }
+      }
+    },
+    {
+      "case_id": "crawl-sitemap-in-robotstxt.absolute-with-comment",
+      "rule_id": "crawl-sitemap-in-robotstxt",
+      "intent": "boundary",
+      "scenario": "A sitemap record names an absolute HTTP(S) URL. A trailing comment does not change its value, and a relative reference is not a published sitemap location.",
+      "prerequisites": "The fixture supplies the relevant parsed documents and explicitly stated collection state.",
+      "mode": "context",
+      "input": {
+        "robots_txt": "Sitemap: https://example.test/sitemap.xml # latest\n"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/sitemapDirectiveCount": 1
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "crawl-sitemap-in-robotstxt.relative-location",
+      "rule_id": "crawl-sitemap-in-robotstxt",
+      "intent": "boundary",
+      "scenario": "A sitemap record names an absolute HTTP(S) URL. A trailing comment does not change its value, and a relative reference is not a published sitemap location.",
+      "prerequisites": "The fixture supplies the relevant parsed documents and explicitly stated collection state.",
+      "mode": "context",
+      "input": {
+        "robots_txt": "Sitemap: /sitemap.xml\n"
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/sitemapDirectiveCount": 0
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "crawl-sitemap-duplicate-urls.case-variants",
+      "rule_id": "crawl-sitemap-duplicate-urls",
+      "intent": "boundary",
+      "scenario": "Duplicate identity preserves meaningful path case and slash differences and equates an unreserved percent escape with the same character.",
+      "prerequisites": "The fixture supplies the relevant parsed documents and explicitly stated collection state.",
+      "mode": "context",
+      "input": {
+        "sitemap_content": "<urlset><url><loc>https://example.test/Pool</loc></url><url><loc>https://example.test/pool</loc></url></urlset>",
+        "sitemap_urls": [
+          "https://example.test/Pool",
+          "https://example.test/pool"
+        ]
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/uniqueUrls": 2,
+          "/details/duplicateCount": 0
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "crawl-sitemap-duplicate-urls.trailing-slashes",
+      "rule_id": "crawl-sitemap-duplicate-urls",
+      "intent": "boundary",
+      "scenario": "Duplicate identity preserves meaningful path case and slash differences and equates an unreserved percent escape with the same character.",
+      "prerequisites": "The fixture supplies the relevant parsed documents and explicitly stated collection state.",
+      "mode": "context",
+      "input": {
+        "sitemap_content": "<urlset><url><loc>https://example.test/pool</loc></url><url><loc>https://example.test/pool/</loc></url></urlset>",
+        "sitemap_urls": [
+          "https://example.test/pool",
+          "https://example.test/pool/"
+        ]
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/uniqueUrls": 2,
+          "/details/duplicateCount": 0
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "crawl-sitemap-duplicate-urls.equivalent-unreserved",
+      "rule_id": "crawl-sitemap-duplicate-urls",
+      "intent": "boundary",
+      "scenario": "Duplicate identity preserves meaningful path case and slash differences and equates an unreserved percent escape with the same character.",
+      "prerequisites": "The fixture supplies the relevant parsed documents and explicitly stated collection state.",
+      "mode": "context",
+      "input": {
+        "sitemap_content": "<urlset><url><loc>https://example.test/%7Enotes</loc></url><url><loc>https://example.test/~notes</loc></url></urlset>",
+        "sitemap_urls": [
+          "https://example.test/%7Enotes",
+          "https://example.test/~notes"
+        ]
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/uniqueUrls": 1,
+          "/details/duplicateCount": 1
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "crawl-sitemap-orphan-urls.self-link-only",
+      "rule_id": "crawl-sitemap-orphan-urls",
+      "intent": "boundary",
+      "scenario": "A sitemap-discovered page contains a self-reference only. A link from a page to itself cannot discover it from another page.",
+      "prerequisites": "The fixture supplies the relevant parsed documents and explicitly stated collection state.",
+      "mode": "crawl",
+      "input": {
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><link rel=\"canonical\" href=\"/manual\"></head><body></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/manual": {
+            "status": 200,
+            "body": "<!doctype html><html lang=en><head><title>Manual</title></head><body><a href=\"/manual#start\">Read this page</a></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/robots.txt": {
+            "status": 200,
+            "body": "User-agent: *\nDisallow:\n",
+            "headers": [
+              [
+                "Content-Type",
+                "text/plain"
+              ]
+            ]
+          },
+          "/sitemap.xml": {
+            "status": 200,
+            "body": "<?xml version=\"1.0\" encoding=\"UTF-8\"?><urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\"><url><loc>{{origin}}/manual</loc></url></urlset>",
+            "headers": [
+              [
+                "Content-Type",
+                "application/xml"
+              ]
+            ]
+          }
+        }
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/sitemapUrlCount": 1,
+          "/details/orphanCount": 1,
+          "/details/orphanUrls": [
+            "{{origin}}/manual"
+          ]
+        },
+        "advisory": false,
+        "requests": {
+          "/manual": {
+            "min": 1
+          },
+          "/sitemap.xml": {
+            "min": 1
+          }
+        }
+      },
+      "options": {
+        "max_pages": 5
+      }
+    },
+    {
+      "case_id": "crawl-pagination-isolated.nofollow-anchor",
+      "rule_id": "crawl-pagination-isolated",
+      "intent": "boundary",
+      "scenario": "Discover a sitemap-listed pagination page through the entry canonical. Its only incoming anchor is nofollow, which Sonjoo excludes from the ordinary discovery graph.",
+      "prerequisites": "The fixture supplies the relevant parsed documents and explicitly stated collection state.",
+      "mode": "crawl",
+      "input": {
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><link rel=\"canonical\" href=\"/catalog/page/2\"></head><body><a rel=\"nofollow\" href=\"/catalog/page/2\">A destination</a></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/catalog/page/2": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Bicycle workshop</title></head><body><h1>Service and repairs</h1></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/robots.txt": {
+            "status": 200,
+            "body": "User-agent: *\nDisallow:\n",
+            "headers": [
+              [
+                "Content-Type",
+                "text/plain"
+              ]
+            ]
+          },
+          "/sitemap.xml": {
+            "status": 200,
+            "body": "<?xml version=\"1.0\" encoding=\"UTF-8\"?><urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\"><url><loc>{{origin}}/catalog/page/2</loc></url></urlset>",
+            "headers": [
+              [
+                "Content-Type",
+                "application/xml"
+              ]
+            ]
+          }
+        },
+        "target_route": "/catalog/page/2"
+      },
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/isPaginated": true,
+          "/details/matchedPattern": "/page/N",
+          "/details/inboundLinkCount": 0
+        },
+        "advisory": false,
+        "requests": {
+          "/catalog/page/2": {
+            "min": 1
+          }
+        }
+      },
+      "options": {
+        "max_pages": 5
+      }
+    },
+    {
+      "case_id": "crawl-isolated-url.three-hops-from-isolated-discovery",
+      "rule_id": "crawl-isolated-url",
+      "intent": "boundary",
+      "scenario": "A four-page component is reachable from a sitemap seed alone. The final directly linked page remains isolated after more than one propagation step.",
+      "prerequisites": "The fixture supplies the relevant parsed documents and explicitly stated collection state.",
+      "mode": "context",
+      "input": {
+        "url": "https://example.test/d",
+        "html": "<!doctype html><html lang=en><head><title>Charts</title></head><body></body></html>",
+        "site_pages": [
+          {
+            "url": "https://example.test/",
+            "discoverySources": [
+              "entry"
+            ],
+            "statusCode": 200,
+            "html": "<!doctype html><html lang=en><head><title>Pond survey</title></head><body></body></html>"
+          },
+          {
+            "url": "https://example.test/a",
+            "discoverySources": [
+              "sitemap"
+            ],
+            "statusCode": 200,
+            "html": "<!doctype html><html lang=en><head><title>Index</title></head><body><a href=\"/b\">Field data</a></body></html>"
+          },
+          {
+            "url": "https://example.test/b",
+            "discoverySources": [
+              "link"
+            ],
+            "statusCode": 200,
+            "html": "<!doctype html><html lang=en><head><title>Data</title></head><body><a href=\"/c\">Measurements</a></body></html>"
+          },
+          {
+            "url": "https://example.test/c",
+            "discoverySources": [
+              "link"
+            ],
+            "statusCode": 200,
+            "html": "<!doctype html><html lang=en><head><title>River</title></head><body><a href=\"/d\">Charts</a></body></html>"
+          },
+          {
+            "url": "https://example.test/d",
+            "discoverySources": [
+              "link"
+            ],
+            "statusCode": 200,
+            "html": "<!doctype html><html lang=en><head><title>Charts</title></head><body></body></html>"
+          }
+        ]
+      },
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/isolationKind": "isolated-linkers-only",
+          "/details/inboundLinkers": [
+            "https://example.test/c"
+          ]
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "crawl-isolated-url.link-from-noindexed-page",
+      "rule_id": "crawl-isolated-url",
+      "intent": "boundary",
+      "scenario": "The only immediate linker declares noindex but permits following links. Sonjoo flags the dependency as a local discovery risk.",
+      "prerequisites": "The fixture supplies the relevant parsed documents and explicitly stated collection state.",
+      "mode": "context",
+      "input": {
+        "url": "https://example.test/b",
+        "html": "<!doctype html><html lang=en><head><title>Data</title></head><body></body></html>",
+        "site_pages": [
+          {
+            "url": "https://example.test/",
+            "discoverySources": [
+              "entry"
+            ],
+            "statusCode": 200,
+            "html": "<!doctype html><html lang=en><head><title>Pond survey</title></head><body><a href=\"/a\">Guide</a></body></html>"
+          },
+          {
+            "url": "https://example.test/a",
+            "discoverySources": [
+              "link"
+            ],
+            "statusCode": 200,
+            "html": "<!doctype html><html lang=en><head><meta name=robots content=\"noindex, follow\"></head><body><a href=\"/b\">Field data</a></body></html>"
+          },
+          {
+            "url": "https://example.test/b",
+            "discoverySources": [
+              "link"
+            ],
+            "statusCode": 200,
+            "html": "<!doctype html><html lang=en><head><title>Data</title></head><body></body></html>"
+          }
+        ]
+      },
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/isolationKind": "noindex-follow-only",
+          "/details/inboundLinkers": [
+            "https://example.test/a"
+          ]
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "crawl-canonical-form-drift.root-slash-is-neutral",
+      "rule_id": "crawl-canonical-form-drift",
+      "intent": "boundary",
+      "scenario": "The origin root always serializes with a slash, which cannot define the trailing-slash convention for non-root paths.",
+      "prerequisites": "The fixture supplies the relevant parsed documents and explicitly stated collection state.",
+      "mode": "context",
+      "input": {
+        "html": "<!doctype html><html lang=en><head><link rel=canonical href=\"/\"></head><body></body></html>",
+        "site_pages": [
+          {
+            "url": "https://example.test/",
+            "discoverySources": [
+              "entry"
+            ],
+            "statusCode": 200,
+            "html": "<!doctype html><html lang=en><head><link rel=canonical href=\"/\"></head><body></body></html>"
+          },
+          {
+            "url": "https://example.test/a",
+            "discoverySources": [
+              "link"
+            ],
+            "statusCode": 200,
+            "html": "<!doctype html><html lang=en><head><link rel=canonical href=\"/a/\"></head><body></body></html>"
+          }
+        ]
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/canonicals": 2
+        },
+        "advisory": false
       }
     }
   ],

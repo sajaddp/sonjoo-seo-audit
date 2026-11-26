@@ -10,6 +10,7 @@ use hickory_resolver::{
 };
 use reqwest::{Client, Method};
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 use std::{
     collections::{HashMap, HashSet, VecDeque},
     future::Future,
@@ -22,6 +23,10 @@ use std::{
 };
 use tokio::io::{AsyncRead, AsyncReadExt, BufReader};
 use url::Url;
+
+#[path = "context_transport/tls.rs"]
+mod tls;
+pub use tls::TlsObservation;
 #[derive(Clone, Debug)]
 pub struct TransportOptions {
     pub concurrency: usize,
@@ -98,10 +103,11 @@ pub trait StatusCache: Send + Sync {
     fn get(&self, url: &str) -> Option<u16>;
     fn set(&self, url: &str, status: u16);
 }
-struct MemoEntry {
-    value: Mutex<Option<std::result::Result<FetchedPage, String>>>,
+struct MemoEntry<T> {
+    value: Mutex<Option<std::result::Result<T, String>>>,
     ready: Condvar,
 }
+type Memo<T> = Mutex<HashMap<String, Arc<MemoEntry<T>>>>;
 #[derive(Default)]
 struct HostState {
     active: usize,
@@ -122,7 +128,8 @@ struct DnsEntry {
 }
 #[derive(Default)]
 struct Shared {
-    memo: Mutex<HashMap<String, Arc<MemoEntry>>>,
+    memo: Memo<FetchedPage>,
+    tls_memo: Memo<TlsObservation>,
     scheduler: Mutex<Scheduler>,
     changed: Condvar,
     request_count: AtomicU64,
@@ -142,8 +149,14 @@ pub struct Fetcher {
     open: bool,
     allow_hosts: Vec<String>,
     allowed_origins: Option<Vec<url::Origin>>,
+    fixture_root: Option<Arc<FixtureAuthority>>,
     entry_host: String,
     entry_origin: Url,
+}
+struct FixtureAuthority {
+    der: Vec<u8>,
+    certificate: reqwest::Certificate,
+    fingerprint: [u8; 32],
 }
 fn canonical(input: &str) -> Result<Url> {
     let mut url = validate_url(input)?;
@@ -242,6 +255,7 @@ impl Fetcher {
             open: false,
             allow_hosts: vec![],
             allowed_origins: None,
+            fixture_root: None,
             entry_host: pin_key(target),
             entry_origin: target.clone(),
         }
@@ -266,8 +280,66 @@ impl Fetcher {
     }
     /// Further restrict transport to an explicit set of origins, before DNS resolution.
     pub(crate) fn restrict_origins(mut self, origins: Vec<url::Origin>) -> Self {
+        if self.allowed_origins.as_deref() != Some(origins.as_slice()) {
+            self.fixture_root = None;
+        }
         self.allowed_origins = Some(origins);
         self
+    }
+
+    /// Trust a fixture CA only for an exclusively loopback-bound transport.
+    pub(crate) fn with_fixture_root(mut self, root: Vec<u8>) -> Result<Self> {
+        let loopback_scope = self.allowed_origins.as_ref().is_some_and(|origins| {
+            !origins.is_empty()
+                && origins.iter().all(|origin| {
+                    Url::parse(&origin.ascii_serialization())
+                    .ok()
+                    .is_some_and(|url| {
+                        url.scheme() == "https"
+                            && matches!(url.host(), Some(url::Host::Ipv4(ip)) if ip.is_loopback())
+                    })
+                })
+        });
+        if !loopback_scope {
+            bail!("TLS fixture trust requires an exclusive HTTPS loopback origin scope");
+        }
+        let certificate = reqwest::Certificate::from_der(&root)?;
+        self.fixture_root = Some(Arc::new(FixtureAuthority {
+            fingerprint: Sha256::digest(&root).into(),
+            der: root,
+            certificate,
+        }));
+        Ok(self)
+    }
+
+    fn fixture_fingerprint(&self) -> Option<&[u8; 32]> {
+        self.fixture_root.as_ref().map(|root| &root.fingerprint)
+    }
+
+    pub(crate) fn observe_tls(&self, url: &Url) -> Result<TlsObservation> {
+        self.check_origin(url)?;
+        check_fetch_port(url)?;
+        let key = format!(
+            "{}:{:?}:{:?}:{:?}",
+            url.origin().ascii_serialization(),
+            self.allowed_origins,
+            (self.strict, self.open, &self.allow_hosts),
+            self.fixture_fingerprint()
+        );
+        let budget = Duration::from_millis(self.timeout_ms.min(5000));
+        let deadline = Some(Instant::now() + budget);
+        self.memoized(&self.shared.tls_memo, key, true, deadline, || {
+            let _slot = self.take_slot(&host(url), deadline)?;
+            self.run_io(budget, deadline, async {
+                let addresses = self.socket_addresses(url, None).await?;
+                tls::observe(
+                    url,
+                    &addresses,
+                    self.fixture_root.as_ref().map(|root| root.der.as_slice()),
+                )
+                .await
+            })
+        })
     }
 
     fn check_origin(&self, url: &Url) -> Result<()> {
@@ -416,16 +488,19 @@ impl Fetcher {
         let url = canonical(input)?;
         self.check_origin(&url)?;
         let key = format!(
-            "STATUS:{}:{}:{}:{:?}:{:?}:{}",
+            "STATUS:{}:{}:{}:{:?}:{:?}:{:?}:{}",
             url,
             self.strict,
             self.open,
             self.allow_hosts,
             self.allowed_origins,
+            self.fixture_fingerprint(),
             self.options.refresh
         );
-        self.memoized(key, true, deadline, || {
-            let persists = self.status_cache.is_some() && pin_key(&url) != self.entry_host;
+        self.memoized(&self.shared.memo, key, true, deadline, || {
+            let persists = self.fixture_root.is_none()
+                && self.status_cache.is_some()
+                && pin_key(&url) != self.entry_host;
             if persists && !self.options.refresh {
                 if let Some(status) = self
                     .status_cache
@@ -494,7 +569,7 @@ impl Fetcher {
             .collect::<Vec<_>>();
         headers.sort_by(|(a, _), (b, _)| a.cmp(b));
         let key = format!(
-            "{}:{:?}:{:?}:{}:{}:{}:{:?}:{:?}:{}:{}:{}:{:?}:{:?}:{:?}",
+            "{}:{:?}:{:?}:{}:{}:{}:{:?}:{:?}:{}:{}:{}:{:?}:{:?}:{:?}:{:?}",
             url,
             options.method,
             headers,
@@ -508,13 +583,20 @@ impl Fetcher {
             self.open,
             self.allow_hosts,
             self.allowed_origins,
+            self.fixture_fingerprint(),
             options.private_origin
         );
-        self.memoized(key, options.memoize, options.abandon_deadline, || {
-            self.retry(&url, options.retry_rate_limits, &options, || {
-                self.send(&url, &options)
-            })
-        })
+        self.memoized(
+            &self.shared.memo,
+            key,
+            options.memoize,
+            options.abandon_deadline,
+            || {
+                self.retry(&url, options.retry_rate_limits, &options, || {
+                    self.send(&url, &options)
+                })
+            },
+        )
     }
     fn check(&self, deadline: Option<Instant>) -> Result<()> {
         check_cancellation(Some(&self.cancel))?;
@@ -523,23 +605,20 @@ impl Fetcher {
         }
         Ok(())
     }
-    fn memoized(
+    fn memoized<T: Clone>(
         &self,
+        memo: &Memo<T>,
         key: String,
         memoize: bool,
         deadline: Option<Instant>,
-        run: impl FnOnce() -> Result<FetchedPage>,
-    ) -> Result<FetchedPage> {
+        run: impl FnOnce() -> Result<T>,
+    ) -> Result<T> {
         self.check(deadline)?;
         if !memoize {
             return run();
         }
         let (entry, owner) = {
-            let mut memo = self
-                .shared
-                .memo
-                .lock()
-                .map_err(|_| anyhow!("HTTP memo poisoned"))?;
+            let mut memo = memo.lock().map_err(|_| anyhow!("HTTP memo poisoned"))?;
             if let Some(entry) = memo.get(&key) {
                 (entry.clone(), false)
             } else {
@@ -562,9 +641,7 @@ impl Fetcher {
             if result.as_ref().is_err_and(|e| {
                 e.to_string().contains("aborted:") || e.to_string().contains("abandoned:")
             }) {
-                self.shared
-                    .memo
-                    .lock()
+                memo.lock()
                     .map_err(|_| anyhow!("HTTP memo poisoned"))?
                     .remove(&key);
             }
@@ -855,7 +932,7 @@ impl Fetcher {
             if remaining.is_zero() {
                 bail!("abandoned: Request abandoned by its caller")
             }
-            let client = Client::builder()
+            let mut client = Client::builder()
                 .no_proxy()
                 .gzip(false)
                 .brotli(false)
@@ -863,8 +940,11 @@ impl Fetcher {
                 .timeout(remaining)
                 .redirect(reqwest::redirect::Policy::none())
                 .resolve_to_addrs(url.host_str().unwrap(), &addresses)
-                .user_agent(&self.options.user_agent)
-                .build()?;
+                .user_agent(&self.options.user_agent);
+            if let Some(root) = &self.fixture_root {
+                client = client.add_root_certificate(root.certificate.clone());
+            }
+            let client = client.build()?;
             let mut headers = reqwest::header::HeaderMap::new();
             headers.insert(
                 reqwest::header::ACCEPT,
@@ -1260,6 +1340,24 @@ async fn resolve_addresses(
         .map(|ip| SocketAddr::new(ip, port))
         .collect())
 }
+#[derive(Debug)]
+pub(crate) struct BodyLimitExceeded {
+    pub limit: usize,
+    pub decoded: bool,
+}
+
+impl std::fmt::Display for BodyLimitExceeded {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            formatter,
+            "Response exceeded {} byte safety limit",
+            self.limit
+        )
+    }
+}
+
+impl std::error::Error for BodyLimitExceeded {}
+
 async fn read_decoded_body(
     response: reqwest::Response,
     encoding: &str,
@@ -1267,6 +1365,10 @@ async fn read_decoded_body(
     prefix: Option<usize>,
 ) -> Result<Vec<u8>> {
     let mut wire_bytes = 0usize;
+    let identity = encoding
+        .split(',')
+        .map(str::trim)
+        .all(|coding| coding.is_empty() || coding.eq_ignore_ascii_case("identity"));
     let stream = response
         .bytes_stream()
         .map_err(std::io::Error::other)
@@ -1274,9 +1376,10 @@ async fn read_decoded_body(
             let chunk = chunk?;
             wire_bytes = wire_bytes.saturating_add(chunk.len());
             if wire_bytes > max_bytes {
-                return Err(std::io::Error::other(format!(
-                    "Response exceeded {max_bytes} byte safety limit"
-                )));
+                return Err(std::io::Error::other(BodyLimitExceeded {
+                    limit: max_bytes,
+                    decoded: identity,
+                }));
             }
             Ok(chunk)
         });
@@ -1348,7 +1451,11 @@ pub(super) async fn decode_reader(
             break;
         }
         if bytes.len().saturating_add(n) > limit {
-            bail!("Response exceeded {limit} byte safety limit")
+            return Err(BodyLimitExceeded {
+                limit,
+                decoded: true,
+            }
+            .into());
         }
         bytes.extend_from_slice(&chunk[..n]);
         tokio::task::yield_now().await;

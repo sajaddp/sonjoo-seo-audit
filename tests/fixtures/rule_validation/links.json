@@ -59,7 +59,18 @@
       "review": {
         "reviewer": "Independent content and standards reviewer",
         "date": "2026-11-26",
-        "note": "Compared HTTP 404, 410 and 5xx against RFC 9110 and reviewed both definite-failure and indeterminate controls. All-unavailable probes are excluded from scoring; partial evidence cannot hide a confirmed missing target."
+        "note": "Compared HTTP 404, 410 and 5xx against RFC 9110 and reviewed both definite-failure and indeterminate controls. All-unavailable probes are excluded from scoring; partial evidence cannot hide a confirmed missing target.",
+        "case_ids": [
+          "links-broken-internal.defect-with-unavailable-peer",
+          "links-broken-internal.duplicate-and-fragment",
+          "links-broken-internal.explicitly-gone",
+          "links-broken-internal.no-links",
+          "links-broken-internal.partially-unavailable",
+          "links-broken-internal.target-deleted",
+          "links-broken-internal.target-errors",
+          "links-broken-internal.target-reachable",
+          "links-broken-internal.target-temporarily-unavailable"
+        ]
       }
     },
     {
@@ -118,7 +129,15 @@
       "review": {
         "reviewer": "Independent content and standards reviewer",
         "date": "2026-11-26",
-        "note": "Compared the observed success, HTTP failure and rate-limit cases against RFC 9110. Checked distinct local hosts, disabled probing and one-target budget controls."
+        "note": "Compared the observed success, HTTP failure and rate-limit cases against RFC 9110. Checked distinct local hosts, disabled probing and one-target budget controls.",
+        "case_ids": [
+          "links-external-valid.budget-one",
+          "links-external-valid.disabled-probe",
+          "links-external-valid.external-missing",
+          "links-external-valid.external-reachable",
+          "links-external-valid.internal-only",
+          "links-external-valid.rate-limited"
+        ]
       }
     },
     {
@@ -171,7 +190,12 @@
       "review": {
         "reviewer": "Independent content and standards reviewer",
         "date": "2026-11-26",
-        "note": "Reviewed the Google crawlable-link guidance and the candidate anchor destinations. External and fragment-only links do not satisfy the onward-site navigation policy."
+        "note": "Reviewed the Google crawlable-link guidance and the candidate anchor destinations. External and fragment-only links do not satisfy the onward-site navigation policy.",
+        "case_ids": [
+          "links-internal-present.external-only",
+          "links-internal-present.fragment-self-link",
+          "links-internal-present.internal-destination"
+        ]
       }
     },
     {
@@ -224,7 +248,15 @@
       "review": {
         "reviewer": "Independent content and standards reviewer",
         "date": "2026-11-26",
-        "note": "Checked Google’s published sponsored/nofollow guidance and exercised both accepted attributes. The unqualified label and internal UGC exception stay within the stated heuristic."
+        "note": "Checked Google’s published sponsored/nofollow guidance and exercised both accepted attributes. The unqualified label and internal UGC exception stay within the stated heuristic.",
+        "case_ids": [
+          "links-nofollow-appropriate.accepted-nofollow-sponsor",
+          "links-nofollow-appropriate.internal-nofollow",
+          "links-nofollow-appropriate.ordinary-link",
+          "links-nofollow-appropriate.qualified-sponsor",
+          "links-nofollow-appropriate.ugc-exception",
+          "links-nofollow-appropriate.unqualified-sponsor"
+        ]
       }
     },
     {
@@ -278,7 +310,16 @@
       "review": {
         "reviewer": "Independent content and standards reviewer",
         "date": "2026-11-26",
-        "note": "Reviewed Google anchor-text guidance, including image alternatives. Verified the short-text boundaries and Persian, Arabic and Cyrillic-independent fixtures are based on concrete labels."
+        "note": "Reviewed Google anchor-text guidance, including image alternatives. Verified the short-text boundaries and Persian, Arabic and Cyrillic-independent fixtures are based on concrete labels.",
+        "case_ids": [
+          "links-anchor-text.generic-anchor",
+          "links-anchor-text.image-alternative",
+          "links-anchor-text.text-0-0",
+          "links-anchor-text.text-1-233",
+          "links-anchor-text.text-2-68006",
+          "links-anchor-text.text-4-6335",
+          "links-anchor-text.translated-anchor"
+        ]
       }
     },
     {
@@ -337,7 +378,16 @@
       "review": {
         "reviewer": "Independent content and standards reviewer",
         "date": "2026-11-26",
-        "note": "Checked the route chain counts and the 3/4 and 5/6 threshold labels. Google’s internal linking advice informs the policy without establishing the hop numbers."
+        "note": "Checked the route chain counts and the 3/4 and 5/6 threshold labels. Google’s internal linking advice informs the policy without establishing the hop numbers.",
+        "case_ids": [
+          "links-depth.hops-2",
+          "links-depth.hops-3",
+          "links-depth.hops-4",
+          "links-depth.hops-5",
+          "links-depth.hops-6",
+          "links-depth.hops-7",
+          "links-depth.no-crawl-graph"
+        ]
       }
     },
     {
@@ -388,7 +438,11 @@
       "review": {
         "reviewer": "Independent content and standards reviewer",
         "date": "2026-11-26",
-        "note": "Checked actual resolved onward destinations and the external/self-fragment controls against the internal navigation policy."
+        "note": "Checked actual resolved onward destinations and the external/self-fragment controls against the internal navigation policy.",
+        "case_ids": [
+          "links-dead-end-pages.onward-route",
+          "links-dead-end-pages.self-and-external"
+        ]
       }
     },
     {
@@ -441,7 +495,12 @@
       "review": {
         "reviewer": "Independent content and standards reviewer",
         "date": "2026-11-26",
-        "note": "Reviewed Secure Contexts’ trustworthy-origin definition and distinguished explicit HTTP navigation from mixed-content requests and an HTTP-source exemption."
+        "note": "Reviewed Secure Contexts’ trustworthy-origin definition and distinguished explicit HTTP navigation from mixed-content requests and an HTTP-source exemption.",
+        "case_ids": [
+          "links-https-downgrade.http-source",
+          "links-https-downgrade.insecure-destination",
+          "links-https-downgrade.secure-destination"
+        ]
       }
     },
     {
@@ -495,7 +554,14 @@
       "review": {
         "reviewer": "Independent content and standards reviewer",
         "date": "2026-11-26",
-        "note": "Counted the distinct external anchor elements and checked 99–101 coverage against the written review threshold, which is separate from Google guidelines."
+        "note": "Counted the distinct external anchor elements and checked 99–101 coverage against the written review threshold, which is separate from Google guidelines.",
+        "case_ids": [
+          "links-external-count.external-100",
+          "links-external-count.external-101",
+          "links-external-count.external-99",
+          "links-external-count.many-citations",
+          "links-external-count.modest-citations"
+        ]
       }
     },
     {
@@ -548,7 +614,13 @@
       "review": {
         "reviewer": "Independent content and standards reviewer",
         "date": "2026-11-26",
-        "note": "Compared empty, malformed and JavaScript targets with Google's resolvable-anchor examples; the warning is a crawlability review rather than HTML syntax validation."
+        "note": "Compared empty, malformed and JavaScript targets with Google's resolvable-anchor examples; the warning is a crawlability review rather than HTML syntax validation.",
+        "case_ids": [
+          "links-invalid.empty",
+          "links-invalid.malformed",
+          "links-invalid.pseudo-link",
+          "links-invalid.relative-navigation"
+        ]
       }
     },
     {
@@ -604,7 +676,18 @@
       "review": {
         "reviewer": "Independent content and standards reviewer",
         "date": "2026-11-26",
-        "note": "Compared example phone URI syntax with RFC 3966 and checked the local 7–15 digits bounds plus the independent malformed mailto control."
+        "note": "Compared example phone URI syntax with RFC 3966 and checked the local 7–15 digits bounds plus the independent malformed mailto control.",
+        "case_ids": [
+          "links-tel-mailto.contact-destinations",
+          "links-tel-mailto.digits-14",
+          "links-tel-mailto.digits-15",
+          "links-tel-mailto.digits-16",
+          "links-tel-mailto.digits-6",
+          "links-tel-mailto.digits-7",
+          "links-tel-mailto.digits-8",
+          "links-tel-mailto.invalid-contacts",
+          "links-tel-mailto.no-contact-links"
+        ]
       }
     },
     {
@@ -665,7 +748,21 @@
       "review": {
         "reviewer": "Independent content and standards reviewer",
         "date": "2026-11-26",
-        "note": "Reviewed RFC 9110 Location semantics and exact local hop counts through the five-request cap. Checked 19/20/21-target sampling and both successful and unavailable negative controls."
+        "note": "Reviewed RFC 9110 Location semantics and exact local hop counts through the five-request cap. Checked 19/20/21-target sampling and both successful and unavailable negative controls.",
+        "case_ids": [
+          "links-redirect-chains.hops-0",
+          "links-redirect-chains.hops-1",
+          "links-redirect-chains.hops-2",
+          "links-redirect-chains.hops-3",
+          "links-redirect-chains.hops-4",
+          "links-redirect-chains.hops-5",
+          "links-redirect-chains.hops-6",
+          "links-redirect-chains.no-internal-target",
+          "links-redirect-chains.targets-19",
+          "links-redirect-chains.targets-20",
+          "links-redirect-chains.targets-21",
+          "links-redirect-chains.unavailable-target"
+        ]
       }
     },
     {
@@ -724,7 +821,14 @@
       "review": {
         "reviewer": "Independent content and standards reviewer",
         "date": "2026-11-26",
-        "note": "Reviewed entry exemption and the zero/one/two distinct inbound source graph cases; duplicated links from one page do not change the source count."
+        "note": "Reviewed entry exemption and the zero/one/two distinct inbound source graph cases; duplicated links from one page do not change the source count.",
+        "case_ids": [
+          "links-orphan-pages.entry-page",
+          "links-orphan-pages.no-crawl-graph",
+          "links-orphan-pages.one-linking-page",
+          "links-orphan-pages.two-linking-pages",
+          "links-orphan-pages.unlinked-seed"
+        ]
       }
     },
     {
@@ -778,7 +882,14 @@
       "review": {
         "reviewer": "Independent content and standards reviewer",
         "date": "2026-11-26",
-        "note": "Reviewed RFC 6761’s localhost scope and checked explicit loopback sources, a true development port, and keyword-in-host and keyword-in-path controls."
+        "note": "Reviewed RFC 6761’s localhost scope and checked explicit loopback sources, a true development port, and keyword-in-host and keyword-in-path controls.",
+        "case_ids": [
+          "links-localhost.development-port",
+          "links-localhost.lookalike-host",
+          "links-localhost.loopback-host",
+          "links-localhost.loopback-ipv6",
+          "links-localhost.public-name-in-path"
+        ]
       }
     },
     {
@@ -831,7 +942,12 @@
       "review": {
         "reviewer": "Independent content and standards reviewer",
         "date": "2026-11-26",
-        "note": "Reviewed RFC 8089 URI examples and checked the file URI, unambiguous Windows path and ordinary relative navigation controls."
+        "note": "Reviewed RFC 8089 URI examples and checked the file URI, unambiguous Windows path and ordinary relative navigation controls.",
+        "case_ids": [
+          "links-local-file.file-scheme",
+          "links-local-file.ordinary-home-route",
+          "links-local-file.windows-drive"
+        ]
       }
     },
     {
@@ -886,7 +1002,15 @@
       "review": {
         "reviewer": "Independent content and standards reviewer",
         "date": "2026-11-26",
-        "note": "Reviewed WHATWG fragment navigation, including the special top target and matching ID/name constraints. Checked percent-encoded Persian ZWNJ and wrong-document controls."
+        "note": "Reviewed WHATWG fragment navigation, including the special top target and matching ID/name constraints. Checked percent-encoded Persian ZWNJ and wrong-document controls.",
+        "case_ids": [
+          "links-broken-fragment.missing-target",
+          "links-broken-fragment.ordinary-target",
+          "links-broken-fragment.other-page-fragment",
+          "links-broken-fragment.top-target",
+          "links-broken-fragment.unicode-target",
+          "links-broken-fragment.unrelated-name"
+        ]
       }
     },
     {
@@ -942,7 +1066,17 @@
       "review": {
         "reviewer": "Independent content and standards reviewer",
         "date": "2026-11-26",
-        "note": "Independently counted anchor fixture ranges and checked the inclusive 100/300 boundaries under the stated local review policy."
+        "note": "Independently counted anchor fixture ranges and checked the inclusive 100/300 boundaries under the stated local review policy.",
+        "case_ids": [
+          "links-excessive.links-100",
+          "links-excessive.links-101",
+          "links-excessive.links-299",
+          "links-excessive.links-300",
+          "links-excessive.links-301",
+          "links-excessive.links-99",
+          "links-excessive.ordinary-link-list",
+          "links-excessive.uncurated-list"
+        ]
       }
     },
     {
@@ -995,7 +1129,13 @@
       "review": {
         "reviewer": "Independent content and standards reviewer",
         "date": "2026-11-26",
-        "note": "Reviewed Google's examples of navigable anchors versus JavaScript navigation. Checked a script-only control, ordinary URL with handler and non-navigation action."
+        "note": "Reviewed Google's examples of navigable anchors versus JavaScript navigation. Checked a script-only control, ordinary URL with handler and non-navigation action.",
+        "case_ids": [
+          "links-onclick.event-handler-with-anchor",
+          "links-onclick.js-only-link",
+          "links-onclick.non-navigation-handler",
+          "links-onclick.ordinary-href"
+        ]
       }
     },
     {
@@ -1048,7 +1188,12 @@
       "review": {
         "reviewer": "Independent content and standards reviewer",
         "date": "2026-11-26",
-        "note": "Reviewed href authoring from the HTML standard and checked neutral, blank and padded attributes under the narrower Sonjoo maintenance policy."
+        "note": "Reviewed href authoring from the HTML standard and checked neutral, blank and padded attributes under the narrower Sonjoo maintenance policy.",
+        "case_ids": [
+          "links-whitespace-href.clean-href",
+          "links-whitespace-href.padded-link",
+          "links-whitespace-href.whitespace-only"
+        ]
       }
     },
     {
@@ -1101,7 +1246,12 @@
       "review": {
         "reviewer": "Independent content and standards reviewer",
         "date": "2026-11-26",
-        "note": "Checked registered URI schemes against IANA and reviewed expected HTTP, communications, specialist and uppercase cases under the local policy."
+        "note": "Checked registered URI schemes against IANA and reviewed expected HTTP, communications, specialist and uppercase cases under the local policy.",
+        "case_ids": [
+          "links-non-http-protocol.common-schemes",
+          "links-non-http-protocol.special-protocol",
+          "links-non-http-protocol.uppercase-scheme"
+        ]
       }
     },
     {
@@ -1157,7 +1307,13 @@
       "review": {
         "reviewer": "Independent content and standards reviewer",
         "date": "2026-11-26",
-        "note": "Reviewed nofollow's advisory meaning and checked the proportions of collected inbound links, including distinct captured followed and nofollow controls."
+        "note": "Reviewed nofollow's advisory meaning and checked the proportions of collected inbound links, including distinct captured followed and nofollow controls.",
+        "case_ids": [
+          "links-inbound-all-nofollow.all-nofollow",
+          "links-inbound-all-nofollow.followed-link",
+          "links-inbound-all-nofollow.mixed-qualifiers",
+          "links-inbound-all-nofollow.no-crawl-graph"
+        ]
       }
     },
     {
@@ -1213,7 +1369,13 @@
       "review": {
         "reviewer": "Independent content and standards reviewer",
         "date": "2026-11-26",
-        "note": "Checked both qualifiers in mixed case versus uniform followed and uniform nofollowed route graphs, as a Sonjoo consistency signal."
+        "note": "Checked both qualifiers in mixed case versus uniform followed and uniform nofollowed route graphs, as a Sonjoo consistency signal.",
+        "case_ids": [
+          "links-inbound-mixed-follow.all-nofollow",
+          "links-inbound-mixed-follow.mixed-qualifiers",
+          "links-inbound-mixed-follow.no-crawl-graph",
+          "links-inbound-mixed-follow.same-qualifier"
+        ]
       }
     },
     {
@@ -1269,7 +1431,13 @@
       "review": {
         "reviewer": "Independent content and standards reviewer",
         "date": "2026-11-26",
-        "note": "Checked the cases that combine nofollow and canonical-away sources, the eligible-source control and no-crawl reason under the documented graph scope."
+        "note": "Checked the cases that combine nofollow and canonical-away sources, the eligible-source control and no-crawl reason under the documented graph scope.",
+        "case_ids": [
+          "links-inbound-low-quality.canonicalized-and-nofollow",
+          "links-inbound-low-quality.eligible-followed-link",
+          "links-inbound-low-quality.no-crawl-graph",
+          "links-inbound-low-quality.one-eligible-source"
+        ]
       }
     },
     {
@@ -1325,7 +1493,13 @@
       "review": {
         "reviewer": "Independent content and standards reviewer",
         "date": "2026-11-26",
-        "note": "Reviewed qualification and anchor text guidance; fixtures distinguish all generic followed labels from an independent specific inbound anchor."
+        "note": "Reviewed qualification and anchor text guidance; fixtures distinguish all generic followed labels from an independent specific inbound anchor.",
+        "case_ids": [
+          "links-inbound-anchor-text.all-generic",
+          "links-inbound-anchor-text.descriptive-followed-label",
+          "links-inbound-anchor-text.no-crawl-graph",
+          "links-inbound-anchor-text.one-specific-anchor"
+        ]
       }
     },
     {
@@ -1378,7 +1552,12 @@
       "review": {
         "reviewer": "Independent content and standards reviewer",
         "date": "2026-11-26",
-        "note": "Verified the explicit relation token and longer-token negative control rather than treating a substring as a qualifying relation."
+        "note": "Verified the explicit relation token and longer-token negative control rather than treating a substring as a qualifying relation.",
+        "case_ids": [
+          "links-nofollow-internal.different-token",
+          "links-nofollow-internal.nofollow-navigation",
+          "links-nofollow-internal.ordinary-navigation"
+        ]
       }
     },
     {
@@ -1434,7 +1613,13 @@
       "review": {
         "reviewer": "Independent content and standards reviewer",
         "date": "2026-11-26",
-        "note": "Counted zero, one and two observed followed incoming edges. Checked distinction between the one-link warning and separate orphan policy."
+        "note": "Counted zero, one and two observed followed incoming edges. Checked distinction between the one-link warning and separate orphan policy.",
+        "case_ids": [
+          "links-weak-inbound.no-crawl-graph",
+          "links-weak-inbound.no-followed",
+          "links-weak-inbound.one-followed",
+          "links-weak-inbound.two-followed"
+        ]
       }
     },
     {
@@ -1490,7 +1675,13 @@
       "review": {
         "reviewer": "Independent content and standards reviewer",
         "date": "2026-11-26",
-        "note": "Reviewed fixture placement in navigation, footer and editorial body with exact edge counts; placement is explicitly a heuristic confined to local sources."
+        "note": "Reviewed fixture placement in navigation, footer and editorial body with exact edge counts; placement is explicitly a heuristic confined to local sources.",
+        "case_ids": [
+          "links-chrome-inbound.all-site-chrome",
+          "links-chrome-inbound.editorial-link",
+          "links-chrome-inbound.no-crawl-graph",
+          "links-chrome-inbound.one-editorial-edge"
+        ]
       }
     }
   ],

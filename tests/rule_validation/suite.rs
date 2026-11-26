@@ -169,6 +169,7 @@ fn load() -> Result<Suite> {
                 .with_context(|| format!("case {} input", case.case_id))?;
         }
         validate_controls(&category)?;
+        validate_reviewed_cases(&category)?;
         categories.push(category);
     }
     let mut assets = assets.into_iter().collect::<Vec<_>>();
@@ -553,6 +554,32 @@ fn validate_controls(category: &Category) -> Result<()> {
     Ok(())
 }
 
+fn validate_reviewed_cases(category: &Category) -> Result<()> {
+    for contract in &category.contracts {
+        let Some(review) = &contract.review else {
+            continue;
+        };
+        let approved = review
+            .case_ids
+            .iter()
+            .map(String::as_str)
+            .collect::<std::collections::BTreeSet<_>>();
+        let declared = category
+            .cases
+            .iter()
+            .filter(|case| case.rule_id == contract.rule_id)
+            .map(|case| case.case_id.as_str())
+            .collect::<std::collections::BTreeSet<_>>();
+        ensure!(
+            !approved.is_empty() && approved.len() == review.case_ids.len(),
+            "{} review has empty or duplicate case IDs",
+            contract.rule_id
+        );
+        ensure!(approved == declared, "{} reviewed scenario list differs from fixture declarations (missing: {:?}; unreviewed: {:?})", contract.rule_id, approved.difference(&declared).collect::<Vec<_>>(), declared.difference(&approved).collect::<Vec<_>>());
+    }
+    Ok(())
+}
+
 fn validate_route(route: &str) -> Result<()> {
     ensure!(
         route.starts_with('/')
@@ -575,6 +602,7 @@ fn validate_input(input: &Input, mode: Mode, assets: &mut HashSet<String>) -> Re
         ensure!(
             input.routes.is_empty()
                 && input.www_routes.is_empty()
+                && input.tls.is_none()
                 && input.route.is_none()
                 && input.target_route.is_none(),
             "context case cannot define network routes"
@@ -600,17 +628,40 @@ fn validate_input(input: &Input, mode: Mode, assets: &mut HashSet<String>) -> Re
             input.response_time_ms.is_none_or(|time| time >= 0.),
             "response time cannot be negative"
         );
+        if let Some(tls) = &input.tls_observation {
+            ensure!(
+                matches!(tls.version.as_str(), "TLS 1.2" | "TLS 1.3"),
+                "invalid TLS observation version"
+            );
+        }
         return Ok(());
     }
     let mut context_fields = input.clone();
     context_fields.routes.clear();
     context_fields.www_routes.clear();
+    context_fields.tls = None;
     context_fields.route = None;
     context_fields.target_route = None;
     ensure!(
         context_fields == Input::default(),
         "network cases must collect inputs from routes"
     );
+    ensure!(
+        input.tls.is_none() || (input.www_routes.is_empty() && mode == Mode::Http),
+        "TLS fixture profiles require one HTTP audit origin"
+    );
+    if input.tls.is_some() {
+        for file in [
+            crate::model::TLS_ROOT,
+            crate::model::TLS_LEAF,
+            crate::model::TLS_KEY,
+            crate::model::TLS_UTC_LEAF,
+            crate::model::TLS_OTHER_IP_LEAF,
+        ] {
+            asset_path(file)?;
+            assets.insert(file.to_owned());
+        }
+    }
     let path = input.route.as_deref().unwrap_or("/");
     validate_route(path)?;
     ensure!(

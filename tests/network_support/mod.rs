@@ -1,7 +1,7 @@
 use std::{
     collections::HashMap,
     io::{Read, Write},
-    net::{TcpListener, TcpStream},
+    net::TcpListener,
     sync::{
         atomic::{AtomicBool, Ordering},
         Arc, Mutex,
@@ -47,8 +47,24 @@ pub struct Server {
 }
 impl Server {
     pub fn new(handler: impl Fn(&Request) -> Response + Send + Sync + 'static) -> Self {
+        Self::listen(None, handler)
+    }
+
+    #[allow(dead_code)] // HTTP and TLS integration suites share this fixture server.
+    pub fn new_tls(
+        config: rustls::ServerConfig,
+        handler: impl Fn(&Request) -> Response + Send + Sync + 'static,
+    ) -> Self {
+        Self::listen(Some(Arc::new(config)), handler)
+    }
+
+    fn listen(
+        tls: Option<Arc<rustls::ServerConfig>>,
+        handler: impl Fn(&Request) -> Response + Send + Sync + 'static,
+    ) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let base = format!("http://{}", listener.local_addr().unwrap());
+        let scheme = if tls.is_some() { "https" } else { "http" };
+        let base = format!("{scheme}://{}", listener.local_addr().unwrap());
         listener.set_nonblocking(true).unwrap();
         let stop = Arc::new(AtomicBool::new(false));
         let worker_stop = stop.clone();
@@ -61,9 +77,24 @@ impl Server {
                 match listener.accept() {
                     Ok((stream, _)) => {
                         stream.set_nonblocking(false).unwrap();
+                        stream
+                            .set_read_timeout(Some(Duration::from_secs(3)))
+                            .unwrap();
                         let handler = handler.clone();
                         let requests = worker_requests.clone();
-                        clients.push(thread::spawn(move || serve(stream, handler, requests)));
+                        let tls = tls.clone();
+                        clients.push(thread::spawn(move || {
+                            if let Some(config) = tls {
+                                let connection = rustls::ServerConnection::new(config).unwrap();
+                                serve(
+                                    rustls::StreamOwned::new(connection, stream),
+                                    handler,
+                                    requests,
+                                );
+                            } else {
+                                serve(stream, handler, requests);
+                            }
+                        }));
                     }
                     Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
                         thread::sleep(Duration::from_millis(2))
@@ -103,13 +134,10 @@ impl Drop for Server {
     }
 }
 fn serve(
-    mut stream: TcpStream,
+    mut stream: impl Read + Write,
     handler: Arc<impl Fn(&Request) -> Response + Send + Sync>,
     requests: Arc<Mutex<Vec<(Request, Instant)>>>,
 ) {
-    stream
-        .set_read_timeout(Some(Duration::from_secs(3)))
-        .unwrap();
     let mut bytes = vec![];
     let mut buffer = [0; 8192];
     let header_end = loop {

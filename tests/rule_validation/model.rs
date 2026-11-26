@@ -73,6 +73,7 @@ pub struct Review {
     pub reviewer: String,
     pub date: String,
     pub note: String,
+    pub case_ids: Vec<String>,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -208,6 +209,7 @@ pub struct Input {
     pub rendered_html: Option<String>,
     pub mobile_html: Option<String>,
     pub cwv: Option<Value>,
+    pub tls_observation: Option<sonjoo::context::TlsObservation>,
     pub probes: Option<Value>,
     pub coverage: Option<Value>,
     pub render_diagnostics: Option<Value>,
@@ -218,7 +220,23 @@ pub struct Input {
     pub target_route: Option<String>,
     pub routes: BTreeMap<String, Route>,
     pub www_routes: BTreeMap<String, Route>,
+    pub tls: Option<TlsFixture>,
 }
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum TlsFixture {
+    Tls12Http1,
+    Tls13Http1,
+    Tls13Http2,
+    Tls13NoAlpn,
+}
+
+pub const TLS_ROOT: &str = "tls/root.der";
+pub const TLS_LEAF: &str = "tls/leaf.der";
+pub const TLS_KEY: &str = "tls/leaf-key.der";
+pub const TLS_UTC_LEAF: &str = "tls/leaf-utc.der";
+pub const TLS_OTHER_IP_LEAF: &str = "tls/leaf-other-ip.der";
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]

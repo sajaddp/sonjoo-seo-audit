@@ -1,5 +1,5 @@
 //! Bounded sitemap traversal and complete inventory evidence from the pinned reference.
-use crate::context::{Fetcher, RequestOptions};
+use crate::context::{BodyLimitExceeded, Fetcher, RequestOptions};
 use anyhow::Result;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
@@ -145,6 +145,20 @@ fn fetch_document(fetcher: &Fetcher, url: &str, gaps: &mut Vec<Value>) -> Result
             if fetcher.cancelled() {
                 return Err(error);
             }
+            let exceeded = error.chain().find_map(|cause| {
+                cause.downcast_ref::<BodyLimitExceeded>().or_else(|| {
+                    cause
+                        .downcast_ref::<std::io::Error>()?
+                        .get_ref()?
+                        .downcast_ref::<BodyLimitExceeded>()
+                })
+            });
+            let opaque_gzip = Url::parse(url)
+                .is_ok_and(|candidate| candidate.path().to_ascii_lowercase().ends_with(".gz"));
+            if let Some(exceeded) = exceeded.filter(|limit| limit.decoded && !opaque_gzip) {
+                gaps.push(json!({"kind":"too-large","url":url,"bytesAtLeast":exceeded.limit + 1}));
+                return Ok(None);
+            }
             gaps.push(json!({"kind":"fetch-failed","url":url}));
             return Ok(None);
         }
@@ -158,7 +172,11 @@ fn fetch_document(fetcher: &Fetcher, url: &str, gaps: &mut Vec<Value>) -> Result
         let decoded = flate2::read::MultiGzDecoder::new(page.bytes.as_slice())
             .take(MAX_SITEMAP_BYTES as u64 + 1)
             .read_to_end(&mut bytes);
-        if decoded.is_err() || bytes.len() > MAX_SITEMAP_BYTES {
+        if bytes.len() > MAX_SITEMAP_BYTES {
+            gaps.push(json!({"kind":"too-large","url":url,"bytesAtLeast":bytes.len()}));
+            return Ok(None);
+        }
+        if decoded.is_err() {
             gaps.push(json!({"kind":"fetch-failed","url":url}));
             return Ok(None);
         }
@@ -234,10 +252,11 @@ pub fn fetch_sitemap(
         }
         if is_sitemap_index(&xml) {
             result.is_index = true;
-            result
-                .documents
-                .push(json!({"url":start,"urlCount":0,"bytes":xml.len(),"isIndex":true}));
-            for child in parse_sitemap_index(&xml) {
+            let children = parse_sitemap_index(&xml);
+            result.documents.push(json!({
+                "url":start,"urlCount":0,"sitemapCount":children.len(),"bytes":xml.len(),"isIndex":true
+            }));
+            for child in children {
                 if seen.contains(&child) {
                     continue;
                 }
@@ -288,6 +307,7 @@ pub fn describe_sitemap_gaps(gaps: &[Value]) -> String {
     let mut parts = vec![];
     for (kind, suffix) in [
         ("fetch-failed", "could not be fetched"),
+        ("too-large", "exceeded the 50 MiB uncompressed byte limit"),
         ("invalid", "could not be parsed"),
         ("unread", "were not read (limit reached)"),
     ] {

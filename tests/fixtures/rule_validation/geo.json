@@ -57,7 +57,18 @@
       "review": {
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
-        "note": "Independent counts bracket the three and five distinct-element thresholds. Repeated Article elements supply the same semantic type."
+        "note": "Independent counts bracket the three and five distinct-element thresholds. Repeated Article elements supply the same semantic type.",
+        "case_ids": [
+          "geo-semantic-html.distinct-2",
+          "geo-semantic-html.distinct-3",
+          "geo-semantic-html.distinct-4",
+          "geo-semantic-html.distinct-5",
+          "geo-semantic-html.distinct-6",
+          "geo-semantic-html.duplicates-not-distinct",
+          "geo-semantic-html.few",
+          "geo-semantic-html.many-distinct",
+          "geo-semantic-html.none"
+        ]
       }
     },
     {
@@ -114,7 +125,16 @@
       "review": {
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
-        "note": "Source fixtures isolate the main region, prose threshold, list signal, and authored heading order. The same set of levels in reverse starts with a deeper heading and does not satisfy the editorial sequence."
+        "note": "Source fixtures isolate the main region, prose threshold, list signal, and authored heading order. The same set of levels in reverse starts with a deeper heading and does not satisfy the editorial sequence.",
+        "case_ids": [
+          "geo-content-structure.four-signals",
+          "geo-content-structure.no-list",
+          "geo-content-structure.out-of-order-heading",
+          "geo-content-structure.paragraph-words-29",
+          "geo-content-structure.paragraph-words-30",
+          "geo-content-structure.paragraph-words-31",
+          "geo-content-structure.two-signals"
+        ]
       }
     },
     {
@@ -177,7 +197,15 @@
       "review": {
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
-        "note": "Loopback robots responses isolate group precedence, training opt-out, full search access, complete blocking, missing policy, and unavailable data."
+        "note": "Loopback robots responses isolate group precedence, training opt-out, full search access, complete blocking, missing policy, and unavailable data.",
+        "case_ids": [
+          "geo-ai-bot-access.all-search-allowed",
+          "geo-ai-bot-access.all-search-blocked",
+          "geo-ai-bot-access.robots-missing",
+          "geo-ai-bot-access.robots-server-error",
+          "geo-ai-bot-access.specific-allow",
+          "geo-ai-bot-access.training-opt-out"
+        ]
       }
     },
     {
@@ -230,7 +258,15 @@
       "review": {
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
-        "note": "The local cases apply the draft leading Markdown title convention and distinguish HTML fallback, absence, unreachable evidence, and broken references."
+        "note": "The local cases apply the draft leading Markdown title convention and distinguish HTML fallback, absence, unreachable evidence, and broken references.",
+        "case_ids": [
+          "geo-llms-txt.broken-explicit-reference",
+          "geo-llms-txt.html-fallback",
+          "geo-llms-txt.missing",
+          "geo-llms-txt.no-title",
+          "geo-llms-txt.unavailable",
+          "geo-llms-txt.valid"
+        ]
       }
     },
     {
@@ -290,7 +326,17 @@
       "review": {
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
-        "note": "Exact headline and author controls establish distinct HTML content mismatches. Unlike absence, the two authored Article candidates provide valid data while leaving the chosen primary entity ambiguous."
+        "note": "Exact headline and author controls establish distinct HTML content mismatches. Unlike absence, the two authored Article candidates provide valid data while leaving the chosen primary entity ambiguous.",
+        "case_ids": [
+          "geo-schema-drift.actual-render",
+          "geo-schema-drift.aligned",
+          "geo-schema-drift.ambiguous-article-entities",
+          "geo-schema-drift.different-headline",
+          "geo-schema-drift.headline-restored",
+          "geo-schema-drift.indeterminate",
+          "geo-schema-drift.other-author",
+          "geo-schema-drift.visible-unavailable"
+        ]
       }
     },
     {
@@ -353,7 +399,16 @@
       "review": {
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
-        "note": "The Cloudflare extension supplies the token vocabulary. REP group precedence independently establishes whether the training permission conflicts with an observed Disallow."
+        "note": "The Cloudflare extension supplies the token vocabulary. REP group precedence independently establishes whether the training permission conflicts with an observed Disallow.",
+        "case_ids": [
+          "geo-content-signals.conflicting-tokens",
+          "geo-content-signals.consistent",
+          "geo-content-signals.contradiction",
+          "geo-content-signals.invalid-token",
+          "geo-content-signals.ordinary-robots",
+          "geo-content-signals.robots-unavailable",
+          "geo-content-signals.specific-allow"
+        ]
       }
     },
     {
@@ -394,7 +449,13 @@
       "review": {
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
-        "note": "An exact-token fixture distinguishes declarations, duplicates, and lookalike strings. The result records an opt-out convention with provider adoption outside scope."
+        "note": "An exact-token fixture distinguishes declarations, duplicates, and lookalike strings. The result records an opt-out convention with provider adoption outside scope.",
+        "case_ids": [
+          "geo-noai-signals.declared",
+          "geo-noai-signals.deduplicated",
+          "geo-noai-signals.empty",
+          "geo-noai-signals.lookalike"
+        ]
       }
     },
     {
@@ -449,7 +510,14 @@
       "review": {
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
-        "note": "The fixture uses local conventional routes and distinguishes a Markdown publication from HTML fallback, absence, and unavailable collection."
+        "note": "The fixture uses local conventional routes and distinguishes a Markdown publication from HTML fallback, absence, and unavailable collection.",
+        "case_ids": [
+          "geo-agents-md.absent",
+          "geo-agents-md.customary-path",
+          "geo-agents-md.fallback",
+          "geo-agents-md.temporarily-unavailable",
+          "geo-agents-md.well-known-path"
+        ]
       }
     },
     {
@@ -504,7 +572,14 @@
       "review": {
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
-        "note": "The controlled manifests distinguish currently observed publication, a legacy route, a wrong response representation, and unavailable evidence."
+        "note": "The controlled manifests distinguish currently observed publication, a legacy route, a wrong response representation, and unavailable evidence.",
+        "case_ids": [
+          "geo-well-known.absent",
+          "geo-well-known.invalid-json-content",
+          "geo-well-known.legacy-only",
+          "geo-well-known.published-card",
+          "geo-well-known.unavailable"
+        ]
       }
     },
     {
@@ -562,7 +637,14 @@
       "review": {
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
-        "note": "The local robots License field identifies the exact representation returned by the target. The fixture establishes publication and distinguishes HTML fallback."
+        "note": "The local robots License field identifies the exact representation returned by the target. The fixture establishes publication and distinguishes HTML fallback.",
+        "case_ids": [
+          "geo-rsl-license.html-fallback",
+          "geo-rsl-license.no-license",
+          "geo-rsl-license.resolves",
+          "geo-rsl-license.robots-missing",
+          "geo-rsl-license.target-unavailable"
+        ]
       }
     },
     {
@@ -623,7 +705,14 @@
       "review": {
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
-        "note": "The server varies content by Accept and independently exposes a root Markdown sibling. JSON responses and failed sibling collection are separately labeled."
+        "note": "The server varies content by Accept and independently exposes a root Markdown sibling. JSON responses and failed sibling collection are separately labeled.",
+        "case_ids": [
+          "geo-markdown-response.alternate-unavailable",
+          "geo-markdown-response.json-fallback",
+          "geo-markdown-response.negotiated",
+          "geo-markdown-response.no-alternate",
+          "geo-markdown-response.sibling"
+        ]
       }
     },
     {
@@ -686,7 +775,15 @@
       "review": {
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
-        "note": "The non-root page exposes an explicit negotiation response or a conventional sibling. Root ownership and unavailable alternate representations exercise scope and collection."
+        "note": "The non-root page exposes an explicit negotiation response or a conventional sibling. Root ownership and unavailable alternate representations exercise scope and collection.",
+        "case_ids": [
+          "geo-markdown-page.alternate-unavailable",
+          "geo-markdown-page.json-fallback",
+          "geo-markdown-page.negotiated",
+          "geo-markdown-page.no-alternate",
+          "geo-markdown-page.root-is-separate",
+          "geo-markdown-page.sibling"
+        ]
       }
     },
     {
@@ -748,7 +845,14 @@
       "review": {
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
-        "note": "RFC 9110 reserves 402. The local cases specifically test observed terms headers and links, unrelated URLs, and an ordinary successful response."
+        "note": "RFC 9110 reserves 402. The local cases specifically test observed terms headers and links, unrelated URLs, and an ordinary successful response.",
+        "case_ids": [
+          "geo-pay-per-crawl.explicit-relation",
+          "geo-pay-per-crawl.no-terms",
+          "geo-pay-per-crawl.ordinary-response",
+          "geo-pay-per-crawl.terms-header",
+          "geo-pay-per-crawl.unrelated-url"
+        ]
       }
     }
   ],

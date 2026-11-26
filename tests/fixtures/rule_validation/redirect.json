@@ -61,7 +61,17 @@
       "review": {
         "reviewer": "Coverage and technical cross-review",
         "date": "2026-11-26",
-        "note": "Cross-reviewed Chromium observations checked malformed and negative durations with no navigation and fractional delays using the HTML refresh algorithm. The fixture independently asserts effective integer delay and parsed destination."
+        "note": "Cross-reviewed Chromium observations checked malformed and negative durations with no navigation and fractional delays using the HTML refresh algorithm. The fixture independently asserts effective integer delay and parsed destination.",
+        "case_ids": [
+          "redirect-meta-refresh.absent",
+          "redirect-meta-refresh.decimal-delay",
+          "redirect-meta-refresh.decimal-zero",
+          "redirect-meta-refresh.delay-0",
+          "redirect-meta-refresh.delay-1",
+          "redirect-meta-refresh.delay-5",
+          "redirect-meta-refresh.invalid-delay",
+          "redirect-meta-refresh.negative-sign"
+        ]
       }
     },
     {
@@ -103,7 +113,10 @@
           ]
         },
         "boundary": {
-          "exemption": "No numeric cutoff or additional boundary beyond the two signal states."
+          "outcomes": [
+            "pass",
+            "fail"
+          ]
         },
         "not-applicable": {
           "exemption": "The check applies to every page within the stated scope."
@@ -115,7 +128,21 @@
       "policy": "Sonjoo prefers a server-side HTTP redirect status to the Refresh navigation header.",
       "binary_defect_statuses": [
         "fail"
-      ]
+      ],
+      "review": {
+        "reviewer": "Independent crawl standards reviewer",
+        "date": "2026-11-26",
+        "note": "Checked HTML declarative refresh processing and Google redirect guidance. Authored cases separate valid decimal delay, reload, absent/empty target, malformed delay, and rejected script targets.",
+        "case_ids": [
+          "redirect-http-refresh.absent",
+          "redirect-http-refresh.bare-destination",
+          "redirect-http-refresh.delayed-comma",
+          "redirect-http-refresh.javascript-destination",
+          "redirect-http-refresh.malformed-delay",
+          "redirect-http-refresh.refresh",
+          "redirect-http-refresh.self-reload"
+        ]
+      }
     },
     {
       "rule_id": "redirect-javascript",
@@ -167,7 +194,13 @@
       "review": {
         "reviewer": "Coverage and technical cross-review",
         "date": "2026-11-26",
-        "note": "Cross-reviewed a strict equality expression and pathname read against the intentional navigation assignment. The negative cases do not invoke navigation, and the contract limits its claim to static JavaScript signals."
+        "note": "Cross-reviewed a strict equality expression and pathname read against the intentional navigation assignment. The negative cases do not invoke navigation, and the contract limits its claim to static JavaScript signals.",
+        "case_ids": [
+          "redirect-javascript.location-assign",
+          "redirect-javascript.location-equality",
+          "redirect-javascript.location-read",
+          "redirect-javascript.ordinary-script"
+        ]
       }
     },
     {
@@ -231,7 +264,16 @@
       "review": {
         "reviewer": "coverage_ci",
         "date": "2026-11-26",
-        "note": "Reviewed RFC 9110 status meanings and Sonjoo temporary-redirect advice. Local path fixtures distinguish 301 and 308 from 302, 303 and 307, a direct response, and a missing trace."
+        "note": "Reviewed RFC 9110 status meanings and Sonjoo temporary-redirect advice. Local path fixtures distinguish 301 and 308 from 302, 303 and 307, a direct response, and a missing trace.",
+        "case_ids": [
+          "redirect-type.code-301",
+          "redirect-type.code-302",
+          "redirect-type.code-303",
+          "redirect-type.code-307",
+          "redirect-type.code-308",
+          "redirect-type.direct-response",
+          "redirect-type.no-chain-record"
+        ]
       }
     },
     {
@@ -287,7 +329,13 @@
       "review": {
         "reviewer": "coverage_ci",
         "date": "2026-11-26",
-        "note": "Reviewed RFC 9110 loop handling and verified the finite, repeated and unrecorded traces. The local crawl enters a two-node cycle, and the fixture checks the repeated URL and retained crawl gap."
+        "note": "Reviewed RFC 9110 loop handling and verified the finite, repeated and unrecorded traces. The local crawl enters a two-node cycle, and the fixture checks the repeated URL and retained crawl gap.",
+        "case_ids": [
+          "redirect-loop.finite",
+          "redirect-loop.local-crawl",
+          "redirect-loop.no-record",
+          "redirect-loop.repeated-url"
+        ]
       }
     },
     {
@@ -343,7 +391,14 @@
       "review": {
         "reviewer": "coverage_ci",
         "date": "2026-11-26",
-        "note": "Reviewed HTTP status classes and trace scope. The crawled healthy and broken chains distinguish terminal success, 404 and 500 from an unrelated direct 404 and an unavailable trace."
+        "note": "Reviewed HTTP status classes and trace scope. The crawled healthy and broken chains distinguish terminal success, 404 and 500 from an unrelated direct 404 and an unavailable trace.",
+        "case_ids": [
+          "redirect-broken.direct-404",
+          "redirect-broken.end-200",
+          "redirect-broken.end-404",
+          "redirect-broken.end-500",
+          "redirect-broken.no-trace"
+        ]
       }
     },
     {
@@ -408,7 +463,14 @@
       "review": {
         "reviewer": "Coverage and technical cross-review",
         "date": "2026-11-26",
-        "note": "RFC 3986 differentiates percent-escape hex spelling from path letter case. Independent inputs distinguish equivalent escapes, query-only differences and actual alternate path casing."
+        "note": "RFC 3986 differentiates percent-escape hex spelling from path letter case. Independent inputs distinguish equivalent escapes, query-only differences and actual alternate path casing.",
+        "case_ids": [
+          "redirect-case-normalization.case-only",
+          "redirect-case-normalization.different",
+          "redirect-case-normalization.escaped-octet-spelling",
+          "redirect-case-normalization.exact",
+          "redirect-case-normalization.query-case-only"
+        ]
       }
     },
     {
@@ -444,7 +506,10 @@
           ]
         },
         "boundary": {
-          "exemption": "No numeric cutoff or additional boundary beyond the two signal states."
+          "outcomes": [
+            "warn",
+            "pass"
+          ]
         },
         "not-applicable": {
           "outcomes": [
@@ -458,7 +523,19 @@
       "policy": "Report candidates for mixed content, blocking, upgrading or redirect hops. Static inspection cannot infer an HTTP redirect.",
       "binary_defect_statuses": [
         "warn"
-      ]
+      ],
+      "review": {
+        "reviewer": "Independent crawl standards reviewer",
+        "date": "2026-11-26",
+        "note": "Checked the W3C Mixed Content processing model. Explicit HTTP references are candidates for browser handling; the positive cases and scheme-relative controls make no prediction of a network redirect.",
+        "case_ids": [
+          "redirect-resource.http-page",
+          "redirect-resource.insecure-resource",
+          "redirect-resource.mixed-case-and-whitespace",
+          "redirect-resource.scheme-relative",
+          "redirect-resource.secure-resources"
+        ]
+      }
     },
     {
       "rule_id": "redirect-resource-broken",
@@ -508,7 +585,18 @@
       "policy": "Sonjoo interprets captured resource requests. A one-hop redirect is allowed and missing browser collection is unmeasured.",
       "binary_defect_statuses": [
         "fail"
-      ]
+      ],
+      "review": {
+        "reviewer": "Independent crawl standards reviewer",
+        "date": "2026-11-26",
+        "note": "Checked HTTP redirect and failure classes. Real Chromium traces distinguish a redirect to a loaded asset from an asset redirect whose terminal request returns 404.",
+        "case_ids": [
+          "redirect-resource-broken.adverse",
+          "redirect-resource-broken.assets-unavailable",
+          "redirect-resource-broken.one-hop",
+          "redirect-resource-broken.render-disabled"
+        ]
+      }
     },
     {
       "rule_id": "redirect-resource-chain",
@@ -545,7 +633,8 @@
         },
         "boundary": {
           "outcomes": [
-            "pass"
+            "pass",
+            "warn"
           ]
         },
         "not-applicable": {
@@ -560,7 +649,20 @@
       "policy": "Sonjoo interprets captured resource requests. A one-hop redirect is allowed and missing browser collection is unmeasured.",
       "binary_defect_statuses": [
         "warn"
-      ]
+      ],
+      "review": {
+        "reviewer": "Independent crawl standards reviewer",
+        "date": "2026-11-26",
+        "note": "Checked HTTP redirect provenance and the rule's local two-hop threshold. The one-hop and actual three-hop stylesheet requests independently establish the threshold and verify one report per terminal asset.",
+        "case_ids": [
+          "redirect-resource-chain.adverse",
+          "redirect-resource-chain.assets-unavailable",
+          "redirect-resource-chain.direct",
+          "redirect-resource-chain.one-hop",
+          "redirect-resource-chain.render-disabled",
+          "redirect-resource-chain.three-hops"
+        ]
+      }
     },
     {
       "rule_id": "redirect-resource-loop",
@@ -610,7 +712,18 @@
       "policy": "Sonjoo interprets captured resource requests. A one-hop redirect is allowed and missing browser collection is unmeasured.",
       "binary_defect_statuses": [
         "fail"
-      ]
+      ],
+      "review": {
+        "reviewer": "Independent crawl standards reviewer",
+        "date": "2026-11-26",
+        "note": "Checked RFC 9110 redirect traversal and verified the real Chromium asset cycle against a terminating control and bounded local request assertions.",
+        "case_ids": [
+          "redirect-resource-loop.adverse",
+          "redirect-resource-loop.assets-unavailable",
+          "redirect-resource-loop.one-hop",
+          "redirect-resource-loop.render-disabled"
+        ]
+      }
     }
   ],
   "cases": [
@@ -829,6 +942,176 @@
           "/details/refreshHeader": "0; url=/other"
         },
         "advisory": false
+      }
+    },
+    {
+      "case_id": "redirect-http-refresh.javascript-destination",
+      "rule_id": "redirect-http-refresh",
+      "intent": "boundary",
+      "scenario": "The declarative refresh algorithm rejects a javascript-scheme destination.",
+      "prerequisites": "The named source response, chain or browser observations are captured for the fixture.",
+      "mode": "http",
+      "input": {
+        "routes": {
+          "/": {
+            "status": 200,
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ],
+              [
+                "Refresh",
+                "0; url=javascript:void(0)"
+              ]
+            ],
+            "body": "<!doctype html><html lang=\"en\"><head><title>Garden report</title></head><body><main>Pond report</main></body></html>"
+          }
+        }
+      },
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/refreshHeader": "0; url=javascript:void(0)"
+        }
+      }
+    },
+    {
+      "case_id": "redirect-http-refresh.malformed-delay",
+      "rule_id": "redirect-http-refresh",
+      "intent": "boundary",
+      "scenario": "Text instead of a numeric delay is not a valid browser refresh.",
+      "prerequisites": "The named source response, chain or browser observations are captured for the fixture.",
+      "mode": "http",
+      "input": {
+        "routes": {
+          "/": {
+            "status": 200,
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ],
+              [
+                "Refresh",
+                "soon; url=/other"
+              ]
+            ],
+            "body": "<!doctype html><html lang=\"en\"><head><title>Garden report</title></head><body><main>Pond report</main></body></html>"
+          }
+        }
+      },
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/refreshHeader": "soon; url=/other"
+        }
+      }
+    },
+    {
+      "case_id": "redirect-http-refresh.self-reload",
+      "rule_id": "redirect-http-refresh",
+      "intent": "boundary",
+      "scenario": "A declarative delay without a destination schedules a reload of this page.",
+      "prerequisites": "The named source response, chain or browser observations are captured for the fixture.",
+      "mode": "http",
+      "input": {
+        "routes": {
+          "/": {
+            "status": 200,
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ],
+              [
+                "Refresh",
+                "15"
+              ]
+            ],
+            "body": "<!doctype html><html lang=\"en\"><head><title>Garden report</title></head><body><main>Pond report</main></body></html>"
+          }
+        }
+      },
+      "expected": {
+        "status": "fail",
+        "advisory": false,
+        "evidence": {
+          "/details/refreshHeader": "15",
+          "/details/delay": 15
+        }
+      }
+    },
+    {
+      "case_id": "redirect-http-refresh.bare-destination",
+      "rule_id": "redirect-http-refresh",
+      "intent": "boundary",
+      "scenario": "A real destination can appear without the optional url= prefix.",
+      "prerequisites": "The named source response, chain or browser observations are captured for the fixture.",
+      "mode": "http",
+      "input": {
+        "routes": {
+          "/": {
+            "status": 200,
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ],
+              [
+                "Refresh",
+                "2; /notes"
+              ]
+            ],
+            "body": "<!doctype html><html lang=\"en\"><head><title>Garden report</title></head><body><main>Pond report</main></body></html>"
+          }
+        }
+      },
+      "expected": {
+        "status": "fail",
+        "advisory": false,
+        "evidence": {
+          "/details/refreshHeader": "2; /notes",
+          "/details/delay": 2,
+          "/details/targetUrl": "/notes"
+        }
+      }
+    },
+    {
+      "case_id": "redirect-http-refresh.delayed-comma",
+      "rule_id": "redirect-http-refresh",
+      "intent": "boundary",
+      "scenario": "A comma separator and fraction are supported. The fractional part is dropped and the quoted path including its space is preserved.",
+      "prerequisites": "The named source response, chain or browser observations are captured for the fixture.",
+      "mode": "http",
+      "input": {
+        "routes": {
+          "/": {
+            "status": 200,
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ],
+              [
+                "Refresh",
+                "5.5, URL=\"/other notes\""
+              ]
+            ],
+            "body": "<!doctype html><html lang=\"en\"><head><title>Garden report</title></head><body><main>Pond report</main></body></html>"
+          }
+        }
+      },
+      "expected": {
+        "status": "fail",
+        "advisory": false,
+        "evidence": {
+          "/details/refreshHeader": "5.5, URL=\"/other notes\"",
+          "/details/delay": 5,
+          "/details/targetUrl": "/other notes"
+        }
       }
     },
     {
@@ -1635,6 +1918,26 @@
       }
     },
     {
+      "case_id": "redirect-resource.scheme-relative",
+      "rule_id": "redirect-resource",
+      "intent": "boundary",
+      "scenario": "A scheme-relative asset on an HTTPS document inherits HTTPS and is outside the HTTP-reference finding.",
+      "prerequisites": "The named source response, chain or browser observations are captured for the fixture.",
+      "mode": "context",
+      "input": {
+        "url": "https://example.test/",
+        "html": "<!doctype html><html lang=\"en\"><head><script src=\"//example.test/site.js\"></script></head><body><main>Pond report</main></body></html>"
+      },
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/pageUrl": "{{url}}"
+        },
+        "message_contains": "No HTTP resources"
+      }
+    },
+    {
       "case_id": "redirect-resource.insecure-resource",
       "rule_id": "redirect-resource",
       "intent": "defect",
@@ -1660,6 +1963,28 @@
           ]
         },
         "advisory": false
+      }
+    },
+    {
+      "case_id": "redirect-resource.mixed-case-and-whitespace",
+      "rule_id": "redirect-resource",
+      "intent": "boundary",
+      "scenario": "URL schemes and the stylesheet relation are parsed case-insensitively, and surrounding whitespace does not hide the HTTP destination.",
+      "prerequisites": "The named source response, chain or browser observations are captured for the fixture.",
+      "mode": "context",
+      "input": {
+        "url": "https://example.test/",
+        "html": "<!doctype html><html lang=\"en\"><head><link rel=\"alternate Stylesheet\" href=\" HTTP://example.test/colors.css \"></head><body><main>Pond report</main></body></html>"
+      },
+      "expected": {
+        "status": "warn",
+        "advisory": false,
+        "evidence": {
+          "/details/totalHttpResources": 1,
+          "/details/resources/0/type": "stylesheet",
+          "/details/resources/0/url": "HTTP://example.test/colors.css"
+        },
+        "message_contains": "HTTP resource reference"
       }
     },
     {
@@ -1948,6 +2273,91 @@
             "min": 1
           },
           "/asset-mid": {
+            "min": 1
+          },
+          "/asset-final": {
+            "min": 1
+          }
+        }
+      }
+    },
+    {
+      "case_id": "redirect-resource-chain.three-hops",
+      "rule_id": "redirect-resource-chain",
+      "intent": "boundary",
+      "scenario": "The known route takes three redirect hops before reaching a directly decodable image. It stays a multi-hop warning.",
+      "prerequisites": "The named source response, chain or browser observations are captured for the fixture.",
+      "mode": "browser",
+      "input": {
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head></head><body><img alt=\"Diagram\" src=\"/asset-start\"></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/asset-start": {
+            "status": 302,
+            "body": "",
+            "headers": [
+              [
+                "Location",
+                "/asset-mid"
+              ]
+            ]
+          },
+          "/asset-mid": {
+            "status": 302,
+            "body": "",
+            "headers": [
+              [
+                "Location",
+                "/asset-extra"
+              ]
+            ]
+          },
+          "/asset-final": {
+            "status": 200,
+            "body": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 2 2\"><rect width=\"2\" height=\"2\"/></svg>",
+            "headers": [
+              [
+                "Content-Type",
+                "image/svg+xml"
+              ]
+            ]
+          },
+          "/asset-extra": {
+            "status": 302,
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ],
+              [
+                "Location",
+                "/asset-final"
+              ]
+            ],
+            "body": ""
+          }
+        }
+      },
+      "expected": {
+        "status": "warn",
+        "advisory": false,
+        "evidence": {
+          "/details/chainedCount": 1,
+          "/details/resources/0/chainLength": 3
+        },
+        "requests": {
+          "/asset-start": {
+            "min": 1
+          },
+          "/asset-extra": {
             "min": 1
           },
           "/asset-final": {

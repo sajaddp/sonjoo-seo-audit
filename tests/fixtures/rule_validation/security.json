@@ -49,7 +49,11 @@
       "review": {
         "reviewer": "browser_rules",
         "date": "2026-11-26",
-        "note": "Checked RFC 9110’s HTTPS scheme definition. The cases assert the collected URL scheme and the corresponding hygiene classification without inferring TLS details from the URL."
+        "note": "Checked RFC 9110’s HTTPS scheme definition. The cases assert the collected URL scheme and the corresponding hygiene classification without inferring TLS details from the URL.",
+        "case_ids": [
+          "security-https.cleartext-url",
+          "security-https.secure-url"
+        ]
       }
     },
     {
@@ -106,7 +110,15 @@
       "review": {
         "reviewer": "browser_rules",
         "date": "2026-11-26",
-        "note": "Reviewed RFC 9110 redirect response semantics and Sonjoo’s first Location probe scope. The local HTTP cases distinguish HTTPS and cleartext destinations, absent and malformed Locations, no redirect and unavailable probe evidence."
+        "note": "Reviewed RFC 9110 redirect response semantics and Sonjoo’s first Location probe scope. The local HTTP cases distinguish HTTPS and cleartext destinations, absent and malformed Locations, no redirect and unavailable probe evidence.",
+        "case_ids": [
+          "security-https-redirect.cleartext-redirect",
+          "security-https-redirect.invalid-location",
+          "security-https-redirect.missing-location",
+          "security-https-redirect.no-redirect",
+          "security-https-redirect.rate-limited",
+          "security-https-redirect.secure-redirect"
+        ]
       }
     },
     {
@@ -164,7 +176,21 @@
       "review": {
         "reviewer": "browser_rules",
         "date": "2026-11-26",
-        "note": "Checked RFC 6797 syntax and zero-lifetime behavior. Fixtures cover a directive that expires immediately, positive short lifetimes, invalid or duplicate directives, the inclusive one-year policy boundary, and information sent over an ineligible HTTP response."
+        "note": "Checked RFC 6797 syntax and zero-lifetime behavior. Fixtures cover a directive that expires immediately, positive short lifetimes, invalid or duplicate directives, the inclusive one-year policy boundary, and information sent over an ineligible HTTP response.",
+        "case_ids": [
+          "security-hsts.age-0",
+          "security-hsts.age-1",
+          "security-hsts.age-2",
+          "security-hsts.age-31535999",
+          "security-hsts.age-31536000",
+          "security-hsts.age-31536001",
+          "security-hsts.duplicate-max-age",
+          "security-hsts.http-scheme",
+          "security-hsts.invalid-hsts",
+          "security-hsts.missing-hsts",
+          "security-hsts.one-year-hsts",
+          "security-hsts.spaced-directive"
+        ]
       }
     },
     {
@@ -217,7 +243,13 @@
       "review": {
         "reviewer": "browser_rules",
         "date": "2026-11-26",
-        "note": "Checked the CSP distinction between enforced and report-only response headers and the independent frame-ancestors directive. The fixtures exercise a complete baseline, missing frame protection, report-only and omitted policy."
+        "note": "Checked the CSP distinction between enforced and report-only response headers and the independent frame-ancestors directive. The fixtures exercise a complete baseline, missing frame protection, report-only and omitted policy.",
+        "case_ids": [
+          "security-csp.default-and-frames",
+          "security-csp.framing-without-ancestors",
+          "security-csp.missing-policy",
+          "security-csp.report-only"
+        ]
       }
     },
     {
@@ -271,7 +303,16 @@
       "review": {
         "reviewer": "browser_rules",
         "date": "2026-11-26",
-        "note": "Checked the RFC 7034 values and CSP frame-ancestors relationship. The controls distinguish valid policies, an obsolete value and malformed, missing or misleading substrings in an unrelated CSP directive."
+        "note": "Checked the RFC 7034 values and CSP frame-ancestors relationship. The controls distinguish valid policies, an obsolete value and malformed, missing or misleading substrings in an unrelated CSP directive.",
+        "case_ids": [
+          "security-x-frame-options.csp-frame-ancestors",
+          "security-x-frame-options.deny",
+          "security-x-frame-options.malformed-header",
+          "security-x-frame-options.no-framing-policy",
+          "security-x-frame-options.obsolete-allow-from",
+          "security-x-frame-options.sameorigin",
+          "security-x-frame-options.substring-is-not-directive"
+        ]
       }
     },
     {
@@ -323,7 +364,13 @@
       "review": {
         "reviewer": "browser_rules",
         "date": "2026-11-26",
-        "note": "Checked Fetch’s X-Content-Type-Options parsing. The fixtures distinguish nosniff case-insensitively from the absent field and a different token."
+        "note": "Checked Fetch’s X-Content-Type-Options parsing. The fixtures distinguish nosniff case-insensitively from the absent field and a different token.",
+        "case_ids": [
+          "security-x-content-type-options.missing-field",
+          "security-x-content-type-options.nosniff",
+          "security-x-content-type-options.unknown-token",
+          "security-x-content-type-options.uppercase-token"
+        ]
       }
     },
     {
@@ -363,16 +410,32 @@
           ]
         },
         "boundary": {
-          "exemption": "The asserted behavior is categorical and has no additional numeric transition."
+          "outcomes": [
+            "warn",
+            "pass"
+          ]
         },
         "unavailable": {
           "exemption": "The required evidence is the supplied HTML or response header fields. A missing document prevents the page audit upstream."
         }
       },
-      "policy": "Sonjoo prefers explicit noopener or noreferrer for cross-site target=_blank markup. Modern browsers generally default _blank anchors to noopener, so absence alone is a warning for compatibility and clarity.",
+      "policy": "Sonjoo prefers explicit noopener or noreferrer for HTTP(S) target=_blank links to a different hostname. The target keyword and relation tokens are ASCII-case-insensitive. Modern browsers implicitly apply noopener to blank targets unless opted out. This check warns about explicit compatibility policy.",
       "binary_defect_statuses": [
         "warn"
-      ]
+      ],
+      "review": {
+        "reviewer": "coverage_ci and other_rules",
+        "date": "2026-11-26",
+        "note": "Reviewed the HTML opener algorithm, case-insensitive targets, explicit noreferrer semantics and appropriate network link scope. The baseline and defect assert explicit compatibility policy, without treating modern implicit noopener as an exposure.",
+        "case_ids": [
+          "security-external-links.explicit-noopener",
+          "security-external-links.implicit-opener-policy",
+          "security-external-links.non-web-schemes",
+          "security-external-links.noreferrer-implies-noopener",
+          "security-external-links.same-site-tab",
+          "security-external-links.uppercase-blank-opener"
+        ]
+      }
     },
     {
       "rule_id": "security-form-https",
@@ -427,7 +490,14 @@
       "review": {
         "reviewer": "browser_rules",
         "date": "2026-11-26",
-        "note": "Checked the Mixed Content form-submission distinction and the explicit Sonjoo method policy. The examples cover relative action resolution under both schemes, explicit cleartext, and the absence of forms."
+        "note": "Checked the Mixed Content form-submission distinction and the explicit Sonjoo method policy. The examples cover relative action resolution under both schemes, explicit cleartext, and the absence of forms.",
+        "case_ids": [
+          "security-form-https.cleartext-get",
+          "security-form-https.explicit-cleartext-action",
+          "security-form-https.no-forms",
+          "security-form-https.relative-cleartext-action",
+          "security-form-https.relative-secure-action"
+        ]
       }
     },
     {
@@ -484,7 +554,14 @@
       "review": {
         "reviewer": "browser_rules",
         "date": "2026-11-26",
-        "note": "Checked the specification’s distinction between blockable and upgradeable classes. The static fixtures separate active script and passive image indicators, scheme case, and HTTP pages outside the check."
+        "note": "Checked the specification’s distinction between blockable and upgradeable classes. The static fixtures separate active script and passive image indicators, scheme case, and HTTP pages outside the check.",
+        "case_ids": [
+          "security-mixed-content.active-mixed",
+          "security-mixed-content.cleartext-page",
+          "security-mixed-content.passive-mixed",
+          "security-mixed-content.scheme-case",
+          "security-mixed-content.secure-script"
+        ]
       }
     },
     {
@@ -537,7 +614,14 @@
       "review": {
         "reviewer": "browser_rules",
         "date": "2026-11-26",
-        "note": "Checked the Permissions Policy response-header syntax against the heuristic’s declared named-feature scope. The cases distinguish valid declarations, empty and malformed syntax, a legacy field and no field."
+        "note": "Checked the Permissions Policy response-header syntax against the heuristic’s declared named-feature scope. The cases distinguish valid declarations, empty and malformed syntax, a legacy field and no field.",
+        "case_ids": [
+          "security-permissions-policy.blank-policy",
+          "security-permissions-policy.current-policy",
+          "security-permissions-policy.legacy-policy",
+          "security-permissions-policy.malformed-policy",
+          "security-permissions-policy.missing-policy"
+        ]
       }
     },
     {
@@ -590,7 +674,16 @@
       "review": {
         "reviewer": "browser_rules",
         "date": "2026-11-26",
-        "note": "Checked the Referrer Policy parsing and meta declaration guidance. The fixtures isolate the last recognized fallback with a trailing unknown value and check a permissive token, no policy and standalone metadata."
+        "note": "Checked the Referrer Policy parsing and meta declaration guidance. The fixtures isolate the last recognized fallback with a trailing unknown value and check a permissive token, no policy and standalone metadata.",
+        "case_ids": [
+          "security-referrer-policy.later-unrecognized-token",
+          "security-referrer-policy.meta-policy",
+          "security-referrer-policy.no-policy",
+          "security-referrer-policy.ordered-fallback",
+          "security-referrer-policy.strict-policy",
+          "security-referrer-policy.unknown-policy",
+          "security-referrer-policy.unsafe-policy"
+        ]
       }
     },
     {
@@ -607,6 +700,18 @@
           "section": "Potential secret exposures",
           "reviewed": "2026-11-26",
           "basis": "recommendation"
+        },
+        {
+          "url": "https://www.rfc-editor.org/rfc/rfc6749.html#section-2.2",
+          "section": "Client Identifier",
+          "reviewed": "2026-11-26",
+          "basis": "requirement"
+        },
+        {
+          "url": "https://firebase.google.com/docs/projects/learn-more#config-files-objects",
+          "section": "Firebase configuration files and objects",
+          "reviewed": "2026-11-26",
+          "basis": "observation"
         }
       ],
       "evidence": "Matched type, redacted token, and sanitized context.",
@@ -626,6 +731,7 @@
         },
         "boundary": {
           "outcomes": [
+            "pass",
             "fail"
           ]
         },
@@ -636,10 +742,24 @@
           "exemption": "The required evidence is the supplied HTML or response header fields. A missing document prevents the page audit upstream."
         }
       },
-      "policy": "Static pattern matching produces review signals only. No value is tested with an external provider, and matching secrets must remain redacted even in adjacent context.",
+      "policy": "Static patterns produce potential-secret signals. Ordinary public OAuth client identifiers and Firebase database hostnames do not qualify by themselves. No value is submitted to an outside service. Detected values are masked and adjacent context is always redacted. The synthetic GitHub marker uses a minimum of 36 suffix characters.",
       "binary_defect_statuses": [
         "fail"
-      ]
+      ],
+      "review": {
+        "reviewer": "coverage_ci and other_rules",
+        "date": "2026-11-26",
+        "note": "Reviewed inert markers, exact threshold, deduplication and masked evidence. OAuth client identifiers and Firebase database hostnames serve as independent public-identifier controls.",
+        "case_ids": [
+          "security-leaked-secrets.inert-secret-marker",
+          "security-leaked-secrets.ordinary-markup",
+          "security-leaked-secrets.persistent-duplicate",
+          "security-leaked-secrets.public-client-identifiers",
+          "security-leaked-secrets.synthetic-token-shape-35",
+          "security-leaked-secrets.synthetic-token-shape-36",
+          "security-leaked-secrets.synthetic-token-shape-37"
+        ]
+      }
     },
     {
       "rule_id": "security-password-http",
@@ -691,7 +811,12 @@
       "review": {
         "reviewer": "browser_rules",
         "date": "2026-11-26",
-        "note": "Checked HTTPS trust guidance. The inputs isolate whether a password control is delivered in a cleartext document and show a cleartext document without that control."
+        "note": "Checked HTTPS trust guidance. The inputs isolate whether a password control is delivered in a cleartext document and show a cleartext document without that control.",
+        "case_ids": [
+          "security-password-http.cleartext-password-page",
+          "security-password-http.no-password",
+          "security-password-http.secure-password-page"
+        ]
       }
     },
     {
@@ -744,38 +869,53 @@
       "review": {
         "reviewer": "browser_rules",
         "date": "2026-11-26",
-        "note": "Checked RFC 3986’s network-path resolution. The static check reports a potential inheritance signal in a resource URL or srcset and accepts an explicit HTTPS resource."
+        "note": "Checked RFC 3986’s network-path resolution. The static check reports a potential inheritance signal in a resource URL or srcset and accepts an explicit HTTPS resource.",
+        "case_ids": [
+          "security-protocol-relative.explicit-https",
+          "security-protocol-relative.mixed-source-set",
+          "security-protocol-relative.network-path-reference"
+        ]
       }
     },
     {
       "rule_id": "security-ssl-expiry",
-      "behavior": "Determine TLS peer certificate validity and remaining lifetime from the peer certificate's validity interval.",
-      "page_types": "Any HTML document",
-      "prerequisites": "Verified TLS peer metadata from the production fetcher",
+      "behavior": "Report the verified leaf certificate expiry and flag the elapsed or near-expiry window.",
+      "page_types": "Auditable HTML over HTTPS. Plain HTTP provides a not-applicable outcome.",
+      "prerequisites": "The HTTPS fetch completed. An independent TLS handshake uses the same trust roots and address policy before evidence is interpreted.",
       "kinds": [
         "objective"
       ],
       "sources": [
         {
-          "url": "https://www.rfc-editor.org/rfc/rfc5280.html#section-4.1.2.5",
-          "section": "TLS certificate or handshake observation",
-          "reviewed": "2026-11-26",
-          "basis": "requirement"
+          "url": "https://www.rfc-editor.org/rfc/rfc5280#section-4.1.2.5",
+          "section": "Validity and UTC time formats",
+          "basis": "requirement",
+          "reviewed": "2026-11-26"
         }
       ],
-      "evidence": "Actual certificate validity values or negotiated protocol, plus explicit unavailable reason.",
+      "evidence": "The observed leaf certificate expiry in UTC epoch milliseconds and the time remaining.",
       "required_modes": [
+        "http",
         "context"
       ],
       "intents": {
         "healthy": {
-          "exemption": "The production fetcher has no peer metadata for a valid-certificate or modern handshake fixture."
+          "outcomes": [
+            "pass"
+          ]
         },
         "defect": {
-          "exemption": "The production fetcher has no peer metadata for an expiring certificate or deprecated negotiated handshake fixture."
+          "outcomes": [
+            "warn",
+            "fail"
+          ]
         },
         "boundary": {
-          "exemption": "The underlying certificate lifetime or negotiated protocol is not available to this rule."
+          "outcomes": [
+            "pass",
+            "warn",
+            "fail"
+          ]
         },
         "not-applicable": {
           "outcomes": [
@@ -788,39 +928,65 @@
           ]
         }
       },
-      "known_gaps": [
-        "The production HTTP collector does not expose verified TLS peer validity or negotiated protocol. HSTS is intentionally excluded as a substitute for those measurements."
-      ]
+      "binary_defect_statuses": [
+        "warn",
+        "fail"
+      ],
+      "policy": "Sonjoo passes when more than 30 days remain, warns at 30 days or less, and fails at or after the expiry instant. Certificate validation is independent and may refuse a fetch before rules execute.",
+      "review": {
+        "reviewer": "Independent image, link and security implementation agent",
+        "date": "2026-11-26",
+        "note": "RFC 5280 defines both time forms. Independently decoded the trusted loopback leaves as 2049-12-31 UTCTime and 2099-12-31 GeneralizedTime, checked the exact epoch values, and reviewed the fixed-clock expiry and 30-day threshold cases. HSTS-only data supplies no expiry. The fixture trust guards reject an untrusted root, widened origin scope and a mismatched SAN before HTTP.",
+        "case_ids": [
+          "security-ssl-expiry.at-expiry",
+          "security-ssl-expiry.before-30-days",
+          "security-ssl-expiry.before-expiry",
+          "security-ssl-expiry.beyond-30-days",
+          "security-ssl-expiry.exactly-30-days",
+          "security-ssl-expiry.expired-sample",
+          "security-ssl-expiry.hsts-is-not-tls-metadata",
+          "security-ssl-expiry.http-without-tls",
+          "security-ssl-expiry.past-expiry",
+          "security-ssl-expiry.renewal-window",
+          "security-ssl-expiry.verified-loopback-leaf",
+          "security-ssl-expiry.verified-utc-time-leaf"
+        ]
+      }
     },
     {
       "rule_id": "security-ssl-protocol",
-      "behavior": "Determine the negotiated TLS version from handshake metadata and grade against the supported transport policy.",
-      "page_types": "Any HTML document",
-      "prerequisites": "Verified TLS peer metadata from the production fetcher",
+      "behavior": "Observe the negotiated TLS version for the audited HTTPS endpoint.",
+      "page_types": "Auditable HTML over HTTPS. Plain HTTP provides a not-applicable outcome.",
+      "prerequisites": "The HTTPS fetch completed. An independent TLS handshake uses the same trust roots and address policy before evidence is interpreted.",
       "kinds": [
         "objective"
       ],
       "sources": [
         {
-          "url": "https://www.rfc-editor.org/rfc/rfc8446.html#section-4.2.1",
-          "section": "TLS certificate or handshake observation",
-          "reviewed": "2026-11-26",
-          "basis": "requirement"
+          "url": "https://www.rfc-editor.org/rfc/rfc9325#section-3.1.1",
+          "section": "TLS protocol versions",
+          "basis": "recommendation",
+          "reviewed": "2026-11-26"
         }
       ],
-      "evidence": "Actual certificate validity values or negotiated protocol, plus explicit unavailable reason.",
+      "evidence": "The TLS version returned by the verified handshake.",
       "required_modes": [
+        "http",
         "context"
       ],
       "intents": {
         "healthy": {
-          "exemption": "The production fetcher has no peer metadata for a valid-certificate or modern handshake fixture."
+          "outcomes": [
+            "pass"
+          ]
         },
         "defect": {
-          "exemption": "The production fetcher has no peer metadata for an expiring certificate or deprecated negotiated handshake fixture."
+          "outcomes": [
+            "warn"
+          ]
         },
         "boundary": {
-          "exemption": "The underlying certificate lifetime or negotiated protocol is not available to this rule."
+          "exemption": "TLS version negotiation is categorical, and the verified listener fixtures cover both supported versions."
         },
         "not-applicable": {
           "outcomes": [
@@ -833,9 +999,21 @@
           ]
         }
       },
-      "known_gaps": [
-        "The production HTTP collector does not expose verified TLS peer validity or negotiated protocol. HSTS is intentionally excluded as a substitute for those measurements."
-      ]
+      "binary_defect_statuses": [
+        "warn"
+      ],
+      "policy": "TLS 1.3 passes. An endpoint that negotiates TLS 1.2 when both are offered warns as a modernization recommendation. TLS versions below 1.2 are rejected by the configured transport, before a page rule can execute.",
+      "review": {
+        "reviewer": "Independent image, link and security implementation agent",
+        "date": "2026-11-26",
+        "note": "RFC 9325 requires support for TLS 1.2 and recommends offering and preferring TLS 1.3. TLS-only local profiles exercise the distinct negotiation outcomes and the warning is scoped to modernization. The same constrained roots and matching IP SAN verify both handshakes, while HTTP and HSTS-only inputs remain unmeasured.",
+        "case_ids": [
+          "security-ssl-protocol.hsts-is-not-tls-metadata",
+          "security-ssl-protocol.http-without-tls",
+          "security-ssl-protocol.tls12-http1",
+          "security-ssl-protocol.tls13-http1"
+        ]
+      }
     },
     {
       "rule_id": "security-cookie-flags",
@@ -893,7 +1071,16 @@
       "review": {
         "reviewer": "browser_rules",
         "date": "2026-11-26",
-        "note": "Checked the observed Set-Cookie attributes and Sonjoo’s session-name policy. The local responses separately remove HttpOnly and SameSite, test SameSite=None without Secure and verify no-cookie and unavailable states."
+        "note": "Checked the observed Set-Cookie attributes and Sonjoo’s session-name policy. The local responses separately remove HttpOnly and SameSite, test SameSite=None without Secure and verify no-cookie and unavailable states.",
+        "case_ids": [
+          "security-cookie-flags.invalid-samesite-none",
+          "security-cookie-flags.missing-samesite",
+          "security-cookie-flags.missing-secure",
+          "security-cookie-flags.no-cookie-record",
+          "security-cookie-flags.no-cookies",
+          "security-cookie-flags.protected-session",
+          "security-cookie-flags.session-without-httponly"
+        ]
       }
     },
     {
@@ -952,7 +1139,17 @@
       "review": {
         "reviewer": "browser_rules",
         "date": "2026-11-26",
-        "note": "Verified the 400-day threshold and Max-Age precedence using independently calculated seconds. Cases check exact adjacent values, the Expires conflict, and session-only or unavailable cookies."
+        "note": "Verified the 400-day threshold and Max-Age precedence using independently calculated seconds. Cases check exact adjacent values, the Expires conflict, and session-only or unavailable cookies.",
+        "case_ids": [
+          "security-cookie-lifetime.extended-lifetime",
+          "security-cookie-lifetime.max-age-overrides-expires",
+          "security-cookie-lifetime.no-cookie-record",
+          "security-cookie-lifetime.ordinary-lifetime",
+          "security-cookie-lifetime.seconds-34559999",
+          "security-cookie-lifetime.seconds-34560000",
+          "security-cookie-lifetime.seconds-34560001",
+          "security-cookie-lifetime.session-cookie"
+        ]
       }
     },
     {
@@ -1005,7 +1202,14 @@
       "review": {
         "reviewer": "browser_rules",
         "date": "2026-11-26",
-        "note": "Checked the documented opener policy tokens and explicit Sonjoo preference. The cases cover both accepted values and differentiate default, missing and unrecognized declarations."
+        "note": "Checked the documented opener policy tokens and explicit Sonjoo preference. The cases cover both accepted values and differentiate default, missing and unrecognized declarations.",
+        "case_ids": [
+          "security-coop.allow-popup",
+          "security-coop.no-coop",
+          "security-coop.same-origin",
+          "security-coop.unknown-policy",
+          "security-coop.unsafe-none"
+        ]
       }
     },
     {
@@ -1062,7 +1266,14 @@
       "review": {
         "reviewer": "browser_rules",
         "date": "2026-11-26",
-        "note": "Checked CSP first-directive precedence and the difference between enforced and report-only response policies. Fixtures exercise a restricted source policy, broad source policy, absent evidence and a later duplicate directive."
+        "note": "Checked CSP first-directive precedence and the difference between enforced and report-only response policies. Fixtures exercise a restricted source policy, broad source policy, absent evidence and a later duplicate directive.",
+        "case_ids": [
+          "security-csp-xss.constrained-script",
+          "security-csp-xss.duplicate-script-directive",
+          "security-csp-xss.no-csp",
+          "security-csp-xss.report-only",
+          "security-csp-xss.unrestricted-script"
+        ]
       }
     },
     {
@@ -1115,7 +1326,12 @@
       "review": {
         "reviewer": "browser_rules",
         "date": "2026-11-26",
-        "note": "Reviewed the defensive exposure heuristic against the disclosed response fields. The software version and identifying framework header are tested independently, with a generic product label as the control."
+        "note": "Reviewed the defensive exposure heuristic against the disclosed response fields. The software version and identifying framework header are tested independently, with a generic product label as the control.",
+        "case_ids": [
+          "security-info-disclosure.framework-header",
+          "security-info-disclosure.generic-server",
+          "security-info-disclosure.versioned-server"
+        ]
       }
     },
     {
@@ -1151,7 +1367,8 @@
         },
         "boundary": {
           "outcomes": [
-            "pass"
+            "pass",
+            "fail"
           ]
         },
         "not-applicable": {
@@ -1161,10 +1378,24 @@
           "exemption": "The required evidence is the supplied HTML or response header fields. A missing document prevents the page audit upstream."
         }
       },
-      "policy": "Static markup signal for compatibility with password managers. Dynamic listeners are outside this rule's claim.",
+      "policy": "Detect a static direct cancellation signal from return false or the inline event.preventDefault() call. Strings, comments and newline-separated return expressions are not cancellation. Dynamic handlers and general JavaScript control flow are outside this rule’s claim.",
       "binary_defect_statuses": [
         "fail"
-      ]
+      ],
+      "review": {
+        "reviewer": "coverage_ci and other_rules",
+        "date": "2026-11-26",
+        "note": "Reviewed NIST password manager guidance and the scope of explicit static handler signals. Tests distinguish a direct cancellation call from inert source text, comments, and automatic semicolon insertion.",
+        "case_ids": [
+          "security-paste-blocking.comment-only",
+          "security-paste-blocking.explicit-cancellation",
+          "security-paste-blocking.literal-only",
+          "security-paste-blocking.nonblocking-handler",
+          "security-paste-blocking.password-paste-blocked",
+          "security-paste-blocking.paste-allowed",
+          "security-paste-blocking.return-line-break"
+        ]
+      }
     },
     {
       "rule_id": "security-trusted-types",
@@ -1218,7 +1449,14 @@
       "review": {
         "reviewer": "browser_rules",
         "date": "2026-11-26",
-        "note": "Checked the require-trusted-types-for script sink requirement. A named policy alone, report-only policy and a later duplicate requirement do not establish an enforced requirement."
+        "note": "Checked the require-trusted-types-for script sink requirement. A named policy alone, report-only policy and a later duplicate requirement do not establish an enforced requirement.",
+        "case_ids": [
+          "security-trusted-types.duplicate-requirement-directive",
+          "security-trusted-types.enforced-requirement",
+          "security-trusted-types.named-policy-only",
+          "security-trusted-types.no-csp",
+          "security-trusted-types.report-only"
+        ]
       }
     },
     {
@@ -1273,7 +1511,13 @@
       "review": {
         "reviewer": "browser_rules",
         "date": "2026-11-26",
-        "note": "Checked the SRI integrity-attribute contract and the explicit presence-only scope. A nonblank hash annotation and same-origin resource qualify. A missing script annotation and a blank stylesheet annotation each identify the affected asset."
+        "note": "Checked the SRI integrity-attribute contract and the explicit presence-only scope. A nonblank hash annotation and same-origin resource qualify. A missing script annotation and a blank stylesheet annotation each identify the affected asset.",
+        "case_ids": [
+          "security-sri.empty-hash",
+          "security-sri.integrity-missing",
+          "security-sri.integrity-provided",
+          "security-sri.same-origin-asset"
+        ]
       }
     },
     {
@@ -1290,6 +1534,12 @@
           "section": "Content Security Policy and script controls",
           "reviewed": "2026-11-26",
           "basis": "recommendation"
+        },
+        {
+          "url": "https://html.spec.whatwg.org/multipage/scripting.html#the-script-element",
+          "section": "The script element and data blocks",
+          "reviewed": "2026-11-26",
+          "basis": "requirement"
         }
       ],
       "evidence": "Inline script length and entropy estimate.",
@@ -1320,10 +1570,28 @@
           "exemption": "The required evidence is the supplied HTML or response header fields. A missing document prevents the page audit upstream."
         }
       },
-      "policy": "Sonjoo's diagnostic uses at least 1500 characters, entropy of at least 4.8 bits per character and a known eval-style call signature. It is only a review clue.",
+      "policy": "Inspect inline JavaScript that has at least 1500 UTF-16 code units, entropy of at least 4.8 bits per Unicode scalar, and a known call pattern outside ordinary strings and comments. This is a local review clue. Nonexecutable data scripts do not qualify.",
       "binary_defect_statuses": [
         "warn"
-      ]
+      ],
+      "review": {
+        "reviewer": "coverage_ci and other_rules",
+        "date": "2026-11-26",
+        "note": "Independently recalculated UTF-16 lengths and entropy per scalar. The fixtures distinguish supported JavaScript code and data blocks, call text and comments, and high entropy above and below the local policy cutoff.",
+        "case_ids": [
+          "security-obfuscated-script.astral-entropy",
+          "security-obfuscated-script.clear-script",
+          "security-obfuscated-script.combined-signals",
+          "security-obfuscated-script.comment-call-only",
+          "security-obfuscated-script.data-script",
+          "security-obfuscated-script.entropy-alphabet-27",
+          "security-obfuscated-script.entropy-alphabet-28",
+          "security-obfuscated-script.length-1499",
+          "security-obfuscated-script.length-1500",
+          "security-obfuscated-script.length-1501",
+          "security-obfuscated-script.no-evaluator-marker"
+        ]
+      }
     },
     {
       "rule_id": "security-brand-impersonation",
@@ -1339,6 +1607,18 @@
           "section": "Google OpenID Connect endpoints",
           "reviewed": "2026-11-26",
           "basis": "recommendation"
+        },
+        {
+          "url": "https://appleid.apple.com/.well-known/openid-configuration",
+          "section": "authorization_endpoint",
+          "reviewed": "2026-11-26",
+          "basis": "observation"
+        },
+        {
+          "url": "https://login.microsoftonline.com/common/v2.0/.well-known/openid-configuration",
+          "section": "authorization_endpoint",
+          "reviewed": "2026-11-26",
+          "basis": "observation"
         }
       ],
       "evidence": "Visible label and observed host.",
@@ -1358,7 +1638,8 @@
         },
         "boundary": {
           "outcomes": [
-            "pass"
+            "pass",
+            "warn"
           ]
         },
         "not-applicable": {
@@ -1368,10 +1649,24 @@
           "exemption": "The required evidence is the supplied HTML or response header fields. A missing document prevents the page audit upstream."
         }
       },
-      "policy": "A finite Google, Apple and Microsoft label and host list supplies a manual-review signal. Local sign-in start routes are allowed; no identity claim is made.",
+      "policy": "A finite Google, Apple and Microsoft label and host-family list supplies a manual-review signal. Same-origin sign-in start routes are allowed. Same hostname at a different port does not establish same-origin trust. Host checks do not validate the sign-in flow.",
       "binary_defect_statuses": [
         "warn"
-      ]
+      ],
+      "review": {
+        "reviewer": "coverage_ci and other_rules",
+        "date": "2026-11-26",
+        "note": "Reviewed published provider authorization origins and the allowed local transition. The negative controls distinguish exact origin and hostname-family boundaries and the rule reports a manual observation.",
+        "case_ids": [
+          "security-brand-impersonation.apple-provider",
+          "security-brand-impersonation.different-local-port",
+          "security-brand-impersonation.known-provider-host",
+          "security-brand-impersonation.microsoft-provider",
+          "security-brand-impersonation.same-site-start",
+          "security-brand-impersonation.unexpected-host",
+          "security-brand-impersonation.unrelated-suffix"
+        ]
+      }
     }
   ],
   "fixtures": {},
@@ -2174,6 +2469,61 @@
       }
     },
     {
+      "case_id": "security-external-links.uppercase-blank-opener",
+      "rule_id": "security-external-links",
+      "intent": "boundary",
+      "scenario": "The special blank target is ASCII-case-insensitive, and an explicit opener opts out of modern implicit protection.",
+      "mode": "context",
+      "prerequisites": "The fixture HTML was collected.",
+      "input": {
+        "html": "<a href=\"https://outside.test/resource\" target=\"_BLANK\" rel=\"opener\">Local fixture link</a>"
+      },
+      "expected": {
+        "status": "warn",
+        "advisory": false,
+        "evidence": {
+          "/details/totalInsecure": 1,
+          "/details/insecureLinks/0/rel": "opener"
+        }
+      }
+    },
+    {
+      "case_id": "security-external-links.noreferrer-implies-noopener",
+      "rule_id": "security-external-links",
+      "intent": "boundary",
+      "scenario": "Explicit noreferrer implies noopener even with an opener token.",
+      "mode": "context",
+      "prerequisites": "The fixture HTML was collected.",
+      "input": {
+        "html": "<a href=\"https://outside.test/resource\" target=\"_blank\" rel=\"opener NOREFERRER\">Local fixture link</a>"
+      },
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/checkedLinks": 1
+        }
+      }
+    },
+    {
+      "case_id": "security-external-links.non-web-schemes",
+      "rule_id": "security-external-links",
+      "intent": "boundary",
+      "scenario": "An uppercase mail handler and a hostless document URL do not enter the HTTP(S) opener policy.",
+      "mode": "context",
+      "prerequisites": "The fixture HTML was collected.",
+      "input": {
+        "html": "<a target=\"_blank\" href=\" MAILTO:notes@example.test\">Mail</a><a target=\"_blank\" href=\"data:text/plain,Example\">Read an inline note</a>"
+      },
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/checkedLinks": 0
+        }
+      }
+    },
+    {
       "case_id": "security-form-https.relative-secure-action",
       "rule_id": "security-form-https",
       "intent": "healthy",
@@ -2538,7 +2888,7 @@
       "expected": {
         "status": "pass",
         "evidence": {
-          "/details/patternsChecked": 25
+          "/details/patternsChecked": 23
         },
         "advisory": false
       }
@@ -2580,6 +2930,82 @@
           "/details/totalSecrets": 1
         },
         "advisory": false
+      }
+    },
+    {
+      "case_id": "security-leaked-secrets.public-client-identifiers",
+      "rule_id": "security-leaked-secrets",
+      "intent": "boundary",
+      "scenario": "A synthetic OAuth client identifier and a public-looking Firebase database hostname cannot authenticate a request.",
+      "mode": "context",
+      "prerequisites": "The fixture HTML was collected.",
+      "input": {
+        "html": "<pre>123-NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN.apps.googleusercontent.com orchard-fixture.firebaseio.com</pre>"
+      },
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/patternsChecked": 23
+        }
+      }
+    },
+    {
+      "case_id": "security-leaked-secrets.synthetic-token-shape-35",
+      "rule_id": "security-leaked-secrets",
+      "intent": "boundary",
+      "scenario": "Test the structural threshold with an intentionally invalid all-zero example of 35 suffix characters.",
+      "mode": "context",
+      "prerequisites": "The fixture HTML was collected.",
+      "input": {
+        "html": "<pre>example: ghp_00000000000000000000000000000000000</pre>"
+      },
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/patternsChecked": 23
+        }
+      }
+    },
+    {
+      "case_id": "security-leaked-secrets.synthetic-token-shape-36",
+      "rule_id": "security-leaked-secrets",
+      "intent": "boundary",
+      "scenario": "Test the structural threshold with an intentionally invalid all-zero example of 36 suffix characters.",
+      "mode": "context",
+      "prerequisites": "The fixture HTML was collected.",
+      "input": {
+        "html": "<pre>example: ghp_000000000000000000000000000000000000</pre>"
+      },
+      "expected": {
+        "status": "fail",
+        "advisory": false,
+        "evidence": {
+          "/details/byType/GitHub Token": 1,
+          "/details/secrets/0/match": "ghp_0000...0000",
+          "/details/secrets/0/context": "[redacted]"
+        }
+      }
+    },
+    {
+      "case_id": "security-leaked-secrets.synthetic-token-shape-37",
+      "rule_id": "security-leaked-secrets",
+      "intent": "boundary",
+      "scenario": "Test the structural threshold with an intentionally invalid all-zero example of 37 suffix characters.",
+      "mode": "context",
+      "prerequisites": "The fixture HTML was collected.",
+      "input": {
+        "html": "<pre>example: ghp_0000000000000000000000000000000000000</pre>"
+      },
+      "expected": {
+        "status": "fail",
+        "advisory": false,
+        "evidence": {
+          "/details/byType/GitHub Token": 1,
+          "/details/secrets/0/match": "ghp_0000...0000",
+          "/details/secrets/0/context": "[redacted]"
+        }
       }
     },
     {
@@ -3508,6 +3934,79 @@
       }
     },
     {
+      "case_id": "security-paste-blocking.literal-only",
+      "rule_id": "security-paste-blocking",
+      "intent": "boundary",
+      "scenario": "Displaying an inert example does not call or return it.",
+      "mode": "context",
+      "prerequisites": "The fixture HTML was collected.",
+      "input": {
+        "html": "<textarea onpaste=\"console.log(&quot;event.preventDefault(); return false;&quot;)\"></textarea>"
+      },
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/blocked": []
+        }
+      }
+    },
+    {
+      "case_id": "security-paste-blocking.comment-only",
+      "rule_id": "security-paste-blocking",
+      "intent": "boundary",
+      "scenario": "A comment does not execute a paste cancellation.",
+      "mode": "context",
+      "prerequisites": "The fixture HTML was collected.",
+      "input": {
+        "html": "<textarea onpaste=\"/* event.preventDefault(); */ console.log(&quot;paste&quot;)\"></textarea>"
+      },
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/blocked": []
+        }
+      }
+    },
+    {
+      "case_id": "security-paste-blocking.return-line-break",
+      "rule_id": "security-paste-blocking",
+      "intent": "boundary",
+      "scenario": "Automatic semicolon insertion ends this JavaScript return before the next line.",
+      "mode": "context",
+      "prerequisites": "The fixture HTML was collected.",
+      "input": {
+        "html": "<textarea onpaste=\"return\nfalse;\"></textarea>"
+      },
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/blocked": []
+        }
+      }
+    },
+    {
+      "case_id": "security-paste-blocking.explicit-cancellation",
+      "rule_id": "security-paste-blocking",
+      "intent": "boundary",
+      "scenario": "The inline textarea handler directly cancels the event.",
+      "mode": "context",
+      "prerequisites": "The fixture HTML was collected.",
+      "input": {
+        "html": "<textarea onpaste=\"event.preventDefault()\"></textarea>"
+      },
+      "expected": {
+        "status": "fail",
+        "advisory": false,
+        "evidence": {
+          "/details/blocked/0/tag": "textarea",
+          "/details/blocked/0/handler": "event.preventDefault()"
+        }
+      }
+    },
+    {
       "case_id": "security-trusted-types.enforced-requirement",
       "rule_id": "security-trusted-types",
       "intent": "healthy",
@@ -3686,7 +4185,7 @@
       "mode": "context",
       "prerequisites": "A document collected for audit",
       "input": {
-        "html": "<script>/* atob( is referenced in this inert source fixture. *//*ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0*/</script>"
+        "html": "<script>if(false){atob(\"AA==\")}/*abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvw*/</script>"
       },
       "expected": {
         "status": "warn",
@@ -3710,7 +4209,7 @@
       "mode": "context",
       "prerequisites": "A document collected for audit",
       "input": {
-        "html": "<script>/* atob( is referenced in this inert source fixture. *//*ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMN*/</script>"
+        "html": "<script>if(false){atob(\"AA==\")}/*abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRST*/</script>"
       },
       "expected": {
         "status": "pass",
@@ -3728,7 +4227,7 @@
       "mode": "context",
       "prerequisites": "A document collected for audit",
       "input": {
-        "html": "<script>/* atob( is referenced in this inert source fixture. *//*ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNO*/</script>"
+        "html": "<script>if(false){atob(\"AA==\")}/*abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTU*/</script>"
       },
       "expected": {
         "status": "warn",
@@ -3746,7 +4245,7 @@
       "mode": "context",
       "prerequisites": "A document collected for audit",
       "input": {
-        "html": "<script>/* atob( is referenced in this inert source fixture. *//*ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOP*/</script>"
+        "html": "<script>if(false){atob(\"AA==\")}/*abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUV*/</script>"
       },
       "expected": {
         "status": "warn",
@@ -3772,6 +4271,108 @@
           "/details/hits": []
         },
         "advisory": false
+      }
+    },
+    {
+      "case_id": "security-obfuscated-script.entropy-alphabet-27",
+      "rule_id": "security-obfuscated-script",
+      "intent": "boundary",
+      "scenario": "Hold length and a nonexecuting JavaScript call constant while changing only the dominant character alphabet. Independent entropy is 4.7907 bits per scalar.",
+      "mode": "context",
+      "prerequisites": "The fixture HTML was collected.",
+      "input": {
+        "html": "<script>if(false){atob(\"AA==\")}/*ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEFGHIJKLMNOPQRSTUVWXYZ0ABCDEF*/</script>"
+      },
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/hits": []
+        }
+      }
+    },
+    {
+      "case_id": "security-obfuscated-script.entropy-alphabet-28",
+      "rule_id": "security-obfuscated-script",
+      "intent": "boundary",
+      "scenario": "Hold length and a nonexecuting JavaScript call constant while changing only the dominant character alphabet. Independent entropy is 4.8429 bits per scalar.",
+      "mode": "context",
+      "prerequisites": "The fixture HTML was collected.",
+      "input": {
+        "html": "<script>if(false){atob(\"AA==\")}/*ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHIJKLMNOPQRSTUVWXYZ01ABCDEFGHI*/</script>"
+      },
+      "expected": {
+        "status": "warn",
+        "advisory": false,
+        "evidence": {
+          "/details/hits/0/length": 6000
+        },
+        "numeric_evidence": {
+          "/details/hits/0/entropy": {
+            "min": 4.8,
+            "max": 4.9
+          }
+        }
+      }
+    },
+    {
+      "case_id": "security-obfuscated-script.astral-entropy",
+      "rule_id": "security-obfuscated-script",
+      "intent": "boundary",
+      "scenario": "Astral characters occupy two UTF-16 units but contribute one scalar each to the entropy distribution. The call is guarded and never executes.",
+      "mode": "context",
+      "prerequisites": "The fixture HTML was collected.",
+      "input": {
+        "html": "<script>if(false){atob(\"AA==\")}/*𐐀𐐁𐐂𐐃𐐄𐐅𐐆𐐇𐐈𐐉𐐊𐐋𐐌𐐍𐐎𐐏𐐐𐐑𐐒𐐓𐐔𐐕𐐖𐐗𐐘𐐙𐐚𐐛𐐀𐐁𐐂𐐃𐐄𐐅𐐆𐐇𐐈𐐉𐐊𐐋𐐌𐐍𐐎𐐏𐐐𐐑𐐒𐐓𐐔𐐕𐐖𐐗𐐘𐐙𐐚𐐛𐐀𐐁𐐂𐐃𐐄𐐅𐐆𐐇𐐈𐐉𐐊𐐋𐐌𐐍𐐎𐐏𐐐𐐑𐐒𐐓𐐔𐐕𐐖𐐗𐐘𐐙𐐚𐐛𐐀𐐁𐐂𐐃𐐄𐐅𐐆𐐇𐐈𐐉𐐊𐐋𐐌𐐍𐐎𐐏𐐐𐐑𐐒𐐓𐐔𐐕𐐖𐐗𐐘𐐙𐐚𐐛𐐀𐐁𐐂𐐃𐐄𐐅𐐆𐐇𐐈𐐉𐐊𐐋𐐌𐐍𐐎𐐏𐐐𐐑𐐒𐐓𐐔𐐕𐐖𐐗𐐘𐐙𐐚𐐛𐐀𐐁𐐂𐐃𐐄𐐅𐐆𐐇𐐈𐐉𐐊𐐋𐐌𐐍𐐎𐐏𐐐𐐑𐐒𐐓𐐔𐐕𐐖𐐗𐐘𐐙𐐚𐐛𐐀𐐁𐐂𐐃𐐄𐐅𐐆𐐇𐐈𐐉𐐊𐐋𐐌𐐍𐐎𐐏𐐐𐐑𐐒𐐓𐐔𐐕𐐖𐐗𐐘𐐙𐐚𐐛𐐀𐐁𐐂𐐃𐐄𐐅𐐆𐐇𐐈𐐉𐐊𐐋𐐌𐐍𐐎𐐏𐐐𐐑𐐒𐐓𐐔𐐕𐐖𐐗𐐘𐐙𐐚𐐛𐐀𐐁𐐂𐐃𐐄𐐅𐐆𐐇𐐈𐐉𐐊𐐋𐐌𐐍𐐎𐐏𐐐𐐑𐐒𐐓𐐔𐐕𐐖𐐗𐐘𐐙𐐚𐐛𐐀𐐁𐐂𐐃𐐄𐐅𐐆𐐇𐐈𐐉𐐊𐐋𐐌𐐍𐐎𐐏𐐐𐐑𐐒𐐓𐐔𐐕𐐖𐐗𐐘𐐙𐐚𐐛𐐀𐐁𐐂𐐃𐐄𐐅𐐆𐐇𐐈𐐉𐐊𐐋𐐌𐐍𐐎𐐏𐐐𐐑𐐒𐐓𐐔𐐕𐐖𐐗𐐘𐐙𐐚𐐛𐐀𐐁𐐂𐐃𐐄𐐅𐐆𐐇𐐈𐐉𐐊𐐋𐐌𐐍𐐎𐐏𐐐𐐑𐐒𐐓𐐔𐐕𐐖𐐗𐐘𐐙𐐚𐐛𐐀𐐁𐐂𐐃𐐄𐐅𐐆𐐇𐐈𐐉𐐊𐐋𐐌𐐍𐐎𐐏𐐐𐐑𐐒𐐓𐐔𐐕𐐖𐐗𐐘𐐙𐐚𐐛𐐀𐐁𐐂𐐃𐐄𐐅𐐆𐐇𐐈𐐉𐐊𐐋𐐌𐐍𐐎𐐏𐐐𐐑𐐒𐐓𐐔𐐕𐐖𐐗𐐘𐐙𐐚𐐛𐐀𐐁𐐂𐐃𐐄𐐅𐐆𐐇𐐈𐐉𐐊𐐋𐐌𐐍𐐎𐐏𐐐𐐑𐐒𐐓𐐔𐐕𐐖𐐗𐐘𐐙𐐚𐐛𐐀𐐁𐐂𐐃𐐄𐐅𐐆𐐇𐐈𐐉𐐊𐐋𐐌𐐍𐐎𐐏𐐐𐐑𐐒𐐓𐐔𐐕𐐖𐐗𐐘𐐙𐐚𐐛𐐀𐐁𐐂𐐃𐐄𐐅𐐆𐐇𐐈𐐉𐐊𐐋𐐌𐐍𐐎𐐏𐐐𐐑𐐒𐐓𐐔𐐕𐐖𐐗𐐘𐐙𐐚𐐛𐐀𐐁𐐂𐐃𐐄𐐅𐐆𐐇𐐈𐐉𐐊𐐋𐐌𐐍𐐎𐐏𐐐𐐑𐐒𐐓𐐔𐐕𐐖𐐗𐐘𐐙𐐚𐐛𐐀𐐁𐐂𐐃𐐄𐐅𐐆𐐇𐐈𐐉𐐊𐐋𐐌𐐍𐐎𐐏𐐐𐐑𐐒𐐓𐐔𐐕𐐖𐐗𐐘𐐙𐐚𐐛𐐀𐐁𐐂𐐃𐐄𐐅𐐆𐐇𐐈𐐉𐐊𐐋𐐌𐐍𐐎𐐏𐐐𐐑𐐒𐐓𐐔𐐕𐐖𐐗𐐘𐐙𐐚𐐛𐐀𐐁𐐂𐐃𐐄𐐅𐐆𐐇𐐈𐐉𐐊𐐋𐐌𐐍𐐎𐐏𐐐𐐑𐐒𐐓𐐔𐐕𐐖𐐗𐐘𐐙𐐚𐐛𐐀𐐁𐐂𐐃𐐄𐐅𐐆𐐇𐐈𐐉𐐊𐐋𐐌𐐍𐐎𐐏𐐐𐐑𐐒𐐓𐐔𐐕𐐖𐐗𐐘𐐙𐐚𐐛𐐀𐐁𐐂𐐃𐐄𐐅𐐆𐐇𐐈𐐉𐐊𐐋𐐌𐐍𐐎𐐏𐐐𐐑𐐒𐐓𐐔𐐕𐐖𐐗𐐘𐐙𐐚𐐛𐐀𐐁𐐂𐐃𐐄𐐅𐐆𐐇𐐈𐐉𐐊𐐋𐐌𐐍𐐎𐐏𐐐𐐑𐐒𐐓𐐔𐐕𐐖𐐗𐐘𐐙𐐚𐐛𐐀𐐁𐐂𐐃𐐄𐐅𐐆𐐇𐐈𐐉𐐊𐐋𐐌𐐍𐐎𐐏𐐐𐐑𐐒𐐓𐐔𐐕𐐖𐐗𐐘𐐙𐐚𐐛𐐀𐐁𐐂𐐃𐐄𐐅𐐆𐐇𐐈𐐉𐐊𐐋𐐌𐐍𐐎𐐏𐐐𐐑𐐒𐐓𐐔𐐕𐐖𐐗𐐘𐐙𐐚𐐛𐐀𐐁𐐂𐐃𐐄𐐅𐐆𐐇𐐈𐐉𐐊𐐋𐐌𐐍𐐎𐐏𐐐𐐑𐐒𐐓𐐔𐐕𐐖𐐗𐐘𐐙𐐚𐐛𐐀𐐁𐐂𐐃𐐄𐐅𐐆𐐇𐐈𐐉𐐊𐐋𐐌𐐍𐐎𐐏𐐐𐐑𐐒𐐓𐐔𐐕𐐖𐐗𐐘𐐙𐐚𐐛𐐀𐐁𐐂𐐃𐐄𐐅𐐆𐐇𐐈𐐉𐐊𐐋𐐌𐐍𐐎𐐏𐐐𐐑𐐒𐐓𐐔𐐕𐐖𐐗𐐘𐐙𐐚𐐛𐐀𐐁𐐂𐐃𐐄𐐅𐐆𐐇𐐈𐐉𐐊𐐋𐐌𐐍𐐎𐐏𐐐𐐑𐐒𐐓𐐔𐐕𐐖𐐗𐐘𐐙𐐚𐐛𐐀𐐁𐐂𐐃𐐄𐐅𐐆𐐇𐐈𐐉𐐊𐐋𐐌𐐍𐐎𐐏𐐐𐐑𐐒𐐓𐐔𐐕𐐖𐐗𐐘𐐙𐐚𐐛𐐀𐐁𐐂𐐃𐐄𐐅𐐆𐐇𐐈𐐉𐐊𐐋𐐌𐐍𐐎𐐏𐐐𐐑𐐒𐐓𐐔𐐕𐐖𐐗𐐘𐐙𐐚𐐛𐐀𐐁𐐂𐐃𐐄𐐅𐐆𐐇𐐈𐐉𐐊𐐋𐐌𐐍𐐎𐐏𐐐𐐑𐐒𐐓𐐔𐐕𐐖𐐗𐐘𐐙𐐚𐐛𐐀𐐁𐐂𐐃𐐄𐐅𐐆𐐇𐐈𐐉𐐊𐐋𐐌𐐍𐐎𐐏𐐐𐐑𐐒𐐓𐐔𐐕𐐖𐐗𐐘𐐙𐐚𐐛𐐀𐐁𐐂𐐃𐐄𐐅𐐆𐐇𐐈𐐉𐐊𐐋𐐌𐐍𐐎𐐏𐐐𐐑𐐒𐐓𐐔𐐕𐐖𐐗𐐘𐐙𐐚𐐛𐐀𐐁𐐂𐐃𐐄𐐅𐐆𐐇𐐈𐐉𐐊𐐋𐐌𐐍𐐎𐐏𐐐𐐑𐐒𐐓𐐔𐐕𐐖𐐗𐐘𐐙𐐚𐐛𐐀𐐁𐐂𐐃𐐄𐐅𐐆𐐇𐐈𐐉𐐊𐐋𐐌𐐍𐐎𐐏𐐐𐐑𐐒𐐓𐐔𐐕𐐖𐐗𐐘𐐙𐐚𐐛𐐀𐐁𐐂𐐃𐐄𐐅𐐆𐐇𐐈𐐉𐐊𐐋𐐌𐐍𐐎𐐏𐐐𐐑𐐒𐐓𐐔𐐕𐐖𐐗𐐘𐐙𐐚𐐛𐐀𐐁𐐂𐐃𐐄𐐅𐐆𐐇𐐈𐐉𐐊𐐋𐐌𐐍𐐎𐐏𐐐𐐑𐐒𐐓𐐔𐐕𐐖𐐗𐐘𐐙𐐚𐐛𐐀𐐁𐐂𐐃𐐄𐐅𐐆𐐇𐐈𐐉𐐊𐐋𐐌𐐍𐐎𐐏𐐐𐐑𐐒𐐓𐐔𐐕𐐖𐐗𐐘𐐙𐐚𐐛𐐀𐐁𐐂𐐃𐐄𐐅𐐆𐐇𐐈𐐉𐐊𐐋𐐌𐐍𐐎𐐏𐐐𐐑𐐒𐐓𐐔𐐕𐐖𐐗𐐘𐐙𐐚𐐛𐐀𐐁𐐂𐐃𐐄𐐅𐐆𐐇𐐈𐐉𐐊𐐋𐐌𐐍𐐎𐐏𐐐𐐑𐐒𐐓𐐔𐐕𐐖𐐗𐐘𐐙𐐚𐐛𐐀𐐁𐐂𐐃𐐄𐐅𐐆𐐇𐐈𐐉𐐊𐐋𐐌𐐍𐐎𐐏𐐐𐐑𐐒𐐓𐐔𐐕𐐖𐐗𐐘𐐙𐐚𐐛𐐀𐐁𐐂𐐃𐐄𐐅𐐆𐐇𐐈𐐉𐐊𐐋𐐌𐐍𐐎𐐏𐐐𐐑𐐒𐐓𐐔𐐕𐐖𐐗𐐘𐐙𐐚𐐛𐐀𐐁𐐂𐐃𐐄𐐅𐐆𐐇𐐈𐐉𐐊𐐋𐐌𐐍𐐎𐐏𐐐𐐑𐐒𐐓𐐔𐐕𐐖𐐗𐐘𐐙𐐚𐐛𐐀𐐁𐐂𐐃𐐄𐐅𐐆𐐇𐐈𐐉𐐊𐐋𐐌𐐍𐐎𐐏𐐐𐐑𐐒𐐓𐐔𐐕𐐖𐐗𐐘𐐙𐐚𐐛𐐀𐐁𐐂𐐃𐐄𐐅𐐆𐐇𐐈𐐉𐐊𐐋𐐌𐐍𐐎𐐏𐐐𐐑𐐒𐐓𐐔𐐕𐐖𐐗𐐘𐐙𐐚𐐛𐐀𐐁𐐂𐐃𐐄𐐅𐐆𐐇𐐈𐐉𐐊𐐋𐐌𐐍𐐎𐐏𐐐𐐑𐐒𐐓𐐔𐐕𐐖𐐗𐐘𐐙𐐚𐐛𐐀𐐁𐐂𐐃𐐄𐐅𐐆𐐇𐐈𐐉𐐊𐐋𐐌𐐍𐐎𐐏𐐐𐐑𐐒𐐓𐐔𐐕𐐖𐐗𐐘𐐙𐐚𐐛𐐀𐐁𐐂𐐃𐐄𐐅𐐆𐐇𐐈𐐉𐐊𐐋𐐌𐐍𐐎𐐏𐐐𐐑𐐒𐐓𐐔𐐕𐐖𐐗𐐘𐐙𐐚𐐛𐐀𐐁𐐂𐐃𐐄𐐅𐐆𐐇𐐈𐐉𐐊𐐋𐐌𐐍𐐎𐐏𐐐𐐑𐐒𐐓𐐔𐐕𐐖𐐗𐐘𐐙𐐚𐐛𐐀𐐁𐐂𐐃𐐄𐐅𐐆𐐇𐐈𐐉𐐊𐐋𐐌𐐍𐐎𐐏𐐐𐐑𐐒𐐓𐐔𐐕𐐖𐐗𐐘𐐙𐐚𐐛𐐀𐐁𐐂𐐃𐐄𐐅𐐆𐐇𐐈𐐉𐐊𐐋𐐌𐐍𐐎𐐏𐐐𐐑𐐒𐐓𐐔𐐕𐐖𐐗𐐘𐐙𐐚𐐛𐐀𐐁𐐂𐐃𐐄𐐅𐐆𐐇𐐈𐐉𐐊𐐋𐐌𐐍𐐎𐐏𐐐𐐑𐐒𐐓𐐔𐐕𐐖𐐗𐐘𐐙𐐚𐐛𐐀𐐁𐐂𐐃𐐄𐐅𐐆𐐇𐐈𐐉𐐊𐐋𐐌𐐍𐐎𐐏𐐐𐐑𐐒𐐓𐐔𐐕𐐖𐐗𐐘𐐙𐐚𐐛𐐀𐐁𐐂𐐃𐐄𐐅𐐆𐐇𐐈𐐉𐐊𐐋𐐌𐐍𐐎𐐏𐐐𐐑𐐒𐐓𐐔𐐕𐐖𐐗𐐘𐐙𐐚𐐛𐐀𐐁𐐂𐐃𐐄𐐅𐐆𐐇𐐈𐐉𐐊𐐋𐐌𐐍𐐎𐐏𐐐𐐑𐐒𐐓𐐔𐐕𐐖𐐗𐐘𐐙𐐚𐐛𐐀𐐁𐐂𐐃𐐄𐐅𐐆𐐇𐐈𐐉𐐊𐐋𐐌𐐍𐐎𐐏𐐐𐐑𐐒𐐓𐐔𐐕𐐖𐐗𐐘𐐙𐐚𐐛𐐀𐐁𐐂𐐃𐐄𐐅𐐆𐐇𐐈𐐉𐐊𐐋𐐌𐐍𐐎𐐏𐐐𐐑𐐒𐐓𐐔𐐕𐐖𐐗𐐘𐐙𐐚𐐛𐐀𐐁𐐂𐐃𐐄𐐅𐐆𐐇𐐈𐐉𐐊𐐋𐐌𐐍𐐎𐐏𐐐𐐑𐐒𐐓𐐔𐐕𐐖𐐗𐐘𐐙𐐚𐐛𐐀𐐁𐐂𐐃𐐄𐐅𐐆𐐇𐐈𐐉𐐊𐐋𐐌𐐍𐐎𐐏𐐐𐐑𐐒𐐓𐐔𐐕𐐖𐐗𐐘𐐙𐐚𐐛𐐀𐐁𐐂𐐃𐐄𐐅𐐆𐐇𐐈𐐉𐐊𐐋𐐌𐐍𐐎𐐏𐐐𐐑𐐒𐐓𐐔𐐕𐐖𐐗𐐘𐐙𐐚𐐛𐐀𐐁𐐂𐐃𐐄𐐅𐐆𐐇𐐈𐐉𐐊𐐋𐐌𐐍𐐎𐐏𐐐𐐑𐐒𐐓𐐔𐐕𐐖𐐗𐐘𐐙𐐚𐐛𐐀𐐁𐐂𐐃𐐄𐐅𐐆𐐇𐐈𐐉𐐊𐐋𐐌𐐍𐐎𐐏𐐐𐐑𐐒𐐓𐐔𐐕𐐖𐐗𐐘𐐙𐐚𐐛𐐀𐐁𐐂𐐃𐐄𐐅𐐆𐐇𐐈𐐉𐐊𐐋𐐌𐐍𐐎𐐏𐐐𐐑𐐒𐐓𐐔𐐕𐐖𐐗𐐘𐐙𐐚𐐛𐐀𐐁𐐂𐐃𐐄𐐅𐐆𐐇𐐈𐐉𐐊𐐋𐐌𐐍𐐎𐐏𐐐𐐑𐐒𐐓𐐔𐐕𐐖𐐗𐐘𐐙𐐚𐐛𐐀𐐁𐐂𐐃𐐄𐐅𐐆𐐇𐐈𐐉𐐊𐐋𐐌𐐍𐐎𐐏𐐐𐐑𐐒𐐓𐐔𐐕𐐖𐐗𐐘𐐙𐐚𐐛𐐀𐐁𐐂𐐃𐐄𐐅𐐆𐐇𐐈𐐉𐐊𐐋𐐌𐐍𐐎𐐏𐐐𐐑𐐒𐐓𐐔𐐕𐐖𐐗𐐘𐐙𐐚𐐛𐐀𐐁𐐂𐐃𐐄𐐅𐐆𐐇𐐈𐐉𐐊𐐋𐐌𐐍𐐎𐐏𐐐𐐑𐐒𐐓𐐔𐐕𐐖𐐗𐐘𐐙𐐚𐐛𐐀𐐁𐐂𐐃𐐄𐐅𐐆𐐇𐐈𐐉𐐊𐐋𐐌𐐍𐐎𐐏𐐐𐐑𐐒𐐓𐐔𐐕𐐖𐐗𐐘𐐙𐐚𐐛𐐀𐐁𐐂𐐃𐐄𐐅𐐆𐐇𐐈𐐉𐐊𐐋𐐌𐐍𐐎𐐏𐐐𐐑𐐒𐐓𐐔𐐕𐐖𐐗𐐘𐐙𐐚𐐛𐐀𐐁𐐂𐐃𐐄𐐅𐐆𐐇𐐈𐐉𐐊𐐋𐐌𐐍𐐎𐐏𐐐𐐑𐐒𐐓𐐔𐐕𐐖𐐗𐐘𐐙𐐚𐐛𐐀𐐁𐐂𐐃𐐄𐐅𐐆𐐇𐐈𐐉𐐊𐐋𐐌𐐍𐐎𐐏𐐐𐐑𐐒𐐓𐐔𐐕𐐖𐐗𐐘𐐙𐐚𐐛𐐀𐐁𐐂𐐃𐐄𐐅𐐆𐐇𐐈𐐉𐐊𐐋𐐌𐐍𐐎𐐏𐐐𐐑𐐒𐐓𐐔𐐕𐐖𐐗𐐘𐐙𐐚𐐛𐐀𐐁𐐂𐐃𐐄𐐅𐐆𐐇𐐈𐐉𐐊𐐋𐐌𐐍𐐎𐐏𐐐𐐑𐐒𐐓𐐔𐐕𐐖𐐗𐐘𐐙𐐚𐐛𐐀𐐁𐐂𐐃𐐄𐐅𐐆𐐇𐐈𐐉𐐊𐐋𐐌𐐍𐐎𐐏𐐐𐐑𐐒𐐓𐐔𐐕𐐖𐐗𐐘𐐙𐐚𐐛𐐀𐐁𐐂𐐃𐐄𐐅𐐆𐐇𐐈𐐉𐐊𐐋𐐌𐐍𐐎𐐏𐐐𐐑𐐒𐐓𐐔𐐕𐐖𐐗𐐘𐐙𐐚𐐛𐐀𐐁𐐂𐐃𐐄𐐅𐐆𐐇𐐈𐐉𐐊𐐋𐐌𐐍𐐎𐐏𐐐𐐑𐐒𐐓𐐔𐐕𐐖𐐗𐐘𐐙𐐚𐐛𐐀𐐁𐐂𐐃𐐄𐐅𐐆𐐇𐐈𐐉𐐊𐐋𐐌𐐍𐐎𐐏𐐐𐐑𐐒𐐓𐐔𐐕𐐖𐐗𐐘𐐙𐐚𐐛𐐀𐐁𐐂𐐃𐐄𐐅𐐆𐐇𐐈𐐉𐐊𐐋𐐌𐐍𐐎𐐏𐐐𐐑𐐒𐐓𐐔𐐕𐐖𐐗𐐘𐐙𐐚𐐛𐐀𐐁𐐂𐐃𐐄𐐅𐐆𐐇𐐈𐐉𐐊𐐋𐐌𐐍𐐎𐐏𐐐𐐑𐐒𐐓𐐔𐐕𐐖𐐗𐐘𐐙𐐚𐐛𐐀𐐁𐐂𐐃𐐄𐐅𐐆𐐇𐐈𐐉𐐊𐐋𐐌𐐍𐐎𐐏𐐐𐐑𐐒𐐓𐐔𐐕𐐖𐐗𐐘𐐙𐐚𐐛𐐀𐐁𐐂𐐃𐐄𐐅𐐆𐐇𐐈𐐉𐐊𐐋𐐌𐐍𐐎𐐏𐐐𐐑𐐒𐐓𐐔𐐕𐐖𐐗𐐘𐐙𐐚𐐛𐐀𐐁𐐂𐐃𐐄𐐅𐐆𐐇𐐈𐐉𐐊𐐋𐐌𐐍𐐎𐐏𐐐𐐑𐐒𐐓𐐔𐐕𐐖𐐗𐐘𐐙𐐚𐐛𐐀𐐁𐐂𐐃𐐄𐐅𐐆𐐇𐐈𐐉𐐊𐐋𐐌𐐍𐐎𐐏𐐐𐐑𐐒𐐓𐐔*/</script>"
+      },
+      "expected": {
+        "status": "warn",
+        "advisory": false,
+        "evidence": {
+          "/details/hits/0/length": 4773
+        },
+        "numeric_evidence": {
+          "/details/hits/0/entropy": {
+            "min": 4.8,
+            "max": 5.2
+          }
+        }
+      }
+    },
+    {
+      "case_id": "security-obfuscated-script.data-script",
+      "rule_id": "security-obfuscated-script",
+      "intent": "boundary",
+      "scenario": "JSON-LD with a high-entropy string and a call-shaped substring is a data block.",
+      "mode": "context",
+      "prerequisites": "The fixture HTML was collected.",
+      "input": {
+        "html": "<script type=\"application/ld+json\">{\"description\": \"if(false){atob(\\\"AA==\\\")}/*abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvw*/\"}</script>"
+      },
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/hits": []
+        }
+      }
+    },
+    {
+      "case_id": "security-obfuscated-script.comment-call-only",
+      "rule_id": "security-obfuscated-script",
+      "intent": "boundary",
+      "scenario": "A high-entropy JavaScript comment with a call-shaped substring does not contain a call marker in source code.",
+      "mode": "context",
+      "prerequisites": "The fixture HTML was collected.",
+      "input": {
+        "html": "<script>/* atob( abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 */</script>"
+      },
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/hits": []
+        }
       }
     },
     {
@@ -3827,6 +4428,81 @@
           "/details/found": []
         },
         "advisory": false
+      }
+    },
+    {
+      "case_id": "security-brand-impersonation.apple-provider",
+      "rule_id": "security-brand-impersonation",
+      "intent": "boundary",
+      "scenario": "The Apple authorization host is within the intended provider family.",
+      "mode": "context",
+      "prerequisites": "The fixture HTML was collected.",
+      "input": {
+        "html": "<a href=\"https://appleid.apple.com/auth/authorize\">Sign in with Apple</a>"
+      },
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/found": []
+        }
+      }
+    },
+    {
+      "case_id": "security-brand-impersonation.microsoft-provider",
+      "rule_id": "security-brand-impersonation",
+      "intent": "boundary",
+      "scenario": "The Microsoft authorization host is explicitly allowed.",
+      "mode": "context",
+      "prerequisites": "The fixture HTML was collected.",
+      "input": {
+        "html": "<a href=\"https://login.microsoftonline.com/common/oauth2/v2.0/authorize\">Sign in with Microsoft</a>"
+      },
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/found": []
+        }
+      }
+    },
+    {
+      "case_id": "security-brand-impersonation.different-local-port",
+      "rule_id": "security-brand-impersonation",
+      "intent": "boundary",
+      "scenario": "A local-looking host at another port is a different origin.",
+      "mode": "context",
+      "prerequisites": "The fixture HTML was collected.",
+      "input": {
+        "html": "<a href=\"https://example.test:9443/login\">Sign in with Google</a>"
+      },
+      "expected": {
+        "status": "warn",
+        "advisory": false,
+        "evidence": {
+          "/details/found/0/host": "example.test",
+          "/details/found/0/text": "Sign in with Google",
+          "/details/found/0/destinationOrigin": "https://example.test:9443"
+        }
+      }
+    },
+    {
+      "case_id": "security-brand-impersonation.unrelated-suffix",
+      "rule_id": "security-brand-impersonation",
+      "intent": "boundary",
+      "scenario": "The provider words occur in an unrelated subdomain.",
+      "mode": "context",
+      "prerequisites": "The fixture HTML was collected.",
+      "input": {
+        "html": "<a href=\"https://accounts.google.com.example.test/login\">Sign in with Google</a>"
+      },
+      "expected": {
+        "status": "warn",
+        "advisory": false,
+        "evidence": {
+          "/details/found/0/host": "accounts.google.com.example.test",
+          "/details/found/0/text": "Sign in with Google"
+        }
       }
     },
     {
@@ -4087,6 +4763,362 @@
           "/details/hasTrustedTypesDirective": true
         },
         "advisory": false
+      }
+    },
+    {
+      "case_id": "security-ssl-expiry.verified-loopback-leaf",
+      "rule_id": "security-ssl-expiry",
+      "intent": "healthy",
+      "mode": "http",
+      "scenario": "A trusted loopback certificate has an authored expiry well beyond the warning window.",
+      "prerequisites": "A real TLS session uses the fixture CA and matching IPv4 subject alternative name.",
+      "input": {
+        "route": "/",
+        "tls": "tls13-http1",
+        "routes": {
+          "/": {
+            "body": "<!doctype html><title>Loopback transport measurement</title><main><p>Verified TLS and protocol fixture.</p></main>"
+          }
+        }
+      },
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/pageUrl": "{{url}}",
+          "/details/isHttps": true,
+          "/details/expiresAtMs": 4102358400000,
+          "/details/source": "verified-tls-handshake"
+        },
+        "requests": {
+          "/": {
+            "min": 1
+          }
+        }
+      }
+    },
+    {
+      "case_id": "security-ssl-expiry.expired-sample",
+      "rule_id": "security-ssl-expiry",
+      "intent": "defect",
+      "mode": "context",
+      "scenario": "The known leaf expiry is -1 milliseconds from the fixed assessment clock.",
+      "prerequisites": "The context supplies an already observed expiry value and a fixed time; the fixture tests interpretation.",
+      "input": {
+        "html": "<!doctype html><title>Loopback transport measurement</title><main><p>Verified TLS and protocol fixture.</p></main>",
+        "now": 4070908800000,
+        "tls_observation": {
+          "version": "TLS 1.3",
+          "alpn": "http/1.1",
+          "not_after": 4070908799999
+        }
+      },
+      "expected": {
+        "status": "fail",
+        "advisory": false,
+        "evidence": {
+          "/details/pageUrl": "{{url}}",
+          "/details/isHttps": true,
+          "/details/remainingMs": -1,
+          "/details/expiresAtMs": 4070908799999,
+          "/details/warningDays": 30
+        }
+      }
+    },
+    {
+      "case_id": "security-ssl-expiry.renewal-window",
+      "rule_id": "security-ssl-expiry",
+      "intent": "defect",
+      "mode": "context",
+      "scenario": "The known leaf expiry is 1296000000 milliseconds from the fixed assessment clock.",
+      "prerequisites": "The context supplies an already observed expiry value and a fixed time; the fixture tests interpretation.",
+      "input": {
+        "html": "<!doctype html><title>Loopback transport measurement</title><main><p>Verified TLS and protocol fixture.</p></main>",
+        "now": 4070908800000,
+        "tls_observation": {
+          "version": "TLS 1.3",
+          "alpn": "http/1.1",
+          "not_after": 4072204800000
+        }
+      },
+      "expected": {
+        "status": "warn",
+        "advisory": false,
+        "evidence": {
+          "/details/pageUrl": "{{url}}",
+          "/details/isHttps": true,
+          "/details/remainingMs": 1296000000,
+          "/details/expiresAtMs": 4072204800000,
+          "/details/warningDays": 30
+        },
+        "message_contains": "Renew"
+      }
+    },
+    {
+      "case_id": "security-ssl-expiry.before-expiry",
+      "rule_id": "security-ssl-expiry",
+      "intent": "boundary",
+      "mode": "context",
+      "scenario": "The known leaf expiry is 1 milliseconds from the fixed assessment clock.",
+      "prerequisites": "The context supplies an already observed expiry value and a fixed time; the fixture tests interpretation.",
+      "input": {
+        "html": "<!doctype html><title>Loopback transport measurement</title><main><p>Verified TLS and protocol fixture.</p></main>",
+        "now": 4070908800000,
+        "tls_observation": {
+          "version": "TLS 1.3",
+          "alpn": "http/1.1",
+          "not_after": 4070908800001
+        }
+      },
+      "expected": {
+        "status": "warn",
+        "advisory": false,
+        "evidence": {
+          "/details/pageUrl": "{{url}}",
+          "/details/isHttps": true,
+          "/details/remainingMs": 1,
+          "/details/expiresAtMs": 4070908800001,
+          "/details/warningDays": 30
+        },
+        "message_contains": "Renew"
+      }
+    },
+    {
+      "case_id": "security-ssl-expiry.at-expiry",
+      "rule_id": "security-ssl-expiry",
+      "intent": "boundary",
+      "mode": "context",
+      "scenario": "The known leaf expiry is 0 milliseconds from the fixed assessment clock.",
+      "prerequisites": "The context supplies an already observed expiry value and a fixed time; the fixture tests interpretation.",
+      "input": {
+        "html": "<!doctype html><title>Loopback transport measurement</title><main><p>Verified TLS and protocol fixture.</p></main>",
+        "now": 4070908800000,
+        "tls_observation": {
+          "version": "TLS 1.3",
+          "alpn": "http/1.1",
+          "not_after": 4070908800000
+        }
+      },
+      "expected": {
+        "status": "fail",
+        "advisory": false,
+        "evidence": {
+          "/details/pageUrl": "{{url}}",
+          "/details/isHttps": true,
+          "/details/remainingMs": 0,
+          "/details/expiresAtMs": 4070908800000,
+          "/details/warningDays": 30
+        }
+      }
+    },
+    {
+      "case_id": "security-ssl-expiry.past-expiry",
+      "rule_id": "security-ssl-expiry",
+      "intent": "boundary",
+      "mode": "context",
+      "scenario": "The known leaf expiry is -1 milliseconds from the fixed assessment clock.",
+      "prerequisites": "The context supplies an already observed expiry value and a fixed time; the fixture tests interpretation.",
+      "input": {
+        "html": "<!doctype html><title>Loopback transport measurement</title><main><p>Verified TLS and protocol fixture.</p></main>",
+        "now": 4070908800000,
+        "tls_observation": {
+          "version": "TLS 1.3",
+          "alpn": "http/1.1",
+          "not_after": 4070908799999
+        }
+      },
+      "expected": {
+        "status": "fail",
+        "advisory": false,
+        "evidence": {
+          "/details/pageUrl": "{{url}}",
+          "/details/isHttps": true,
+          "/details/remainingMs": -1,
+          "/details/expiresAtMs": 4070908799999,
+          "/details/warningDays": 30
+        }
+      }
+    },
+    {
+      "case_id": "security-ssl-expiry.before-30-days",
+      "rule_id": "security-ssl-expiry",
+      "intent": "boundary",
+      "mode": "context",
+      "scenario": "The known leaf expiry is 2591999999 milliseconds from the fixed assessment clock.",
+      "prerequisites": "The context supplies an already observed expiry value and a fixed time; the fixture tests interpretation.",
+      "input": {
+        "html": "<!doctype html><title>Loopback transport measurement</title><main><p>Verified TLS and protocol fixture.</p></main>",
+        "now": 4070908800000,
+        "tls_observation": {
+          "version": "TLS 1.3",
+          "alpn": "http/1.1",
+          "not_after": 4073500799999
+        }
+      },
+      "expected": {
+        "status": "warn",
+        "advisory": false,
+        "evidence": {
+          "/details/pageUrl": "{{url}}",
+          "/details/isHttps": true,
+          "/details/remainingMs": 2591999999,
+          "/details/expiresAtMs": 4073500799999,
+          "/details/warningDays": 30
+        },
+        "message_contains": "Renew"
+      }
+    },
+    {
+      "case_id": "security-ssl-expiry.exactly-30-days",
+      "rule_id": "security-ssl-expiry",
+      "intent": "boundary",
+      "mode": "context",
+      "scenario": "The known leaf expiry is 2592000000 milliseconds from the fixed assessment clock.",
+      "prerequisites": "The context supplies an already observed expiry value and a fixed time; the fixture tests interpretation.",
+      "input": {
+        "html": "<!doctype html><title>Loopback transport measurement</title><main><p>Verified TLS and protocol fixture.</p></main>",
+        "now": 4070908800000,
+        "tls_observation": {
+          "version": "TLS 1.3",
+          "alpn": "http/1.1",
+          "not_after": 4073500800000
+        }
+      },
+      "expected": {
+        "status": "warn",
+        "advisory": false,
+        "evidence": {
+          "/details/pageUrl": "{{url}}",
+          "/details/isHttps": true,
+          "/details/remainingMs": 2592000000,
+          "/details/expiresAtMs": 4073500800000,
+          "/details/warningDays": 30
+        },
+        "message_contains": "Renew"
+      }
+    },
+    {
+      "case_id": "security-ssl-expiry.beyond-30-days",
+      "rule_id": "security-ssl-expiry",
+      "intent": "boundary",
+      "mode": "context",
+      "scenario": "The known leaf expiry is 2592000001 milliseconds from the fixed assessment clock.",
+      "prerequisites": "The context supplies an already observed expiry value and a fixed time; the fixture tests interpretation.",
+      "input": {
+        "html": "<!doctype html><title>Loopback transport measurement</title><main><p>Verified TLS and protocol fixture.</p></main>",
+        "now": 4070908800000,
+        "tls_observation": {
+          "version": "TLS 1.3",
+          "alpn": "http/1.1",
+          "not_after": 4073500800001
+        }
+      },
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/pageUrl": "{{url}}",
+          "/details/isHttps": true,
+          "/details/remainingMs": 2592000001,
+          "/details/expiresAtMs": 4073500800001,
+          "/details/warningDays": 30
+        }
+      }
+    },
+    {
+      "case_id": "security-ssl-protocol.tls13-http1",
+      "rule_id": "security-ssl-protocol",
+      "intent": "healthy",
+      "mode": "http",
+      "scenario": "The loopback listener accepts TLS 1.3 only.",
+      "prerequisites": "A real TLS session uses the fixture CA and matching IPv4 subject alternative name.",
+      "input": {
+        "route": "/",
+        "tls": "tls13-http1",
+        "routes": {
+          "/": {
+            "body": "<!doctype html><title>Loopback transport measurement</title><main><p>Verified TLS and protocol fixture.</p></main>"
+          }
+        }
+      },
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/pageUrl": "{{url}}",
+          "/details/isHttps": true,
+          "/details/tlsVersion": "TLS 1.3",
+          "/details/source": "verified-tls-handshake"
+        },
+        "requests": {
+          "/": {
+            "min": 1
+          }
+        }
+      }
+    },
+    {
+      "case_id": "security-ssl-protocol.tls12-http1",
+      "rule_id": "security-ssl-protocol",
+      "intent": "defect",
+      "mode": "http",
+      "scenario": "The loopback listener accepts TLS 1.2 only.",
+      "prerequisites": "A real TLS session uses the fixture CA and matching IPv4 subject alternative name.",
+      "input": {
+        "route": "/",
+        "tls": "tls12-http1",
+        "routes": {
+          "/": {
+            "body": "<!doctype html><title>Loopback transport measurement</title><main><p>Verified TLS and protocol fixture.</p></main>"
+          }
+        }
+      },
+      "expected": {
+        "status": "warn",
+        "advisory": false,
+        "evidence": {
+          "/details/pageUrl": "{{url}}",
+          "/details/isHttps": true,
+          "/details/tlsVersion": "TLS 1.2",
+          "/details/source": "verified-tls-handshake"
+        },
+        "requests": {
+          "/": {
+            "min": 1
+          }
+        }
+      }
+    },
+    {
+      "case_id": "security-ssl-expiry.verified-utc-time-leaf",
+      "rule_id": "security-ssl-expiry",
+      "intent": "healthy",
+      "mode": "http",
+      "scenario": "A verified TLS 1.2 leaf uses the RFC 5280 UTCTime encoding for a 2049 expiry.",
+      "prerequisites": "A real TLS session uses the fixture CA and matching IPv4 subject alternative name.",
+      "input": {
+        "route": "/",
+        "tls": "tls12-http1",
+        "routes": {
+          "/": {
+            "body": "<!doctype html><title>Loopback transport measurement</title><main><p>Verified TLS and protocol fixture.</p></main>"
+          }
+        }
+      },
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/pageUrl": "{{url}}",
+          "/details/isHttps": true,
+          "/details/expiresAtMs": 2524521600000,
+          "/details/source": "verified-tls-handshake"
+        },
+        "requests": {
+          "/": {
+            "min": 1
+          }
+        }
       }
     }
   ]

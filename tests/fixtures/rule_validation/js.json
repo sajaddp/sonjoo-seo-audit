@@ -56,7 +56,17 @@
       "review": {
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
-        "note": "The HTML Document.title definition matches the namespace, MathML and foreignObject controls. Actual Chromium execution covers title removal and restoration, and missing collection is explicit."
+        "note": "The HTML Document.title definition matches the namespace, MathML and foreignObject controls. Actual Chromium execution covers title removal and restoration, and missing collection is explicit.",
+        "case_ids": [
+          "js-rendered-title.foreign-object-html-title",
+          "js-rendered-title.javascript-erases-field",
+          "js-rendered-title.mathml-title-is-not-document-title",
+          "js-rendered-title.render-disabled",
+          "js-rendered-title.rendered-field-present",
+          "js-rendered-title.title-control",
+          "js-rendered-title.title-removed",
+          "js-rendered-title.title-restored"
+        ]
       }
     },
     {
@@ -110,7 +120,12 @@
       "review": {
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
-        "note": "The controlled DOM mutation only removes the description metadata. Its rendered content remains separately asserted and disabled collection remains unmeasured."
+        "note": "The controlled DOM mutation only removes the description metadata. Its rendered content remains separately asserted and disabled collection remains unmeasured.",
+        "case_ids": [
+          "js-rendered-description.javascript-erases-field",
+          "js-rendered-description.render-disabled",
+          "js-rendered-description.rendered-field-present"
+        ]
       }
     },
     {
@@ -164,7 +179,12 @@
       "review": {
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
-        "note": "The static and JavaScript-mutated heading controls use an ordinary HTML heading. This is rendered DOM presence evidence without a claim about indexing or heading accessibility."
+        "note": "The static and JavaScript-mutated heading controls use an ordinary HTML heading. This is rendered DOM presence evidence without a claim about indexing or heading accessibility.",
+        "case_ids": [
+          "js-rendered-h1.javascript-erases-field",
+          "js-rendered-h1.render-disabled",
+          "js-rendered-h1.rendered-field-present"
+        ]
       }
     },
     {
@@ -218,7 +238,12 @@
       "review": {
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
-        "note": "The HTML annotation must survive rendering under the cited JavaScript SEO guidance. The browser cases distinguish a missing declaration from an unavailable DOM."
+        "note": "The HTML annotation must survive rendering under the cited JavaScript SEO guidance. The browser cases distinguish a missing declaration from an unavailable DOM.",
+        "case_ids": [
+          "js-rendered-canonical.javascript-erases-field",
+          "js-rendered-canonical.render-disabled",
+          "js-rendered-canonical.rendered-field-present"
+        ]
       }
     },
     {
@@ -273,7 +298,12 @@
       "review": {
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
-        "note": "The control has the same source and rendered declaration, while changing only the canonical test path creates two distinct target URLs. The cases do not infer Google canonical selection."
+        "note": "The control has the same source and rendered declaration, while changing only the canonical test path creates two distinct target URLs. The cases do not infer Google canonical selection.",
+        "case_ids": [
+          "js-canonical-mismatch.field-stable",
+          "js-canonical-mismatch.javascript-changes-field",
+          "js-canonical-mismatch.render-disabled"
+        ]
       }
     },
     {
@@ -330,7 +360,13 @@
       "review": {
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
-        "note": "The source/rendered fixture changes its document title independently of other metadata. The namespace edge case establishes which title is an HTML document title."
+        "note": "The source/rendered fixture changes its document title independently of other metadata. The namespace edge case establishes which title is an HTML document title.",
+        "case_ids": [
+          "js-title-modified.field-stable",
+          "js-title-modified.javascript-changes-field",
+          "js-title-modified.mathml-title-is-not-a-fallback",
+          "js-title-modified.render-disabled"
+        ]
       }
     },
     {
@@ -385,7 +421,12 @@
       "review": {
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
-        "note": "Browser controls leave the description alone or substitute an explicit different string. Assertions preserve both source and rendered values."
+        "note": "Browser controls leave the description alone or substitute an explicit different string. Assertions preserve both source and rendered values.",
+        "case_ids": [
+          "js-description-modified.field-stable",
+          "js-description-modified.javascript-changes-field",
+          "js-description-modified.render-disabled"
+        ]
       }
     },
     {
@@ -440,7 +481,12 @@
       "review": {
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
-        "note": "The control and mutation verify first-heading text in both snapshots, including an explicit different rendered heading and an unavailable-render branch."
+        "note": "The control and mutation verify first-heading text in both snapshots, including an explicit different rendered heading and an unavailable-render branch.",
+        "case_ids": [
+          "js-h1-modified.field-stable",
+          "js-h1-modified.javascript-changes-field",
+          "js-h1-modified.render-disabled"
+        ]
       }
     },
     {
@@ -496,7 +542,14 @@
       "review": {
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
-        "note": "The Google robots documentation defines none as noindex plus nofollow. Browser cases distinguish exact directives, lookalike tokens and a directive argument of none."
+        "note": "The Google robots documentation defines none as noindex plus nofollow. Browser cases distinguish exact directives, lookalike tokens and a directive argument of none.",
+        "case_ids": [
+          "js-noindex-mismatch.googlebot-none-injected",
+          "js-noindex-mismatch.image-preview-argument-is-not-none-directive",
+          "js-noindex-mismatch.render-disabled",
+          "js-noindex-mismatch.stable-index-directives",
+          "js-noindex-mismatch.unknown-token-is-not-a-directive"
+        ]
       }
     },
     {
@@ -556,7 +609,19 @@
       "review": {
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
-        "note": "The script constructs a known client-rendered shell case. Explicit length and ratio inputs bracket 100, 500 and three times the source, with browser collection independently asserted."
+        "note": "The script constructs a known client-rendered shell case. Explicit length and ratio inputs bracket 100, 500 and three times the source, with browser collection independently asserted.",
+        "case_ids": [
+          "js-rendered-content.hydration-populates-empty-shell",
+          "js-rendered-content.render-disabled",
+          "js-rendered-content.source-100-rendered-299",
+          "js-rendered-content.source-100-rendered-300",
+          "js-rendered-content.source-100-rendered-301",
+          "js-rendered-content.source-100-rendered-501",
+          "js-rendered-content.source-101-rendered-501",
+          "js-rendered-content.source-99-rendered-500",
+          "js-rendered-content.source-99-rendered-501",
+          "js-rendered-content.source-has-page-copy"
+        ]
       }
     },
     {
@@ -614,7 +679,18 @@
       "review": {
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
-        "note": "Observed source and rendered href-bearing anchor counts independently verify the editor-defined added-link and ratio thresholds. This observable count does not establish crawler discovery."
+        "note": "Observed source and rendered href-bearing anchor counts independently verify the editor-defined added-link and ratio thresholds. This observable count does not establish crawler discovery.",
+        "case_ids": [
+          "js-rendered-links.navigation-injected-by-javascript",
+          "js-rendered-links.render-disabled",
+          "js-rendered-links.source-0-rendered-10",
+          "js-rendered-links.source-0-rendered-11",
+          "js-rendered-links.source-0-rendered-9",
+          "js-rendered-links.source-12-rendered-23",
+          "js-rendered-links.source-12-rendered-24",
+          "js-rendered-links.source-12-rendered-25",
+          "js-rendered-links.source-has-navigation"
+        ]
       }
     },
     {
@@ -670,7 +746,13 @@
       "review": {
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
-        "note": "The local HTTP cases exercise the actual Googlebot robots group and longer Allow precedence without downloading the blocked script. No applicable script and missing policy are separate."
+        "note": "The local HTTP cases exercise the actual Googlebot robots group and longer Allow precedence without downloading the blocked script. No applicable script and missing policy are separate.",
+        "case_ids": [
+          "js-blocked-resources.googlebot-group",
+          "js-blocked-resources.missing-robots-evidence",
+          "js-blocked-resources.script-is-absent",
+          "js-blocked-resources.specific-allow"
+        ]
       }
     },
     {
@@ -726,7 +808,23 @@
       "review": {
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
-        "note": "Source-only controls isolate known app roots, body and root text lengths, and child counts. They check editorial thresholds without attempting to infer which framework a site uses."
+        "note": "Source-only controls isolate known app roots, body and root text lengths, and child counts. They check editorial thresholds without attempting to infer which framework a site uses.",
+        "case_ids": [
+          "js-ssr-check.control",
+          "js-ssr-check.root-child-count-1",
+          "js-ssr-check.root-child-count-2",
+          "js-ssr-check.root-child-count-3",
+          "js-ssr-check.root-text-units-49",
+          "js-ssr-check.root-text-units-50",
+          "js-ssr-check.root-text-units-51",
+          "js-ssr-check.source-length-199",
+          "js-ssr-check.source-length-200",
+          "js-ssr-check.source-length-201",
+          "js-ssr-check.source-length-499",
+          "js-ssr-check.source-length-500",
+          "js-ssr-check.source-length-501",
+          "js-ssr-check.violation"
+        ]
       }
     },
     {
@@ -783,7 +881,13 @@
       "review": {
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
-        "note": "Actual Chromium distinguishes an uncaught exception from a console message and a clean runtime. Evidence asserts the diagnostic count and text and disabled collection is unmeasured."
+        "note": "Actual Chromium distinguishes an uncaught exception from a console message and a clean runtime. Evidence asserts the diagnostic count and text and disabled collection is unmeasured.",
+        "case_ids": [
+          "js-console-errors.clean-runtime",
+          "js-console-errors.console-error",
+          "js-console-errors.render-disabled",
+          "js-console-errors.uncaught-error"
+        ]
       }
     },
     {
@@ -840,7 +944,13 @@
       "review": {
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
-        "note": "Actual browser requests distinguish an image error from an indexing-critical script error. The local server provides explicit responses and requested paths are confirmed."
+        "note": "Actual browser requests distinguish an image error from an indexing-critical script error. The local server provides explicit responses and requested paths are confirmed.",
+        "case_ids": [
+          "js-failed-requests.image-request-404",
+          "js-failed-requests.render-disabled",
+          "js-failed-requests.script-request-404",
+          "js-failed-requests.unbroken-requests"
+        ]
       }
     },
     {
@@ -893,7 +1003,12 @@
       "review": {
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
-        "note": "The source-level controls distinguish legacy parser-blocking calls from benign DOM construction and inert quoted text. The warning describes possible impact without requiring runtime execution."
+        "note": "The source-level controls distinguish legacy parser-blocking calls from benign DOM construction and inert quoted text. The warning describes possible impact without requiring runtime execution.",
+        "case_ids": [
+          "js-document-write.append-instead-of-write",
+          "js-document-write.both-legacy-methods",
+          "js-document-write.json-ld-is-not-executable-script"
+        ]
       }
     },
     {
@@ -941,7 +1056,12 @@
       "review": {
         "reviewer": "Technical contract reviewer",
         "date": "2026-11-26",
-        "note": "Google deprecation guidance supports the fragment and internal hashbang signals. Modern navigation is explicitly outside applicability and the deprecated finding is advisory."
+        "note": "Google deprecation guidance supports the fragment and internal hashbang signals. Modern navigation is explicitly outside applicability and the deprecated finding is advisory.",
+        "case_ids": [
+          "js-ajax-crawling-scheme.legacy-fragment-meta",
+          "js-ajax-crawling-scheme.legacy-hashbang-link",
+          "js-ajax-crawling-scheme.modern-navigation"
+        ]
       }
     }
   ],

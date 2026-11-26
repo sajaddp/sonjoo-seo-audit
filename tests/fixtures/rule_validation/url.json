@@ -54,7 +54,16 @@
       "review": {
         "reviewer": "Integration review",
         "date": "2026-11-26",
-        "note": "Independently counted serialized URL length at 74/75/76 and 199/200/201. The cutoffs are Sonjoo readability policy, separate from Google’s URL guidance."
+        "note": "Independently counted serialized URL length at 74/75/76 and 199/200/201. The cutoffs are Sonjoo readability policy, separate from Google’s URL guidance.",
+        "case_ids": [
+          "url-length.length-199",
+          "url-length.length-200",
+          "url-length.length-201",
+          "url-length.length-40",
+          "url-length.length-74",
+          "url-length.length-75",
+          "url-length.length-76"
+        ]
       }
     },
     {
@@ -112,7 +121,12 @@
       "review": {
         "reviewer": "Integration review",
         "date": "2026-11-26",
-        "note": "Checked RFC 3986 case normalization, literal path letters and the escaped UTF-8 plus uppercase query controls."
+        "note": "Checked RFC 3986 case normalization, literal path letters and the escaped UTF-8 plus uppercase query controls.",
+        "case_ids": [
+          "url-uppercase.encoded-unicode",
+          "url-uppercase.lowercase",
+          "url-uppercase.uppercase"
+        ]
       }
     },
     {
@@ -164,7 +178,11 @@
       "review": {
         "reviewer": "Integration review",
         "date": "2026-11-26",
-        "note": "Checked Google’s hyphen recommendation against literal underscores and an unrelated underscore in a query value."
+        "note": "Checked Google’s hyphen recommendation against literal underscores and an unrelated underscore in a query value.",
+        "case_ids": [
+          "url-underscores.hyphen",
+          "url-underscores.underscore"
+        ]
       }
     },
     {
@@ -222,7 +240,12 @@
       "review": {
         "reviewer": "Integration review",
         "date": "2026-11-26",
-        "note": "Checked RFC 3986 separators against a repeated literal slash, URL scheme delimiter, and the percent-encoded separator control."
+        "note": "Checked RFC 3986 separators against a repeated literal slash, URL scheme delimiter, and the percent-encoded separator control.",
+        "case_ids": [
+          "url-double-slash.encoded-separator",
+          "url-double-slash.normal",
+          "url-double-slash.repeated"
+        ]
       }
     },
     {
@@ -279,7 +302,13 @@
       "review": {
         "reviewer": "Integration review",
         "date": "2026-11-26",
-        "note": "Checked percent encoding separately from Sonjoo’s readability policy and reviewed an encoded path space, an encoded query space and a malformed path negative control."
+        "note": "Checked percent encoding separately from Sonjoo’s readability policy and reviewed an encoded path space, an encoded query space and a malformed path negative control.",
+        "case_ids": [
+          "url-spaces.hyphen",
+          "url-spaces.malformed-path-and-query-space",
+          "url-spaces.query-space",
+          "url-spaces.space"
+        ]
       }
     },
     {
@@ -338,7 +367,15 @@
       "review": {
         "reviewer": "Integration review",
         "date": "2026-11-26",
-        "note": "Checked the decoded path evidence for Persian ZWNJ, Arabic, Cyrillic and accented Latin, plus ASCII and malformed-escape controls. UTF-8 URL validity and editorial compatibility are distinct."
+        "note": "Checked the decoded path evidence for Persian ZWNJ, Arabic, Cyrillic and accented Latin, plus ASCII and malformed-escape controls. UTF-8 URL validity and editorial compatibility are distinct.",
+        "case_ids": [
+          "url-non-ascii.arabic",
+          "url-non-ascii.ascii",
+          "url-non-ascii.cyrillic",
+          "url-non-ascii.latin",
+          "url-non-ascii.malformed",
+          "url-non-ascii.persian"
+        ]
       }
     },
     {
@@ -390,7 +427,11 @@
       "review": {
         "reviewer": "Integration review",
         "date": "2026-11-26",
-        "note": "Compared identical adjacent and nonadjacent segments as separate editorial signals. Evidence names the adjacent repeated segment."
+        "note": "Compared identical adjacent and nonadjacent segments as separate editorial signals. Evidence names the adjacent repeated segment.",
+        "case_ids": [
+          "url-repetitive-path.adjacent",
+          "url-repetitive-path.distinct"
+        ]
       }
     },
     {
@@ -445,7 +486,16 @@
       "review": {
         "reviewer": "Integration review",
         "date": "2026-11-26",
-        "note": "Counted parameter occurrences at both configured cutoffs and distinguished repeated keys from distinct key counts."
+        "note": "Counted parameter occurrences at both configured cutoffs and distinguished repeated keys from distinct key counts.",
+        "case_ids": [
+          "url-parameters.duplicate",
+          "url-parameters.keys-1",
+          "url-parameters.keys-2",
+          "url-parameters.keys-3",
+          "url-parameters.keys-4",
+          "url-parameters.keys-5",
+          "url-parameters.keys-6"
+        ]
       }
     },
     {
@@ -505,7 +555,18 @@
       "review": {
         "reviewer": "Integration review",
         "date": "2026-11-26",
-        "note": "Reviewed OWASP’s URL session-ID concern, exact local markers and synthetic positive/negative controls, including values adjacent to both numeric path limits."
+        "note": "Reviewed OWASP’s URL session-ID concern, exact local markers and synthetic positive/negative controls, including values adjacent to both numeric path limits.",
+        "case_ids": [
+          "url-session-ids.hex-session-19",
+          "url-session-ids.hex-session-20",
+          "url-session-ids.hex-session-21",
+          "url-session-ids.hex-sid-15",
+          "url-session-ids.hex-sid-16",
+          "url-session-ids.hex-sid-17",
+          "url-session-ids.ordinary-parameter",
+          "url-session-ids.path-token",
+          "url-session-ids.query-token"
+        ]
       }
     },
     {
@@ -556,7 +617,13 @@
       "review": {
         "reviewer": "Integration review",
         "date": "2026-11-26",
-        "note": "Verified known campaign key variants against an unrelated filter parameter, including authored spelling and explicit uppercase control."
+        "note": "Verified known campaign key variants against an unrelated filter parameter, including authored spelling and explicit uppercase control.",
+        "case_ids": [
+          "url-tracking-params.campaign",
+          "url-tracking-params.hubspot-campaign",
+          "url-tracking-params.ordinary-parameter",
+          "url-tracking-params.uppercase-name"
+        ]
       }
     },
     {
@@ -613,7 +680,13 @@
       "review": {
         "reviewer": "Integration review",
         "date": "2026-11-26",
-        "note": "Checked the limited URL pattern heuristic against a conventional key, a results route with a nonlisted key, a filter parameter and an empty search landing page."
+        "note": "Checked the limited URL pattern heuristic against a conventional key, a results route with a nonlisted key, a filter parameter and an empty search landing page.",
+        "case_ids": [
+          "url-internal-search.distinct-query-key",
+          "url-internal-search.empty-form-landing",
+          "url-internal-search.normal-filter",
+          "url-internal-search.search"
+        ]
       }
     },
     {
@@ -667,7 +740,16 @@
       "review": {
         "reviewer": "Integration review",
         "date": "2026-11-26",
-        "note": "Compared matching URLs with different schemes against the relative, cross-origin, different-path and case-sensitive query controls. These cases verify declared evidence rather than reachability."
+        "note": "Compared matching URLs with different schemes against the relative, cross-origin, different-path and case-sensitive query controls. These cases verify declared evidence rather than reachability.",
+        "case_ids": [
+          "url-http-https-duplicate.different",
+          "url-http-https-duplicate.different-host",
+          "url-http-https-duplicate.different-path",
+          "url-http-https-duplicate.different-query",
+          "url-http-https-duplicate.relative",
+          "url-http-https-duplicate.same",
+          "url-http-https-duplicate.same-query"
+        ]
       }
     },
     {
@@ -722,7 +804,17 @@
       "review": {
         "reviewer": "Integration review",
         "date": "2026-11-26",
-        "note": "Reviewed Google’s descriptive URL recommendation separately from the local shape heuristic. Covered anonymous numeric and script routes, length boundaries, and a multilingual slug."
+        "note": "Reviewed Google’s descriptive URL recommendation separately from the local shape heuristic. Covered anonymous numeric and script routes, length boundaries, and a multilingual slug.",
+        "case_ids": [
+          "url-slug-keywords.decoded-length-2",
+          "url-slug-keywords.decoded-length-3",
+          "url-slug-keywords.decoded-length-4",
+          "url-slug-keywords.descriptive",
+          "url-slug-keywords.legacy-query",
+          "url-slug-keywords.opaque-id",
+          "url-slug-keywords.persian-words",
+          "url-slug-keywords.short"
+        ]
       }
     },
     {
@@ -775,7 +867,14 @@
       "review": {
         "reviewer": "Integration review",
         "date": "2026-11-26",
-        "note": "Independently counted stop-word share below, at and above the 40 percent cutoff and checked the how-to phrase exemption."
+        "note": "Independently counted stop-word share below, at and above the 40 percent cutoff and checked the how-to phrase exemption.",
+        "case_ids": [
+          "url-stop-words.above",
+          "url-stop-words.below",
+          "url-stop-words.exact",
+          "url-stop-words.natural-phrase",
+          "url-stop-words.none"
+        ]
       }
     }
   ],

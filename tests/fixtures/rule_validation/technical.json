@@ -35,19 +35,34 @@
           ]
         },
         "boundary": {
-          "exemption": "No numeric cutoff or additional boundary beyond the two signal states."
+          "outcomes": [
+            "pass"
+          ]
         },
         "not-applicable": {
           "exemption": "The check applies to every page within the stated scope."
         },
         "unavailable": {
-          "exemption": "Without an HTTP response the collector reports a fetch error before this response-level rule runs. Absence of a declaration in an observed response remains observable."
+          "outcomes": [
+            "not-measured"
+          ]
         }
       },
-      "policy": "Sonjoo flags a missing file so owners can confirm fetch policy. The robots protocol permits missing files.",
+      "policy": "The robots protocol permits missing files. A definite missing policy is a Sonjoo hygiene finding. A temporary response or incomplete fetch is unmeasured.",
       "binary_defect_statuses": [
         "fail"
-      ]
+      ],
+      "review": {
+        "reviewer": "browser_rules",
+        "date": "2026-11-26",
+        "note": "Checked RFC 9309’s top-level policy path, redirect behavior and unavailable status distinction. Local probes verify a direct policy, redirect, definite missing response and temporary lookup failure.",
+        "case_ids": [
+          "technical-robots-txt-exists.accessible",
+          "technical-robots-txt-exists.missing",
+          "technical-robots-txt-exists.redirected-robots",
+          "technical-robots-txt-exists.temporary-lookup"
+        ]
+      }
     },
     {
       "rule_id": "technical-robots-txt-valid",
@@ -104,7 +119,15 @@
       "review": {
         "reviewer": "browser_rules",
         "date": "2026-11-26",
-        "note": "Checked RFC 9309 group structure and allowances for no rules. Local HTTP controls evaluate valid groups, invalid syntax and access records before a User-agent line, comments, group-only content, and missing evidence."
+        "note": "Checked RFC 9309 group structure and allowances for no rules. Local HTTP controls evaluate valid groups, invalid syntax and access records before a User-agent line, comments, group-only content, and missing evidence.",
+        "case_ids": [
+          "technical-robots-txt-valid.comment-only",
+          "technical-robots-txt-valid.group-without-rule",
+          "technical-robots-txt-valid.malformed-line",
+          "technical-robots-txt-valid.missing",
+          "technical-robots-txt-valid.orphaned-directive",
+          "technical-robots-txt-valid.valid"
+        ]
       }
     },
     {
@@ -149,24 +172,41 @@
           "exemption": "The check applies to every page within the stated scope."
         },
         "unavailable": {
-          "exemption": "Without an HTTP response the collector reports a fetch error before this response-level rule runs. Absence of a declaration in an observed response remains observable."
+          "outcomes": [
+            "not-measured"
+          ]
         }
       },
-      "policy": "Missing optional sitemap files are Sonjoo hygiene findings. A declaration that does not load warns.",
+      "policy": "The default path and valid robots.txt declarations are candidate locations. A permanent lack of an optional sitemap is a Sonjoo finding; temporary lookup uncertainty remains unmeasured.",
       "binary_defect_statuses": [
         "warn",
         "fail"
-      ]
+      ],
+      "review": {
+        "reviewer": "browser_rules",
+        "date": "2026-11-26",
+        "note": "Checked Sitemaps protocol discovery and the documented default path policy. Fixtures separate default and declared candidates, identical locations, definite absence, an unavailable policy source and an unavailable sitemap response.",
+        "case_ids": [
+          "technical-sitemap-exists.declared-200",
+          "technical-sitemap-exists.declared-404",
+          "technical-sitemap-exists.default",
+          "technical-sitemap-exists.default-temporarily-unavailable",
+          "technical-sitemap-exists.missing",
+          "technical-sitemap-exists.robots-discovery-unavailable",
+          "technical-sitemap-exists.same-location-from-two-sources"
+        ]
+      }
     },
     {
       "rule_id": "technical-sitemap-valid",
-      "behavior": "Check that the accessible XML has an appropriate sitemap root, namespace and URL entries.",
+      "behavior": "Check the sitemap’s lexical root, sitemap namespace, entry markers and per-entry absolute locations.",
       "evidence": "Sitemap URL, number of entries and structure issues.",
       "page_types": "Audited HTML pages and their relevant HTTP resources",
       "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
       "kinds": [
         "objective",
-        "conditional"
+        "conditional",
+        "heuristic"
       ],
       "sources": [
         {
@@ -192,7 +232,9 @@
         },
         "boundary": {
           "outcomes": [
-            "warn"
+            "warn",
+            "fail",
+            "pass"
           ]
         },
         "not-applicable": {
@@ -207,7 +249,30 @@
       "binary_defect_statuses": [
         "warn",
         "fail"
-      ]
+      ],
+      "policy": "This structural diagnostic does not perform full XML schema validation. A wrong root or missing entry set fails; localized structural issues with entries warn.",
+      "review": {
+        "reviewer": "browser_rules",
+        "date": "2026-11-26",
+        "note": "Checked the Sitemaps protocol root, namespace and location shapes against lexical fixtures. Cases verify URL and index roots, namespace bindings, absolute and unique entry locations, lookalike markup, incomplete closure, alternate discovery and absent input.",
+        "case_ids": [
+          "technical-sitemap-valid.commented-markup",
+          "technical-sitemap-valid.lookalike-root-name",
+          "technical-sitemap-valid.missing-root-close",
+          "technical-sitemap-valid.multiple-locations",
+          "technical-sitemap-valid.namespace-inside-attribute",
+          "technical-sitemap-valid.namespace-lookalike",
+          "technical-sitemap-valid.no-document",
+          "technical-sitemap-valid.no-location",
+          "technical-sitemap-valid.plain-text",
+          "technical-sitemap-valid.prefixed-root",
+          "technical-sitemap-valid.relative-location",
+          "technical-sitemap-valid.second-declared-location",
+          "technical-sitemap-valid.sitemap-index",
+          "technical-sitemap-valid.well-formed",
+          "technical-sitemap-valid.wrong-root"
+        ]
+      }
     },
     {
       "rule_id": "technical-url-structure",
@@ -243,7 +308,8 @@
         "boundary": {
           "outcomes": [
             "pass",
-            "warn"
+            "warn",
+            "fail"
           ]
         },
         "not-applicable": {
@@ -257,7 +323,31 @@
       "binary_defect_statuses": [
         "warn",
         "fail"
-      ]
+      ],
+      "review": {
+        "reviewer": "browser_rules",
+        "date": "2026-11-26",
+        "note": "Checked Google’s URL readability guidance separately from Sonjoo thresholds. Cases verify uppercase and underscore signals, punctuation, Unicode encoding, real and apparent extensions, adjacent path/query boundaries and the reachable audit URL limit.",
+        "case_ids": [
+          "technical-url-structure.actual-script-extension",
+          "technical-url-structure.adjacent-hyphens",
+          "technical-url-structure.encoded-path",
+          "technical-url-structure.extension-substring",
+          "technical-url-structure.literal-capitals",
+          "technical-url-structure.params-2",
+          "technical-url-structure.params-3",
+          "technical-url-structure.params-4",
+          "technical-url-structure.path-100",
+          "technical-url-structure.path-101",
+          "technical-url-structure.path-99",
+          "technical-url-structure.simple",
+          "technical-url-structure.underscore",
+          "technical-url-structure.unicode-url",
+          "technical-url-structure.unsafe-punctuation-serialization",
+          "technical-url-structure.url-2047",
+          "technical-url-structure.url-2048"
+        ]
+      }
     },
     {
       "rule_id": "technical-trailing-slash",
@@ -307,7 +397,11 @@
       "review": {
         "reviewer": "browser_rules",
         "date": "2026-11-26",
-        "note": "Reviewed Sonjoo’s per-path consistency policy against HTTP URI path identity. Mixed conventions across different resources remain allowed. A pair sharing the same unslashed path yields specific evidence."
+        "note": "Reviewed Sonjoo’s per-path consistency policy against HTTP URI path identity. Mixed conventions across different resources remain allowed. A pair sharing the same unslashed path yields specific evidence.",
+        "case_ids": [
+          "technical-trailing-slash.mixed-but-consistent",
+          "technical-trailing-slash.same-path-both-forms"
+        ]
       }
     },
     {
@@ -367,7 +461,15 @@
       "review": {
         "reviewer": "browser_rules",
         "date": "2026-11-26",
-        "note": "Checked permanent HTTP redirect semantics and documented hostname policy. Loopback Host routing exercises both preferred directions, temporary redirects, independent 200 responses, a redirect loop and a literal IP without a hostname counterpart."
+        "note": "Checked permanent HTTP redirect semantics and documented hostname policy. Loopback Host routing exercises both preferred directions, temporary redirects, independent 200 responses, a redirect loop and a literal IP without a hostname counterpart.",
+        "case_ids": [
+          "technical-www-redirect.bare-redirects",
+          "technical-www-redirect.literal-ip",
+          "technical-www-redirect.redirect-loop",
+          "technical-www-redirect.separate-hosts",
+          "technical-www-redirect.temporary",
+          "technical-www-redirect.www-redirects"
+        ]
       }
     },
     {
@@ -428,7 +530,13 @@
       "review": {
         "reviewer": "browser_rules",
         "date": "2026-11-26",
-        "note": "Checked RFC 9110 404 semantics and Google’s soft-404 guidance. Local routes distinguish an actionable 404, a 200 error template, a bare server error template and a redirect to a different page."
+        "note": "Checked RFC 9110 404 semantics and Google’s soft-404 guidance. Local routes distinguish an actionable 404, a 200 error template, a bare server error template and a redirect to a different page.",
+        "case_ids": [
+          "technical-404-page.custom",
+          "technical-404-page.default-server",
+          "technical-404-page.redirect-home",
+          "technical-404-page.soft-error"
+        ]
       }
     },
     {
@@ -484,7 +592,19 @@
       "review": {
         "reviewer": "browser_rules",
         "date": "2026-11-26",
-        "note": "Checked Google soft-404 guidance and the explicitly heuristic Sonjoo size cutoffs. Local healthy and missing pages establish the observed response status, and separate context fixtures assert both boundary bands, a proper 404 and a custom Persian phrase."
+        "note": "Checked Google soft-404 guidance and the explicitly heuristic Sonjoo size cutoffs. Local healthy and missing pages establish the observed response status, and separate context fixtures assert both boundary bands, a proper 404 and a custom Persian phrase.",
+        "case_ids": [
+          "technical-soft-404.article",
+          "technical-soft-404.body-100",
+          "technical-soft-404.body-101",
+          "technical-soft-404.body-99",
+          "technical-soft-404.custom-persian",
+          "technical-soft-404.missing-with-200",
+          "technical-soft-404.proper-status",
+          "technical-soft-404.title-499",
+          "technical-soft-404.title-500",
+          "technical-soft-404.title-501"
+        ]
       }
     },
     {
@@ -539,7 +659,14 @@
       "review": {
         "reviewer": "browser_rules",
         "date": "2026-11-26",
-        "note": "Checked RFC 9110’s server-error class boundary. The fixture asserts actual crawl responses for 200 and 500 and deterministic adjacent 499, 500 and 501 interpretations."
+        "note": "Checked RFC 9110’s server-error class boundary. The fixture asserts actual crawl responses for 200 and 500 and deterministic adjacent 499, 500 and 501 interpretations.",
+        "case_ids": [
+          "technical-server-error.server-error",
+          "technical-server-error.status-499",
+          "technical-server-error.status-500",
+          "technical-server-error.status-501",
+          "technical-server-error.success"
+        ]
       }
     },
     {
@@ -597,7 +724,18 @@
       "review": {
         "reviewer": "browser_rules",
         "date": "2026-11-26",
-        "note": "Checked RFC 9110’s client-error class boundary and Sonjoo’s explicit severity choice. The cases distinguish 404, intentional 410, temporary 429 and generic client/server boundary statuses in addition to real crawl evidence."
+        "note": "Checked RFC 9110’s client-error class boundary and Sonjoo’s explicit severity choice. The cases distinguish 404, intentional 410, temporary 429 and generic client/server boundary statuses in addition to real crawl evidence.",
+        "case_ids": [
+          "technical-4xx-non-404.forbidden",
+          "technical-4xx-non-404.status-399",
+          "technical-4xx-non-404.status-400",
+          "technical-4xx-non-404.status-404",
+          "technical-4xx-non-404.status-410",
+          "technical-4xx-non-404.status-429",
+          "technical-4xx-non-404.status-499",
+          "technical-4xx-non-404.status-500",
+          "technical-4xx-non-404.success"
+        ]
       }
     },
     {
@@ -654,7 +792,16 @@
       "review": {
         "reviewer": "browser_rules",
         "date": "2026-11-26",
-        "note": "Reviewed the contract as response duration classification rather than a claim of a network timeout. Exact adjacent 3,000 ms and 10,000 ms cases accompany an actual, bounded, local fetch sample."
+        "note": "Reviewed the contract as response duration classification rather than a claim of a network timeout. Exact adjacent 3,000 ms and 10,000 ms cases accompany an actual, bounded, local fetch sample.",
+        "case_ids": [
+          "technical-timeout.duration-10000",
+          "technical-timeout.duration-10001",
+          "technical-timeout.duration-2999",
+          "technical-timeout.duration-3000",
+          "technical-timeout.duration-3001",
+          "technical-timeout.duration-9999",
+          "technical-timeout.fast"
+        ]
       }
     },
     {
@@ -711,7 +858,13 @@
       "review": {
         "reviewer": "browser_rules",
         "date": "2026-11-26",
-        "note": "Checked RFC 9110 media type semantics. An actual HTML response supplies a charset parameter, and context controls cover XHTML, wrong media type and a missing declaration without requiring audit entry acceptance of non-HTML."
+        "note": "Checked RFC 9110 media type semantics. An actual HTML response supplies a charset parameter, and context controls cover XHTML, wrong media type and a missing declaration without requiring audit entry acceptance of non-HTML.",
+        "case_ids": [
+          "technical-bad-content-type.html-with-charset",
+          "technical-bad-content-type.missing-header",
+          "technical-bad-content-type.wrong-media-type",
+          "technical-bad-content-type.xhtml"
+        ]
       }
     },
     {
@@ -774,7 +927,13 @@
       "review": {
         "reviewer": "browser_rules",
         "date": "2026-11-26",
-        "note": "Reviewed the HTTP success/error distinction and Sonjoo’s nonempty source expectation. Local HTTP tests distinguish a document with content from a structure-only document. Separate cases cover empty payload and a 404 excluded by scope."
+        "note": "Reviewed the HTTP success/error distinction and Sonjoo’s nonempty source expectation. Local HTTP tests distinguish a document with content from a structure-only document. Separate cases cover empty payload and a 404 excluded by scope.",
+        "case_ids": [
+          "technical-empty-html.empty-buffer",
+          "technical-empty-html.empty-dom",
+          "technical-empty-html.missing-page",
+          "technical-empty-html.nonempty"
+        ]
       }
     },
     {
@@ -827,7 +986,12 @@
       "review": {
         "reviewer": "browser_rules",
         "date": "2026-11-26",
-        "note": "Checked WHATWG’s default GET method and explicit Sonjoo review policy. Fixtures isolate POST, explicit GET at a declared action and omitted method/action defaults."
+        "note": "Checked WHATWG’s default GET method and explicit Sonjoo review policy. Fixtures isolate POST, explicit GET at a declared action and omitted method/action defaults.",
+        "case_ids": [
+          "technical-form-get-method.default-get",
+          "technical-form-get-method.explicit-get",
+          "technical-form-get-method.post"
+        ]
       }
     },
     {
@@ -880,7 +1044,12 @@
       "review": {
         "reviewer": "browser_rules",
         "date": "2026-11-26",
-        "note": "Checked the Google Analytics tag-identifier scope. Fixtures use inert markup and isolate one property ID, two distinct IDs and identical repeated declarations without making a claim about analytics events."
+        "note": "Checked the Google Analytics tag-identifier scope. Fixtures use inert markup and isolate one property ID, two distinct IDs and identical repeated declarations without making a claim about analytics events.",
+        "case_ids": [
+          "technical-duplicate-ga.one-id",
+          "technical-duplicate-ga.same-repeated",
+          "technical-duplicate-ga.two-ids"
+        ]
       }
     },
     {
@@ -933,7 +1102,12 @@
       "review": {
         "reviewer": "browser_rules",
         "date": "2026-11-26",
-        "note": "Checked the Google Tag Manager container-identifier scope. One ID, two distinct IDs and repeated identical IDs verify the documented static deduplication policy."
+        "note": "Checked the Google Tag Manager container-identifier scope. One ID, two distinct IDs and repeated identical IDs verify the documented static deduplication policy.",
+        "case_ids": [
+          "technical-duplicate-gtm.one-id",
+          "technical-duplicate-gtm.same-repeated",
+          "technical-duplicate-gtm.two-ids"
+        ]
       }
     },
     {
@@ -987,7 +1161,12 @@
       "review": {
         "reviewer": "browser_rules",
         "date": "2026-11-26",
-        "note": "Checked Google’s consent configuration guidance and the explicit observable-only limit. Cases separate a page with a Google tag and consent setup, a tag without it and the absence of a Google tag."
+        "note": "Checked Google’s consent configuration guidance and the explicit observable-only limit. Cases separate a page with a Google tag and consent setup, a tag without it and the absence of a Google tag.",
+        "case_ids": [
+          "technical-consent-mode.explicit-consent",
+          "technical-consent-mode.no-tag",
+          "technical-consent-mode.tag-only"
+        ]
       }
     },
     {
@@ -1025,7 +1204,8 @@
         },
         "boundary": {
           "outcomes": [
-            "warn"
+            "warn",
+            "fail"
           ]
         },
         "not-applicable": {
@@ -1034,13 +1214,32 @@
           ]
         },
         "unavailable": {
-          "exemption": "Without an HTTP response the collector reports a fetch error before this response-level rule runs. Absence of a declaration in an observed response remains observable."
+          "outcomes": [
+            "not-measured"
+          ]
         }
       },
       "binary_defect_statuses": [
         "warn",
         "fail"
-      ]
+      ],
+      "policy": "A temporary lookup failure is unmeasured. A missing or incorrect reciprocal declaration fails. An indexable self-canonical AMP page and a reciprocal AMP target with noindex warrant review.",
+      "review": {
+        "reviewer": "browser_rules",
+        "date": "2026-11-26",
+        "note": "Checked Google’s reciprocal link guidance against HTTP fixtures. The cases distinguish correct links, self-canonical review, missing or incorrect links, case-sensitive paths, canonical scope, noindex and temporarily unavailable collection.",
+        "case_ids": [
+          "technical-amp-pairing.amp-temporarily-unavailable",
+          "technical-amp-pairing.canonical-outside-head",
+          "technical-amp-pairing.case-different-backlink",
+          "technical-amp-pairing.different-canonical",
+          "technical-amp-pairing.missing",
+          "technical-amp-pairing.no-declaration",
+          "technical-amp-pairing.reciprocal",
+          "technical-amp-pairing.reciprocal-but-noindexed",
+          "technical-amp-pairing.self-canonical"
+        ]
+      }
     }
   ],
   "cases": [
@@ -3905,6 +4104,1094 @@
           "/details/path": "/%D9%86%DB%8C%D9%85%E2%80%8C%D9%81%D8%A7%D8%B5%D9%84%D9%87"
         },
         "advisory": false
+      }
+    },
+    {
+      "case_id": "technical-robots-txt-exists.temporary-lookup",
+      "rule_id": "technical-robots-txt-exists",
+      "intent": "unavailable",
+      "scenario": "A temporarily unavailable response cannot determine whether a file exists.",
+      "mode": "http",
+      "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
+      "input": {
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Workshop</title></head><body><main>Repair guides</main></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/robots.txt": {
+            "status": 503,
+            "body": "Temporarily unavailable",
+            "headers": [
+              [
+                "Content-Type",
+                "text/plain"
+              ],
+              [
+                "Retry-After",
+                "0"
+              ]
+            ]
+          }
+        }
+      },
+      "expected": {
+        "status": "not-measured",
+        "evidence": {
+          "/details/statusCode": 503,
+          "/details/url": "{{origin}}/robots.txt"
+        },
+        "advisory": false,
+        "reason": "could-not-verify",
+        "requests": {
+          "/robots.txt": {
+            "min": 1
+          }
+        }
+      }
+    },
+    {
+      "case_id": "technical-robots-txt-exists.redirected-robots",
+      "rule_id": "technical-robots-txt-exists",
+      "intent": "boundary",
+      "scenario": "A robots request that redirects to a public policy is still accessible.",
+      "mode": "http",
+      "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
+      "input": {
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Workshop</title></head><body><main>Repair guides</main></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/robots.txt": {
+            "status": 301,
+            "body": "",
+            "headers": [
+              [
+                "Content-Type",
+                "text/plain"
+              ],
+              [
+                "Location",
+                "/robot-policy"
+              ]
+            ]
+          },
+          "/robot-policy": {
+            "status": 200,
+            "body": "User-agent: *\nDisallow:\n",
+            "headers": [
+              [
+                "Content-Type",
+                "text/plain"
+              ]
+            ]
+          }
+        }
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/statusCode": 200,
+          "/details/url": "{{origin}}/robots.txt"
+        },
+        "advisory": false,
+        "requests": {
+          "/robots.txt": {
+            "min": 1
+          },
+          "/robot-policy": {
+            "min": 1
+          }
+        }
+      }
+    },
+    {
+      "case_id": "technical-sitemap-exists.default-temporarily-unavailable",
+      "rule_id": "technical-sitemap-exists",
+      "intent": "unavailable",
+      "scenario": "A temporary default-location error leaves existence uncertain.",
+      "mode": "http",
+      "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
+      "input": {
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Workshop</title></head><body><main>Repair guides</main></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/sitemap.xml": {
+            "status": 503,
+            "body": "Try later",
+            "headers": [
+              [
+                "Content-Type",
+                "text/plain"
+              ],
+              [
+                "Retry-After",
+                "0"
+              ]
+            ]
+          }
+        }
+      },
+      "expected": {
+        "status": "not-measured",
+        "evidence": {
+          "/details/checkedLocations": [
+            "{{origin}}/sitemap.xml"
+          ],
+          "/details/foundSitemaps": []
+        },
+        "advisory": false,
+        "reason": "could-not-verify",
+        "requests": {
+          "/sitemap.xml": {
+            "min": 1
+          }
+        }
+      }
+    },
+    {
+      "case_id": "technical-sitemap-exists.robots-discovery-unavailable",
+      "rule_id": "technical-sitemap-exists",
+      "intent": "unavailable",
+      "scenario": "The absent default does not rule out a declared sitemap when robots.txt is unavailable.",
+      "mode": "http",
+      "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
+      "input": {
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Workshop</title></head><body><main>Repair guides</main></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/robots.txt": {
+            "status": 503,
+            "body": "Try later",
+            "headers": [
+              [
+                "Content-Type",
+                "text/plain"
+              ],
+              [
+                "Retry-After",
+                "0"
+              ]
+            ]
+          }
+        }
+      },
+      "expected": {
+        "status": "not-measured",
+        "evidence": {
+          "/details/checkedLocations": [
+            "{{origin}}/sitemap.xml"
+          ],
+          "/details/foundSitemaps": []
+        },
+        "advisory": false,
+        "reason": "could-not-verify",
+        "requests": {
+          "/robots.txt": {
+            "min": 1
+          },
+          "/sitemap.xml": {
+            "min": 1
+          }
+        }
+      }
+    },
+    {
+      "case_id": "technical-sitemap-exists.same-location-from-two-sources",
+      "rule_id": "technical-sitemap-exists",
+      "intent": "boundary",
+      "scenario": "The default sitemap and its duplicate robots declaration represent one location.",
+      "mode": "http",
+      "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
+      "input": {
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Workshop</title></head><body><main>Repair guides</main></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/robots.txt": {
+            "status": 200,
+            "body": "Sitemap: {{origin}}/sitemap.xml\n",
+            "headers": [
+              [
+                "Content-Type",
+                "text/plain"
+              ]
+            ]
+          },
+          "/sitemap.xml": {
+            "status": 200,
+            "body": "<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\"><url><loc>{{origin}}/</loc></url></urlset>",
+            "headers": [
+              [
+                "Content-Type",
+                "application/xml"
+              ]
+            ]
+          }
+        }
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/checkedLocations": [
+            "{{origin}}/sitemap.xml"
+          ],
+          "/details/foundSitemaps": [
+            "{{origin}}/sitemap.xml"
+          ]
+        },
+        "advisory": false,
+        "requests": {
+          "/robots.txt": {
+            "min": 1
+          },
+          "/sitemap.xml": {
+            "min": 1
+          }
+        }
+      }
+    },
+    {
+      "case_id": "technical-sitemap-valid.commented-markup",
+      "rule_id": "technical-sitemap-valid",
+      "intent": "boundary",
+      "scenario": "Check root, associated namespace and location-entry evidence using controlled XML markup.",
+      "mode": "http",
+      "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
+      "input": {
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Workshop</title></head><body><main>Repair guides</main></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/sitemap.xml": {
+            "status": 200,
+            "body": "<!--<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\"><url><loc>{{origin}}/</loc></url></urlset>-->",
+            "headers": [
+              [
+                "Content-Type",
+                "application/xml"
+              ]
+            ]
+          }
+        }
+      },
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/issues/0": "Content does not appear to be valid XML"
+        },
+        "advisory": false,
+        "requests": {
+          "/sitemap.xml": {
+            "min": 1
+          }
+        }
+      }
+    },
+    {
+      "case_id": "technical-sitemap-valid.wrong-root",
+      "rule_id": "technical-sitemap-valid",
+      "intent": "boundary",
+      "scenario": "Check root, associated namespace and location-entry evidence using controlled XML markup.",
+      "mode": "http",
+      "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
+      "input": {
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Workshop</title></head><body><main>Repair guides</main></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/sitemap.xml": {
+            "status": 200,
+            "body": "<different><urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\"><url><loc>{{origin}}/</loc></url></urlset></different>",
+            "headers": [
+              [
+                "Content-Type",
+                "application/xml"
+              ]
+            ]
+          }
+        }
+      },
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/issues/0": "Missing <urlset> or <sitemapindex> root element"
+        },
+        "advisory": false,
+        "requests": {
+          "/sitemap.xml": {
+            "min": 1
+          }
+        }
+      }
+    },
+    {
+      "case_id": "technical-sitemap-valid.namespace-lookalike",
+      "rule_id": "technical-sitemap-valid",
+      "intent": "boundary",
+      "scenario": "Check root, associated namespace and location-entry evidence using controlled XML markup.",
+      "mode": "http",
+      "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
+      "input": {
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Workshop</title></head><body><main>Repair guides</main></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/sitemap.xml": {
+            "status": 200,
+            "body": "<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.90\"><url><loc>{{origin}}/</loc></url></urlset>",
+            "headers": [
+              [
+                "Content-Type",
+                "application/xml"
+              ]
+            ]
+          }
+        }
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/isSitemapIndex": false,
+          "/details/urlCount": 1,
+          "/details/issues/0": "Missing sitemap namespace (xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\")"
+        },
+        "advisory": false,
+        "requests": {
+          "/sitemap.xml": {
+            "min": 1
+          }
+        }
+      }
+    },
+    {
+      "case_id": "technical-sitemap-valid.no-location",
+      "rule_id": "technical-sitemap-valid",
+      "intent": "boundary",
+      "scenario": "Check root, associated namespace and location-entry evidence using controlled XML markup.",
+      "mode": "http",
+      "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
+      "input": {
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Workshop</title></head><body><main>Repair guides</main></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/sitemap.xml": {
+            "status": 200,
+            "body": "<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\"><url></url></urlset>",
+            "headers": [
+              [
+                "Content-Type",
+                "application/xml"
+              ]
+            ]
+          }
+        }
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/urlCount": 1,
+          "/details/issues/0": "Expected one absolute HTTP or HTTPS <loc> per <url> entry"
+        },
+        "advisory": false,
+        "requests": {
+          "/sitemap.xml": {
+            "min": 1
+          }
+        }
+      }
+    },
+    {
+      "case_id": "technical-sitemap-valid.relative-location",
+      "rule_id": "technical-sitemap-valid",
+      "intent": "boundary",
+      "scenario": "Check root, associated namespace and location-entry evidence using controlled XML markup.",
+      "mode": "http",
+      "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
+      "input": {
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Workshop</title></head><body><main>Repair guides</main></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/sitemap.xml": {
+            "status": 200,
+            "body": "<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\"><url><loc>/</loc></url></urlset>",
+            "headers": [
+              [
+                "Content-Type",
+                "application/xml"
+              ]
+            ]
+          }
+        }
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/urlCount": 1,
+          "/details/issues/0": "Expected one absolute HTTP or HTTPS <loc> per <url> entry"
+        },
+        "advisory": false,
+        "requests": {
+          "/sitemap.xml": {
+            "min": 1
+          }
+        }
+      }
+    },
+    {
+      "case_id": "technical-sitemap-valid.sitemap-index",
+      "rule_id": "technical-sitemap-valid",
+      "intent": "boundary",
+      "scenario": "Check root, associated namespace and location-entry evidence using controlled XML markup.",
+      "mode": "http",
+      "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
+      "input": {
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Workshop</title></head><body><main>Repair guides</main></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/sitemap.xml": {
+            "status": 200,
+            "body": "<sitemapindex xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\"><sitemap><loc>{{origin}}/child.xml</loc></sitemap></sitemapindex>",
+            "headers": [
+              [
+                "Content-Type",
+                "application/xml"
+              ]
+            ]
+          }
+        }
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/isSitemapIndex": true,
+          "/details/urlCount": 1
+        },
+        "advisory": false,
+        "requests": {
+          "/sitemap.xml": {
+            "min": 1
+          }
+        }
+      }
+    },
+    {
+      "case_id": "technical-sitemap-valid.prefixed-root",
+      "rule_id": "technical-sitemap-valid",
+      "intent": "boundary",
+      "scenario": "Check root, associated namespace and location-entry evidence using controlled XML markup.",
+      "mode": "http",
+      "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
+      "input": {
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Workshop</title></head><body><main>Repair guides</main></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/sitemap.xml": {
+            "status": 200,
+            "body": "<s:urlset xmlns:s=\"http://www.sitemaps.org/schemas/sitemap/0.9\"><s:url><s:loc>{{origin}}/</s:loc></s:url></s:urlset>",
+            "headers": [
+              [
+                "Content-Type",
+                "application/xml"
+              ]
+            ]
+          }
+        }
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/isSitemapIndex": false,
+          "/details/urlCount": 1
+        },
+        "advisory": false,
+        "requests": {
+          "/sitemap.xml": {
+            "min": 1
+          }
+        }
+      }
+    },
+    {
+      "case_id": "technical-url-structure.literal-capitals",
+      "rule_id": "technical-url-structure",
+      "intent": "boundary",
+      "scenario": "Measure the URL heuristic as declared for this path spelling.",
+      "mode": "context",
+      "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
+      "input": {
+        "url": "https://example.test/Article",
+        "html": "<!doctype html><html lang=\"en\"><head></head><body></body></html>"
+      },
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/issues/0": "URL contains uppercase letters (should be lowercase)"
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "technical-url-structure.actual-script-extension",
+      "rule_id": "technical-url-structure",
+      "intent": "boundary",
+      "scenario": "Measure the URL heuristic as declared for this path spelling.",
+      "mode": "context",
+      "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
+      "input": {
+        "url": "https://example.test/article.php",
+        "html": "<!doctype html><html lang=\"en\"><head></head><body></body></html>"
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/issues/0": "URL contains server-side file extension (consider clean URLs)"
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "technical-url-structure.extension-substring",
+      "rule_id": "technical-url-structure",
+      "intent": "boundary",
+      "scenario": "Measure the URL heuristic as declared for this path spelling.",
+      "mode": "context",
+      "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
+      "input": {
+        "url": "https://example.test/article.php-guide",
+        "html": "<!doctype html><html lang=\"en\"><head></head><body></body></html>"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/path": "/article.php-guide"
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "technical-url-structure.adjacent-hyphens",
+      "rule_id": "technical-url-structure",
+      "intent": "boundary",
+      "scenario": "Measure the URL heuristic as declared for this path spelling.",
+      "mode": "context",
+      "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
+      "input": {
+        "url": "https://example.test/bicycle--repair",
+        "html": "<!doctype html><html lang=\"en\"><head></head><body></body></html>"
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/issues/0": "URL contains multiple consecutive hyphens"
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "technical-url-structure.unsafe-punctuation-serialization",
+      "rule_id": "technical-url-structure",
+      "intent": "boundary",
+      "scenario": "Measure the URL heuristic as declared for this path spelling.",
+      "mode": "context",
+      "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
+      "input": {
+        "url": "https://example.test/repair%21",
+        "html": "<!doctype html><html lang=\"en\"><head></head><body></body></html>"
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/issues/0": "URL contains special characters: !"
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "technical-url-structure.unicode-url",
+      "rule_id": "technical-url-structure",
+      "intent": "boundary",
+      "scenario": "Measure the URL heuristic as declared for this path spelling.",
+      "mode": "context",
+      "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
+      "input": {
+        "url": "https://example.test/café",
+        "html": "<!doctype html><html lang=\"en\"><head></head><body></body></html>"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/path": "/caf%C3%A9"
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "technical-amp-pairing.amp-temporarily-unavailable",
+      "rule_id": "technical-amp-pairing",
+      "intent": "unavailable",
+      "scenario": "Distinguish unavailable evidence, scoped noindex and incorrect reciprocal declarations.",
+      "mode": "http",
+      "prerequisites": "The AMP relationship is declared from the audited parent.",
+      "input": {
+        "route": "/",
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><link rel=\"amphtml\" href=\"/amp\"></head><body></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/amp": {
+            "status": 503,
+            "body": "<!doctype html><html lang=\"en\"><head></head><body></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ],
+              [
+                "Retry-After",
+                "0"
+              ]
+            ]
+          }
+        }
+      },
+      "expected": {
+        "status": "not-measured",
+        "evidence": {
+          "/details/status": 503
+        },
+        "advisory": true,
+        "reason": "could-not-verify",
+        "requests": {
+          "/amp": {
+            "min": 1
+          }
+        }
+      }
+    },
+    {
+      "case_id": "technical-amp-pairing.reciprocal-but-noindexed",
+      "rule_id": "technical-amp-pairing",
+      "intent": "boundary",
+      "scenario": "Distinguish unavailable evidence, scoped noindex and incorrect reciprocal declarations.",
+      "mode": "http",
+      "prerequisites": "The AMP relationship is declared from the audited parent.",
+      "input": {
+        "route": "/",
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><link rel=\"amphtml\" href=\"/amp\"></head><body></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/amp": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><link rel=\"canonical\" href=\"/\"><meta name=\"robots\" content=\"noindex\"></head><body></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          }
+        }
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/ampNoindex": true,
+          "/details/ampCanonical": "{{origin}}/"
+        },
+        "advisory": true,
+        "requests": {
+          "/amp": {
+            "min": 1
+          }
+        }
+      }
+    },
+    {
+      "case_id": "technical-amp-pairing.canonical-outside-head",
+      "rule_id": "technical-amp-pairing",
+      "intent": "boundary",
+      "scenario": "Distinguish unavailable evidence, scoped noindex and incorrect reciprocal declarations.",
+      "mode": "http",
+      "prerequisites": "The AMP relationship is declared from the audited parent.",
+      "input": {
+        "route": "/",
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><link rel=\"amphtml\" href=\"/amp\"></head><body></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/amp": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head></head><body><link rel=\"canonical\" href=\"/\"></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          }
+        }
+      },
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/ampCanonical": null
+        },
+        "advisory": true,
+        "requests": {
+          "/amp": {
+            "min": 1
+          }
+        }
+      }
+    },
+    {
+      "case_id": "technical-amp-pairing.case-different-backlink",
+      "rule_id": "technical-amp-pairing",
+      "intent": "boundary",
+      "scenario": "Distinguish unavailable evidence, scoped noindex and incorrect reciprocal declarations.",
+      "mode": "http",
+      "prerequisites": "The AMP relationship is declared from the audited parent.",
+      "input": {
+        "route": "/Guide",
+        "routes": {
+          "/amp": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><link rel=\"canonical\" href=\"/guide\"></head><body></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/Guide": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><link rel=\"amphtml\" href=\"/amp\"></head><body></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          }
+        }
+      },
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/ampCanonical": "{{origin}}/guide"
+        },
+        "advisory": true,
+        "requests": {
+          "/amp": {
+            "min": 1
+          }
+        }
+      }
+    },
+    {
+      "case_id": "technical-sitemap-valid.lookalike-root-name",
+      "rule_id": "technical-sitemap-valid",
+      "intent": "boundary",
+      "scenario": "A similar-looking XML structure is distinct from the declared sitemap schema.",
+      "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
+      "mode": "http",
+      "input": {
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Bicycle workshop</title></head><body><h1>Service and repairs</h1></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/sitemap.xml": {
+            "status": 200,
+            "body": "<urlset-preview xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\"><url><loc>{{origin}}/</loc></url></urlset-preview>",
+            "headers": [
+              [
+                "Content-Type",
+                "application/xml"
+              ]
+            ]
+          }
+        }
+      },
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/issues/0": "Missing <urlset> or <sitemapindex> root element"
+        },
+        "advisory": false,
+        "requests": {
+          "/sitemap.xml": {
+            "min": 1
+          }
+        }
+      }
+    },
+    {
+      "case_id": "technical-sitemap-valid.namespace-inside-attribute",
+      "rule_id": "technical-sitemap-valid",
+      "intent": "boundary",
+      "scenario": "A similar-looking XML structure is distinct from the declared sitemap schema.",
+      "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
+      "mode": "http",
+      "input": {
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Bicycle workshop</title></head><body><h1>Service and repairs</h1></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/sitemap.xml": {
+            "status": 200,
+            "body": "<urlset data=\" xmlns='http://www.sitemaps.org/schemas/sitemap/0.9' \"><url><loc>{{origin}}/</loc></url></urlset>",
+            "headers": [
+              [
+                "Content-Type",
+                "application/xml"
+              ]
+            ]
+          }
+        }
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/issues/0": "Missing sitemap namespace (xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\")"
+        },
+        "advisory": false,
+        "requests": {
+          "/sitemap.xml": {
+            "min": 1
+          }
+        }
+      }
+    },
+    {
+      "case_id": "technical-sitemap-valid.multiple-locations",
+      "rule_id": "technical-sitemap-valid",
+      "intent": "boundary",
+      "scenario": "A similar-looking XML structure is distinct from the declared sitemap schema.",
+      "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
+      "mode": "http",
+      "input": {
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Bicycle workshop</title></head><body><h1>Service and repairs</h1></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/sitemap.xml": {
+            "status": 200,
+            "body": "<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\"><url><loc>{{origin}}/one</loc><loc>{{origin}}/two</loc></url></urlset>",
+            "headers": [
+              [
+                "Content-Type",
+                "application/xml"
+              ]
+            ]
+          }
+        }
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/issues/0": "Expected one absolute HTTP or HTTPS <loc> per <url> entry"
+        },
+        "advisory": false,
+        "requests": {
+          "/sitemap.xml": {
+            "min": 1
+          }
+        }
+      }
+    },
+    {
+      "case_id": "technical-sitemap-valid.second-declared-location",
+      "rule_id": "technical-sitemap-valid",
+      "intent": "boundary",
+      "scenario": "The first declared sitemap returns 404. The second declared valid XML source remains usable.",
+      "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
+      "mode": "http",
+      "input": {
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Bicycle workshop</title></head><body><h1>Service and repairs</h1></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/live.xml": {
+            "status": 200,
+            "body": "<?xml version=\"1.0\" encoding=\"UTF-8\"?><urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\"><url><loc>{{origin}}/</loc></url></urlset>",
+            "headers": [
+              [
+                "Content-Type",
+                "application/xml"
+              ]
+            ]
+          },
+          "/robots.txt": {
+            "body": "Sitemap: {{origin}}/missing.xml\nSitemap: {{origin}}/live.xml\n",
+            "headers": [
+              [
+                "Content-Type",
+                "text/plain"
+              ]
+            ]
+          }
+        }
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/url": "{{origin}}/live.xml",
+          "/details/isSitemapIndex": false,
+          "/details/urlCount": 1
+        },
+        "advisory": false,
+        "requests": {
+          "/robots.txt": {
+            "min": 1
+          },
+          "/missing.xml": {
+            "min": 1
+          },
+          "/live.xml": {
+            "min": 1
+          }
+        }
       }
     }
   ]

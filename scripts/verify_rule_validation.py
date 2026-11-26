@@ -131,6 +131,9 @@ def fixture_digest(directory):
         inputs = list(payload.get('fixtures', {}).values())
         inputs.extend(case['input'] for case in payload['cases'] if 'input' in case)
         for fixture in inputs:
+            if fixture.get('tls') is not None:
+                assets.update(('tls/root.der', 'tls/leaf.der', 'tls/leaf-key.der',
+                               'tls/leaf-utc.der', 'tls/leaf-other-ip.der'))
             for field in ('routes', 'www_routes'):
                 assets.update(route['body_file'] for route in fixture.get(field, {}).values()
                               if route.get('body_file') is not None)
@@ -159,13 +162,22 @@ def load_inventory(path):
         ensure(rule_id in registry, f'unknown contract rule ID {rule_id}')
         verify_contract(rule_id, contract)
     groups = defaultdict(dict)
+    declared_cases = defaultdict(set)
     for case_id, case in cases.items():
         verify_case(case_id, case, contracts)
+        declared_cases[case['rule_id']].add(case_id)
         if control := case.get('control'):
             group_id = (case['rule_id'], control['group'])
             variant = control['variant']
             ensure(variant not in groups[group_id], f'{case_id}: duplicate control variant {variant}')
             groups[group_id][variant] = case
+    for rule_id, contract in contracts.items():
+        if review := contract.get('review'):
+            approved = set(review['case_ids'])
+            declared = declared_cases[rule_id]
+            ensure(approved == declared,
+                   f'{rule_id}: reviewed scenario list differs from fixture declarations '
+                   f'(missing: {sorted(approved - declared)}; unreviewed: {sorted(declared - approved)})')
     for group, variants in groups.items():
         ensure(variants.keys() == CONTROL_STATES, f'{group}: incomplete mutation control')
         baseline, mutated, restored = (variants[state] for state in ('baseline', 'mutated', 'restored'))
@@ -204,10 +216,13 @@ def verify_contract(rule_id, contract):
                f'{rule_id}: invalid source basis')
         review_date(source['reviewed'], f'{rule_id} source')
     if (review := contract.get('review')) is not None:
-        record(review, {'reviewer', 'date', 'note'}, f'{rule_id} contract review')
+        record(review, {'reviewer', 'date', 'note', 'case_ids'}, f'{rule_id} contract review')
         ensure(nonblank(review['reviewer']) and nonblank(review['note']),
                f'{rule_id}: incomplete contract review')
         review_date(review['date'], f'{rule_id} contract')
+        ids = review['case_ids']
+        ensure(isinstance(ids, list) and ids and all(nonblank(value) for value in ids)
+               and len(set(ids)) == len(ids), f'{rule_id}: invalid reviewed case IDs')
     intents = record(contract.get('intents'), set(INTENTS), f'{rule_id} intents')
     ensure(intents.keys() == set(INTENTS), f'{rule_id}: unexpected intent')
     for intent, requirement in intents.items():

@@ -55,7 +55,18 @@
       "review": {
         "reviewer": "coverage_ci and other_rules",
         "date": "2026-11-26",
-        "note": "Coverage review isolated banner removal and restoration, generic unrelated controls, and the no-tracking branch. A separate review confirmed the exact UTF-16 cutoff cases and standalone cookie-control label. Findings describe static signals for follow-up."
+        "note": "Coverage review isolated banner removal and restoration, generic unrelated controls, and the no-tracking branch. A separate review confirmed the exact UTF-16 cutoff cases and standalone cookie-control label. Findings describe static signals for follow-up.",
+        "case_ids": [
+          "legal-cookie-consent.consent-baseline",
+          "legal-cookie-consent.consent-mutated",
+          "legal-cookie-consent.consent-restored",
+          "legal-cookie-consent.explicit-cookie-button",
+          "legal-cookie-consent.inline-above-budget",
+          "legal-cookie-consent.inline-at-budget",
+          "legal-cookie-consent.inline-below-budget",
+          "legal-cookie-consent.no-tracking-signal",
+          "legal-cookie-consent.unrelated-preferences-button"
+        ]
       }
     }
   ],

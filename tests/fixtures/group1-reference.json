@@ -1183,15 +1183,13 @@
         },
         {
           "ruleId": "core-canonical-to-homepage",
-          "status": "fail",
-          "message": "Non-homepage page canonicalizes to homepage: canonical is \"http://other.example/#section\" but page path is \"/Page\"",
-          "score": 0,
+          "status": "pass",
+          "message": "Canonical URL does not point to the homepage",
+          "score": 100,
           "details": {
             "canonicalUrl": "http://other.example/#section",
             "canonicalPath": "/",
-            "pageUrl": "https://example.com/Page",
-            "pagePath": "/Page",
-            "recommendation": "Set the canonical URL to the current page URL (self-referencing canonical) unless this is an intentional redirect"
+            "pagePath": "/Page"
           }
         },
         {
@@ -1823,7 +1821,7 @@
           "score": 100,
           "details": {
             "canonicalFound": false,
-            "hasNoindex": false
+            "hasNoindex": true
           }
         },
         {
@@ -5023,7 +5021,7 @@
           "score": 100,
           "details": {
             "canonicalFound": false,
-            "hasNoindex": false
+            "hasNoindex": true
           }
         },
         {
@@ -5825,7 +5823,7 @@
         {
           "ruleId": "redirect-resource",
           "status": "warn",
-          "message": "Found 3 HTTP resource(s) on HTTPS page that likely cause redirect chains",
+          "message": "Found 3 HTTP resource reference(s) on an HTTPS page",
           "score": 50,
           "details": {
             "totalHttpResources": 3,
@@ -5848,7 +5846,7 @@
                 "url": "http://example.com/a.png"
               }
             ],
-            "recommendation": "Update resource URLs to use HTTPS to avoid unnecessary redirects"
+            "recommendation": "Use HTTPS resource URLs so visitors do not depend on browser upgrades or blocked mixed content."
           }
         },
         {
@@ -6043,39 +6041,47 @@
         },
         {
           "ruleId": "core-canonical-to-homepage",
-          "status": "pass",
-          "message": "Canonical URL could not be resolved; skipping homepage check",
-          "score": 100,
+          "status": "not-measured",
+          "message": "Canonical URL could not be resolved to an HTTP or HTTPS target",
+          "score": 50,
           "details": {
             "canonicalHref": "http://[invalid"
-          }
+          },
+          "weight": 0,
+          "reason": "could-not-verify"
         },
         {
           "ruleId": "core-canonical-http-mismatch",
-          "status": "pass",
-          "message": "Canonical URL could not be parsed; skipping protocol check",
-          "score": 100,
+          "status": "not-measured",
+          "message": "Canonical URL could not be resolved to an HTTP or HTTPS target",
+          "score": 50,
           "details": {
             "canonicalHref": "http://[invalid"
-          }
+          },
+          "weight": 0,
+          "reason": "could-not-verify"
         },
         {
           "ruleId": "core-canonical-loop",
-          "status": "pass",
-          "message": "Canonical URL could not be parsed; skipping loop check",
-          "score": 100,
+          "status": "not-measured",
+          "message": "Canonical URL could not be resolved to an HTTP or HTTPS target",
+          "score": 50,
           "details": {
             "canonicalHref": "http://[invalid"
-          }
+          },
+          "weight": 0,
+          "reason": "could-not-verify"
         },
         {
           "ruleId": "core-canonical-to-noindex",
-          "status": "pass",
-          "message": "Canonical URL could not be parsed; skipping noindex conflict check",
-          "score": 100,
+          "status": "not-measured",
+          "message": "Canonical URL could not be resolved to an HTTP or HTTPS target",
+          "score": 50,
           "details": {
             "canonicalHref": "http://[invalid"
-          }
+          },
+          "weight": 0,
+          "reason": "could-not-verify"
         },
         {
           "ruleId": "core-canonical-outside-head",
@@ -6106,13 +6112,14 @@
         },
         {
           "ruleId": "core-canonical-external",
-          "status": "pass",
-          "message": "Canonical URL could not be parsed for host comparison",
-          "score": 100,
+          "status": "not-measured",
+          "message": "Canonical URL could not be resolved to an HTTP or HTTPS target",
+          "score": 50,
           "details": {
-            "found": true,
-            "canonicalUrl": "http://[invalid"
-          }
+            "canonicalHref": "http://[invalid"
+          },
+          "weight": 0,
+          "reason": "could-not-verify"
         },
         {
           "ruleId": "core-robots-directive-mismatch",

@@ -16,8 +16,6 @@
   return {
     version: axe.version,
     violations: report.violations.map(summarize),
-    incomplete: report.incomplete
-      .filter(issue => issue.id === 'frame-tested' || issue.id === 'frame-title-unique')
-      .map(summarize),
+    incomplete: report.incomplete.map(summarize),
   };
 })()

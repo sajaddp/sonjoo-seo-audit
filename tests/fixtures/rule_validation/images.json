@@ -51,7 +51,12 @@
       "review": {
         "reviewer": "Independent content and standards reviewer",
         "date": "2026-11-26",
-        "note": "Reviewed WHATWG text alternative requirements and confirmed missing attribute differs from a deliberately empty decorative alternative and absence of an image."
+        "note": "Reviewed WHATWG text alternative requirements and confirmed missing attribute differs from a deliberately empty decorative alternative and absence of an image.",
+        "case_ids": [
+          "images-alt-present.decorative-image",
+          "images-alt-present.missing-attribute",
+          "images-alt-present.no-image"
+        ]
       }
     },
     {
@@ -107,7 +112,25 @@
       "review": {
         "reviewer": "Independent content and standards reviewer",
         "date": "2026-11-26",
-        "note": "Reviewed descriptive alternative guidance and exercised the local numeric thresholds, Persian text, filename pattern, empty alternative and repeated-word boundaries separately."
+        "note": "Reviewed descriptive alternative guidance and exercised the local numeric thresholds, Persian text, filename pattern, empty alternative and repeated-word boundaries separately.",
+        "case_ids": [
+          "images-alt-quality.camera-filename-alternative",
+          "images-alt-quality.decorative-alternative",
+          "images-alt-quality.generic",
+          "images-alt-quality.length-124",
+          "images-alt-quality.length-125",
+          "images-alt-quality.length-126",
+          "images-alt-quality.length-4",
+          "images-alt-quality.length-5",
+          "images-alt-quality.length-6",
+          "images-alt-quality.no-alternatives",
+          "images-alt-quality.repetition-3-of-6",
+          "images-alt-quality.repetition-4-of-5",
+          "images-alt-quality.repetition-4-of-6",
+          "images-alt-quality.repetition-4-of-7",
+          "images-alt-quality.repetition-5-of-6",
+          "images-alt-quality.translated-description"
+        ]
       }
     },
     {
@@ -163,7 +186,16 @@
       "review": {
         "reviewer": "Independent content and standards reviewer",
         "date": "2026-11-26",
-        "note": "Reviewed width/height presentation advice and checked the nonnumeric and positive-only cases, including the 0/1/2 boundary for reserving layout space."
+        "note": "Reviewed width/height presentation advice and checked the nonnumeric and positive-only cases, including the 0/1/2 boundary for reserving layout space.",
+        "case_ids": [
+          "images-dimensions.explicit-size",
+          "images-dimensions.invalid-dimension",
+          "images-dimensions.missing-height",
+          "images-dimensions.no-image",
+          "images-dimensions.positive-width-0",
+          "images-dimensions.positive-width-1",
+          "images-dimensions.positive-width-2"
+        ]
       }
     },
     {
@@ -219,7 +251,15 @@
       "review": {
         "reviewer": "Independent content and standards reviewer",
         "date": "2026-11-26",
-        "note": "Reviewed web.dev image loading guidance. Checked actual attribute placement before, at and after the first-three cutoff and the explicit document-order approximation."
+        "note": "Reviewed web.dev image loading guidance. Checked actual attribute placement before, at and after the first-three cutoff and the explicit document-order approximation.",
+        "case_ids": [
+          "images-lazy-loading.candidate-eager",
+          "images-lazy-loading.candidate-lazy",
+          "images-lazy-loading.image-2",
+          "images-lazy-loading.image-3",
+          "images-lazy-loading.image-4",
+          "images-lazy-loading.no-image"
+        ]
       }
     },
     {
@@ -274,7 +314,13 @@
       "review": {
         "reviewer": "Independent content and standards reviewer",
         "date": "2026-11-26",
-        "note": "Reviewed web.dev guidance and checked a modern recognized extension, a legacy extension and mixed use. The contract limits claim to URL declarations and does not inspect image encoding."
+        "note": "Reviewed web.dev guidance and checked a modern recognized extension, a legacy extension and mixed use. The contract limits claim to URL declarations and does not inspect image encoding.",
+        "case_ids": [
+          "images-modern-format.legacy-extension",
+          "images-modern-format.mixed-adoption",
+          "images-modern-format.modern-extension",
+          "images-modern-format.no-image"
+        ]
       }
     },
     {
@@ -330,7 +376,18 @@
       "review": {
         "reviewer": "Independent content and standards reviewer",
         "date": "2026-11-26",
-        "note": "Checked independently computed width and area thresholds and the distinct filename-trigger control. The 200 KB recommendation is documented as guidance rather than a size measurement."
+        "note": "Checked independently computed width and area thresholds and the distinct filename-trigger control. The 200 KB recommendation is documented as guidance rather than a size measurement.",
+        "case_ids": [
+          "images-size.no-image",
+          "images-size.oversize-by-name",
+          "images-size.pixel-threshold-height-1249",
+          "images-size.pixel-threshold-height-1250",
+          "images-size.pixel-threshold-height-1251",
+          "images-size.small-image",
+          "images-size.width-1999",
+          "images-size.width-2000",
+          "images-size.width-2001"
+        ]
       }
     },
     {
@@ -386,7 +443,16 @@
       "review": {
         "reviewer": "Independent content and standards reviewer",
         "date": "2026-11-26",
-        "note": "Reviewed responsive image source guidance; checked actual element-level srcset, blank value, reuse of the same src on multiple elements and the 299/300/301 threshold."
+        "note": "Reviewed responsive image source guidance; checked actual element-level srcset, blank value, reuse of the same src on multiple elements and the 299/300/301 threshold.",
+        "case_ids": [
+          "images-responsive.duplicate-source",
+          "images-responsive.empty-source-set",
+          "images-responsive.no-image",
+          "images-responsive.relative-source-set",
+          "images-responsive.width-299",
+          "images-responsive.width-300",
+          "images-responsive.width-301"
+        ]
       }
     },
     {
@@ -444,7 +510,17 @@
       "review": {
         "reviewer": "Independent content and standards reviewer",
         "date": "2026-11-26",
-        "note": "Checked real HTTP 200, 404, 410 and temporary failure cases under the availability policy; verified the probe sampling boundaries place the 21st target outside required evidence."
+        "note": "Checked real HTTP 200, 404, 410 and temporary failure cases under the availability policy; verified the probe sampling boundaries place the 21st target outside required evidence.",
+        "case_ids": [
+          "images-broken.available",
+          "images-broken.gone",
+          "images-broken.missing",
+          "images-broken.no-image",
+          "images-broken.sample-19",
+          "images-broken.sample-20",
+          "images-broken.sample-21",
+          "images-broken.temporarily-unavailable"
+        ]
       }
     },
     {
@@ -499,7 +575,13 @@
       "review": {
         "reviewer": "Independent content and standards reviewer",
         "date": "2026-11-26",
-        "note": "Reviewed WHATWG figure and figcaption semantics and confirmed that the warning is advisory. Checked empty captions and the non-image figure control."
+        "note": "Reviewed WHATWG figure and figcaption semantics and confirmed that the warning is advisory. Checked empty captions and the non-image figure control.",
+        "case_ids": [
+          "images-figure-captions.empty-caption",
+          "images-figure-captions.image-caption",
+          "images-figure-captions.image-uncaptioned",
+          "images-figure-captions.non-image-figure"
+        ]
       }
     },
     {
@@ -555,7 +637,15 @@
       "review": {
         "reviewer": "Independent content and standards reviewer",
         "date": "2026-11-26",
-        "note": "Reviewed Google’s descriptive-name recommendation. Checked filename rather than URL query and assessed generated camera name and 2–4 character local threshold."
+        "note": "Reviewed Google’s descriptive-name recommendation. Checked filename rather than URL query and assessed generated camera name and 2–4 character local threshold.",
+        "case_ids": [
+          "images-filename-quality.camera-default",
+          "images-filename-quality.descriptive-name",
+          "images-filename-quality.no-image",
+          "images-filename-quality.stem-2",
+          "images-filename-quality.stem-3",
+          "images-filename-quality.stem-4"
+        ]
       }
     },
     {
@@ -611,7 +701,15 @@
       "review": {
         "reviewer": "Independent content and standards reviewer",
         "date": "2026-11-26",
-        "note": "Checked the byte count of generated ASCII serialization around 5 KiB and verified no SVG case is out of scope for this local performance heuristic."
+        "note": "Checked the byte count of generated ASCII serialization around 5 KiB and verified no SVG case is out of scope for this local performance heuristic.",
+        "case_ids": [
+          "images-inline-svg-size.bytes-5119",
+          "images-inline-svg-size.bytes-5120",
+          "images-inline-svg-size.bytes-5121",
+          "images-inline-svg-size.large-markup",
+          "images-inline-svg-size.no-svg",
+          "images-inline-svg-size.small-symbol"
+        ]
       }
     },
     {
@@ -667,7 +765,13 @@
       "review": {
         "reviewer": "Independent content and standards reviewer",
         "date": "2026-11-26",
-        "note": "Reviewed WHATWG content model: required fallback img, zero or more sources. No sources merits a Sonjoo usability recommendation rather than a conformance failure."
+        "note": "Reviewed WHATWG content model: required fallback img, zero or more sources. No sources merits a Sonjoo usability recommendation rather than a conformance failure.",
+        "case_ids": [
+          "images-picture-element.missing-fallback",
+          "images-picture-element.no-picture",
+          "images-picture-element.picture-with-fallback",
+          "images-picture-element.redundant-picture"
+        ]
       }
     },
     {
@@ -725,7 +829,18 @@
       "review": {
         "reviewer": "Independent content and standards reviewer",
         "date": "2026-11-26",
-        "note": "Checked the local 125/250 character transitions and empty alternative control against the policy, which does not attribute numeric length limits to WHATWG."
+        "note": "Checked the local 125/250 character transitions and empty alternative control against the policy, which does not attribute numeric length limits to WHATWG.",
+        "case_ids": [
+          "images-alt-length.brief-description",
+          "images-alt-length.decorative-alt",
+          "images-alt-length.excessive-description",
+          "images-alt-length.length-124",
+          "images-alt-length.length-125",
+          "images-alt-length.length-126",
+          "images-alt-length.length-249",
+          "images-alt-length.length-250",
+          "images-alt-length.length-251"
+        ]
       }
     },
     {
@@ -783,7 +898,18 @@
       "review": {
         "reviewer": "Independent content and standards reviewer",
         "date": "2026-11-26",
-        "note": "Reviewed Google image discovery guidance and verified inline background URL count and both local thresholds without claims about all CSS or indexing."
+        "note": "Reviewed Google image discovery guidance and verified inline background URL count and both local thresholds without claims about all CSS or indexing.",
+        "case_ids": [
+          "images-background-seo.backgrounds-1",
+          "images-background-seo.backgrounds-2",
+          "images-background-seo.backgrounds-3",
+          "images-background-seo.backgrounds-4",
+          "images-background-seo.backgrounds-5",
+          "images-background-seo.backgrounds-6",
+          "images-background-seo.decorative-background",
+          "images-background-seo.no-inline-background",
+          "images-background-seo.several-backgrounds"
+        ]
       }
     },
     {
@@ -845,7 +971,19 @@
       "review": {
         "reviewer": "Independent content and standards reviewer",
         "date": "2026-11-26",
-        "note": "Reviewed web.dev sizing guidance and independently verified displayed versus intrinsic dimensions and 8/9 synthetic waste arithmetic. Checked actual Chromium collection and excluded advisory scoring from binary metrics."
+        "note": "Reviewed web.dev sizing guidance and independently verified displayed versus intrinsic dimensions and 8/9 synthetic waste arithmetic. Checked actual Chromium collection and excluded advisory scoring from binary metrics.",
+        "case_ids": [
+          "images-oversized-delivery.large-for-thumbnail",
+          "images-oversized-delivery.matched-display",
+          "images-oversized-delivery.no-rendered-images",
+          "images-oversized-delivery.render-disabled",
+          "images-oversized-delivery.waste-bytes-204799",
+          "images-oversized-delivery.waste-bytes-204800",
+          "images-oversized-delivery.waste-bytes-204801",
+          "images-oversized-delivery.waste-bytes-4095",
+          "images-oversized-delivery.waste-bytes-4096",
+          "images-oversized-delivery.waste-bytes-4097"
+        ]
       }
     }
   ],

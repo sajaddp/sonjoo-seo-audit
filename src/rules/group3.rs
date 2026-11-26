@@ -24,6 +24,37 @@ fn select<'a>(e: ElementRef<'a>, s: &str) -> Vec<ElementRef<'a>> {
 fn text(e: ElementRef<'_>) -> String {
     e.text().collect::<String>().trim().to_string()
 }
+fn has_inline_code_marker(code: &str, marker: &str) -> bool {
+    let pattern = format!(
+        r#"//[^\r\n]*|/\*(?s:.*?)\*/|"(?:[^"\\]|\\(?s:.))*"|'(?:[^'\\]|\\(?s:.))*'|`(?:[^`\\]|\\(?s:.))*`|(?P<marker>{marker})"#,
+    );
+    crate::rules::compiled_regex(&pattern)
+        .captures_iter(code)
+        .any(|captures| captures.name("marker").is_some())
+}
+fn is_javascript(element: ElementRef<'_>) -> bool {
+    let script_type = element.value().attr("type").unwrap_or("").trim();
+    matches!(
+        script_type.to_ascii_lowercase().as_str(),
+        "" | "module"
+            | "application/ecmascript"
+            | "application/javascript"
+            | "application/x-ecmascript"
+            | "application/x-javascript"
+            | "text/ecmascript"
+            | "text/javascript"
+            | "text/javascript1.0"
+            | "text/javascript1.1"
+            | "text/javascript1.2"
+            | "text/javascript1.3"
+            | "text/javascript1.4"
+            | "text/javascript1.5"
+            | "text/jscript"
+            | "text/livescript"
+            | "text/x-ecmascript"
+            | "text/x-javascript"
+    )
+}
 fn n(s: Option<&String>) -> i64 {
     s.and_then(|s| {
         Regex::new(r"^\s*([+-]?\d+)")
@@ -606,33 +637,33 @@ fn security(c: &Context) -> Vec<Value> {
     r.push(if xct.is_empty(){fail("security-x-content-type-options","X-Content-Type-Options header is missing. Add \"nosniff\" to prevent MIME type sniffing attacks.",json!({"url":url}))}else if xct.trim().to_lowercase()!="nosniff"{fail("security-x-content-type-options",format!("X-Content-Type-Options has invalid value \"{xct}\". Should be \"nosniff\"."),json!({"url":url,"value":xct}))}else{pass("security-x-content-type-options","X-Content-Type-Options is correctly set to nosniff",json!({"url":url,"value":xct}))});
     let mut insecure = vec![];
     let mut blank = 0;
-    for e in c.select("a[target=\"_blank\"]") {
-        let href = e.value().attr("href").unwrap_or("");
-        if href.is_empty()
-            || ["#", "javascript:", "mailto:", "tel:"]
-                .iter()
-                .any(|p| href.starts_with(p))
-        {
+    let document_url = c.document_url();
+    for e in c.select("a[target='_blank' i]") {
+        let href = e.value().attr("href").unwrap_or("").trim();
+        if href.is_empty() || href.starts_with('#') {
+            continue;
+        }
+        let Some(target) = c.resolve(href) else {
+            continue;
+        };
+        if !matches!(target.scheme(), "http" | "https") {
             continue;
         }
         blank += 1;
-        if let Some(u) = c.resolve(href) {
-            if u.host_str() == c.url.host_str() {
-                continue;
-            }
-            let rel = e.value().attr("rel").unwrap_or("").to_lowercase();
-            if !rel
-                .split_whitespace()
-                .any(|s| s == "noopener" || s == "noreferrer")
-            {
-                let t = text(e);
-                insecure.push(json!({"href":href,"text":if t.is_empty(){"[no text]".into()}else{cut(&t,50)},"rel":if rel.is_empty(){"[none]"}else{&rel},"missingNoopener":true,"missingNoreferrer":true}));
-            }
+        if target.host_str() == document_url.host_str() {
+            continue;
+        }
+        let rel = e.value().attr("rel").unwrap_or("").to_ascii_lowercase();
+        if !rel
+            .split_ascii_whitespace()
+            .any(|s| s == "noopener" || s == "noreferrer")
+        {
+            let t = text(e);
+            insecure.push(json!({"href":href,"text":if t.is_empty(){"[no text]".into()}else{cut(&t,50)},"rel":if rel.is_empty(){"[none]"}else{&rel},"missingNoopener":true,"missingNoreferrer":true}));
         }
     }
     r.push(if insecure.is_empty(){pass("security-external-links","All external target=\"_blank\" links have noopener/noreferrer",json!({"checkedLinks":blank}))}else{warn("security-external-links",format!("{} external link(s) with target=\"_blank\" missing noopener/noreferrer",insecure.len()),json!({"insecureLinks":insecure.iter().take(10).collect::<Vec<_>>(),"totalInsecure":insecure.len(),"totalBlankLinks":blank}))});
     let forms = c.select("form");
-    let document_url = c.document_url();
     let insecure: Vec<_> = forms
         .iter()
         .filter_map(|form| {
@@ -829,7 +860,10 @@ if !ds.contains_key("base-uri"){adv.push("no base-uri directive (a <base> inject
     let mut blocked = vec![];
     for e in c.select("input[onpaste], textarea[onpaste]") {
         let handler = e.value().attr("onpaste").unwrap_or("");
-        if re(r"(?i)return\s+false|preventDefault", handler) {
+        if has_inline_code_marker(
+            handler,
+            r"\breturn[\t ]+false\s*(?:[;}]|$)|\bevent\s*\.\s*preventDefault\s*\(\s*\)",
+        ) {
             let mut d = json!({"tag":e.value().name(),"handler":cut(handler,120)});
             for k in ["type", "name"] {
                 if let Some(v) = e.value().attr(k).filter(|s| !s.is_empty()) {
@@ -899,24 +933,35 @@ if !ds.contains_key("base-uri"){adv.push("no base-uri directive (a <base> inject
     }
     r.push(if assets.is_empty(){pass("security-sri","No cross-origin script or stylesheet is missing an integrity hash",json!({"assets":[]}))}else{warn("security-sri",format!("{} cross-origin asset(s) have no integrity hash",assets.len()),json!({"assets":assets,"recommendation":"Add an integrity attribute with a sha384 or sha256 hash, and crossorigin=\"anonymous\", to cross-origin scripts and stylesheets."}))});
     let mut hits = vec![];
-    for e in c.select("script:not([src])") {
+    for e in c
+        .select("script:not([src])")
+        .into_iter()
+        .filter(|&e| is_javascript(e))
+    {
         let code = e.text().collect::<String>();
-        if len(&code) < 1500 || !re(r"(?:eval|Function|atob|unescape|fromCharCode)\s*\(", &code) {
+        let length = len(&code);
+        if length < 1500
+            || !has_inline_code_marker(
+                &code,
+                r"\b(?:eval|Function|atob|unescape|fromCharCode)\s*\(",
+            )
+        {
             continue;
         }
         let mut freq = HashMap::new();
         for ch in code.chars() {
             *freq.entry(ch).or_insert(0usize) += 1;
         }
+        let characters = freq.values().sum::<usize>() as f64;
         let entropy: f64 = freq
             .values()
             .map(|n| {
-                let p = *n as f64 / len(&code) as f64;
+                let p = *n as f64 / characters;
                 -p * p.log2()
             })
             .sum();
         if entropy >= 4.8 && hits.len() < 3 {
-            hits.push(json!({"length":len(&code),"entropy":(entropy*100.).round()/100.}));
+            hits.push(json!({"length":length,"entropy":(entropy*100.).round()/100.}));
         }
     }
     r.push(if hits.is_empty(){pass("security-obfuscated-script","No obfuscated inline script found",json!({"hits":[]}))}else{warn("security-obfuscated-script",format!("{} inline script(s) are long, high-entropy, and call an eval-style function",hits.len()),json!({"hits":hits,"recommendation":"Remove the inline script if it is not yours. A legitimate decoder should live in a reviewed file, not an opaque block in the page."}))});
@@ -948,18 +993,22 @@ if !ds.contains_key("base-uri"){adv.push("no base-uri directive (a <base> inject
             .unwrap_or("");
         if let Some(u) = c.resolve(href) {
             if let Some(host) = u.host_str() {
-                if Some(host) != c.url.host_str()
+                if u.origin() != document_url.origin()
                     && !brand
                         .iter()
                         .any(|h| host == *h || host.ends_with(&format!(".{h}")))
                     && found.len() < 5
                 {
-                    found.push(json!({"text":cut(&t,80),"host":host}));
+                    let mut observation = json!({"text":cut(&t,80),"host":host});
+                    if u.host_str() == document_url.host_str() {
+                        observation["destinationOrigin"] = json!(u.origin().ascii_serialization());
+                    }
+                    found.push(observation);
                 }
             }
         }
     }
-    r.push(if found.is_empty(){pass("security-brand-impersonation","Brand sign-in links point at the brand or this host",json!({"found":[]}))}else{warn("security-brand-impersonation",format!("{} brand sign-in control(s) point at an unexpected host",found.len()),json!({"found":found,"recommendation":"Point \"Sign in with …\" controls at the brand host, or at a URL on your own host that starts the real flow."}))});
+    r.push(if found.is_empty(){pass("security-brand-impersonation","Brand sign-in links point at the brand or this host",json!({"found":[]}))}else{let destination=if found.iter().any(|row| row.get("destinationOrigin").is_some()){"origin"}else{"host"};warn("security-brand-impersonation",format!("{} brand sign-in control(s) point at an unexpected {destination}",found.len()),json!({"found":found,"recommendation":"Point \"Sign in with …\" controls at the brand host, or at a URL on your own host that starts the real flow."}))});
     r.extend(security_tls(c));
     r.extend(security_cookies(c));
     r.push(secrets(c));
@@ -968,7 +1017,11 @@ if !ds.contains_key("base-uri"){adv.push("no base-uri directive (a <base> inject
 
 fn security_tls(c: &Context) -> Vec<Value> {
     let mut r = vec![];
-    let https = c.url.scheme() == "https";
+    let https = c.document_url().scheme() == "https";
+    let observed = (https
+        && (c.rule_enabled("security-ssl-expiry") || c.rule_enabled("security-ssl-protocol")))
+    .then(|| c.tls_peer())
+    .flatten();
     for (id, observation) in [
         (
             "security-ssl-expiry",
@@ -979,6 +1032,33 @@ fn security_tls(c: &Context) -> Vec<Value> {
             "The negotiated TLS protocol was not collected",
         ),
     ] {
+        if let Some(peer) = &observed {
+            if id == "security-ssl-protocol" {
+                let evidence = json!({"isHttps": true, "tlsVersion": peer.version, "source": "verified-tls-handshake"});
+                r.push(if peer.version == "TLS 1.3" {
+                    pass(id, "Verified TLS 1.3 in the audit handshake", evidence)
+                } else {
+                    warn(id, "The verified audit handshake negotiated TLS 1.2. Offer TLS 1.3 where clients support it.", evidence)
+                });
+                continue;
+            }
+            if let Some(expiry) = peer.not_after {
+                let now = c
+                    .now
+                    .unwrap_or_else(|| chrono::Utc::now().timestamp_millis());
+                let remaining = expiry.saturating_sub(now);
+                const DAY_MS: i64 = 86_400_000;
+                let evidence = json!({"isHttps": true, "expiresAtMs": expiry, "remainingMs": remaining, "warningDays": 30, "source": "verified-tls-handshake"});
+                r.push(if remaining <= 0 {
+                    fail(id, "The observed TLS leaf certificate has reached its expiry time", evidence)
+                } else if remaining <= 30 * DAY_MS {
+                    warn(id, "The observed TLS leaf certificate expires within 30 days. Renew it before expiry.", evidence)
+                } else {
+                    pass(id, "The observed TLS leaf certificate expires in more than 30 days", evidence)
+                });
+                continue;
+            }
+        }
         r.push(not_measured(
             id,
             if https {
@@ -1198,10 +1278,6 @@ fn secrets(c: &Context) -> Value {
             r#"(?i)aws_secret_access_key\s*[:=]\s*["']?([A-Za-z0-9/+=]{40})["']?"#,
         ),
         ("Google API Key", r"AIza[0-9A-Za-z_-]{35}"),
-        (
-            "Google OAuth",
-            r"[0-9]+-[0-9A-Za-z_]{32}\.apps\.googleusercontent\.com",
-        ),
         ("GitHub Token", r"gh[pousr]_[A-Za-z0-9_]{36,}"),
         ("Stripe Secret Key", r"sk_(?:live|test)_[0-9a-zA-Z]{24,}"),
         (
@@ -1216,7 +1292,6 @@ fn secrets(c: &Context) -> Value {
             "Slack Webhook",
             r"hooks\.slack\.com/services/T[A-Z0-9]{8,}/B[A-Z0-9]{8,}/[a-zA-Z0-9]{20,}",
         ),
-        ("Firebase URL", r"(?i)[a-z0-9-]+\.firebaseio\.com"),
         ("Twilio API Key", r"SK[a-f0-9]{32}"),
         ("Twilio Account SID", r"AC[a-f0-9]{32}"),
         (
@@ -1298,7 +1373,7 @@ fn secrets(c: &Context) -> Value {
         pass(
             "security-leaked-secrets",
             "No exposed secrets detected",
-            json!({"patternsChecked":25}),
+            json!({"patternsChecked":patterns.len()}),
         )
     } else {
         fail(
@@ -2340,12 +2415,25 @@ fn perf(c: &Context) -> Vec<Value> {
     let advertised = protocols
         .filter(|protocol| matches!(*protocol, "h2" | "h3"))
         .max();
-    r.push(if let Some(protocol) = advertised {
+    if let Some(protocol) = advertised {
+        d["advertisedProtocol"] = json!(protocol);
+    }
+    let peer = c.rule_enabled("perf-http2").then(|| c.tls_peer()).flatten();
+    r.push(if let Some(peer) = peer {
+        d["source"] = json!("verified-tls-alpn");
+        d["protocol"] = json!(peer.alpn);
+        if peer.alpn.as_deref() == Some("h2") {
+            pass("perf-http2", "The audited HTTPS endpoint negotiated HTTP/2 in the ALPN probe", d)
+        } else {
+            warn("perf-http2", "The audited HTTPS endpoint did not negotiate HTTP/2 when it was offered", d)
+        }
+    } else if let Some(protocol) = advertised {
         d["protocol"] = json!(protocol);
-        pass(
+        not_measured(
             "perf-http2",
             format!("The server advertises {protocol} as an alternative service; the negotiated protocol was not measured"),
             d,
+            "could-not-verify",
         )
     } else {
         not_measured(
@@ -2705,11 +2793,15 @@ fn render_blocking(c: &Context) -> Value {
     let mut d = 0;
     let mut m = 0;
     for (sel, head) in [("head script", true), ("body script[src]", false)] {
-        for e in c.select(sel) {
-            let src = e.value().attr("src");
-            let aa = e.value().attr("async").is_some();
-            let dd = e.value().attr("defer").is_some();
-            let mm = e.value().attr("type") == Some("module");
+        for e in c.select(sel).into_iter().filter(|e| is_javascript(*e)) {
+            let src = e.value().attr("src").map(str::trim);
+            let external = src.is_some_and(|src| !src.is_empty());
+            let aa = external && e.value().attr("async").is_some();
+            let dd = external && e.value().attr("defer").is_some();
+            let mm = e
+                .value()
+                .attr("type")
+                .is_some_and(|kind| kind.trim().eq_ignore_ascii_case("module"));
             a += usize::from(aa);
             d += usize::from(dd);
             m += usize::from(mm);
@@ -2719,20 +2811,24 @@ fn render_blocking(c: &Context) -> Value {
                 }
             } else if head {
                 inline += 1;
-                let kb = (len(&e.text().collect::<String>()) as f64 / 1024.).round() as usize;
-                if kb > 10 {
-                    large.push(json!({"size":kb}));
+                let bytes = e.text().map(str::len).sum::<usize>();
+                let kb = (bytes as f64 / 1024.).round() as usize;
+                if !mm && kb > 10 {
+                    large.push(json!({"size":kb,"sizeBytes":bytes}));
                 }
             }
         }
     }
-    for e in c.select("head link[rel=\"stylesheet\"]") {
-        let href = e.value().attr("href");
-        let media = e.value().attr("media");
-        if let Some(href) = href {
-            if !href.is_empty() && matches!(media, None | Some("") | Some("all") | Some("screen")) {
-                css.push(href.to_string());
-            }
+    for e in c.select("head link[rel~=stylesheet i]:not([rel~=alternate i],[disabled])") {
+        let href = e.value().attr("href").map(str::trim).unwrap_or_default();
+        let media = e
+            .value()
+            .attr("media")
+            .unwrap_or_default()
+            .trim()
+            .to_ascii_lowercase();
+        if !href.is_empty() && matches!(media.as_str(), "" | "all" | "screen") {
+            css.push(href.to_owned());
         }
     }
     let inhead = blocking.iter().filter(|v| v["inHead"] == true).count();
@@ -2755,14 +2851,16 @@ fn render_blocking(c: &Context) -> Value {
             status = "warn"
         }
     }
-    if css.len() > 5 && status == "pass" {
+    if css.len() > 5 {
         issues.push(format!(
             "{} CSS files in head (consider critical CSS extraction)",
             css.len()
         ));
-        status = "warn"
+        if status == "pass" {
+            status = "warn"
+        }
     }
-    let details = json!({"blockingScripts":blocking.iter().take(10).collect::<Vec<_>>(),"inlineScriptsInHead":inline,"largeInlineScripts":large,"potentiallyBlockingCss":css.iter().take(5).collect::<Vec<_>>(),"asyncScripts":a,"deferScripts":d,"moduleScripts":m});
+    let details = json!({"blockingScripts":blocking.iter().take(10).collect::<Vec<_>>(),"inlineScriptsInHead":inline,"largeInlineScripts":large,"potentiallyBlockingCss":css.iter().take(5).collect::<Vec<_>>(),"asyncScripts":a,"deferScripts":d,"moduleScripts":m,"potentiallyBlockingCssCount":css.len()});
     let optimized = a + d + m;
     emit(
         "perf-render-blocking",
@@ -2929,6 +3027,15 @@ fn asset_ok(a: &Value) -> bool {
         .as_u64()
         .is_some_and(|s| (200..300).contains(&s))
 }
+fn minification_whitespace(code: &str) -> usize {
+    code.bytes()
+        .filter(|byte| matches!(byte, b'\n' | b'\t'))
+        .count()
+        + crate::rules::compiled_regex(" {2,}")
+            .find_iter(code)
+            .map(|run| run.len() - 1)
+            .sum::<usize>()
+}
 fn minify(c: &Context, js: bool) -> Value {
     let id = if js {
         "perf-minify-js"
@@ -2945,14 +3052,13 @@ fn minify(c: &Context, js: bool) -> Value {
     let mut count = 0;
     let mut code = String::new();
     for e in c.select(if js { "script:not([src])" } else { "style" }) {
-        if js
-            && !matches!(
-                e.value().attr("type"),
-                None | Some("")
-                    | Some("text/javascript")
-                    | Some("module")
-                    | Some("application/javascript")
-            )
+        if js && !is_javascript(e) {
+            continue;
+        }
+        if !js
+            && e.value().attr("type").is_some_and(|media| {
+                !media.trim().is_empty() && !media.trim().eq_ignore_ascii_case("text/css")
+            })
         {
             continue;
         }
@@ -2975,23 +3081,20 @@ fn minify(c: &Context, js: bool) -> Value {
             format!("Inline {label} is minimal ({size} bytes across {count} <{tag}> tag(s))")
         };
     } else {
-        let waste = code.matches('\n').count()
-            + code.matches('\t').count()
-            + Regex::new(" {2,}")
-                .unwrap()
-                .find_iter(&code)
-                .map(|m| m.len() - 1)
-                .sum::<usize>();
-        let ratio = waste as f64 / len(&code) as f64;
+        let waste = minification_whitespace(&code);
+        let ratio = waste as f64 / size as f64;
         d["whitespaceRatio"] = json!((ratio * 1000.).round() / 1000.);
-        let comments = if js {
-            Regex::new(r"(?s)/\*.*?\*/")
-                .unwrap()
-                .find_iter(&code)
-                .map(|m| len(m.as_str()))
-                .sum::<usize>()
+        let (comments, comment_whitespace) = if js {
+            crate::rules::compiled_regex(
+                r#"//[^\r\n]*|(?P<block>/\*(?s:.*?)\*/)|"(?:[^"\\]|\\(?s:.))*"|'(?:[^'\\]|\\(?s:.))*'|`(?:[^`\\]|\\(?s:.))*`"#,
+            )
+            .captures_iter(&code)
+            .filter_map(|capture| capture.name("block"))
+            .fold((0, 0), |(comments, whitespace), block| {
+                (comments + block.len(), whitespace + minification_whitespace(block.as_str()))
+            })
         } else {
-            0
+            (0, 0)
         };
         if js {
             d["blockCommentBytes"] = json!(comments)
@@ -3005,7 +3108,7 @@ fn minify(c: &Context, js: bool) -> Value {
             if comments > 0 {
                 reasons.push(format!("{comments} bytes in block comments"))
             }
-            let savings = (size as f64 * ratio).round() as usize + comments;
+            let savings = waste - comment_whitespace + comments;
             d["estimatedSavingsBytes"] = json!(savings);
             message=format!("Inline {label} appears unminified ({size} bytes, {}) — minification could save ~{savings} bytes",reasons.join(", "));
         } else {
@@ -3025,12 +3128,14 @@ fn minify(c: &Context, js: bool) -> Value {
                     && asset_ok(a)
                     && !a["url"]
                         .as_str()
-                        .unwrap_or("")
-                        .split('?')
-                        .next()
-                        .unwrap_or("")
-                        .to_lowercase()
-                        .contains(".min.")
+                        .and_then(|source| Url::parse(source).ok())
+                        .is_some_and(|url| {
+                            url.path_segments()
+                                .and_then(|mut segments| segments.next_back())
+                                .is_some_and(|filename| {
+                                    filename.to_ascii_lowercase().contains(".min.")
+                                })
+                        })
             })
             .collect();
         let unknown: Vec<_> = candidates
@@ -3054,7 +3159,7 @@ fn minify(c: &Context, js: bool) -> Value {
                         unsized_reason(unknown.len(), noun)
                     ),
                     d,
-                    "",
+                    "could-not-verify",
                 );
             }
         } else {

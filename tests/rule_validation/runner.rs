@@ -1,5 +1,8 @@
 use crate::{
-    model::{Case, Category, Input, Mode},
+    model::{
+        Case, Category, Input, Mode, TlsFixture, TLS_KEY, TLS_LEAF, TLS_OTHER_IP_LEAF, TLS_ROOT,
+        TLS_UTC_LEAF,
+    },
     network_support::{Response, Server},
     suite::{asset_path, command_version, input_for, inventory, write_report},
 };
@@ -340,6 +343,7 @@ fn run_context(scenario: &Scenario<'_>) -> Result<Output> {
     context.mobile_html = input.mobile_html;
     context.assets = input.assets;
     context.cwv = input.cwv;
+    context.tls_observation = input.tls_observation;
     context.coverage = input.coverage;
     context.probes = input.probes;
     context.render_diagnostics = input.render_diagnostics;
@@ -388,6 +392,37 @@ struct RouteResponse {
     delay: Duration,
 }
 
+fn fixture_tls(profile: TlsFixture, leaf_override: Option<&str>) -> Result<rustls::ServerConfig> {
+    use rustls::pki_types::{PrivateKeyDer, PrivatePkcs8KeyDer};
+    let certificate = leaf_override.unwrap_or(match profile {
+        TlsFixture::Tls12Http1 => TLS_UTC_LEAF,
+        _ => TLS_LEAF,
+    });
+    let leaf = fs::read(asset_path(certificate)?)?;
+    let key = fs::read(asset_path(TLS_KEY)?)?;
+    let version = match profile {
+        TlsFixture::Tls12Http1 => &rustls::version::TLS12,
+        TlsFixture::Tls13Http1 | TlsFixture::Tls13Http2 | TlsFixture::Tls13NoAlpn => {
+            &rustls::version::TLS13
+        }
+    };
+    let mut config = rustls::ServerConfig::builder_with_provider(Arc::new(
+        rustls::crypto::ring::default_provider(),
+    ))
+    .with_protocol_versions(&[version])?
+    .with_no_client_auth()
+    .with_single_cert(
+        vec![leaf.into()],
+        PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(key)),
+    )?;
+    config.alpn_protocols = match profile {
+        TlsFixture::Tls13Http2 => vec![b"h2".to_vec(), b"http/1.1".to_vec()],
+        TlsFixture::Tls13NoAlpn => Vec::new(),
+        _ => vec![b"http/1.1".to_vec()],
+    };
+    Ok(config)
+}
+
 fn run_network(
     group: &[Scenario<'_>],
     mode: Mode,
@@ -398,7 +433,7 @@ fn run_network(
     type RouteTable = BTreeMap<String, RouteResponse>;
     let routes: Arc<OnceLock<(RouteTable, RouteTable)>> = Arc::new(OnceLock::new());
     let route_table = routes.clone();
-    let server = Server::new(move |request| {
+    let handler = move |request: &crate::network_support::Request| {
         let (plain, www) = route_table.get().expect("route fixtures initialized");
         let is_www = request
             .headers
@@ -449,11 +484,18 @@ fn run_network(
         let mut response = Response::new(status, route.body.clone());
         response.headers.clone_from(&route.headers);
         response
-    });
+    };
+    let server = if let Some(profile) = primary.input.tls {
+        Server::new_tls(fixture_tls(profile, None)?, handler)
+    } else {
+        Server::new(handler)
+    };
     let url = Url::parse(&server.url(entry))?;
     let port = url.port().context("fixture has no port")?;
     let localhost = format!("http://localhost:{port}");
-    let (origin, alias, www_origin) = if primary.input.www_routes.is_empty() {
+    let (origin, alias, www_origin) = if primary.input.tls.is_some() {
+        (server.base.clone(), None, None)
+    } else if primary.input.www_routes.is_empty() {
         (server.base.clone(), Some(localhost), None)
     } else {
         (
@@ -524,7 +566,10 @@ fn run_network(
     .into_iter()
     .flatten()
     .collect();
-    let config = configuration(group, &location, origins)?;
+    let mut config = configuration(group, &location, origins)?;
+    if primary.input.tls.is_some() {
+        config["_runtime"]["network"]["fixtureRootDer"] = json!(fs::read(asset_path(TLS_ROOT)?)?);
+    }
     let options = options(group, mode, &location);
     let report = with_deadline(|cancel| {
         if let Some(browser) = browser {
@@ -778,6 +823,49 @@ fn record(
 #[cfg(test)]
 mod assertion_tests {
     use super::*;
+
+    #[test]
+    fn tls_test_ca_requires_exact_origin_scope_and_still_verifies_the_leaf() {
+        let normal = Server::new_tls(fixture_tls(TlsFixture::Tls13Http1, None).unwrap(), |_| {
+            Response::html("<!doctype html><title>Local</title>")
+        });
+        let wrong_name = Server::new_tls(
+            fixture_tls(TlsFixture::Tls13Http1, Some(TLS_OTHER_IP_LEAF)).unwrap(),
+            |_| Response::html("<!doctype html><title>Wrong certificate</title>"),
+        );
+        let run = |server: &Server, config: &Value| {
+            audit_configured(
+                &AuditOptions {
+                    url: server.url("/"),
+                    timeout: 1_500,
+                    save: false,
+                    ..Default::default()
+                },
+                config,
+                Arc::new(AtomicBool::new(false)),
+                |_| {},
+            )
+        };
+        let mut config = default_config();
+        config["external_links"]["cache_ttl_days"] = json!(0);
+        let failure = format!("{:#}", run(&normal, &config).unwrap_err());
+        assert!(failure.to_lowercase().contains("certificate"), "{failure}");
+        config["_runtime"]["network"]["fixtureRootDer"] =
+            json!(fs::read(asset_path(TLS_ROOT).unwrap()).unwrap());
+        config["_runtime"]["network"]["allowedOrigins"] =
+            json!([normal.base, "https://example.test"]);
+        let failure = run(&normal, &config).unwrap_err().to_string();
+        assert!(failure.contains("exclusive HTTPS loopback"), "{failure}");
+        config["_runtime"]["network"]["allowedOrigins"] = json!([wrong_name.base]);
+        let failure = format!("{:#}", run(&wrong_name, &config).unwrap_err());
+        assert!(
+            failure.to_lowercase().contains("certificate")
+                && failure.to_lowercase().contains("name"),
+            "{failure}"
+        );
+        assert_eq!(normal.count("/"), 0);
+        assert_eq!(wrong_name.count("/"), 0);
+    }
 
     #[test]
     fn rejects_redirects_outside_the_fixture_origin() {

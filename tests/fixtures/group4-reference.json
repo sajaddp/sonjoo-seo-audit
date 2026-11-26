@@ -4864,18 +4864,13 @@
         },
         {
           "ruleId": "a11y-empty-heading",
-          "status": "fail",
-          "message": "1 empty heading(s) found",
-          "score": 0,
+          "status": "pass",
+          "message": "No headings are exposed",
+          "score": 100,
           "details": {
             "url": "https://example.com/page",
             "total": 3,
-            "empty": [
-              {
-                "tag": "h1",
-                "reason": "no text, labelled image, or ARIA label"
-              }
-            ]
+            "empty": []
           }
         },
         {
@@ -15456,11 +15451,19 @@
         },
         {
           "ruleId": "a11y-video-captions",
-          "status": "pass",
-          "message": "All video/audio elements have captions or transcripts",
-          "score": 100,
+          "status": "warn",
+          "message": "1 video/audio element(s) may need captions",
+          "score": 50,
           "details": {
-            "mediaWithCaptions": 3
+            "issues": [
+              {
+                "video": "video-1",
+                "issue": "No captions track or transcript found",
+                "src": "unknown"
+              }
+            ],
+            "totalMedia": 4,
+            "validMedia": 3
           }
         },
         {
@@ -16288,13 +16291,13 @@
         },
         {
           "ruleId": "a11y-focus-visible",
-          "status": "warn",
-          "message": "Focus outline removed but :focus-visible detected",
-          "score": 50,
+          "status": "pass",
+          "message": "No focus indicator issues detected",
+          "score": 100,
           "details": {
-            "issues": [],
             "hasFocusVisibleSupport": true,
-            "recommendation": "Ensure :focus-visible provides clear focus indicators"
+            "customTabindexElements": 0,
+            "externalStylesheets": 0
           }
         },
         {
@@ -17379,7 +17382,7 @@
         {
           "ruleId": "a11y-duplicate-id",
           "status": "warn",
-          "message": "1 duplicated ID(s) found: dupe",
+          "message": "2 duplicated ID(s) found: clip, dupe",
           "score": 50,
           "details": {
             "url": "https://example.com/page",

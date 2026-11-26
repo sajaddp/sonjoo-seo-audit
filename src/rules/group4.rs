@@ -459,18 +459,71 @@ fn html_validation(c: &Context, out: &mut Vec<Value>) {
     out.push(if problems.is_empty(){pass("htmlval-body-structure","The document has one <body> and nothing before <head>",Value::Null)}else{fail("htmlval-body-structure",problems.iter().map(|p|format!("{} (at character {})",p["message"].as_str().unwrap(),p["offset"])).collect::<Vec<_>>().join("; "),json!({"problems":problems,"recommendation":"Keep one <head> and one <body> inside <html>, with nothing but whitespace or comments before <head>. Content before <head> makes browsers and search engines ignore the head."}))});
 }
 
+fn well_formed_bcp47(tag: &str) -> bool {
+    let normal = re(
+        r"^(?:[a-z]{2,3}(?:-[a-z]{3}){0,3}|[a-z]{4,8})(?:-[a-z]{4})?(?:-(?:[a-z]{2}|[0-9]{3}))?((?:-(?:[a-z0-9]{5,8}|[0-9][a-z0-9]{3}))*)((?:-[a-wy-z0-9](?:-[a-z0-9]{2,8})+)*)(?:-x(?:-[a-z0-9]{1,8})+)?$",
+    );
+    if let Some(subtags) = normal.captures(tag) {
+        let mut variants = HashSet::new();
+        let mut singletons = HashSet::new();
+        return subtags[1]
+            .split('-')
+            .filter(|subtag| !subtag.is_empty())
+            .all(|subtag| variants.insert(subtag))
+            && subtags[2]
+                .split('-')
+                .filter(|subtag| subtag.len() == 1)
+                .all(|subtag| singletons.insert(subtag));
+    }
+    re(r"^(?:x(?:-[a-z0-9]{1,8})+|art-lojban|cel-gaulish|en-gb-oed|i-(?:ami|bnn|default|enochian|hak|klingon|lux|mingo|navajo|pwn|tao|tay|tsu)|no-(?:bok|nyn)|sgn-(?:be-fr|be-nl|ch-de)|zh-(?:guoyu|hakka|min(?:-nan)?|xiang))$").is_match(tag)
+}
+
 fn language_tag(s: &str, hreflang: bool) -> bool {
-    let s = s.to_lowercase();
+    let s = s.to_ascii_lowercase();
     if hreflang && s == "x-default" {
         return true;
     }
-    let shape = if hreflang {
-        r"^([a-z]{2})(?:-[a-z]{4})?(?:-[a-z]{2})?$"
+    if !(if hreflang {
+        re(r"^[a-z]{2}(?:-[a-z]{4})?(?:-[a-z]{2})?$").is_match(&s)
     } else {
-        r"^(?:[a-z]{2,3}(?:-[a-z]{3}){0,3}(?:-[a-z]{4})?(?:-(?:[a-z]{2}|\d{3}))?(?:-(?:[a-z\d]{5,8}|\d[a-z\d]{3}))*(?:-[a-wy-z\d](?:-[a-z\d]{2,8})+)*(?:-x(?:-[a-z\d]{1,8})+)?|x(?:-[a-z\d]{1,8})+|en-gb-oed|i-(?:ami|bnn|default|enochian|hak|klingon|lux|mingo|navajo|pwn|tao|tay|tsu)|sgn-(?:be-fr|be-nl|ch-de))$"
-    };
-    if !re(shape).is_match(&s) {
+        well_formed_bcp47(&s)
+    }) {
         return false;
+    }
+    if hreflang {
+        // Assigned ISO 3166-1 alpha-2 values. Reserved spellings such as UK
+        // and broad geographic codes such as EU do not identify a region here.
+        const REGIONS: &str = concat!(
+            "ad ae af ag ai al am ao aq ar as at au aw ax az ba bb bd be bf bg bh bi bj bl bm bn bo bq br bs bt bv bw by bz ",
+            "ca cc cd cf cg ch ci ck cl cm cn co cr cu cv cw cx cy cz de dj dk dm do dz ec ee eg eh er es et fi fj fk fm fo fr ",
+            "ga gb gd ge gf gg gh gi gl gm gn gp gq gr gs gt gu gw gy hk hm hn hr ht hu id ie il im in io iq ir is it je jm jo jp ",
+            "ke kg kh ki km kn kp kr kw ky kz la lb lc li lk lr ls lt lu lv ly ma mc md me mf mg mh mk ml mm mn mo mp mq mr ms ",
+            "mt mu mv mw mx my mz na nc ne nf ng ni nl no np nr nu nz om pa pe pf pg ph pk pl pm pn pr ps pt pw py qa re ro rs ru ",
+            "rw sa sb sc sd se sg sh si sj sk sl sm sn so sr ss st sv sx sy sz tc td tf tg th tj tk tl tm tn to tr tt tv tw tz ",
+            "ua ug um us uy uz va vc ve vg vi vn vu wf ws ye yt za zm zw"
+        );
+        if let Some((_, region)) = s.rsplit_once('-') {
+            if region.len() == 2 && !REGIONS.split_ascii_whitespace().any(|code| code == region) {
+                return false;
+            }
+        }
+        const SCRIPTS: &str = concat!(
+            "adlm afak aghb ahom arab aran armi armn avst bali bamu bass batk beng berf bhks blis bopo brah brai bugi buhd cakm ",
+            "cans cari cham cher chis chrs cirt copt cpmn cprt cyrl cyrs deva diak dogr dsrt dupl egyd egyh egyp elba elym ethi ",
+            "gara geok geor glag gong gonm goth gran grek gujr gukh guru hanb hang hani hano hans hant hatr hebr hira hluw hmng ",
+            "hmnp hntl hrkt hung inds ital jamo java jpan jurc kali kana kawi khar khmr khoj kitl kits knda kore kpel krai kthi ",
+            "lana laoo latf latg latn leke lepc limb lina linb lisu loma lyci lydi mahj maka mand mani marc maya medf mend merc ",
+            "mero mlym modi mong moon mroo mtei mult mymr nagm nand narb nbat newa nkdb nkgb nkoo nshu ogam olck onao orkh orya ",
+            "osge osma ougr palm pauc pcun pelm perm phag phli phlp phlv phnx plrd piqd prti psin ranj rjng rohg roro runr samr ",
+            "sara sarb saur seal sgnw shaw shrd shui sidd sidt sind sinh sogd sogo sora soyo sund sunu sylo syrc syre syrj syrn ",
+            "tagb takr tale talu taml tang tavt tayo telu teng tfng tglg thaa thai tibt tirh tnsa todr tols toto tutg ugar vaii ",
+            "visp vith wara wcho wole xpeo xsux yezi yiii zanb zinh zmth zsye zsym zxxx zyyy zzzz"
+        );
+        if let Some(script) = s.split('-').skip(1).find(|subtag| subtag.len() == 4) {
+            if !SCRIPTS.split_ascii_whitespace().any(|code| code == script) {
+                return false;
+            }
+        }
     }
     let p = s.split('-').next().unwrap_or("");
     if p.len() != 2 {
@@ -479,7 +532,7 @@ fn language_tag(s: &str, hreflang: bool) -> bool {
     "aa ab ae af ak am an ar as av ay az ba be bg bh bi bm bn bo br bs ca ce ch co cr cs cu cv cy da de dv dz ee el en eo es et eu fa ff fi fj fo fr fy ga gd gl gn gu gv ha he hi ho hr ht hu hy hz ia id ie ig ii ik in io is it iu iw ja ji jv jw ka kg ki kj kk kl km kn ko kr ks ku kv kw ky la lb lg li ln lo lt lu lv mg mh mi mk ml mn mo mr ms mt my na nb nd ne ng nl nn no nr nv ny oc oj om or os pa pi pl ps pt qu rm rn ro ru rw sa sc sd se sg sh si sk sl sm sn so sq sr ss st su sv sw ta te tg th ti tk tl tn to tr ts tt tw ty ug uk ur uz ve vi vo wa wo xh yi yo za zh zu".split_whitespace().any(|v|v==p)
 }
 fn annotations(c: &Context) -> Vec<(String, String)> {
-    c.select("link[rel=\"alternate\"][hreflang]")
+    c.select("link[rel~='alternate' i][hreflang]")
         .iter()
         .map(|e| (attr(*e, "hreflang"), attr(*e, "href")))
         .collect()
@@ -523,6 +576,30 @@ fn absolute_http_target(href: &str) -> bool {
 
 fn same_document(a: &url::Url, b: &url::Url) -> bool {
     a.origin() == b.origin() && a.path() == b.path() && a.query() == b.query()
+}
+
+fn source_link_base(c: &Context) -> url::Url {
+    let document = c.document_url();
+    c.select("base[href]")
+        .into_iter()
+        .find(|base| base.value().name.ns.as_ref() == "http://www.w3.org/1999/xhtml")
+        .and_then(|base| base.value().attr("href"))
+        .and_then(|href| document.join(href).ok())
+        .filter(|base| !matches!(base.scheme(), "data" | "javascript"))
+        .unwrap_or_else(|| document.into_owned())
+}
+fn localized_document_identity(mut url: url::Url) -> String {
+    url.set_fragment(None);
+    re(r"%[[:xdigit:]]{2}")
+        .replace_all(url.as_str(), |escape: &regex::Captures<'_>| {
+            let byte = u8::from_str_radix(&escape[0][1..], 16).expect("hex escape");
+            if byte.is_ascii_alphanumeric() || b"-._~".contains(&byte) {
+                char::from(byte).to_string()
+            } else {
+                format!("%{byte:02X}")
+            }
+        })
+        .into_owned()
 }
 fn crawled_alternate<'a>(c: &'a Context, target: &url::Url) -> Option<&'a Value> {
     c.site_pages.iter().find(|page| {
@@ -849,18 +926,22 @@ fn internationalization(c: &Context, out: &mut Vec<Value>) {
     out.push(if count==0{pass(id,"No hreflang tags found",json!({"count":0}))}else if http.is_empty()&&redirects.is_empty(){pass(id,if c.url.scheme()=="https"{"All hreflang URLs use the same protocol as the current page"}else if !c.site_pages.is_empty(){"No hreflang target redirected during the crawl"}else{"Current page is HTTP; protocol mismatch check not applicable"},json!({"count":count,"currentProtocol":format!("{}:",c.url.scheme())}))}else{let mut issues=Vec::new();if !http.is_empty(){issues.push(format!("{} using HTTP on an HTTPS site",http.len()))}
 if !redirects.is_empty(){issues.push(format!("{} returned a 3xx redirect during the crawl",redirects.len()))}warn(id,format!("Found hreflang URL(s) likely to redirect: {}",issues.join("; ")),json!({"totalHreflang":count,"httpCount":http.len(),"httpUrls":http.iter().take(10).collect::<Vec<_>>(),"redirectCount":redirects.len(),"redirectingUrls":redirects.iter().take(10).collect::<Vec<_>>(),"recommendation":"Update hreflang URLs to point at the final HTTPS destination to avoid redirect chains"}))});
     let id = "i18n-hreflang-conflicting";
+    let current = localized_document_identity(c.document_url().into_owned());
     let mut langs: Vec<(String, Vec<String>)> = Vec::new();
     let mut urls: Vec<(String, Vec<String>)> = Vec::new();
     for (l, h) in &tags {
         let l = l.trim().to_lowercase();
-        if l.is_empty() || h.trim().is_empty() {
+        let h = h.trim();
+        if l.is_empty() || h.is_empty() || h.starts_with('#') {
             continue;
         }
-        let h = c
-            .url
-            .join(h.trim())
-            .map(|u| u.to_string())
-            .unwrap_or(h.clone());
+        let Ok(href) = c.document_url().join(h) else {
+            continue;
+        };
+        if !matches!(href.scheme(), "http" | "https") {
+            continue;
+        }
+        let h = localized_document_identity(href);
         if let Some((_, v)) = langs.iter_mut().find(|(k, _)| k == &l) {
             if !v.contains(&h) {
                 v.push(h.clone())
@@ -891,11 +972,11 @@ if !redirects.is_empty(){issues.push(format!("{} returned a 3xx redirect during 
         .collect();
     let self_conflict = urls
         .iter()
-        .find(|(u, _)| u == c.url.as_str())
+        .find(|(u, _)| u == &current)
         .filter(|(_, v)| v.len() > 1)
         .map(|(_, v)| v.clone())
         .unwrap_or_default();
-    let n = conflicts.len() + url_conflicts.len() + usize::from(!self_conflict.is_empty());
+    let n = conflicts.len() + url_conflicts.len();
     out.push(if count==0{pass(id,"No hreflang tags found",json!({"count":0}))}else if n==0{pass(id,"No conflicting hreflang annotations found",json!({"count":count,"uniqueLanguages":langs.len()}))}else{fail(id,format!("Found {n} hreflang conflict(s)"),json!({"totalHreflang":count,"conflictCount":n,"conflicts":conflicts.iter().take(10).collect::<Vec<_>>(),"urlConflicts":url_conflicts.iter().take(10).collect::<Vec<_>>(),"selfReferencingLangs":self_conflict,"recommendation":"Each language/region code should point to exactly one URL, each URL should be targeted by exactly one code, and the page should self-reference under a single code. Remove duplicate entries."}))});
     let id = "i18n-hreflang-relative-url";
     let relative: Vec<_> = tags
@@ -937,18 +1018,24 @@ if !redirects.is_empty(){issues.push(format!("{} returned a 3xx redirect during 
         .unwrap_or_default()
         .trim()
         .to_lowercase();
-    let self_lang = tags
+    let document = c.document_url();
+    let primary = html_lang.split('-').next();
+    let mut self_languages = tags
         .iter()
         .filter(|(l, h)| {
             !l.trim().is_empty()
                 && !l.trim().eq_ignore_ascii_case("x-default")
                 && !h.trim().is_empty()
-                && c.url
+                && document
                     .join(h.trim())
-                    .is_ok_and(|u| same_document(&u, &c.url))
+                    .is_ok_and(|u| same_document(&u, &document))
         })
         .map(|(l, _)| l.trim().to_lowercase())
-        .next_back();
+        .rev();
+    let self_lang = self_languages
+        .clone()
+        .find(|l| l.split('-').next() != primary)
+        .or_else(|| self_languages.next());
     out.push(if count==0{pass(id,"No hreflang tags found, no mismatch possible",json!({"hasHreflang":false}))}else if html_lang.is_empty(){pass(id,"No html lang attribute set, cannot compare with hreflang",json!({"hasHreflang":true,"hasLang":false}))}else if let Some(l)=self_lang{let lp=html_lang.split('-').next().unwrap();let hp=l.split('-').next().unwrap();if lp==hp{pass(id,format!("HTML lang \"{html_lang}\" matches hreflang self-reference \"{l}\""),json!({"htmlLang":html_lang,"hreflangLang":l,"primaryLanguage":lp,"match":true}))}else{warn(id,format!("HTML lang \"{html_lang}\" does not match hreflang self-reference \"{l}\""),json!({"htmlLang":html_lang,"hreflangLang":l,"langPrimary":lp,"hreflangPrimary":hp,"match":false,"recommendation":"Ensure the html lang attribute and hreflang self-reference use the same primary language code"}))}}else{pass(id,"No hreflang self-reference found, cannot compare with lang attribute",json!({"hasHreflang":true,"hasLang":true,"htmlLang":html_lang,"hasSelfReference":false}))});
     let id = "i18n-hreflang-multiple-methods";
     out.push(match(count>0,header_hreflang){(false,false)=>pass(id,"No hreflang declarations found",json!({"htmlHreflang":false,"headerHreflang":false})),(true,false)=>pass(id,"Hreflang declared via HTML link tags only (consistent method)",json!({"htmlHreflang":true,"headerHreflang":false,"method":"html","htmlCount":count})),(false,true)=>pass(id,"Hreflang declared via HTTP Link header only (consistent method)",json!({"htmlHreflang":false,"headerHreflang":true,"method":"header"})),(true,true)=>warn(id,"Hreflang declared via both HTML link tags and HTTP Link header (risk of inconsistency)",json!({"htmlHreflang":true,"headerHreflang":true,"htmlCount":count,"linkHeader":header,"recommendation":"Use a single method for hreflang declaration to avoid conflicting annotations"}))});
@@ -958,23 +1045,31 @@ if !redirects.is_empty(){issues.push(format!("{} returned a 3xx redirect during 
     } else {
         let mut incoming = 0;
         let mut invalid = Vec::new();
+        let current = c.document_url();
         for page in c.site_pages.iter() {
             let Some(source) = page["url"].as_str() else {
                 continue;
             };
-            if source.trim_end_matches('/') == c.url.as_str().trim_end_matches('/') {
+            let Some(source_url) = url::Url::parse(source).ok() else {
+                continue;
+            };
+            let document_url = page["redirectChain"]
+                .as_array()
+                .and_then(|chain| chain.last())
+                .and_then(|hop| hop["url"].as_str())
+                .and_then(|address| url::Url::parse(address).ok())
+                .unwrap_or(source_url);
+            if same_document(&document_url, &current) {
                 continue;
             }
             let doc = Html::parse_document(page["html"].as_str().unwrap_or(""));
-            for e in doc.select(&Selector::parse("link[rel=alternate][hreflang]").unwrap()) {
+            for e in doc.select(&Selector::parse("link[rel~='alternate' i][hreflang]").unwrap()) {
                 let code = attr(e, "hreflang");
                 let href = attr(e, "href");
-                if url::Url::parse(source)
-                    .ok()
-                    .and_then(|u| u.join(&href).ok())
-                    .is_some_and(|u| {
-                        u.as_str().trim_end_matches('/') == c.url.as_str().trim_end_matches('/')
-                    })
+                if !href.trim().is_empty()
+                    && document_url
+                        .join(&href)
+                        .is_ok_and(|target| same_document(&target, &current))
                 {
                     incoming += 1;
                     if !language_tag(code.trim(), true) {
@@ -1353,22 +1448,39 @@ fn render_diagnostics(c: &Context, out: &mut Vec<Value>) {
     out.push(if failures.is_empty(){pass("js-failed-requests","All page resources loaded successfully",details)}else if !critical.is_empty(){details["impact"]=json!("A script that never loads cannot render the content it is responsible for, and a missing stylesheet can leave content hidden from a rendering crawler.");fail("js-failed-requests",format!("{} script/stylesheet request(s) failed while rendering: {}",critical.len(),describe(critical[0])),details)}else{warn("js-failed-requests",format!("{} non-critical resource request(s) failed while rendering: {}",failures.len(),describe(&failures[0])),details)});
 }
 
-fn has_name(c: &Context, e: ElementRef<'_>, form: bool) -> bool {
-    if has(e, "aria-label") || has(e, "title") {
-        return true;
-    }
-    if let Some(by) = e.value().attr("aria-labelledby") {
+fn explicit_aria_name(c: &Context, e: ElementRef<'_>) -> Option<String> {
+    if let Some(references) = e.value().attr("aria-labelledby") {
         let ids = c.select("[id]");
-        if by.split_whitespace().any(|id| {
-            ids.iter().any(|target| {
-                target.value().attr("id") == Some(id)
-                    && (!text(*target).is_empty()
-                        || has(*target, "aria-label")
-                        || has(*target, "alt"))
+        let name = references
+            .split_ascii_whitespace()
+            .filter_map(|id| {
+                ids.iter()
+                    .find(|target| target.value().attr("id") == Some(id))
             })
-        }) {
-            return true;
+            .map(|target| {
+                target
+                    .value()
+                    .attr("aria-label")
+                    .or_else(|| target.value().attr("alt"))
+                    .filter(|value| !value.trim().is_empty())
+                    .map_or_else(|| text(*target), |value| value.trim().to_owned())
+            })
+            .filter(|part| !part.is_empty())
+            .collect::<Vec<_>>()
+            .join(" ");
+        if !name.is_empty() {
+            return Some(name);
         }
+    }
+    e.value()
+        .attr("aria-label")
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_owned)
+}
+fn has_name(c: &Context, e: ElementRef<'_>, form: bool) -> bool {
+    if has(e, "title") || explicit_aria_name(c, e).is_some() {
+        return true;
     }
     if let Some(id) = e.value().attr("id") {
         if c.select("label[for]")
@@ -1442,18 +1554,19 @@ fn accessibility(c: &Context, out: &mut Vec<Value>) {
         let total = elements.len();
         let mut missing = Vec::new();
         for e in elements {
-            if kind != "input" && e.value().attr("aria-hidden") == Some("true") {
+            if closest(e, "[hidden],[inert],[aria-hidden=true i]").is_some() {
                 continue;
             }
             let named = (kind != "svg" && has(e, "title"))
-                || has(e, "aria-label")
-                || has(e, "aria-labelledby")
+                || explicit_aria_name(c, e).is_some()
                 || (kind == "object" && !text(e).is_empty())
                 || (kind == "input" && has(e, "alt"))
                 || (kind == "svg"
-                    && find(e, "title")
-                        .first()
-                        .is_some_and(|t| !text(*t).is_empty()));
+                    && children(e).into_iter().any(|child| {
+                        child.value().name() == "title"
+                            && child.value().name.ns.as_ref() == "http://www.w3.org/2000/svg"
+                            && !text(child).is_empty()
+                    }));
             if named {
                 continue;
             }
@@ -1505,13 +1618,16 @@ fn accessibility(c: &Context, out: &mut Vec<Value>) {
         ));
     }
     let headings = c.select("h1,h2,h3,h4,h5,h6");
-    let empty: Vec<_> = headings
+    let exposed: Vec<_> = headings
+        .iter()
+        .copied()
+        .filter(|heading| closest(*heading, "[hidden],[inert],[aria-hidden=true i]").is_none())
+        .collect();
+    let empty: Vec<_> = exposed
         .iter()
         .filter(|e| {
-            e.value().attr("aria-hidden") != Some("true")
-                && text(**e).is_empty()
-                && !has(**e, "aria-label")
-                && !has(**e, "aria-labelledby")
+            text(**e).is_empty()
+                && explicit_aria_name(c, **e).is_none()
                 && !find(**e, "img[alt]").iter().any(|i| has(*i, "alt"))
         })
         .map(|e| json!({"tag":e.value().name(),"reason":"no text, labelled image, or ARIA label"}))
@@ -1523,6 +1639,10 @@ fn accessibility(c: &Context, out: &mut Vec<Value>) {
             format!("{} empty heading(s) found", empty.len())
         } else if headings.is_empty() {
             "No headings on the page".to_owned()
+        } else if exposed.is_empty() {
+            "No headings are exposed".to_owned()
+        } else if exposed.len() < headings.len() {
+            format!("All {} exposed heading(s) contain content", exposed.len())
         } else {
             format!("All {} heading(s) contain content", headings.len())
         },
@@ -1594,7 +1714,7 @@ fn accessibility(c: &Context, out: &mut Vec<Value>) {
         let svg = closest(e, "svg").is_some();
         if let Some((_, n, s)) = counts.iter_mut().find(|(i, _, _)| i == &id) {
             *n += 1;
-            *s |= svg
+            *s &= svg
         } else {
             counts.push((id, 1, svg))
         }
@@ -1626,10 +1746,13 @@ fn accessibility(c: &Context, out: &mut Vec<Value>) {
         .collect();
     let document: Vec<_> = duplicates
         .iter()
-        .filter(|d| d["svgInternal"] == false && d["referenced"] == false)
+        .filter(|duplicate| duplicate["referenced"] == false)
         .collect();
-    let svg_n = duplicates.len() - breaking.len() - document.len();
-    out.push(emit("a11y-duplicate-id",if !breaking.is_empty(){"fail"}else if !document.is_empty(){"warn"}else{"pass"},if !breaking.is_empty(){format!("{} duplicated ID(s) are targeted by ARIA or label references: {}",breaking.len(),breaking.iter().map(|d|d["id"].as_str().unwrap()).collect::<Vec<_>>().join(", "))}else if !document.is_empty(){format!("{} duplicated ID(s) found: {}",document.len(),document.iter().map(|d|d["id"].as_str().unwrap()).collect::<Vec<_>>().join(", "))}else if svg_n>0{format!("No ARIA-breaking duplicate IDs ({svg_n} duplicated inside <svg>, which is harmless)")}else{"All element IDs are unique".into()},json!({"url":url,"duplicates":duplicates,"breakingCount":breaking.len(),"svgInternalCount":svg_n})));
+    let svg_n = document
+        .iter()
+        .filter(|duplicate| duplicate["svgInternal"] == true)
+        .count();
+    out.push(emit("a11y-duplicate-id",if !breaking.is_empty(){"fail"}else if !document.is_empty(){"warn"}else{"pass"},if !breaking.is_empty(){format!("{} duplicated ID(s) are targeted by ARIA or label references: {}",breaking.len(),breaking.iter().map(|d|d["id"].as_str().unwrap()).collect::<Vec<_>>().join(", "))}else if !document.is_empty(){format!("{} duplicated ID(s) found: {}",document.len(),document.iter().map(|d|d["id"].as_str().unwrap()).collect::<Vec<_>>().join(", "))}else{"All element IDs are unique".into()},json!({"url":url,"duplicates":duplicates,"breakingCount":breaking.len(),"svgInternalCount":svg_n})));
     let offenders: Vec<_> = c
         .select("[tabindex]")
         .iter()
@@ -1750,23 +1873,22 @@ fn accessibility(c: &Context, out: &mut Vec<Value>) {
     ));
     let id = "a11y-aria-hidden-focusable";
     let mut issues = Vec::new();
-    if c.count("body[aria-hidden=true]") > 0 {
+    if c.count("body[aria-hidden=true i]") > 0 {
         issues.push(json!({"problem":"aria-hidden-body","detail":"aria-hidden=\"true\" on <body>"}))
     }
-    for e in c.select("[aria-hidden=true]") {
+    for e in c.select("[aria-hidden=true i]") {
         if e.value().name() == "body" {
             continue;
         }
+        if focusable(e, true) {
+            issues.push(json!({"problem":"focusable-self","detail":format!("<{}> is keyboard-focusable",e.value().name())}));
+        }
         let n = find(
             e,
-            "a[href],button,input:not([type=hidden]),select,textarea,iframe,[tabindex]",
+            "a[href],button,input:not([type=hidden i]),select,textarea,iframe,[tabindex]",
         )
-        .iter()
-        .filter(|e| {
-            e.value()
-                .attr("tabindex")
-                .is_none_or(|v| v.parse::<f64>().is_ok_and(|v| v >= 0.0))
-        })
+        .into_iter()
+        .filter(|descendant| focusable(*descendant, true))
         .count();
         if n > 0 {
             issues.push(json!({"problem":"focusable-descendant","detail":format!("<{}> hides {n} focusable element(s)",e.value().name())}))
@@ -1801,15 +1923,24 @@ fn accessibility(c: &Context, out: &mut Vec<Value>) {
                 json!({"tag":e.value().name(),"reason":format!("carries {}",global.join(", "))}),
             )
         }
-        if let Some(t) = e.value().attr("tabindex") {
-            if t.parse::<f64>().is_ok_and(|n| n >= 0.0) || t.trim().is_empty() {
-                conflicts.push(json!({"tag":e.value().name(),"reason":format!("focusable via tabindex=\"{t}\"")}))
-            }
+        if focusable(e, false) {
+            let reason = e.value().attr("tabindex").map_or_else(
+                || "natively focusable".to_owned(),
+                |index| format!("focusable via tabindex=\"{index}\""),
+            );
+            conflicts.push(json!({"tag":e.value().name(),"reason":reason}));
         }
     }
     out.push(emit("a11y-presentation-role-conflict",if conflicts.is_empty(){"pass"}else{"warn"},if conflicts.is_empty(){"No presentation role conflicts".into()}else{format!("{} element(s) with role=\"none\"/\"presentation\" are still exposed to assistive technology",conflicts.len())},json!({"url":url,"conflicts":conflicts})));
     let elements = c.select("[lang]:not(html)");
-    let invalid:Vec<_>=elements.iter().filter(|e|!re(r"(?i)^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$").is_match(attr(**e,"lang").trim())).map(|e|json!({"tag":e.value().name(),"lang":if attr(*e,"lang").trim().is_empty(){"(empty)".into()}else{attr(*e,"lang").trim().to_owned()}})).collect();
+    let invalid: Vec<_> = elements
+        .iter()
+        .filter_map(|element| {
+            let value = element.value().attr("lang")?;
+            (!value.is_empty() && !language_tag(value, false))
+                .then(|| json!({"tag":element.value().name(),"lang":value}))
+        })
+        .collect();
     let n = elements.len();
     out.push(emit(
         "a11y-valid-lang-element",
@@ -1850,6 +1981,8 @@ fn accessibility(c: &Context, out: &mut Vec<Value>) {
     }
     out.push(emit("a11y-redundant-alt",if redundant.is_empty(){"pass"}else{"warn"},if redundant.is_empty(){"No redundant alt text found".into()}else{format!("{} image(s) have alt text identical to their surrounding text, so it is announced twice",redundant.len())},json!({"url":url,"redundant":redundant})));
     let mut ambiguous: Vec<(String, Vec<String>)> = Vec::new();
+    let document = c.document_url();
+    let link_base = source_link_base(c);
     for e in c.select("a[href]") {
         let name = e
             .value()
@@ -1865,12 +1998,15 @@ fn accessibility(c: &Context, out: &mut Vec<Value>) {
                 }
             });
         let href = attr(e, "href").trim().to_owned();
-        if name.is_empty() || href.is_empty() || href.starts_with('#') {
+        if name.is_empty() || href.is_empty() {
             continue;
         }
-        let Some(mut dest) = c.resolve(&href) else {
+        let Ok(mut dest) = link_base.join(&href) else {
             continue;
         };
+        if href.starts_with('#') && same_document(&dest, &document) {
+            continue;
+        }
         dest.set_fragment(None);
         let dest = dest.to_string();
         let key = normalize(&name);
@@ -1908,7 +2044,19 @@ fn accessibility(c: &Context, out: &mut Vec<Value>) {
         },
         json!({"url":url,"ambiguous":ambiguous}),
     ));
-    let mismatched:Vec<_>=c.select("button[aria-label],a[href][aria-label],[role=button][aria-label]").iter().filter_map(|e|{let visible=text(*e);let accessible=attr(*e,"aria-label").trim().to_owned();let v=normalize(&visible);if visible.is_empty()||accessible.is_empty()||v.is_empty()||normalize(&accessible).contains(&v){None}else{Some(json!({"tag":e.value().name(),"visible":short(&visible,60),"accessible":short(&accessible,60)}))}}).collect();
+    let mismatched: Vec<_> = c
+        .select("button,a[href],[role=button]")
+        .into_iter()
+        .filter(|element| closest(*element, "[hidden],[inert],[aria-hidden=true i]").is_none())
+        .filter_map(|element| {
+            let visible = text(element);
+            let accessible = explicit_aria_name(c, element)?;
+            let label = normalize(&visible);
+            (!label.is_empty() && !normalize(&accessible).contains(&label)).then(|| {
+                json!({"tag":element.value().name(),"visible":short(&visible,60),"accessible":short(&accessible,60)})
+            })
+        })
+        .collect();
     out.push(emit("a11y-label-name-mismatch",if mismatched.is_empty(){"pass"}else{"warn"},if mismatched.is_empty(){"Accessible names contain their visible labels".into()}else{format!("{} control(s) have an accessible name that omits their visible text, breaking voice control",mismatched.len())},json!({"url":url,"mismatched":mismatched})));
     let unnamed: Vec<_> = c
         .select("button,[role=button],input[type=button],input[type=submit],input[type=reset]")
@@ -1934,7 +2082,20 @@ fn accessibility(c: &Context, out: &mut Vec<Value>) {
         .filter_map(|e| {
             let t = attr(*e, "type").to_lowercase();
             let tokens = attr(*e, "autocomplete").to_lowercase();
-            if tokens.split_whitespace().any(|v| v == t) {
+            if tokens.split_ascii_whitespace().any(|token| {
+                token == t
+                    || (t == "tel"
+                        && matches!(
+                            token,
+                            "tel-country-code"
+                                | "tel-national"
+                                | "tel-area-code"
+                                | "tel-local"
+                                | "tel-local-prefix"
+                                | "tel-local-suffix"
+                                | "tel-extension"
+                        ))
+            }) {
                 None
             } else {
                 let mut d = json!({"type":t});
@@ -2143,22 +2304,38 @@ fn aria_valid(c: &Context, out: &mut Vec<Value>) {
     out.push(emit("a11y-aria-valid",if issues.is_empty(){"pass"}else{"fail"},if issues.is_empty(){"ARIA roles and attributes are valid".into()}else{format!("{} invalid ARIA role(s) or attribute(s) found — these are ignored by assistive technology",issues.len())},json!({"url":c.url,"issues":issues.iter().take(25).collect::<Vec<_>>(),"total":issues.len()})));
 }
 fn aria_structure(c: &Context, out: &mut Vec<Value>) {
-    let parents: [(&str, &[&str]); 6] = [
+    let parents: [(&str, &[&str]); 7] = [
         ("listitem", &["list"]),
         ("tab", &["tablist"]),
         ("menuitem", &["menu", "menubar"]),
         ("menuitemcheckbox", &["menu", "menubar"]),
+        ("menuitemradio", &["menu", "menubar"]),
         ("option", &["listbox"]),
         ("treeitem", &["tree"]),
     ];
-    let child = [
-        ("tablist", "tab"),
-        ("menu", "menuitem"),
-        ("menubar", "menuitem"),
-        ("listbox", "option"),
-        ("list", "listitem"),
-        ("tree", "treeitem"),
+    let children: [(&str, &[&str]); 6] = [
+        ("tablist", &["tab"]),
+        ("menu", &["menuitem", "menuitemcheckbox", "menuitemradio"]),
+        (
+            "menubar",
+            &["menuitem", "menuitemcheckbox", "menuitemradio"],
+        ),
+        ("listbox", &["option"]),
+        ("list", &["listitem"]),
+        ("tree", &["treeitem"]),
     ];
+    let role_of = |element: ElementRef<'_>| {
+        element.value().attr("role").map_or_else(
+            || match element.value().name() {
+                "ul" | "ol" | "menu" => "list".into(),
+                "li" => "listitem".into(),
+                "option" => "option".into(),
+                "select" if element.value().attr("multiple").is_some() => "listbox".into(),
+                _ => String::new(),
+            },
+            |role| role.trim().to_ascii_lowercase(),
+        )
+    };
     let mut issues = Vec::new();
     for e in c.select("[role]") {
         let role = attr(e, "role").trim().to_lowercase();
@@ -2166,17 +2343,17 @@ fn aria_structure(c: &Context, out: &mut Vec<Value>) {
             if !e
                 .ancestors()
                 .filter_map(ElementRef::wrap)
-                .any(|a| roles.contains(&attr(a, "role").trim().to_lowercase().as_str()))
+                .any(|a| roles.contains(&role_of(a).as_str()))
             {
                 issues.push(format!("{role} is outside {}", roles.join(" or ")))
             }
         }
-        if let Some((_, child)) = child.iter().find(|(r, _)| *r == role) {
-            if !find(e, "[role]")
-                .iter()
-                .any(|e| attr(*e, "role").trim().eq_ignore_ascii_case(child))
+        if let Some((_, expected)) = children.iter().find(|(r, _)| *r == role) {
+            if !find(e, "[role],li,option")
+                .into_iter()
+                .any(|child| expected.contains(&role_of(child).as_str()))
             {
-                issues.push(format!("{role} contains no {child}"))
+                issues.push(format!("{role} contains no {}", expected[0]))
             }
         }
     }
@@ -2262,6 +2439,7 @@ fn axe_groups(c: &Context, out: &mut Vec<Value>) {
         .as_ref()
         .and_then(|p| p.get("axe"))
         .filter(|a| a["violations"].is_array());
+    let static_ids = axe_static_ids();
     for (key, area, ids) in groups {
         let id = format!("a11y-axe-{key}");
         let options = crate::config::read_rule_options(c, &id);
@@ -2272,50 +2450,49 @@ fn axe_groups(c: &Context, out: &mut Vec<Value>) {
             .filter_map(Value::as_str)
             .collect();
         if let Some(axe) = axe {
+            let belongs_to_group = |name: &str| {
+                !disabled.contains(&name)
+                    && if key == "other" {
+                        !groups.iter().any(|(_, _, ids)| ids.contains(&name))
+                            && !static_ids.contains(&name)
+                    } else {
+                        ids.contains(&name)
+                    }
+            };
             let violations: Vec<_> = axe["violations"]
                 .as_array()
                 .unwrap()
                 .iter()
-                .filter(|v| {
-                    let name = v["id"].as_str().unwrap_or("");
-                    if disabled.contains(&name) {
-                        return false;
-                    }
-                    if key == "other" {
-                        !groups.iter().any(|(_, _, ids)| ids.contains(&name))
-                            && !axe_static_ids().contains(&name)
-                    } else {
-                        ids.contains(&name)
-                    }
+                .filter(|finding| finding["id"].as_str().is_some_and(belongs_to_group))
+                .collect();
+            let review: serde_json::Map<String, Value> = axe["incomplete"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|finding| {
+                    let name = finding["id"].as_str()?;
+                    belongs_to_group(name).then(|| (name.to_owned(), finding.clone()))
                 })
                 .collect();
-            if key == "frames" && violations.is_empty() {
-                let review: serde_json::Map<String, Value> = axe["incomplete"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .filter_map(|finding| {
-                        let name = finding["id"].as_str()?;
-                        (ids.contains(&name) && !disabled.contains(&name))
-                            .then(|| (name.to_owned(), finding.clone()))
-                    })
-                    .collect();
-                if !review.is_empty() {
-                    out.push(nm(
-                        &id,
-                        "Some rendered frame checks require manual review",
-                        json!({"engine":axe["version"],"review":review}),
-                        "could-not-verify",
-                    ));
-                    continue;
-                }
+            if !review.is_empty() && violations.is_empty() {
+                out.push(nm(
+                    &id,
+                    &format!("Some rendered {area} checks require manual review"),
+                    json!({"engine":axe["version"],"review":review}),
+                    "could-not-verify",
+                ));
+                continue;
             }
-            out.push(axe_verdict(
+            let mut verdict = axe_verdict(
                 &id,
                 axe["version"].as_str().unwrap_or(""),
                 area,
                 &violations,
-            ))
+            );
+            if !review.is_empty() {
+                verdict["details"]["review"] = json!(review);
+            }
+            out.push(verdict);
         } else {
             out.push(nm(
                 &id,
@@ -2512,23 +2689,27 @@ fn accessibility_complex(c: &Context, out: &mut Vec<Value>) {
     let mut landmarks = json!({});
     let mut missing = Vec::new();
     let mut warnings = Vec::new();
-    for (key, sel, missing_name) in [
-        ("main", "main,[role=main]", "main"),
-        ("navigation", "nav,[role=navigation]", "navigation"),
-        ("banner", "body > header,[role=banner]", "banner/header"),
-        (
-            "contentinfo",
-            "body > footer,[role=contentinfo]",
-            "contentinfo/footer",
-        ),
+    for (key, element, missing_name) in [
+        ("main", "main", "main"),
+        ("navigation", "nav", "navigation"),
+        ("banner", "header", "banner/header"),
+        ("contentinfo", "footer", "contentinfo/footer"),
     ] {
-        let mut n = c.count(sel);
-        if n == 0 && key == "banner" {
-            n = c.count("header")
-        }
-        if n == 0 && key == "contentinfo" {
-            n = c.count("footer")
-        }
+        let matches = c
+            .select(&format!("{element},[role={key}]"))
+            .into_iter()
+            .filter(|region| {
+                if closest(*region, "[hidden],[inert],[aria-hidden=true i]").is_some() {
+                    return false;
+                }
+                if let Some(role) = region.value().attr("role").filter(|role| !role.trim().is_empty()) {
+                    return role.split_ascii_whitespace().next() == Some(key);
+                }
+                !matches!(key, "banner" | "contentinfo")
+                    || closest(*region, "article,aside,main,nav,section,blockquote,details,dialog,fieldset,figure,td,[role=article],[role=complementary],[role=main],[role=navigation],[role=region]").is_none()
+            })
+            .collect::<Vec<_>>();
+        let n = matches.len();
         if n == 0 {
             missing.push(missing_name)
         } else {
@@ -2537,14 +2718,9 @@ fn accessibility_complex(c: &Context, out: &mut Vec<Value>) {
                 warnings.push("Multiple <main> landmarks found (should be only one)".to_owned())
             }
             if key == "navigation" && n > 1 {
-                let labels = c
-                    .select(sel)
+                let labels = matches
                     .iter()
-                    .filter(|e| {
-                        ["aria-label", "aria-labelledby", "title"]
-                            .iter()
-                            .any(|a| !attr(**e, a).is_empty())
-                    })
+                    .filter(|e| has(**e, "title") || explicit_aria_name(c, **e).is_some())
                     .count();
                 if labels < n {
                     warnings.push(format!(
@@ -2575,18 +2751,8 @@ fn accessibility_complex(c: &Context, out: &mut Vec<Value>) {
             continue;
         }
         total += 1;
-        let aria = attr(e, "aria-label");
-        let mut t = if !aria.is_empty() {
-            aria.clone()
-        } else if let Some(l) = e.value().attr("aria-labelledby") {
-            c.select("[id]")
-                .iter()
-                .filter(|e| e.value().attr("id") == Some(l))
-                .map(|e| text(*e))
-                .collect::<String>()
-        } else {
-            String::new()
-        };
+        let aria = explicit_aria_name(c, e).unwrap_or_default();
+        let mut t = aria.clone();
         if t.is_empty() {
             t = text(e)
         }
@@ -2651,11 +2817,13 @@ fn accessibility_complex(c: &Context, out: &mut Vec<Value>) {
         .iter()
         .filter(|(_, v)| {
             unique(v.iter().map(|h| {
-                url::Url::parse("http://example.com")
-                    .unwrap()
+                c.document_url()
                     .join(h)
-                    .map(|u| u.path().trim_end_matches('/').to_owned())
-                    .unwrap_or(h.trim_end_matches('/').to_owned())
+                    .map(|mut target| {
+                        target.set_fragment(None);
+                        target.to_string()
+                    })
+                    .unwrap_or_else(|_| h.to_owned())
             }))
             .len()
                 > 1
@@ -2684,6 +2852,8 @@ fn accessibility_complex(c: &Context, out: &mut Vec<Value>) {
     }));
     out.push(if n==0{pass(id,"All links have descriptive text",json!({"totalLinks":total}))}else{let failed=n>5||generic.len()>3;emit(id,if failed{"fail"}else{"warn"},format!("Found {n} link text accessibility issue(s)"),json!({"genericLinks":generic.iter().take(if failed{10}else{usize::MAX}).collect::<Vec<_>>(),"duplicates":duplicates.iter().take(if failed{5}else{usize::MAX}).collect::<Vec<_>>(),"totalLinks":total,"issues":issues}))});
     let id = "a11y-skip-link";
+    let document = c.document_url();
+    let link_base = source_link_base(c);
     let pat = re(
         r"(?i)skip\s*(to)?\s*(main)?\s*content|skip\s*(to)?\s*navigation|skip\s*nav|skip\s*to\s*main|jump\s*to\s*content|jump\s*to\s*main|go\s*to\s*(main)?\s*content",
     );
@@ -2713,8 +2883,8 @@ fn accessibility_complex(c: &Context, out: &mut Vec<Value>) {
             ]
             .contains(&h.to_lowercase().as_str())
         {
-            let found = c.resolve(&h).is_some_and(|target| {
-                same_document(&target, &c.document_url())
+            let found = link_base.join(&h).is_ok_and(|target| {
+                same_document(&target, &document)
                     && target
                         .fragment()
                         .and_then(crate::rules::group1::percent_decode)
@@ -2759,6 +2929,26 @@ fn accessibility_complex(c: &Context, out: &mut Vec<Value>) {
     media_captions(c, out);
     zoom(c, out);
 }
+fn focusable(element: ElementRef<'_>, sequential: bool) -> bool {
+    let value = element.value();
+    let name = value.name();
+    if closest(element, "[hidden],[inert]").is_some()
+        || (["button", "input", "select", "textarea"].contains(&name)
+            && value.attr("disabled").is_some())
+        || (name == "input"
+            && value
+                .attr("type")
+                .is_some_and(|kind| kind.eq_ignore_ascii_case("hidden")))
+    {
+        return false;
+    }
+    if let Some(index) = value.attr("tabindex").and_then(parse_int) {
+        return !sequential || index >= 0;
+    }
+    matches!(name, "button" | "input" | "select" | "textarea" | "iframe")
+        || (name == "a" && value.attr("href").is_some())
+}
+
 fn interactive(e: ElementRef<'_>) -> bool {
     ["a", "button", "input", "select", "textarea"].contains(&e.value().name())
         || ["button", "link", "checkbox", "radio", "tab", "menuitem"]
@@ -2770,11 +2960,9 @@ fn interactive(e: ElementRef<'_>) -> bool {
 fn focus_visible(c: &Context, out: &mut Vec<Value>) {
     let id = "a11y-focus-visible";
     let mut issues = Vec::new();
-    let mut outline = false;
     let mut support = false;
     for e in c.select("[style*=outline]") {
         if interactive(e) && re(r"(?i)outline\s*:\s*(none|0)").is_match(&attr(e, "style")) {
-            outline = true;
             issues.push(format!(
                 "{}{} has outline:none inline style",
                 e.value().name(),
@@ -2787,9 +2975,12 @@ fn focus_visible(c: &Context, out: &mut Vec<Value>) {
     }
     for e in c.select("style") {
         let css = e.text().collect::<String>();
-        if re(r"(?i):focus\s*\{[^}]*outline\s*:\s*(none|0)").is_match(&css) {
-            outline = true;
-            if !re(r"(?i):focus\s*\{[^}]*(box-shadow|border|background)").is_match(&css) {
+        for block in re(r"(?i):focus\s*\{([^}]*)}").captures_iter(&css) {
+            if re(r"(?i)(?:^|;)\s*outline\s*:\s*(?:none|0)(?:\s|;|$)").is_match(&block[1])
+                && !re(r"(?i)(?:^|;)\s*(?:box-shadow|border(?:-color)?|background(?:-color)?)\s*:\s*([^;}]+)")
+                    .captures_iter(&block[1])
+                    .any(|capture| !matches!(capture[1].trim(), "none" | "0" | "transparent"))
+            {
                 issues.push("Stylesheet removes focus outline without alternative".into())
             }
         }
@@ -2797,17 +2988,15 @@ fn focus_visible(c: &Context, out: &mut Vec<Value>) {
             support = true
         }
         if re(r"(?i)\*\s*\{[^}]*outline\s*:\s*(none|0)").is_match(&css) {
-            outline = true;
             issues.push("Global selector removes all outlines".into())
         }
         if re(r"(?i)(a|button|input|select|textarea)\s*\{[^}]*outline\s*:\s*(none|0)")
             .is_match(&css)
         {
-            outline = true;
             issues.push("Interactive element styles remove focus outline".into())
         }
     }
-    out.push(if issues.is_empty()&&!outline{let n=c.count("link[rel=stylesheet]");let mut d=json!({"hasFocusVisibleSupport":support,"customTabindexElements":c.count("[tabindex]:not([tabindex=\"-1\"])") ,"externalStylesheets":n});if n>0{d["note"]=json!("External stylesheets not analyzed")}pass(id,"No focus indicator issues detected",d)}else if support&&issues.len()<=1{warn(id,"Focus outline removed but :focus-visible detected",json!({"issues":issues,"hasFocusVisibleSupport":true,"recommendation":"Ensure :focus-visible provides clear focus indicators"}))}else if issues.len()>3{fail(id,format!("Found {} focus indicator issues",issues.len()),json!({"issues":issues.iter().take(10).collect::<Vec<_>>(),"totalIssues":issues.len()}))}else{warn(id,format!("Found {} potential focus indicator issue(s)",issues.len()),json!({"issues":issues,"recommendation":"Ensure all interactive elements have visible focus indicators"}))});
+    out.push(if issues.is_empty(){let n=c.count("link[rel=stylesheet]");let mut d=json!({"hasFocusVisibleSupport":support,"customTabindexElements":c.count("[tabindex]:not([tabindex=\"-1\"])") ,"externalStylesheets":n});if n>0{d["note"]=json!("External stylesheets not analyzed")}pass(id,"No focus indicator issues detected",d)}else if support&&issues.len()<=1{warn(id,"Focus outline removed but :focus-visible detected",json!({"issues":issues,"hasFocusVisibleSupport":true,"recommendation":"Ensure :focus-visible provides clear focus indicators"}))}else if issues.len()>3{fail(id,format!("Found {} focus indicator issues",issues.len()),json!({"issues":issues.iter().take(10).collect::<Vec<_>>(),"totalIssues":issues.len()}))}else{warn(id,format!("Found {} potential focus indicator issue(s)",issues.len()),json!({"issues":issues,"recommendation":"Ensure all interactive elements have visible focus indicators"}))});
 }
 fn contrast(c: &Context, out: &mut Vec<Value>) {
     let id = "a11y-color-contrast";
@@ -2900,9 +3089,9 @@ fn touch_targets(c: &Context, out: &mut Vec<Value>) {
     for e in c.select("a[href],button,input:not([type=hidden]),select,textarea,[role=button],[role=link],[tabindex]:not([tabindex=\"-1\"])") {
         let style = attr(e, "style");
         let dimension = |name: &str| {
-            re(&format!(r"(?i){name}\s*:\s*(\d+)(px|em|rem)?"))
+            re(&format!(r"(?i)(?:^|;)\s*{name}\s*:\s*(\d+(?:\.\d+)?)(px|em|rem)\s*(?:!important\s*)?(?:;|$)"))
                 .captures(&style)
-                .map(|m| px(m[1].parse().unwrap_or(0.0), m.get(2).map(|v|v.as_str()).unwrap_or("px")))
+                .and_then(|capture| capture[1].parse().ok().map(|value| px(value, &capture[2])))
         };
         let width = dimension("width");
         let height = dimension("height");
@@ -3124,7 +3313,9 @@ fn table_checks(c: &Context, out: &mut Vec<Value>) {
 }
 fn transcript(e: ElementRef<'_>) -> bool {
     parent(e).is_some_and(|p| {
-        !find(p, "a[href*=transcript]").is_empty() || text(p).to_lowercase().contains("transcript")
+        find(p, "video,audio,iframe").len() == 1
+            && (!find(p, "a[href*=transcript i]").is_empty()
+                || text(p).to_lowercase().contains("transcript"))
     })
 }
 fn media_captions(c: &Context, out: &mut Vec<Value>) {
@@ -3144,7 +3335,12 @@ fn media_captions(c: &Context, out: &mut Vec<Value>) {
             .map(str::to_owned)
             .or_else(|| find(e, "source").first().map(|e| attr(*e, "src")))
             .unwrap_or("unknown".into());
-        if !find(e, "track").is_empty() || transcript(e) {
+        let caption_track = find(e, "track").into_iter().any(|track| {
+            let kind = track.value().attr("kind").unwrap_or("subtitles");
+            (kind.eq_ignore_ascii_case("captions") || kind.eq_ignore_ascii_case("subtitles"))
+                && has(track, "src")
+        });
+        if caption_track || transcript(e) {
             valid.push(id)
         } else {
             issues.push(json!({"video":id,"issue":"No captions track or transcript found","src":short(&src,50)}))
@@ -3180,12 +3376,14 @@ fn media_captions(c: &Context, out: &mut Vec<Value>) {
         }
     }
     for (i, e) in c.select("audio").into_iter().enumerate() {
-        if !transcript(e) {
-            let id = e
-                .value()
-                .attr("id")
-                .map(str::to_owned)
-                .unwrap_or_else(|| format!("audio-{}", i + 1));
+        let id = e
+            .value()
+            .attr("id")
+            .map(str::to_owned)
+            .unwrap_or_else(|| format!("audio-{}", i + 1));
+        if transcript(e) {
+            valid.push(format!("Audio: {id}"));
+        } else {
             issues.push(json!({"video":format!("Audio: {id}"),"issue":"Audio element without transcript link"}))
         }
     }

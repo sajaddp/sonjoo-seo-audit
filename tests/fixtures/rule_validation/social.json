@@ -52,7 +52,14 @@
       "review": {
         "reviewer": "browser_rules",
         "date": "2026-11-26",
-        "note": "Checked the Open Graph Basic Metadata examples. Fixtures cover a valid multilingual title, missing or blank content, a name/property syntax difference, and an element present only outside head."
+        "note": "Checked the Open Graph Basic Metadata examples. Fixtures cover a valid multilingual title, missing or blank content, a name/property syntax difference, and an element present only outside head.",
+        "case_ids": [
+          "social-og-title.body-only-property",
+          "social-og-title.empty-property",
+          "social-og-title.missing-property",
+          "social-og-title.name-instead-of-property",
+          "social-og-title.valid-property"
+        ]
       }
     },
     {
@@ -106,7 +113,14 @@
       "review": {
         "reviewer": "browser_rules",
         "date": "2026-11-26",
-        "note": "Checked Open Graph Optional Metadata. The fixture correctly treats the description as recommended preview hygiene under Sonjoo policy and includes a multilingual value and invalid metadata forms."
+        "note": "Checked Open Graph Optional Metadata. The fixture correctly treats the description as recommended preview hygiene under Sonjoo policy and includes a multilingual value and invalid metadata forms.",
+        "case_ids": [
+          "social-og-description.body-only-property",
+          "social-og-description.empty-property",
+          "social-og-description.missing-property",
+          "social-og-description.name-instead-of-property",
+          "social-og-description.valid-property"
+        ]
       }
     },
     {
@@ -159,7 +173,15 @@
       "review": {
         "reviewer": "browser_rules",
         "date": "2026-11-26",
-        "note": "Checked the Open Graph Basic Metadata definition of og:image. Cases verify a declared image URL, missing and blank content, noncanonical attribute, relative URL and body-only markup."
+        "note": "Checked the Open Graph Basic Metadata definition of og:image. Cases verify a declared image URL, missing and blank content, noncanonical attribute, relative URL and body-only markup.",
+        "case_ids": [
+          "social-og-image.body-only-property",
+          "social-og-image.empty-property",
+          "social-og-image.missing-property",
+          "social-og-image.name-instead-of-property",
+          "social-og-image.relative-url",
+          "social-og-image.valid-property"
+        ]
       }
     },
     {
@@ -212,7 +234,15 @@
       "review": {
         "reviewer": "browser_rules",
         "date": "2026-11-26",
-        "note": "Checked the Open Graph Basic Metadata definition of og:url as the permanent object identifier. Cases verify the declared absolute URL, the syntax variants, omission and body-only metadata."
+        "note": "Checked the Open Graph Basic Metadata definition of og:url as the permanent object identifier. Cases verify the declared absolute URL, the syntax variants, omission and body-only metadata.",
+        "case_ids": [
+          "social-og-url.body-only-property",
+          "social-og-url.empty-property",
+          "social-og-url.missing-property",
+          "social-og-url.name-instead-of-property",
+          "social-og-url.relative-url",
+          "social-og-url.valid-property"
+        ]
       }
     },
     {
@@ -267,7 +297,16 @@
       "review": {
         "reviewer": "browser_rules",
         "date": "2026-11-26",
-        "note": "Checked the official Player Card source example. The contract documents the allowlist as an explicit declaration policy, and its independent test inputs enumerate four supported types, an unrecognized one, and no declaration."
+        "note": "Checked the official Player Card source example. The contract documents the allowlist as an explicit declaration policy, and its independent test inputs enumerate four supported types, an unrecognized one, and no declaration.",
+        "case_ids": [
+          "social-twitter-card.blank-card",
+          "social-twitter-card.card-app",
+          "social-twitter-card.card-player",
+          "social-twitter-card.card-summary",
+          "social-twitter-card.card-summary-large-image",
+          "social-twitter-card.missing-card",
+          "social-twitter-card.unknown-card"
+        ]
       }
     },
     {
@@ -329,7 +368,18 @@
       "review": {
         "reviewer": "browser_rules",
         "date": "2026-11-26",
-        "note": "Checked the Open Graph definition of the object URL. Relative URL resolution and fragment-only equivalence follow the explicit Sonjoo policy, while an unrelated path or missing declaration exercises the anticipated adverse outcome."
+        "note": "Checked the Open Graph definition of the object URL. Relative URL resolution and fragment-only equivalence follow the explicit Sonjoo policy, while an unrelated path or missing declaration exercises the anticipated adverse outcome.",
+        "case_ids": [
+          "social-og-url-canonical.both-missing",
+          "social-og-url-canonical.different-object",
+          "social-og-url-canonical.fragment-equivalence",
+          "social-og-url-canonical.matching-invalid-strings",
+          "social-og-url-canonical.missing-canonical",
+          "social-og-url-canonical.missing-og-url",
+          "social-og-url-canonical.relative-canonical",
+          "social-og-url-canonical.same-object",
+          "social-og-url-canonical.trailing-slash-is-significant"
+        ]
       }
     },
     {
@@ -389,7 +439,17 @@
       "review": {
         "reviewer": "browser_rules",
         "date": "2026-11-26",
-        "note": "Verified X Publish’s Web Intent sample and the explicit Sonjoo threshold. One provider with two distinct intents stays below the threshold, two providers satisfy it, a known widget qualifies, and a lookalike substring in another host’s query is insufficient."
+        "note": "Verified X Publish’s Web Intent sample and the explicit Sonjoo threshold. One provider with two distinct intents stays below the threshold, two providers satisfy it, a known widget qualifies, and a lookalike substring in another host’s query is insufficient.",
+        "case_ids": [
+          "social-share-buttons.no-share-controls",
+          "social-share-buttons.one-platform-two-intents",
+          "social-share-buttons.platforms-1",
+          "social-share-buttons.platforms-2",
+          "social-share-buttons.platforms-3",
+          "social-share-buttons.provider-text-in-unrelated-url",
+          "social-share-buttons.two-platforms",
+          "social-share-buttons.widget"
+        ]
       }
     },
     {
@@ -443,7 +503,15 @@
       "review": {
         "reviewer": "browser_rules",
         "date": "2026-11-26",
-        "note": "Reviewed the Schema.org sameAs identity-link contract and Sonjoo’s three-platform threshold. Individual account links and the structured Organization case qualify; Boolean controls suppress platform homepages and repeated links from the distinct count."
+        "note": "Reviewed the Schema.org sameAs identity-link contract and Sonjoo’s three-platform threshold. Individual account links and the structured Organization case qualify; Boolean controls suppress platform homepages and repeated links from the distinct count.",
+        "case_ids": [
+          "social-profiles.distinct-platforms",
+          "social-profiles.generic-homepage",
+          "social-profiles.organization-same-as",
+          "social-profiles.profiles-2",
+          "social-profiles.profiles-3",
+          "social-profiles.profiles-4"
+        ]
       }
     },
     {
@@ -502,7 +570,17 @@
       "review": {
         "reviewer": "browser_rules",
         "date": "2026-11-26",
-        "note": "Checked the Open Graph Structured Properties and Arrays requirements. Confirmed fixture PNG widths and heights directly from IHDR bytes. The two-image controls assert the primary image remains paired with its own dimensions and avoids fetching irrelevant alternatives."
+        "note": "Checked the Open Graph Structured Properties and Arrays requirements. Confirmed fixture PNG widths and heights directly from IHDR bytes. The two-image controls assert the primary image remains paired with its own dimensions and avoids fetching irrelevant alternatives.",
+        "case_ids": [
+          "social-og-image-size.dimensions-match",
+          "social-og-image-size.image-error-response",
+          "social-og-image-size.invalid-zero",
+          "social-og-image-size.no-size-metadata",
+          "social-og-image-size.secondary-metadata-only",
+          "social-og-image-size.separate-image-metadata",
+          "social-og-image-size.unreadable-image",
+          "social-og-image-size.width-mismatch"
+        ]
       }
     },
     {
@@ -564,7 +642,30 @@
       "review": {
         "reviewer": "browser_rules",
         "date": "2026-11-26",
-        "note": "Reviewed the Sonjoo size and ratio thresholds separately from the Open Graph syntax. Verified PNG IHDR sizes, calculated the 1.8145 to 2.0055 range, and checked the partial-response size headers below, at, and above 5 MiB. The controls exercise actual HTTP resource responses, unavailability and malformed image payloads."
+        "note": "Reviewed the Sonjoo size and ratio thresholds separately from the Open Graph syntax. Verified PNG IHDR sizes, calculated the 1.8145 to 2.0055 range, and checked the partial-response size headers below, at, and above 5 MiB. The controls exercise actual HTTP resource responses, unavailability and malformed image payloads.",
+        "case_ids": [
+          "social-og-image-reachable.absent-advertisement",
+          "social-og-image-reachable.dimensions-1199x630",
+          "social-og-image-reachable.dimensions-1200x630",
+          "social-og-image-reachable.dimensions-1201x630",
+          "social-og-image-reachable.dimensions-599x315",
+          "social-og-image-reachable.dimensions-600x315",
+          "social-og-image-reachable.dimensions-601x315",
+          "social-og-image-reachable.missing-resource",
+          "social-og-image-reachable.non-image-resource",
+          "social-og-image-reachable.not-really-an-image",
+          "social-og-image-reachable.ratio-3628x2000",
+          "social-og-image-reachable.ratio-3629x2000",
+          "social-og-image-reachable.ratio-3630x2000",
+          "social-og-image-reachable.ratio-4010x2000",
+          "social-og-image-reachable.ratio-4011x2000",
+          "social-og-image-reachable.ratio-4012x2000",
+          "social-og-image-reachable.share-preview",
+          "social-og-image-reachable.temporarily-unavailable",
+          "social-og-image-reachable.transfer-bytes-5242879",
+          "social-og-image-reachable.transfer-bytes-5242880",
+          "social-og-image-reachable.transfer-bytes-5242881"
+        ]
       }
     },
     {
@@ -620,7 +721,13 @@
       "review": {
         "reviewer": "browser_rules",
         "date": "2026-11-26",
-        "note": "Checked the Open Graph Arrays section and the explicit Sonjoo singleton-conflict policy. Two image values remain valid, identical titles agree, conflicting titles report both observed values, and a document with no social declarations is not applicable."
+        "note": "Checked the Open Graph Arrays section and the explicit Sonjoo singleton-conflict policy. Two image values remain valid, identical titles agree, conflicting titles report both observed values, and a document with no social declarations is not applicable.",
+        "case_ids": [
+          "social-meta-multiple.allowed-array",
+          "social-meta-multiple.conflicting-titles",
+          "social-meta-multiple.no-social-metadata",
+          "social-meta-multiple.repeated-identical-title"
+        ]
       }
     },
     {
@@ -674,7 +781,12 @@
       "review": {
         "reviewer": "browser_rules",
         "date": "2026-11-26",
-        "note": "Checked the official Player Card source example, which uses name=. The reviewed contract describes a Sonjoo advisory syntax preference and does not make a claim about the service accepting other declarations."
+        "note": "Checked the official Player Card source example, which uses name=. The reviewed contract describes a Sonjoo advisory syntax preference and does not make a claim about the service accepting other declarations.",
+        "case_ids": [
+          "social-twitter-attribute.name-attribute",
+          "social-twitter-attribute.no-card",
+          "social-twitter-attribute.property-attribute"
+        ]
       }
     },
     {
@@ -734,7 +846,18 @@
       "review": {
         "reviewer": "browser_rules",
         "date": "2026-11-26",
-        "note": "Reviewed eligible-peer policy against independent crawl graphs. Duplicate titles or descriptions identify the affected peer. Noindex and pagination comparisons each have default and explicit opt-in controls, and missing inputs remain unmeasured."
+        "note": "Reviewed eligible-peer policy against independent crawl graphs. Duplicate titles or descriptions identify the affected peer. Noindex and pagination comparisons each have default and explicit opt-in controls, and missing inputs remain unmeasured.",
+        "case_ids": [
+          "social-duplicate-og.distinct-titles",
+          "social-duplicate-og.duplicate-descriptions",
+          "social-duplicate-og.duplicate-titles",
+          "social-duplicate-og.exclude-pagination",
+          "social-duplicate-og.include-non-indexable-peer",
+          "social-duplicate-og.include-pagination",
+          "social-duplicate-og.no-share-fields",
+          "social-duplicate-og.non-indexable-peer",
+          "social-duplicate-og.single-context"
+        ]
       }
     }
   ],

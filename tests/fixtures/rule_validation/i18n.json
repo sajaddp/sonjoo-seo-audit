@@ -29,6 +29,18 @@
           "section": "Success Criterion 3.1.1 Language of Page",
           "reviewed": "2026-11-26",
           "basis": "requirement"
+        },
+        {
+          "url": "https://www.rfc-editor.org/rfc/rfc5646.html#section-2.2.5",
+          "section": "Variant Subtags, item 5",
+          "reviewed": "2026-11-26",
+          "basis": "requirement"
+        },
+        {
+          "url": "https://www.rfc-editor.org/rfc/rfc5646.html#section-2.2.6",
+          "section": "Extension Subtags, item 3",
+          "reviewed": "2026-11-26",
+          "basis": "requirement"
         }
       ],
       "evidence": "Language tag, presence, syntax validity and how to declare it.",
@@ -48,7 +60,10 @@
           ]
         },
         "boundary": {
-          "exemption": "The rule has no numeric threshold and the meaningful categorical branches are covered by the named scenarios."
+          "outcomes": [
+            "warn",
+            "pass"
+          ]
         },
         "not-applicable": {
           "exemption": "The rule measures an observable property even when the signal is absent."
@@ -57,11 +72,28 @@
           "exemption": "The required source is provided directly in each offline fixture; source-fetch failure does not produce a page on this execution path."
         }
       },
-      "policy": "Warn on unrecognized language-tag syntax; this is a declaration check and does not infer the actual language from text.",
+      "policy": "Verify BCP 47 structural well-formedness and check two-letter base languages against the bundled ISO 639-1 table. This does not resolve all registry subtags or verify the actual content language.",
       "binary_defect_statuses": [
         "warn",
         "fail"
-      ]
+      ],
+      "review": {
+        "reviewer": "coverage_ci and content_rules",
+        "date": "2026-11-26",
+        "note": "Checked RFC 5646 ASCII grammar, repeated variant and extension constraints, private use and grandfathered cases. The original positive cases verify Persian and Chinese declarations without inferring language from the prose.",
+        "case_ids": [
+          "i18n-lang-attribute.blank",
+          "i18n-lang-attribute.duplicate-singleton",
+          "i18n-lang-attribute.duplicate-variant",
+          "i18n-lang-attribute.grandfathered-tag",
+          "i18n-lang-attribute.han-script",
+          "i18n-lang-attribute.locale-underscore",
+          "i18n-lang-attribute.missing",
+          "i18n-lang-attribute.non-ascii-digit",
+          "i18n-lang-attribute.persian",
+          "i18n-lang-attribute.private-singleton"
+        ]
+      }
     },
     {
       "rule_id": "i18n-hreflang",
@@ -89,6 +121,18 @@
         {
           "url": "https://developers.google.com/search/docs/specialty/international/localized-versions#language-codes",
           "section": "Supported language and region codes",
+          "reviewed": "2026-11-26",
+          "basis": "requirement"
+        },
+        {
+          "url": "https://www.iso.org/obp/ui/#search/code/",
+          "section": "Assigned ISO 3166-1 alpha-2 country codes",
+          "reviewed": "2026-11-26",
+          "basis": "requirement"
+        },
+        {
+          "url": "https://unicode.org/iso15924/iso15924-codes.html",
+          "section": "ISO 15924 assigned script codes",
           "reviewed": "2026-11-26",
           "basis": "requirement"
         }
@@ -129,7 +173,17 @@
       "review": {
         "reviewer": "Independent review of supplemental cases",
         "date": "2026-11-26",
-        "note": "Reviewed Google’s self-reference, language code and fully-qualified target guidelines plus RFC 8288 Link parameter parsing. Verified the real locale pattern, distinct x-default controls and incidental-header negative evidence."
+        "note": "Reviewed Google’s self-reference, language code and fully-qualified target guidelines plus RFC 8288 Link parameter parsing. Verified the real locale pattern, distinct x-default controls and incidental-header negative evidence.",
+        "case_ids": [
+          "i18n-hreflang.competing-fallback",
+          "i18n-hreflang.incidental-header-text",
+          "i18n-hreflang.invalid-code",
+          "i18n-hreflang.localized-cluster",
+          "i18n-hreflang.relative-fallback",
+          "i18n-hreflang.single-locale",
+          "i18n-hreflang.translation-link-without-metadata",
+          "i18n-hreflang.unassigned-region"
+        ]
       }
     },
     {
@@ -187,7 +241,16 @@
       "review": {
         "reviewer": "coverage_ci",
         "date": "2026-11-26",
-        "note": "Reviewed source guidance on reciprocal alternate declarations and exact self URLs. Verified the collected French counterpart, missing reciprocal annotation, distinct query variant, and independently uncollected destination."
+        "note": "Reviewed source guidance on reciprocal alternate declarations and exact self URLs. Verified the collected French counterpart, missing reciprocal annotation, distinct query variant, and independently uncollected destination.",
+        "case_ids": [
+          "i18n-hreflang-return-links.different-query",
+          "i18n-hreflang-return-links.missing-self",
+          "i18n-hreflang-return-links.no-set",
+          "i18n-hreflang-return-links.one-way",
+          "i18n-hreflang-return-links.peer-not-collected",
+          "i18n-hreflang-return-links.reciprocal",
+          "i18n-hreflang-return-links.self"
+        ]
       }
     },
     {
@@ -248,7 +311,19 @@
       "review": {
         "reviewer": "coverage_ci",
         "date": "2026-11-26",
-        "note": "Reviewed the same-document mutation and restoration against Google indexing directives. Verified scoped headers, explicit none, image-preview arguments, and truthful evidence when hreflang is absent."
+        "note": "Reviewed the same-document mutation and restoration against Google indexing directives. Verified scoped headers, explicit none, image-preview arguments, and truthful evidence when hreflang is absent.",
+        "case_ids": [
+          "i18n-hreflang-to-noindex.google-header",
+          "i18n-hreflang-to-noindex.image-preview-header",
+          "i18n-hreflang-to-noindex.image-preview-meta",
+          "i18n-hreflang-to-noindex.indexable",
+          "i18n-hreflang-to-noindex.no-annotation",
+          "i18n-hreflang-to-noindex.noindex-meta",
+          "i18n-hreflang-to-noindex.non-directive",
+          "i18n-hreflang-to-noindex.none-meta",
+          "i18n-hreflang-to-noindex.other-agent",
+          "i18n-hreflang-to-noindex.restored"
+        ]
       }
     },
     {
@@ -309,7 +384,12 @@
       "review": {
         "reviewer": "coverage_ci",
         "date": "2026-11-26",
-        "note": "Reviewed localization and canonical source roles. Verified exact query identity for the self alternate and scope when the canonical was not declared."
+        "note": "Reviewed localization and canonical source roles. Verified exact query identity for the self alternate and scope when the canonical was not declared.",
+        "case_ids": [
+          "i18n-hreflang-to-non-canonical.agree",
+          "i18n-hreflang-to-non-canonical.canonical-not-asserted",
+          "i18n-hreflang-to-non-canonical.canonical-query-disagreement"
+        ]
       }
     },
     {
@@ -373,7 +453,14 @@
       "review": {
         "reviewer": "coverage_ci",
         "date": "2026-11-26",
-        "note": "Reviewed HTTP reachability and complete URL scope. Verified the actual local 200 and 404 responses, unsuitable fragment, and uncollected target without affirmative evidence."
+        "note": "Reviewed HTTP reachability and complete URL scope. Verified the actual local 200 and 404 responses, unsuitable fragment, and uncollected target without affirmative evidence.",
+        "case_ids": [
+          "i18n-hreflang-to-broken.fragment-only",
+          "i18n-hreflang-to-broken.no-annotations",
+          "i18n-hreflang-to-broken.not-found",
+          "i18n-hreflang-to-broken.reachable",
+          "i18n-hreflang-to-broken.uncrawled-alternate"
+        ]
       }
     },
     {
@@ -435,7 +522,13 @@
       "review": {
         "reviewer": "coverage_ci",
         "date": "2026-11-26",
-        "note": "Reviewed scope and warning interpretation. The observed 301 survives final 200, while a static scheme mismatch carries evidence distinct from an observed redirect."
+        "note": "Reviewed scope and warning interpretation. The observed 301 survives final 200, while a static scheme mismatch carries evidence distinct from an observed redirect.",
+        "case_ids": [
+          "i18n-hreflang-to-redirect.different-protocol",
+          "i18n-hreflang-to-redirect.followed-redirect",
+          "i18n-hreflang-to-redirect.no-redirect",
+          "i18n-hreflang-to-redirect.no-targets"
+        ]
       }
     },
     {
@@ -452,6 +545,12 @@
         {
           "url": "https://developers.google.com/search/docs/specialty/international/localized-versions#all-method-guidelines",
           "section": "Guidelines for all methods",
+          "reviewed": "2026-11-26",
+          "basis": "requirement"
+        },
+        {
+          "url": "https://www.rfc-editor.org/rfc/rfc3986.html#section-6.2.2",
+          "section": "Syntax-Based Normalization",
           "reviewed": "2026-11-26",
           "basis": "requirement"
         }
@@ -486,10 +585,26 @@
           "exemption": "The required source is provided directly in each offline fixture; source-fetch failure does not produce a page on this execution path."
         }
       },
-      "policy": "Sonjoo treats each non-default code as one canonical locale assignment, flags one URL with multiple non-default codes for review and excludes x-default from URL-based conflicts.",
+      "policy": "Sonjoo treats each non-default code as one canonical locale assignment. Normalize scheme, host, percent escapes and fragments when comparing resources while preserving path case, slash and query distinctions. Exclude x-default only from conflicts between codes sharing a URL.",
       "binary_defect_statuses": [
         "fail"
-      ]
+      ],
+      "review": {
+        "reviewer": "coverage_ci and content_rules",
+        "date": "2026-11-26",
+        "note": "Checked RFC 3986 percent and origin identity, the distinct trailing-slash paths, and duplicate/self destination counting. Verified outgoing ambiguity and the intentional x-default overlap separately.",
+        "case_ids": [
+          "i18n-hreflang-conflicting.code-points-to-two-pages",
+          "i18n-hreflang-conflicting.default-overlap",
+          "i18n-hreflang-conflicting.different-trailing-slash",
+          "i18n-hreflang-conflicting.equivalent-url-spelling",
+          "i18n-hreflang-conflicting.fragment-only-isnt-another-destination",
+          "i18n-hreflang-conflicting.no-annotations",
+          "i18n-hreflang-conflicting.same-code-and-url",
+          "i18n-hreflang-conflicting.same-target-different-codes",
+          "i18n-hreflang-conflicting.self-conflict-once"
+        ]
+      }
     },
     {
       "rule_id": "i18n-hreflang-relative-url",
@@ -543,7 +658,16 @@
       "review": {
         "reviewer": "Independent review of supplemental cases",
         "date": "2026-11-26",
-        "note": "Reviewed Google’s fully-qualified alternate requirement and checked valid HTTP(S), relative and scheme-relative, empty URI, missing authority, and mailto controls. The findings preserve authored target evidence."
+        "note": "Reviewed Google’s fully-qualified alternate requirement and checked valid HTTP(S), relative and scheme-relative, empty URI, missing authority, and mailto controls. The findings preserve authored target evidence.",
+        "case_ids": [
+          "i18n-hreflang-relative-url.absolute",
+          "i18n-hreflang-relative-url.empty-authority",
+          "i18n-hreflang-relative-url.mailto-target",
+          "i18n-hreflang-relative-url.missing-href",
+          "i18n-hreflang-relative-url.no-target",
+          "i18n-hreflang-relative-url.path-relative",
+          "i18n-hreflang-relative-url.scheme-relative"
+        ]
       }
     },
     {
@@ -595,7 +719,13 @@
       "review": {
         "reviewer": "coverage_ci",
         "date": "2026-11-26",
-        "note": "Reviewed the provider’s optional fallback definition, a distinct fallback, and intentional reuse of a regular locale URL. Distinguished an omitted fallback from no declared localization."
+        "note": "Reviewed the provider’s optional fallback definition, a distinct fallback, and intentional reuse of a regular locale URL. Distinguished an omitted fallback from no declared localization.",
+        "case_ids": [
+          "i18n-hreflang-x-default.no-localization",
+          "i18n-hreflang-x-default.omitted-fallback",
+          "i18n-hreflang-x-default.own-fallback",
+          "i18n-hreflang-x-default.shared-fallback"
+        ]
       }
     },
     {
@@ -632,7 +762,10 @@
           ]
         },
         "boundary": {
-          "exemption": "The rule has no numeric threshold and the meaningful categorical branches are covered by the named scenarios."
+          "outcomes": [
+            "warn",
+            "pass"
+          ]
         },
         "not-applicable": {
           "outcomes": [
@@ -646,7 +779,20 @@
       "policy": "Sonjoo warns on visibly conflicting language declarations. The comparison is a consistency signal; Google does not determine page language from these declarations.",
       "binary_defect_statuses": [
         "warn"
-      ]
+      ],
+      "review": {
+        "reviewer": "coverage_ci and content_rules",
+        "date": "2026-11-26",
+        "note": "Reviewed primary-language comparisons, unsupported declarations, and exact self target scope. The negative control puts a matching language after a contradictory self annotation.",
+        "case_ids": [
+          "i18n-hreflang-lang-mismatch.different-primary",
+          "i18n-hreflang-lang-mismatch.fallback-isnt-language",
+          "i18n-hreflang-lang-mismatch.first-self-disagrees",
+          "i18n-hreflang-lang-mismatch.no-root-lang",
+          "i18n-hreflang-lang-mismatch.no-self",
+          "i18n-hreflang-lang-mismatch.same-primary"
+        ]
+      }
     },
     {
       "rule_id": "i18n-hreflang-multiple-methods",
@@ -715,7 +861,20 @@
       "review": {
         "reviewer": "Independent review of supplemental cases",
         "date": "2026-11-26",
-        "note": "Reviewed RFC 8288 parameter grammar and first-rel recovery along with Google’s equivalent delivery methods. Controls distinguish real alternate and hreflang parameters from URL/title substrings and conflicting updates."
+        "note": "Reviewed RFC 8288 parameter grammar and first-rel recovery along with Google’s equivalent delivery methods. Controls distinguish real alternate and hreflang parameters from URL/title substrings and conflicting updates.",
+        "case_ids": [
+          "i18n-hreflang-multiple-methods.dual-consistent",
+          "i18n-hreflang-multiple-methods.dual-method",
+          "i18n-hreflang-multiple-methods.first-relation-is-alternate",
+          "i18n-hreflang-multiple-methods.first-relation-is-canonical",
+          "i18n-hreflang-multiple-methods.header-only",
+          "i18n-hreflang-multiple-methods.hreflang-in-target",
+          "i18n-hreflang-multiple-methods.hreflang-in-title",
+          "i18n-hreflang-multiple-methods.html-only",
+          "i18n-hreflang-multiple-methods.neither-method",
+          "i18n-hreflang-multiple-methods.quoted-header-list",
+          "i18n-hreflang-multiple-methods.unrelated-relation"
+        ]
       }
     },
     {
@@ -739,6 +898,18 @@
           "section": "Supported language and region codes",
           "reviewed": "2026-11-26",
           "basis": "requirement"
+        },
+        {
+          "url": "https://www.iso.org/obp/ui/#search/code/",
+          "section": "Assigned ISO 3166-1 alpha-2 country codes",
+          "reviewed": "2026-11-26",
+          "basis": "requirement"
+        },
+        {
+          "url": "https://unicode.org/iso15924/iso15924-codes.html",
+          "section": "ISO 15924 assigned script codes",
+          "reviewed": "2026-11-26",
+          "basis": "requirement"
         }
       ],
       "evidence": "Incoming annotation count and exact source URL/code pair.",
@@ -758,7 +929,10 @@
           ]
         },
         "boundary": {
-          "exemption": "The rule has no numeric threshold and the meaningful categorical branches are covered by the named scenarios."
+          "outcomes": [
+            "pass",
+            "fail"
+          ]
         },
         "not-applicable": {
           "outcomes": [
@@ -773,7 +947,24 @@
       },
       "binary_defect_statuses": [
         "fail"
-      ]
+      ],
+      "review": {
+        "reviewer": "coverage_ci and content_rules",
+        "date": "2026-11-26",
+        "note": "Reviewed Google language and region rules and exact target identity in the collected graph. The real crawl distinguishes allowed GB, reserved UK, invalid syntax, the distinct slash path and missing collection.",
+        "case_ids": [
+          "i18n-hreflang-incoming-invalid.assigned-region",
+          "i18n-hreflang-incoming-invalid.assigned-script-and-region",
+          "i18n-hreflang-incoming-invalid.case-insensitive-link-relation",
+          "i18n-hreflang-incoming-invalid.different-trailing-slash",
+          "i18n-hreflang-incoming-invalid.invalid-source",
+          "i18n-hreflang-incoming-invalid.no-crawl",
+          "i18n-hreflang-incoming-invalid.no-incoming",
+          "i18n-hreflang-incoming-invalid.reserved-region",
+          "i18n-hreflang-incoming-invalid.unassigned-script",
+          "i18n-hreflang-incoming-invalid.valid-source"
+        ]
+      }
     }
   ],
   "fixtures": {},
@@ -875,6 +1066,101 @@
       },
       "input": {
         "html": "<!DOCTYPE html><html lang=\"ar_EG\"><head><meta charset=utf-8><title>Garden field notes</title></head><body><p>العربية</p></body></html>"
+      }
+    },
+    {
+      "case_id": "i18n-lang-attribute.duplicate-variant",
+      "rule_id": "i18n-lang-attribute",
+      "intent": "boundary",
+      "scenario": "The same variant subtag appears twice and violates RFC 5646.",
+      "mode": "context",
+      "prerequisites": "The fixture HTML was collected.",
+      "input": {
+        "html": "<!doctype html><html lang=\"de-DE-1901-1901\"><title>Fixture language</title></html>"
+      },
+      "expected": {
+        "status": "warn",
+        "advisory": false,
+        "evidence": {
+          "/details/lang": "de-DE-1901-1901",
+          "/details/validFormat": false
+        }
+      }
+    },
+    {
+      "case_id": "i18n-lang-attribute.duplicate-singleton",
+      "rule_id": "i18n-lang-attribute",
+      "intent": "boundary",
+      "scenario": "Extension identifiers ignore case and a singleton cannot recur.",
+      "mode": "context",
+      "prerequisites": "The fixture HTML was collected.",
+      "input": {
+        "html": "<!doctype html><html lang=\"en-u-ca-gregory-U-nu-latn\"><title>Fixture language</title></html>"
+      },
+      "expected": {
+        "status": "warn",
+        "advisory": false,
+        "evidence": {
+          "/details/lang": "en-u-ca-gregory-U-nu-latn",
+          "/details/validFormat": false
+        }
+      }
+    },
+    {
+      "case_id": "i18n-lang-attribute.private-singleton",
+      "rule_id": "i18n-lang-attribute",
+      "intent": "boundary",
+      "scenario": "A repeated character inside private-use data is not a duplicate extension.",
+      "mode": "context",
+      "prerequisites": "The fixture HTML was collected.",
+      "input": {
+        "html": "<!doctype html><html lang=\"en-u-ca-gregory-x-u-foo\"><title>Fixture language</title></html>"
+      },
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/lang": "en-u-ca-gregory-x-u-foo",
+          "/details/validFormat": true
+        }
+      }
+    },
+    {
+      "case_id": "i18n-lang-attribute.non-ascii-digit",
+      "rule_id": "i18n-lang-attribute",
+      "intent": "boundary",
+      "scenario": "The BCP 47 DIGIT terminal denotes ASCII digits only.",
+      "mode": "context",
+      "prerequisites": "The fixture HTML was collected.",
+      "input": {
+        "html": "<!doctype html><html lang=\"en-٤١٩\"><title>Fixture language</title></html>"
+      },
+      "expected": {
+        "status": "warn",
+        "advisory": false,
+        "evidence": {
+          "/details/lang": "en-٤١٩",
+          "/details/validFormat": false
+        }
+      }
+    },
+    {
+      "case_id": "i18n-lang-attribute.grandfathered-tag",
+      "rule_id": "i18n-lang-attribute",
+      "intent": "boundary",
+      "scenario": "RFC 5646 includes this exact historical tag as grandfathered.",
+      "mode": "context",
+      "prerequisites": "The fixture HTML was collected.",
+      "input": {
+        "html": "<!doctype html><html lang=\"zh-min-nan\"><title>Fixture language</title></html>"
+      },
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/lang": "zh-min-nan",
+          "/details/validFormat": true
+        }
       }
     },
     {
@@ -1032,6 +1318,27 @@
             "https://example.test/fr/pond"
           ]
         }
+      }
+    },
+    {
+      "case_id": "i18n-hreflang.unassigned-region",
+      "rule_id": "i18n-hreflang",
+      "intent": "defect",
+      "scenario": "UK has the shape of a region but is not an assigned ISO 3166-1 alpha-2 designation; GB is assigned.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/en/pond",
+          "/details/count": 2,
+          "/details/issues/0/hreflang": "en-UK"
+        },
+        "advisory": false
+      },
+      "input": {
+        "url": "https://example.test/en/pond",
+        "html": "<!DOCTYPE html><html lang=\"en\"><head><title>Pond observations</title><link rel=\"alternate\" hreflang=\"en\" href=\"https://example.test/en/pond\"><link rel=\"alternate\" hreflang=\"en-UK\" href=\"https://example.test/fr/pond\"></head><body><main>Pond observations</main></body></html>"
       }
     },
     {
@@ -1976,6 +2283,93 @@
       }
     },
     {
+      "case_id": "i18n-hreflang-conflicting.equivalent-url-spelling",
+      "rule_id": "i18n-hreflang-conflicting",
+      "intent": "boundary",
+      "scenario": "Case of the host, an unreserved percent escape and a fragment do not create a second document destination.",
+      "mode": "context",
+      "prerequisites": "The fixture HTML was collected.",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><link rel=\"alternate\" hreflang=\"en\" href=\"https://EXAMPLE.TEST/en/%7epond#notes\"><link rel=\"alternate\" hreflang=\"EN\" href=\"https://example.test/en/~pond\"></head></html>",
+        "url": "https://example.test/en/pond"
+      },
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/count": 2,
+          "/details/uniqueLanguages": 1
+        }
+      }
+    },
+    {
+      "case_id": "i18n-hreflang-conflicting.different-trailing-slash",
+      "rule_id": "i18n-hreflang-conflicting",
+      "intent": "boundary",
+      "scenario": "Without redirect or canonical evidence, different paths can select different resources.",
+      "mode": "context",
+      "prerequisites": "The fixture HTML was collected.",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><link rel=\"alternate\" hreflang=\"en\" href=\"https://example.test/en/pond\"><link rel=\"alternate\" hreflang=\"en\" href=\"https://example.test/en/pond/\"></head></html>",
+        "url": "https://example.test/en/pond"
+      },
+      "expected": {
+        "status": "fail",
+        "advisory": false,
+        "evidence": {
+          "/details/conflictCount": 1,
+          "/details/conflicts/0/urls": [
+            "https://example.test/en/pond",
+            "https://example.test/en/pond/"
+          ]
+        }
+      }
+    },
+    {
+      "case_id": "i18n-hreflang-conflicting.self-conflict-once",
+      "rule_id": "i18n-hreflang-conflicting",
+      "intent": "boundary",
+      "scenario": "A self destination with conflicting codes counts once, with separate self-reference evidence.",
+      "mode": "context",
+      "prerequisites": "The fixture HTML was collected.",
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><link rel=\"alternate\" hreflang=\"en\" href=\"https://example.test/en/pond\"><link rel=\"alternate\" hreflang=\"fr\" href=\"https://example.test/en/pond\"></head></html>",
+        "url": "https://example.test/en/pond"
+      },
+      "expected": {
+        "status": "fail",
+        "advisory": false,
+        "evidence": {
+          "/details/conflictCount": 1,
+          "/details/selfReferencingLangs": [
+            "en",
+            "fr"
+          ]
+        }
+      }
+    },
+    {
+      "case_id": "i18n-hreflang-conflicting.fragment-only-isnt-another-destination",
+      "rule_id": "i18n-hreflang-conflicting",
+      "intent": "boundary",
+      "scenario": "A fragment-only href is not another localized page.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/en/pond",
+          "/details/count": 2,
+          "/details/uniqueLanguages": 1
+        },
+        "advisory": false
+      },
+      "input": {
+        "url": "https://example.test/en/pond",
+        "html": "<!doctype html><html lang=\"en\"><head><link rel=\"alternate\" hreflang=\"en\" href=\"/en/pond\"><link rel=\"alternate\" hreflang=\"fr\" href=\"#details\"></head></html>"
+      }
+    },
+    {
       "case_id": "i18n-hreflang-relative-url.absolute",
       "rule_id": "i18n-hreflang-relative-url",
       "intent": "healthy",
@@ -2277,6 +2671,46 @@
       "input": {
         "url": "https://example.test/en/pond",
         "html": "<!DOCTYPE html><html><head><title>Pond observations</title><link rel=\"alternate\" hreflang=\"en\" href=\"https://example.test/en/pond\"></head><body><main>Pond observations</main></body></html>"
+      }
+    },
+    {
+      "case_id": "i18n-hreflang-lang-mismatch.first-self-disagrees",
+      "rule_id": "i18n-hreflang-lang-mismatch",
+      "intent": "boundary",
+      "scenario": "A matching final self annotation cannot hide an earlier disagreement on the same document.",
+      "mode": "context",
+      "prerequisites": "The fixture HTML was collected.",
+      "input": {
+        "html": "<!doctype html><html lang=\"fa\"><head><link rel=\"alternate\" hreflang=\"ru\" href=\"/pond\"><link rel=\"alternate\" hreflang=\"fa-IR\" href=\"/pond\"></head></html>",
+        "url": "https://example.test/pond"
+      },
+      "expected": {
+        "status": "warn",
+        "advisory": false,
+        "evidence": {
+          "/details/langPrimary": "fa",
+          "/details/hreflangPrimary": "ru",
+          "/details/match": false
+        }
+      }
+    },
+    {
+      "case_id": "i18n-hreflang-lang-mismatch.fallback-isnt-language",
+      "rule_id": "i18n-hreflang-lang-mismatch",
+      "intent": "boundary",
+      "scenario": "A fallback can point to this document without declaring a language for it.",
+      "mode": "context",
+      "prerequisites": "The fixture HTML was collected.",
+      "input": {
+        "html": "<!doctype html><html lang=\"fa\"><head><link rel=\"alternate\" hreflang=\"x-default\" href=\"/pond\"></head></html>",
+        "url": "https://example.test/pond"
+      },
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/hasSelfReference": false
+        }
       }
     },
     {
@@ -2681,6 +3115,282 @@
       },
       "input": {
         "html": "<!DOCTYPE html><html lang=\"en\"><head><meta charset=utf-8><title>Garden field notes</title></head><body><main><p>Dragonflies travel between pools.</p></main></body></html>"
+      }
+    },
+    {
+      "case_id": "i18n-hreflang-incoming-invalid.different-trailing-slash",
+      "rule_id": "i18n-hreflang-incoming-invalid",
+      "intent": "boundary",
+      "scenario": "An invalid annotation for the slash-suffixed page is not incoming to the unsuffixed page.",
+      "mode": "crawl",
+      "prerequisites": "Related pages must have been collected in a crawl.",
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/incomingCount": 0
+        },
+        "requests": {
+          "/fr/pond": {
+            "min": 1
+          }
+        }
+      },
+      "input": {
+        "route": "/en/pond",
+        "routes": {
+          "/en/pond": {
+            "status": 200,
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ],
+            "body": "<!DOCTYPE html><html lang=\"en\"><head><title>Pond observations</title><link rel=\"alternate\" hreflang=\"en\" href=\"{{origin}}/en/pond\"><link rel=\"alternate\" hreflang=\"fr\" href=\"{{origin}}/fr/pond\"></head><body><main><a href=\"/fr/pond\">Le bassin</a></main></body></html>"
+          },
+          "/fr/pond": {
+            "status": 200,
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ],
+            "body": "<!doctype html><html lang=\"fr\"><head><title>Étang</title><link rel=\"ALTERNATE\" hreflang=\"en_US\" href=\"{{origin}}/en/pond/\"></head></html>"
+          }
+        }
+      }
+    },
+    {
+      "case_id": "i18n-hreflang-incoming-invalid.case-insensitive-link-relation",
+      "rule_id": "i18n-hreflang-incoming-invalid",
+      "intent": "boundary",
+      "scenario": "An ASCII-case-insensitive alternate token still identifies an incoming annotation.",
+      "mode": "crawl",
+      "prerequisites": "Related pages must have been collected in a crawl.",
+      "expected": {
+        "status": "fail",
+        "advisory": false,
+        "evidence": {
+          "/details/incomingCount": 1,
+          "/details/invalid/0/source": "{{origin}}/fr/pond",
+          "/details/invalid/0/hreflang": "en_US"
+        },
+        "requests": {
+          "/fr/pond": {
+            "min": 1
+          }
+        }
+      },
+      "input": {
+        "route": "/en/pond",
+        "routes": {
+          "/en/pond": {
+            "status": 200,
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ],
+            "body": "<!DOCTYPE html><html lang=\"en\"><head><title>Pond observations</title><link rel=\"alternate\" hreflang=\"en\" href=\"{{origin}}/en/pond\"><link rel=\"alternate\" hreflang=\"fr\" href=\"{{origin}}/fr/pond\"></head><body><main><a href=\"/fr/pond\">Le bassin</a></main></body></html>"
+          },
+          "/fr/pond": {
+            "status": 200,
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ],
+            "body": "<!doctype html><html lang=\"fr\"><head><title>Étang</title><link rel=\"ALTERNATE\" hreflang=\"en_US\" href=\"{{origin}}/en/pond\"></head></html>"
+          }
+        }
+      }
+    },
+    {
+      "case_id": "i18n-hreflang-incoming-invalid.assigned-region",
+      "rule_id": "i18n-hreflang-incoming-invalid",
+      "intent": "boundary",
+      "scenario": "The crawl observes the exact region code en-GB on an incoming annotation.",
+      "mode": "crawl",
+      "prerequisites": "Related pages must have been collected in a crawl.",
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/incomingCount": 1
+        },
+        "requests": {
+          "/fr/pond": {
+            "min": 1
+          }
+        }
+      },
+      "input": {
+        "route": "/en/pond",
+        "routes": {
+          "/en/pond": {
+            "status": 200,
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ],
+            "body": "<!DOCTYPE html><html lang=\"en\"><head><title>Pond observations</title><link rel=\"alternate\" hreflang=\"en\" href=\"{{origin}}/en/pond\"><link rel=\"alternate\" hreflang=\"fr\" href=\"{{origin}}/fr/pond\"></head><body><main><a href=\"/fr/pond\">Le bassin</a></main></body></html>"
+          },
+          "/fr/pond": {
+            "status": 200,
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ],
+            "body": "<!doctype html><html lang=\"fr\"><head><title>Étang</title><link rel=\"ALTERNATE\" hreflang=\"en-GB\" href=\"{{origin}}/en/pond\"></head></html>"
+          }
+        }
+      }
+    },
+    {
+      "case_id": "i18n-hreflang-incoming-invalid.reserved-region",
+      "rule_id": "i18n-hreflang-incoming-invalid",
+      "intent": "boundary",
+      "scenario": "The crawl observes the exact region code en-UK on an incoming annotation.",
+      "mode": "crawl",
+      "prerequisites": "Related pages must have been collected in a crawl.",
+      "expected": {
+        "status": "fail",
+        "advisory": false,
+        "evidence": {
+          "/details/incomingCount": 1,
+          "/details/invalid/0/source": "{{origin}}/fr/pond",
+          "/details/invalid/0/hreflang": "en-UK"
+        },
+        "requests": {
+          "/fr/pond": {
+            "min": 1
+          }
+        }
+      },
+      "input": {
+        "route": "/en/pond",
+        "routes": {
+          "/en/pond": {
+            "status": 200,
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ],
+            "body": "<!DOCTYPE html><html lang=\"en\"><head><title>Pond observations</title><link rel=\"alternate\" hreflang=\"en\" href=\"{{origin}}/en/pond\"><link rel=\"alternate\" hreflang=\"fr\" href=\"{{origin}}/fr/pond\"></head><body><main><a href=\"/fr/pond\">Le bassin</a></main></body></html>"
+          },
+          "/fr/pond": {
+            "status": 200,
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ],
+            "body": "<!doctype html><html lang=\"fr\"><head><title>Étang</title><link rel=\"ALTERNATE\" hreflang=\"en-UK\" href=\"{{origin}}/en/pond\"></head></html>"
+          }
+        }
+      }
+    },
+    {
+      "case_id": "i18n-hreflang-incoming-invalid.assigned-script-and-region",
+      "rule_id": "i18n-hreflang-incoming-invalid",
+      "intent": "boundary",
+      "scenario": "An assigned script code can appear before an assigned region code.",
+      "mode": "crawl",
+      "prerequisites": "Related pages must have been collected in a crawl.",
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/incomingCount": 1
+        },
+        "requests": {
+          "/fr/pond": {
+            "min": 1
+          }
+        }
+      },
+      "input": {
+        "route": "/en/pond",
+        "routes": {
+          "/en/pond": {
+            "status": 200,
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ],
+            "body": "<!DOCTYPE html><html lang=\"en\"><head><title>Pond observations</title><link rel=\"alternate\" hreflang=\"en\" href=\"{{origin}}/en/pond\"><link rel=\"alternate\" hreflang=\"fr\" href=\"{{origin}}/fr/pond\"></head><body><main><a href=\"/fr/pond\">Le bassin</a></main></body></html>"
+          },
+          "/fr/pond": {
+            "status": 200,
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ],
+            "body": "<!doctype html><html lang=\"fr\"><head><title>Étang</title><link rel=\"ALTERNATE\" hreflang=\"zh-Hant-TW\" href=\"{{origin}}/en/pond\"></head></html>"
+          }
+        }
+      }
+    },
+    {
+      "case_id": "i18n-hreflang-incoming-invalid.unassigned-script",
+      "rule_id": "i18n-hreflang-incoming-invalid",
+      "intent": "boundary",
+      "scenario": "A valid-looking four-letter sequence is not automatically an assigned ISO 15924 script.",
+      "mode": "crawl",
+      "prerequisites": "Related pages must have been collected in a crawl.",
+      "expected": {
+        "status": "fail",
+        "advisory": false,
+        "evidence": {
+          "/details/incomingCount": 1,
+          "/details/invalid/0/source": "{{origin}}/fr/pond",
+          "/details/invalid/0/hreflang": "zh-Bbbb-TW"
+        },
+        "requests": {
+          "/fr/pond": {
+            "min": 1
+          }
+        }
+      },
+      "input": {
+        "route": "/en/pond",
+        "routes": {
+          "/en/pond": {
+            "status": 200,
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ],
+            "body": "<!DOCTYPE html><html lang=\"en\"><head><title>Pond observations</title><link rel=\"alternate\" hreflang=\"en\" href=\"{{origin}}/en/pond\"><link rel=\"alternate\" hreflang=\"fr\" href=\"{{origin}}/fr/pond\"></head><body><main><a href=\"/fr/pond\">Le bassin</a></main></body></html>"
+          },
+          "/fr/pond": {
+            "status": 200,
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ],
+            "body": "<!doctype html><html lang=\"fr\"><head><title>Étang</title><link rel=\"ALTERNATE\" hreflang=\"zh-Bbbb-TW\" href=\"{{origin}}/en/pond\"></head></html>"
+          }
+        }
       }
     }
   ]

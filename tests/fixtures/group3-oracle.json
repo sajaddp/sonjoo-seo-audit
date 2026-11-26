@@ -167,7 +167,8 @@
           "potentiallyBlockingCss": [],
           "asyncScripts": 0,
           "deferScripts": 0,
-          "moduleScripts": 0
+          "moduleScripts": 0,
+          "potentiallyBlockingCssCount": 0
         }
       },
       {
@@ -841,7 +842,7 @@
         "message": "No exposed secrets detected",
         "score": 100,
         "details": {
-          "patternsChecked": 25
+          "patternsChecked": 23
         }
       },
       {
@@ -1162,7 +1163,8 @@
           "potentiallyBlockingCss": [],
           "asyncScripts": 0,
           "deferScripts": 0,
-          "moduleScripts": 0
+          "moduleScripts": 0,
+          "potentiallyBlockingCssCount": 0
         }
       },
       {
@@ -1864,7 +1866,7 @@
         "message": "No exposed secrets detected",
         "score": 100,
         "details": {
-          "patternsChecked": 25
+          "patternsChecked": 23
         }
       },
       {
@@ -2202,7 +2204,8 @@
           "potentiallyBlockingCss": [],
           "asyncScripts": 0,
           "deferScripts": 0,
-          "moduleScripts": 0
+          "moduleScripts": 0,
+          "potentiallyBlockingCssCount": 0
         }
       },
       {
@@ -2968,7 +2971,7 @@
         "message": "No exposed secrets detected",
         "score": 100,
         "details": {
-          "patternsChecked": 25
+          "patternsChecked": 23
         }
       },
       {
@@ -3315,7 +3318,8 @@
           ],
           "asyncScripts": 0,
           "deferScripts": 0,
-          "moduleScripts": 0
+          "moduleScripts": 0,
+          "potentiallyBlockingCssCount": 1
         }
       },
       {
@@ -4520,7 +4524,8 @@
           "potentiallyBlockingCss": [],
           "asyncScripts": 0,
           "deferScripts": 0,
-          "moduleScripts": 0
+          "moduleScripts": 0,
+          "potentiallyBlockingCssCount": 0
         }
       },
       {
@@ -4636,7 +4641,8 @@
           "unsized": [
             "https://cdn.invalid/base.css"
           ]
-        }
+        },
+        "reason": "could-not-verify"
       },
       {
         "ruleId": "perf-minify-js",
@@ -5264,7 +5270,7 @@
         "message": "No exposed secrets detected",
         "score": 100,
         "details": {
-          "patternsChecked": 25
+          "patternsChecked": 23
         }
       },
       {
@@ -5608,7 +5614,8 @@
           ],
           "asyncScripts": 0,
           "deferScripts": 0,
-          "moduleScripts": 0
+          "moduleScripts": 0,
+          "potentiallyBlockingCssCount": 8
         }
       },
       {
@@ -6298,7 +6305,7 @@
         "message": "No exposed secrets detected",
         "score": 100,
         "details": {
-          "patternsChecked": 25
+          "patternsChecked": 23
         }
       },
       {
@@ -6615,7 +6622,8 @@
           "potentiallyBlockingCss": [],
           "asyncScripts": 0,
           "deferScripts": 0,
-          "moduleScripts": 0
+          "moduleScripts": 0,
+          "potentiallyBlockingCssCount": 0
         }
       },
       {
@@ -7289,7 +7297,7 @@
         "message": "No exposed secrets detected",
         "score": 100,
         "details": {
-          "patternsChecked": 25
+          "patternsChecked": 23
         }
       },
       {

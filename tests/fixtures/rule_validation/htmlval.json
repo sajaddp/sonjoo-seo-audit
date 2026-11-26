@@ -57,7 +57,16 @@
       "review": {
         "reviewer": "Integration review",
         "date": "2026-11-26",
-        "note": "Checked WHATWG preamble and legacy-compatible forms against the single-property removal and restoration, optional leading comment, and invalid name and system controls."
+        "note": "Checked WHATWG preamble and legacy-compatible forms against the single-property removal and restoration, optional leading comment, and invalid name and system controls.",
+        "case_ids": [
+          "htmlval-missing-doctype.after-comment",
+          "htmlval-missing-doctype.declared",
+          "htmlval-missing-doctype.legacy-compat",
+          "htmlval-missing-doctype.removed",
+          "htmlval-missing-doctype.restored",
+          "htmlval-missing-doctype.wrong-name",
+          "htmlval-missing-doctype.wrong-system"
+        ]
       }
     },
     {
@@ -111,7 +120,15 @@
       "review": {
         "reviewer": "Integration review",
         "date": "2026-11-26",
-        "note": "Checked the HTML encoding-declaration requirement separately from Sonjoo’s header-only recommendation. Reviewed parsed UTF-8, legacy pragma, header-only, blank, and absent markup."
+        "note": "Checked the HTML encoding-declaration requirement separately from Sonjoo’s header-only recommendation. Reviewed parsed UTF-8, legacy pragma, header-only, blank, and absent markup.",
+        "case_ids": [
+          "htmlval-missing-charset.empty-value",
+          "htmlval-missing-charset.header-only",
+          "htmlval-missing-charset.legacy-meta",
+          "htmlval-missing-charset.missing",
+          "htmlval-missing-charset.unrelated-pragma",
+          "htmlval-missing-charset.utf8-meta"
+        ]
       }
     },
     {
@@ -166,7 +183,13 @@
       "review": {
         "reviewer": "Integration review",
         "date": "2026-11-26",
-        "note": "Checked the metadata content model, explicit and omitted head tags, markup in raw script text, and the nested heading, div, and video defects."
+        "note": "Checked the metadata content model, explicit and omitted head tags, markup in raw script text, and the nested heading, div, and video defects.",
+        "case_ids": [
+          "htmlval-invalid-head.body-elements",
+          "htmlval-invalid-head.metadata",
+          "htmlval-invalid-head.optional-head-tags",
+          "htmlval-invalid-head.video-in-head"
+        ]
       }
     },
     {
@@ -221,7 +244,12 @@
       "review": {
         "reviewer": "Integration review",
         "date": "2026-11-26",
-        "note": "Checked the head-specific noscript content model and compared style fallback, invalid embedded image, and a permitted body noscript."
+        "note": "Checked the head-specific noscript content model and compared style fallback, invalid embedded image, and a permitted body noscript.",
+        "case_ids": [
+          "htmlval-noscript-in-head.body-image-in-head",
+          "htmlval-noscript-in-head.body-noscript",
+          "htmlval-noscript-in-head.metadata-fallback"
+        ]
       }
     },
     {
@@ -280,7 +308,14 @@
       "review": {
         "reviewer": "Integration review",
         "date": "2026-11-26",
-        "note": "Checked permitted head tag omission and the normal HTML document structure. Explicit source counts cover zero, one, and two head starts."
+        "note": "Checked permitted head tag omission and the normal HTML document structure. Explicit source counts cover zero, one, and two head starts.",
+        "case_ids": [
+          "htmlval-multiple-heads.count-0",
+          "htmlval-multiple-heads.count-1",
+          "htmlval-multiple-heads.count-2",
+          "htmlval-multiple-heads.one-head",
+          "htmlval-multiple-heads.two-heads"
+        ]
       }
     },
     {
@@ -338,7 +373,21 @@
       "review": {
         "reviewer": "Integration review",
         "date": "2026-11-26",
-        "note": "Checked the current Googlebot guidance and independently counted the test bytes. Sonjoo’s three explicit size cutoffs exercise adjacent values with multilingual UTF-8 coverage."
+        "note": "Checked the current Googlebot guidance and independently counted the test bytes. Sonjoo’s three explicit size cutoffs exercise adjacent values with multilingual UTF-8 coverage.",
+        "case_ids": [
+          "htmlval-size-limit.bytes-2097151",
+          "htmlval-size-limit.bytes-2097152",
+          "htmlval-size-limit.bytes-2097153",
+          "htmlval-size-limit.bytes-255999",
+          "htmlval-size-limit.bytes-256000",
+          "htmlval-size-limit.bytes-256001",
+          "htmlval-size-limit.bytes-511999",
+          "htmlval-size-limit.bytes-512000",
+          "htmlval-size-limit.bytes-512001",
+          "htmlval-size-limit.delivery-budget-warning",
+          "htmlval-size-limit.large-source",
+          "htmlval-size-limit.multilingual-size"
+        ]
       }
     },
     {
@@ -382,7 +431,11 @@
       "review": {
         "reviewer": "Integration review",
         "date": "2026-11-26",
-        "note": "Reviewed the product editorial heuristic against a placeholder mutation and multilingual clean text. The rule reports matched phrases without a ranking claim."
+        "note": "Reviewed the product editorial heuristic against a placeholder mutation and multilingual clean text. The rule reports matched phrases without a ranking claim.",
+        "case_ids": [
+          "htmlval-lorem-ipsum.field-notes",
+          "htmlval-lorem-ipsum.published-dummy"
+        ]
       }
     },
     {
@@ -441,7 +494,15 @@
       "review": {
         "reviewer": "Integration review",
         "date": "2026-11-26",
-        "note": "Checked WHATWG document title cardinality and SVG vs HTML namespace. Source fixtures exercise the zero/one/two range, conflicting titles, and SVG and MathML controls."
+        "note": "Checked WHATWG document title cardinality and SVG vs HTML namespace. Source fixtures exercise the zero/one/two range, conflicting titles, and SVG and MathML controls.",
+        "case_ids": [
+          "htmlval-multiple-titles.conflicting-document-titles",
+          "htmlval-multiple-titles.count-0",
+          "htmlval-multiple-titles.count-1",
+          "htmlval-multiple-titles.count-2",
+          "htmlval-multiple-titles.document-and-svg",
+          "htmlval-multiple-titles.mathml-namespace"
+        ]
       }
     },
     {
@@ -494,7 +555,14 @@
       "review": {
         "reviewer": "Integration review",
         "date": "2026-11-26",
-        "note": "Checked WHATWG case-insensitive description metadata and cardinality. Reviewed omission, one declaration, duplicate identical values, and conflicting mixed-case declarations."
+        "note": "Checked WHATWG case-insensitive description metadata and cardinality. Reviewed omission, one declaration, duplicate identical values, and conflicting mixed-case declarations.",
+        "case_ids": [
+          "htmlval-multiple-descriptions.count-0",
+          "htmlval-multiple-descriptions.count-1",
+          "htmlval-multiple-descriptions.count-2",
+          "htmlval-multiple-descriptions.mixed-case-descriptions",
+          "htmlval-multiple-descriptions.one-description"
+        ]
       }
     },
     {
@@ -547,7 +615,14 @@
       "review": {
         "reviewer": "Integration review",
         "date": "2026-11-26",
-        "note": "Checked the title metadata content model and separately reviewed an omitted title, SVG and MathML title controls, and an HTML title outside the head."
+        "note": "Checked the title metadata content model and separately reviewed an omitted title, SVG and MathML title controls, and an HTML title outside the head.",
+        "case_ids": [
+          "htmlval-title-outside-head.absent",
+          "htmlval-title-outside-head.head-and-svg",
+          "htmlval-title-outside-head.html-inside-svg",
+          "htmlval-title-outside-head.mathml-namespace",
+          "htmlval-title-outside-head.misplaced"
+        ]
       }
     },
     {
@@ -604,7 +679,15 @@
       "review": {
         "reviewer": "Integration review",
         "date": "2026-11-26",
-        "note": "Checked WHATWG base href requirements and the separately described Sonjoo duplicate policy. Reviewed relative, absent, empty, prohibited-scheme, identical, and conflicting values."
+        "note": "Checked WHATWG base href requirements and the separately described Sonjoo duplicate policy. Reviewed relative, absent, empty, prohibited-scheme, identical, and conflicting values.",
+        "case_ids": [
+          "htmlval-base-url.conflicting",
+          "htmlval-base-url.empty",
+          "htmlval-base-url.identical",
+          "htmlval-base-url.omitted",
+          "htmlval-base-url.relative",
+          "htmlval-base-url.wrong-protocol"
+        ]
       }
     },
     {
@@ -660,7 +743,13 @@
       "review": {
         "reviewer": "Integration review",
         "date": "2026-11-26",
-        "note": "Checked HTML document order and optional tags. Source examples isolate leading comments, repeated bodies, bodies preceding the root, and text before an explicit head."
+        "note": "Checked HTML document order and optional tags. Source examples isolate leading comments, repeated bodies, bodies preceding the root, and text before an explicit head.",
+        "case_ids": [
+          "htmlval-body-structure.body-before-html",
+          "htmlval-body-structure.body-duplicate",
+          "htmlval-body-structure.comment-before-head",
+          "htmlval-body-structure.text-before-head"
+        ]
       }
     }
   ],

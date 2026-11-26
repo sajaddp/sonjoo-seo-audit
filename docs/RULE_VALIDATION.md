@@ -333,11 +333,11 @@ default. Review `summary.json` for each rule's missing requirements, known
 gaps, and case diagnostics. A fast run omits the Chromium artifact by design
 and cannot establish complete coverage.
 
-The current lab has executable cases for every registered rule. Approval is
-tracked per rule. The transport still needs to expose certificate expiry,
-negotiated TLS version, and negotiated HTTP/2 so the lab can verify those
-measurements. Header signals such as HSTS and `Alt-Svc` do not establish
-these transport facts. The P0 milestone remains open.
+The lab has executable cases for every registered rule. Approval is tracked
+per rule. For HTTPS, the guarded transport can observe the verified leaf
+certificate expiry, negotiated TLS version, and selected ALPN protocol. The
+lab exercises these measurements with a scoped loopback CA. HSTS and
+`Alt-Svc` remain header observations with their own evidence.
 
 ## 9. Implementation milestones
 
