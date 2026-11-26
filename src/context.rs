@@ -407,37 +407,72 @@ impl Context {
         self.url.join(h).ok()
     }
     pub fn body_text(&self) -> String {
-        self.visible_text(false)
+        let selector =
+            Selector::parse("script,style,noscript,template:not([shadowrootmode])").unwrap();
+        normalize_whitespace(&self.visible_text(&selector, false))
     }
     pub fn main_text(&self) -> String {
-        self.visible_text(true)
-    }
-    fn visible_text(&self, main: bool) -> String {
-        let exclusions = if main {
+        static EXCLUDED: std::sync::LazyLock<Selector> = std::sync::LazyLock::new(|| {
+            Selector::parse(
             "script,style,noscript,nav,footer,header,aside,[role=navigation],[role=banner],[role=contentinfo],[aria-hidden=true],.nav,.navigation,.footer,.header,.sidebar"
-        } else {
-            "script,style,noscript,template:not([shadowrootmode])"
-        };
-        let selector = Selector::parse(exclusions).unwrap();
+        ).unwrap()
+        });
+        self.visible_text(&EXCLUDED, false)
+    }
+    pub(crate) fn main_text_with_block_boundaries(&self) -> String {
+        static EXCLUDED: std::sync::LazyLock<Selector> = std::sync::LazyLock::new(|| {
+            Selector::parse(
+            "script,style,noscript,template,nav,footer,header,aside,[hidden],[role=navigation],[role=banner],[role=contentinfo],[aria-hidden=true],.nav,.navigation,.footer,.header,.sidebar"
+        ).unwrap()
+        });
+        self.text_with_block_boundaries(&EXCLUDED)
+    }
+    pub(crate) fn text_with_block_boundaries(&self, excluded: &Selector) -> String {
+        self.visible_text(excluded, true)
+    }
+    fn visible_text(&self, excluded: &Selector, break_blocks: bool) -> String {
+        static BLOCKS: std::sync::LazyLock<Selector> = std::sync::LazyLock::new(|| {
+            Selector::parse(
+            "address,article,aside,blockquote,caption,dd,details,div,dt,figcaption,figure,footer,form,h1,h2,h3,h4,h5,h6,header,li,main,nav,p,pre,section,summary,td,th"
+        ).unwrap()
+        });
         let mut out = String::new();
         for body in self.select("body") {
-            for n in body.descendants() {
-                if let Some(t) = n.value().as_text() {
-                    if n.ancestors()
-                        .filter_map(ElementRef::wrap)
-                        .any(|e| e.value().name() != "body" && selector.matches(&e))
-                    {
-                        continue;
-                    }
-                    out.push_str(t);
+            if break_blocks
+                && (body.value().attr("hidden").is_some()
+                    || body.value().attr("aria-hidden") == Some("true"))
+            {
+                continue;
+            }
+            let mut previous = body.id();
+            for node in body.descendants() {
+                let text = node.value().as_text();
+                let line_break = break_blocks
+                    && ElementRef::wrap(node).is_some_and(|e| e.value().name() == "br");
+                if text.is_none() && !line_break {
+                    continue;
                 }
+                let mut ancestors = node.ancestors().filter_map(ElementRef::wrap);
+                let mut block = None;
+                if ancestors.any(|e| {
+                    if break_blocks && block.is_none() && BLOCKS.matches(&e) {
+                        block = Some(e.id());
+                    }
+                    e.id() != body.id() && excluded.matches(&e)
+                }) {
+                    continue;
+                }
+                let block = block.unwrap_or(body.id());
+                if line_break || block != previous {
+                    out.push(' ');
+                }
+                if let Some(text) = text {
+                    out.push_str(text);
+                }
+                previous = block;
             }
         }
-        if main {
-            out.trim().to_string()
-        } else {
-            normalize_whitespace(&out)
-        }
+        out.trim().to_owned()
     }
     pub fn fetch_raw_head(&self, u: &str) -> Result<FetchedPage> {
         self.fetcher.fetch_raw_head(u)
@@ -607,8 +642,8 @@ mod transport_audit_tests {
         assert_eq!(c.links[0].href, "ftp://files.example.com/pub");
         assert!(c.links[0].is_no_follow);
         assert!(c.links[0].in_chrome);
-        // Upstream removes matching descendants from a cloned body; not the body itself.
         assert_eq!(c.main_text(), "EmailActionArticle");
+        assert_eq!(c.main_text_with_block_boundaries(), "EmailAction Article");
     }
 }
 

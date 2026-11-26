@@ -2,22 +2,10 @@
 
 ## P2 — Opportunities for the local edition
 
-- [ ] Replace ASCII-only word counting with Unicode-aware tokenization across
-  word count, site-relative thin-content detection, and keyword density.
-  Test Persian half-spaces, Cyrillic, and accented Latin text. Mark readability
-  unmeasured for unsupported languages or insufficient samples.
-- [ ] Make schema-to-content comparison entity-aware. Compare only fields that
-  should be visible for the page's primary entity. Test an article that also
-  declares publisher metadata and an article with a genuinely mismatched headline.
-- [ ] Use the browser-observed LCP element for image-hint findings when available.
-  Label any HTML-only estimate and keep it advisory. Test an author avatar that
-  appears before the actual cover image in the DOM.
-- [ ] Add optional local crawl schedules for saved sites. Record the schedule,
-  prevent overlapping runs for one site, and surface missed runs and regressions
-  in history.
-- [ ] Support large, resumable crawls with a disk-backed frontier. Verify a local
-  crawl above 1,000 URLs can stop and resume without losing completed URLs or
-  duplicating requests for completed pages.
+- [ ] Support resumable crawls with a disk-backed frontier within the
+  10,000-page maximum crawl budget. Verify a 10,000-page local crawl can stop
+  and resume without losing durably completed URLs or duplicating their page
+  collection requests.
 - [ ] Add light and dark dashboard themes with a system preference default and
   a manual override. Check contrast and keyboard focus in both themes.
 

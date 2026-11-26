@@ -1372,3 +1372,118 @@ fn explicit_request_headers_replace_defaults_instead_of_duplicating_them() {
         .unwrap();
     assert_eq!(server.requests.lock().unwrap().len(), 1);
 }
+
+#[test]
+fn interrupted_large_crawl_resumes_without_refetching_completed_pages() {
+    use serde_json::json;
+    use sonjoo::{
+        config, crawl_store,
+        engine::{self, AuditOptions},
+    };
+
+    const PAGE_COUNT: usize = 1105;
+    let links = (1..PAGE_COUNT)
+        .map(|i| format!("<a href='/page/{i}'>Page {i}</a>"))
+        .collect::<String>();
+    let site = Server::new(move |req| match req.path.as_str() {
+        "/" => Response::html(format!(
+            "<!doctype html><title>Site index</title><main>{links}</main>"
+        )),
+        "/robots.txt" => Response::new(200, "User-agent: *\n").header("Content-Type", "text/plain"),
+        path if path.starts_with("/page/") => Response::html(format!(
+            "<!doctype html><title>{path}</title><main>Completed document.</main>"
+        )),
+        _ => Response::new(404, ""),
+    });
+    let directory = std::env::temp_dir().join(format!("sonjoo-frontier-{}", sonjoo::storage::id()));
+    let opts = AuditOptions {
+        url: site.url("/"),
+        crawl: true,
+        max_pages: PAGE_COUNT,
+        concurrency: 3,
+        ..Default::default()
+    };
+    let settings = config::merge_configs(
+        &config::default_config(),
+        &json!({
+            "crawler":{"max_pages":PAGE_COUNT,"delay_ms":0,"per_host_delay_ms":0,"per_host_concurrency":3},
+        }),
+    );
+    let journal = crawl_store::CrawlJournal::create(Some(&directory), &opts, &settings).unwrap();
+    let id = journal.id().to_owned();
+    assert!(crawl_store::CrawlJournal::resume(Some(&directory), &id).is_err());
+    let cancel = Arc::new(AtomicBool::new(false));
+    let stopped = engine::collect_pages_with_journal(
+        &opts,
+        &settings,
+        cancel.clone(),
+        Some(&journal),
+        |update| {
+            if update["crawl"]["crawled"].as_u64().unwrap_or_default() >= 22 {
+                cancel.store(true, Ordering::Relaxed);
+            }
+        },
+    );
+    let error = stopped.err().expect("the first crawl should stop");
+    assert!(error.to_string().starts_with("aborted:"), "{error}");
+    drop(journal);
+
+    let database =
+        rusqlite::Connection::open(directory.join(format!(".sonjoo/crawls/{id}.sqlite"))).unwrap();
+    let mut query = database
+        .prepare("SELECT url FROM completed ORDER BY rowid")
+        .unwrap();
+    let completed = query
+        .query_map([], |r| r.get::<_, String>(0))
+        .unwrap()
+        .collect::<rusqlite::Result<Vec<_>>>()
+        .unwrap();
+    assert!((22..PAGE_COUNT).contains(&completed.len()));
+    let counts = completed
+        .iter()
+        .map(|url| {
+            let path = Url::parse(url).unwrap().path().to_owned();
+            let count = site.count(&path);
+            (path, count)
+        })
+        .collect::<Vec<_>>();
+    drop(query);
+    drop(database);
+
+    let journal = crawl_store::CrawlJournal::resume(Some(&directory), &id).unwrap();
+    let (saved_opts, saved_config) = journal.profile().unwrap();
+    let outcome = engine::collect_pages_with_journal(
+        &saved_opts,
+        &saved_config,
+        Arc::new(AtomicBool::new(false)),
+        Some(&journal),
+        |_| {},
+    )
+    .unwrap();
+    assert_eq!(outcome.pages.len(), PAGE_COUNT);
+    assert_eq!(outcome.attempted, PAGE_COUNT);
+    assert_eq!(outcome.failures, 0);
+    assert_eq!(
+        outcome
+            .pages
+            .iter()
+            .map(|page| page.url.as_str())
+            .collect::<std::collections::HashSet<_>>()
+            .len(),
+        PAGE_COUNT
+    );
+    for (path, count) in counts {
+        assert_eq!(site.count(&path), count, "refetched completed URL {path}");
+    }
+    let saved = crawl_store::save_journal_snapshot(
+        &journal,
+        &saved_opts,
+        &outcome,
+        &saved_config,
+        Some(&directory),
+    )
+    .unwrap();
+    assert_eq!(saved.file_stem().unwrap().to_str().unwrap(), id);
+    drop(journal);
+    let _ = std::fs::remove_dir_all(directory);
+}

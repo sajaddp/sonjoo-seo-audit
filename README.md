@@ -38,6 +38,8 @@ Use **Crawl Explorer** to filter URLs by status, indexability, canonical target,
 
 Open **Reports** to see saved audits and the score history for each domain. Compare two saved audits to see which findings changed. Compare two saved crawls to see added and removed URLs and changes in status, canonical targets, and indexability.
 
+To repeat a website crawl, open a saved report and choose **Schedule this crawl**. Set it to run daily or weekly while Sonjoo is open. Under **Reports → Scheduled crawls**, change the frequency, pause a schedule, or review missed runs and regressions between comparable reports.
+
 | Export | Use it for |
 | --- | --- |
 | HTML | Open or share a report offline |
@@ -72,6 +74,16 @@ sonjoo audit https://example.com --crawl --max-pages 10 --no-save \
 ```
 
 Run `sonjoo init --yes` to create a `sonjoo.toml` file for crawl limits, rule overrides, and CI thresholds. Run `sonjoo explain core-title-present` to see how an individual rule works.
+
+For a large crawl you may need to stop and continue later. Keep the crawl ID printed at startup and run these commands from the same directory. You can increase the page limit when resuming.
+
+```sh
+sonjoo crawl https://example.com --max-pages 2000
+sonjoo crawl --resume <crawl-id>
+sonjoo analyze <crawl-id>
+```
+
+If you set `--output` when starting the crawl, pass the same directory when resuming and run `sonjoo analyze` from that directory. Sonjoo saves completed pages as it crawls, so resuming continues from the remaining URLs.
 
 ## Use audit reports with an AI assistant
 

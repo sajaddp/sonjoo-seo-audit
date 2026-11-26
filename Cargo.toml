@@ -35,9 +35,11 @@ tokio-util = { version = "0.7", features = ["io"] }
 async-compression = { version = "0.4", features = ["tokio", "gzip", "brotli", "zlib", "deflate"] }
 futures-util = "0.3"
 unicode-width = "0.2"
+unicode-segmentation = "1.13"
 
 icu_collator = "2"
 icu_locale = "2"
+icu_normalizer = "2"
 csv = "1"
 
 [dev-dependencies]

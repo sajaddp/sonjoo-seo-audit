@@ -146,6 +146,24 @@
           <p id="coverage" class="coverage" hidden></p>
         </div>
       </div>
+      <details id="report-schedule" class="schedule-tools report-schedule" hidden>
+        <summary>Schedule this crawl</summary>
+        <div>
+          <p id="report-schedule-hint">Sonjoo saves a new report after each scheduled crawl. It must be running at the scheduled time.</p>
+          <form id="schedule-form" aria-describedby="report-schedule-hint">
+            <div class="filter-control">
+              <label for="schedule-interval">Repeat</label>
+              <select id="schedule-interval" name="intervalHours">
+                <option value="24">Daily</option>
+                <option value="168">Weekly</option>
+              </select>
+            </div>
+            <button class="primary" type="submit">Create schedule</button>
+            <a href="/history#crawl-schedules">Manage schedules</a>
+          </form>
+          <p id="report-schedule-status" class="schedule-feedback" role="status"></p>
+        </div>
+      </details>
       <div class="report-workspace">
         <nav class="report-rail" id="report-rail" aria-label="Report sections">
           <a href="#report" aria-current="location">Overview</a>
@@ -326,6 +344,12 @@
           </div>
         </section>
       </div>
+      <section class="schedule-tools history-schedules" id="crawl-schedules" aria-labelledby="crawl-schedules-title">
+        <h2 id="crawl-schedules-title" tabindex="-1">Scheduled crawls</h2>
+        <p>Runs start while Sonjoo is open. Runs delayed by five minutes or more are recorded as missed.</p>
+        <p id="schedule-history-status" class="schedule-feedback" role="status">Loading schedules…</p>
+        <div id="schedule-items"></div>
+      </section>
     </section>
     <section id="report-unavailable" class="missing-report" aria-labelledby="unavailable-title" hidden>
       <img src="/images/history-whiteboard.webp" width="220" height="128" class="missing-art" alt="">

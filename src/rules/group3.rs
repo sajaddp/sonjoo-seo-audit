@@ -2504,6 +2504,32 @@ fn render_blocking(c: &Context) -> Value {
     )
 }
 fn lcp_hints(c: &Context) -> Value {
+    const ID: &str = "perf-lcp-hints";
+    if let Some(observed) = c
+        .cwv
+        .as_ref()
+        .and_then(|metrics| metrics.get("lcpCandidate"))
+        .filter(|candidate| candidate.is_object())
+    {
+        let details = json!({"source":"browser-observed","candidate":observed});
+        return match observed["type"].as_str() {
+            Some("image" | "video-poster" | "background-image") if observed["src"].is_string() => {
+                evaluate_lcp_hints(observed, details)
+            }
+            Some("text" | "video-frame") => not_measured(
+                ID,
+                "The browser observed an LCP element without an image resource to optimize",
+                details,
+                "not-applicable",
+            ),
+            _ => not_measured(
+                ID,
+                "The browser did not expose an external LCP image resource",
+                details,
+                "could-not-verify",
+            ),
+        };
+    }
     let preloads: Vec<_> = c
         .select("link[rel=\"preload\"][as=\"image\"]")
         .iter()
@@ -2562,54 +2588,49 @@ fn lcp_hints(c: &Context) -> Value {
             found = Some(candidate(*e, "video[poster]", "video-poster"));
         }
     }
-    let opt = !preloads.is_empty()
-        || found
-            .as_ref()
-            .is_some_and(|v| v["hasFetchPriority"] == true);
-    let d = json!({"candidate":found,"preloadedImages":preloads.iter().take(5).collect::<Vec<_>>(),"hasAnyOptimization":opt});
-    let Some(f) = found else {
-        return pass(
-            "perf-lcp-hints",
-            if preloads.is_empty() {
-                "No clear LCP image candidate detected".into()
-            } else {
-                format!("{} image(s) preloaded", preloads.len())
-            },
-            d,
+    let details = json!({
+        "source":"html-estimate","candidate":found,
+        "preloadedImages":preloads.iter().take(5).collect::<Vec<_>>()
+    });
+    let Some(candidate) = found else {
+        return not_measured(
+            ID,
+            "No LCP image could be estimated from the HTML",
+            details,
+            "needs-render",
         );
     };
-    let e = f["element"].as_str().unwrap_or("");
-    if f["isLazyLoaded"] == true {
+    let mut result = evaluate_lcp_hints(&candidate, details);
+    result["advisory"] = json!(true);
+    result["message"] = json!(format!(
+        "HTML estimate · {}. Render the page to verify its LCP element.",
+        result["message"].as_str().unwrap_or_default()
+    ));
+    result
+}
+
+fn evaluate_lcp_hints(candidate: &Value, details: Value) -> Value {
+    const ID: &str = "perf-lcp-hints";
+    let element = candidate["element"].as_str().unwrap_or("image");
+    if candidate["isLazyLoaded"] == true {
         return fail(
-            "perf-lcp-hints",
-            format!("LCP candidate ({e}) has loading=\"lazy\" - this severely impacts LCP"),
-            d,
+            ID,
+            format!("LCP image ({element}) uses lazy loading"),
+            details,
         );
     }
-    let p = f["hasPreload"] == true;
-    let h = f["hasFetchPriority"] == true;
-    let issue = if !p && !h {
-        Some("no preload or fetchpriority")
-    } else if !p {
-        Some("missing preload")
-    } else if !h {
-        Some("missing fetchpriority=\"high\"")
-    } else {
-        None
-    };
-    if let Some(issue) = issue {
-        warn(
-            "perf-lcp-hints",
-            format!("LCP candidate ({e}) could be optimized: {issue}"),
-            d,
-        )
-    } else {
-        pass(
-            "perf-lcp-hints",
-            format!("LCP candidate ({e}) is optimized with preload and fetchpriority"),
-            d,
-        )
+    if candidate["hasPreload"] != true && candidate["hasFetchPriority"] != true {
+        return warn(
+            ID,
+            format!("LCP image ({element}) has no matching image preload or high fetch priority"),
+            details,
+        );
     }
+    pass(
+        ID,
+        format!("LCP image ({element}) has a matching preload or high fetch priority"),
+        details,
+    )
 }
 fn unsized_reason(n: usize, noun: &str) -> String {
     format!("{n} {noun}(s) were served without a content-length header (chunked or HTTP/2 framing), so their size could not be read")

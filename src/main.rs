@@ -97,8 +97,12 @@ struct AuditArgs {
 enum Commands {
     /// Fetch and store crawl pages without running audit rules
     Crawl {
-        url: String,
-        #[arg(short='m',long,value_parser=clap::value_parser!(u16).range(1..=1000))]
+        #[arg(required_unless_present = "resume", conflicts_with = "resume")]
+        url: Option<String>,
+        /// Resume a saved crawl using its existing URL and settings.
+        #[arg(long, value_name = "CRAWL_ID")]
+        resume: Option<String>,
+        #[arg(short='m',long,value_parser=clap::value_parser!(u16).range(1..=10000))]
         max_pages: Option<u16>,
         #[arg(long)]
         output: Option<PathBuf>,
@@ -584,29 +588,64 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
         }
         Commands::Crawl {
             url,
+            resume,
             max_pages,
             output,
             verbose,
         } => {
-            let overrides = max_pages
-                .map(|n| json!({"crawler":{"max_pages":n}}))
-                .unwrap_or_else(|| json!({}));
-            let config = loaded(None, &overrides, &[])?.config;
-            let mut opts = audit_options(url, &config);
-            opts.crawl = true;
+            let output = output.as_deref();
+            let (journal, opts, config) = if let Some(id) = resume {
+                let journal = crawl_store::CrawlJournal::resume(output, &id)?;
+                let (mut opts, mut config) = journal.profile()?;
+                if let Some(max_pages) = max_pages.map(usize::from) {
+                    if max_pages < opts.max_pages {
+                        bail!(
+                            "The resumed crawl's page limit must be at least {}",
+                            opts.max_pages
+                        );
+                    }
+                    opts.max_pages = max_pages;
+                    config["crawler"]["max_pages"] = json!(max_pages);
+                    journal.update_profile(&opts, &config)?;
+                }
+                (journal, opts, config)
+            } else {
+                let overrides = max_pages
+                    .map(|n| json!({"crawler":{"max_pages":n}}))
+                    .unwrap_or_else(|| json!({}));
+                let config = loaded(None, &overrides, &[])?.config;
+                let url = sonjoo::context::validate_url(&url.expect("URL required by CLI"))?;
+                let mut opts = audit_options(url.into(), &config);
+                opts.crawl = true;
+                opts.validate()?;
+                let journal = crawl_store::CrawlJournal::create(output, &opts, &config)?;
+                (journal, opts, config)
+            };
+            let id = journal.id();
             println!(
-                "Starting crawl...\n  URL: {}\n  Max pages: {}\n",
+                "Starting crawl...\n  URL: {}\n  Max pages: {}\n  Crawl ID: {id}\n  Resume with: sonjoo crawl --resume {id}",
                 opts.url, opts.max_pages
             );
+            if let Some(directory) = output {
+                println!("  Use the same --output directory: {}", directory.display());
+            }
             let started = std::time::Instant::now();
-            let collected = engine::collect_pages_configured(&opts, &config, cancel, |state| {
-                if verbose {
-                    eprintln!("{state}")
-                }
-            })?;
-            let (id, _) =
-                crawl_store::save_with_config(&opts, &collected, &config, output.as_deref())?;
-            println!("\nCrawl complete!\n  Pages crawled: {}\n  Errors: {}\n  Duration: {:.1}s\n  Crawl ID: {id}\n\nRun analysis with:\n  sonjoo analyze {id}\n",collected.pages.len(),collected.failures,started.elapsed().as_secs_f64());
+            let collected = engine::collect_pages_with_journal(
+                &opts,
+                &config,
+                cancel,
+                Some(&journal),
+                |state| {
+                    if verbose {
+                        eprintln!("{state}")
+                    }
+                },
+            )?;
+            crawl_store::save_journal_snapshot(&journal, &opts, &collected, &config, output)?;
+            println!("\nCrawl complete!\n  Pages crawled: {}\n  Errors: {}\n  Duration: {:.1}s\n  Crawl ID: {id}\n\nRun analysis with:\n  sonjoo analyze {id}",collected.pages.len(),collected.failures,started.elapsed().as_secs_f64());
+            if let Some(directory) = output {
+                println!("  Run from the output directory: {}", directory.display());
+            }
             Ok(0)
         }
         Commands::Analyze {
