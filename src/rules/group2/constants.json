@@ -1,0 +1,1787 @@
+{
+  "eeat/about-page.ts": {
+    "ABOUT_PATTERNS": {
+      "linkText": [
+        {
+          "regex": "^about\\s*us$",
+          "flags": "i"
+        },
+        {
+          "regex": "^about$",
+          "flags": "i"
+        },
+        {
+          "regex": "^about\\s+the\\s+(company|team|author)",
+          "flags": "i"
+        },
+        {
+          "regex": "^who\\s+we\\s+are$",
+          "flags": "i"
+        },
+        {
+          "regex": "^our\\s+(story|mission|team|company)$",
+          "flags": "i"
+        },
+        {
+          "regex": "^meet\\s+the\\s+team$",
+          "flags": "i"
+        },
+        {
+          "regex": "^\\u00fcber\\s*uns$",
+          "flags": "i"
+        },
+        {
+          "regex": "^qui\\s+sommes[-\\s]nous$",
+          "flags": "i"
+        },
+        {
+          "regex": "^sobre\\s+nosotros$",
+          "flags": "i"
+        },
+        {
+          "regex": "^chi\\s+siamo$",
+          "flags": "i"
+        }
+      ],
+      "urlPaths": [
+        {
+          "regex": "\\/about[-_]?us\\/?$",
+          "flags": "i"
+        },
+        {
+          "regex": "\\/about\\/?$",
+          "flags": "i"
+        },
+        {
+          "regex": "\\/company\\/?$",
+          "flags": "i"
+        },
+        {
+          "regex": "\\/who[-_]?we[-_]?are\\/?$",
+          "flags": "i"
+        },
+        {
+          "regex": "\\/our[-_]?(story|team|mission)\\/?$",
+          "flags": "i"
+        },
+        {
+          "regex": "\\/meet[-_]?the[-_]?team\\/?$",
+          "flags": "i"
+        }
+      ]
+    }
+  },
+  "eeat/affiliate-disclosure.ts": {
+    "AFFILIATE_PATTERNS": {
+      "urlParams": [
+        {
+          "regex": "[?&](ref|affiliate|aff|partner|tracking|tag|aid|pid|clickid)=",
+          "flags": "i"
+        },
+        {
+          "regex": "[?&]utm_source=(affiliate|partner)",
+          "flags": "i"
+        }
+      ],
+      "networks": [
+        {
+          "regex": "amazon\\.\\w+\\/.*[?&]tag=",
+          "flags": "i"
+        },
+        {
+          "regex": "shareasale\\.com",
+          "flags": "i"
+        },
+        {
+          "regex": "commission[-_]?junction|cj\\.com",
+          "flags": "i"
+        },
+        {
+          "regex": "rakuten(marketing|advertising)?",
+          "flags": "i"
+        },
+        {
+          "regex": "awin\\d*\\.com",
+          "flags": "i"
+        },
+        {
+          "regex": "impact\\.com",
+          "flags": "i"
+        },
+        {
+          "regex": "partnerize\\.com",
+          "flags": "i"
+        },
+        {
+          "regex": "flexoffers\\.com",
+          "flags": "i"
+        },
+        {
+          "regex": "clickbank\\.(com|net)",
+          "flags": "i"
+        },
+        {
+          "regex": "avantlink\\.com",
+          "flags": "i"
+        },
+        {
+          "regex": "pepperjam\\.com",
+          "flags": "i"
+        },
+        {
+          "regex": "linksynergy",
+          "flags": "i"
+        },
+        {
+          "regex": "viglink|sovrn",
+          "flags": "i"
+        },
+        {
+          "regex": "skimlinks",
+          "flags": "i"
+        }
+      ],
+      "selectors": [
+        "a[rel*=\"sponsored\"]",
+        "a[rel*=\"nofollow\"][href*=\"amazon\"]",
+        "a[class*=\"affiliate\"]",
+        "a[class*=\"partner-link\"]",
+        "a[data-affiliate]",
+        "a[data-tracking]"
+      ]
+    },
+    "DISCLOSURE_PATTERNS": {
+      "explicit": [
+        {
+          "regex": "affiliate\\s*(link|disclosure|commission)",
+          "flags": "i"
+        },
+        {
+          "regex": "we\\s*(may\\s+)?(earn|receive)\\s*(a\\s+)?commission",
+          "flags": "i"
+        },
+        {
+          "regex": "paid\\s*(partnership|promotion|sponsorship)",
+          "flags": "i"
+        },
+        {
+          "regex": "sponsored\\s*(content|post|by)",
+          "flags": "i"
+        },
+        {
+          "regex": "this\\s+(post|article|page)\\s+(contains?|includes?)\\s+affiliate",
+          "flags": "i"
+        },
+        {
+          "regex": "commission\\s+at\\s+no\\s+(extra|additional)\\s+cost",
+          "flags": "i"
+        },
+        {
+          "regex": "partner\\s+(links?|program)",
+          "flags": "i"
+        },
+        {
+          "regex": "advertising\\s*disclosure",
+          "flags": "i"
+        },
+        {
+          "regex": "material\\s+connection",
+          "flags": "i"
+        },
+        {
+          "regex": "compensated\\s+for\\s+(clicks?|purchases?|referrals?)",
+          "flags": "i"
+        }
+      ],
+      "ftcCompliant": [
+        {
+          "regex": "ftc\\s*(guidelines?|disclosure|complian)",
+          "flags": "i"
+        },
+        {
+          "regex": "federal\\s*trade\\s*commission",
+          "flags": "i"
+        },
+        {
+          "regex": "16\\s*cfr\\s*255",
+          "flags": "i"
+        }
+      ]
+    },
+    "DISCLOSURE_LOCATIONS": [
+      ".disclosure",
+      ".affiliate-disclosure",
+      ".sponsored-disclosure",
+      ".ftc-disclosure",
+      "[class*=\"disclosure\"]",
+      "[id*=\"disclosure\"]",
+      ".notice",
+      ".disclaimer",
+      "aside"
+    ]
+  },
+  "eeat/author-expertise.ts": {
+    "CREDENTIAL_PATTERNS": [
+      {
+        "regex": "\\b(M\\.?D\\.?|D\\.?O\\.?|Ph\\.?D\\.?|Pharm\\.?D\\.?|D\\.?N\\.?P\\.?|R\\.?N\\.?|N\\.?P\\.?|P\\.?A\\.?-C)\\b",
+        "flags": "g"
+      },
+      {
+        "regex": "\\b(Board[-\\s]?Certified|Licensed\\s+\\w+|Registered\\s+\\w+)\\b",
+        "flags": "gi"
+      },
+      {
+        "regex": "\\b(J\\.?D\\.?|Esq\\.?|Attorney|Lawyer|Bar[-\\s]?Certified)\\b",
+        "flags": "gi"
+      },
+      {
+        "regex": "\\b(C\\.?P\\.?A\\.?|C\\.?F\\.?A\\.?|C\\.?F\\.?P\\.?|Series\\s+\\d+|FINRA)\\b",
+        "flags": "gi"
+      },
+      {
+        "regex": "\\b(Professor|Dr\\.|Doctorate|Master'?s?|MBA|M\\.?S\\.?|B\\.?S\\.?|B\\.?A\\.?)\\b",
+        "flags": "g"
+      },
+      {
+        "regex": "\\b(\\d+\\+?\\s*years?\\s*(of\\s+)?experience)\\b",
+        "flags": "gi"
+      },
+      {
+        "regex": "\\b(Senior|Lead|Principal|Chief|Director|Head\\s+of)\\b",
+        "flags": "gi"
+      },
+      {
+        "regex": "\\b(Certified|Accredited|Licensed|Registered)\\s+\\w+",
+        "flags": "gi"
+      }
+    ],
+    "SOCIAL_PATTERNS": {
+      "linkedin": {
+        "regex": "linkedin\\.com\\/in\\/",
+        "flags": "i"
+      },
+      "twitter": {
+        "regex": "twitter\\.com\\/|x\\.com\\/",
+        "flags": "i"
+      },
+      "github": {
+        "regex": "github\\.com\\/",
+        "flags": "i"
+      },
+      "scholar": {
+        "regex": "scholar\\.google\\.",
+        "flags": "i"
+      },
+      "orcid": {
+        "regex": "orcid\\.org\\/",
+        "flags": "i"
+      }
+    }
+  },
+  "eeat/citations.ts": {
+    "AUTHORITATIVE_DOMAINS": {
+      "government": [
+        {
+          "regex": "\\.gov$",
+          "flags": "i"
+        },
+        {
+          "regex": "\\.gov\\.[a-z]{2}$",
+          "flags": "i"
+        },
+        {
+          "regex": "\\.mil$",
+          "flags": "i"
+        }
+      ],
+      "education": [
+        {
+          "regex": "\\.edu$",
+          "flags": "i"
+        },
+        {
+          "regex": "\\.edu\\.[a-z]{2}$",
+          "flags": "i"
+        },
+        {
+          "regex": "\\.ac\\.[a-z]{2}$",
+          "flags": "i"
+        }
+      ],
+      "organizations": [
+        {
+          "regex": "\\.org$",
+          "flags": "i"
+        },
+        {
+          "regex": "who\\.int$",
+          "flags": "i"
+        },
+        {
+          "regex": "cdc\\.gov$",
+          "flags": "i"
+        },
+        {
+          "regex": "nih\\.gov$",
+          "flags": "i"
+        },
+        {
+          "regex": "fda\\.gov$",
+          "flags": "i"
+        },
+        {
+          "regex": "mayoclinic\\.org$",
+          "flags": "i"
+        },
+        {
+          "regex": "webmd\\.com$",
+          "flags": "i"
+        },
+        {
+          "regex": "healthline\\.com$",
+          "flags": "i"
+        }
+      ],
+      "research": [
+        {
+          "regex": "pubmed",
+          "flags": "i"
+        },
+        {
+          "regex": "ncbi\\.nlm\\.nih\\.gov",
+          "flags": "i"
+        },
+        {
+          "regex": "scholar\\.google",
+          "flags": "i"
+        },
+        {
+          "regex": "jstor\\.org",
+          "flags": "i"
+        },
+        {
+          "regex": "sciencedirect\\.com",
+          "flags": "i"
+        },
+        {
+          "regex": "nature\\.com",
+          "flags": "i"
+        },
+        {
+          "regex": "springer\\.com",
+          "flags": "i"
+        },
+        {
+          "regex": "wiley\\.com",
+          "flags": "i"
+        },
+        {
+          "regex": "researchgate\\.net",
+          "flags": "i"
+        },
+        {
+          "regex": "arxiv\\.org",
+          "flags": "i"
+        },
+        {
+          "regex": "doi\\.org",
+          "flags": "i"
+        }
+      ],
+      "news": [
+        {
+          "regex": "reuters\\.com$",
+          "flags": "i"
+        },
+        {
+          "regex": "apnews\\.com$",
+          "flags": "i"
+        },
+        {
+          "regex": "bbc\\.(com|co\\.uk)$",
+          "flags": "i"
+        },
+        {
+          "regex": "nytimes\\.com$",
+          "flags": "i"
+        },
+        {
+          "regex": "washingtonpost\\.com$",
+          "flags": "i"
+        },
+        {
+          "regex": "theguardian\\.com$",
+          "flags": "i"
+        },
+        {
+          "regex": "wsj\\.com$",
+          "flags": "i"
+        },
+        {
+          "regex": "economist\\.com$",
+          "flags": "i"
+        }
+      ]
+    },
+    "CITATION_SELECTORS": [
+      ".citation",
+      ".reference",
+      ".footnote",
+      ".endnote",
+      "[class*=\"cite\"]",
+      "[class*=\"source\"]",
+      "[class*=\"reference\"]",
+      "sup a[href^=\"#\"]",
+      ".bibliography",
+      ".works-cited"
+    ],
+    "CHROME": "nav, header, footer, aside, [role=\"navigation\"], [role=\"banner\"], [role=\"contentinfo\"]"
+  },
+  "eeat/contact-page.ts": {
+    "CONTACT_PATTERNS": {
+      "linkText": [
+        {
+          "regex": "^contact\\s*us$",
+          "flags": "i"
+        },
+        {
+          "regex": "^contact$",
+          "flags": "i"
+        },
+        {
+          "regex": "^get\\s+in\\s+touch$",
+          "flags": "i"
+        },
+        {
+          "regex": "^reach\\s+(out|us)$",
+          "flags": "i"
+        },
+        {
+          "regex": "^support$",
+          "flags": "i"
+        },
+        {
+          "regex": "^help$",
+          "flags": "i"
+        },
+        {
+          "regex": "^kontakt$",
+          "flags": "i"
+        },
+        {
+          "regex": "^contactez[-\\s]nous$",
+          "flags": "i"
+        },
+        {
+          "regex": "^contacto$",
+          "flags": "i"
+        },
+        {
+          "regex": "^contatti$",
+          "flags": "i"
+        }
+      ],
+      "urlPaths": [
+        {
+          "regex": "\\/contact[-_]?us\\/?$",
+          "flags": "i"
+        },
+        {
+          "regex": "\\/contact\\/?$",
+          "flags": "i"
+        },
+        {
+          "regex": "\\/get[-_]?in[-_]?touch\\/?$",
+          "flags": "i"
+        },
+        {
+          "regex": "\\/reach[-_]?us\\/?$",
+          "flags": "i"
+        },
+        {
+          "regex": "\\/support\\/?$",
+          "flags": "i"
+        },
+        {
+          "regex": "\\/help\\/?$",
+          "flags": "i"
+        }
+      ]
+    },
+    "CONTACT_METHODS": {
+      "email": {
+        "pattern": {
+          "regex": "[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}",
+          "flags": ""
+        },
+        "selector": "a[href^=\"mailto:\"]"
+      },
+      "phone": {
+        "pattern": {
+          "regex": "(\\+?1?[-.\\s]?)?\\(?\\d{3}\\)?[-.\\s]?\\d{3}[-.\\s]?\\d{4}",
+          "flags": ""
+        },
+        "selector": "a[href^=\"tel:\"]"
+      },
+      "form": {
+        "selector": "form[action*=\"contact\"], form[id*=\"contact\"], form[class*=\"contact\"], form:has(textarea)"
+      },
+      "address": {
+        "selector": "[itemtype*=\"PostalAddress\"], [itemprop=\"address\"]"
+      },
+      "chat": {
+        "selector": "[class*=\"chat\"], [id*=\"chat\"], [class*=\"intercom\"], [class*=\"zendesk\"], [class*=\"crisp\"], [class*=\"drift\"]"
+      }
+    }
+  },
+  "eeat/disclaimers.ts": {
+    "DISCLAIMER_PATTERNS": {
+      "medical": [
+        {
+          "regex": "not\\s+(a\\s+)?substitute\\s+for\\s+(professional\\s+)?(medical|health)",
+          "flags": "i"
+        },
+        {
+          "regex": "consult\\s+(your\\s+)?(doctor|physician|healthcare\\s+provider)",
+          "flags": "i"
+        },
+        {
+          "regex": "not\\s+(intended\\s+(as|to\\s+be)\\s+)?medical\\s+advice",
+          "flags": "i"
+        },
+        {
+          "regex": "for\\s+informational\\s+purposes\\s+only",
+          "flags": "i"
+        },
+        {
+          "regex": "seek\\s+(professional\\s+)?medical\\s+(advice|help)",
+          "flags": "i"
+        },
+        {
+          "regex": "does\\s+not\\s+(constitute|provide)\\s+medical\\s+advice",
+          "flags": "i"
+        }
+      ],
+      "financial": [
+        {
+          "regex": "not\\s+(a\\s+)?financial\\s+advi(ce|sor)",
+          "flags": "i"
+        },
+        {
+          "regex": "consult\\s+(a\\s+)?(financial\\s+advisor|accountant|tax\\s+professional)",
+          "flags": "i"
+        },
+        {
+          "regex": "for\\s+(educational|informational)\\s+purposes\\s+only",
+          "flags": "i"
+        },
+        {
+          "regex": "past\\s+performance\\s+.{0,30}not\\s+.{0,20}(guarantee|indicative)",
+          "flags": "i"
+        },
+        {
+          "regex": "investment\\s+risk",
+          "flags": "i"
+        },
+        {
+          "regex": "not\\s+investment\\s+advice",
+          "flags": "i"
+        }
+      ],
+      "legal": [
+        {
+          "regex": "not\\s+(a\\s+)?legal\\s+advice",
+          "flags": "i"
+        },
+        {
+          "regex": "consult\\s+(an?\\s+)?(attorney|lawyer|legal\\s+professional)",
+          "flags": "i"
+        },
+        {
+          "regex": "does\\s+not\\s+(create|establish)\\s+(an?\\s+)?attorney[-\\s]client",
+          "flags": "i"
+        },
+        {
+          "regex": "for\\s+informational\\s+purposes\\s+only",
+          "flags": "i"
+        },
+        {
+          "regex": "seek\\s+(professional\\s+)?legal\\s+(advice|counsel)",
+          "flags": "i"
+        }
+      ],
+      "general": [
+        {
+          "regex": "disclaimer",
+          "flags": "i"
+        },
+        {
+          "regex": "we\\s+(are|make)\\s+no\\s+(warranties|guarantees|representations)",
+          "flags": "i"
+        },
+        {
+          "regex": "at\\s+your\\s+own\\s+risk",
+          "flags": "i"
+        },
+        {
+          "regex": "results\\s+may\\s+vary",
+          "flags": "i"
+        },
+        {
+          "regex": "individual\\s+results\\s+(may\\s+)?vary",
+          "flags": "i"
+        }
+      ]
+    },
+    "DISCLAIMER_SELECTORS": [
+      ".disclaimer",
+      ".notice",
+      ".warning",
+      ".legal-notice",
+      ".medical-disclaimer",
+      ".financial-disclaimer",
+      "[class*=\"disclaimer\"]",
+      "[class*=\"notice\"]",
+      "[id*=\"disclaimer\"]",
+      "small",
+      ".fine-print"
+    ]
+  },
+  "eeat/editorial-policy.ts": {
+    "EDITORIAL_PATTERNS": {
+      "linkText": [
+        {
+          "regex": "^editorial\\s*(policy|guidelines|standards)$",
+          "flags": "i"
+        },
+        {
+          "regex": "^content\\s*(policy|guidelines|standards)$",
+          "flags": "i"
+        },
+        {
+          "regex": "^fact[-\\s]?check(ing)?\\s*(policy|process)?$",
+          "flags": "i"
+        },
+        {
+          "regex": "^how\\s+we\\s+(write|review|research)",
+          "flags": "i"
+        },
+        {
+          "regex": "^our\\s+(editorial|content)\\s+(process|standards)",
+          "flags": "i"
+        },
+        {
+          "regex": "^review\\s+(process|guidelines)$",
+          "flags": "i"
+        },
+        {
+          "regex": "^ethics\\s*(policy)?$",
+          "flags": "i"
+        },
+        {
+          "regex": "^corrections?\\s*(policy)?$",
+          "flags": "i"
+        }
+      ],
+      "urlPaths": [
+        {
+          "regex": "\\/editorial[-_]?(policy|guidelines|standards)",
+          "flags": "i"
+        },
+        {
+          "regex": "\\/content[-_]?(policy|guidelines)",
+          "flags": "i"
+        },
+        {
+          "regex": "\\/fact[-_]?check",
+          "flags": "i"
+        },
+        {
+          "regex": "\\/how[-_]?we[-_]?(write|review|work)",
+          "flags": "i"
+        },
+        {
+          "regex": "\\/review[-_]?(process|guidelines)",
+          "flags": "i"
+        },
+        {
+          "regex": "\\/ethics",
+          "flags": "i"
+        },
+        {
+          "regex": "\\/corrections",
+          "flags": "i"
+        },
+        {
+          "regex": "\\/about\\/editorial",
+          "flags": "i"
+        }
+      ]
+    },
+    "EDITORIAL_SIGNALS": {
+      "factCheck": [
+        {
+          "regex": "fact[-\\s]?check(ed|ing)?",
+          "flags": "i"
+        },
+        {
+          "regex": "verified\\s+by",
+          "flags": "i"
+        },
+        {
+          "regex": "reviewed\\s+by",
+          "flags": "i"
+        },
+        {
+          "regex": "medically\\s+reviewed",
+          "flags": "i"
+        },
+        {
+          "regex": "expert\\s+reviewed",
+          "flags": "i"
+        }
+      ],
+      "corrections": [
+        {
+          "regex": "correction\\s*:",
+          "flags": "i"
+        },
+        {
+          "regex": "update\\s*:",
+          "flags": "i"
+        },
+        {
+          "regex": "editor'?s?\\s+note",
+          "flags": "i"
+        },
+        {
+          "regex": "this\\s+(article|post)\\s+(has\\s+been\\s+)?(updated|corrected)",
+          "flags": "i"
+        }
+      ],
+      "process": [
+        {
+          "regex": "our\\s+editorial\\s+(team|staff|board)",
+          "flags": "i"
+        },
+        {
+          "regex": "editorial\\s+review\\s+process",
+          "flags": "i"
+        },
+        {
+          "regex": "independently\\s+researched",
+          "flags": "i"
+        },
+        {
+          "regex": "our\\s+research\\s+(process|methodology)",
+          "flags": "i"
+        }
+      ]
+    }
+  },
+  "eeat/geo-meta.ts": {
+    "LOCAL_TYPES": [
+      "LocalBusiness",
+      "Restaurant",
+      "Store",
+      "Dentist",
+      "Physician",
+      "Hotel"
+    ],
+    "GEO_META": [
+      "geo.region",
+      "geo.placename",
+      "geo.position",
+      "icbm"
+    ]
+  },
+  "eeat/physical-address.ts": {
+    "ADDRESS_PATTERNS": {
+      "us": {
+        "regex": "\\d+\\s+[\\w\\s]+(?:street|st|avenue|ave|road|rd|drive|dr|lane|ln|boulevard|blvd|way|court|ct|place|pl)[\\s,]+[\\w\\s]+,?\\s*[A-Z]{2}\\s*\\d{5}(-\\d{4})?",
+        "flags": "gi"
+      },
+      "uk": {
+        "regex": "\\d+\\s+[\\w\\s]+,?\\s*[\\w\\s]+,?\\s*[A-Z]{1,2}\\d{1,2}[A-Z]?\\s*\\d[A-Z]{2}",
+        "flags": "gi"
+      },
+      "generic": {
+        "regex": "\\d+[-\\s]?\\d*\\s+[\\w\\s]{3,30}(?:street|st|avenue|ave|road|rd|drive|dr|lane|ln|way|plaza|square|park)[\\s,]+[\\w\\s]+",
+        "flags": "gi"
+      },
+      "poBox": {
+        "regex": "p\\.?o\\.?\\s*box\\s*\\d+",
+        "flags": "gi"
+      }
+    },
+    "SCHEMA_ADDRESS_TYPES": [
+      "PostalAddress",
+      "Place",
+      "LocalBusiness",
+      "Organization"
+    ],
+    "ADDRESS_SELECTORS": [
+      "address",
+      "[itemtype*=\"PostalAddress\"]",
+      "[itemprop=\"address\"]",
+      "[class*=\"address\"]",
+      "[class*=\"location\"]",
+      ".contact-info",
+      ".company-info",
+      ".footer-address"
+    ]
+  },
+  "eeat/privacy-policy.ts": {
+    "PRIVACY_PATTERNS": {
+      "linkText": [
+        {
+          "regex": "privacy\\s*policy",
+          "flags": "i"
+        },
+        {
+          "regex": "privacy\\s*notice",
+          "flags": "i"
+        },
+        {
+          "regex": "privacy\\s*statement",
+          "flags": "i"
+        },
+        {
+          "regex": "data\\s*protection",
+          "flags": "i"
+        },
+        {
+          "regex": "datenschutz",
+          "flags": "i"
+        },
+        {
+          "regex": "politique\\s*de\\s*confidentialit",
+          "flags": "i"
+        },
+        {
+          "regex": "politica\\s*de\\s*privacidad",
+          "flags": "i"
+        },
+        {
+          "regex": "informativa\\s*privacy",
+          "flags": "i"
+        }
+      ],
+      "urlPaths": [
+        {
+          "regex": "\\/privacy[-_]?policy",
+          "flags": "i"
+        },
+        {
+          "regex": "\\/privacy[-_]?notice",
+          "flags": "i"
+        },
+        {
+          "regex": "\\/privacy\\/?$",
+          "flags": "i"
+        },
+        {
+          "regex": "\\/legal\\/privacy",
+          "flags": "i"
+        },
+        {
+          "regex": "\\/data[-_]?protection",
+          "flags": "i"
+        },
+        {
+          "regex": "\\/datenschutz",
+          "flags": "i"
+        }
+      ],
+      "urls": [
+        "privacy-policy",
+        "privacy_policy",
+        "privacypolicy",
+        "privacy",
+        "legal/privacy",
+        "policies/privacy",
+        "data-protection"
+      ]
+    }
+  },
+  "eeat/terms-of-service.ts": {
+    "TOS_PATTERNS": {
+      "linkText": [
+        {
+          "regex": "terms\\s*(of\\s*)?(service|use)",
+          "flags": "i"
+        },
+        {
+          "regex": "terms\\s*(&|and)\\s*conditions",
+          "flags": "i"
+        },
+        {
+          "regex": "user\\s*agreement",
+          "flags": "i"
+        },
+        {
+          "regex": "service\\s*agreement",
+          "flags": "i"
+        },
+        {
+          "regex": "legal\\s*terms",
+          "flags": "i"
+        },
+        {
+          "regex": "nutzungsbedingungen",
+          "flags": "i"
+        },
+        {
+          "regex": "conditions\\s*d'utilisation",
+          "flags": "i"
+        },
+        {
+          "regex": "t[eé]rminos\\s*(y\\s*condiciones|de\\s*servicio)",
+          "flags": "i"
+        },
+        {
+          "regex": "termini\\s*(di\\s*servizio|e\\s*condizioni)",
+          "flags": "i"
+        }
+      ],
+      "urlPaths": [
+        {
+          "regex": "\\/terms[-_]?of[-_]?service",
+          "flags": "i"
+        },
+        {
+          "regex": "\\/terms[-_]?of[-_]?use",
+          "flags": "i"
+        },
+        {
+          "regex": "\\/terms[-_]?and[-_]?conditions",
+          "flags": "i"
+        },
+        {
+          "regex": "\\/terms\\/?$",
+          "flags": "i"
+        },
+        {
+          "regex": "\\/tos\\/?$",
+          "flags": "i"
+        },
+        {
+          "regex": "\\/legal\\/terms",
+          "flags": "i"
+        },
+        {
+          "regex": "\\/user[-_]?agreement",
+          "flags": "i"
+        },
+        {
+          "regex": "\\/service[-_]?agreement",
+          "flags": "i"
+        }
+      ],
+      "urls": [
+        "terms-of-service",
+        "terms_of_service",
+        "termsofservice",
+        "terms-of-use",
+        "terms-and-conditions",
+        "terms",
+        "/tos",
+        "legal/terms",
+        "user-agreement"
+      ]
+    }
+  },
+  "eeat/trust-signals.ts": {
+    "TRUST_BADGES": {
+      "security": {
+        "patterns": [
+          {
+            "regex": "ssl\\s*(secured?|certificate)",
+            "flags": "i"
+          },
+          {
+            "regex": "secure\\s*(checkout|payment|site)",
+            "flags": "i"
+          },
+          {
+            "regex": "pci\\s*(dss|compliant)",
+            "flags": "i"
+          },
+          {
+            "regex": "256[-\\s]?bit\\s*encryption",
+            "flags": "i"
+          },
+          {
+            "regex": "mcafee\\s*secure",
+            "flags": "i"
+          },
+          {
+            "regex": "norton\\s*secured?",
+            "flags": "i"
+          },
+          {
+            "regex": "verisign",
+            "flags": "i"
+          },
+          {
+            "regex": "digicert",
+            "flags": "i"
+          },
+          {
+            "regex": "comodo",
+            "flags": "i"
+          },
+          {
+            "regex": "trustwave",
+            "flags": "i"
+          }
+        ],
+        "selectors": [
+          "[class*=\"ssl\"]",
+          "[class*=\"secure-badge\"]",
+          "[class*=\"security-seal\"]",
+          "img[alt*=\"SSL\"]",
+          "img[alt*=\"Secure\"]",
+          "img[src*=\"ssl\"]",
+          "img[src*=\"secure\"]"
+        ]
+      },
+      "business": {
+        "patterns": [
+          {
+            "regex": "better\\s*business\\s*bureau|bbb",
+            "flags": "i"
+          },
+          {
+            "regex": "chamber\\s*of\\s*commerce",
+            "flags": "i"
+          },
+          {
+            "regex": "accredited\\s*business",
+            "flags": "i"
+          },
+          {
+            "regex": "certified\\s*(by|partner)",
+            "flags": "i"
+          },
+          {
+            "regex": "official\\s*partner",
+            "flags": "i"
+          },
+          {
+            "regex": "authorized\\s*(dealer|reseller|partner)",
+            "flags": "i"
+          },
+          {
+            "regex": "iso\\s*\\d{4,5}",
+            "flags": "i"
+          },
+          {
+            "regex": "soc\\s*2",
+            "flags": "i"
+          }
+        ],
+        "selectors": [
+          "[class*=\"bbb\"]",
+          "[class*=\"accredited\"]",
+          "[class*=\"certified\"]",
+          "img[alt*=\"BBB\"]",
+          "img[alt*=\"Certified\"]",
+          "img[alt*=\"Accredited\"]"
+        ]
+      },
+      "reviews": {
+        "patterns": [
+          {
+            "regex": "trustpilot",
+            "flags": "i"
+          },
+          {
+            "regex": "google\\s*reviews?",
+            "flags": "i"
+          },
+          {
+            "regex": "yelp",
+            "flags": "i"
+          },
+          {
+            "regex": "\\d+(\\.\\d)?\\s*(out\\s*of\\s*5|stars?)",
+            "flags": "i"
+          },
+          {
+            "regex": "\\d+\\+?\\s*reviews?",
+            "flags": "i"
+          },
+          {
+            "regex": "rated\\s*\\d+(\\.\\d)?",
+            "flags": "i"
+          },
+          {
+            "regex": "customer\\s*rating",
+            "flags": "i"
+          },
+          {
+            "regex": "testimonials?",
+            "flags": "i"
+          },
+          {
+            "regex": "feefo",
+            "flags": "i"
+          },
+          {
+            "regex": "reviews\\.io",
+            "flags": "i"
+          },
+          {
+            "regex": "judge\\.me",
+            "flags": "i"
+          }
+        ],
+        "selectors": [
+          "[class*=\"trustpilot\"]",
+          "[class*=\"review\"]",
+          "[class*=\"rating\"]",
+          "[class*=\"testimonial\"]",
+          "[class*=\"stars\"]",
+          ".star-rating",
+          "[itemtype*=\"Review\"]",
+          "[itemtype*=\"Rating\"]"
+        ]
+      },
+      "media": {
+        "patterns": [
+          {
+            "regex": "as\\s*(seen|featured)\\s*(in|on)",
+            "flags": "i"
+          },
+          {
+            "regex": "featured\\s*(in|on|by)",
+            "flags": "i"
+          },
+          {
+            "regex": "press\\s*(coverage|mentions)",
+            "flags": "i"
+          },
+          {
+            "regex": "in\\s*the\\s*(news|media)",
+            "flags": "i"
+          },
+          {
+            "regex": "trusted\\s*by",
+            "flags": "i"
+          },
+          {
+            "regex": "used\\s*by\\s*\\d+",
+            "flags": "i"
+          },
+          {
+            "regex": "\\d+\\+?\\s*customers?",
+            "flags": "i"
+          },
+          {
+            "regex": "\\d+\\+?\\s*(companies|businesses|brands)",
+            "flags": "i"
+          }
+        ],
+        "selectors": [
+          "[class*=\"press\"]",
+          "[class*=\"media\"]",
+          "[class*=\"featured\"]",
+          "[class*=\"as-seen\"]",
+          "[class*=\"logo-bar\"]",
+          "[class*=\"client-logos\"]",
+          "[class*=\"trusted-by\"]"
+        ]
+      },
+      "payment": {
+        "patterns": [
+          {
+            "regex": "money[-\\s]?back\\s*guarantee",
+            "flags": "i"
+          },
+          {
+            "regex": "\\d+[-\\s]?day\\s*(refund|return|guarantee)",
+            "flags": "i"
+          },
+          {
+            "regex": "free\\s*(returns?|shipping)",
+            "flags": "i"
+          },
+          {
+            "regex": "satisfaction\\s*guarantee",
+            "flags": "i"
+          },
+          {
+            "regex": "secure\\s*payment",
+            "flags": "i"
+          },
+          {
+            "regex": "visa|mastercard|amex|paypal|stripe",
+            "flags": "i"
+          }
+        ],
+        "selectors": [
+          "[class*=\"guarantee\"]",
+          "[class*=\"payment-icons\"]",
+          "[class*=\"payment-methods\"]",
+          "img[alt*=\"Visa\"]",
+          "img[alt*=\"PayPal\"]",
+          "img[alt*=\"Mastercard\"]"
+        ]
+      },
+      "professional": {
+        "patterns": [
+          {
+            "regex": "member\\s*of",
+            "flags": "i"
+          },
+          {
+            "regex": "affiliated\\s*with",
+            "flags": "i"
+          },
+          {
+            "regex": "association",
+            "flags": "i"
+          },
+          {
+            "regex": "board[-\\s]?certified",
+            "flags": "i"
+          },
+          {
+            "regex": "licensed",
+            "flags": "i"
+          },
+          {
+            "regex": "registered",
+            "flags": "i"
+          },
+          {
+            "regex": "award[-\\s]?winning",
+            "flags": "i"
+          },
+          {
+            "regex": "best\\s*of\\s*\\d{4}",
+            "flags": "i"
+          }
+        ],
+        "selectors": [
+          "[class*=\"award\"]",
+          "[class*=\"badge\"]",
+          "[class*=\"certification\"]",
+          "[class*=\"member\"]",
+          "[class*=\"association\"]"
+        ]
+      }
+    }
+  },
+  "eeat/ymyl-detection.ts": {
+    "YMYL_CATEGORIES": {
+      "health": {
+        "name": "Health & Medical",
+        "patterns": [
+          {
+            "regex": "\\b(symptom|diagnos|treatment|medication|dosage|prescription|disease|illness|condition|surgery|medical|health|doctor|physician|nurse|hospital|clinic|patient|therapy|cure|remedy|vaccine|infection|chronic|acute)\\b",
+            "flags": "gi"
+          },
+          {
+            "regex": "\\b(cancer|diabetes|heart|blood\\s*pressure|cholesterol|depression|anxiety|mental\\s*health|addiction|pregnancy|fertility|nutrition|diet|weight\\s*loss|supplement|vitamin)\\b",
+            "flags": "gi"
+          }
+        ],
+        "threshold": 5
+      },
+      "financial": {
+        "name": "Financial",
+        "patterns": [
+          {
+            "regex": "\\b(invest|investment|stock|bond|mutual\\s*fund|retirement|401k|ira|pension|mortgage|loan|debt|credit|interest\\s*rate|apr|compound|portfolio|dividend|capital\\s*gain)\\b",
+            "flags": "gi"
+          },
+          {
+            "regex": "\\b(tax|deduction|refund|irs|accountant|cpa|financial\\s*advisor|estate\\s*planning|insurance|premium|coverage|claim|bankruptcy|foreclosure)\\b",
+            "flags": "gi"
+          },
+          {
+            "regex": "\\b(bank|banking|savings|checking|wire\\s*transfer|cryptocurrency|bitcoin|ethereum|trading|forex|broker)\\b",
+            "flags": "gi"
+          }
+        ],
+        "threshold": 4
+      },
+      "legal": {
+        "name": "Legal",
+        "patterns": [
+          {
+            "regex": "\\b(attorney|lawyer|legal\\s*advice|lawsuit|litigation|court|judge|jury|verdict|settlement|damages|liability|negligence|contract|agreement|clause)\\b",
+            "flags": "gi"
+          },
+          {
+            "regex": "\\b(divorce|custody|alimony|will|trust|estate|probate|power\\s*of\\s*attorney|criminal|felony|misdemeanor|bail|parole|immigration|visa|asylum)\\b",
+            "flags": "gi"
+          }
+        ],
+        "threshold": 4
+      },
+      "safety": {
+        "name": "Safety & Security",
+        "patterns": [
+          {
+            "regex": "\\b(emergency|evacuation|disaster|natural\\s*disaster|earthquake|hurricane|flood|fire\\s*safety|first\\s*aid|cpr|heimlich|poison|toxic|hazard|warning)\\b",
+            "flags": "gi"
+          },
+          {
+            "regex": "\\b(self[-\\s]?defense|home\\s*security|identity\\s*theft|fraud|scam|phishing|cybersecurity|password|encryption)\\b",
+            "flags": "gi"
+          }
+        ],
+        "threshold": 3
+      },
+      "news": {
+        "name": "News & Current Events",
+        "patterns": [
+          {
+            "regex": "\\b(breaking\\s*news|election|government|policy|legislation|congress|senate|president|prime\\s*minister|political|geopolitical)\\b",
+            "flags": "gi"
+          },
+          {
+            "regex": "\\b(pandemic|outbreak|public\\s*health|crisis|emergency\\s*declaration)\\b",
+            "flags": "gi"
+          }
+        ],
+        "threshold": 3
+      }
+    }
+  },
+  "geo/agents-md.ts": {
+    "PATHS": [
+      "/AGENTS.md",
+      "/.well-known/AGENTS.md",
+      "/docs/AGENTS.md"
+    ]
+  },
+  "geo/ai-bot-access.ts": {
+    "AI_BOTS_BY_PURPOSE": {
+      "citation": [
+        "OAI-SearchBot",
+        "ChatGPT-User",
+        "PerplexityBot",
+        "Perplexity-User",
+        "ClaudeBot",
+        "Claude-User",
+        "Claude-SearchBot",
+        "Google-Extended",
+        "DuckAssistBot",
+        "MistralAI-User",
+        "Amazonbot",
+        "Applebot",
+        "YouBot"
+      ],
+      "training": [
+        "GPTBot",
+        "Google-CloudVertexBot",
+        "Applebot-Extended",
+        "meta-externalagent",
+        "FacebookBot",
+        "CCBot",
+        "Bytespider",
+        "cohere-ai",
+        "Diffbot",
+        "Timpibot",
+        "omgili",
+        "anthropic-ai",
+        "Claude-Web"
+      ]
+    },
+    "AI_BOTS": [
+      "OAI-SearchBot",
+      "ChatGPT-User",
+      "PerplexityBot",
+      "Perplexity-User",
+      "ClaudeBot",
+      "Claude-User",
+      "Claude-SearchBot",
+      "Google-Extended",
+      "DuckAssistBot",
+      "MistralAI-User",
+      "Amazonbot",
+      "Applebot",
+      "YouBot",
+      "GPTBot",
+      "Google-CloudVertexBot",
+      "Applebot-Extended",
+      "meta-externalagent",
+      "FacebookBot",
+      "CCBot",
+      "Bytespider",
+      "cohere-ai",
+      "Diffbot",
+      "Timpibot",
+      "omgili",
+      "anthropic-ai",
+      "Claude-Web"
+    ],
+    "CITATION_BOTS": [
+      "OAI-SearchBot",
+      "ChatGPT-User",
+      "PerplexityBot",
+      "Perplexity-User",
+      "ClaudeBot",
+      "Claude-User",
+      "Claude-SearchBot",
+      "Google-Extended",
+      "DuckAssistBot",
+      "MistralAI-User",
+      "Amazonbot",
+      "Applebot",
+      "YouBot"
+    ]
+  },
+  "geo/content-signals.ts": {
+    "KNOWN_KEYS": {},
+    "TRAINING_BOTS": [
+      "GPTBot",
+      "CCBot",
+      "Google-Extended",
+      "ClaudeBot",
+      "Bytespider"
+    ]
+  },
+  "geo/noai-signals.ts": {
+    "OPT_OUT": {}
+  },
+  "geo/semantic-html.ts": {
+    "SEMANTIC_ELEMENTS": [
+      "article",
+      "section",
+      "nav",
+      "aside",
+      "main",
+      "header",
+      "footer",
+      "figure",
+      "figcaption",
+      "time",
+      "mark",
+      "details",
+      "summary"
+    ],
+    "RECOMMENDED_ELEMENTS": [
+      "main",
+      "article",
+      "header",
+      "footer",
+      "nav"
+    ]
+  },
+  "geo/well-known.ts": {
+    "MANIFESTS": [
+      "/.well-known/mcp.json",
+      "/.well-known/agent-card.json",
+      "/.well-known/agent.json"
+    ],
+    "LEGACY": "/.well-known/ai-plugin.json"
+  },
+  "legal/cookie-consent.ts": {
+    "CONSENT_PATTERNS": {
+      "platforms": [
+        "cookieyes",
+        "onetrust",
+        "cookiebot",
+        "termly",
+        "quantcast",
+        "trustarc",
+        "cookiepro",
+        "iubenda",
+        "osano",
+        "civic-cookie",
+        "cookie-law-info",
+        "cookie-notice",
+        "gdpr-cookie",
+        "cookie-consent",
+        "cookie-banner",
+        "cookie-bar",
+        "cookies-eu",
+        "eucookie"
+      ],
+      "elements": [
+        {
+          "regex": "cookie[-_]?consent",
+          "flags": "i"
+        },
+        {
+          "regex": "cookie[-_]?banner",
+          "flags": "i"
+        },
+        {
+          "regex": "cookie[-_]?notice",
+          "flags": "i"
+        },
+        {
+          "regex": "cookie[-_]?modal",
+          "flags": "i"
+        },
+        {
+          "regex": "cookie[-_]?popup",
+          "flags": "i"
+        },
+        {
+          "regex": "cookie[-_]?bar",
+          "flags": "i"
+        },
+        {
+          "regex": "gdpr[-_]?consent",
+          "flags": "i"
+        },
+        {
+          "regex": "gdpr[-_]?banner",
+          "flags": "i"
+        },
+        {
+          "regex": "gdpr[-_]?notice",
+          "flags": "i"
+        },
+        {
+          "regex": "consent[-_]?banner",
+          "flags": "i"
+        },
+        {
+          "regex": "consent[-_]?modal",
+          "flags": "i"
+        },
+        {
+          "regex": "consent[-_]?popup",
+          "flags": "i"
+        },
+        {
+          "regex": "privacy[-_]?banner",
+          "flags": "i"
+        },
+        {
+          "regex": "cc[-_]?banner",
+          "flags": "i"
+        },
+        {
+          "regex": "cc[-_]?window",
+          "flags": "i"
+        }
+      ],
+      "buttons": [
+        {
+          "regex": "accept.*cookie",
+          "flags": "i"
+        },
+        {
+          "regex": "accept.*all",
+          "flags": "i"
+        },
+        {
+          "regex": "agree.*cookie",
+          "flags": "i"
+        },
+        {
+          "regex": "cookie.*accept",
+          "flags": "i"
+        },
+        {
+          "regex": "cookie.*agree",
+          "flags": "i"
+        },
+        {
+          "regex": "cookie.*settings",
+          "flags": "i"
+        },
+        {
+          "regex": "manage.*cookie",
+          "flags": "i"
+        },
+        {
+          "regex": "customize.*cookie",
+          "flags": "i"
+        },
+        {
+          "regex": "preferences",
+          "flags": "i"
+        },
+        {
+          "regex": "decline.*cookie",
+          "flags": "i"
+        },
+        {
+          "regex": "reject.*cookie",
+          "flags": "i"
+        }
+      ],
+      "scripts": [
+        "cookieyes.com",
+        "onetrust.com",
+        "cookiebot.com",
+        "termly.io",
+        "quantcast.com",
+        "trustarc.com",
+        "iubenda.com",
+        "osano.com",
+        "civiccomputing.com"
+      ]
+    }
+  },
+  "legal/privacy-policy.ts": {
+    "PRIVACY_PATTERNS": {
+      "linkText": [
+        {
+          "regex": "privacy\\s*policy",
+          "flags": "i"
+        },
+        {
+          "regex": "privacy\\s*notice",
+          "flags": "i"
+        },
+        {
+          "regex": "privacy\\s*statement",
+          "flags": "i"
+        },
+        {
+          "regex": "data\\s*protection",
+          "flags": "i"
+        },
+        {
+          "regex": "datenschutz",
+          "flags": "i"
+        },
+        {
+          "regex": "politique\\s*de\\s*confidentialit",
+          "flags": "i"
+        },
+        {
+          "regex": "politica\\s*de\\s*privacidad",
+          "flags": "i"
+        },
+        {
+          "regex": "informativa\\s*privacy",
+          "flags": "i"
+        }
+      ],
+      "urlPaths": [
+        {
+          "regex": "\\/privacy[-_]?policy",
+          "flags": "i"
+        },
+        {
+          "regex": "\\/privacy[-_]?notice",
+          "flags": "i"
+        },
+        {
+          "regex": "\\/privacy\\/?$",
+          "flags": "i"
+        },
+        {
+          "regex": "\\/legal\\/privacy",
+          "flags": "i"
+        },
+        {
+          "regex": "\\/data[-_]?protection",
+          "flags": "i"
+        },
+        {
+          "regex": "\\/datenschutz",
+          "flags": "i"
+        }
+      ],
+      "urls": [
+        "privacy-policy",
+        "privacy_policy",
+        "privacypolicy",
+        "privacy",
+        "legal/privacy",
+        "policies/privacy",
+        "data-protection"
+      ]
+    }
+  },
+  "legal/terms-of-service.ts": {
+    "TOS_PATTERNS": {
+      "linkText": [
+        {
+          "regex": "terms\\s*(of\\s*)?(service|use)",
+          "flags": "i"
+        },
+        {
+          "regex": "terms\\s*(&|and)\\s*conditions",
+          "flags": "i"
+        },
+        {
+          "regex": "user\\s*agreement",
+          "flags": "i"
+        },
+        {
+          "regex": "service\\s*agreement",
+          "flags": "i"
+        },
+        {
+          "regex": "legal\\s*terms",
+          "flags": "i"
+        },
+        {
+          "regex": "nutzungsbedingungen",
+          "flags": "i"
+        },
+        {
+          "regex": "conditions\\s*d'utilisation",
+          "flags": "i"
+        },
+        {
+          "regex": "t[eé]rminos\\s*(y\\s*condiciones|de\\s*servicio)",
+          "flags": "i"
+        },
+        {
+          "regex": "termini\\s*(di\\s*servizio|e\\s*condizioni)",
+          "flags": "i"
+        }
+      ],
+      "urlPaths": [
+        {
+          "regex": "\\/terms[-_]?of[-_]?service",
+          "flags": "i"
+        },
+        {
+          "regex": "\\/terms[-_]?of[-_]?use",
+          "flags": "i"
+        },
+        {
+          "regex": "\\/terms[-_]?and[-_]?conditions",
+          "flags": "i"
+        },
+        {
+          "regex": "\\/terms\\/?$",
+          "flags": "i"
+        },
+        {
+          "regex": "\\/tos\\/?$",
+          "flags": "i"
+        },
+        {
+          "regex": "\\/legal\\/terms",
+          "flags": "i"
+        },
+        {
+          "regex": "\\/user[-_]?agreement",
+          "flags": "i"
+        },
+        {
+          "regex": "\\/service[-_]?agreement",
+          "flags": "i"
+        }
+      ],
+      "urls": [
+        "terms-of-service",
+        "terms_of_service",
+        "termsofservice",
+        "terms-of-use",
+        "terms-and-conditions",
+        "terms",
+        "/tos",
+        "legal/terms",
+        "user-agreement"
+      ]
+    }
+  }
+}

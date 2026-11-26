@@ -1,0 +1,37 @@
+@layer theme, utilities;
+@layer utilities {
+  @tailwind utilities source(none);
+}
+@source "./index.html";
+@source "./support.html";
+@source "./document.html";
+
+@theme static {
+  --color-canvas: #f3f6fa;
+  --color-surface: #ffffff;
+  --color-ink: #172d44;
+  --color-muted: #495e73;
+  --color-line: #d3dee9;
+  --color-control-line: #73869a;
+  --color-soft: #edf2f7;
+  --color-accent: #185ba4;
+  --color-accent-hover: #10467e;
+  --color-accent-soft: #e0edfc;
+  --color-night: #142e49;
+  --color-night-panel: #1c3b5a;
+  --color-night-hover: #2b5071;
+  --color-night-line: #65809a;
+  --color-night-text: #f6faff;
+  --color-night-muted: #c1d4e6;
+  --color-highlight: #add8ff;
+  --color-highlight-hover: #d5ebff;
+  --color-gold: #f3c171;
+  --color-unmeasured: #8899ab;
+  --color-fail: #952e35;
+  --color-fail-bg: #fce9e9;
+  --color-warn: #774409;
+  --color-warn-bg: #fff0d6;
+  --color-warn-line: #e7cc9d;
+  --color-pass: #176444;
+  --color-pass-bg: #e1f3ea;
+}

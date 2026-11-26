@@ -1,0 +1,305 @@
+//! Chromium integration tests. Run explicitly with `--test browser_live -- --ignored`.
+use serde_json::json;
+use sonjoo::{
+    browser::{render, BrowserOptions, BrowserSession},
+    context::Fetcher,
+};
+use std::{
+    net::{TcpListener, TcpStream},
+    path::PathBuf,
+    process::{Child, Command, Stdio},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    },
+    time::{Duration, Instant},
+};
+struct Fixture(Child);
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+fn fixture() -> (Fixture, u16) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    drop(listener);
+    let script = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/browser_sites.py");
+    let child = Command::new("python3")
+        .arg(script)
+        .args(["--port", &port.to_string()])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let f = Fixture(child);
+    for _ in 0..100 {
+        if TcpStream::connect(("127.0.0.1", port)).is_ok() {
+            return (f, port);
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    panic!("fixture server did not start")
+}
+fn save(name: &str, url: &str, r: &sonjoo::browser::BrowserResult) {
+    if let Some(path) = std::env::var_os(name) {
+        std::fs::write(path,serde_json::to_vec_pretty(&json!({"url":url,"html":r.html,"mobileHtml":r.mobile_html,"cwv":r.cwv,"probes":r.probes,"assets":r.assets,"coverage":r.coverage,"diagnostics":r.diagnostics})).unwrap()).unwrap();
+    }
+}
+#[test]
+#[ignore = "requires a Chromium executable"]
+fn actual_javascript_mobile_metrics_axe_and_coverage() {
+    let (_f, p) = fixture();
+    let u = url::Url::parse(&format!("http://127.0.0.1:{p}/browser")).unwrap();
+    let cancel = Arc::new(AtomicBool::new(false));
+    let f = Fetcher::new(&u, 3000).with_cancel(cancel.clone());
+    let r = render(
+        u.as_str(),
+        &f,
+        &BrowserOptions {
+            timeout_ms: 5000,
+            mobile: true,
+            simulate_interaction: true,
+            ..BrowserOptions::default()
+        },
+        cancel,
+    )
+    .unwrap();
+    assert_eq!(r.status_code, 200);
+    assert!(r.html.contains("Rendered JavaScript content"));
+    assert!(r.html.contains("data-post=\"POST initialized\""));
+    assert!(r.html.contains("data-worker=\"worker-running\""));
+    assert!(r.html.contains("Desktop fixture"));
+    assert!(r.mobile_html.as_ref().unwrap().contains("Mobile fixture"));
+    for m in ["fcp", "lcp", "cls", "ttfb", "inp"] {
+        assert!(r.cwv[m].is_number(), "{m}: {}", r.cwv);
+    }
+    assert_eq!(r.cwv["inpSynthetic"], true);
+    assert!(r.probes["axe"]["violations"].is_array());
+    assert!(!r.probes["imageSizing"].as_array().unwrap().is_empty());
+    assert!(r.coverage.as_ref().unwrap()["js"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|a| a["url"].as_str().unwrap().ends_with("/script.js")));
+    save("SONJOO_BROWSER_CAPTURE", u.as_str(), &r);
+}
+#[test]
+#[ignore = "requires a Chromium executable"]
+fn browser_cannot_escape_rust_guard_using_workers_frames_or_websockets() {
+    let (_f, p) = fixture();
+    let sentinel = TcpListener::bind("127.0.0.1:0").unwrap();
+    sentinel.set_nonblocking(true).unwrap();
+    let s = sentinel.local_addr().unwrap().port();
+    let u = url::Url::parse(&format!("http://127.0.0.1:{p}/attack?sentinel={s}")).unwrap();
+    let c = Arc::new(AtomicBool::new(false));
+    let f = Fetcher::new(&u, 1000).with_cancel(c.clone());
+    let r = render(
+        u.as_str(),
+        &f,
+        &BrowserOptions {
+            timeout_ms: 5000,
+            ..BrowserOptions::default()
+        },
+        c,
+    )
+    .unwrap();
+    assert!(r.html.contains("Network isolation"));
+    assert!(
+        sentinel.accept().is_err(),
+        "Private sentinel was reached by browser or Rust"
+    );
+    assert!(r.diagnostics["failedRequests"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|r| r["url"]
+            .as_str()
+            .is_some_and(|u| u.contains(&s.to_string()))));
+}
+#[test]
+#[ignore = "requires a Chromium executable"]
+fn cancellation_kills_browser_and_returns_promptly() {
+    let (_f, p) = fixture();
+    let u = url::Url::parse(&format!("http://127.0.0.1:{p}/slow")).unwrap();
+    let c = Arc::new(AtomicBool::new(false));
+    let f = Fetcher::new(&u, 3000).with_cancel(c.clone());
+    let stop = c.clone();
+    let t = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(200));
+        stop.store(true, Ordering::Relaxed);
+    });
+    let start = Instant::now();
+    let r = render(u.as_str(), &f, &BrowserOptions::default(), c);
+    t.join().unwrap();
+    assert!(r.unwrap_err().to_string().contains("aborted"));
+    assert!(start.elapsed() < Duration::from_secs(5));
+}
+#[test]
+#[ignore = "requires a Chromium executable"]
+fn three_parallel_pages_keep_contexts_isolated() {
+    let (_f, p) = fixture();
+    let u = url::Url::parse(&format!("http://127.0.0.1:{p}/browser")).unwrap();
+    let c = Arc::new(AtomicBool::new(false));
+    let f = Fetcher::new(&u, 5000).with_cancel(c.clone());
+    let o = BrowserOptions {
+        timeout_ms: 5000,
+        ..BrowserOptions::default()
+    };
+    let browser = BrowserSession::new(&o, c.clone()).unwrap();
+    let results = std::thread::scope(|scope| {
+        let handles = (0..3)
+            .map(|_| {
+                let browser = &browser;
+                let f = &f;
+                let o = &o;
+                let c = c.clone();
+                let u = &u;
+                scope.spawn(move || browser.render(u.as_str(), f, o, c))
+            })
+            .collect::<Vec<_>>();
+        handles
+            .into_iter()
+            .map(|h| h.join().unwrap())
+            .collect::<Vec<_>>()
+    });
+    for r in results {
+        let r = r.unwrap();
+        assert!(r.html.contains("data-post=\"POST initialized\""));
+        assert!(r.probes["axe"]["violations"].is_array());
+        assert_eq!(
+            r.assets
+                .iter()
+                .filter(|a| a["url"].as_str().unwrap().ends_with("/script.js"))
+                .count(),
+            1
+        );
+    }
+}
+#[test]
+#[ignore = "requires a Chromium executable"]
+fn redirected_assets_and_javascript_errors_match_observed_responses() {
+    let (_f, p) = fixture();
+    let u = url::Url::parse(&format!("http://127.0.0.1:{p}/diagnostics")).unwrap();
+    let c = Arc::new(AtomicBool::new(false));
+    let f = Fetcher::new(&u, 3000).with_cancel(c.clone());
+    let r = render(
+        u.as_str(),
+        &f,
+        &BrowserOptions {
+            timeout_ms: 5000,
+            mobile: true,
+            simulate_interaction: true,
+            ..BrowserOptions::default()
+        },
+        c,
+    )
+    .unwrap();
+    let asset = r
+        .assets
+        .iter()
+        .find(|a| a["url"].as_str().unwrap().ends_with("/resource-final.js"))
+        .unwrap();
+    assert_eq!(asset["redirectChain"].as_array().unwrap().len(), 1);
+    assert_eq!(asset["redirectChain"][0]["statusCode"], 302);
+    assert!(r.assets.iter().any(|a| a["statusCode"] == 302));
+    assert!(r.diagnostics["pageErrors"]
+        .as_array()
+        .unwrap()
+        .contains(&json!("fixture boom")));
+    assert!(r.diagnostics["failedRequests"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|r| r["statusCode"] == 404));
+    save("SONJOO_BROWSER_REDIRECT_CAPTURE", u.as_str(), &r);
+}
+#[test]
+#[ignore = "requires a Chromium executable"]
+fn mobile_failure_preserves_desktop_measurements() {
+    let (_f, p) = fixture();
+    let u = url::Url::parse(&format!("http://127.0.0.1:{p}/mobile-failure")).unwrap();
+    let c = Arc::new(AtomicBool::new(false));
+    let f = Fetcher::new(&u, 1000).with_cancel(c.clone());
+    let r = render(
+        u.as_str(),
+        &f,
+        &BrowserOptions {
+            timeout_ms: 2000,
+            mobile: true,
+            ..BrowserOptions::default()
+        },
+        c,
+    )
+    .unwrap();
+    assert!(r.html.contains("Desktop evidence remains available"));
+    assert!(r.cwv["fcp"].is_number());
+    assert!(r.probes["axe"]["violations"].is_array());
+    assert!(r.mobile_html.is_none());
+    assert!(r.diagnostics["mobileRenderError"].is_string());
+}
+#[test]
+#[ignore = "requires a Chromium executable"]
+fn redirect_and_multiple_response_cookies_initialize_the_page() {
+    let (_f, p) = fixture();
+    let u = url::Url::parse(&format!("http://127.0.0.1:{p}/cookie-redirect")).unwrap();
+    let c = Arc::new(AtomicBool::new(false));
+    let f = Fetcher::new(&u, 3000).with_cancel(c.clone());
+    let r = render(
+        u.as_str(),
+        &f,
+        &BrowserOptions {
+            mobile: true,
+            simulate_interaction: true,
+            ..BrowserOptions::default()
+        },
+        c,
+    )
+    .unwrap();
+    assert!(r.html.contains("Cookie authenticated initialization"));
+    assert!(r
+        .mobile_html
+        .as_ref()
+        .unwrap()
+        .contains("Cookie authenticated initialization"));
+    assert_eq!(
+        r.assets
+            .iter()
+            .find(|a| a["url"].as_str().unwrap().ends_with("/cookie-boot"))
+            .unwrap()["resourceType"],
+        "fetch"
+    );
+    save("SONJOO_BROWSER_COOKIE_CAPTURE", u.as_str(), &r);
+}
+#[test]
+#[ignore = "requires a Chromium executable"]
+fn slow_render_is_inside_crawler_deadline_and_scheduler_slot() {
+    use sonjoo::crawler::{crawl_with_renderer, CrawlOptions};
+    let (_f, p) = fixture();
+    let u = url::Url::parse(&format!("http://127.0.0.1:{p}/crawl-render")).unwrap();
+    let c = Arc::new(AtomicBool::new(false));
+    let f = Fetcher::new(&u, 3000).with_cancel(c.clone());
+    let o = BrowserOptions::default();
+    let browser = BrowserSession::new(&o, c.clone()).unwrap();
+    let renderer = |url: &str, fetcher: &Fetcher| browser.render(url, fetcher, &o, c.clone());
+    let r = crawl_with_renderer(
+        u.as_str(),
+        &CrawlOptions {
+            max_pages: 3,
+            concurrency: 1,
+            respect_robots: false,
+            deadline: Some(Instant::now() + Duration::from_secs(1)),
+            ..CrawlOptions::default()
+        },
+        f,
+        c.clone(),
+        Some(&renderer),
+        |_| {},
+    )
+    .unwrap();
+    assert_eq!(r.pages.len(), 1);
+    assert!(r.pages[0].rendered_html.is_some());
+    assert_eq!(r.report["stoppedByDeadline"], true);
+    assert_eq!(r.report["notFetched"].as_array().unwrap().len(), 2);
+}

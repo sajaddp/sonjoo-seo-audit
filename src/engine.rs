@@ -1,0 +1,655 @@
+use crate::{
+    context::{validate_url, Context, Fetcher},
+    rules,
+};
+use anyhow::{anyhow, bail, Result};
+use regex::Regex;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    },
+};
+
+pub(crate) fn readable_key(key: &str) -> String {
+    key.split(['-', '_'])
+        .filter(|part| !part.is_empty())
+        .map(|part| {
+            let mut chars = part.chars();
+            chars.next().unwrap().to_uppercase().collect::<String>() + chars.as_str()
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+pub(crate) const SCORING_VERSION: u64 = 6;
+
+pub fn registry() -> Vec<Value> {
+    static CATALOG: std::sync::OnceLock<Vec<Value>> = std::sync::OnceLock::new();
+    CATALOG.get_or_init(|| {
+        let options: Value = serde_json::from_str(include_str!("../assets/audit/options.json"))
+            .expect("valid audit options");
+        include_str!("../assets/audit/checks.tsv").lines().map(|line| {
+            let mut columns = line.split('\t');
+            let id = columns.next().expect("check id");
+            let area = columns.next().expect("check category");
+            let weight: u64 = columns.next().expect("check weight").parse().expect("numeric weight");
+            let flags = columns.next().expect("check flags");
+            let key = id.strip_prefix(area).and_then(|key| key.strip_prefix('-')).unwrap_or(id);
+            let name = readable_key(key);
+            let mut check = json!({
+                "id": id, "category": area, "weight": weight, "name": name,
+                "description": format!("Measure {} for the audited page.", name.to_lowercase())
+            });
+            if flags.contains('B') { check["requiresRender"] = json!(true); }
+            if flags.contains('A') { check["advisory"] = json!(true); }
+            if let Some(specs) = options.get(id).and_then(Value::as_object) {
+                let mut specs = specs.clone();
+                for (key, spec) in &mut specs {
+                    spec["description"] = json!(readable_key(key));
+                }
+                check["options"] = json!(specs);
+            }
+            check
+        }).collect()
+    }).clone()
+}
+
+pub fn categories() -> Vec<Value> {
+    include_str!("../assets/audit/areas.tsv").lines().map(|line| {
+        let mut columns = line.split('\t');
+        let id = columns.next().expect("category id");
+        let name = columns.next().expect("category name");
+        let weight: u64 = columns.next().expect("category weight").parse().expect("numeric weight");
+        json!({"id":id, "name":name, "description":format!("Checks for {}.", name.to_lowercase()), "weight":weight})
+    }).collect()
+}
+pub fn now() -> String {
+    chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default, deny_unknown_fields)]
+pub struct AuditOptions {
+    pub url: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub question: Option<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub seed_urls: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub invalid_seeds: Vec<Value>,
+    pub crawl: bool,
+    pub max_pages: usize,
+    pub concurrency: usize,
+    pub timeout: u64,
+    pub measure_cwv: bool,
+    pub mobile: bool,
+    pub simulate_interaction: bool,
+    pub categories: Vec<String>,
+    pub save: bool,
+    pub staging: bool,
+    pub refresh: bool,
+    pub ignore_crawl_delay: bool,
+    pub max_duration: Option<u64>,
+}
+impl Default for AuditOptions {
+    fn default() -> Self {
+        Self {
+            url: String::new(),
+            question: None,
+            seed_urls: vec![],
+            invalid_seeds: vec![],
+            crawl: false,
+            max_pages: 10,
+            concurrency: 3,
+            timeout: 30000,
+            measure_cwv: false,
+            mobile: false,
+            simulate_interaction: false,
+            categories: vec![],
+            save: true,
+            staging: false,
+            refresh: false,
+            ignore_crawl_delay: false,
+            max_duration: None,
+        }
+    }
+}
+impl AuditOptions {
+    pub fn validate(&self) -> Result<()> {
+        validate_url(&self.url)?;
+        if !self.seed_urls.is_empty() {
+            if !self.crawl || self.seed_urls.len() > self.max_pages || self.seed_urls.len() > 1000 {
+                bail!("List mode needs a crawl with capacity for all seeds (up to 1,000).");
+            }
+            for url in &self.seed_urls {
+                validate_url(url)?;
+            }
+        }
+        if self
+            .question
+            .as_ref()
+            .is_some_and(|q| q.trim().is_empty() || q.chars().count() > 500)
+        {
+            bail!("question must be between 1 and 500 characters");
+        }
+        if !(1..=10000).contains(&self.max_pages) {
+            bail!("maxPages must be between 1 and 10000");
+        }
+        if !(1..=20).contains(&self.concurrency) {
+            bail!("concurrency must be between 1 and 20");
+        }
+        if !(1000..=300000).contains(&self.timeout) {
+            bail!("timeout must be between 1000 and 300000");
+        }
+        if self
+            .max_duration
+            .is_some_and(|seconds| !(1..=86400).contains(&seconds))
+        {
+            bail!("maxDuration must be between 1 and 86400 seconds");
+        }
+        Ok(())
+    }
+    pub fn profile(&self) -> Value {
+        let mut profile = json!({"crawl":self.crawl,"maxPages":if self.crawl{self.max_pages}else{1},"concurrency":if self.crawl{self.concurrency}else{1},"timeout":self.timeout,"measureCwv":self.measure_cwv,"mobile":self.mobile,"simulateInteraction":self.simulate_interaction,"categories":self.categories,"scoringVersion":SCORING_VERSION,"enableRules":["*"],"disableRules":[]});
+        if self.staging {
+            profile["staging"] = json!(true);
+        }
+        if let Some(question) = &self.question {
+            profile["question"] = json!(question);
+        }
+        if let Some(seconds) = self.max_duration {
+            profile["maxDuration"] = json!(seconds);
+        }
+        profile
+    }
+}
+fn aborted(cancel: &AtomicBool) -> Result<()> {
+    if cancel.load(Ordering::Relaxed) {
+        bail!("aborted: Audit cancelled");
+    }
+    Ok(())
+}
+pub fn robots_allowed(content: &str, url: &url::Url, agent: &str) -> bool {
+    crate::crawler::RobotsMatcher::new(content, agent).is_allowed(url.as_str())
+}
+
+pub fn category_result(id: &str, results: Vec<Value>) -> Value {
+    let mut counts = [0u64; 5];
+    let (mut score, mut weight) = (0., 0.);
+    for r in &results {
+        let status = r["status"].as_str().unwrap_or("not-measured");
+        if status == "not-measured" || r["weight"] == 0 {
+            counts[3] += 1;
+            continue;
+        }
+        if r["advisory"] == true {
+            counts[4] += 1;
+            continue;
+        }
+        let w = r["weight"].as_f64().unwrap_or(1.);
+        score += match status {
+            "pass" => 100.,
+            "warn" => 50.,
+            _ => 0.,
+        } * w;
+        weight += w;
+        counts[match status {
+            "pass" => 0,
+            "warn" => 1,
+            _ => 2,
+        }] += 1;
+    }
+    let mut c = json!({"categoryId":id,"score":if weight>0.{(score/weight).round() as u64}else{0},"passCount":counts[0],"warnCount":counts[1],"failCount":counts[2],"notMeasuredCount":counts[3],"results":results});
+    if counts[4] > 0 {
+        c["advisoryCount"] = json!(counts[4]);
+    }
+    c
+}
+fn run_rules(
+    ctx: &Context,
+    opts: &AuditOptions,
+    config: &Value,
+    progress: &mut dyn FnMut(Value),
+) -> Result<Vec<Value>> {
+    let enable: Vec<String> =
+        serde_json::from_value(config["rules"]["enable"].clone()).unwrap_or_default();
+    let disable: Vec<String> =
+        serde_json::from_value(config["rules"]["disable"].clone()).unwrap_or_default();
+    let metadata = registry();
+    let active = metadata
+        .iter()
+        .filter(|m| {
+            (opts.categories.is_empty() || opts.categories.iter().any(|c| m["category"] == *c))
+                && crate::config::is_rule_enabled(m["id"].as_str().unwrap(), &enable, &disable)
+        })
+        .collect::<Vec<_>>();
+    let cli_progress = config["_runtime"]["cliProgress"] == true;
+    let mut results = vec![];
+    for category in categories() {
+        if ctx.fetcher.cancelled() {
+            bail!("aborted: Audit cancelled");
+        }
+        let id = category["id"].as_str().unwrap();
+        let selected_rules = active
+            .iter()
+            .filter(|m| m["category"] == id)
+            .collect::<Vec<_>>();
+        if !opts.categories.is_empty() && !opts.categories.iter().any(|selected| selected == id) {
+            continue;
+        }
+        if cli_progress {
+            progress(
+                json!({"event":"category-start","categoryId":id,"categoryName":category["name"]}),
+            );
+        }
+        if selected_rules.is_empty() {
+            continue;
+        }
+        let selected = [id.to_owned()];
+        let all = rules::group1::run_filtered(ctx, &selected)
+            .into_iter()
+            .chain(rules::group2::run_filtered(ctx, &selected))
+            .chain(rules::group3::run_filtered(ctx, &selected))
+            .chain(rules::group4::run_filtered(ctx, &selected));
+        let mut raw = all
+            .map(|r| (r["ruleId"].as_str().unwrap_or("").to_owned(), r))
+            .collect::<HashMap<_, _>>();
+        let mut rows = vec![];
+        for rule in selected_rules {
+            let rule_id = rule["id"].as_str().unwrap();
+            let mut row = if rule["requiresRender"] == true && ctx.rendered_html.is_none() {
+                rules::not_measured(
+                    rule_id,
+                    if opts.measure_cwv {
+                        "The browser render failed for this page"
+                    } else {
+                        "Needs a browser render: rerun with --render"
+                    },
+                    json!({"pageUrl":ctx.url.as_str()}),
+                    if opts.measure_cwv {
+                        "could-not-verify"
+                    } else {
+                        "needs-render"
+                    },
+                )
+            } else {
+                raw.remove(rule_id).unwrap_or_else(|| {
+                    rules::not_measured(
+                        rule_id,
+                        "This rule has not been implemented in the Rust port",
+                        Value::Null,
+                        "unsupported",
+                    )
+                })
+            };
+            if row.get("weight").is_none() {
+                row["weight"] = rule["weight"].clone();
+            }
+            if rule["advisory"] == true {
+                row["advisory"] = json!(true);
+            }
+            if !row["details"].is_object() {
+                row["details"] = json!({});
+            }
+            row["details"]["pageUrl"] = json!(ctx.url.as_str());
+            if cli_progress {
+                progress(
+                    json!({"event":"rule-complete","ruleId":rule_id,"ruleName":rule["name"],"result":row}),
+                );
+            }
+            rows.push(row);
+        }
+        if cli_progress {
+            progress(
+                json!({"event":"category-complete","categoryId":id,"categoryName":category["name"],"result":category_result(id,rows.clone())}),
+            );
+        }
+        results.extend(rows);
+    }
+    Ok(results)
+}
+fn snapshot(c: &Context) -> Value {
+    fn clean(value: &str, limit: usize) -> Option<String> {
+        let value = crate::context::normalize_whitespace(value);
+        if value.is_empty() {
+            return None;
+        }
+        let units = value.encode_utf16().collect::<Vec<_>>();
+        Some(if units.len() > limit {
+            format!("{}…", String::from_utf16_lossy(&units[..limit - 1]))
+        } else {
+            value
+        })
+    }
+    let body = c.body_text();
+    let mut p = json!({"og":{},"headings":c.select("h1,h2,h3,h4,h5,h6").into_iter().take(60).map(|e|json!({"level":e.value().name()[1..].parse::<u8>().unwrap_or(1),"text":clean(&e.text().collect::<String>(),120).unwrap_or_else(||"(empty)".into())})).collect::<Vec<_>>(),"metrics":{"wordCount":if body.is_empty(){0}else{body.split(' ').count()},"internalLinks":c.links.iter().filter(|l|l.is_internal).count(),"externalLinks":c.links.iter().filter(|l|!l.is_internal).count(),"images":c.images.len(),"textRatio":if c.html.is_empty(){0.}else{(body.encode_utf16().count()as f64/c.html.encode_utf16().count()as f64*1000.).round()/10.}}});
+    let ratio = p["metrics"]["textRatio"].as_f64().unwrap();
+    if ratio.fract() == 0. {
+        p["metrics"]["textRatio"] = json!(ratio as u64);
+    }
+    let title = c
+        .select("title:not(svg title)")
+        .first()
+        .map(|e| e.text().collect::<String>());
+    for (key, value) in [
+        ("title", title),
+        ("description", c.attr("meta[name=description]", "content")),
+        ("canonical", c.attr("link[rel=canonical]", "href")),
+        (
+            "twitterCard",
+            c.attr("meta[name='twitter:card']", "content"),
+        ),
+    ] {
+        if let Some(value) = value.and_then(|v| clean(&v, 300)) {
+            p[key] = json!(value);
+        }
+    }
+    for (key, property) in [
+        ("title", "og:title"),
+        ("description", "og:description"),
+        ("image", "og:image"),
+        ("siteName", "og:site_name"),
+        ("type", "og:type"),
+    ] {
+        let preferred = format!("meta[property='{property}']");
+        let fallback = format!("meta[name='{property}']");
+        let node = c
+            .select(&preferred)
+            .into_iter()
+            .next()
+            .or_else(|| c.select(&fallback).into_iter().next());
+        if let Some(value) = node
+            .and_then(|e| e.value().attr("content"))
+            .and_then(|v| clean(v, 300))
+        {
+            p["og"][key] = json!(value);
+        }
+    }
+    p
+}
+/// Only unscoped and Google-scoped X-Robots-Tag directives govern indexability.
+pub fn google_directives(c: &Context) -> Vec<String> {
+    let split = |s: &str| {
+        s.to_lowercase()
+            .split(|ch: char| ch == ',' || ch.is_whitespace())
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+            .collect::<Vec<_>>()
+    };
+    let mut tokens = c
+        .select("meta[name=robots i],meta[name=googlebot i]")
+        .iter()
+        .filter_map(|m| m.value().attr("content"))
+        .flat_map(split)
+        .collect::<Vec<_>>();
+    let mut agent = None;
+    for segment in c.header("x-robots-tag").unwrap_or("").split(',') {
+        let mut directive = segment;
+        if let Some((name, body)) = segment.trim().split_once(':') {
+            let name = name.trim().to_ascii_lowercase();
+            if ![
+                "max-snippet",
+                "max-image-preview",
+                "max-video-preview",
+                "unavailable_after",
+            ]
+            .contains(&name.as_str())
+                && !name.contains(char::is_whitespace)
+            {
+                agent = Some(name);
+                directive = body;
+            }
+        }
+        if agent.as_deref().is_none_or(|a| a == "googlebot") {
+            tokens.extend(split(directive));
+        }
+    }
+    tokens
+}
+fn apply_caps(r: &mut Value, c: &Context, opts: &AuditOptions) {
+    let mut caps = vec![];
+    let mut waived = vec![];
+    let subject = if opts.crawl {
+        format!("the start page ({})", opts.url)
+    } else {
+        "this page".into()
+    };
+    let noindex = google_directives(c)
+        .iter()
+        .any(|t| t == "noindex" || t == "none");
+    if noindex {
+        caps.push(json!({"id":"noindex","ceiling":20,"reason":format!("A noindex directive (robots meta tag or X-Robots-Tag) keeps {subject} out of Google's index. {}",if opts.staging{"Remove it at launch."}else{"On a staging site that is expected: audit it with --staging."})}));
+    }
+    if !robots_allowed(c.robots_txt.as_deref().unwrap_or(""), &c.url, "googlebot") {
+        caps.push(json!({"id":"robots-disallowed","ceiling":20,"reason":format!("robots.txt blocks Googlebot from fetching {subject}, so search engines cannot read its content. {}",if opts.staging{"Remove the Disallow rule that matches it at launch."}else{"Remove or narrow the Disallow rule that matches it, or audit a staging site with --staging."})}));
+    }
+    if opts.staging {
+        waived = std::mem::take(&mut caps);
+    }
+    if !opts.crawl {
+        let rendered = c
+            .rendered_html
+            .as_ref()
+            .map(|html| Context::from_html(c.url.as_str(), html));
+        let page = rendered.as_ref().unwrap_or(c);
+        let main = page.main_text();
+        let words = Regex::new(r"[^a-zA-Z0-9_\s]")
+            .unwrap()
+            .replace_all(&main, " ")
+            .split_whitespace()
+            .count();
+        let title = !page.text("title:not(svg title)").is_empty();
+        let shell = c.rendered_html.is_none()
+            && ["#root", "#app", "#__next", "#__nuxt", "#__svelte"]
+                .iter()
+                .any(|s| {
+                    c.select(s).iter().any(|e| {
+                        e.text().collect::<String>().trim().len() < 50
+                            && e.child_elements().count() <= 2
+                    })
+                });
+        if !shell && words < 20 {
+            let noun = if words == 1 { "word" } else { "words" };
+            caps.push(if title{json!({"id":"thin-content","ceiling":49,"reason":format!("The page has {words} {noun} of main content: too little for a search engine to match to any query.")})}else{json!({"id":"empty-page","ceiling":30,"reason":format!("The page has no <title> and {words} {noun} of main content: nothing for a search engine to index.")})});
+        } else if !title {
+            caps.push(json!({"id":"no-title","ceiling":69,"reason":"The page has no <title>, which search engines use as the headline of its result; they will write one of their own."}));
+        }
+    }
+    if !waived.is_empty() {
+        r["waivedCaps"] = json!(waived);
+    }
+    let score = r["overallScore"].as_u64().unwrap_or(0);
+    caps.retain(|c| c["ceiling"].as_u64().unwrap_or(100) < score);
+    caps.sort_by_key(|c| c["ceiling"].as_u64().unwrap_or(100));
+    if !caps.is_empty() {
+        r["overallScore"] = caps[0]["ceiling"].clone();
+        r["scoreCap"] = json!({"uncappedScore":score,"caps":caps});
+    }
+}
+mod runtime;
+pub use runtime::{
+    analyze_contexts, analyze_contexts_configured, audit, audit_configured, collect_pages,
+    collect_pages_configured, Collected,
+};
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn adding_only_advisory_rules_never_adds_a_scored_category() {
+        let html = format!(
+            "<title>A useful guide</title><main><p>{}</p></main>",
+            "Substantial content helps readers understand an actual topic. ".repeat(80)
+        );
+        for crawl in [false, true] {
+            let opts = AuditOptions {
+                url: "https://example.com/".into(),
+                crawl,
+                ..Default::default()
+            };
+            let run = |advisory: bool| {
+                let mut config = crate::config::default_config();
+                config["external_links"]["enabled"] = json!(false);
+                config["rules"]["enable"] = if advisory {
+                    json!(["content-word-count", "core-canonical-fragment"])
+                } else {
+                    json!(["content-word-count"])
+                };
+                let collected = Collected {
+                    pages: vec![Context::from_html(&opts.url, &html)],
+                    attempted: 1,
+                    page_records: if crawl {
+                        vec![json!({"url":opts.url,"depth":0,"statusCode":200})]
+                    } else {
+                        vec![]
+                    },
+                    ..Default::default()
+                };
+                analyze_contexts_configured(
+                    &opts,
+                    &config,
+                    collected,
+                    Arc::new(AtomicBool::new(false)),
+                    |_| {},
+                )
+                .unwrap()
+            };
+            let a = run(false);
+            let b = run(true);
+            assert_eq!(a["overallScore"], b["overallScore"]);
+            let category = |audit: &Value, id: &str| {
+                audit["categoryResults"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .find(|c| c["categoryId"] == id)
+                    .cloned()
+                    .unwrap()
+            };
+            assert_eq!(category(&a, "content"), category(&b, "content"));
+            assert_eq!(category(&b, "core")["results"][0]["advisory"], true);
+            assert_eq!(b["ruleCoverage"]["selectedRules"], 2);
+        }
+    }
+    #[test]
+    fn weights_and_registry_unique() {
+        let rs = registry();
+        assert_eq!(rs.len(), 398);
+        assert_eq!(
+            rs.iter()
+                .map(|r| r["id"].as_str().unwrap())
+                .collect::<HashSet<_>>()
+                .len(),
+            398
+        );
+        assert_eq!(
+            categories()
+                .iter()
+                .map(|c| c["weight"].as_u64().unwrap())
+                .sum::<u64>(),
+            100
+        );
+    }
+    #[test]
+    fn score_excludes_advisory_and_unmeasured() {
+        let r = category_result(
+            "core",
+            vec![
+                json!({"status":"pass","weight":1}),
+                json!({"status":"fail","weight":3}),
+                json!({"status":"not-measured","weight":0}),
+                json!({"status":"fail","weight":25,"advisory":true}),
+            ],
+        );
+        assert_eq!(r["score"], 25);
+        assert_eq!(r["notMeasuredCount"], 1);
+        assert_eq!(r["advisoryCount"], 1);
+    }
+    #[test]
+    fn robots_specific_allow() {
+        let u = url::Url::parse("https://example.com/private/open").unwrap();
+        assert!(robots_allowed(
+            "User-agent: *\nDisallow: /private\nAllow: /private/open",
+            &u,
+            "Googlebot"
+        ));
+        assert!(!robots_allowed(
+            "User-agent: *\nDisallow: /",
+            &u,
+            "Googlebot"
+        ));
+    }
+    #[test]
+    fn noindex_caps_ignore_other_bots_but_obey_googlebot_and_staging() {
+        let mut c=Context::from_html("https://example.com/","<title>Page</title><p>one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty</p>");
+        let mut opts = AuditOptions {
+            url: c.url.to_string(),
+            ..Default::default()
+        };
+        c.headers
+            .insert("x-robots-tag".into(), "bingbot: noindex".into());
+        let mut r = json!({"overallScore":95});
+        apply_caps(&mut r, &c, &opts);
+        assert_eq!(r["overallScore"], 95);
+        c.headers
+            .insert("x-robots-tag".into(), "googlebot: noindex".into());
+        let mut r = json!({"overallScore":95});
+        apply_caps(&mut r, &c, &opts);
+        assert_eq!(r["overallScore"], 20);
+        opts.staging = true;
+        let mut r = json!({"overallScore":95});
+        apply_caps(&mut r, &c, &opts);
+        assert_eq!(r["overallScore"], 95);
+        assert_eq!(r["waivedCaps"][0]["id"], "noindex");
+    }
+    #[test]
+    fn rendered_dom_governs_thin_content_caps() {
+        let mut c = Context::from_html(
+            "https://example.com",
+            "<title>Raw</title><div id='root'></div>",
+        );
+        c.rendered_html=Some("<title>Rendered</title><main>one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty</main>".into());
+        let mut r = json!({"overallScore":95});
+        apply_caps(
+            &mut r,
+            &c,
+            &AuditOptions {
+                url: c.url.to_string(),
+                measure_cwv: true,
+                ..Default::default()
+            },
+        );
+        assert_eq!(r["overallScore"], 95);
+    }
+    #[test]
+    fn run_profile_preserves_staging_and_bounds_duration() {
+        let mut opts = AuditOptions {
+            url: "https://example.com".into(),
+            ..Default::default()
+        };
+        assert!(opts.profile().get("staging").is_none());
+        opts.staging = true;
+        assert_eq!(opts.profile()["staging"], true);
+        opts.max_duration = Some(0);
+        assert!(opts.validate().is_err());
+        opts.max_duration = Some(86401);
+        assert!(opts.validate().is_err());
+        opts.max_duration = Some(1);
+        assert!(opts.validate().is_ok());
+    }
+    #[test]
+    fn page_snapshots_match_actual_source_cleaning_and_bounds() {
+        let fixtures: Value =
+            serde_json::from_str(include_str!("../tests/fixtures/snapshot-reference.json"))
+                .unwrap();
+        for case in fixtures["cases"].as_array().unwrap() {
+            let c = Context::from_html(
+                case["url"].as_str().unwrap(),
+                case["html"].as_str().unwrap(),
+            );
+            assert_eq!(snapshot(&c), case["expected"], "{}", case["html"]);
+        }
+    }
+}

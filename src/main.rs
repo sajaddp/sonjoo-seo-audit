@@ -1,0 +1,1669 @@
+use anyhow::{bail, Result};
+use clap::{Args, Parser, Subcommand, ValueEnum};
+use serde_json::{json, Value};
+use sonjoo::{
+    config, crawl_store,
+    engine::{self, AuditOptions},
+    reports, server,
+    storage::{self, Store},
+};
+use std::{
+    io::{self, Write},
+    path::{Path, PathBuf},
+    sync::{atomic::AtomicBool, Arc},
+};
+#[derive(Parser)]
+#[command(
+    name = env!("CARGO_PKG_NAME"),
+    version,
+    about = "Sonjoo — local website auditing",
+    arg_required_else_help = true
+)]
+struct Cli {
+    #[command(subcommand)]
+    command: Commands,
+}
+#[derive(Clone, Copy, Debug, ValueEnum)]
+enum Format {
+    Console,
+    Json,
+    Html,
+    Markdown,
+    Llm,
+}
+impl Format {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Console => "console",
+            Self::Json => "json",
+            Self::Html => "html",
+            Self::Markdown => "markdown",
+            Self::Llm => "llm",
+        }
+    }
+}
+#[derive(Args)]
+struct AuditArgs {
+    url: String,
+    /// Look for a matching answer passage on the entry page using local text matching.
+    #[arg(long)]
+    question: Option<String>,
+    #[arg(short = 'c', long, value_delimiter = ',')]
+    categories: Vec<String>,
+    #[arg(short = 'f', long, value_enum)]
+    format: Option<Format>,
+    #[arg(short = 'j', long)]
+    json: bool,
+    #[arg(short = 'o', long)]
+    output: Option<PathBuf>,
+    #[arg(long)]
+    crawl: bool,
+    #[arg(short='m',long,value_parser=clap::value_parser!(u16).range(1..=1000))]
+    max_pages: Option<u16>,
+    #[arg(long,value_parser=clap::value_parser!(u8).range(1..=20))]
+    concurrency: Option<u8>,
+    #[arg(long,value_parser=clap::value_parser!(u32).range(1000..=120000))]
+    timeout: Option<u32>,
+    #[arg(long)]
+    cwv: bool,
+    #[arg(long)]
+    render: bool,
+    #[arg(long)]
+    mobile: bool,
+    #[arg(long)]
+    simulate_interaction: bool,
+    #[arg(long)]
+    staging: bool,
+    #[arg(short = 'r', long)]
+    refresh: bool,
+    #[arg(long)]
+    no_save: bool,
+    #[arg(long)]
+    save: bool,
+    #[arg(long,value_parser=clap::value_parser!(u8).range(0..=100))]
+    fail_under: Option<u8>,
+    #[arg(short = 'v', long)]
+    verbose: bool,
+    #[arg(long,value_parser=clap::value_parser!(u8).range(0..=100))]
+    min_coverage: Option<u8>,
+    #[arg(long,value_parser=clap::value_parser!(u64).range(1..=86400))]
+    max_duration: Option<u64>,
+    #[arg(long)]
+    ignore_crawl_delay: bool,
+    #[arg(long)]
+    config: Option<PathBuf>,
+}
+#[derive(Subcommand)]
+enum Commands {
+    /// Fetch and store crawl pages without running audit rules
+    Crawl {
+        url: String,
+        #[arg(short='m',long,value_parser=clap::value_parser!(u16).range(1..=1000))]
+        max_pages: Option<u16>,
+        #[arg(long)]
+        output: Option<PathBuf>,
+        #[arg(short = 'v', long)]
+        verbose: bool,
+    },
+    /// Evaluate stored crawl snapshots
+    Analyze {
+        crawl_id: Option<String>,
+        #[arg(long)]
+        latest: bool,
+        #[arg(short = 'c', long, value_delimiter = ',')]
+        categories: Vec<String>,
+        #[arg(short = 'j', long)]
+        json: bool,
+        #[arg(long)]
+        no_save: bool,
+        #[arg(long)]
+        save: bool,
+        #[arg(short = 'v', long)]
+        verbose: bool,
+        #[arg(long)]
+        config: Option<PathBuf>,
+        #[arg(long)]
+        staging: bool,
+        #[arg(long,value_parser=clap::value_parser!(u8).range(0..=100))]
+        fail_under: Option<u8>,
+    },
+    /// Run an SEO audit on a URL
+    Audit(AuditArgs),
+    /// Run the loopback web dashboard
+    Serve {
+        #[arg(short = 'p', long, default_value_t = 7360)]
+        port: u16,
+        #[arg(long)]
+        no_open: bool,
+        #[arg(short = 'v', long)]
+        verbose: bool,
+        #[arg(long)]
+        audit: Option<String>,
+        #[arg(long)]
+        crawl: bool,
+        #[arg(short='m',long,value_parser=clap::value_parser!(u16).range(1..=1000))]
+        max_pages: Option<u16>,
+        #[arg(long)]
+        cwv: bool,
+        #[arg(short = 'c', long, value_delimiter = ',')]
+        categories: Vec<String>,
+        #[arg(long)]
+        mobile: bool,
+        #[arg(long)]
+        simulate_interaction: bool,
+    },
+    Init {
+        #[arg(long)]
+        name: Option<String>,
+        #[arg(long,value_parser=["default","blog","ecommerce","ci"])]
+        preset: Option<String>,
+        #[arg(short = 'y', long)]
+        yes: bool,
+    },
+    Config {
+        key: Option<String>,
+        value: Option<String>,
+        #[arg(long)]
+        global: bool,
+        #[arg(long)]
+        local: bool,
+        #[arg(long)]
+        list: bool,
+        #[arg(long)]
+        config: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
+    },
+    Mcp {
+        #[arg(long)]
+        allow_private: bool,
+        #[arg(long)]
+        allow_host: Vec<String>,
+        #[arg(long)]
+        config: Option<PathBuf>,
+    },
+    /// View saved reports (or list them)
+    Report {
+        query: Option<String>,
+        #[arg(long)]
+        list: bool,
+        #[arg(long)]
+        project: Option<String>,
+        #[arg(long)]
+        since: Option<String>,
+        #[arg(long,default_value="table",value_parser=["table","json"])]
+        format: String,
+    },
+    /// Compare saved audits of a domain
+    Compare {
+        domain: Option<String>,
+        #[arg(long)]
+        against: Option<String>,
+        #[arg(long)]
+        trend: bool,
+        #[arg(short = 'j', long)]
+        json: bool,
+        #[arg(long)]
+        fail_on_regression: bool,
+    },
+    /// Describe an audit rule and its weight
+    Explain {
+        rule_id: Option<String>,
+        #[arg(long,num_args=0..=1,default_missing_value="*")]
+        list: Option<String>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Check local development setup
+    #[command(name = "self")]
+    SelfCommand {
+        #[command(subcommand)]
+        command: SelfCommands,
+    },
+    /// Database statistics
+    Db {
+        #[command(subcommand)]
+        command: DbCommands,
+    },
+}
+#[derive(Subcommand)]
+enum SelfCommands {
+    Doctor {
+        #[arg(short = 'v', long)]
+        verbose: bool,
+    },
+}
+#[derive(Subcommand)]
+enum DbCommands {
+    Stats {
+        #[arg(short = 'v', long)]
+        verbose: bool,
+    },
+}
+#[derive(Debug)]
+struct Failure {
+    code: &'static str,
+    message: String,
+    hint: Option<String>,
+}
+impl std::fmt::Display for Failure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.message.fmt(f)
+    }
+}
+impl std::error::Error for Failure {}
+fn failure(code: &'static str, message: impl Into<String>, hint: Option<String>) -> anyhow::Error {
+    Failure {
+        code,
+        message: message.into(),
+        hint,
+    }
+    .into()
+}
+fn categories(cats: Vec<String>) -> Result<Vec<String>> {
+    for c in &cats {
+        if !engine::categories().iter().any(|v| v["id"] == *c) {
+            return Err(failure(
+                "usage",
+                format!(
+                    "Invalid category: \"{c}\". Valid: {}",
+                    engine::categories()
+                        .iter()
+                        .filter_map(|c| c["id"].as_str())
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ),
+                None,
+            ));
+        }
+    }
+    Ok(cats)
+}
+fn loaded(path: Option<&Path>, cli: &Value, cats: &[String]) -> Result<config::LoadedConfig> {
+    let loaded = config::load_config(&std::env::current_dir()?, cli, path)
+        .map_err(|e| failure("config", e.to_string(), None))?;
+    for warning in
+        config::assert_runnable_config(&loaded.config, loaded.config_path.as_deref(), cats)
+            .map_err(|e| failure("config", e.to_string(), None))?
+    {
+        eprintln!("Config warning: {warning}");
+    }
+    Ok(loaded)
+}
+fn audit_options(url: String, config: &Value) -> AuditOptions {
+    AuditOptions {
+        url,
+        max_pages: config["crawler"]["max_pages"]
+            .as_f64()
+            .unwrap_or(10.)
+            .ceil() as usize,
+        concurrency: config["crawler"]["concurrency"]
+            .as_f64()
+            .unwrap_or(3.)
+            .ceil() as usize,
+        timeout: config["crawler"]["timeout_ms"].as_f64().unwrap_or(30000.) as u64,
+        save: config["output"]["save"] != false,
+        ..Default::default()
+    }
+}
+fn resolve_browser_render(
+    cwv: bool,
+    render: bool,
+    mobile: bool,
+    simulate: bool,
+) -> (bool, bool, bool) {
+    let measure = cwv || render || mobile || simulate;
+    (measure, measure && mobile, measure && simulate)
+}
+fn resolve_output_target(
+    format: Option<Format>,
+    json_flag: bool,
+    output: Option<PathBuf>,
+    config: &Value,
+) -> (String, Option<PathBuf>) {
+    let configured = config["format"].as_str().unwrap_or("console");
+    let resolved = format
+        .map(Format::name)
+        .unwrap_or_else(|| {
+            if json_flag {
+                "json"
+            } else if configured == "text" {
+                "console"
+            } else {
+                configured
+            }
+        })
+        .to_owned();
+    let output = output.or_else(|| {
+        if format.is_some() || json_flag {
+            None
+        } else {
+            config["path"]
+                .as_str()
+                .filter(|p| !p.is_empty())
+                .map(PathBuf::from)
+        }
+    });
+    (resolved, output)
+}
+fn emit(value: &Value, format: &str, path: Option<PathBuf>, live: bool) -> Result<()> {
+    let text = if live {
+        reports::render_live(value, format)?
+    } else {
+        reports::render(value, format)?
+    };
+    if let Some(path) = path {
+        if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
+            std::fs::create_dir_all(parent)?;
+        }
+        std::fs::write(&path, text)?;
+        eprintln!("Report saved to: {}", path.display());
+    } else {
+        println!("{text}");
+    }
+    Ok(())
+}
+fn persist(result: &Value, config: &Value, no_save: bool, explicit_save: bool, console: bool) {
+    if no_save || (!explicit_save && config["output"]["save"] == false) {
+        return;
+    }
+    let project = config["project"]["name"]
+        .as_str()
+        .filter(|s| !s.is_empty())
+        .unwrap_or("default");
+    match Store::open().and_then(|s| s.save_with(result, "cli", Some(project), Some(config))) {
+        Ok(id) if console => {
+            let domain = url::Url::parse(result["url"].as_str().unwrap_or(""))
+                .ok()
+                .and_then(|u| u.host_str().map(str::to_owned))
+                .unwrap_or_default();
+            println!("  Saved as {id} — compare with: sonjoo compare {domain}");
+        }
+        Ok(_) => {}
+        Err(e) => {
+            eprintln!(
+                "  Could not store this audit in {}: {e}",
+                storage::home().join("audits.db").display()
+            );
+            eprintln!("  The report below is complete. Run `sonjoo self doctor` to check the data directory.");
+        }
+    }
+}
+fn text(v: &Value) -> String {
+    v.as_str()
+        .map(str::to_owned)
+        .unwrap_or_else(|| v.to_string())
+}
+fn cli_progress(state: &Value, format: &str, verbose: bool, crawl: bool) {
+    let console = format == "console";
+    if !console && !verbose {
+        return;
+    }
+    let log = |line: &str| {
+        if console {
+            println!("{line}")
+        } else {
+            eprintln!("{line}")
+        }
+    };
+    match state["event"].as_str() {
+        Some("category-start") => {
+            if verbose && !console {
+                eprintln!("Auditing {}...", text(&state["categoryName"]));
+            } else if !crawl {
+                eprintln!("- Auditing {}...", text(&state["categoryName"]));
+            }
+        }
+        Some("rule-complete") => {
+            if verbose && !console {
+                let icon = match state["result"]["status"].as_str() {
+                    Some("pass") => "✓",
+                    Some("warn") => "⚠",
+                    Some("fail") => "✗",
+                    _ => "–",
+                };
+                eprintln!("  {icon} {}", text(&state["ruleName"]));
+            }
+        }
+        Some("category-complete") => {
+            if crawl {
+                return;
+            }
+            let r = &state["result"];
+            let (p, w, f, n) = (
+                r["passCount"].as_u64().unwrap_or(0),
+                r["warnCount"].as_u64().unwrap_or(0),
+                r["failCount"].as_u64().unwrap_or(0),
+                r["notMeasuredCount"].as_u64().unwrap_or(0),
+            );
+            let mut counts = format!("{p} passed");
+            for (count, label) in [(w, "warnings"), (f, "failed"), (n, "not measured")] {
+                if count > 0 {
+                    counts += &format!(", {count} {label}");
+                }
+            }
+            log(&format!(
+                "  {} {:20} {:>3} {counts}",
+                if f > 0 {
+                    "✗"
+                } else if w > 0 {
+                    "⚠"
+                } else {
+                    "✓"
+                },
+                text(&state["categoryName"]),
+                r["score"]
+            ));
+        }
+        _ => {
+            if verbose && state["pages"]["completed"].as_u64().is_some_and(|n| n > 0) {
+                eprintln!(
+                    "  [{}/{}] {}",
+                    state["pages"]["completed"],
+                    state["pages"]["total"],
+                    text(&state["pages"]["currentUrl"])
+                );
+            }
+        }
+    }
+}
+fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
+    match command {
+        Commands::Audit(a) => {
+            if a.min_coverage.is_some() && !a.crawl {
+                bail!("--min-coverage requires --crawl")
+            }
+            let cats = categories(a.categories)?;
+            let mut overrides = json!({});
+            for (k, v) in [
+                ("max_pages", a.max_pages.map(|v| json!(v))),
+                ("concurrency", a.concurrency.map(|v| json!(v))),
+                ("timeout_ms", a.timeout.map(|v| json!(v))),
+            ] {
+                if let Some(v) = v {
+                    overrides["crawler"][k] = v;
+                }
+            }
+            let loaded = loaded(a.config.as_deref(), &overrides, &cats)?;
+            let config_path = loaded.config_path;
+            let mut config = loaded.config;
+            config["_runtime"]["cliProgress"] = json!(true);
+            let mut opts = audit_options(a.url, &config);
+            opts.question = a.question.map(|q| q.trim().to_owned());
+            opts.crawl = a.crawl;
+            opts.categories = cats;
+            let (measure, mobile, simulate) =
+                resolve_browser_render(a.cwv, a.render, a.mobile, a.simulate_interaction);
+            opts.measure_cwv = measure;
+            opts.mobile = mobile;
+            opts.simulate_interaction = simulate;
+            opts.save = !a.no_save && (a.save || opts.save);
+            opts.staging = a.staging;
+            opts.refresh = a.refresh;
+            opts.ignore_crawl_delay = a.ignore_crawl_delay;
+            opts.max_duration = a.max_duration.or_else(|| {
+                config["crawler"]["max_duration_s"]
+                    .as_u64()
+                    .filter(|n| *n > 0)
+            });
+            let (format, output) =
+                resolve_output_target(a.format, a.json, a.output, &config["output"]);
+            let format = format.as_str();
+            if format == "console" {
+                println!(
+                    "\n {}\n\n  v{}  •  {}\n{}",
+                    sonjoo::PRODUCT_NAME,
+                    env!("CARGO_PKG_VERSION"),
+                    env!("CARGO_PKG_REPOSITORY"),
+                    "─".repeat(50)
+                );
+                println!(
+                    "Config: {}",
+                    config_path
+                        .as_ref()
+                        .map(|p| p.display().to_string())
+                        .unwrap_or_else(|| "(none, using defaults)".into())
+                );
+                println!(
+                    "Auditing: {}",
+                    url::Url::parse(&opts.url)
+                        .ok()
+                        .and_then(|u| u.host_str().map(str::to_owned))
+                        .unwrap_or_else(|| opts.url.clone())
+                );
+                if opts.crawl {
+                    println!("Max pages: {}", config["crawler"]["max_pages"]);
+                }
+                println!("\n");
+            } else if a.verbose {
+                eprintln!();
+            }
+            if opts.crawl && (format == "console" || a.verbose) {
+                let message=format!("\nCrawling and auditing up to {} pages...\n(Each page runs {} SEO checks across 20 categories)\n",opts.max_pages,engine::registry().len());
+                if format == "console" {
+                    println!("{message}")
+                } else {
+                    eprintln!("{message}")
+                }
+            }
+            let started = std::time::Instant::now();
+            let mut result = engine::audit_configured(&opts, &config, cancel.clone(), |state| {
+                cli_progress(&state, format, a.verbose, opts.crawl)
+            })?;
+            let gate = config::result_gate(
+                &result,
+                &config,
+                a.fail_under.map(f64::from),
+                a.min_coverage.map(f64::from),
+            );
+            let code = gate["exitCode"].as_u64().unwrap_or(0) as u8;
+            result["gate"] = gate;
+            if format == "console" {
+                println!(
+                    "\n✓ Audited {} {} in {:.1}s",
+                    result["crawledPages"],
+                    if result["crawledPages"] == 1 {
+                        "page"
+                    } else {
+                        "pages"
+                    },
+                    started.elapsed().as_secs_f64()
+                );
+            }
+            persist(&result, &config, a.no_save, a.save, format == "console");
+            emit(
+                &result,
+                format,
+                if format == "console" { None } else { output },
+                true,
+            )?;
+            if let Some(reason) = result["gate"]["reason"].as_str().filter(|s| !s.is_empty()) {
+                eprintln!("Exit 1: {reason}");
+            }
+            Ok(code)
+        }
+        Commands::Crawl {
+            url,
+            max_pages,
+            output,
+            verbose,
+        } => {
+            let overrides = max_pages
+                .map(|n| json!({"crawler":{"max_pages":n}}))
+                .unwrap_or_else(|| json!({}));
+            let config = loaded(None, &overrides, &[])?.config;
+            let mut opts = audit_options(url, &config);
+            opts.crawl = true;
+            println!(
+                "Starting crawl...\n  URL: {}\n  Max pages: {}\n",
+                opts.url, opts.max_pages
+            );
+            let started = std::time::Instant::now();
+            let collected = engine::collect_pages_configured(&opts, &config, cancel, |state| {
+                if verbose {
+                    eprintln!("{state}")
+                }
+            })?;
+            let (id, _) =
+                crawl_store::save_with_config(&opts, &collected, &config, output.as_deref())?;
+            println!("\nCrawl complete!\n  Pages crawled: {}\n  Errors: {}\n  Duration: {:.1}s\n  Crawl ID: {id}\n\nRun analysis with:\n  sonjoo analyze {id}\n",collected.pages.len(),collected.failures,started.elapsed().as_secs_f64());
+            Ok(0)
+        }
+        Commands::Analyze {
+            crawl_id,
+            latest,
+            categories: cats,
+            json,
+            no_save,
+            save,
+            verbose,
+            staging,
+            config: config_path,
+            fail_under,
+        } => {
+            let cats = categories(cats)?;
+            let mut config = loaded(config_path.as_deref(), &json!({}), &cats)?.config;
+            config["_runtime"]["storedAnalysis"] = json!(true);
+            let (mut opts, collected) = crawl_store::load(if latest {
+                None
+            } else {
+                crawl_id.as_deref()
+            })
+            .map_err(|_| {
+                failure(
+                    if latest || crawl_id.is_none() {
+                        "no-crawls"
+                    } else {
+                        "crawl-not-found"
+                    },
+                    if latest || crawl_id.is_none() {
+                        "No crawls found.".into()
+                    } else {
+                        format!("Crawl not found: {}", crawl_id.as_deref().unwrap())
+                    },
+                    Some(if latest || crawl_id.is_none() {
+                        "Run `sonjoo crawl <url>` first.".into()
+                    } else {
+                        "List stored crawls with: sonjoo analyze (no id) or check .sonjoo/crawls/"
+                            .into()
+                    }),
+                )
+            })?;
+            if collected.pages.is_empty() {
+                return Err(failure(
+                    "empty-crawl",
+                    "No pages in crawl data.",
+                    Some("Re-run the crawl: sonjoo crawl <url>".into()),
+                ));
+            }
+            eprintln!(
+                "Analyzing crawl...\n  Crawl ID: {}\n  URL: {}\n  Pages: {}\n",
+                collected
+                    .crawl_snapshot
+                    .as_ref()
+                    .and_then(|v| v["id"].as_str())
+                    .unwrap_or(""),
+                opts.url,
+                collected.pages.len()
+            );
+            opts.measure_cwv = false;
+            opts.mobile = false;
+            opts.simulate_interaction = false;
+            opts.categories = cats;
+            opts.staging = staging;
+            opts.timeout = config["crawler"]["timeout_ms"]
+                .as_f64()
+                .unwrap_or(opts.timeout as f64) as u64;
+            let mut result =
+                engine::analyze_contexts_configured(&opts, &config, collected, cancel, |state| {
+                    if verbose {
+                        eprintln!("{state}")
+                    }
+                })?;
+            let gate = config::result_gate(&result, &config, fail_under.map(f64::from), None);
+            let code = gate["exitCode"].as_u64().unwrap_or(0) as u8;
+            result["gate"] = gate;
+            persist(&result, &config, no_save, save, false);
+            if let Some(o) = result.as_object_mut() {
+                o.remove("run");
+                o.remove("completionState");
+            }
+            if let Some(e) = result["extras"].as_object_mut() {
+                for k in ["crawl", "linkScores", "linkScoreSummary", "completion"] {
+                    e.remove(k);
+                }
+                if e.is_empty() {
+                    result.as_object_mut().unwrap().remove("extras");
+                }
+            }
+            emit(&result, if json { "json" } else { "console" }, None, false)?;
+            Ok(code)
+        }
+        Commands::Serve {
+            port,
+            no_open,
+            verbose,
+            audit,
+            crawl,
+            max_pages,
+            cwv,
+            categories: cats,
+            mobile,
+            simulate_interaction,
+        } => {
+            let cats = categories(cats)?;
+            if audit.is_none()
+                && (crawl
+                    || max_pages.is_some()
+                    || cwv
+                    || !cats.is_empty()
+                    || mobile
+                    || simulate_interaction)
+            {
+                bail!("Audit options require --audit <url>")
+            }
+            let initial = audit.map(|url| {
+                let (measure_cwv, mobile, simulate_interaction) =
+                    resolve_browser_render(cwv, false, mobile, simulate_interaction);
+                AuditOptions {
+                    url,
+                    crawl,
+                    max_pages: max_pages.unwrap_or(10) as usize,
+                    measure_cwv,
+                    categories: cats,
+                    mobile,
+                    simulate_interaction,
+                    ..Default::default()
+                }
+            });
+            tokio::runtime::Runtime::new()?
+                .block_on(server::serve_with(port, no_open, verbose, initial))?;
+            Ok(0)
+        }
+        Commands::Init { name, preset, yes } => {
+            let cwd = std::env::current_dir()?;
+            let path = cwd.join(config::CONFIG_FILE);
+            if path.exists() {
+                println!("{} already exists in this directory.", config::CONFIG_FILE);
+                if prompt("Overwrite?", "n")?.to_lowercase() != "y" {
+                    println!("Aborted.");
+                    return Ok(0);
+                }
+            }
+            let default = cwd
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or("my-project");
+            let (name, preset) = if yes {
+                (
+                    name.filter(|s| !s.is_empty())
+                        .unwrap_or_else(|| default.into()),
+                    preset.unwrap_or_else(|| "default".into()),
+                )
+            } else {
+                let name = prompt("Project name", default)?;
+                println!("\nSelect a preset:\n  1. default - Standard configuration\n  2. blog - Optimized for blog/content sites\n  3. ecommerce - Optimized for e-commerce sites\n  4. ci - Minimal config for CI/CD pipelines");
+                let preset = match prompt("Enter choice", "1")?.as_str() {
+                    "2" => "blog",
+                    "3" => "ecommerce",
+                    "4" => "ci",
+                    _ => "default",
+                }
+                .into();
+                (name, preset)
+            };
+            let mut config = config::preset_config(&preset)?;
+            config["project"] = json!({"name":name,"domains":[]});
+            config::write_config_file(&path, &config)?;
+            println!("\nCreated {file}\n\nNext steps:\n  1. Edit {file} to customize settings\n  2. Run: sonjoo audit <url>\n", file = config::CONFIG_FILE);
+            Ok(0)
+        }
+        Commands::Config {
+            key,
+            value,
+            global,
+            local: _,
+            list,
+            config: explicit,
+            json,
+        } => config_command(key, value, global, list, explicit, json),
+        Commands::Mcp {
+            allow_private,
+            allow_host,
+            config,
+        } => {
+            sonjoo::mcp::serve(sonjoo::mcp::Options {
+                allow_private,
+                allow_hosts: allow_host,
+                config,
+            })?;
+            Ok(0)
+        }
+        Commands::Report {
+            query,
+            list,
+            project,
+            since,
+            format,
+        } => report_command(query, list, project, since, format),
+        Commands::Compare {
+            domain,
+            against,
+            trend,
+            json,
+            fail_on_regression,
+        } => compare_command(domain, against, trend, json, fail_on_regression),
+        Commands::Explain {
+            rule_id,
+            list,
+            json,
+        } => {
+            if let Some(filter) = list {
+                if filter != "*" && !engine::categories().iter().any(|c| c["id"] == filter) {
+                    return Err(failure(
+                        "usage",
+                        format!("Unknown category \"{filter}\"."),
+                        Some(format!(
+                            "Valid: {}",
+                            engine::categories()
+                                .iter()
+                                .filter_map(|c| c["id"].as_str())
+                                .collect::<Vec<_>>()
+                                .join(", ")
+                        )),
+                    ));
+                }
+                let rules = storage::list_rule_ids((filter != "*").then_some(filter.as_str()));
+                if json {
+                    println!("{}", serde_json::to_string_pretty(&rules)?)
+                } else {
+                    for r in rules {
+                        println!("{}  {}", text(&r["id"]), text(&r["name"]));
+                    }
+                }
+            } else {
+                let id = rule_id
+                    .ok_or_else(|| failure("usage", "Name a rule id, or pass --list.", None))?;
+                let explanation = storage::explain_rule(&id)
+                    .map_err(|e| failure("unknown-rule", e.to_string(), None))?;
+                if json {
+                    println!("{}", serde_json::to_string_pretty(&explanation)?)
+                } else {
+                    println!("{}", storage::format_explanation(&explanation));
+                }
+            }
+            Ok(0)
+        }
+        Commands::SelfCommand {
+            command: SelfCommands::Doctor { verbose },
+        } => doctor(verbose),
+        Commands::Db { command } => db_command(command),
+    }
+}
+fn prompt(question: &str, default: &str) -> Result<String> {
+    print!("{question} ({default}): ");
+    io::stdout().flush()?;
+    let mut line = String::new();
+    io::stdin().read_line(&mut line)?;
+    Ok(if line.trim().is_empty() {
+        default.into()
+    } else {
+        line.trim().into()
+    })
+}
+fn config_command(
+    key: Option<String>,
+    value: Option<String>,
+    global: bool,
+    list: bool,
+    path: Option<PathBuf>,
+    json_mode: bool,
+) -> Result<u8> {
+    let cwd = std::env::current_dir()?;
+    if key.as_deref() == Some("validate") {
+        let mut load_error = false;
+        let v = match config::load_config(&cwd, &json!({}), path.as_deref()) {
+            Ok(c) => {
+                let validation = config::validate_config(&c.config, false);
+                json!({"valid":validation.valid,"configPath":c.config_path,"errors":validation.errors,"warnings":validation.warnings})
+            }
+            Err(e) => {
+                load_error = true;
+                json!({"valid":false,"configPath":path,"errors":[{"path":"","message":e.to_string()}],"warnings":[]})
+            }
+        };
+        let valid = v["valid"] == true;
+        if json_mode {
+            println!("{}", serde_json::to_string_pretty(&v)?)
+        } else if load_error {
+            eprintln!("✗ {}", text(&v["errors"][0]["message"]));
+        } else {
+            eprintln!(
+                "Validating configuration...\nConfig file: {}\n",
+                v["configPath"].as_str().unwrap_or("(using defaults)")
+            );
+            for (key, glyph) in [("errors", "✗"), ("warnings", "⚠")] {
+                for issue in v[key].as_array().into_iter().flatten() {
+                    eprintln!(
+                        "{glyph} {}: {}",
+                        text(&issue["path"]),
+                        text(&issue["message"])
+                    );
+                    if let Some(v) = issue.get("value") {
+                        eprintln!("  Value: {v}");
+                    }
+                }
+            }
+            if valid {
+                println!(
+                    "✓ {}",
+                    if v["warnings"].as_array().is_some_and(|a| !a.is_empty()) {
+                        "Configuration is valid (with warnings)"
+                    } else {
+                        "Configuration is valid."
+                    }
+                );
+            } else {
+                let n = v["errors"].as_array().map(Vec::len).unwrap_or(0);
+                eprintln!(
+                    "\n✗ Configuration has {n} {}",
+                    if n == 1 { "error" } else { "errors" }
+                );
+            }
+        }
+        return Ok(if valid { 0 } else { 2 });
+    }
+    if key.as_deref() == Some("path") {
+        println!("Configuration Paths\n{}\n", "=".repeat(50));
+        for (label, path) in [
+            ("Global directory", storage::home()),
+            ("Global settings", config::global_settings_path()),
+        ] {
+            println!(
+                "{label}:\n  {}\n  ({})\n",
+                path.display(),
+                if path.exists() {
+                    "exists"
+                } else {
+                    "does not exist"
+                }
+            );
+        }
+        println!("TOML config file:");
+        if let Some(path) = config::find_config_file(&cwd) {
+            println!("  {}\n  (exists)", path.display());
+        } else {
+            println!("  (not found in directory tree)");
+        }
+        let path = config::project_settings_path(&cwd);
+        println!(
+            "\nLocal settings:\n  {}\n  ({})",
+            path.display(),
+            if path.exists() {
+                "exists"
+            } else {
+                "does not exist"
+            }
+        );
+        return Ok(0);
+    }
+    let effective = config::load_config(&cwd, &json!({}), None)?;
+    if key.as_deref() == Some("show") {
+        println!(
+            "Merged Configuration\n{}\n\nSources (in priority order):\n  1. Built-in defaults",
+            "=".repeat(50)
+        );
+        let global = config::global_settings_path();
+        println!(
+            "  2. Global settings: {}",
+            if global.exists() {
+                global.display().to_string()
+            } else {
+                "(not found)".into()
+            }
+        );
+        println!(
+            "  3. TOML config: {}",
+            effective
+                .config_path
+                .as_ref()
+                .map(|p| p.display().to_string())
+                .unwrap_or_else(|| "(not found)".into())
+        );
+        let local = config::project_settings_path(&cwd);
+        println!(
+            "  4. Local settings: {}\n\nConfiguration:\n\n{}",
+            if local.exists() {
+                local.display().to_string()
+            } else {
+                "(not found)".into()
+            },
+            serde_json::to_string_pretty(&effective.config)?
+        );
+        return Ok(0);
+    }
+    if list || key.is_none() {
+        println!(
+            "Current configuration:\n\nConfig file: {}\n\n{}",
+            effective
+                .config_path
+                .as_ref()
+                .map(|p| p.display().to_string())
+                .unwrap_or_else(|| "(using defaults)".into()),
+            serde_json::to_string_pretty(&effective.config)?
+        );
+        return Ok(0);
+    }
+    let key = key.unwrap();
+    if let Some(raw) = value.filter(|s| !s.is_empty()) {
+        let path = if global {
+            config::global_settings_path()
+        } else {
+            config::project_settings_path(&cwd)
+        };
+        let mut settings = std::fs::read(&path)
+            .ok()
+            .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
+            .unwrap_or_else(|| json!({}));
+        let value = serde_json::from_str::<Value>(&raw).unwrap_or(Value::String(raw));
+        config::set_value(&mut settings, &key, value.clone())?;
+        config::write_settings_file(&path, &settings)?;
+        println!(
+            "Set {key} = {value} ({})",
+            if global { "global" } else { "local" }
+        );
+    } else if let Some(value) = config::get_value(&effective.config, &key) {
+        println!("{}", serde_json::to_string_pretty(value)?)
+    } else {
+        eprintln!("Key not found: {key}");
+        return Ok(1);
+    }
+    Ok(0)
+}
+fn table(headers: &[&str], widths: &[usize], rows: &[Vec<String>]) -> String {
+    use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
+    fn border(widths: &[usize], left: char, middle: char, right: char) -> String {
+        format!(
+            "{left}{}{right}",
+            widths
+                .iter()
+                .map(|w| "─".repeat(*w))
+                .collect::<Vec<_>>()
+                .join(&middle.to_string())
+        )
+    }
+    fn line(cells: &[String], widths: &[usize]) -> String {
+        let cells = cells
+            .iter()
+            .zip(widths)
+            .map(|(value, width)| {
+                let capacity = width.saturating_sub(2);
+                let mut value = value.clone();
+                if value.width() > capacity {
+                    let mut kept = String::new();
+                    let mut used = 0;
+                    for c in value.chars() {
+                        let n = c.width().unwrap_or(0);
+                        if used + n > capacity.saturating_sub(1) {
+                            break;
+                        }
+                        kept.push(c);
+                        used += n;
+                    }
+                    value = kept + "…";
+                }
+                format!(
+                    " {value}{} ",
+                    " ".repeat(capacity.saturating_sub(value.width()))
+                )
+            })
+            .collect::<Vec<_>>()
+            .join("│");
+        format!("│{cells}│")
+    }
+    let mut out = vec![
+        border(widths, '┌', '┬', '┐'),
+        line(
+            &headers.iter().map(|s| (*s).into()).collect::<Vec<_>>(),
+            widths,
+        ),
+    ];
+    for row in rows {
+        out.push(border(widths, '├', '┼', '┤'));
+        let height = row
+            .iter()
+            .map(|s| s.lines().count())
+            .max()
+            .unwrap_or(1)
+            .max(1);
+        for i in 0..height {
+            out.push(line(
+                &row.iter()
+                    .map(|s| s.lines().nth(i).unwrap_or("").into())
+                    .collect::<Vec<_>>(),
+                widths,
+            ));
+        }
+    }
+    out.push(border(widths, '└', '┴', '┘'));
+    out.join("\n")
+}
+fn local_date(raw: &str, short: bool) -> String {
+    chrono::DateTime::parse_from_rfc3339(raw)
+        .map(|date| {
+            date.with_timezone(&chrono::Local)
+                .format(if short {
+                    "%Y-%m-%d %H:%M"
+                } else {
+                    "%-m/%-d/%Y, %-I:%M:%S %p"
+                })
+                .to_string()
+        })
+        .unwrap_or_else(|_| "Invalid Date".into())
+}
+fn delta(v: i64) -> String {
+    if v > 0 {
+        format!("+{v}")
+    } else {
+        v.to_string()
+    }
+}
+fn trend_glyph(v: i64) -> &'static str {
+    if v > 0 {
+        "▲"
+    } else if v < 0 {
+        "▼"
+    } else {
+        "="
+    }
+}
+fn comparison_table(result: &Value) {
+    let c = &result["current"];
+    let p = &result["previous"];
+    let d = result["scoreDelta"].as_i64().unwrap_or(0);
+    println!("\nComparing {}", text(&result["domain"]));
+    println!(
+        "  previous  {}  {}  score {}",
+        text(&p["auditId"]),
+        local_date(p["date"].as_str().unwrap_or(""), true),
+        p["score"]
+    );
+    println!(
+        "  current   {}  {}  score {}\n",
+        text(&c["auditId"]),
+        local_date(c["date"].as_str().unwrap_or(""), true),
+        c["score"]
+    );
+    println!(
+        "  Overall  {} → {}  {} {}",
+        p["score"],
+        c["score"],
+        trend_glyph(d),
+        delta(d)
+    );
+    if result["engineChanged"] == true {
+        println!("  Engine changed: {} → {}. Some differences may come from rule updates rather than the site.",text(&result["engineVersions"]["previous"]),text(&result["engineVersions"]["current"]));
+    }
+    let differences = result["runDifferences"].as_array().unwrap();
+    if !differences.is_empty() {
+        println!(
+            "{}",
+            if result["comparable"] == false {
+                "  These audits were not measured the same way, so this diff is not a like-for-like comparison:"
+            } else {
+                "  These audits covered different amounts of the site:"
+            }
+        );
+        for d in differences {
+            println!(
+                "    {}: {} → {}",
+                text(&d["option"]),
+                text(&d["previous"]),
+                text(&d["current"])
+            );
+        }
+    }
+    println!();
+    let mut moved = result["categoryDeltas"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|d| d["delta"] != 0)
+        .collect::<Vec<_>>();
+    moved.sort_by_key(|d| d["delta"].as_i64().unwrap_or(0));
+    if moved.is_empty() {
+        println!("  No category scores changed.\n");
+    } else {
+        let rows = moved
+            .into_iter()
+            .map(|d| {
+                vec![
+                    text(&d["categoryName"]),
+                    text(&d["previousScore"]),
+                    text(&d["currentScore"]),
+                    delta(d["delta"].as_i64().unwrap_or(0)),
+                ]
+            })
+            .collect::<Vec<_>>();
+        println!(
+            "{}\n",
+            table(
+                &["Category", "Before", "After", "Change"],
+                &[24, 9, 9, 10],
+                &rows
+            )
+        );
+    }
+    let mut total = 0;
+    for (key, label, limit) in [
+        ("regressed", "Regressed", 15),
+        ("improved", "Improved", 10),
+        ("added", "New in this audit", 10),
+        ("removed", "No longer measured", 10),
+    ] {
+        let changes = result[key].as_array().unwrap();
+        total += changes.len();
+        if changes.is_empty() {
+            continue;
+        }
+        println!("  {label} ({})", changes.len());
+        for change in changes.iter().take(limit) {
+            let id = text(&change["ruleId"]);
+            let from = text(&change["from"]);
+            let to = text(&change["to"]);
+            match key {
+                "regressed" => {
+                    println!("    ✗ {id} {from} → {to}");
+                    println!(
+                        "      {}",
+                        text(&change["message"])
+                            .chars()
+                            .take(100)
+                            .collect::<String>()
+                    );
+                }
+                "improved" => println!("    ✓ {id} {from} → {to}"),
+                "removed" => println!("    · {id} was {from}"),
+                _ => {
+                    let glyph = if to == "fail" {
+                        "✗"
+                    } else if to == "warn" {
+                        "⚠"
+                    } else {
+                        "✓"
+                    };
+                    let pages = if change["totalPages"].as_u64().unwrap_or(0) > 1 {
+                        format!(
+                            "on {} of {} pages",
+                            change["affectedPages"], change["totalPages"]
+                        )
+                    } else {
+                        String::new()
+                    };
+                    println!("    {glyph} {id} {pages}");
+                }
+            }
+        }
+        if changes.len() > limit {
+            println!("    …and {} more", changes.len() - limit);
+        }
+        println!();
+    }
+    if total == 0 {
+        println!("  No rules changed status.\n");
+    }
+}
+fn report_command(
+    query: Option<String>,
+    list: bool,
+    project: Option<String>,
+    since: Option<String>,
+    format: String,
+) -> Result<u8> {
+    let store = Store::open()?;
+    if let Some(s) = &since {
+        chrono::DateTime::parse_from_rfc3339(s)
+            .or_else(|_| chrono::DateTime::parse_from_rfc3339(&format!("{s}T00:00:00Z")))
+            .map_err(|_| failure("usage", format!("Invalid date: {s}"), None))?;
+    }
+    if query.is_none() || list {
+        let audits = store.list_filtered(None, project.as_deref(), since.as_deref(), 100, 0)?;
+        if format == "json" {
+            println!("{}", serde_json::to_string_pretty(&audits)?)
+        } else if audits.is_empty() {
+            println!(
+                "{}",
+                if project.is_some() || since.is_some() {
+                    "No audits match that filter."
+                } else {
+                    "No audits stored yet. Run `sonjoo audit <url>` to create one."
+                }
+            );
+        } else {
+            let rows = audits
+                .iter()
+                .map(|a| {
+                    vec![
+                        text(&a["auditId"]),
+                        text(&a["startUrl"]).chars().take(38).collect(),
+                        a["projectName"]
+                            .as_str()
+                            .filter(|s| !s.is_empty())
+                            .unwrap_or("-")
+                            .into(),
+                        text(&a["overallScore"]),
+                        text(&a["pagesAudited"]),
+                        local_date(a["startedAt"].as_str().unwrap_or(""), false),
+                    ]
+                })
+                .collect::<Vec<_>>();
+            println!(
+                "{}",
+                table(
+                    &["ID", "URL", "Project", "Score", "Pages", "Date"],
+                    &[20, 40, 15, 8, 7, 22],
+                    &rows
+                )
+            );
+        }
+        return Ok(0);
+    }
+    let id = query.unwrap();
+    let detail = store.report(&id).map_err(|_| {
+        failure(
+            "audit-not-found",
+            format!("Audit not found: {id}"),
+            Some("List what is stored with: sonjoo report --list".into()),
+        )
+    })?;
+    if format == "json" {
+        println!("{}", sonjoo::reports::render(&detail, "json")?);
+    } else {
+        emit(&detail["result"], "console", None, false)?;
+    }
+    Ok(0)
+}
+fn compare_command(
+    target: Option<String>,
+    against: Option<String>,
+    trend: bool,
+    json_mode: bool,
+    fail_on_regression: bool,
+) -> Result<u8> {
+    let target = target.ok_or_else(|| {
+        failure(
+            "no-target",
+            "Specify a domain or URL to compare.",
+            Some("sonjoo compare example.com".into()),
+        )
+    })?;
+    let url = url::Url::parse(&if target.contains("://") {
+        target
+    } else {
+        format!("https://{target}")
+    })?;
+    let domain = url.host_str().unwrap_or("").trim_start_matches("www.");
+    let s = Store::open()?;
+    let current = s
+        .list_with_status(Some(domain), Some("completed"), 1, 0)?
+        .into_iter()
+        .next()
+        .ok_or_else(|| {
+            failure(
+                "no-audits",
+                format!("No stored audits for {domain}."),
+                Some(format!("Run: sonjoo audit https://{domain}")),
+            )
+        })?;
+    if trend {
+        let points = s.trend(domain, 20)?;
+        if json_mode {
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&json!({"domain":domain,"trend":points}))?
+            )
+        } else {
+            println!("\nScore history — {domain}\n");
+            let mut previous = None;
+            for p in points {
+                let score = p["score"].as_i64().unwrap_or(0);
+                let bar = "█".repeat(((score as f64 / 4.).round() as usize).max(1));
+                let movement = previous.map(|before| score - before);
+                println!(
+                    "  {}  {score:>3}  {bar}{}",
+                    local_date(p["date"].as_str().unwrap_or(""), true),
+                    movement
+                        .map(|d| format!("  {} {}", trend_glyph(d), delta(d)))
+                        .unwrap_or_default()
+                );
+                previous = Some(score);
+            }
+            println!();
+        }
+        return Ok(0);
+    }
+    let cmp=s.compare(current["auditId"].as_str().unwrap(),against.as_deref()).map_err(|_|if let Some(id)=&against{failure("audit-not-found",format!("Audit not found: {id}"),Some("List what is stored with: sonjoo report --list".into()))}else{failure("nothing-to-compare",format!("Only one stored audit for {domain}, so there is nothing to compare against."),Some(format!("Run another: sonjoo audit https://{domain}")))})?;
+    let a = s.raw(cmp["current"]["auditId"].as_str().unwrap())?;
+    let b = s.raw(cmp["previous"]["auditId"].as_str().unwrap())?;
+    let differences = storage::compare_run_profiles(&b["run"], &a["run"]);
+    let comparable = !differences.iter().any(|d| d["material"] == true);
+    let result = json!({"domain":domain,"current":{"auditId":cmp["current"]["auditId"],"score":cmp["current"]["overallScore"],"date":cmp["current"]["startedAt"]},"previous":{"auditId":cmp["previous"]["auditId"],"score":cmp["previous"]["overallScore"],"date":cmp["previous"]["startedAt"]},"scoreDelta":cmp["scoreDelta"],"engineChanged":cmp["engineChanged"],"comparable":comparable,"runDifferences":differences,"engineVersions":{"current":cmp["current"]["engineVersion"],"previous":cmp["previous"]["engineVersion"]},"categoryDeltas":cmp["categoryDeltas"],"regressed":cmp["rules"]["regressed"],"improved":cmp["rules"]["improved"],"added":cmp["rules"]["added"],"removed":cmp["rules"]["removed"]});
+    if json_mode {
+        println!("{}", serde_json::to_string_pretty(&result)?)
+    } else {
+        comparison_table(&result);
+    }
+    if fail_on_regression && !comparable {
+        let note="  Not failing on regression: the two audits were measured differently, so any difference is not attributable to the site.";
+        if json_mode {
+            eprintln!("{note}")
+        } else {
+            println!("{note}")
+        }
+    }
+    Ok(u8::from(
+        fail_on_regression
+            && comparable
+            && (result["scoreDelta"].as_i64().unwrap_or(0) < 0
+                || result["regressed"]
+                    .as_array()
+                    .is_some_and(|a| !a.is_empty())),
+    ))
+}
+fn doctor(verbose: bool) -> Result<u8> {
+    let store = Store::open()?;
+    let browser = sonjoo::browser::discover_executable().ok();
+    println!("Sonjoo Doctor");
+    println!("  ✓ Rust engine {}", env!("CARGO_PKG_VERSION"));
+    println!("  ✓ SQLite history: {}", store.path.display());
+    println!("  ✓ Dashboard embedded in the executable");
+    match browser {
+        Some(path) => println!("  ✓ Chromium: {}", path.display()),
+        None => println!("  ⚠ Install Chromium to enable browser measurements"),
+    }
+    println!(
+        "  ✓ {} rules across {} categories",
+        engine::registry().len(),
+        engine::categories().len()
+    );
+    if verbose {
+        println!("{}", serde_json::to_string_pretty(&store.stats()?)?);
+    }
+    Ok(0)
+}
+fn db_command(command: DbCommands) -> Result<u8> {
+    match command {
+        DbCommands::Stats { verbose } => {
+            fn bytes(n: u64) -> String {
+                if n == 0 {
+                    return "0 B".into();
+                }
+                let unit = ((n as f64).ln() / 1024f64.ln()).floor().min(3.) as usize;
+                format!(
+                    "{:.1} {}",
+                    n as f64 / 1024f64.powi(unit as i32),
+                    ["B", "KB", "MB", "GB"][unit]
+                )
+            }
+            let home = storage::home();
+            println!("Sonjoo Database Statistics\n");
+            if !home.exists() {
+                println!(
+                    "No Sonjoo data found.\nExpected location: {}\n",
+                    home.display()
+                );
+                return Ok(0);
+            }
+            println!("Audits Database:");
+            let db = home.join("audits.db");
+            if db.is_file() {
+                println!("  Size: {}", bytes(std::fs::metadata(&db)?.len()));
+                if verbose {
+                    let stats = Store::at(db)?.stats()?;
+                    for (key, label) in [
+                        ("audits", "Audits"),
+                        ("audit_results", "Results"),
+                        ("audit_comparisons", "Comparisons"),
+                    ] {
+                        println!("  {label}: {}", stats[key]);
+                    }
+                }
+            } else {
+                println!("  Not created yet");
+            }
+            println!("\nLink Cache:");
+            let cache = home.join("link-cache.db");
+            if cache.is_file() {
+                println!("  Size: {}", bytes(std::fs::metadata(cache)?.len()));
+            } else {
+                println!("  Not created yet");
+            }
+        }
+    }
+    Ok(0)
+}
+struct CliSignals(Vec<signal_hook::SigId>);
+impl CliSignals {
+    fn register(cancel: Arc<AtomicBool>) -> Result<Self> {
+        let mut guard = Self(Vec::new());
+        for signal in [signal_hook::consts::SIGINT, signal_hook::consts::SIGTERM] {
+            guard
+                .0
+                .push(signal_hook::flag::register(signal, cancel.clone())?);
+        }
+        Ok(guard)
+    }
+}
+impl Drop for CliSignals {
+    fn drop(&mut self) {
+        for id in self.0.drain(..) {
+            signal_hook::low_level::unregister(id);
+        }
+    }
+}
+fn main() {
+    let cli = Cli::parse();
+    let machine = match &cli.command {
+        Commands::Audit(a) => a
+            .format
+            .map(|f| matches!(f, Format::Json))
+            .unwrap_or(a.json),
+        Commands::Analyze { json, .. }
+        | Commands::Compare { json, .. }
+        | Commands::Explain { json, .. } => *json,
+        Commands::Report { format, .. } => format == "json",
+        _ => false,
+    };
+    let serve = matches!(&cli.command, Commands::Serve { .. });
+    let cancel = Arc::new(AtomicBool::new(false));
+    let signals = if matches!(
+        &cli.command,
+        Commands::Audit(_) | Commands::Crawl { .. } | Commands::Analyze { .. }
+    ) {
+        match CliSignals::register(cancel.clone()) {
+            Ok(guard) => Some(guard),
+            Err(e) => {
+                eprintln!("Cannot install cancellation handlers: {e}");
+                std::process::exit(2)
+            }
+        }
+    } else {
+        None
+    };
+    let code = match run(cli.command, cancel.clone()) {
+        Ok(code) => code,
+        Err(error) => {
+            if cancel.load(std::sync::atomic::Ordering::SeqCst) {
+                if machine {
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(
+                            &json!({"error":true,"code":"aborted","message":"Audit cancelled"})
+                        )
+                        .unwrap()
+                    );
+                } else {
+                    eprintln!("Audit cancelled.");
+                }
+                let _ = io::stdout().flush();
+                let _ = io::stderr().flush();
+                drop(signals);
+                std::process::exit(130)
+            }
+            let known = error.downcast_ref::<Failure>();
+            let mut envelope = if let Some(known) = known {
+                sonjoo::errors::typed(known.code, &known.message, known.hint.as_deref())
+            } else {
+                sonjoo::errors::classify_message(&error.to_string())
+            };
+            if machine {
+                envelope["error"] = json!(true);
+                envelope["timestamp"] = json!(engine::now());
+                println!("{}", serde_json::to_string_pretty(&envelope).unwrap());
+            } else {
+                eprintln!(
+                    "Error: {}",
+                    envelope["message"].as_str().unwrap_or("Unknown error")
+                );
+                if let Some(h) = envelope["hint"].as_str() {
+                    eprintln!("  {h}");
+                }
+            }
+            if serve {
+                1
+            } else {
+                2
+            }
+        }
+    };
+    let _ = io::stdout().flush();
+    let _ = io::stderr().flush();
+    drop(signals);
+    std::process::exit(if cancel.load(std::sync::atomic::Ordering::SeqCst) {
+        130
+    } else {
+        code.into()
+    });
+}
+#[cfg(test)]
+mod interface_tests {
+    use super::*;
+    #[test]
+    fn output_target_matches_executed_source() {
+        let fixture: Value = serde_json::from_str(include_str!(
+            "../tests/fixtures/output-target-reference.json"
+        ))
+        .unwrap();
+        for case in fixture["cases"].as_array().unwrap() {
+            let cli = &case["cli"];
+            let format = cli["format"]
+                .as_str()
+                .map(|f| Format::from_str(f, true).unwrap());
+            let (format, path) = resolve_output_target(
+                format,
+                cli["json"] == true,
+                cli["output"].as_str().map(PathBuf::from),
+                &case["config"],
+            );
+            let mut actual = json!({"format":format});
+            if let Some(path) = path {
+                actual["path"] = json!(path);
+            }
+            assert_eq!(actual, case["expected"], "{}", case["name"]);
+        }
+    }
+    #[test]
+    fn browser_flags_enable_optional_measurements() {
+        for (flags, expected) in [
+            (vec![], (false, false, false)),
+            (vec!["--cwv"], (true, false, false)),
+            (vec!["--render"], (true, false, false)),
+            (vec!["--mobile"], (true, true, false)),
+            (vec!["--simulate-interaction"], (true, false, true)),
+        ] {
+            let mut args = vec!["sonjoo", "audit", "https://example.com/"];
+            args.extend(flags);
+            let Cli {
+                command: Commands::Audit(a),
+            } = Cli::try_parse_from(args).unwrap()
+            else {
+                panic!("audit")
+            };
+            assert_eq!(
+                resolve_browser_render(a.cwv, a.render, a.mobile, a.simulate_interaction),
+                expected
+            );
+        }
+    }
+    #[test]
+    fn fractional_config_capacities() {
+        let config = json!({"crawler":{"max_pages":1.5,"concurrency":1.5,"timeout_ms":1000.5},"output":{"save":false}});
+        let opts = audit_options("https://example.com/".into(), &config);
+        assert_eq!(
+            (opts.max_pages, opts.concurrency, opts.timeout),
+            (2, 2, 1000)
+        );
+        assert_eq!(config["crawler"]["timeout_ms"], 1000.5);
+        assert!(!opts.save);
+    }
+}

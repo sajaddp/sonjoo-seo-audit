@@ -1,0 +1,1513 @@
+use super::*;
+const COMMON: &[&str] = &[
+    "Article",
+    "NewsArticle",
+    "BlogPosting",
+    "Product",
+    "Organization",
+    "Person",
+    "LocalBusiness",
+    "WebPage",
+    "WebSite",
+    "BreadcrumbList",
+    "FAQPage",
+    "HowTo",
+    "Recipe",
+    "Event",
+    "Review",
+    "VideoObject",
+    "ImageObject",
+    "Course",
+    "Book",
+    "SoftwareApplication",
+    "JobPosting",
+];
+fn schema_truthy(value: &Value) -> bool {
+    match value {
+        Value::Null => false,
+        Value::Bool(b) => *b,
+        Value::Number(n) => n.as_f64().is_some_and(|n| n != 0.),
+        Value::String(s) => !s.is_empty(),
+        _ => true,
+    }
+}
+fn schema_string(value: &Value) -> String {
+    match value {
+        Value::String(s) => s.clone(),
+        Value::Null => "null".into(),
+        Value::Number(n) => jsonld::javascript_number(n.as_f64().expect("finite JSON number")),
+        Value::Array(v) => v
+            .iter()
+            .map(|v| {
+                if v.is_null() {
+                    String::new()
+                } else {
+                    schema_string(v)
+                }
+            })
+            .collect::<Vec<_>>()
+            .join(","),
+        Value::Object(_) => "[object Object]".into(),
+        _ => value.to_string(),
+    }
+}
+struct FieldItem {
+    kind: Value,
+    data: Value,
+}
+fn shallow_items(v: &Value, out: &mut Vec<FieldItem>) {
+    if !v.is_object() {
+        return;
+    }
+    if schema_truthy(&v["@type"]) {
+        let types = v["@type"]
+            .as_array()
+            .cloned()
+            .unwrap_or_else(|| vec![v["@type"].clone()]);
+        for kind in types {
+            out.push(FieldItem {
+                kind,
+                data: v.clone(),
+            });
+        }
+    }
+    for item in v["@graph"].as_array().into_iter().flatten() {
+        shallow_items(item, out);
+    }
+}
+fn type_values(v: &Value, out: &mut Vec<Value>) {
+    if !v.is_object() {
+        return;
+    }
+    match &v["@type"] {
+        Value::Array(types) => out.extend(types.iter().cloned()),
+        Value::String(kind) if !kind.is_empty() => out.push(Value::String(kind.clone())),
+        _ => {}
+    }
+    for item in v["@graph"].as_array().into_iter().flatten() {
+        type_values(item, out);
+    }
+}
+fn typed_items(v: &Value, out: &mut Vec<FieldItem>) {
+    match v {
+        Value::Array(values) => {
+            for v in values {
+                typed_items(v, out);
+            }
+        }
+        Value::Object(object) => {
+            for v in v["@graph"].as_array().into_iter().flatten() {
+                typed_items(v, out);
+            }
+            if schema_truthy(&v["@type"]) {
+                let kinds = v["@type"]
+                    .as_array()
+                    .cloned()
+                    .unwrap_or_else(|| vec![v["@type"].clone()]);
+                for kind in kinds {
+                    out.push(FieldItem {
+                        kind,
+                        data: v.clone(),
+                    });
+                }
+            }
+            for (k, v) in object {
+                if k != "@graph" && (v.is_array() || v.is_object()) {
+                    typed_items(v, out);
+                }
+            }
+        }
+        _ => {}
+    }
+}
+pub(super) fn run(ctx: &Context) -> Vec<Value> {
+    let scripts = json_scripts(ctx);
+    let all = items(ctx);
+    let micro = ctx.count("[itemscope]");
+    let rdfa = ctx.count("[typeof]");
+    let mut formats = vec![];
+    if !scripts.is_empty() {
+        formats.push("JSON-LD")
+    }
+    if micro > 0 {
+        formats.push("Microdata")
+    }
+    if rdfa > 0 {
+        formats.push("RDFa")
+    }
+    let mut d = json!({"jsonLdCount":scripts.len(),"microdataCount":micro,"rdfaCount":rdfa});
+    let presence = if formats.is_empty() {
+        fail(
+            "schema-present",
+            "No structured data found on the page (JSON-LD, microdata, or RDFa)",
+            d,
+        )
+    } else {
+        d["formats"] = json!(formats);
+        if scripts.is_empty() {
+            d["recommendation"] = json!("JSON-LD is recommended over microdata and RDFa");
+            warn("schema-present",format!("Structured data found ({}), but consider using JSON-LD for better compatibility",formats.join(", ")),d)
+        } else {
+            pass(
+                "schema-present",
+                format!("Structured data found: {}", formats.join(", ")),
+                d,
+            )
+        }
+    };
+    let mut out = vec![presence];
+    if scripts.is_empty() {
+        for id in ["schema-valid", "schema-type", "schema-required-fields"] {
+            out.push(not_measured(
+                id,
+                "No JSON-LD to check (schema-present reports its absence)",
+                json!({"found":false}),
+                "not-applicable",
+            ));
+        }
+    } else {
+        let valid = scripts.iter().filter(|v| v.is_ok()).count();
+        let invalid = scripts.len() - valid;
+        let mut d = json!({"totalScripts":scripts.len(),"validCount":valid,"invalidCount":invalid});
+        if invalid > 0 {
+            d["invalidScripts"] = json!(scripts
+                .iter()
+                .enumerate()
+                .filter_map(|(i, v)| v.as_ref().err().map(|e| json!({"scriptIndex":i,"error":e})))
+                .collect::<Vec<_>>())
+        }
+        out.push(if invalid == 0 {
+            pass(
+                "schema-valid",
+                format!("All {valid} JSON-LD script(s) contain valid JSON"),
+                d,
+            )
+        } else if valid == 0 {
+            fail(
+                "schema-valid",
+                format!("All {invalid} JSON-LD script(s) contain invalid JSON"),
+                d,
+            )
+        } else {
+            warn(
+                "schema-valid",
+                format!(
+                    "{invalid} of {} JSON-LD script(s) contain invalid JSON",
+                    scripts.len()
+                ),
+                d,
+            )
+        });
+        let mut types = vec![];
+        let mut with = 0;
+        let mut without = 0;
+        let mut shallow = vec![];
+        for script in scripts.iter().flatten() {
+            let mut found = vec![];
+            type_values(script, &mut found);
+            if found.is_empty() {
+                without += 1
+            } else {
+                with += 1;
+                types.extend(found)
+            }
+        }
+        for script in scripts.iter().flatten() {
+            shallow_items(script, &mut shallow);
+        }
+        let recognized: Vec<_> = types
+            .iter()
+            .filter(|value| value.as_str().is_some_and(|kind| COMMON.contains(&kind)))
+            .cloned()
+            .collect();
+        let mut unique = vec![];
+        for t in types {
+            if t.is_array()
+                || t.is_object()
+                || !unique.iter().any(|other: &Value| {
+                    if t.is_number() && other.is_number() {
+                        t.as_f64() == other.as_f64()
+                    } else {
+                        &t == other
+                    }
+                })
+            {
+                unique.push(t)
+            }
+        }
+        let mut d = json!({"totalScripts":scripts.len(),"scriptsWithType":with});
+        if with == 0 || without > 0 || invalid > 0 {
+            d["scriptsWithoutType"] = json!(without);
+            d["parseErrors"] = json!(invalid)
+        }
+        if with > 0 {
+            d["types"] = json!(unique);
+            d["recognizedTypes"] = json!(recognized)
+        }
+        out.push(if with == 0 {
+            fail(
+                "schema-type",
+                if invalid > 0 {
+                    "Could not check @type - all JSON-LD scripts have parse errors"
+                } else {
+                    "No JSON-LD scripts contain a @type field"
+                },
+                d,
+            )
+        } else if without > 0 || invalid > 0 {
+            warn(
+                "schema-type",
+                format!(
+                    "{with} of {} JSON-LD script(s) have @type, found: {}",
+                    scripts.len(),
+                    unique
+                        .iter()
+                        .map(|v| if v.is_null() {
+                            String::new()
+                        } else {
+                            schema_string(v)
+                        })
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ),
+                d,
+            )
+        } else {
+            pass(
+                "schema-type",
+                format!(
+                    "All {with} JSON-LD script(s) have @type: {}",
+                    unique
+                        .iter()
+                        .map(|v| if v.is_null() {
+                            String::new()
+                        } else {
+                            schema_string(v)
+                        })
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ),
+                d,
+            )
+        });
+        out.push(required_fields(&shallow));
+    }
+    out.push(article(&all));
+    out.push(breadcrumb(ctx, &all));
+    out.push(faq(&all));
+    out.push(local_business(&all));
+    out.push(organization(&all));
+    out.push(product(&all));
+    out.push(review(&all));
+    out.push(video(&all));
+    out.push(website(ctx, &all));
+    out.push(entity_id(ctx, &scripts));
+    out.push(rating_scope(ctx, &all));
+    out.extend(entity_crawl(ctx));
+    if let Some(diagnostic) = scripts
+        .iter()
+        .filter_map(|r| r.as_ref().err())
+        .find(|e| e.starts_with(jsonld::SAFETY_PREFIX))
+    {
+        for row in &mut out {
+            let id = row["ruleId"].as_str().unwrap_or("").to_owned();
+            if id != "schema-present" {
+                *row = not_measured(
+                    &id,
+                    diagnostic.clone(),
+                    json!({"diagnostic":diagnostic,"pageUrl":ctx.url}),
+                    "rule-error",
+                );
+            }
+        }
+    }
+    out
+}
+fn required_spec(kind: &str) -> Option<(&'static [&'static str], &'static [&'static str])> {
+    Some(match kind {
+        "Article" | "NewsArticle" | "BlogPosting" => (
+            &["headline", "author", "datePublished"],
+            &["image", "publisher", "dateModified", "description"],
+        ),
+        "Product" => (
+            &["name"],
+            &["image", "description", "offers", "aggregateRating", "brand"],
+        ),
+        "Organization" => (
+            &["name"],
+            &["url", "logo", "contactPoint", "sameAs", "address"],
+        ),
+        "LocalBusiness" => (
+            &["name", "address"],
+            &["telephone", "openingHours", "priceRange", "image", "geo"],
+        ),
+        "Person" => (&["name"], &["image", "jobTitle", "sameAs", "url"]),
+        "WebSite" => (&["name", "url"], &["potentialAction", "publisher"]),
+        "WebPage" => (&["name"], &["description", "breadcrumb", "mainEntity"]),
+        "BreadcrumbList" => (&["itemListElement"], &[]),
+        "FAQPage" => (&["mainEntity"], &[]),
+        "HowTo" => (
+            &["name", "step"],
+            &["image", "totalTime", "estimatedCost", "supply", "tool"],
+        ),
+        "Recipe" => (
+            &["name", "recipeIngredient", "recipeInstructions"],
+            &["image", "author", "prepTime", "cookTime", "nutrition"],
+        ),
+        "Event" => (
+            &["name", "startDate", "location"],
+            &["endDate", "image", "description", "offers", "performer"],
+        ),
+        "Review" => (
+            &["itemReviewed", "reviewRating", "author"],
+            &["reviewBody", "datePublished"],
+        ),
+        "VideoObject" => (
+            &["name", "thumbnailUrl", "uploadDate"],
+            &["description", "contentUrl", "duration", "embedUrl"],
+        ),
+        "Course" => (&["name", "provider"], &["description", "offers"]),
+        "JobPosting" => (
+            &["title", "description", "datePosted", "hiringOrganization"],
+            &[
+                "validThrough",
+                "employmentType",
+                "jobLocation",
+                "baseSalary",
+            ],
+        ),
+        "SoftwareApplication" => (
+            &["name"],
+            &[
+                "offers",
+                "aggregateRating",
+                "operatingSystem",
+                "applicationCategory",
+            ],
+        ),
+        _ => return None,
+    })
+}
+fn required_fields(all: &[FieldItem]) -> Value {
+    let mut validations = vec![];
+    let mut unknown = 0;
+    let mut req = 0;
+    let mut rec = 0;
+    for i in all {
+        if let Some((r, c)) = required_spec(&schema_string(&i.kind)) {
+            let fields: Vec<_> = i
+                .data
+                .as_object()
+                .map(|o| o.keys().filter(|k| !k.starts_with('@')).cloned().collect())
+                .unwrap_or_default();
+            let mr: Vec<_> = r
+                .iter()
+                .filter(|f| !fields.iter().any(|s| s == **f))
+                .map(|s| s.to_string())
+                .collect();
+            let mc: Vec<_> = c
+                .iter()
+                .filter(|f| !fields.iter().any(|s| s == **f))
+                .map(|s| s.to_string())
+                .collect();
+            req += mr.len();
+            rec += mc.len();
+            validations.push(json!({"type":i.kind,"missingRequired":mr,"missingRecommended":mc,"presentFields":fields}));
+        } else {
+            unknown += 1
+        }
+    }
+    let n = validations.len();
+    if n == 0 {
+        return if unknown > 0 {
+            warn(
+                "schema-required-fields",
+                format!("Found {unknown} schema type(s) that are not in the validation list"),
+                json!({"typesChecked":0,"unknownTypes":unknown}),
+            )
+        } else {
+            warn(
+                "schema-required-fields",
+                "No recognized schema.org types found to validate",
+                json!({"typesChecked":0}),
+            )
+        };
+    }
+    let mut d = json!({"typesChecked":n,"totalMissingRequired":req,"totalMissingRecommended":rec});
+    if req > 0 || rec > 0 {
+        d["validations"]=json!(validations.iter().map(|v|json!({"type":v["type"],"missingRequired":v["missingRequired"],"missingRecommended":v["missingRecommended"]})).collect::<Vec<_>>());
+    } else {
+        d["validations"] = json!(validations
+            .iter()
+            .map(|v| json!({"type":v["type"],"presentFields":v["presentFields"]}))
+            .collect::<Vec<_>>());
+    }
+    if req > 0 {
+        let issues: Vec<_> = validations
+            .iter()
+            .filter(|v| !v["missingRequired"].as_array().unwrap().is_empty())
+            .map(|v| {
+                format!(
+                    "{}: missing {}",
+                    schema_string(&v["type"]),
+                    strings(&v["missingRequired"]).join(", ")
+                )
+            })
+            .collect();
+        fail(
+            "schema-required-fields",
+            format!(
+                "{} type(s) missing required fields: {}",
+                issues.len(),
+                issues.join("; ")
+            ),
+            d,
+        )
+    } else if rec > 0 {
+        d["recommendations"] = json!(validations
+            .iter()
+            .filter(|v| !v["missingRecommended"].as_array().unwrap().is_empty())
+            .map(|v| format!(
+                "{}: consider adding {}",
+                schema_string(&v["type"]),
+                strings(&v["missingRecommended"]).join(", ")
+            ))
+            .collect::<Vec<_>>());
+        warn(
+            "schema-required-fields",
+            format!("All required fields present, but {rec} recommended field(s) missing"),
+            d,
+        )
+    } else {
+        pass(
+            "schema-required-fields",
+            format!("All {n} schema type(s) have required fields"),
+            d,
+        )
+    }
+}
+fn article(all: &[Item]) -> Value {
+    let a = by_type(
+        all,
+        &[
+            "Article",
+            "NewsArticle",
+            "BlogPosting",
+            "TechArticle",
+            "ScholarlyArticle",
+        ],
+    );
+    if a.is_empty() {
+        return pass(
+            "schema-article",
+            "No Article schema found (not required)",
+            json!({"articlesFound":0}),
+        );
+    }
+    let mut issues = vec![];
+    let mut warnings = vec![];
+    for i in &a {
+        let m = missing(&i.data, &["headline", "author", "datePublished"]);
+        if !m.is_empty() {
+            issues.push(format!(
+                "{}: missing required fields: {}",
+                i.kind,
+                m.join(", ")
+            ))
+        }
+        if i.data["author"].is_string() {
+            warnings.push(format!(
+                "{}: author should be a Person or Organization object, not a plain string",
+                i.kind
+            ))
+        }
+        let m = missing(
+            &i.data,
+            &[
+                "image",
+                "publisher",
+                "dateModified",
+                "description",
+                "mainEntityOfPage",
+            ],
+        );
+        if !m.is_empty() {
+            warnings.push(format!(
+                "{}: missing recommended fields: {}",
+                i.kind,
+                m.join(", ")
+            ))
+        }
+    }
+    if !issues.is_empty() {
+        fail(
+            "schema-article",
+            format!("Article schema validation failed: {}", issues.join("; ")),
+            json!({"articlesFound":a.len(),"issues":issues,"warnings":warnings}),
+        )
+    } else if !warnings.is_empty() {
+        warn(
+            "schema-article",
+            format!("Article schema has warnings: {}", warnings.join("; ")),
+            json!({"articlesFound":a.len(),"warnings":warnings}),
+        )
+    } else {
+        pass(
+            "schema-article",
+            format!("All {} Article schema(s) have required fields", a.len()),
+            json!({"articlesFound":a.len(),"articleTypes":a.iter().map(|i|i.kind.clone()).collect::<Vec<_>>()}),
+        )
+    }
+}
+fn breadcrumb(ctx: &Context, all: &[Item]) -> Value {
+    let mut crumbs: Vec<(String, usize, Option<String>)> = by_type(all, &["BreadcrumbList"])
+        .into_iter()
+        .map(|i| {
+            if !present(&i.data["itemListElement"]) {
+                (
+                    "JSON-LD".to_owned(),
+                    0,
+                    Some("BreadcrumbList missing itemListElement".to_owned()),
+                )
+            } else if let Some(a) = i.data["itemListElement"].as_array() {
+                ("JSON-LD".to_owned(), a.len(), None)
+            } else {
+                (
+                    "JSON-LD".to_owned(),
+                    0,
+                    Some("itemListElement should be an array".to_owned()),
+                )
+            }
+        })
+        .collect();
+    for (syntax, selector, children) in [
+        (
+            "RDFa",
+            "[typeof~=BreadcrumbList]",
+            "[property~=itemListElement]",
+        ),
+        (
+            "microdata",
+            "[itemscope][itemtype$='/BreadcrumbList']",
+            "[itemprop~=itemListElement]",
+        ),
+    ] {
+        for e in ctx.select(selector) {
+            let n = select_in(e, children).len();
+            crumbs.push((
+                syntax.to_owned(),
+                n,
+                if n == 0 {
+                    Some(format!("BreadcrumbList ({syntax}) missing itemListElement"))
+                } else {
+                    None
+                },
+            ));
+        }
+    }
+    let home = ctx.url.path() == "/" || ctx.url.path().is_empty();
+    if crumbs.is_empty() {
+        return if home {
+            pass(
+                "schema-breadcrumb",
+                "Homepage - breadcrumb not required",
+                json!({"isHomepage":true,"breadcrumbsFound":0}),
+            )
+        } else {
+            warn(
+                "schema-breadcrumb",
+                "Non-homepage missing BreadcrumbList schema",
+                json!({"isHomepage":false,"breadcrumbsFound":0,"pathname":ctx.url.path()}),
+            )
+        };
+    }
+    let mut syntax = vec![];
+    let mut issues = vec![];
+    for (s, n, p) in &crumbs {
+        if !syntax.contains(s) {
+            syntax.push(s.clone())
+        }
+        if let Some(p) = p {
+            issues.push(p.clone())
+        } else if *n < 2 {
+            issues.push(format!(
+                "BreadcrumbList should have at least 2 items, found {n}"
+            ))
+        }
+    }
+    let d = json!({"breadcrumbsFound":crumbs.len(),"syntax":syntax,"isHomepage":home});
+    if issues.is_empty() {
+        pass(
+            "schema-breadcrumb",
+            format!(
+                "Valid BreadcrumbList schema found with proper structure ({})",
+                syntax.join(", ")
+            ),
+            d,
+        )
+    } else {
+        let mut d = d;
+        d["issues"] = json!(issues);
+        warn(
+            "schema-breadcrumb",
+            format!("BreadcrumbList validation issues: {}", issues.join("; ")),
+            d,
+        )
+    }
+}
+fn faq(all: &[Item]) -> Value {
+    let a = by_type(all, &["FAQPage"]);
+    if a.is_empty() {
+        return pass(
+            "schema-faq",
+            "No FAQPage schema found (not required)",
+            json!({"faqPagesFound":0}),
+        );
+    }
+    let mut issues = vec![];
+    let mut total = 0;
+    for i in &a {
+        if !present(&i.data["mainEntity"]) {
+            issues.push("FAQPage: missing mainEntity property".to_owned());
+            continue;
+        }
+        let Some(qs) = i.data["mainEntity"].as_array() else {
+            issues.push("FAQPage: mainEntity must be an array of Questions".to_owned());
+            continue;
+        };
+        if qs.is_empty() {
+            issues.push("FAQPage: mainEntity array is empty".to_owned());
+            continue;
+        }
+        for (n, q) in qs.iter().enumerate() {
+            let n = n + 1;
+            if q["@type"] != "Question" {
+                issues.push(format!(
+                    "FAQPage Question #{n}: @type must be \"Question\", found \"{}\"",
+                    q["@type"].as_str().unwrap_or("missing")
+                ));
+                continue;
+            }
+            if !q["name"].is_string() || !present(&q["name"]) {
+                issues.push(format!(
+                    "FAQPage Question #{n}: missing or empty \"name\" property (the question text)"
+                ))
+            }
+            if !present(&q["acceptedAnswer"]) {
+                issues.push(format!(
+                    "FAQPage Question #{n}: missing \"acceptedAnswer\" property"
+                ));
+                continue;
+            }
+            let answer = &q["acceptedAnswer"];
+            if answer["@type"] != "Answer" {
+                issues.push(format!(
+                    "FAQPage Question #{n}: acceptedAnswer @type must be \"Answer\", found \"{}\"",
+                    answer["@type"].as_str().unwrap_or("missing")
+                ))
+            }
+            if !answer["text"].is_string() || !present(&answer["text"]) {
+                issues.push(format!(
+                    "FAQPage Question #{n}: acceptedAnswer missing or empty \"text\" property"
+                ))
+            }
+            total += 1
+        }
+    }
+    if issues.is_empty() {
+        pass(
+            "schema-faq",
+            format!("Valid FAQPage schema found with {total} question(s)"),
+            json!({"faqPagesFound":a.len(),"questionsFound":total}),
+        )
+    } else {
+        fail(
+            "schema-faq",
+            format!("FAQPage schema validation failed: {}", issues.join("; ")),
+            json!({"faqPagesFound":a.len(),"issues":issues}),
+        )
+    }
+}
+fn local_business(all: &[Item]) -> Value {
+    let a = by_type(
+        all,
+        &[
+            "LocalBusiness",
+            "Restaurant",
+            "Store",
+            "MedicalBusiness",
+            "LegalService",
+            "FinancialService",
+            "RealEstateAgent",
+            "Dentist",
+            "Physician",
+            "Attorney",
+        ],
+    );
+    if a.is_empty() {
+        return pass(
+            "schema-local-business",
+            "No LocalBusiness schema found (not required)",
+            json!({"businessesFound":0}),
+        );
+    }
+    let mut issues = vec![];
+    let mut warnings = vec![];
+    for i in &a {
+        let m = missing(&i.data, &["name", "address"]);
+        if !m.is_empty() {
+            issues.push(format!(
+                "{}: missing required fields: {}",
+                i.kind,
+                m.join(", ")
+            ))
+        }
+        if i.data["address"].is_string() {
+            warnings.push(format!(
+                "{}: address should be PostalAddress object, not string",
+                i.kind
+            ))
+        } else if i.data["address"].is_object() {
+            let m = missing(&i.data["address"], &["streetAddress", "addressLocality"]);
+            if !m.is_empty() {
+                warnings.push(format!(
+                    "{}: address missing fields: {}",
+                    i.kind,
+                    m.join(", ")
+                ))
+            }
+        }
+        if i.data["geo"].is_object() {
+            let m = missing(&i.data["geo"], &["latitude", "longitude"]);
+            if !m.is_empty() {
+                warnings.push(format!("{}: geo missing fields: {}", i.kind, m.join(", ")))
+            }
+        }
+        let m = missing(
+            &i.data,
+            &[
+                "telephone",
+                "openingHours",
+                "geo",
+                "priceRange",
+                "image",
+                "url",
+            ],
+        );
+        if !m.is_empty() {
+            warnings.push(format!(
+                "{}: missing recommended fields: {}",
+                i.kind,
+                m.join(", ")
+            ))
+        }
+    }
+    let mut d = json!({"businessesFound":a.len()});
+    if !issues.is_empty() {
+        d["issues"] = json!(issues);
+        d["warnings"] = json!(warnings);
+        fail(
+            "schema-local-business",
+            format!(
+                "LocalBusiness schema validation failed: {}",
+                issues.join("; ")
+            ),
+            d,
+        )
+    } else if !warnings.is_empty() {
+        d["warnings"] = json!(warnings);
+        warn(
+            "schema-local-business",
+            format!("LocalBusiness schema has warnings: {}", warnings.join("; ")),
+            d,
+        )
+    } else {
+        d["businessTypes"] = json!(a.iter().map(|i| i.kind.clone()).collect::<Vec<_>>());
+        pass(
+            "schema-local-business",
+            format!(
+                "All {} LocalBusiness schema(s) have required fields",
+                a.len()
+            ),
+            d,
+        )
+    }
+}
+fn organization(all: &[Item]) -> Value {
+    let a = by_type(
+        all,
+        &[
+            "Organization",
+            "Corporation",
+            "NGO",
+            "GovernmentOrganization",
+        ],
+    );
+    if a.is_empty() {
+        return pass(
+            "schema-organization",
+            "No Organization schema found (not required)",
+            json!({"found":false}),
+        );
+    }
+    let mut warnings = vec![];
+    for i in &a {
+        let m = missing(&i.data, &["name"]);
+        if !m.is_empty() {
+            return warn(
+                "schema-organization",
+                format!("Organization missing: {}", m.join(", ")),
+                json!({"orgCount":a.len(),"missing":m}),
+            );
+        }
+        if !present(&i.data["logo"]) {
+            warnings.push("consider adding logo for brand visibility".to_owned())
+        } else if i.data["logo"]
+            .as_str()
+            .is_some_and(|s| !s.starts_with("http"))
+        {
+            warnings.push("logo should be absolute URL".to_owned())
+        }
+        if !present(&i.data["sameAs"]) {
+            warnings.push("consider adding sameAs with social media profiles".to_owned())
+        }
+        let m = missing(
+            &i.data,
+            &["url", "logo", "sameAs", "contactPoint", "address"],
+        );
+        if !m.is_empty() {
+            warnings.push(format!("consider adding {}", m.join(", ")))
+        }
+    }
+    if warnings.is_empty() {
+        pass(
+            "schema-organization",
+            format!("{} Organization schema(s) properly configured", a.len()),
+            json!({"orgCount":a.len()}),
+        )
+    } else {
+        warn(
+            "schema-organization",
+            "Organization schema valid with suggestions",
+            json!({"orgCount":a.len(),"warnings":warnings}),
+        )
+    }
+}
+fn product(all: &[Item]) -> Value {
+    let a = by_type(all, &["Product", "ProductGroup"]);
+    if a.is_empty() {
+        return pass(
+            "schema-product",
+            "No Product schema found (not required)",
+            json!({"found":false}),
+        );
+    }
+    let mut issues = vec![];
+    let mut warnings = vec![];
+    for i in &a {
+        let m = missing(&i.data, &["name", "image"]);
+        if !m.is_empty() {
+            issues.push(format!("Product missing: {}", m.join(", ")))
+        }
+        if present(&i.data["offers"]) {
+            let offers = i.data["offers"]
+                .as_array()
+                .cloned()
+                .unwrap_or_else(|| vec![i.data["offers"].clone()]);
+            for o in offers {
+                if !o.is_object() {
+                    continue;
+                }
+                for f in ["price", "priceCurrency", "availability"] {
+                    if !present(&o[f]) || o[f] == 0 {
+                        issues.push(format!("Offer missing {f}"))
+                    }
+                }
+                if let Some(av) = o["availability"].as_str() {
+                    if !["InStock", "OutOfStock", "PreOrder", "BackOrder"]
+                        .iter()
+                        .any(|v| av.contains(v))
+                    {
+                        warnings.push(
+                            "availability should use schema.org ItemAvailability values".to_owned(),
+                        )
+                    }
+                }
+            }
+        } else {
+            issues.push("Product missing offers (required for rich results)".to_owned())
+        }
+        let m = missing(
+            &i.data,
+            &[
+                "description",
+                "brand",
+                "sku",
+                "gtin",
+                "aggregateRating",
+                "review",
+            ],
+        );
+        if !m.is_empty() {
+            warnings.push(format!("consider adding {}", m.join(", ")))
+        }
+    }
+    if !issues.is_empty() {
+        fail(
+            "schema-product",
+            issues
+                .iter()
+                .take(3)
+                .cloned()
+                .collect::<Vec<_>>()
+                .join("; "),
+            json!({"productCount":a.len(),"issues":issues,"warnings":warnings}),
+        )
+    } else if !warnings.is_empty() {
+        warn(
+            "schema-product",
+            "Product schema valid with suggestions",
+            json!({"productCount":a.len(),"warnings":warnings}),
+        )
+    } else {
+        pass(
+            "schema-product",
+            format!("{} Product schema(s) properly configured", a.len()),
+            json!({"productCount":a.len()}),
+        )
+    }
+}
+fn review(all: &[Item]) -> Value {
+    let a = by_type(all, &["Review"]);
+    let ratings = by_type(all, &["AggregateRating"]);
+    if a.is_empty() && ratings.is_empty() {
+        return pass(
+            "schema-review",
+            "No Review/AggregateRating schema found (not required)",
+            json!({"found":false}),
+        );
+    }
+    let mut issues = vec![];
+    let mut warnings = vec![];
+    for i in &a {
+        for f in ["itemReviewed", "author"] {
+            if !present(&i.data[f]) {
+                issues.push(format!("Review missing {f}"))
+            }
+        }
+        if !present(&i.data["reviewRating"]) {
+            warnings.push("Review should include reviewRating".to_owned())
+        } else if i.data["reviewRating"].is_object()
+            && !present(&i.data["reviewRating"]["ratingValue"])
+        {
+            issues.push("reviewRating missing ratingValue".to_owned())
+        }
+    }
+    for i in &ratings {
+        if !present(&i.data["ratingValue"]) {
+            issues.push("AggregateRating missing ratingValue".to_owned())
+        }
+        if !present(&i.data["reviewCount"]) && !present(&i.data["ratingCount"]) {
+            issues.push("AggregateRating should have reviewCount or ratingCount".to_owned())
+        }
+        if !present(&i.data["bestRating"]) {
+            warnings.push("AggregateRating should specify bestRating (default 5)".to_owned())
+        }
+    }
+    let mut d = json!({"reviewCount":a.len(),"aggregateRatingCount":ratings.len()});
+    if !issues.is_empty() {
+        d["issues"] = json!(issues);
+        d["warnings"] = json!(warnings);
+        fail(
+            "schema-review",
+            issues
+                .iter()
+                .take(3)
+                .cloned()
+                .collect::<Vec<_>>()
+                .join("; "),
+            d,
+        )
+    } else if !warnings.is_empty() {
+        d["warnings"] = json!(warnings);
+        warn("schema-review", "Review schema valid with suggestions", d)
+    } else {
+        pass(
+            "schema-review",
+            "Review/Rating schema properly configured",
+            d,
+        )
+    }
+}
+fn video(all: &[Item]) -> Value {
+    let a = by_type(all, &["VideoObject"]);
+    if a.is_empty() {
+        return pass(
+            "schema-video",
+            "No VideoObject schema found (not required)",
+            json!({"found":false}),
+        );
+    }
+    let mut issues = vec![];
+    let mut warnings = vec![];
+    for i in &a {
+        let m = missing(&i.data, &["name", "thumbnailUrl", "uploadDate"]);
+        if !m.is_empty() {
+            issues.push(format!("VideoObject missing: {}", m.join(", ")))
+        }
+        if i.data["thumbnailUrl"]
+            .as_str()
+            .is_some_and(|s| !s.starts_with("http"))
+        {
+            warnings.push("thumbnailUrl should be absolute URL".to_owned())
+        }
+        if i.data["duration"]
+            .as_str()
+            .is_some_and(|s| !s.starts_with("PT"))
+        {
+            warnings.push("duration should be ISO 8601 format (e.g., PT1M30S)".to_owned())
+        }
+        if i.data["uploadDate"]
+            .as_str()
+            .is_some_and(|s| !re(r"^\d{4}-\d{2}-\d{2}").is_match(s))
+        {
+            warnings.push("uploadDate should be ISO 8601 date format".to_owned())
+        }
+        let m = missing(
+            &i.data,
+            &[
+                "description",
+                "contentUrl",
+                "duration",
+                "embedUrl",
+                "interactionStatistic",
+            ],
+        );
+        if !m.is_empty() {
+            warnings.push(format!("consider adding {}", m.join(", ")))
+        }
+    }
+    if !issues.is_empty() {
+        fail(
+            "schema-video",
+            issues.join("; "),
+            json!({"videoCount":a.len(),"issues":issues,"warnings":warnings}),
+        )
+    } else if !warnings.is_empty() {
+        warn(
+            "schema-video",
+            "VideoObject valid with suggestions",
+            json!({"videoCount":a.len(),"warnings":warnings}),
+        )
+    } else {
+        pass(
+            "schema-video",
+            format!("{} VideoObject schema(s) properly configured", a.len()),
+            json!({"videoCount":a.len()}),
+        )
+    }
+}
+fn website(ctx: &Context, all: &[Item]) -> Value {
+    let a = by_type(all, &["WebSite"]);
+    let home = ctx.url.path() == "/";
+    if a.is_empty() {
+        return if home {
+            warn(
+                "schema-website-search",
+                "Homepage missing WebSite schema",
+                json!({"isHomepage":true,"suggestion":"Add WebSite schema to enable sitelinks searchbox"}),
+            )
+        } else {
+            pass(
+                "schema-website-search",
+                "Non-homepage - WebSite schema not required here",
+                json!({"isHomepage":false}),
+            )
+        };
+    }
+    let mut issues = vec![];
+    let mut search = false;
+    for i in &a {
+        for f in ["name", "url"] {
+            if !present(&i.data[f]) {
+                issues.push(format!("WebSite missing {f}"))
+            }
+        }
+        let acts = i.data["potentialAction"]
+            .as_array()
+            .cloned()
+            .unwrap_or_else(|| vec![i.data["potentialAction"].clone()]);
+        for act in acts {
+            if act["@type"] != "SearchAction" {
+                continue;
+            }
+            search = true;
+            if !present(&act["target"]) {
+                issues.push("SearchAction missing target".to_owned())
+            } else if let Some(t) = act["target"].as_str() {
+                if !t.contains("{search_term_string}") {
+                    issues
+                        .push("SearchAction target should include {search_term_string}".to_owned())
+                }
+            } else if act["target"]["urlTemplate"]
+                .as_str()
+                .is_some_and(|s| !s.contains("{search_term_string}"))
+            {
+                issues
+                    .push("SearchAction urlTemplate should include {search_term_string}".to_owned())
+            }
+            if !present(&act["query-input"]) && !present(&act["query"]) {
+                issues.push("SearchAction missing query-input".to_owned())
+            }
+        }
+    }
+    if !issues.is_empty() {
+        warn(
+            "schema-website-search",
+            issues.join("; "),
+            json!({"websiteCount":a.len(),"hasSearchAction":search,"issues":issues}),
+        )
+    } else if !search {
+        warn(
+            "schema-website-search",
+            "WebSite found but no SearchAction for sitelinks searchbox",
+            json!({"websiteCount":a.len(),"hasSearchAction":false,"suggestion":"Add potentialAction with SearchAction for sitelinks searchbox eligibility"}),
+        )
+    } else {
+        pass(
+            "schema-website-search",
+            "WebSite schema with SearchAction properly configured",
+            json!({"websiteCount":a.len(),"hasSearchAction":true}),
+        )
+    }
+}
+fn entity_id(ctx: &Context, scripts: &[Result<Value, String>]) -> Value {
+    let mut raw = vec![];
+    for script in scripts.iter().flatten() {
+        typed_items(script, &mut raw);
+    }
+    let mut all = vec![];
+    for i in raw {
+        if let Some(kind) = i.kind.as_str() {
+            all.push(Item {
+                kind: kind.into(),
+                data: i.data,
+            });
+        } else if i.data["@id"].as_str().is_some_and(|s| !s.trim().is_empty()) {
+            all.push(Item {
+                kind: schema_string(&i.kind),
+                data: i.data,
+            });
+        } else {
+            return not_measured(
+                "schema-entity-id",
+                "The check failed to run: type.endsWith is not a function",
+                json!({"pageUrl":ctx.url}),
+                "rule-error",
+            );
+        }
+    }
+
+    let mut missing = vec![];
+    let mut relative = vec![];
+    let mut seen = HashSet::new();
+    for i in &all {
+        let id = i.data["@id"]
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        if let Some(s) = id {
+            if !seen.insert((i.kind.clone(), s.to_owned())) {
+                continue;
+            }
+            if !re("(?i)^https?://").is_match(s) {
+                relative.push(format!("{} @id {s}", i.kind))
+            }
+        } else if [
+            "Organization",
+            "Corporation",
+            "NGO",
+            "GovernmentOrganization",
+            "NewsMediaOrganization",
+            "OnlineStore",
+            "LocalBusiness",
+            "WebSite",
+            "Person",
+        ]
+        .contains(&i.kind.as_str())
+            || i.kind.ends_with("Organization")
+            || i.kind.ends_with("Business")
+        {
+            missing.push(i.kind.clone())
+        }
+    }
+    if missing.is_empty() && relative.is_empty() {
+        pass(
+            "schema-entity-id",
+            "Schema entity identifiers are absolute, or no identity schema is present",
+            json!({"missing":[],"relative":[]}),
+        )
+    } else {
+        let mut parts = vec![];
+        if !missing.is_empty() {
+            parts.push(format!("{} missing @id", missing.join(", ")))
+        }
+        if !relative.is_empty() {
+            parts.push(format!(
+                "relative @id: {}",
+                relative
+                    .iter()
+                    .take(5)
+                    .cloned()
+                    .collect::<Vec<_>>()
+                    .join("; ")
+            ))
+        }
+        warn(
+            "schema-entity-id",
+            parts.join(". "),
+            json!({"missing":missing,"relative":relative,"recommendation":"Give each Organization, WebSite, and Person one absolute @id, such as https://example.com/#organization, and reuse that URL on every page."}),
+        )
+    }
+}
+fn rating_scope(ctx: &Context, all: &[Item]) -> Value {
+    let a = by_type(all, &["AggregateRating"]);
+    if a.is_empty() {
+        return pass(
+            "schema-rating-scope",
+            "No AggregateRating schema",
+            json!({"ratings":0}),
+        );
+    }
+    let mut issues = vec![];
+    if re("(?i)/(privacy|terms|tos|legal|cookie|login|signin|cart|checkout|account)(/|$)")
+        .is_match(ctx.url.path())
+    {
+        issues.push(format!("AggregateRating on {}", ctx.url.path()))
+    }
+    let text = visible(ctx, "");
+    let invisible: Vec<_> = a
+        .iter()
+        .filter_map(|i| {
+            let v = &i.data["ratingValue"];
+            if v.is_null() {
+                None
+            } else {
+                Some(value_string(v).trim().to_owned())
+            }
+        })
+        .filter(|s| !s.is_empty() && !text.contains(s))
+        .collect();
+    if !invisible.is_empty() {
+        issues.push(format!(
+            "ratingValue {} is not in the visible text",
+            invisible.join(", ")
+        ))
+    }
+    if issues.is_empty() {
+        pass(
+            "schema-rating-scope",
+            "AggregateRating is on-topic and visible",
+            json!({"ratings":a.len()}),
+        )
+    } else {
+        warn(
+            "schema-rating-scope",
+            issues.join("; "),
+            json!({"ratings":a.len(),"recommendation":"Put AggregateRating only on the page the rating is about, and show the same ratingValue in the visible text."}),
+        )
+    }
+}
+fn entity_crawl(ctx: &Context) -> Vec<Value> {
+    let ids = [
+        "schema-entity-conflict",
+        "schema-entity-dangling",
+        "schema-entity-type-drift",
+        "schema-entity-split",
+    ];
+    if ctx.site_pages.len() < 2 {
+        return ids.iter().map(|id|not_measured(id,"Schema identity across pages needs a crawl of at least two pages — run with --crawl",Value::Null,"needs-crawl")).collect();
+    }
+    let mut all = vec![];
+    for p in ctx.site_pages.iter() {
+        let c = Context::from_html(
+            p["url"].as_str().unwrap_or(ctx.url.as_str()),
+            p["html"].as_str().unwrap_or(""),
+        );
+        all.extend(summary_items(&c));
+    }
+    if all.is_empty() {
+        return ids
+            .iter()
+            .map(|id| {
+                not_measured(
+                    id,
+                    "No structured data on the crawled pages to compare",
+                    Value::Null,
+                    "",
+                )
+            })
+            .collect();
+    }
+    let absolute = |s: &str| re("(?i)^https?://").is_match(s);
+    let mut logos: Vec<(String, Vec<String>)> = vec![];
+    let mut phones: Vec<(String, Vec<String>)> = vec![];
+    let mut types: Vec<(String, Vec<String>)> = vec![];
+    let mut names: Vec<(String, Vec<String>)> = vec![];
+    let mut declared = HashSet::new();
+    let add = |map: &mut Vec<(String, Vec<String>)>, key: String, val: String| {
+        if let Some((_, vs)) = map.iter_mut().find(|(k, _)| k == &key) {
+            if !vs.contains(&val) {
+                vs.push(val)
+            }
+        } else {
+            map.push((key, vec![val]))
+        }
+    };
+    for i in &all {
+        let Some(id) = i.data["@id"].as_str().filter(|s| absolute(s)) else {
+            continue;
+        };
+        declared.insert(id.to_owned());
+        if let Some(logo) = i.data["logo"].as_str().or(i.data["logo"]["url"].as_str()) {
+            add(&mut logos, id.to_owned(), logo.to_owned())
+        }
+        if let Some(phone) = i.data["telephone"].as_str() {
+            add(&mut phones, id.to_owned(), phone.trim().to_owned())
+        }
+        add(&mut types, id.to_owned(), i.kind.clone());
+        if i.kind == "Person"
+            || i.kind == "Organization"
+            || i.kind.ends_with("Organization")
+            || i.kind.ends_with("Business")
+        {
+            if let Some(name) = i.data["name"].as_str() {
+                let name = re("[^a-z0-9]+")
+                    .replace_all(&name.to_lowercase(), " ")
+                    .trim()
+                    .to_owned();
+                if !name.is_empty() {
+                    add(&mut names, name, id.to_owned())
+                }
+            }
+        }
+    }
+    let mut conflicts: Vec<_> = logos
+        .iter()
+        .filter(|(_, v)| v.len() > 1)
+        .map(|(k, v)| format!("{k} has {} logos", v.len()))
+        .collect();
+    conflicts.extend(
+        phones
+            .iter()
+            .filter(|(_, v)| v.len() > 1)
+            .map(|(k, v)| format!("{k} has {} phone numbers", v.len())),
+    );
+    let conflict = if conflicts.is_empty() {
+        pass(
+            ids[0],
+            "Absolute @ids do not disagree on logo or telephone",
+            json!({"conflicts":[]}),
+        )
+    } else {
+        warn(
+            ids[0],
+            conflicts
+                .iter()
+                .take(5)
+                .cloned()
+                .collect::<Vec<_>>()
+                .join("; "),
+            json!({"conflicts":conflicts,"recommendation":"Use one logo and one telephone for each @id. Pages that describe the same entity should repeat the same values."}),
+        )
+    };
+    let mut missing = vec![];
+    for i in &all {
+        for key in [
+            "publisher",
+            "author",
+            "isPartOf",
+            "mainEntityOfPage",
+            "about",
+            "brand",
+            "provider",
+        ] {
+            let v = &i.data[key];
+            let vals = v.as_array().cloned().unwrap_or_else(|| vec![v.clone()]);
+            for r in vals {
+                if let Some(id) = r.as_str().or(r["@id"].as_str()) {
+                    if absolute(id) && !declared.contains(id) && !missing.contains(&id.to_owned()) {
+                        missing.push(id.to_owned())
+                    }
+                }
+            }
+        }
+    }
+    let dangling = if missing.is_empty() {
+        pass(
+            ids[1],
+            "Schema @id references resolve inside the crawl",
+            json!({"missing":[]}),
+        )
+    } else {
+        warn(
+            ids[1],
+            format!(
+                "{} schema @id reference(s) are never declared: {}",
+                missing.len(),
+                missing
+                    .iter()
+                    .take(3)
+                    .cloned()
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
+            json!({"missing":missing.iter().take(10).collect::<Vec<_>>(),"recommendation":"Declare the referenced entity on at least one crawled page, or point the reference at an @id that page already publishes."}),
+        )
+    };
+    let drifts: Vec<_> = types
+        .iter()
+        .filter(|(_, v)| v.len() > 1)
+        .map(|(k, v)| format!("{k}: {}", v.join(" vs ")))
+        .collect();
+    let drift = if drifts.is_empty() {
+        pass(
+            ids[2],
+            "Absolute @ids keep a consistent @type",
+            json!({"drifts":[]}),
+        )
+    } else {
+        warn(
+            ids[2],
+            drifts
+                .iter()
+                .take(3)
+                .cloned()
+                .collect::<Vec<_>>()
+                .join("; "),
+            json!({"drifts":drifts,"recommendation":"Give each @id one @type on every page that declares it."}),
+        )
+    };
+    let splits: Vec<_> = names
+        .iter()
+        .filter(|(_, v)| v.len() > 1)
+        .map(|(k, v)| format!("{k}: {}", v.join(", ")))
+        .collect();
+    let split = if splits.is_empty() {
+        pass(
+            ids[3],
+            "Each named identity uses one absolute @id",
+            json!({"splits":[]}),
+        )
+    } else {
+        warn(
+            ids[3],
+            format!(
+                "One name is published under more than one @id: {}",
+                splits[0]
+            ),
+            json!({"splits":splits,"recommendation":"Pick one absolute @id for that name and reuse it everywhere."}),
+        )
+    };
+    vec![conflict, dangling, drift, split]
+}
