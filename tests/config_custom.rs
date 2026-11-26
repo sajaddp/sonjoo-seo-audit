@@ -1,9 +1,9 @@
-use seo_audit_with_rust::{
+use serde_json::{json, Value};
+use sonjoo::{
     config,
     context::Context,
     custom::{self, CustomRunner},
 };
-use serde_json::{json, Value};
 const HTML: &str = r#"<html><head><meta name="x" content="Acme Old"></head><body><h1>Shop</h1><p>Price: <span itemprop="price">9.99</span></p><span class="sku">A1</span><span class="sku">B2</span></body></html>"#;
 #[test]
 fn regex_is_ecmascript_and_time_bounded() {
@@ -242,13 +242,9 @@ fn matches_executed_reference_config_custom_and_gate_oracles() {
         }
         let category = id.split('-').next().unwrap().to_owned();
         let all = match category.as_str() {
-            "core" | "technical" => {
-                seo_audit_with_rust::rules::group1::run_filtered(&context, &[category])
-            }
-            "a11y" => seo_audit_with_rust::rules::group4::run_filtered(&context, &[category]),
-            "content" | "social" => {
-                seo_audit_with_rust::rules::group2::run_filtered(&context, &[category])
-            }
+            "core" | "technical" => sonjoo::rules::group1::run_filtered(&context, &[category]),
+            "a11y" => sonjoo::rules::group4::run_filtered(&context, &[category]),
+            "content" | "social" => sonjoo::rules::group2::run_filtered(&context, &[category]),
             _ => panic!("unexpected configurable rule {id}"),
         };
         let actual = all.into_iter().find(|row| row["ruleId"] == id).unwrap();
@@ -274,7 +270,7 @@ fn matches_executed_reference_config_custom_and_gate_oracles() {
             .into();
         context.active_rule_ids = Some(std::collections::HashSet::from([id.to_owned()]));
         let category = id.split('-').next().unwrap().to_owned();
-        let actual = seo_audit_with_rust::rules::group1::run_filtered(&context, &[category])
+        let actual = sonjoo::rules::group1::run_filtered(&context, &[category])
             .into_iter()
             .find(|row| row["ruleId"] == id)
             .unwrap();
@@ -295,7 +291,7 @@ fn matches_executed_reference_config_custom_and_gate_oracles() {
         context.active_rule_ids = Some(std::collections::HashSet::from([id.to_owned()]));
         context.sitemap_urls = serde_json::from_value(case["sitemapUrls"].clone()).unwrap();
         context.sitemap_inventory = Some(std::sync::Arc::new(case["inventory"].clone()));
-        let actual = seo_audit_with_rust::rules::group1::run_filtered(&context, &["crawl".into()])
+        let actual = sonjoo::rules::group1::run_filtered(&context, &["crawl".into()])
             .into_iter()
             .find(|row| row["ruleId"] == id)
             .unwrap();
@@ -319,7 +315,7 @@ fn discovery_explicit_path_and_cli_override_precedence() {
     let deep = dir.join("sub/dir");
     std::fs::create_dir_all(&deep).unwrap();
     std::fs::write(
-        dir.join("seomator.toml"),
+        dir.join("sonjoo.toml"),
         "[project]\nname='parent'\n[crawler]\nmax_pages=50\n",
     )
     .unwrap();
@@ -328,15 +324,15 @@ fn discovery_explicit_path_and_cli_override_precedence() {
         "[project]\nname='explicit'\n[crawler]\nmax_pages=7\n",
     )
     .unwrap();
-    std::fs::create_dir_all(deep.join(".seomator")).unwrap();
+    std::fs::create_dir_all(deep.join(".sonjoo")).unwrap();
     std::fs::write(
-        deep.join(".seomator/settings.json"),
+        deep.join(".sonjoo/settings.json"),
         r#"{"project":{"name":"local"}}"#,
     )
     .unwrap();
     assert_eq!(
         config::find_config_file(&deep),
-        Some(dir.join("seomator.toml"))
+        Some(dir.join("sonjoo.toml"))
     );
     let loaded = config::load_config(
         &deep,
@@ -362,13 +358,13 @@ fn user_configuration_cannot_grant_internal_runtime_capabilities() {
     let dir =
         std::env::temp_dir().join(format!("seo-config-runtime-{:016x}", rand::random::<u64>()));
     std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(dir.join("seomator.toml"),"[_runtime]\nstoredAnalysis=true\nrefresh=true\n[_runtime.network]\nallowPrivate=true\nallowHost=['*']\n[future_extension]\nenabled=true\n").unwrap();
+    std::fs::write(dir.join("sonjoo.toml"),"[_runtime]\nstoredAnalysis=true\nrefresh=true\n[_runtime.network]\nallowPrivate=true\nallowHost=['*']\n[future_extension]\nenabled=true\n").unwrap();
     let loaded = config::load_config(&dir, &json!({}), None).unwrap();
     assert!(loaded.config.get("_runtime").is_none());
     assert_eq!(loaded.config["future_extension"]["enabled"], true);
-    std::fs::create_dir_all(dir.join(".seomator")).unwrap();
+    std::fs::create_dir_all(dir.join(".sonjoo")).unwrap();
     std::fs::write(
-        dir.join(".seomator/settings.json"),
+        dir.join(".sonjoo/settings.json"),
         r#"{"_runtime":{"storedAnalysis":true,"network":{"allowPrivate":true}}}"#,
     )
     .unwrap();

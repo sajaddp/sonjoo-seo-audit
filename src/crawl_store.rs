@@ -10,13 +10,13 @@ use std::{
     collections::HashMap,
     path::{Path, PathBuf},
 };
-fn directory() -> PathBuf {
-    std::env::current_dir()
-        .unwrap_or_else(|_| PathBuf::from("."))
-        .join(".seomator/crawls")
-}
 fn directories() -> Vec<PathBuf> {
-    vec![directory(), storage::home().join("crawls")]
+    let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+    storage::project_roots(&cwd)
+        .into_iter()
+        .chain([storage::home()])
+        .map(|root| root.join("crawls"))
+        .collect()
 }
 fn valid_id(id: &str) -> bool {
     regex::Regex::new(r"^\d{4}-\d{2}-\d{2}-[a-z0-9]{1,12}$")
@@ -37,9 +37,11 @@ pub fn save_with_config(
     output: Option<&Path>,
 ) -> Result<(String, PathBuf)> {
     let id = storage::id();
-    let dir = output
-        .map(|base| base.join(".seomator/crawls"))
-        .unwrap_or_else(directory);
+    let base = match output {
+        Some(path) => path.to_path_buf(),
+        None => std::env::current_dir()?,
+    };
+    let dir = base.join(".sonjoo/crawls");
     std::fs::create_dir_all(&dir)?;
     let pages=collected.pages.iter().map(|c|{let mut headers=c.headers.clone();headers.retain(|k,_|!["set-cookie","cookie","authorization","proxy-authorization"].contains(&k.to_ascii_lowercase().as_str()));let mut p=json!({"url":c.url,"html":c.html,"headers":headers,"status":c.status,"depth":if c.url.as_str()==opts.url{0}else{1},"loadTime":c.response_time_ms,"cookies":c.cookies,"redirectChain":c.redirect_chain,"robotsTxtContent":c.robots_txt,"sitemapContent":c.sitemap_content,"sitemapUrls":c.sitemap_urls,"sitemapEntries":c.sitemap_entries,"sitemapDocuments":c.sitemap_documents});for(k,v)in[("cwv",c.cwv.clone()),("renderedHtml",c.rendered_html.clone().map(Value::String)),("mobileHtml",c.mobile_html.clone().map(Value::String)),("renderDiagnostics",c.render_diagnostics.clone()),("probes",c.probes.clone()),("assets",c.assets.clone().map(|a|json!(a))),("coverage",c.coverage.clone())]{if let Some(v)=v{p[k]=v;}}p}).collect::<Vec<_>>();
     let project = config["project"]["name"]

@@ -45,7 +45,7 @@ fn configure_fetcher(
         user_agent: config["crawler"]["user_agent"]
             .as_str()
             .filter(|s| !s.trim().is_empty())
-            .unwrap_or("SEOmatorBot/3.0 (+https://github.com/seo-skills/seo-audit-skill)")
+            .unwrap_or(crate::AUDIT_USER_AGENT)
             .into(),
     };
     let network = &config["_runtime"]["network"];
@@ -123,13 +123,6 @@ pub fn collect_pages_configured(
         progress(
             json!({"phase":"crawling","pages":{"completed":0,"total":opts.max_pages,"currentUrl":opts.url}}),
         );
-        let robots = fetcher
-            .fetch_rule_body(url.join("/robots.txt")?.as_str())
-            .ok()
-            .filter(|p| p.status == 200)
-            .map(|p| p.html);
-        aborted(&cancel)?;
-        let sitemap = crate::sitemap::fetch_sitemap(&fetcher, url.as_str(), robots.as_deref())?;
         let array = |key: &str| {
             config["crawler"][key]
                 .as_array()
@@ -180,9 +173,9 @@ pub fn collect_pages_configured(
             user_agent: config["crawler"]["user_agent"]
                 .as_str()
                 .filter(|s| !s.trim().is_empty())
-                .unwrap_or("SEOmatorBot/3.0 (+https://github.com/seo-skills/seo-audit-skill)")
+                .unwrap_or(crate::AUDIT_USER_AGENT)
                 .into(),
-            collect_sitemap: false,
+            collect_sitemap: true,
             resume: config["_runtime"]["resume"]
                 .as_object()
                 .map(|_| config["_runtime"]["resume"].clone()),
@@ -209,13 +202,17 @@ pub fn collect_pages_configured(
             fetcher,
             cancel.clone(),
             renderer,
-            |crawl| progress(json!({"phase":"crawling","crawl":crawl})),
+            |mut update| {
+                if update.get("event").is_some() {
+                    progress(json!({"crawlEvent":update}));
+                } else {
+                    update["crawlEvent"] = Value::Null;
+                    progress(update);
+                }
+            },
         )?;
-        let sitemap = crate::sitemap::share_inventory(sitemap);
         for page in &mut outcome.pages {
             page.now = Some(started_at);
-            page.robots_txt = robots.clone();
-            crate::sitemap::apply_inventory(page, &sitemap);
         }
         let mut records = outcome.records;
         for record in &mut records {
@@ -257,25 +254,9 @@ pub fn collect_pages_configured(
             )
         );
     }
-    if let Some(reason) = unauditable_reason(url.as_str(), page.header("content-type"), &page.html)
-    {
-        bail!("non-html: {reason}");
-    }
-    if page.status >= 400 {
-        let final_url = page
-            .redirect_chain
-            .last()
-            .and_then(|hop| hop["url"].as_str())
-            .unwrap_or(url.as_str());
-        let via = if final_url != url.as_str() {
-            format!(" (redirected to {final_url})")
-        } else {
-            String::new()
-        };
-        bail!("http-error: The page returned HTTP {}{via}.", page.status);
-    }
     page.url = url.clone();
     let mut context = Context::from_page(page, fetcher);
+    validate_entry(&context)?;
     context.now = Some(started_at);
     context.robots_txt = context
         .fetch_url(url.join("/robots.txt")?.as_str())
@@ -296,6 +277,24 @@ pub fn collect_pages_configured(
         ..Default::default()
     })
 }
+fn validate_entry(page: &Context) -> Result<()> {
+    if let Some(reason) =
+        unauditable_reason(page.url.as_str(), page.header("content-type"), &page.html)
+    {
+        bail!("non-html: {reason}");
+    }
+    if page.status >= 400 {
+        let final_url = page.document_url();
+        let via = if final_url.as_ref() != &page.url {
+            format!(" (redirected to {final_url})")
+        } else {
+            String::new()
+        };
+        bail!("http-error: The page returned HTTP {}{via}.", page.status);
+    }
+    Ok(())
+}
+
 /// Match the reference's refusal order before any rule can score an error document.
 fn unauditable_reason(url: &str, content_type: Option<&str>, html: &str) -> Option<String> {
     if crate::context::normalize_whitespace(html).is_empty() {
@@ -374,6 +373,15 @@ pub fn audit_configured(
     mut progress: impl FnMut(Value),
 ) -> Result<Value> {
     let mut collected = collect_pages_configured(opts, config, cancel.clone(), &mut progress)?;
+    if opts.crawl {
+        if let Some(entry) = collected
+            .pages
+            .iter()
+            .find(|page| page.url.as_str() == page.normalize_site_url(&opts.url))
+        {
+            validate_entry(entry)?;
+        }
+    }
     render_single(opts, config, &mut collected, cancel.clone(), &mut progress)?;
     analyze_contexts_configured(opts, config, collected, cancel, progress)
 }
@@ -410,6 +418,9 @@ pub fn analyze_contexts_configured(
     if pages.is_empty() && page_records.is_empty() {
         bail!("no-pages: The crawl found no pages to audit");
     }
+    progress(
+        json!({"phase":"auditing","activity":null,"pages":{"completed":0,"total":pages.len(),"currentUrl":pages.first().map(|page|page.url.as_str())}}),
+    );
     let url = validate_url(&opts.url)?;
     let site_cache = pages
         .first()
@@ -451,7 +462,7 @@ pub fn analyze_contexts_configured(
     }
     let mut site=pages.iter().map(|page|{
         let record=page_records.iter().find(|r|r["url"]==page.url.as_str());let mut sources=record.and_then(|r|r["discoverySources"].as_array()).cloned().unwrap_or_else(||vec![json!(if page.url==url{"entry"}else{"link"})]);
-        if pages.iter().any(|p|p.attr("link[rel=canonical]","href").and_then(|h|p.url.join(&h).ok()).is_some_and(|u|u==page.url))&&!sources.iter().any(|v|v=="canonical"){sources.push(json!("canonical"));}
+        if pages.iter().any(|p|p.attr("link[rel=canonical]","href").and_then(|h|p.document_url().join(&h).ok()).is_some_and(|u|u==page.url))&&!sources.iter().any(|v|v=="canonical"){sources.push(json!("canonical"));}
         if pages.iter().any(|p|p.sitemap_urls.iter().any(|u|*u==page.url.as_str()))&&!sources.iter().any(|v|v=="sitemap"){sources.push(json!("sitemap"));}
         json!({"url":page.url.as_str(),"title":page.text("title:not(svg title)"),"html":page.html,"statusCode":page.status,"headers":page.headers,"discoverySources":sources,"depth":record.and_then(|r|r["depth"].as_u64()).unwrap_or(0)})
     }).collect::<Vec<_>>();
@@ -483,6 +494,9 @@ pub fn analyze_contexts_configured(
     let mut custom = crate::custom::CustomRunner::new(&config["custom"])?;
     for (i, page) in pages.iter().enumerate() {
         aborted(&cancel)?;
+        progress(
+            json!({"activity":null,"pages":{"completed":i,"total":pages.len(),"currentUrl":page.url.as_str()}}),
+        );
         let rows = run_rules(page, opts, config, &mut progress)?;
         custom.run_page(page);
         let recent=rows.iter().rev().take(50).rev().map(|r|json!({"ruleId":r["ruleId"],"ruleName":metadata.iter().find(|m|m["id"]==r["ruleId"]).map(|m|m["name"].clone()).unwrap_or_else(||r["ruleId"].clone()),"status":r["status"],"message":r["message"]})).collect::<Vec<_>>();

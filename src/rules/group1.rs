@@ -1,5 +1,4 @@
 //! Native ports of upstream core, technical, crawl, redirect and URL checks.
-//! Upstream: seo-skills/seo-audit-skill @ f43ba12 (MIT).
 use crate::context::Context;
 use crate::rules::{fail, not_measured, pass, warn};
 use regex::Regex;
@@ -995,7 +994,7 @@ fn url_rules(c: &Context, o: &mut Vec<Value>) {
     );
     let marks = url.matches('?').count();
     o.push(if marks>1||!repeats.is_empty(){let mut issues:Vec<String>=Vec::new();if marks>1{issues.push(format!("query string contains {marks} '?' characters"));}
-if !repeats.is_empty(){issues.push(format!("repetitive parameter(s): {}",repeats.join(", ")));}d["questionMarkCount"]=json!(marks);d["repetitiveParameters"]=json!(repeats);d["uniqueParameterCount"]=json!(unique(names.clone()).len());d["fix"]=json!("Fix the query string: join values of repeated parameters and ensure only one '?' separates the path from the query");warn("url-parameters",format!("URL query string is malformed: {}",issues.join("; ")),d)}else if n<=2{pass("url-parameters",if n==0{"URL has no query parameters".into()}else{format!("URL has {n} query parameter(s) (acceptable)")},d)}else if n<=5{d["fix"]=json!("Reduce query parameters or use canonical tags to consolidate variations");warn("url-parameters",format!("URL has {n} query parameters: {}",names.join(", ")),d)}else{d["fix"]=json!("Reduce query parameters; use canonical tags or parameter handling in Google Search Console");fail("url-parameters",format!("URL has {n} query parameters (exceeds 5): {}",names.join(", ")),d)});
+if !repeats.is_empty(){issues.push(format!("repetitive parameter(s): {}",repeats.join(", ")));}d["questionMarkCount"]=json!(marks);d["repetitiveParameters"]=json!(repeats);d["uniqueParameterCount"]=json!(unique(names.clone()).len());d["fix"]=json!("Fix the query string: join values of repeated parameters and ensure only one '?' separates the path from the query");warn("url-parameters",format!("URL query string is malformed: {}",issues.join("; ")),d)}else if n<=2{pass("url-parameters",if n==0{"URL has no query parameters".into()}else{format!("URL has {n} query parameter(s) (acceptable)")},d)}else if n<=5{d["fix"]=json!("Reduce query parameters or use canonical tags to consolidate variations");warn("url-parameters",format!("URL has {n} query parameters: {}",names.join(", ")),d)}else{d["fix"]=json!("Remove unnecessary query parameters and use canonical tags for equivalent URLs");fail("url-parameters",format!("URL has {n} query parameters (exceeds 5): {}",names.join(", ")),d)});
     let tracking="utm_source utm_medium utm_campaign utm_term utm_content utm_id gclid gclsrc dclid wbraid gbraid fbclid fb_action_ids fb_action_types fb_source msclkid mc_cid mc_eid _hsenc _hsmi __hstc __hsfp hsCtaTracking ref affiliate_id zanpid spm";
     let trackers: Vec<_> = names
         .iter()
@@ -2170,7 +2169,7 @@ if !ext.is_empty(){issues.push(format!("{} rule(s) blocking CSS/JS file extensio
                 continue;
             }
             checked += 1;
-            if !crate::engine::robots_allowed(robots, &u, "seomatorbot") {
+            if !crate::engine::robots_allowed(robots, &u, crate::AUDIT_USER_AGENT) {
                 blocked.push(u.to_string());
             }
         }
@@ -2591,7 +2590,7 @@ fn sitemap_cross(c: &Context, o: &mut Vec<Value>) {
                 !crate::engine::robots_allowed(
                     c.robots_txt.as_deref().unwrap_or(""),
                     &u,
-                    "seomatorbot",
+                    crate::AUDIT_USER_AGENT,
                 )
             })
         {
@@ -2732,7 +2731,7 @@ fn crawl_cross(c: &Context, o: &mut Vec<Value>) {
         "crawl-canonical-to-noindex",
         "crawl-canonical-to-disallowed",
     ] {
-        o.push(if c.site_pages.is_empty(){not_measured(id,"Checking the canonical target needs per-page crawl state - run with --crawl to build it",Value::Null,"needs-crawl")}else if let Some(can)=&can{if norm(can)==norm(url){pass(id,"Canonical is self-referencing",json!({"canonical":can}))}else if let Some(p)=find_page(c,can){let bad=if id.ends_with("noindex"){page_ni(p)}else{p["disallowed"]==true||Url::parse(can).is_ok_and(|u|!crate::engine::robots_allowed(c.robots_txt.as_deref().unwrap_or(""),&u,"seomatorbot"))};if bad{let mut d=json!({"canonical":can});d["impact"]=json!(if id.ends_with("noindex"){"The page delegates indexing to a URL that asks not to be indexed, so search engines may index neither."}else{"The canonical target cannot be crawled, so search engines cannot confirm the canonical signal."});d["recommendation"]=json!(if id.ends_with("noindex"){"Point the canonical at an indexable URL, or remove noindex from the canonical target."}else{"Allow the canonical target in robots.txt, or point the canonical at a crawlable URL."});fail(id,if id.ends_with("noindex"){"Canonical points to a URL that is noindex"}else{"Canonical points to a URL disallowed by robots.txt"},d)}else{pass(id,if id.ends_with("noindex"){"Canonical target is indexable"}else{"Canonical target is crawlable"},json!({"canonical":can}))}}else{not_measured(id,if id.ends_with("noindex"){"Canonical target was not crawled, so its robots state is unknown"}else{"Canonical target was not crawled, so its robots.txt state is unknown"},json!({"canonical":can}),"")}}else{pass(id,if canonical(c).is_some(){"Canonical tag is declared but unresolvable - nothing to cross-reference"}else{"No canonical tag declared"},json!({"canonical":null}))});
+        o.push(if c.site_pages.is_empty(){not_measured(id,"Checking the canonical target needs per-page crawl state - run with --crawl to build it",Value::Null,"needs-crawl")}else if let Some(can)=&can{if norm(can)==norm(url){pass(id,"Canonical is self-referencing",json!({"canonical":can}))}else if let Some(p)=find_page(c,can){let bad=if id.ends_with("noindex"){page_ni(p)}else{p["disallowed"]==true||Url::parse(can).is_ok_and(|u|!crate::engine::robots_allowed(c.robots_txt.as_deref().unwrap_or(""),&u,crate::AUDIT_USER_AGENT))};if bad{let mut d=json!({"canonical":can});d["impact"]=json!(if id.ends_with("noindex"){"The page delegates indexing to a URL that asks not to be indexed, so search engines may index neither."}else{"The canonical target cannot be crawled, so search engines cannot confirm the canonical signal."});d["recommendation"]=json!(if id.ends_with("noindex"){"Point the canonical at an indexable URL, or remove noindex from the canonical target."}else{"Allow the canonical target in robots.txt, or point the canonical at a crawlable URL."});fail(id,if id.ends_with("noindex"){"Canonical points to a URL that is noindex"}else{"Canonical points to a URL disallowed by robots.txt"},d)}else{pass(id,if id.ends_with("noindex"){"Canonical target is indexable"}else{"Canonical target is crawlable"},json!({"canonical":can}))}}else{not_measured(id,if id.ends_with("noindex"){"Canonical target was not crawled, so its robots state is unknown"}else{"Canonical target was not crawled, so its robots.txt state is unknown"},json!({"canonical":can}),"")}}else{pass(id,if canonical(c).is_some(){"Canonical tag is declared but unresolvable - nothing to cross-reference"}else{"No canonical tag declared"},json!({"canonical":null}))});
     }
     let mut path = vec![url.to_string()];
     let mut target_can = None;
@@ -2807,7 +2806,7 @@ fn crawl_cross(c: &Context, o: &mut Vec<Value>) {
                             !crate::engine::robots_allowed(
                                 c.robots_txt.as_deref().unwrap_or(""),
                                 &u,
-                                "seomatorbot",
+                                crate::AUDIT_USER_AGENT,
                             )
                         })
                 }
@@ -2860,7 +2859,7 @@ fn cross_incoming(c: &Context, o: &mut Vec<Value>) {
     let id = "crawl-hreflang-incoming-conflict";
     o.push(if c.site_pages.is_empty(){not_measured(id,"Comparing incoming hreflang annotations needs per-page crawl state - run with --crawl to build it",Value::Null,"needs-crawl")}else if codes.is_empty(){pass(id,"No other crawled page annotates this URL with hreflang",json!({"incomingCodes":[]}))}else if codes.len()==1{pass(id,format!("Incoming hreflang annotations agree: this URL is \"{}\"",codes[0].0),json!({"incomingCodes":[codes[0].0],"sources":codes[0].1.iter().take(10).collect::<Vec<_>>()}))}else{fail(id,format!("Other pages annotate this URL with {} different hreflang codes",codes.len()),json!({"conflicts":codes.iter().map(|(code,s)|json!({"hreflang":code,"sources":s.iter().take(5).collect::<Vec<_>>()})).collect::<Vec<_>>(),"impact":"Search engines receive contradictory signals about which language/region version this URL is, and may ignore the hreflang cluster entirely.","recommendation":"Make every page in the hreflang cluster annotate each member URL with the same single language/region code."}))});
     let id = "crawl-hreflang-disallowed-target";
-    o.push(if c.site_pages.is_empty(){not_measured(id,"Checking incoming hreflang needs per-page crawl state - run with --crawl to build it",Value::Null,"needs-crawl")}else if let Some(p)=find_page(c,url){let disallowed=p["disallowed"]==true||!crate::engine::robots_allowed(c.robots_txt.as_deref().unwrap_or(""),&c.url,"seomatorbot");if !disallowed{pass(id,"Page is not disallowed by robots.txt",Value::Null)}else if referring.is_empty(){pass(id,"Page is disallowed but no crawled page points hreflang annotations at it",Value::Null)}else{fail(id,format!("Page is disallowed by robots.txt but {} crawled page(s) point hreflang annotations at it",referring.len()),json!({"referringPages":referring.iter().take(10).collect::<Vec<_>>(),"referringCount":referring.len(),"impact":"Crawlers cannot fetch this page, so its hreflang return tags are never seen and the cluster may be ignored.","recommendation":"Remove the robots.txt disallow for this URL, or remove the hreflang annotations pointing at it."}))}}else{not_measured(id,"This page has no crawl record, so its robots.txt state is unknown",Value::Null,"")});
+    o.push(if c.site_pages.is_empty(){not_measured(id,"Checking incoming hreflang needs per-page crawl state - run with --crawl to build it",Value::Null,"needs-crawl")}else if let Some(p)=find_page(c,url){let disallowed=p["disallowed"]==true||!crate::engine::robots_allowed(c.robots_txt.as_deref().unwrap_or(""),&c.url,crate::AUDIT_USER_AGENT);if !disallowed{pass(id,"Page is not disallowed by robots.txt",Value::Null)}else if referring.is_empty(){pass(id,"Page is disallowed but no crawled page points hreflang annotations at it",Value::Null)}else{fail(id,format!("Page is disallowed by robots.txt but {} crawled page(s) point hreflang annotations at it",referring.len()),json!({"referringPages":referring.iter().take(10).collect::<Vec<_>>(),"referringCount":referring.len(),"impact":"Crawlers cannot fetch this page, so its hreflang return tags are never seen and the cluster may be ignored.","recommendation":"Remove the robots.txt disallow for this URL, or remove the hreflang annotations pointing at it."}))}}else{not_measured(id,"This page has no crawl record, so its robots.txt state is unknown",Value::Null,"")});
     let id = "crawl-pagination-isolated";
     let label = pagination_label(c).or_else(|| {
         if c.attr("link[rel=next]", "href").is_some() || c.attr("link[rel=prev]", "href").is_some()

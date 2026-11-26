@@ -1,4 +1,4 @@
-//! Internal Link Score, ported from SEOmator f43ba12 `src/site/link-score.ts` (MIT).
+//! Internal link scoring and site graph construction.
 //! This is an informational PageRank metric; it never changes audit scoring.
 use crate::{
     context::Context,
@@ -18,32 +18,8 @@ const MAX_ITERATIONS: usize = 50;
 const SAME_RANK: f64 = 1e-9;
 const SUMMARY_SIZE: usize = 10;
 
-/// Match UrlFilter's default URL normalization, including stable query ordering.
 fn normalize_url(raw: &str) -> String {
-    let Ok(mut url) = Url::parse(raw) else {
-        return raw.to_owned();
-    };
-    url.set_fragment(None);
-    let mut query: Vec<(String, String)> = url
-        .query_pairs()
-        .filter(|(key, _)| {
-            !["utm_", "gclid", "fbclid", "mc_", "_ga"]
-                .iter()
-                .any(|prefix| key.to_lowercase().starts_with(prefix))
-        })
-        .map(|(key, value)| (key.into_owned(), value.into_owned()))
-        .collect();
-    query.sort_by(|a, b| a.0.encode_utf16().cmp(b.0.encode_utf16()));
-    if query.is_empty() {
-        url.set_query(None);
-    } else {
-        url.query_pairs_mut().clear().extend_pairs(query);
-    }
-    let mut normalized = url.to_string();
-    if normalized.ends_with('/') && url.path() != "/" {
-        normalized.pop();
-    }
-    normalized
+    crate::url_filter::UrlFilter::normalize_with_options(raw, &Default::default())
 }
 
 /// Every graph URL uses the same configured normalizer as crawl discovery.
@@ -69,8 +45,8 @@ fn resolve_redirect(raw: &str, redirects: &HashMap<String, String>) -> String {
     current.to_owned()
 }
 
-fn canonical(context: &Context, base: &str) -> Option<String> {
-    let base = Url::parse(base).ok()?;
+fn canonical(context: &Context) -> Option<String> {
+    let base = context.document_url();
     if let Some(raw) = context.attr("link[rel=canonical]", "href") {
         return base.join(&raw).ok().map(|url| url.to_string());
     }
@@ -133,7 +109,7 @@ fn pages_from_contexts(contexts: &[Context]) -> Vec<Page<'_>> {
                 .is_some_and(|url| normalize_for(contexts, url) == key)
         });
         let rate_limited = recorded.is_some_and(|page| page["rateLimited"] == true);
-        let canonical = canonical(context, requested);
+        let canonical = canonical(context);
         let directives = google_directives(context);
         let noindex = directives
             .iter()
@@ -144,7 +120,7 @@ fn pages_from_contexts(contexts: &[Context]) -> Vec<Page<'_>> {
                 !robots_allowed(
                     context.robots_txt.as_deref().unwrap_or(""),
                     &url,
-                    "seomatorbot",
+                    crate::AUDIT_USER_AGENT,
                 )
             });
         let eligible = !rate_limited
@@ -967,15 +943,15 @@ mod tests {
     },
     "expected": {
       "linkScores": {
-        "https://example.com/start": 100,
+        "https://example.com/start/": 100,
         "https://example.com/a/?a=1&z=2": 82.4,
-        "https://example.com/b": 58.2
+        "https://example.com/b/": 58.2
       },
       "linkScoreSummary": {
         "pages": 3,
         "top": [
           {
-            "url": "https://example.com/start",
+            "url": "https://example.com/start/",
             "score": 100
           },
           {
@@ -983,7 +959,7 @@ mod tests {
             "score": 82.4
           },
           {
-            "url": "https://example.com/b",
+            "url": "https://example.com/b/",
             "score": 58.2
           }
         ],
@@ -1600,7 +1576,7 @@ mod tests {
     }
 
     #[test]
-    fn matches_twenty_executed_upstream_graphs() {
+    fn matches_site_graph_fixtures() {
         let graphs: Value = serde_json::from_str(UPSTREAM_GRAPHS).unwrap();
         let mut differences = Vec::new();
         for case in graphs.as_array().unwrap() {
@@ -1662,7 +1638,7 @@ mod tests {
         );
         assert_eq!(
             normalize_url("https://example.com/Path/"),
-            "https://example.com/Path"
+            "https://example.com/Path/"
         );
         assert_ne!(
             normalize_url("https://example.com/Path"),

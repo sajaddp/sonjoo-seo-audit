@@ -14,11 +14,56 @@ use std::{
     },
 };
 
-pub fn registry() -> Vec<Value> {
-    serde_json::from_str(include_str!("../reference/rules.json")).expect("pinned registry")
+pub(crate) fn readable_key(key: &str) -> String {
+    key.split(['-', '_'])
+        .filter(|part| !part.is_empty())
+        .map(|part| {
+            let mut chars = part.chars();
+            chars.next().unwrap().to_uppercase().collect::<String>() + chars.as_str()
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
 }
+
+pub fn registry() -> Vec<Value> {
+    static CATALOG: std::sync::OnceLock<Vec<Value>> = std::sync::OnceLock::new();
+    CATALOG.get_or_init(|| {
+        let options: Value = serde_json::from_str(include_str!("../assets/audit/options.json"))
+            .expect("valid audit options");
+        include_str!("../assets/audit/checks.tsv").lines().map(|line| {
+            let mut columns = line.split('\t');
+            let id = columns.next().expect("check id");
+            let area = columns.next().expect("check category");
+            let weight: u64 = columns.next().expect("check weight").parse().expect("numeric weight");
+            let flags = columns.next().expect("check flags");
+            let key = id.strip_prefix(area).and_then(|key| key.strip_prefix('-')).unwrap_or(id);
+            let name = readable_key(key);
+            let mut check = json!({
+                "id": id, "category": area, "weight": weight, "name": name,
+                "description": format!("Measure {} for the audited page.", name.to_lowercase())
+            });
+            if flags.contains('B') { check["requiresRender"] = json!(true); }
+            if flags.contains('A') { check["advisory"] = json!(true); }
+            if let Some(specs) = options.get(id).and_then(Value::as_object) {
+                let mut specs = specs.clone();
+                for (key, spec) in &mut specs {
+                    spec["description"] = json!(readable_key(key));
+                }
+                check["options"] = json!(specs);
+            }
+            check
+        }).collect()
+    }).clone()
+}
+
 pub fn categories() -> Vec<Value> {
-    serde_json::from_str(include_str!("../reference/categories.json")).expect("pinned categories")
+    include_str!("../assets/audit/areas.tsv").lines().map(|line| {
+        let mut columns = line.split('\t');
+        let id = columns.next().expect("category id");
+        let name = columns.next().expect("category name");
+        let weight: u64 = columns.next().expect("category weight").parse().expect("numeric weight");
+        json!({"id":id, "name":name, "description":format!("Checks for {}.", name.to_lowercase()), "weight":weight})
+    }).collect()
 }
 pub fn now() -> String {
     chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true)

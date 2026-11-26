@@ -19,8 +19,8 @@ use std::{
     time::{Duration, Instant},
 };
 use tungstenite::{protocol::Message, stream::MaybeTlsStream, WebSocket};
-const DEFAULT_UA: &str = "SEOmatorBot/3.0 (+https://github.com/seo-skills/seo-audit-skill)";
-const MOBILE_UA:&str="Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36 SEOmatorBot/3.0 (+https://github.com/seo-skills/seo-audit-skill)";
+const DEFAULT_UA: &str = crate::AUDIT_USER_AGENT;
+const MOBILE_UA: &str = concat!("Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 Chrome/120.0.0.0 Mobile Safari/537.36 Sonjoo/", env!("CARGO_PKG_VERSION"));
 #[derive(Clone, Debug)]
 pub struct BrowserOptions {
     pub timeout_ms: u64,
@@ -53,12 +53,14 @@ pub struct BrowserResult {
     pub mobile_html: Option<String>,
 }
 pub fn discover_executable() -> Result<PathBuf> {
-    if let Some(p) = std::env::var_os("SEO_AUDIT_CHROMIUM") {
+    if let Some(p) =
+        std::env::var_os("SONJOO_CHROMIUM").or_else(|| std::env::var_os("SEO_AUDIT_CHROMIUM"))
+    {
         let p = PathBuf::from(p);
         if p.is_file() {
             return Ok(p);
         }
-        bail!("SEO_AUDIT_CHROMIUM does not name a browser executable")
+        bail!("The configured Chromium executable does not exist")
     }
     for p in [
         "/usr/bin/chromium-headless-shell",
@@ -88,7 +90,7 @@ pub fn discover_executable() -> Result<PathBuf> {
             }
         }
     }
-    bail!("playwright-missing: Chromium is required for --render; install Chromium or set SEO_AUDIT_CHROMIUM")
+    bail!("playwright-missing: Chromium is required for --render; install Chromium or set SONJOO_CHROMIUM")
 }
 pub fn available() -> bool {
     discover_executable().is_ok()
@@ -173,7 +175,7 @@ impl Chrome {
             .map(Ok)
             .unwrap_or_else(discover_executable)?;
         let profile = std::env::temp_dir().join(format!(
-            "seo-audit-browser-{}-{:016x}",
+            "sonjoo-browser-{}-{:016x}",
             std::process::id(),
             rand::random::<u64>()
         ));
@@ -231,7 +233,11 @@ impl Chrome {
             .arg(format!("--user-data-dir={}", profile.display()))
             .arg(format!("--proxy-server=http://{proxy_address}"))
             .args(
-                if std::env::var("SEO_AUDIT_CHROMIUM_NO_SANDBOX").as_deref() == Ok("1") {
+                if std::env::var("SONJOO_CHROMIUM_NO_SANDBOX")
+                    .or_else(|_| std::env::var("SEO_AUDIT_CHROMIUM_NO_SANDBOX"))
+                    .as_deref()
+                    == Ok("1")
+                {
                     vec!["--no-sandbox", "--disable-setuid-sandbox"]
                 } else {
                     vec![]
@@ -955,7 +961,7 @@ fn capture(
         let init = format!(
             "{}\n{}",
             include_str!("../assets/browser/web-vitals.attribution.iife.js"),
-            include_str!("../assets/browser/init.js")
+            include_str!("../assets/browser/collect.js")
         );
         c.page(
             "Page.addScriptToEvaluateOnNewDocument",
@@ -999,25 +1005,25 @@ fn capture(
         if options.simulate_interaction && !mobile {
             synthetic_interaction(&mut c)?;
         }
-        let mut cwv = c.eval(include_str!("../assets/browser/metrics.js"), false)?;
-        if cwv.get("inp").is_some()
-            && c.eval("window.__inpMetricSource || null", false)?.as_str()
-                == Some("event-timing-fallback")
+        let mut cwv = c.eval(include_str!("../assets/browser/summary.js"), false)?;
+        if let Some(source) = cwv
+            .as_object_mut()
+            .and_then(|metrics| metrics.remove("inpSource"))
         {
-            c.diagnostics["metricSources"] = json!({"inp":"event-timing-fallback"});
+            c.diagnostics["metricSources"] = json!({"inp":source});
         }
         if options.simulate_interaction && cwv.get("inp").is_some() {
             cwv["inpSynthetic"] = json!(true)
         }
         let mut probes = json!({});
         if !mobile {
-            if let Ok(images) = c.eval(include_str!("../assets/browser/image-sizing.js"), false) {
+            if let Ok(images) = c.eval(include_str!("../assets/browser/images.js"), false) {
                 probes["imageSizing"] = images
             }
             let axe = format!(
                 "{}\n{}",
                 include_str!("../assets/browser/axe.min.js"),
-                include_str!("../assets/browser/axe-result.js")
+                include_str!("../assets/browser/accessibility.js")
             );
             match c.eval(&axe, true) {
                 Ok(axe) => probes["axe"] = axe,
@@ -1355,10 +1361,8 @@ mod tests {
         server.join().unwrap();
     }
     #[test]
+    #[ignore = "requires a Chromium executable"]
     fn cancelled_page_disposes_its_context_in_a_shared_browser() {
-        if std::env::var("SEO_AUDIT_BROWSER_TESTS").as_deref() != Ok("1") {
-            return;
-        }
         use std::io::Read;
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         listener.set_nonblocking(true).unwrap();
@@ -1409,10 +1413,8 @@ mod tests {
     }
     #[cfg(target_os = "linux")]
     #[test]
+    #[ignore = "requires a Chromium executable"]
     fn actual_chromium_process_tree_exits_and_profile_is_removed() {
-        if std::env::var("SEO_AUDIT_BROWSER_TESTS").as_deref() != Ok("1") {
-            return;
-        }
         let (chrome, _) =
             Chrome::launch(&BrowserOptions::default(), &AtomicBool::new(false)).unwrap();
         let pid = chrome.child.id();
@@ -1456,10 +1458,8 @@ mod tests {
         assert!(!profile.exists());
     }
     #[test]
+    #[ignore = "100-page Chromium stress test"]
     fn hundred_page_browser_contexts_and_process_are_cleaned() {
-        if std::env::var("SEO_AUDIT_BROWSER_STRESS_TESTS").as_deref() != Ok("1") {
-            return;
-        }
         use std::io::Read;
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         listener.set_nonblocking(true).unwrap();

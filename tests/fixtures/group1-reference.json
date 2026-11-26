@@ -3086,7 +3086,7 @@
               "c",
               "d"
             ],
-            "fix": "Reduce query parameters; use canonical tags or parameter handling in Google Search Console"
+            "fix": "Remove unnecessary query parameters and use canonical tags for equivalent URLs"
           }
         },
         {

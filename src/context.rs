@@ -274,6 +274,7 @@ impl Context {
             external_link_check: Arc::new(Value::Null),
             sitemap_inventory: None,
         };
+        let document_url = ctx.document_url().into_owned();
         ctx.links = ctx
             .select("a[href]")
             .into_iter()
@@ -282,12 +283,12 @@ impl Context {
                 if href.is_empty() || href == "#" {
                     return None;
                 }
-                let u = ctx.url.join(href).ok()?;
+                let u = document_url.join(href).ok()?;
                 if ["javascript", "mailto", "tel", "data"].contains(&u.scheme()) {
                     return None;
                 }
                 Some(LinkInfo {
-                    is_internal: u.host_str() == ctx.url.host_str(),
+                    is_internal: u.host_str() == document_url.host_str(),
                     href: u.to_string(),
                     text: {
                         let text = e.text().collect::<String>();
@@ -334,8 +335,7 @@ impl Context {
                     return None;
                 }
                 Some(ImageInfo {
-                    src: ctx
-                        .url
+                    src: document_url
                         .join(src)
                         .map(|u| u.to_string())
                         .unwrap_or_else(|_| src.into()),
@@ -349,6 +349,15 @@ impl Context {
             })
             .collect();
         ctx
+    }
+    pub fn document_url(&self) -> std::borrow::Cow<'_, Url> {
+        use std::borrow::Cow;
+        self.redirect_chain
+            .last()
+            .and_then(|hop| hop["url"].as_str())
+            .filter(|url| *url != self.url.as_str())
+            .and_then(|url| Url::parse(url).ok())
+            .map_or(Cow::Borrowed(&self.url), Cow::Owned)
     }
     pub fn rule_enabled(&self, id: &str) -> bool {
         self.active_rule_ids

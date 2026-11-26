@@ -1,11 +1,11 @@
-use seo_audit_with_rust::{
+use serde_json::{json, Value};
+use sonjoo::{
     context::Context,
     rules::group2::{
         self,
         near_duplicates::{self, Analysis, ShingledPage},
     },
 };
-use serde_json::{json, Value};
 use std::{io::Read, sync::OnceLock};
 fn fixture() -> &'static Value {
     static DATA: OnceLock<Value> = OnceLock::new();

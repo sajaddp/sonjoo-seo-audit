@@ -1,5 +1,4 @@
 //! Native ports of the upstream image, link, performance and security rules.
-//! Derived from SEOmator f43ba12 (MIT; see reference/UPSTREAM_LICENSE).
 use crate::context::Context;
 use crate::rules::{fail, not_measured, pass, warn};
 use regex::Regex;

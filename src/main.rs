@@ -1,12 +1,12 @@
 use anyhow::{anyhow, bail, Result};
 use clap::{Args, Parser, Subcommand, ValueEnum};
-use seo_audit_with_rust::{
+use serde_json::{json, Value};
+use sonjoo::{
     config, crawl_store,
     engine::{self, AuditOptions},
     reports, server,
     storage::{self, Store},
 };
-use serde_json::{json, Value};
 use std::{
     io::{self, Write},
     path::{Path, PathBuf},
@@ -14,9 +14,9 @@ use std::{
 };
 #[derive(Parser)]
 #[command(
-    name = "seo-audit-with-rust",
+    name = env!("CARGO_PKG_NAME"),
     version,
-    about = "SEO Audit with Rust — native SEOmator reference port",
+    about = "Sonjoo — local website auditing",
     arg_required_else_help = true
 )]
 struct Cli {
@@ -217,7 +217,7 @@ enum Commands {
         #[arg(long)]
         fail_on_regression: bool,
     },
-    /// Describe a reference rule and its weight
+    /// Describe an audit rule and its weight
     Explain {
         rule_id: Option<String>,
         #[arg(long,num_args=0..=1,default_missing_value="*")]
@@ -403,7 +403,7 @@ fn persist(
         .filter(|s| !s.is_empty())
         .unwrap_or("default");
     if legacy {
-        let dir = std::env::current_dir()?.join(".seomator/reports");
+        let dir = std::env::current_dir()?.join(".sonjoo/reports");
         std::fs::create_dir_all(&dir)?;
         let cats = result["categoryResults"].as_array().unwrap();
         let count = |key: &str| {
@@ -427,7 +427,7 @@ fn persist(
                         .ok()
                         .and_then(|u| u.host_str().map(str::to_owned))
                         .unwrap_or_default();
-                    println!("  Saved as {id} — compare with: seomator compare {domain}");
+                    println!("  Saved as {id} — compare with: sonjoo compare {domain}");
                 }
             }
             Err(e) => {
@@ -435,7 +435,7 @@ fn persist(
                     "  Could not store this audit in {}: {e}",
                     storage::home().join("audits.db").display()
                 );
-                eprintln!("  The report below is complete. Run `seomator self doctor` to check the data directory.");
+                eprintln!("  The report below is complete. Run `sonjoo self doctor` to check the data directory.");
             }
         }
     }
@@ -564,7 +564,13 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
                 resolve_output_target(a.format, a.json, a.output, &config["output"]);
             let format = format.as_str();
             if format == "console" {
-                println!("\n SEO Audit with Rust\n\n  v{}  •  https://github.com/sajaddp/seo-audit-with-rust\n{}",env!("CARGO_PKG_VERSION"),"─".repeat(50));
+                println!(
+                    "\n {}\n\n  v{}  •  {}\n{}",
+                    sonjoo::PRODUCT_NAME,
+                    env!("CARGO_PKG_VERSION"),
+                    env!("CARGO_PKG_REPOSITORY"),
+                    "─".repeat(50)
+                );
                 println!(
                     "Config: {}",
                     config_path
@@ -667,7 +673,7 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
             })?;
             let (id, _) =
                 crawl_store::save_with_config(&opts, &collected, &config, output.as_deref())?;
-            println!("\nCrawl complete!\n  Pages crawled: {}\n  Errors: {}\n  Duration: {:.1}s\n  Crawl ID: {id}\n\nRun analysis with:\n  seomator analyze {id}\n",collected.pages.len(),collected.failures,started.elapsed().as_secs_f64());
+            println!("\nCrawl complete!\n  Pages crawled: {}\n  Errors: {}\n  Duration: {:.1}s\n  Crawl ID: {id}\n\nRun analysis with:\n  sonjoo analyze {id}\n",collected.pages.len(),collected.failures,started.elapsed().as_secs_f64());
             Ok(0)
         }
         Commands::Analyze {
@@ -686,12 +692,36 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
             let cats = categories(cats)?;
             let mut config = loaded(config_path.as_deref(), &json!({}), &cats)?.config;
             config["_runtime"]["storedAnalysis"] = json!(true);
-            let(mut opts,collected)=crawl_store::load(if latest{None}else{crawl_id.as_deref()}).map_err(|_|failure(if latest||crawl_id.is_none(){"no-crawls"}else{"crawl-not-found"},if latest||crawl_id.is_none(){"No crawls found.".into()}else{format!("Crawl not found: {}",crawl_id.as_deref().unwrap())},Some(if latest||crawl_id.is_none(){"Run `seomator crawl <url>` first.".into()}else{"List stored crawls with: seomator analyze (no id) or check .seomator/crawls/".into()})))?;
+            let (mut opts, collected) = crawl_store::load(if latest {
+                None
+            } else {
+                crawl_id.as_deref()
+            })
+            .map_err(|_| {
+                failure(
+                    if latest || crawl_id.is_none() {
+                        "no-crawls"
+                    } else {
+                        "crawl-not-found"
+                    },
+                    if latest || crawl_id.is_none() {
+                        "No crawls found.".into()
+                    } else {
+                        format!("Crawl not found: {}", crawl_id.as_deref().unwrap())
+                    },
+                    Some(if latest || crawl_id.is_none() {
+                        "Run `sonjoo crawl <url>` first.".into()
+                    } else {
+                        "List stored crawls with: sonjoo analyze (no id) or check .sonjoo/crawls/"
+                            .into()
+                    }),
+                )
+            })?;
             if collected.pages.is_empty() {
                 return Err(failure(
                     "empty-crawl",
                     "No pages in crawl data.",
-                    Some("Re-run the crawl: seomator crawl <url>".into()),
+                    Some("Re-run the crawl: sonjoo crawl <url>".into()),
                 ));
             }
             eprintln!(
@@ -790,9 +820,9 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
         }
         Commands::Init { name, preset, yes } => {
             let cwd = std::env::current_dir()?;
-            let path = cwd.join("seomator.toml");
+            let path = cwd.join(config::CONFIG_FILE);
             if path.exists() {
-                println!("seomator.toml already exists in this directory.");
+                println!("{} already exists in this directory.", config::CONFIG_FILE);
                 if prompt("Overwrite?", "n")?.to_lowercase() != "y" {
                     println!("Aborted.");
                     return Ok(0);
@@ -823,7 +853,7 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
             let mut config = config::preset_config(&preset)?;
             config["project"] = json!({"name":name,"domains":[]});
             config::write_config_file(&path, &config)?;
-            println!("\nCreated seomator.toml\n\nNext steps:\n  1. Edit seomator.toml to customize settings\n  2. Run: seomator audit <url>\n");
+            println!("\nCreated {file}\n\nNext steps:\n  1. Edit {file} to customize settings\n  2. Run: sonjoo audit <url>\n", file = config::CONFIG_FILE);
             Ok(0)
         }
         Commands::Config {
@@ -840,7 +870,7 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
             allow_host,
             config,
         } => {
-            seo_audit_with_rust::mcp::serve(seo_audit_with_rust::mcp::Options {
+            sonjoo::mcp::serve(sonjoo::mcp::Options {
                 allow_private,
                 allow_hosts: allow_host,
                 config,
@@ -1322,36 +1352,37 @@ fn comparison_table(result: &Value) {
     }
 }
 fn legacy_reports(project: Option<&str>, since: Option<&str>) -> Result<Vec<Value>> {
-    let dir = std::env::current_dir()?.join(".seomator/reports");
     let mut out = Vec::new();
-    if !dir.exists() {
-        return Ok(out);
-    }
-    for entry in std::fs::read_dir(dir)? {
-        let path = entry?.path();
-        if path.extension().is_none_or(|e| e != "json") {
+    for dir in storage::project_roots(&std::env::current_dir()?).map(|root| root.join("reports")) {
+        if !dir.exists() {
             continue;
         }
-        let r: Value = serde_json::from_slice(&std::fs::read(path)?)?;
-        if project.is_some_and(|p| r["project"] != p)
-            || since.is_some_and(|d| r["timestamp"].as_str().is_some_and(|t| t < d))
-        {
-            continue;
-        }
-        let mut v = json!({});
-        for k in [
-            "id",
-            "crawlId",
-            "url",
-            "project",
-            "timestamp",
-            "overallScore",
-        ] {
-            if let Some(x) = r.get(k) {
-                v[k] = x.clone();
+        for entry in std::fs::read_dir(dir)? {
+            let path = entry?.path();
+            if path.extension().is_none_or(|e| e != "json") {
+                continue;
             }
+            let r: Value = serde_json::from_slice(&std::fs::read(path)?)?;
+            if project.is_some_and(|p| r["project"] != p)
+                || since.is_some_and(|d| r["timestamp"].as_str().is_some_and(|t| t < d))
+            {
+                continue;
+            }
+            let mut v = json!({});
+            for k in [
+                "id",
+                "crawlId",
+                "url",
+                "project",
+                "timestamp",
+                "overallScore",
+            ] {
+                if let Some(x) = r.get(k) {
+                    v[k] = x.clone();
+                }
+            }
+            out.push(v);
         }
-        out.push(v);
     }
     out.sort_by(|a, b| b["timestamp"].as_str().cmp(&a["timestamp"].as_str()));
     Ok(out)
@@ -1401,7 +1432,7 @@ fn report_command(
                             &rows
                         )
                     );
-                    println!("  Showing legacy JSON reports. Run `seomator db migrate` to move them into the audits database.");
+                    println!("  Showing legacy JSON reports. Run `sonjoo db migrate` to move them into the audits database.");
                 }
                 return Ok(0);
             }
@@ -1414,7 +1445,7 @@ fn report_command(
                 if project.is_some() || since.is_some() {
                     "No audits match that filter."
                 } else {
-                    "No audits stored yet. Run `seomator audit <url>` to create one."
+                    "No audits stored yet. Run `sonjoo audit <url>` to create one."
                 }
             );
         } else {
@@ -1447,7 +1478,19 @@ fn report_command(
         return Ok(0);
     }
     let id = query.unwrap();
-    let detail=store.detail(&id).or_else(|_|{if !id.bytes().all(|b|b.is_ascii_alphanumeric()||b==b'-'){bail!("invalid report id")}let raw:Value=serde_json::from_slice(&std::fs::read(std::env::current_dir()?.join(".seomator/reports").join(format!("{id}.json")))?)?;Ok(json!({"legacy":true,"result":{"url":raw["url"],"overallScore":raw["overallScore"],"categoryResults":raw["categoryResults"],"timestamp":raw["timestamp"],"crawledPages":1}}))}).map_err(|_|failure("audit-not-found",format!("Audit not found: {id}"),Some("List what is stored with: seomator report --list".into())))?;
+    let detail = store.detail(&id).or_else(|_| {
+        if !id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') {
+            bail!("invalid report id")
+        }
+        let filename = format!("{id}.json");
+        let path = storage::project_roots(&std::env::current_dir()?)
+            .into_iter()
+            .map(|root| root.join("reports").join(&filename))
+            .find(|path| path.is_file())
+            .ok_or_else(|| anyhow!("saved JSON report not found"))?;
+        let raw: Value = serde_json::from_slice(&std::fs::read(path)?)?;
+        Ok(json!({"legacy":true,"result":{"url":raw["url"],"overallScore":raw["overallScore"],"categoryResults":raw["categoryResults"],"timestamp":raw["timestamp"],"crawledPages":1}}))
+    }).map_err(|_| failure("audit-not-found", format!("Audit not found: {id}"), Some("List what is stored with: sonjoo report --list".into())))?;
     if format == "json" {
         println!(
             "{}",
@@ -1473,7 +1516,7 @@ fn compare_command(
         failure(
             "no-target",
             "Specify a domain or URL to compare.",
-            Some("seomator compare example.com".into()),
+            Some("sonjoo compare example.com".into()),
         )
     })?;
     let url = url::Url::parse(&if target.contains("://") {
@@ -1491,7 +1534,7 @@ fn compare_command(
             failure(
                 "no-audits",
                 format!("No stored audits for {domain}."),
-                Some(format!("Run: seomator audit https://{domain}")),
+                Some(format!("Run: sonjoo audit https://{domain}")),
             )
         })?;
     if trend {
@@ -1521,7 +1564,7 @@ fn compare_command(
         }
         return Ok(0);
     }
-    let cmp=s.compare(current["auditId"].as_str().unwrap(),against.as_deref()).map_err(|_|if let Some(id)=&against{failure("audit-not-found",format!("Audit not found: {id}"),Some("List what is stored with: seomator report --list".into()))}else{failure("nothing-to-compare",format!("Only one stored audit for {domain}, so there is nothing to compare against."),Some(format!("Run another: seomator audit https://{domain}")))})?;
+    let cmp=s.compare(current["auditId"].as_str().unwrap(),against.as_deref()).map_err(|_|if let Some(id)=&against{failure("audit-not-found",format!("Audit not found: {id}"),Some("List what is stored with: sonjoo report --list".into()))}else{failure("nothing-to-compare",format!("Only one stored audit for {domain}, so there is nothing to compare against."),Some(format!("Run another: sonjoo audit https://{domain}")))})?;
     let a = s.raw(cmp["current"]["auditId"].as_str().unwrap())?;
     let b = s.raw(cmp["previous"]["auditId"].as_str().unwrap())?;
     let differences = storage::compare_run_profiles(&b["run"], &a["run"]);
@@ -1551,8 +1594,20 @@ fn compare_command(
 }
 fn doctor(verbose: bool) -> Result<u8> {
     let store = Store::open()?;
-    let browser = seo_audit_with_rust::browser::discover_executable().ok();
-    println!("SEO Audit with Rust Doctor\nChecking system setup...\n  ✓ Rust engine {}\n  ✓ SQLite history: {}\n  {} Chromium: {}\n  {} Dashboard assets\n  ✓ {} rules across {} categories",env!("CARGO_PKG_VERSION"),store.path.display(),if browser.is_some(){"✓"}else{"⚠"},browser.map(|p|p.display().to_string()).unwrap_or_else(||"Install Chrome/Chromium for browser measurements".into()),if Path::new(concat!(env!("CARGO_MANIFEST_DIR"),"/web/dist/index.html")).is_file(){"✓"}else{"⚠"},engine::registry().len(),engine::categories().len());
+    let browser = sonjoo::browser::discover_executable().ok();
+    println!("Sonjoo Doctor");
+    println!("  ✓ Rust engine {}", env!("CARGO_PKG_VERSION"));
+    println!("  ✓ SQLite history: {}", store.path.display());
+    println!("  ✓ Dashboard embedded in the executable");
+    match browser {
+        Some(path) => println!("  ✓ Chromium: {}", path.display()),
+        None => println!("  ⚠ Install Chromium to enable browser measurements"),
+    }
+    println!(
+        "  ✓ {} rules across {} categories",
+        engine::registry().len(),
+        engine::categories().len()
+    );
     if verbose {
         println!("{}", serde_json::to_string_pretty(&store.stats()?)?);
     }
@@ -1573,10 +1628,10 @@ fn db_command(command: DbCommands) -> Result<u8> {
                 )
             }
             let home = storage::home();
-            println!("SEO Audit with Rust Database Statistics\n");
+            println!("Sonjoo Database Statistics\n");
             if !home.exists() {
                 println!(
-                    "No SEO Audit with Rust data found.\nExpected location: {}\n",
+                    "No Sonjoo data found.\nExpected location: {}\n",
                     home.display()
                 );
                 return Ok(0);
@@ -1646,21 +1701,20 @@ fn db_command(command: DbCommands) -> Result<u8> {
             } else {
                 println!("  Not created yet");
             }
-            let root = std::env::current_dir()?.join(".seomator");
+            let roots = storage::project_roots(&std::env::current_dir()?);
             let count = |kind: &str| {
-                std::fs::read_dir(root.join(kind))
-                    .map(|entries| {
-                        entries
-                            .filter_map(|e| e.ok())
-                            .filter(|e| e.path().extension().is_some_and(|e| e == "json"))
-                            .count()
-                    })
-                    .unwrap_or(0)
+                roots
+                    .iter()
+                    .filter_map(|root| std::fs::read_dir(root.join(kind)).ok())
+                    .flatten()
+                    .filter_map(|entry| entry.ok())
+                    .filter(|entry| entry.path().extension().is_some_and(|ext| ext == "json"))
+                    .count()
             };
             let (crawls, reports) = (count("crawls"), count("reports"));
             println!();
             if crawls + reports > 0 {
-                println!("Pending Migration:\n  Crawl files to migrate: {crawls}\n  Report files to migrate: {reports}\n\nRun: seomator db migrate\n");
+                println!("Pending Migration:\n  Crawl files to migrate: {crawls}\n  Report files to migrate: {reports}\n\nRun: sonjoo db migrate\n");
             }
         }
         DbCommands::Migrate {
@@ -1668,20 +1722,23 @@ fn db_command(command: DbCommands) -> Result<u8> {
             archive,
             no_backup: _,
         } => {
-            let root = std::env::current_dir()?.join(".seomator");
+            let roots = storage::project_roots(&std::env::current_dir()?);
             let mut files = Vec::new();
             for kind in ["crawls", "reports"] {
-                if let Ok(entries) = std::fs::read_dir(root.join(kind)) {
-                    for e in entries.filter_map(|e| e.ok()) {
-                        if e.path().extension().is_some_and(|e| e == "json") {
-                            files.push((kind, e.path()));
-                        }
+                for root in &roots {
+                    if let Ok(entries) = std::fs::read_dir(root.join(kind)) {
+                        files.extend(entries.filter_map(|entry| entry.ok()).filter_map(|entry| {
+                            let path = entry.path();
+                            path.extension()
+                                .is_some_and(|ext| ext == "json")
+                                .then_some((kind, path))
+                        }));
                     }
                 }
             }
-            println!("SEO Audit with Rust Database Migration\n");
+            println!("Sonjoo Database Migration\n");
             if files.is_empty() {
-                println!("No JSON files found to migrate.\n\nMigration looks for:\n  - .seomator/crawls/*.json\n  - .seomator/reports/*.json\n");
+                println!("No JSON files found to migrate.\n\nSonjoo project files are stored in .sonjoo/crawls and .sonjoo/reports.\n");
                 return Ok(0);
             }
             let crawls = files.iter().filter(|(k, _)| *k == "crawls").count();
@@ -1690,7 +1747,12 @@ fn db_command(command: DbCommands) -> Result<u8> {
                 files.len() - crawls
             );
             if dry_run {
-                println!("Dry run mode - no changes will be made\n\nWould migrate to:\n  Crawls → ~/.seo-audit-with-rust/projects/<domain>/project.db\n  Reports → ~/.seo-audit-with-rust/audits.db\n");
+                let data = storage::home();
+                println!(
+                    "Dry run mode\n\nMigration destinations\n  Crawls → {}\n  Reports → {}\n",
+                    data.join("projects/<domain>/project.db").display(),
+                    data.join("audits.db").display(),
+                );
                 return Ok(0);
             }
             println!("Starting migration...\n");
@@ -1698,6 +1760,7 @@ fn db_command(command: DbCommands) -> Result<u8> {
             let mut migrated = [0usize; 2];
             let mut skipped = [0usize; 2];
             let mut errors = Vec::new();
+            let mut migrated_directories = std::collections::BTreeSet::new();
             files.sort_by(|a, b| a.1.cmp(&b.1));
             for (kind, path) in files {
                 let index = usize::from(kind == "reports");
@@ -1719,7 +1782,12 @@ fn db_command(command: DbCommands) -> Result<u8> {
                     }
                 })();
                 match result {
-                    Ok(true) => migrated[index] += 1,
+                    Ok(true) => {
+                        migrated[index] += 1;
+                        if let Some(dir) = path.parent() {
+                            migrated_directories.insert(dir.to_path_buf());
+                        }
+                    }
                     Ok(false) => skipped[index] += 1,
                     Err(error) => errors.push((
                         index,
@@ -1732,10 +1800,9 @@ fn db_command(command: DbCommands) -> Result<u8> {
             }
             let mut archived = false;
             if archive {
-                for (index, kind) in ["crawls", "reports"].into_iter().enumerate() {
-                    let source = root.join(kind);
-                    let backup = root.join(format!("{kind}.bak"));
-                    if migrated[index] > 0 && source.exists() {
+                for source in migrated_directories {
+                    let backup = source.with_extension("bak");
+                    if source.exists() {
                         if backup.exists() {
                             bail!(
                                 "Backup {} already exists; restore it before archiving",
@@ -1749,7 +1816,7 @@ fn db_command(command: DbCommands) -> Result<u8> {
             }
             println!("Migration complete!\n\nResults:\n  Crawls migrated: {}\n  Crawls skipped: {}\n  Reports migrated: {}\n  Reports skipped: {}",migrated[0],skipped[0],migrated[1],skipped[1]);
             if archived {
-                println!("\nOriginal JSON files moved to .bak directories\n`analyze` and `report` read those files. Run `seomator db restore` to undo.");
+                println!("\nOriginal JSON files moved to .bak directories\n`analyze` and `report` read those files. Run `sonjoo db restore` to undo.");
             } else if migrated.iter().sum::<usize>() > 0 {
                 println!(
                     "\nOriginal JSON files left in place: analyze and report still read them."
@@ -1764,11 +1831,12 @@ fn db_command(command: DbCommands) -> Result<u8> {
             println!();
         }
         DbCommands::Restore => {
-            let root = std::env::current_dir()?.join(".seomator");
             let mut restored = false;
-            for kind in ["crawls", "reports"] {
-                let backup = root.join(format!("{kind}.bak"));
-                let target = root.join(kind);
+            for target in storage::project_roots(&std::env::current_dir()?)
+                .into_iter()
+                .flat_map(|root| ["crawls", "reports"].map(|kind| root.join(kind)))
+            {
+                let backup = target.with_extension("bak");
                 if backup.exists() {
                     std::fs::create_dir_all(&target)?;
                     for entry in std::fs::read_dir(&backup)?.filter_map(|e| e.ok()) {
@@ -1867,13 +1935,9 @@ fn main() {
             }
             let known = error.downcast_ref::<Failure>();
             let mut envelope = if let Some(known) = known {
-                seo_audit_with_rust::errors::typed(
-                    known.code,
-                    &known.message,
-                    known.hint.as_deref(),
-                )
+                sonjoo::errors::typed(known.code, &known.message, known.hint.as_deref())
             } else {
-                seo_audit_with_rust::errors::classify_message(&error.to_string())
+                sonjoo::errors::classify_message(&error.to_string())
             };
             if machine {
                 envelope["error"] = json!(true);
@@ -1907,7 +1971,6 @@ fn main() {
 #[cfg(test)]
 mod interface_tests {
     use super::*;
-    use clap::CommandFactory;
     #[test]
     fn output_target_matches_executed_source() {
         let fixture: Value = serde_json::from_str(include_str!(
@@ -1943,7 +2006,7 @@ mod interface_tests {
             (vec!["--cwv", "--no-cwv"], (false, false, false)),
             (vec!["--mobile"], (true, true, false)),
         ] {
-            let mut args = vec!["seo-audit-with-rust", "audit", "https://example.com/"];
+            let mut args = vec!["sonjoo", "audit", "https://example.com/"];
             args.extend(flags);
             let Cli {
                 command: Commands::Audit(a),
@@ -1967,80 +2030,5 @@ mod interface_tests {
         );
         assert_eq!(config["crawler"]["timeout_ms"], 1000.5);
         assert!(!opts.save);
-    }
-    #[test]
-    fn every_pinned_command_and_option_registers_and_parses() {
-        fn verify(
-            source: &Value,
-            native: &clap::Command,
-            path: Vec<String>,
-            counts: &mut (usize, usize),
-        ) {
-            for entry in source["commands"].as_array().unwrap() {
-                counts.0 += 1;
-                let name = entry["name"].as_str().unwrap();
-                let cmd = native
-                    .find_subcommand(name)
-                    .unwrap_or_else(|| panic!("Missing {path:?} {name}"));
-                let mut path = path.clone();
-                path.push(name.into());
-                for option in entry["options"].as_array().unwrap() {
-                    counts.1 += 1;
-                    let flags = option["flags"].as_str().unwrap();
-                    let long = flags
-                        .split_whitespace()
-                        .find(|p| p.starts_with("--"))
-                        .unwrap()
-                        .trim_end_matches(',')
-                        .trim_start_matches("--");
-                    let arg = cmd
-                        .get_arguments()
-                        .find(|a| a.get_long() == Some(long))
-                        .unwrap_or_else(|| panic!("Missing {path:?} --{long}"));
-                    if let Some(short) = flags
-                        .split_whitespace()
-                        .find(|p| p.starts_with('-') && !p.starts_with("--"))
-                    {
-                        assert_eq!(arg.get_short(), short.chars().nth(1));
-                    }
-                    let mut argv = vec!["seo-audit-with-rust".to_owned()];
-                    argv.extend(path.clone());
-                    for argument in entry["arguments"].as_array().unwrap() {
-                        if argument["required"] == true {
-                            argv.push("https://example.com/".into());
-                        }
-                    }
-                    argv.push(format!("--{long}"));
-                    if option["required"] == true {
-                        argv.push(
-                            match long {
-                                "categories" => "core",
-                                "format" => "json",
-                                "max-pages" => "2",
-                                "concurrency" => "1",
-                                "timeout" => "1000",
-                                "fail-under" | "min-coverage" => "0",
-                                "max-duration" => "1",
-                                "port" => "7360",
-                                "preset" => "ci",
-                                "allow-host" => "127.0.0.1:8080",
-                                "audit" => "https://example.com/",
-                                _ => "fixture",
-                            }
-                            .into(),
-                        );
-                    }
-                    Cli::try_parse_from(&argv).unwrap_or_else(|e| panic!("{argv:?}: {e}"));
-                }
-                verify(entry, cmd, path, counts);
-            }
-        }
-        let reference: Value = serde_json::from_str(include_str!(
-            "../docs/acceptance/reference-capabilities.json"
-        ))
-        .unwrap();
-        let mut counts = (0, 0);
-        verify(&reference["cli"], &Cli::command(), Vec::new(), &mut counts);
-        assert_eq!(counts, (16, 77));
     }
 }

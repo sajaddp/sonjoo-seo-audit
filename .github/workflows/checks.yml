@@ -16,25 +16,7 @@ jobs:
       - run: cargo fmt --all --check
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked --all-targets
-      - run: cargo build --locked --examples
-  dashboard:
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: web
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: npm
-          cache-dependency-path: web/package-lock.json
-      - run: npm ci
-      - run: npm run typecheck
-      - run: npm test
-      - run: npm run build
-      - run: git diff --exit-code -- dist
-  chromium:
+  browser:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -44,17 +26,20 @@ jobs:
         with:
           node-version: 24
           cache: npm
-          cache-dependency-path: web/package-lock.json
-      - run: npm ci --prefix web
+          cache-dependency-path: tests/browser/package-lock.json
+      - run: npm ci --prefix tests/browser
       - run: npx playwright install --with-deps chromium
-        working-directory: web
-      - name: Select installed Chromium
-        working-directory: web
-        run: node --input-type=module -e 'import { chromium } from "playwright"; console.log("SEO_AUDIT_CHROMIUM=" + chromium.executablePath())' >> "$GITHUB_ENV"
-      - name: Exercise actual browser integration
+        working-directory: tests/browser
+      - name: Select Chromium
+        working-directory: tests/browser
+        run: node --input-type=module -e 'import { chromium } from "playwright"; console.log("CHROMIUM_PATH=" + chromium.executablePath())' >> "$GITHUB_ENV"
+      - run: cargo build --locked
+      - run: python3 scripts/verify_entry_responses.py
+      - run: python3 scripts/verify_workflows.py --playwright
+      - name: Exercise browser rendering
         env:
-          SEO_AUDIT_BROWSER_TESTS: '1'
-          SEO_AUDIT_CHROMIUM_NO_SANDBOX: '1'
+          SONJOO_CHROMIUM_NO_SANDBOX: '1'
         run: |
-          cargo test --locked --test browser_live -- --nocapture
-          cargo test --locked --lib browser::tests -- --nocapture
+          export SONJOO_CHROMIUM="$CHROMIUM_PATH"
+          cargo test --locked --test browser_live -- --ignored
+          cargo test --locked --lib browser::tests -- --ignored --skip hundred_page

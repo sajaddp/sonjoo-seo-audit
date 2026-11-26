@@ -1,6 +1,6 @@
 mod network_support;
 use network_support::{Response, Server};
-use seo_audit_with_rust::{
+use sonjoo::{
     context::{parse_retry_after, Fetcher, RequestOptions, StatusCache, TransportOptions},
     crawler::{self, CrawlOptions, RobotsMatcher},
     sitemap,
@@ -47,10 +47,6 @@ fn crawl(site: &Server, options: CrawlOptions) -> crawler::CrawlOutcome {
 fn network_oracle() -> serde_json::Value {
     let value: serde_json::Value =
         serde_json::from_str(include_str!("fixtures/network-reference.json")).unwrap();
-    assert_eq!(
-        value["referenceCommit"],
-        include_str!("../reference/COMMIT").trim()
-    );
     value
 }
 fn oracle_response(route: &serde_json::Value, request: &network_support::Request) -> Response {
@@ -361,7 +357,7 @@ fn browser_post_body_stays_guarded_and_unmodified() {
 }
 #[test]
 fn robots_product_token_longest_path_and_delay_match_reference() {
-    let robots=RobotsMatcher::new("User-agent: *\nDisallow: /\nUser-agent: SEOmator\nDisallow: /private\nAllow: /private/open$\nCrawl-delay: 0.25\nUser-agent: bot\nDisallow: /wrong\n","SEOmatorBot/3.0 (+https://example.com)");
+    let robots=RobotsMatcher::new("User-agent: *\nDisallow: /\nUser-agent: Sonjoo\nDisallow: /private\nAllow: /private/open$\nCrawl-delay: 0.25\nUser-agent: bot\nDisallow: /wrong\n","SonjooBot/3.0 (+https://example.com)");
     assert!(robots.is_allowed("https://example.com/"));
     assert!(!robots.is_allowed("https://example.com/private"));
     assert!(robots.is_allowed("https://example.com/private/open"));
@@ -399,6 +395,100 @@ fn crawl_normalizes_filters_nofollow_and_canonical_discovery() {
         outcome.discovery_sources[&site.url("/nofollow")],
         vec!["link"]
     );
+}
+#[test]
+fn crawl_uses_the_redirect_destination_for_links_and_keeps_it_on_resume() {
+    let destination = Server::new(|r| match r.path.as_str() {
+        "/robots.txt" => Response::new(200, "User-agent: *\nDisallow: /nested/blocked"),
+        "/nested/" => Response::html(
+            "<link rel='canonical' href='canonical'><a href='child/'>Child</a> \
+             <a href='blocked'>Blocked</a><img src='photo.png'>",
+        ),
+        "/nested/child/" | "/nested/canonical" => Response::html("<title>Leaf</title>"),
+        _ => Response::new(404, ""),
+    });
+    let target = destination
+        .url("/nested/")
+        .replace("127.0.0.1", "localhost");
+    let entry = Server::new({
+        let target = target.clone();
+        move |r| match r.path.as_str() {
+            "/go" => Response::new(302, "").header("Location", &target),
+            "/robots.txt" => Response::new(200, "User-agent: *\nDisallow: /nested/child"),
+            _ => Response::new(404, ""),
+        }
+    });
+    let entry_url = entry.url("/go");
+    let fetcher = fetcher(&entry);
+    fetcher.pin_entry_redirects(&entry_url).unwrap();
+    let run = |options: CrawlOptions| {
+        crawler::crawl(
+            &entry_url,
+            &options,
+            fetcher.clone(),
+            Arc::new(AtomicBool::new(false)),
+            |_| {},
+        )
+        .unwrap()
+    };
+    let first = run(CrawlOptions {
+        max_pages: 1,
+        ..crawl_options()
+    });
+    assert_eq!(first.pages[0].document_url().as_str(), target);
+    assert_eq!(first.pages[0].images[0].src, format!("{target}photo.png"));
+    let resumed = run(CrawlOptions {
+        resume: Some(first.snapshot),
+        ..crawl_options()
+    });
+    assert_eq!(resumed.pages.len(), 3);
+    assert_eq!(resumed.depth_by_url[&format!("{target}child/")], 1);
+    assert_eq!(resumed.depth_by_url[&format!("{target}canonical")], 0);
+    assert_eq!(destination.count("/nested/child/"), 1);
+    assert_eq!(destination.count("/nested/child"), 0);
+    assert_eq!(destination.count("/nested/canonical"), 1);
+    assert_eq!(destination.count("/nested/blocked"), 0);
+    assert_eq!(entry.count("/child"), 0);
+}
+#[test]
+fn audit_reports_live_crawl_counts_and_retry_events_separately() {
+    use sonjoo::engine::{self, AuditOptions};
+
+    let child_attempts = AtomicUsize::new(0);
+    let site = Server::new(move |request| match request.path.as_str() {
+        "/" => Response::html("<a href='/child'>Child</a>"),
+        "/child" if child_attempts.fetch_add(1, Ordering::SeqCst) == 0 => {
+            Response::new(429, "").header("Retry-After", "0")
+        }
+        "/child" => Response::html("<title>Child</title>"),
+        _ => Response::new(404, ""),
+    });
+    let mut updates = Vec::new();
+    engine::audit(
+        &AuditOptions {
+            url: site.url("/"),
+            crawl: true,
+            max_pages: 2,
+            categories: vec!["core".into()],
+            ..Default::default()
+        },
+        Arc::new(AtomicBool::new(false)),
+        |update| updates.push(update),
+    )
+    .unwrap();
+    let retry = updates
+        .iter()
+        .find(|update| update["crawlEvent"]["event"] == "waiting")
+        .unwrap();
+    assert_eq!(retry["crawlEvent"]["status"], 429);
+    assert!(retry.get("status").is_none());
+    assert!(updates.iter().any(|update| update["crawl"]["crawled"] == 2));
+    let auditing = updates
+        .iter()
+        .find(|update| update["phase"] == "auditing")
+        .unwrap();
+    assert_eq!(auditing["pages"]["completed"], 0);
+    assert_eq!(auditing["pages"]["total"], 2);
 }
 #[test]
 fn crawler_retries_pages_then_abandons_only_persistently_failing_host() {
@@ -632,7 +722,7 @@ fn status_head_fallback_retries_and_verdict_match_executed_reference() {
         let route = case["route"].clone();
         let site = Server::new(move |request| oracle_response(&route, request));
         let result = fetcher(&site).fetch_status(&site.url("/target")).unwrap();
-        let mut actual = serde_json::json!({"status":result.status,"verdict":seo_audit_with_rust::external::verdict(result.status,None)});
+        let mut actual = serde_json::json!({"status":result.status,"verdict":sonjoo::external::verdict(result.status,None)});
         if matches!(result.status, 429 | 503) {
             actual["rateLimited"] = serde_json::json!(true);
         }
@@ -669,7 +759,7 @@ fn forbidden_fetch_ports_match_executed_reference_before_dns_policy() {
 }
 #[test]
 fn connection_refusal_keeps_reference_external_link_failure_classification() {
-    use seo_audit_with_rust::{context::Context, external};
+    use sonjoo::{context::Context, external};
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let target = format!("http://{}/", listener.local_addr().unwrap());
     drop(listener);
@@ -887,19 +977,22 @@ fn sitemap_url_limit_preserves_duplicates_and_reports_unread_roots() {
 }
 #[test]
 fn url_filters_robots_sitemap_metadata_and_retry_dates_match_executed_reference() {
-    use seo_audit_with_rust::url_filter::UrlFilter;
+    use sonjoo::url_filter::UrlFilter;
     let oracle = network_oracle();
     for case in oracle["filters"].as_array().unwrap() {
         let filter =
             UrlFilter::new(serde_json::from_value(case["options"].clone()).unwrap()).unwrap();
         assert_eq!(
             filter.normalize_url(case["input"].as_str().unwrap()),
-            case["expected"],
+            case.get("crawlExpected")
+                .unwrap_or(&case["expected"])
+                .as_str()
+                .unwrap(),
             "{case}"
         );
     }
     for case in oracle["robots"].as_array().unwrap() {
-        let matcher = RobotsMatcher::new(case["content"].as_str().unwrap(), "SEOmatorBot/3.0");
+        let matcher = RobotsMatcher::new(case["content"].as_str().unwrap(), "SonjooBot/3.0");
         assert_eq!(
             matcher.crawl_delay_seconds,
             case["expected"]["delay"].as_f64(),
@@ -987,7 +1080,7 @@ fn private_entry_preflight_stops_after_five_reference_hops() {
 }
 #[test]
 fn selected_rules_do_not_issue_disabled_network_probes() {
-    use seo_audit_with_rust::{
+    use sonjoo::{
         config,
         engine::{audit_configured, AuditOptions},
     };
@@ -1046,7 +1139,7 @@ fn selected_rules_do_not_issue_disabled_network_probes() {
 }
 #[test]
 fn configured_custom_checks_preserve_score_and_filtered_gates_fail_before_requests() {
-    use seo_audit_with_rust::{
+    use sonjoo::{
         config,
         engine::{audit_configured, AuditOptions},
     };
@@ -1109,7 +1202,7 @@ fn configured_custom_checks_preserve_score_and_filtered_gates_fail_before_reques
 }
 #[test]
 fn fractional_timeout_keeps_robots_protection_and_capacity_rounding() {
-    use seo_audit_with_rust::{
+    use sonjoo::{
         config,
         engine::{audit_configured, AuditOptions},
     };

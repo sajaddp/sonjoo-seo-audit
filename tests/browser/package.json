@@ -1,0 +1,8 @@
+{
+  "name": "sonjoo-dashboard-tests",
+  "private": true,
+  "type": "module",
+  "devDependencies": {
+    "playwright": "1.57.0"
+  }
+}

@@ -120,11 +120,7 @@ impl UrlFilter {
         } else {
             url.query_pairs_mut().clear().extend_pairs(params);
         }
-        let mut normalized = url.to_string();
-        if normalized.ends_with('/') && url.path() != "/" {
-            normalized.pop();
-        }
-        normalized
+        url.to_string()
     }
 }
 #[cfg(test)]
@@ -155,7 +151,7 @@ mod tests {
         );
         assert_eq!(
             f.normalize_url("https://example.com/a/"),
-            "https://example.com/a"
+            "https://example.com/a/"
         );
     }
 }

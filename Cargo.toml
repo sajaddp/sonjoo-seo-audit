@@ -1,10 +1,9 @@
 [package]
-name = "seo-audit-with-rust"
+name = "sonjoo"
 version = "0.1.0"
 edition = "2021"
-description = "SEO Audit with Rust — a native port of the pinned SEOmator reference"
+description = "Local website audits for technical SEO and AI search readiness"
 license = "MIT"
-repository = "https://github.com/sajaddp/seo-audit-with-rust"
 
 [dependencies]
 anyhow = "1"

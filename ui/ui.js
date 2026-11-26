@@ -1,0 +1,556 @@
+'use strict';
+
+const byId = (id) => document.getElementById(id);
+const sections = ['start', 'report', 'history', 'report-unavailable'];
+const statusNames = new Map([
+  ['fail', 'Failed'],
+  ['warn', 'Warning'],
+  ['pass', 'Passed'],
+  ['not-measured', 'Not measured'],
+]);
+
+function node(tag, content, className) {
+  const element = document.createElement(tag);
+  if (content !== undefined) element.textContent = content;
+  if (className) element.className = className;
+  return element;
+}
+
+async function api(path, options) {
+  const response = await fetch(path, { cache: 'no-store', ...options });
+  if (response.status === 204) return null;
+  const data = await response.json();
+  if (!response.ok) {
+    const failure = new Error(data.error?.message ?? `Request failed (HTTP ${response.status}).`);
+    failure.status = response.status;
+    throw failure;
+  }
+  return data;
+}
+
+function show(section) {
+  for (const name of sections) byId(name).hidden = name !== section;
+  for (const link of document.querySelectorAll('[data-tab]')) {
+    if (link.dataset.tab === (section === 'start' ? 'run' : 'history')) {
+      link.setAttribute('aria-current', section === 'start' || section === 'history' ? 'page' : 'location');
+    } else {
+      link.removeAttribute('aria-current');
+    }
+  }
+}
+
+function error(message = '') {
+  byId('error').textContent = message;
+  byId('error').hidden = !message;
+}
+
+let tracking = false;
+let reportGroups = [];
+let reportBase = '';
+let categoryNames = new Map();
+let historyOffset = 0;
+const historyPageSize = 30;
+
+function progressText(run) {
+  if (run.activity) return run.activity;
+  const completed = run.pages?.completed ?? 0;
+  if (run.phase === 'crawling') {
+    if (run.crawlEvent?.event === 'waiting') {
+      const seconds = Math.ceil(run.crawlEvent.waitMs / 1000);
+      return `Crawling · waiting ${seconds}s to retry after HTTP ${run.crawlEvent.status}`;
+    }
+    const crawled = run.crawl?.crawled ?? completed;
+    return `Crawling · ${crawled} ${crawled === 1 ? 'page' : 'pages'} collected`;
+  }
+  const total = run.pages?.total;
+  return total ? `Checking pages · ${completed} of ${total} completed` : 'Checking the website…';
+}
+
+function setBusy(busy) {
+  byId('audit-form').querySelector('button[type="submit"]').disabled = busy;
+  byId('activity').hidden = !busy;
+  byId('stop').disabled = !busy;
+}
+
+function runPath(id) {
+  return `/api/runs/${encodeURIComponent(id)}`;
+}
+
+async function watchRun(id) {
+  if (tracking) return;
+  tracking = true;
+  setBusy(true);
+  byId('progress').textContent = 'Starting audit…';
+  try {
+    while (true) {
+      const run = await api(runPath(id));
+      if (run.status === 'complete') {
+        const path = run.auditId
+          ? `/audits/${encodeURIComponent(run.auditId)}`
+          : `/runs/${encodeURIComponent(id)}`;
+        location.assign(path);
+        return;
+      }
+      if (run.status === 'cancelled') {
+        error('Audit cancelled.');
+        return;
+      }
+      if (run.status === 'error') throw new Error(run.error?.message ?? 'Audit failed.');
+      const message = progressText(run);
+      if (byId('progress').textContent !== message) byId('progress').textContent = message;
+      await new Promise((resolve) => setTimeout(resolve, 400));
+    }
+  } finally {
+    tracking = false;
+    setBusy(false);
+  }
+}
+
+const severityOrder = new Map([['fail', 0], ['warn', 1], ['not-measured', 2], ['pass', 3]]);
+
+function compareFindings(a, b) {
+  return (severityOrder.get(a.row.status) ?? 4) - (severityOrder.get(b.row.status) ?? 4)
+    || (b.row.priority ?? 0) - (a.row.priority ?? 0);
+}
+
+function dateElement(value) {
+  if (!value || Number.isNaN(Date.parse(value))) return null;
+  const label = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+  const time = node('time', label.format(new Date(value)));
+  time.dateTime = value;
+  return time;
+}
+
+function pageAddress(value) {
+  if (!value) return node('span', 'Page address unavailable');
+  try {
+    const address = new URL(value);
+    if (['http:', 'https:'].includes(address.protocol) && !address.username && !address.password) {
+      const link = node('a', value);
+      link.href = address.href;
+      return link;
+    }
+  } catch {
+    // An older report may contain a relative page address.
+  }
+  return node('span', value);
+}
+
+function pageResult(page) {
+  const item = node('li', undefined, 'page-result');
+  item.append(
+    pageAddress(page.pageUrl),
+    node('span', statusNames.get(page.status) ?? page.status, `tag ${page.status}`),
+  );
+  if (page.message) item.append(node('p', page.message));
+  return item;
+}
+
+function addPageResults(content, row) {
+  const examples = (row.samplePages ?? []).filter((page) => page.pageUrl);
+  const total = row.totalPages ?? examples.length;
+  if (!total) return;
+  const list = node('ul', undefined, 'page-results');
+  list.setAttribute('role', 'list');
+  const heading = node('p', examples.length >= total ? 'Page results' : 'Example pages', 'finding-label');
+  list.append(...examples.map(pageResult));
+  content.append(heading, list);
+
+  if (examples.length >= total) return;
+  const button = node('button', `Show all ${total} page results`, 'page-button');
+  button.type = 'button';
+  const notice = node('p', undefined, 'page-notice');
+  notice.setAttribute('role', 'status');
+  content.append(button, notice);
+  let offset = 0;
+  button.onclick = async () => {
+    button.disabled = true;
+    notice.textContent = 'Loading page results…';
+    try {
+      const result = await api(`${reportBase}/rules/${encodeURIComponent(row.ruleId)}/pages?limit=25&offset=${offset}`);
+      if (offset === 0) list.replaceChildren();
+      list.append(...result.pages.map(pageResult));
+      offset += result.pages.length;
+      heading.textContent = 'Page results';
+      notice.textContent = `${offset} of ${result.total} page results loaded.`;
+      if (offset >= result.total) {
+        button.remove();
+        notice.tabIndex = -1;
+        notice.focus();
+      } else {
+        button.textContent = 'Load more page results';
+      }
+    } catch (failure) {
+      notice.textContent = failure.message;
+    } finally {
+      button.disabled = false;
+    }
+  };
+}
+
+function buildFinding({ row, name, metadata }) {
+  const finding = node('details', undefined, 'finding');
+  const title = node('summary');
+  title.append(
+    node('span', statusNames.get(row.status) ?? row.status, `tag ${row.status}`),
+    node('span', name, 'finding-name'),
+  );
+  if (row.affectedPages > 0) {
+    const pages = row.affectedPages === 1 ? 'page' : 'pages';
+    title.append(node('span', `${row.affectedPages} ${pages} affected`, 'affected-pages'));
+  }
+  finding.append(title);
+  finding.addEventListener('toggle', () => {
+    if (!finding.open || finding.childElementCount > 1) return;
+    const content = node('div', undefined, 'finding-content');
+    content.append(node('p', row.message ?? ''));
+    const recommendation = row.details?.recommendation ?? row.details?.suggestion ?? metadata?.fix;
+    if (recommendation && row.status !== 'pass') {
+      content.append(node('p', 'How to fix it', 'finding-label'), node('p', recommendation));
+    }
+    if (row.reason) content.append(node('p', row.reason, 'muted'));
+    addPageResults(content, row);
+    if (row.details && Object.keys(row.details).length) {
+      const evidence = node('details', undefined, 'evidence');
+      evidence.append(node('summary', 'Technical evidence'));
+      evidence.addEventListener('toggle', () => {
+        if (!evidence.open || evidence.childElementCount > 1) return;
+        const data = JSON.stringify(row.details, null, 2);
+        const pre = node('pre', data.length <= 20000 ? data
+          : `${data.slice(0, 20000)}\n… Full evidence is available in the JSON export.`);
+        pre.tabIndex = 0;
+        pre.setAttribute('aria-label', 'Technical evidence');
+        evidence.append(pre);
+      });
+      content.append(evidence);
+    }
+    finding.append(content);
+  });
+  return finding;
+}
+
+function renderFindings() {
+  const status = byId('status-filter').value;
+  const category = byId('category-filter').value;
+  const query = byId('finding-search').value.trim().toLocaleLowerCase();
+  const matching = reportGroups
+    .filter((group) => !category || group.id === category)
+    .map((group) => ({
+      ...group,
+      rows: group.rows.filter(({ row, search }) => (
+        (!query || search.includes(query)) &&
+        (status === 'all' || (status === 'issues' ? ['fail', 'warn'].includes(row.status) : row.status === status))
+      )),
+    }))
+    .filter((group) => group.rows.length)
+    .sort((a, b) => compareFindings(a.rows[0], b.rows[0]));
+  const count = matching.reduce((total, group) => total + group.rows.length, 0);
+  const total = reportGroups.reduce((sum, group) => sum + group.rows.length, 0);
+  byId('findings-count').textContent = `${count} of ${total} rules shown`;
+
+  const fragment = document.createDocumentFragment();
+  matching.forEach(({ name, rows }, index) => {
+    const section = node('details', undefined, 'panel category');
+    section.open = index === 0 || Boolean(query);
+    const title = node('summary');
+    title.append(node('span', name), node('span', `${rows.length} ${rows.length === 1 ? 'rule' : 'rules'}`, 'category-count'));
+    section.append(title, ...rows.map(buildFinding));
+    fragment.append(section);
+  });
+  if (!count) {
+    const empty = node('div', undefined, 'panel empty');
+    const reset = node('button', 'Show all findings');
+    reset.type = 'button';
+    reset.onclick = () => {
+      byId('finding-search').value = '';
+      byId('category-filter').value = '';
+      byId('status-filter').value = 'all';
+      renderFindings();
+      byId('finding-search').focus();
+    };
+    empty.append(node('p', total ? 'No findings match these filters.' : 'There are no findings in this report.'));
+    if (total) empty.append(reset);
+    fragment.append(empty);
+  }
+  byId('findings').replaceChildren(fragment);
+}
+
+function showReport(detail, base, retained) {
+  const report = detail.result;
+  const metadata = detail.ruleMetadata ?? {};
+  const run = { ...detail.audit?.run, ...report.run };
+  reportBase = base;
+  reportGroups = (report.categoryResults ?? []).map((category) => ({
+    id: category.categoryId,
+    name: category.categoryName ?? categoryNames.get(category.categoryId) ?? category.categoryId,
+    rows: (category.results ?? []).map((row) => {
+      const info = metadata[row.ruleId];
+      const name = row.ruleName ?? info?.name ?? row.ruleId;
+      const search = [name, row.message, row.details?.pageUrl, ...(row.samplePages ?? []).map((page) => page.pageUrl)]
+        .join(' ').toLocaleLowerCase();
+      return { row, name, metadata: info, search };
+    }).sort(compareFindings),
+  }));
+  const entries = reportGroups.flatMap((group) => group.rows.map(({ row }) => row));
+  const count = (status) => entries.filter((entry) => entry.status === status).length;
+  const categoryFilter = byId('category-filter');
+  const sortedGroups = reportGroups.filter((group) => group.rows.length).sort((a, b) => a.name.localeCompare(b.name));
+  for (const group of sortedGroups) categoryFilter.add(new Option(group.name, group.id));
+
+  byId('report-url').textContent = report.url ?? detail.audit?.startUrl ?? '';
+  const reportState = byId('report-state');
+  reportState.textContent = retained ? 'Temporary report. Save it to keep it in Reports.' : 'Saved report';
+  const date = dateElement(detail.audit?.completedAt ?? report.timestamp);
+  if (!retained && date) reportState.append(document.createTextNode(' · '), date);
+  byId('score').textContent = `${report.overallScore ?? '—'} / 100`;
+  byId('pages').textContent = report.coverage?.measured ?? report.crawledPages ?? detail.audit?.pagesAudited ?? '—';
+  byId('failures').textContent = count('fail');
+  byId('warnings').textContent = count('warn');
+  const coverage = report.coverage;
+  const notes = [];
+  if (coverage?.measured != null && coverage?.attempted != null) {
+    notes.push(`${coverage.measured} of ${coverage.attempted} attempted pages checked`);
+  }
+  const unmeasured = count('not-measured');
+  if (unmeasured) notes.push(`${unmeasured} ${unmeasured === 1 ? 'rule' : 'rules'} not\u00a0measured`);
+  byId('coverage').textContent = notes.join(' · ');
+  byId('coverage').hidden = !notes.length;
+
+  const repeatOptions = new URLSearchParams({ url: byId('report-url').textContent });
+  if (typeof run.crawl === 'boolean') repeatOptions.set('crawl', run.crawl);
+  if (typeof run.measureCwv === 'boolean') repeatOptions.set('render', run.measureCwv);
+  repeatOptions.set('save', run.save ?? !retained);
+  if (run.crawl && Number.isInteger(run.maxPages)) repeatOptions.set('maxPages', run.maxPages);
+  byId('repeat').href = `/run?${repeatOptions}`;
+  byId('save-result').hidden = !retained;
+  byId('save-result').onclick = async () => {
+    const button = byId('save-result');
+    button.disabled = true;
+    button.textContent = 'Saving report…';
+    error();
+    try {
+      const saved = await api(`${base}/save`, { method: 'POST' });
+      location.assign(`/audits/${encodeURIComponent(saved.auditId)}`);
+    } catch (failure) {
+      error(failure.message);
+      button.disabled = false;
+      button.textContent = 'Save report';
+    }
+  };
+  const exports = byId('export-links');
+  exports.replaceChildren();
+  for (const [label, format] of [['HTML', 'html'], ['JSON', 'json'], ['Markdown', 'markdown'], ['LLM', 'llm']]) {
+    const link = node('a', label);
+    link.href = `${base}/export?format=${format}`;
+    exports.append(link);
+  }
+  renderFindings();
+  document.title = 'Audit report — Sonjoo';
+  show('report');
+}
+
+async function loadHistory() {
+  const button = byId('more-history');
+  button.disabled = true;
+  byId('history-loading').hidden = historyOffset > 0;
+  try {
+    const rows = await api(`/api/audits?limit=${historyPageSize}&offset=${historyOffset}`);
+    if (historyOffset === 0 && !rows.length) {
+      const empty = node('div', undefined, 'empty');
+      const start = node('a', 'Run an audit', 'button primary');
+      start.href = '/run';
+      empty.append(node('p', 'No audits saved yet.'), start);
+      byId('history-items').append(empty);
+    }
+    if (rows.length) byId('history-head').hidden = false;
+    for (const row of rows) {
+      const item = node('a', undefined, 'history-item');
+      item.href = `/audits/${encodeURIComponent(row.auditId)}`;
+      const info = node('div');
+      info.append(node('span', row.startUrl ?? row.domain ?? 'Saved audit', 'history-url'));
+      const date = dateElement(row.startedAt);
+      if (date) info.append(date);
+      const pages = row.pagesAudited;
+      item.append(
+        info,
+        node('span', pages == null ? '—' : `${pages} ${pages === 1 ? 'page' : 'pages'}`, 'history-pages'),
+        node('strong', `${row.overallScore ?? '—'} / 100`, 'history-score'),
+      );
+      byId('history-items').append(item);
+    }
+    historyOffset += rows.length;
+    button.hidden = rows.length < historyPageSize;
+  } finally {
+    button.disabled = false;
+    byId('history-loading').hidden = true;
+  }
+}
+
+function drawCrawlScope(pageLimit) {
+  const canvas = byId('scope-map');
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+  const points = [
+    [111, 180], [322, 180], [322, 83], [322, 277],
+    [559, 155], [559, 205], [559, 58], [559, 108], [559, 252], [559, 302],
+  ];
+  const parents = [0, 0, 0, 1, 1, 2, 2, 3, 3];
+
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  ctx.fillStyle = '#9eb3fa36';
+  for (let x = 15; x < canvas.width; x += 24) {
+    for (let y = 13; y < canvas.height; y += 24) {
+      ctx.fillRect(x, y, 2, 2);
+    }
+  }
+  for (const radius of [29, 49, 74]) {
+    ctx.beginPath();
+    ctx.arc(...points[0], radius, 0, 2 * Math.PI);
+    ctx.strokeStyle = '#7ce5d642';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+  }
+  parents.forEach((parent, index) => {
+    const [fromX, fromY] = points[parent];
+    const [toX, toY] = points[index + 1];
+    const guideX = (fromX + toX) / 2;
+    const active = index + 1 < pageLimit;
+    ctx.beginPath();
+    ctx.moveTo(fromX, fromY);
+    ctx.bezierCurveTo(guideX, fromY, guideX, toY, toX, toY);
+    ctx.strokeStyle = active ? '#8099f1' : '#42527e';
+    ctx.lineWidth = active ? 2 : 1.25;
+    ctx.stroke();
+  });
+  points.forEach(([x, y], index) => {
+    const root = index === 0;
+    const active = index < pageLimit;
+    const radius = root ? 13 : 8;
+    ctx.fillStyle = root ? '#7ce5d6' : active ? '#a0b5ff' : '#465780';
+    ctx.beginPath();
+    ctx.arc(x, y, radius, 0, 2 * Math.PI);
+    ctx.fill();
+    if (active) {
+      ctx.beginPath();
+      ctx.arc(x, y, radius + 7, 0, 2 * Math.PI);
+      ctx.strokeStyle = root ? '#7ce5d6' : '#798fc8';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+    }
+  });
+}
+
+function syncCrawlScope() {
+  const crawl = byId('crawl').checked;
+  const input = byId('max-pages');
+  byId('page-limit').hidden = !crawl;
+  input.disabled = !crawl;
+  const pageLimit = !crawl ? 1 : input.validity.valid ? input.valueAsNumber : 0;
+  byId('scope-mode').textContent = crawl ? 'Linked pages' : 'Single page';
+  byId('scope-limit').textContent = pageLimit || '—';
+  byId('scope-unit').textContent = crawl ? 'page limit' : 'page';
+  byId('scope-description').textContent = crawl ? 'Follows links on the same site.' : 'Checks the URL you enter.';
+  drawCrawlScope(Math.max(1, pageLimit));
+}
+
+byId('crawl').addEventListener('change', syncCrawlScope);
+byId('max-pages').addEventListener('input', syncCrawlScope);
+byId('audit-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  if (tracking) return;
+  error();
+  const submit = event.submitter;
+  submit.disabled = true;
+  const options = {
+    url: byId('address').value.trim(),
+    crawl: byId('crawl').checked,
+    measureCwv: byId('render').checked,
+    save: byId('save').checked,
+  };
+  if (options.crawl) options.maxPages = byId('max-pages').valueAsNumber;
+  try {
+    const { runId } = await api('/api/runs', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(options),
+    });
+    await watchRun(runId);
+  } catch (failure) {
+    error(failure.message);
+  } finally {
+    submit.disabled = false;
+  }
+});
+byId('stop').addEventListener('click', async () => {
+  const button = byId('stop');
+  button.disabled = true;
+  try {
+    await api('/api/runs/current', { method: 'DELETE' });
+  } catch (failure) {
+    error(failure.message);
+    button.disabled = false;
+  }
+});
+byId('status-filter').addEventListener('change', renderFindings);
+byId('category-filter').addEventListener('change', renderFindings);
+byId('finding-search').addEventListener('input', renderFindings);
+byId('more-history').addEventListener('click', () => loadHistory().catch((failure) => error(failure.message)));
+
+async function initialize() {
+  const path = location.pathname;
+  if (path === '/history') {
+    document.title = 'Reports — Sonjoo';
+    show('history');
+    await loadHistory();
+    return;
+  }
+  const match = path.match(/^\/(audits|runs)\/([a-z0-9-]+)\/?$/);
+  if (match) {
+    const retained = match[1] === 'runs';
+    const base = `/api/${match[1]}/${match[2]}`;
+    const loading = byId('route-status');
+    loading.textContent = 'Opening report…';
+    loading.hidden = false;
+    try {
+      const [detail, info] = await Promise.all([
+        api(retained ? `${base}/result` : base),
+        api('/api/info').catch(() => null),
+      ]);
+      categoryNames = new Map((info?.categories ?? []).map(({ id, name }) => [id, name]));
+      showReport(detail, base, retained);
+    } catch (failure) {
+      document.title = 'Report unavailable — Sonjoo';
+      byId('unavailable-message').textContent = failure.status === 404
+        ? retained ? 'This temporary report is no longer available. Open a saved report or start a new audit.'
+          : 'We couldn’t find this report.'
+        : failure.message;
+      show('report-unavailable');
+    } finally {
+      loading.hidden = true;
+    }
+    return;
+  }
+  show('start');
+  const options = new URLSearchParams(location.search);
+  byId('address').value = options.get('url') ?? '';
+  byId('crawl').checked = options.get('crawl') !== 'false';
+  byId('save').checked = options.get('save') !== 'false';
+  const maxPages = Number(options.get('maxPages'));
+  if (Number.isInteger(maxPages) && maxPages >= 1 && maxPages <= 1000) {
+    byId('max-pages').value = maxPages;
+  }
+  syncCrawlScope();
+  api('/api/audits?limit=1').then(([latest]) => {
+    if (!latest?.auditId) return;
+    const link = byId('latest-report');
+    link.href = `/audits/${encodeURIComponent(latest.auditId)}`;
+    link.hidden = false;
+  }).catch(() => {});
+  const info = await api('/api/info');
+  const canRender = info.capabilities?.browserRender === true;
+  byId('render-option').hidden = !canRender;
+  byId('render').checked = canRender && options.get('render') === 'true';
+  const current = await api('/api/runs/current');
+  if (current.run?.runId) await watchRun(current.run.runId);
+}
+initialize().catch((failure) => error(failure.message));

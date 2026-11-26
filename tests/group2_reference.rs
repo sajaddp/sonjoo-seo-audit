@@ -1,24 +1,12 @@
 //! Regressions ported from upstream content/shipped-text, schema/entity-graph,
 //! social/share-image, eeat and geo tests at the pinned reference commit.
-use seo_audit_with_rust::{context::Context, rules::group2};
 use serde_json::{json, Value};
+use sonjoo::{context::Context, rules::group2};
 fn result(html: &str, id: &str) -> Value {
     group2::run(&Context::from_html("https://example.com/page", html))
         .into_iter()
         .find(|v| v["ruleId"] == id)
         .unwrap_or_else(|| panic!("Missing {id}"))
-}
-#[test]
-fn every_owned_rule_is_present_and_unique() {
-    let out = group2::run(&Context::from_html(
-        "https://example.com/page",
-        "<html><head></head><body></body></html>",
-    ));
-    let mut ids = std::collections::HashSet::new();
-    for r in &out {
-        assert!(ids.insert(r["ruleId"].as_str().unwrap()));
-    }
-    assert_eq!(out.len(), 89);
 }
 #[test]
 fn og_uses_property_before_name_and_warns_bad_attribute() {

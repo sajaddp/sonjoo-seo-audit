@@ -1,22 +1,38 @@
-//! SQLite persistence owned by this port; does not overwrite SEOmator's database.
+//! Persistence for audit measurements, history and comparisons.
 use crate::engine::{self, registry};
 use anyhow::{anyhow, Result};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
-use std::{collections::HashMap, path::PathBuf};
+use std::{
+    collections::HashMap,
+    path::{Path, PathBuf},
+};
 #[derive(Clone)]
 pub struct Store {
     pub path: PathBuf,
 }
 pub fn home() -> PathBuf {
-    std::env::var_os("SEO_AUDIT_HOME")
+    std::env::var_os("SONJOO_HOME")
+        .or_else(|| std::env::var_os("SEO_AUDIT_HOME"))
         .or_else(|| std::env::var_os("SEOMATOR_HOME"))
         .map(PathBuf::from)
         .unwrap_or_else(|| {
-            PathBuf::from(std::env::var_os("HOME").unwrap_or_else(|| ".".into()))
-                .join(".seo-audit-with-rust")
+            let user_home = PathBuf::from(std::env::var_os("HOME").unwrap_or_else(|| ".".into()));
+            let current = user_home.join(".sonjoo");
+            [
+                current.clone(),
+                user_home.join(".site-bearings"),
+                user_home.join(".seo-audit-with-rust"),
+            ]
+            .into_iter()
+            .find(|directory| directory.is_dir())
+            .unwrap_or(current)
         })
+}
+pub fn project_roots(directory: &Path) -> [PathBuf; 2] {
+    // Keep existing project data readable while using the new directory for writes.
+    [directory.join(".sonjoo"), directory.join(".seomator")]
 }
 pub fn id() -> String {
     format!(
@@ -305,7 +321,7 @@ fn summary(n: i64, id: &str, domain: &str, source: &str, result: &Value) -> Valu
             .map(|cs| cs.iter().map(|c| c[key].as_u64().unwrap_or(0)).sum::<u64>())
             .unwrap_or(0)
     };
-    json!({"id":n,"auditId":id,"domain":domain,"projectName":null,"startUrl":result["url"],"overallScore":result["overallScore"],"pagesAudited":result["crawledPages"],"passedCount":count("passCount"),"warningCount":count("warnCount"),"failedCount":count("failCount"),"startedAt":result["timestamp"],"completedAt":result["timestamp"],"status":"completed","source":source,"engineVersion":format!("rust-{}+reference-8.0.1",env!("CARGO_PKG_VERSION"))})
+    json!({"id":n,"auditId":id,"domain":domain,"projectName":null,"startUrl":result["url"],"overallScore":result["overallScore"],"pagesAudited":result["crawledPages"],"passedCount":count("passCount"),"warningCount":count("warnCount"),"failedCount":count("failCount"),"startedAt":result["timestamp"],"completedAt":result["timestamp"],"status":"completed","source":source,"engineVersion":format!("rust-{}",env!("CARGO_PKG_VERSION"))})
 }
 pub fn transient_detail(result: Value, run_id: &str) -> Value {
     let domain = url::Url::parse(result["url"].as_str().unwrap_or(""))
@@ -408,8 +424,6 @@ pub fn detail(mut raw: Value, meta: Value) -> Value {
         }
     }
     raw["coverage"]["detail"] = json!("aggregated");
-    let fixes: Value = serde_json::from_str(include_str!("../assets/report/fixes.json"))
-        .unwrap_or_else(|_| json!({}));
     let selected = raw["categoryResults"]
         .as_array()
         .unwrap()
@@ -422,7 +436,7 @@ pub fn detail(mut raw: Value, meta: Value) -> Value {
                 .filter_map(|r| r["ruleId"].as_str())
         })
         .collect::<std::collections::HashSet<_>>();
-    let rule_metadata=metadata.iter().filter(|(id,_)|selected.contains(id.as_str())).map(|(id,m)|(id.clone(),json!({"name":m["name"],"description":m["description"],"fix":fixes.get(id).cloned().unwrap_or_else(||json!("Review this check and address the reported issue."))}))).collect::<Map<_,_>>();
+    let rule_metadata=metadata.iter().filter(|(id,_)|selected.contains(id.as_str())).map(|(id,m)|(id.clone(),json!({"name":m["name"],"description":m["description"],"fix":crate::reports::fix(id)}))).collect::<Map<_,_>>();
     json!({"audit":meta,"result":raw,"ruleMetadata":rule_metadata,"categoryWeights":cat_weights})
 }
 fn compare_details(a: Value, b: Value, current: Value, previous: Value) -> Value {
@@ -892,7 +906,7 @@ fn insert_reference(
     if let Some(o) = public.as_mut().and_then(Value::as_object_mut) {
         o.remove("_runtime");
     }
-    c.execute("INSERT INTO audits(audit_id,domain,project_name,start_url,overall_score,total_rules,passed_count,warning_count,failed_count,pages_audited,config_json,started_at,completed_at,status,source,engine_version,run_json,extras_json)VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?12,'completed',?13,?14,?15,?16)",params![id,domain,project,url,result["overallScore"].as_i64().unwrap_or(0),count as i64,total("passCount"),total("warnCount"),total("failCount"),result["crawledPages"].as_i64().unwrap_or(1),public.as_ref().map(serde_json::to_string).transpose()?,timestamp,source,format!("rust-{}+reference-8.0.1",env!("CARGO_PKG_VERSION")),result.get("run").map(serde_json::to_string).transpose()?,if extras.is_null(){None}else{Some(serde_json::to_string(&extras)?)}])?;
+    c.execute("INSERT INTO audits(audit_id,domain,project_name,start_url,overall_score,total_rules,passed_count,warning_count,failed_count,pages_audited,config_json,started_at,completed_at,status,source,engine_version,run_json,extras_json)VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?12,'completed',?13,?14,?15,?16)",params![id,domain,project,url,result["overallScore"].as_i64().unwrap_or(0),count as i64,total("passCount"),total("warnCount"),total("failCount"),result["crawledPages"].as_i64().unwrap_or(1),public.as_ref().map(serde_json::to_string).transpose()?,timestamp,source,format!("rust-{}",env!("CARGO_PKG_VERSION")),result.get("run").map(serde_json::to_string).transpose()?,if extras.is_null(){None}else{Some(serde_json::to_string(&extras)?)}])?;
     let row = c.last_insert_rowid();
     let defs = engine::categories();
     let rules = engine::registry();
@@ -1258,7 +1272,7 @@ pub fn unknown_rule(id: &str) -> String {
         .map(|s| s.0)
         .collect::<Vec<_>>();
     format!(
-        "Unknown rule id \"{id}\".{} Run `seomator explain --list` for every id.",
+        "Unknown rule id \"{id}\".{} Run `sonjoo explain --list` for every id.",
         if close.is_empty() {
             String::new()
         } else {
@@ -1274,9 +1288,8 @@ pub fn explain_rule(id: &str) -> Result<Value> {
     let category = engine::categories()
         .into_iter()
         .find(|c| c["id"] == rule["category"]);
-    let fixes: Value = serde_json::from_str(include_str!("../assets/report/fixes.json"))?;
     let options=rule["options"].as_object().map(|o|o.iter().map(|(key,spec)|{let mut v=json!({"key":key,"type":spec["type"],"default":spec["default"],"description":spec["description"]});for key in["min","max"]{if let Some(value)=spec.get(key){v[key]=value.clone();}}v}).collect::<Vec<_>>()).unwrap_or_default();
-    let mut out = json!({"id":id,"name":rule["name"],"category":rule["category"],"categoryName":category.as_ref().map(|c|c["name"].clone()).unwrap_or_else(||rule["category"].clone()),"weight":rule["weight"],"categoryWeight":category.as_ref().map(|c|c["weight"].clone()).unwrap_or(json!(0)),"description":rule["description"],"fix":fixes.get(id).cloned().unwrap_or_else(||json!("Review this check and address the reported issue.")),"advisory":rule["advisory"]==true,"requiresRender":rule["requiresRender"]==true,"options":options,"overrideExample":format!("[rules.override]\n\"{id}\" = {{ priority = \"low\" }}    # high | normal | low | ignore\n# \"{id}\" = {{ fail_ci = true }}  # exit 1 when it fails, at any score")});
+    let mut out = json!({"id":id,"name":rule["name"],"category":rule["category"],"categoryName":category.as_ref().map(|c|c["name"].clone()).unwrap_or_else(||rule["category"].clone()),"weight":rule["weight"],"categoryWeight":category.as_ref().map(|c|c["weight"].clone()).unwrap_or(json!(0)),"description":rule["description"],"fix":crate::reports::fix(id),"advisory":rule["advisory"]==true,"requiresRender":rule["requiresRender"]==true,"options":options,"overrideExample":format!("[rules.override]\n\"{id}\" = {{ priority = \"low\" }}    # high | normal | low | ignore\n# \"{id}\" = {{ fail_ci = true }}  # exit 1 when it fails, at any score")});
     if !options.is_empty() {
         let mut lines = vec![format!("[rule_options.\"{id}\"]")];
         for option in options {
@@ -1341,7 +1354,7 @@ pub fn format_explanation(e: &Value) -> String {
     }
     lines.extend([
         String::new(),
-        "Configure it in seomator.toml:".into(),
+        "Configure it in sonjoo.toml:".into(),
         text("overrideExample").into(),
     ]);
     if let Some(example) = e["optionsExample"].as_str() {

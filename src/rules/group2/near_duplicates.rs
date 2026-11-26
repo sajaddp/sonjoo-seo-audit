@@ -1,4 +1,4 @@
-//! Native implementation of the pinned upstream deterministic MinHash/LSH algorithm (MIT).
+//! Deterministic MinHash and locality-sensitive hashing for page similarity.
 use regex::Regex;
 use scraper::{ElementRef, Html, Selector};
 use serde::{Deserialize, Serialize};
@@ -33,9 +33,11 @@ pub enum Analysis {
     },
 }
 fn fnv1a(text: &str) -> u32 {
-    text.encode_utf16().fold(0x811c9dc5u32, |h, c| {
-        (h ^ u32::from(c)).wrapping_mul(0x01000193)
-    })
+    fnv1a_from(0x811c9dc5, text)
+}
+fn fnv1a_from(seed: u32, text: &str) -> u32 {
+    text.encode_utf16()
+        .fold(seed, |h, c| (h ^ u32::from(c)).wrapping_mul(0x01000193))
 }
 fn mix(value: u32, seed: u32) -> u32 {
     let mut h = value ^ seed;
@@ -62,8 +64,9 @@ pub fn shingle_text(text: &str) -> Vec<u32> {
 }
 pub fn minhash_signature(shingles: &[u32]) -> [u32; 128] {
     static SEEDS: OnceLock<[u32; 128]> = OnceLock::new();
+    // Preserve the established signature seeds so similarity results stay stable.
     let seeds =
-        SEEDS.get_or_init(|| std::array::from_fn(|i| fnv1a(&format!("seomator-minhash-{i}"))));
+        SEEDS.get_or_init(|| std::array::from_fn(|i| fnv1a_from(0x862ce8b7, &i.to_string())));
     let mut out = [u32::MAX; 128];
     for &v in shingles {
         for i in 0..128 {

@@ -1,7 +1,7 @@
-//! Differential tests captured by executing upstream f43ba12's actual rule functions.
+//! Regression cases for static and rendered page rules.
 //! These cases exercise source repair, accessibility, responsive CSS, languages and JS shells.
-use seo_audit_with_rust::{context::Context, rules::group4};
 use serde_json::Value;
+use sonjoo::{context::Context, rules::group4};
 #[test]
 fn native_static_rules_match_pinned_reference_fixtures() {
     let fixtures: Value =

@@ -1,2 +1,0 @@
-The crawl reached its time limit; pages still queued were not fetched.
-Measured 1 of 3 pages (33%). Set --min-coverage to make CI fail on this.
