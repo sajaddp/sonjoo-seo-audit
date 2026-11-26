@@ -255,6 +255,7 @@ pub struct Context {
     pub redirect_chain: Vec<Value>,
     /// Shared immutable crawl records; all pages in a run reference one allocation.
     pub site_pages: Arc<Vec<Value>>,
+    pub(crate) crawl_links: Option<Arc<crate::rules::group1::CrawlLinksCache>>,
     pub rendered_html: Option<String>,
     pub mobile_html: Option<String>,
     pub cwv: Option<Value>,
@@ -320,6 +321,7 @@ impl Context {
             sitemap_urls: Arc::new(vec![]),
             redirect_chain: p.redirect_chain,
             site_pages: Arc::new(vec![]),
+            crawl_links: None,
             rendered_html: None,
             mobile_html: None,
             cwv: None,

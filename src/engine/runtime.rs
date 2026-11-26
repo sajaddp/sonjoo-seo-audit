@@ -7,8 +7,10 @@ use std::time::{Duration, Instant};
 /// Attach the shared crawl inventory without copying its per-page HTML.
 fn attach_site_pages(pages: &mut [Context], site: Vec<Value>) {
     let shared = Arc::new(site);
+    let crawl_links = Arc::new(rules::group1::CrawlLinksCache::new(&shared));
     for page in pages {
         page.site_pages = Arc::clone(&shared);
+        page.crawl_links = Some(Arc::clone(&crawl_links));
     }
 }
 

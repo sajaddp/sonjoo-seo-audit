@@ -3,6 +3,10 @@ use crate::context::Context;
 use crate::rules::{fail, not_measured, pass, warn};
 use regex::Regex;
 use serde_json::{json, Value};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::{Arc, OnceLock, Weak},
+};
 use url::Url;
 
 fn re(pattern: &str) -> Regex {
@@ -2658,8 +2662,9 @@ fn crawl(c: &Context, o: &mut Vec<Value>) {
     o.push(if pi.is_none()&&!has{pass("crawl-pagination-canonical","Page does not appear to be paginated",json!({"isPaginated":false,"hasPaginationLinks":false}))}else{let mut d=json!({"isPaginated":pi.is_some(),"hasPrevLink":prev.is_some(),"hasNextLink":next.is_some(),"canonical":can,"currentUrl":url});if let Some((n,p))=&pi{d["pageNumber"]=json!(n);d["paginationMethod"]=json!(p);}
 if let Some(can)=&can{if same_resource(can,url){pass("crawl-pagination-canonical","Paginated page has self-referencing canonical (correct)",d)}else{let cp=Url::parse(can).ok().and_then(|u|pagination_info(&u));if pi.as_ref().is_some_and(|p|p.0>1)&&cp.as_ref().is_none_or(|p|p.0==1){d["issue"]=json!("Page 2 and later canonicalize to page 1, so search engines may drop them and miss the items they list");d["recommendation"]=json!("Each paginated page should have a self-referencing canonical");fail("crawl-pagination-canonical",format!("Paginated page {} canonicalizes to page 1 (incorrect)",pi.as_ref().unwrap().0),d)}else{d["recommendation"]=json!("Verify this is intentional; typically each paginated page should self-reference");warn("crawl-pagination-canonical","Paginated page canonical does not match current URL",d)}}}else{d["recommendation"]=json!("Add a self-referencing canonical tag to this paginated page");warn("crawl-pagination-canonical","Paginated page is missing canonical tag",d)}});
     crawl_robots(c, o);
-    crawl_sitemap(c, o);
-    crawl_cross(c, o);
+    let links = crawl_links(c);
+    crawl_sitemap(c, &links, o);
+    crawl_cross(c, &links, o);
     crawl_misc(c, o);
 }
 fn pagination_sequence(c: &Context, next: &Option<String>, prev: &Option<String>) -> Value {
@@ -2976,7 +2981,7 @@ fn sitemap_absent(gaps: &[Value]) -> bool {
         gap["kind"] == "fetch-failed" && matches!(gap["status"].as_u64(), Some(404 | 410))
     })
 }
-fn crawl_sitemap(c: &Context, o: &mut Vec<Value>) {
+fn crawl_sitemap(c: &Context, links: &CrawlLinks, o: &mut Vec<Value>) {
     let smurl = c
         .sitemap_documents
         .first()
@@ -3256,7 +3261,7 @@ fn crawl_sitemap(c: &Context, o: &mut Vec<Value>) {
         });
     let mut d = json!({"modified":modified,"lastmod":lastmod});
     o.push(if c.sitemap_content.is_none(){not_measured("crawl-sitemap-date-drift","Sitemap entries were not fetched, so lastmod cannot be compared with dateModified",Value::Null,"could-not-verify")}else if let (Some(m),Some(l))=(&modified,&lastmod){if m==l{pass("crawl-sitemap-date-drift",format!("lastmod and dateModified are both {m}"),d)}else{d["recommendation"]=json!("Make lastmod and dateModified the same day, or stop publishing the one that is stale.");warn("crawl-sitemap-date-drift",format!("Sitemap lastmod {l} disagrees with schema dateModified {m}"),d)}}else{pass("crawl-sitemap-date-drift","No lastmod and dateModified pair to compare",d)});
-    sitemap_cross(c, o);
+    sitemap_cross(c, links, o);
 }
 fn crawled_anchor_urls(page: &Value, base: &Url) -> Vec<Url> {
     if !page_is_observed(page) || page_nofollow(page) {
@@ -3273,19 +3278,106 @@ fn crawled_anchor_urls(page: &Value, base: &Url) -> Vec<Url> {
         .filter(|url| !same_resource(url.as_str(), base.as_str()))
         .collect()
 }
-fn inbound(c: &Context, target: &str) -> Vec<String> {
-    c.site_pages
-        .iter()
-        .filter_map(|page| {
-            let base = Url::parse(page["url"].as_str()?).ok()?;
-            crawled_anchor_urls(page, &base)
-                .iter()
-                .any(|url| same_resource(url.as_str(), target))
-                .then(|| base.to_string())
-        })
-        .collect()
+pub(crate) struct CrawlLinksCache {
+    inventory: Weak<Vec<Value>>,
+    links: OnceLock<Arc<CrawlLinks>>,
 }
-fn sitemap_cross(c: &Context, o: &mut Vec<Value>) {
+
+impl CrawlLinksCache {
+    pub(crate) fn new(inventory: &Arc<Vec<Value>>) -> Self {
+        Self {
+            inventory: Arc::downgrade(inventory),
+            links: OnceLock::new(),
+        }
+    }
+}
+
+#[derive(Default)]
+struct CrawlLinks {
+    incoming: HashMap<String, Vec<String>>,
+    isolated: HashSet<String>,
+}
+
+fn crawl_links(c: &Context) -> Arc<CrawlLinks> {
+    let build = || Arc::new(CrawlLinks::from_inventory(&c.site_pages));
+    if let Some(cache) = &c.crawl_links {
+        if std::ptr::eq(cache.inventory.as_ptr(), Arc::as_ptr(&c.site_pages)) {
+            return Arc::clone(cache.links.get_or_init(build));
+        }
+    }
+    build()
+}
+
+fn has_source(sources: &[Value], source: &str) -> bool {
+    sources.iter().any(|value| value == source)
+}
+
+impl CrawlLinks {
+    fn from_inventory(pages: &[Value]) -> Self {
+        let mut links = Self::default();
+        let mut candidates = Vec::new();
+        for page in pages {
+            let Some(base) = page["url"].as_str().and_then(|url| Url::parse(url).ok()) else {
+                continue;
+            };
+            let mut targets = HashSet::new();
+            for target in crawled_anchor_urls(page, &base) {
+                let key = resource_key(target.as_str());
+                if targets.insert(key.clone()) {
+                    links
+                        .incoming
+                        .entry(key)
+                        .or_default()
+                        .push(base.to_string());
+                }
+            }
+            if let Some(sources) = page["discoverySources"].as_array() {
+                if has_source(sources, "entry") {
+                    continue;
+                }
+                let key = resource_key(base.as_str());
+                if has_source(sources, "link") {
+                    candidates.push(key);
+                } else {
+                    links.isolated.insert(key);
+                }
+            }
+        }
+        let candidates = candidates
+            .into_iter()
+            .filter_map(|key| {
+                let linkers = links.incoming.get(&key)?;
+                Some((
+                    key,
+                    linkers
+                        .iter()
+                        .map(|source| resource_key(source))
+                        .collect::<Vec<_>>(),
+                ))
+            })
+            .collect::<Vec<_>>();
+        loop {
+            let mut changed = false;
+            for (candidate, linkers) in &candidates {
+                if linkers.iter().all(|linker| links.isolated.contains(linker)) {
+                    changed |= links.isolated.insert(candidate.clone());
+                }
+            }
+            if !changed {
+                break;
+            }
+        }
+        links
+    }
+
+    fn inbound(&self, target: &str) -> &[String] {
+        self.incoming
+            .get(&resource_key(target))
+            .map_or(&[], Vec::as_slice)
+    }
+}
+
+fn sitemap_cross(c: &Context, links: &CrawlLinks, o: &mut Vec<Value>) {
     let urls = c.sitemap_urls.as_slice();
     let mut checked = 0;
     let mut missing = 0;
@@ -3382,30 +3474,21 @@ if inventory_sources.is_none() && sources.is_empty(){not_measured(id,"Which site
  });
     }
     // A sitemap or a self-reference is not evidence of an incoming anchor.
-    let mut reached: Vec<_> = c
+    let entry = c
         .site_pages
         .first()
         .and_then(|page| page["url"].as_str())
-        .map(resource_key)
-        .into_iter()
-        .collect();
-    for page in c.site_pages.iter() {
-        if let Some(base) = page["url"].as_str().and_then(|url| Url::parse(url).ok()) {
-            for target in crawled_anchor_urls(page, &base) {
-                let href = resource_key(target.as_str());
-                if !reached.contains(&href) {
-                    reached.push(href);
-                }
-            }
-        }
-    }
+        .map(resource_key);
+    let linked = |key: &str| links.incoming.contains_key(key);
+    let reached =
+        links.incoming.len() + usize::from(entry.as_deref().is_some_and(|key| !linked(key)));
     let listed = unique(urls.iter().map(|url| resource_key(url)).collect());
     let orphans: Vec<_> = listed
         .iter()
-        .filter(|u| !reached.contains(u))
+        .filter(|u| entry.as_ref() != Some(*u) && !linked(u))
         .cloned()
         .collect();
-    o.push(if c.site_pages.is_empty(){not_measured("crawl-sitemap-orphan-urls","Orphan detection needs the links of crawled pages - run with --crawl to build them",Value::Null,"needs-crawl")}else if urls.is_empty(){pass("crawl-sitemap-orphan-urls","No sitemap URLs available for orphan detection",json!({"sitemapUrlCount":0}))}else{let mut d=json!({"crawledUrlCount":reached.len(),"sitemapUrlCount":listed.len(),"orphanCount":orphans.len(),"orphanUrls":orphans.iter().take(10).collect::<Vec<_>>()});if orphans.is_empty(){pass("crawl-sitemap-orphan-urls",format!("All {} sitemap URLs are linked from crawled pages",listed.len()),d)}else{d["impact"]=json!("Orphan pages lack internal links, reducing discoverability and crawl priority");d["recommendation"]=json!("Add internal links to orphan pages or remove them from the sitemap if obsolete");warn("crawl-sitemap-orphan-urls",format!("{} sitemap URL(s) ({:.1}%) are not linked from any crawled page",orphans.len(),orphans.len() as f64/listed.len() as f64*100.),d)}});
+    o.push(if c.site_pages.is_empty(){not_measured("crawl-sitemap-orphan-urls","Orphan detection needs the links of crawled pages - run with --crawl to build them",Value::Null,"needs-crawl")}else if urls.is_empty(){pass("crawl-sitemap-orphan-urls","No sitemap URLs available for orphan detection",json!({"sitemapUrlCount":0}))}else{let mut d=json!({"crawledUrlCount":reached,"sitemapUrlCount":listed.len(),"orphanCount":orphans.len(),"orphanUrls":orphans.iter().take(10).collect::<Vec<_>>()});if orphans.is_empty(){pass("crawl-sitemap-orphan-urls",format!("All {} sitemap URLs are linked from crawled pages",listed.len()),d)}else{d["impact"]=json!("Orphan pages lack internal links, reducing discoverability and crawl priority");d["recommendation"]=json!("Add internal links to orphan pages or remove them from the sitemap if obsolete");warn("crawl-sitemap-orphan-urls",format!("{} sitemap URL(s) ({:.1}%) are not linked from any crawled page",orphans.len(),orphans.len() as f64/listed.len() as f64*100.),d)}});
     let id = "crawl-indexable-not-in-sitemap";
     let inventory = c.sitemap_inventory.as_ref();
     let gaps = inventory
@@ -3452,7 +3535,7 @@ fn page_hreflang(p: &Value) -> Vec<(String, String)> {
     }
     pairs
 }
-fn crawl_cross(c: &Context, o: &mut Vec<Value>) {
+fn crawl_cross(c: &Context, links: &CrawlLinks, o: &mut Vec<Value>) {
     let authored_canonical = canonical(c).or_else(|| header_canonical(c));
     let can = authored_canonical
         .as_ref()
@@ -3586,10 +3669,10 @@ fn crawl_cross(c: &Context, o: &mut Vec<Value>) {
         let mut d = json!({"hreflangCount":annotations.len(),"uncheckedTargets":unknown});
         o.push(if flagged.is_empty(){pass(id,match id{"crawl-hreflang-to-noindex"=>"No hreflang annotation points to a noindex URL","crawl-hreflang-to-disallowed"=>"No hreflang annotation points to a disallowed URL",_=>"All crawled hreflang targets annotate this page in return"},d)}else if id.ends_with("reciprocity"){d["missingReturn"]=json!(flagged.iter().take(10).collect::<Vec<_>>());d["recommendation"]=json!("Add reciprocal hreflang annotations on the target pages pointing back at this URL.");warn(id,format!("{} hreflang target(s) do not annotate this page in return",flagged.len()),d)}else{d.as_object_mut().unwrap().remove("uncheckedTargets");d["flagged"]=json!(flagged.iter().take(10).collect::<Vec<_>>());d["impact"]=json!(if id.ends_with("noindex"){"Hreflang asks search engines to serve a URL that asks not to be indexed, so the localized cluster can break down."}else{"Crawlers are told not to fetch the hreflang target, so the return annotation there cannot be confirmed and the cluster may be ignored."});d["recommendation"]=json!(if id.ends_with("noindex"){"Remove noindex from the hreflang targets, or drop the annotations pointing at them."}else{"Remove the robots.txt disallow for the hreflang targets, or drop the annotations pointing at them."});fail(id,format!("{} hreflang annotation(s) point to {} URL(s)",flagged.len(),if id.ends_with("noindex"){"noindex"}else{"robots.txt-disallowed"}),d)});
     }
-    cross_incoming(c, o);
+    cross_incoming(c, links, o);
     canonical_forms(c, o);
 }
-fn cross_incoming(c: &Context, o: &mut Vec<Value>) {
+fn cross_incoming(c: &Context, links: &CrawlLinks, o: &mut Vec<Value>) {
     let url = c.url.as_str();
     let mut codes: Vec<(String, Vec<String>)> = Vec::new();
     let mut referring = Vec::new();
@@ -3642,19 +3725,19 @@ fn cross_incoming(c: &Context, o: &mut Vec<Value>) {
             None
         }
     });
-    let inbound = inbound(c, url);
+    let inbound = links.inbound(url);
     let entry = c
         .site_pages
         .first()
         .and_then(|p| p["url"].as_str())
         .is_some_and(|u| same_resource(u, url));
     o.push(if c.site_pages.is_empty(){not_measured(id,"Counting incoming links needs the site-wide crawl graph - run with --crawl to build it",Value::Null,"needs-crawl")}else if let Some(label)=label{if entry{pass(id,"Crawl entry point",json!({"isPaginated":true,"matchedPattern":label}))}else if inbound.is_empty(){fail(id,format!("Paginated URL ({label}) has no incoming internal links"),json!({"isPaginated":true,"matchedPattern":label,"inboundLinkCount":0,"impact":"Without anchor links, crawlers may never reach this page and it receives no internal link equity.","recommendation":"Link to the pagination series from ordinary anchors (e.g. a pager in the body), not only rel=\"next\"/\"prev\" tags."}))}else{pass(id,format!("Paginated URL has {} incoming internal link(s)",inbound.len()),json!({"isPaginated":true,"matchedPattern":label,"inboundLinkCount":inbound.len()}))}}else{pass(id,"Page does not appear to be paginated",json!({"isPaginated":false}))});
-    o.push(isolated_result(c));
+    o.push(isolated_result(c, links));
 }
 fn page_nofollow(p: &Value) -> bool {
     page_restricts_indexing(p, "nofollow")
 }
-fn isolated_result(c: &Context) -> Value {
+fn isolated_result(c: &Context, links: &CrawlLinks) -> Value {
     let id = "crawl-isolated-url";
     let url = c.url.as_str();
     if c.site_pages.is_empty()
@@ -3662,7 +3745,12 @@ fn isolated_result(c: &Context) -> Value {
             .iter()
             .all(|p| p["discoverySources"].as_array().is_none())
     {
-        return not_measured(id,"Checking how the URL was discovered needs the crawl's per-URL discovery records - run with --crawl to build them",Value::Null,"needs-crawl");
+        return not_measured(
+            id,
+            "Checking how the URL was discovered needs the crawl's per-URL discovery records - run with --crawl to build them",
+            Value::Null,
+            "needs-crawl",
+        );
     }
     let Some(sources) = find_page(c, url).and_then(|p| p["discoverySources"].as_array()) else {
         return not_measured(
@@ -3672,60 +3760,22 @@ fn isolated_result(c: &Context) -> Value {
             "could-not-verify",
         );
     };
-    let has = |s: &[Value], v: &str| s.iter().any(|s| s == v);
-    let mut isolated = c
-        .site_pages
-        .iter()
-        .filter_map(|page| {
-            let sources = page["discoverySources"].as_array()?;
-            (!has(sources, "link") && !has(sources, "entry"))
-                .then(|| resource_key(page["url"].as_str().unwrap_or("")))
-        })
-        .collect::<std::collections::HashSet<_>>();
-    let candidates = c
-        .site_pages
-        .iter()
-        .filter_map(|page| {
-            let sources = page["discoverySources"].as_array()?;
-            let url = page["url"].as_str()?;
-            (has(sources, "link") && !has(sources, "entry")).then(|| {
-                (
-                    resource_key(url),
-                    inbound(c, url)
-                        .iter()
-                        .map(|linker| resource_key(linker))
-                        .collect::<Vec<_>>(),
-                )
-            })
-        })
-        .collect::<Vec<_>>();
-    loop {
-        let mut changed = false;
-        for (candidate, linkers) in &candidates {
-            if !linkers.is_empty() && linkers.iter().all(|linker| isolated.contains(linker)) {
-                changed |= isolated.insert(candidate.clone());
-            }
-        }
-        if !changed {
-            break;
-        }
-    }
     let entry = c
         .site_pages
         .first()
         .and_then(|p| p["url"].as_str())
         .is_some_and(|u| norm(u) == norm(url));
-    if has(sources, "entry") || entry {
+    if has_source(sources, "entry") || entry {
         return pass(id, "Crawl entry point", json!({"discoverySources":sources}));
     }
-    if !has(sources, "link") {
+    if !has_source(sources, "link") {
         let via: Vec<_> = [
             ("canonical", "a canonical tag"),
             ("redirect", "a redirect"),
             ("sitemap", "the XML sitemap"),
         ]
         .iter()
-        .filter(|(s, _)| has(sources, s))
+        .filter(|(s, _)| has_source(sources, s))
         .map(|(_, s)| *s)
         .collect();
         return fail(
@@ -3741,9 +3791,14 @@ fn isolated_result(c: &Context) -> Value {
             json!({"isolationKind":"no-inbound-links","discoverySources":sources,"foundVia":via,"impact":"Without internal anchor links, search engines may never discover this page, and it receives no internal link equity.","recommendation":"Link to this page from ordinary anchors on relevant, indexable pages; do not rely on canonicals, redirects or the sitemap for discovery."}),
         );
     }
-    let linkers = inbound(c, url);
+    let linkers = links.inbound(url);
     if linkers.is_empty() {
-        return not_measured(id,"Discovery records show an inbound link but the link graph has none - the records disagree",json!({"discoverySources":sources}),"could-not-verify");
+        return not_measured(
+            id,
+            "Discovery records show an inbound link but the link graph has none - the records disagree",
+            json!({"discoverySources":sources}),
+            "could-not-verify",
+        );
     }
     if linkers
         .iter()
@@ -3763,7 +3818,10 @@ fn isolated_result(c: &Context) -> Value {
             json!({"isolationKind":"noindex-follow-only","discoverySources":sources,"inboundLinkers":linkers,"impact":"Once the noindex linking pages drop out of the index, search engines lose the only path to this URL.","recommendation":"Link to this page from at least one indexable page so the discovery path survives."}),
         );
     }
-    if linkers.iter().all(|u| isolated.contains(&resource_key(u))) {
+    if linkers
+        .iter()
+        .all(|u| links.isolated.contains(&resource_key(u)))
+    {
         return fail(
             id,
             format!(
@@ -4145,12 +4203,12 @@ mod tests {
         ]
         .into();
         let mut o = vec![];
-        crawl_cross(&c, &mut o);
+        crawl_cross(&c, &crawl_links(&c), &mut o);
         assert_eq!(get(&o, "crawl-canonical-loop")["status"], "fail");
         assert_eq!(get(&o, "crawl-canonical-chain")["status"], "pass");
         std::sync::Arc::make_mut(&mut c.site_pages).pop();
         let mut o = vec![];
-        crawl_cross(&c, &mut o);
+        crawl_cross(&c, &crawl_links(&c), &mut o);
         assert_eq!(get(&o, "crawl-canonical-loop")["status"], "not-measured");
     }
     #[test]
@@ -4261,11 +4319,57 @@ mod tests {
             json!({"url":"https://example.com/isolated","html":"<a href='/target'>Target</a>","discoverySources":["canonical"]}),
             json!({"url":"https://example.com/target","html":"","discoverySources":["link"]}),
         ].into();
-        let r = isolated_result(&c);
+        c.crawl_links = Some(Arc::new(CrawlLinksCache::new(&c.site_pages)));
+        let cached = crawl_links(&c);
+        assert!(Arc::ptr_eq(&cached, &crawl_links(&c)));
+        let r = isolated_result(&c, &cached);
         assert_eq!(r["status"], "fail");
         assert_eq!(r["details"]["isolationKind"], "isolated-linkers-only");
         std::sync::Arc::make_mut(&mut c.site_pages)[0]["html"] =
             json!("<a href='/target'>Target</a>");
-        assert_eq!(isolated_result(&c)["status"], "pass");
+        assert_eq!(isolated_result(&c, &crawl_links(&c))["status"], "pass");
+    }
+
+    #[test]
+    fn crawl_link_graph_is_shared_and_preserves_inbound_evidence() {
+        let inventory = Arc::new(vec![
+            json!({"url":"https://example.com/","html":"<a href='/p'>Page</a><a href='/%70#section'>Also page</a>","discoverySources":["entry"]}),
+            json!({"url":"https://example.com/hidden","html":"<meta name=robots content=nofollow><a href='/p'>Page</a>"}),
+            json!({"url":"https://example.com/error","html":"<a href='/p'>Page</a>","statusCode":404}),
+            json!({"url":"https://example.com/a","html":"<a href='/p' rel='nofollow noreferrer'>Ignored</a><a href='/%70'>Page</a>"}),
+            json!({"url":"https://example.com/p","html":"<a href='/p#section'>Self</a>","discoverySources":["link"]}),
+        ]);
+        let cache = Arc::new(CrawlLinksCache::new(&inventory));
+        let mut entry = Context::from_html("https://example.com/", "");
+        let mut page = Context::from_html("https://example.com/p", "");
+        for context in [&mut entry, &mut page] {
+            context.site_pages = Arc::clone(&inventory);
+            context.crawl_links = Some(Arc::clone(&cache));
+        }
+        let links = crawl_links(&entry);
+        assert!(Arc::ptr_eq(&links, &crawl_links(&page)));
+        assert_eq!(
+            links.inbound("https://example.com/%70#other"),
+            ["https://example.com/", "https://example.com/a"]
+        );
+        let result = isolated_result(&page, &links);
+        assert_eq!(result["status"], "pass");
+        assert_eq!(result["details"]["inboundLinkerCount"], 2);
+    }
+
+    #[test]
+    fn crawl_link_graph_propagates_isolation_in_any_inventory_order() {
+        let graph = CrawlLinks::from_inventory(&[
+            json!({"url":"https://example.com/","html":"<title>Entry</title>","discoverySources":["entry"]}),
+            json!({"url":"https://example.com/last","html":"<title>Last</title>","discoverySources":["link"]}),
+            json!({"url":"https://example.com/middle","html":"<a href='/last'>Last</a>","discoverySources":["link"]}),
+            json!({"url":"https://example.com/first","html":"<a href='/middle'>Middle</a>","discoverySources":["sitemap"]}),
+        ]);
+        assert_eq!(
+            graph.isolated,
+            ["first", "middle", "last"]
+                .map(|path| format!("https://example.com/{path}"))
+                .into()
+        );
     }
 }
