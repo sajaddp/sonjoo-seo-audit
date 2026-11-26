@@ -22,7 +22,10 @@
   link, a broken reference, and an HTML fallback as different outcomes. Keep the
   check informational and outside the audit score.
 - [ ] Add a fix queue ordered by severity, affected URL count, and estimated
-  effect on the audit score. Show why each issue appears in its position.
+  effect on the audit score. Show why each issue appears in its position. Break
+  down lost points by category and explain when a score cap limits the benefit
+  of a fix. Let users copy a brief for a developer with affected URLs, evidence,
+  and the suggested fix.
 - [ ] Verify the URL-to-report workflow with Playwright and a local fixture.
   Assert the E-E-A-T, AEO, and GEO states, affected URLs, severity, and evidence,
   then compare the corresponding HTML and JSON exports with the dashboard.
@@ -49,6 +52,19 @@
 - [ ] Add a before-and-after crawl view for two saved runs. Show added and removed
   URLs and changes in status, canonical, indexability, and inbound links. Flag
   scope or crawl settings that differ between runs.
+
+## P1 — Dashboard workflows
+
+- [ ] Show a score history chart per domain and a dashboard comparison for two
+  saved audits. Reuse the existing trend and comparison APIs. Show changed
+  category scores, improved and regressed rules, and differences in how the
+  audits were measured.
+- [ ] Add an expandable group of advanced run settings in the dashboard.
+  Include crawl concurrency, time limit, mobile parity, and interaction
+  simulation where supported. Record the effective settings and restore them
+  when rerunning the audit.
+- [ ] Give findings stable links within a saved report. Opening a link should
+  expand and focus the relevant finding and make its evidence reachable.
 
 ## P2 — Opportunities for the local edition
 
@@ -81,3 +97,23 @@
 - [ ] Support large, resumable crawls with a disk-backed frontier. Verify a local
   crawl above 1,000 URLs can stop and resume without losing completed URLs or
   duplicating requests for completed pages.
+- [ ] Add light and dark dashboard themes with a system preference default and
+  a manual override. Check contrast and keyboard focus in both themes.
+
+## P2 — Distribution, documentation, and integrations
+
+- [ ] Publish prebuilt Sonjoo binaries for supported operating systems. Provide
+  versioned downloads, checksums, and installation instructions. Verify that
+  each binary can start the dashboard on a clean system without a Rust toolchain.
+- [ ] Add a desktop launcher that opens the local dashboard and manages the
+  Sonjoo process. Keep audit history shared with the CLI.
+- [ ] Document configuration, exports, CI gates, the local HTTP API, and
+  troubleshooting with runnable examples. Identify supported Rust library
+  entry points and show how to run an audit and read findings from JavaScript
+  or TypeScript through the local API.
+- [ ] Write a shared Sonjoo audit workflow for agent skills. Cover starting an
+  audit with the CLI or MCP, interpreting coverage, and citing findings with
+  affected URLs and evidence.
+- [ ] Package and test the Sonjoo audit skill for **Codex**.
+- [ ] Package and test the Sonjoo audit skill for **Claude Code**.
+- [ ] Package and test the Sonjoo audit skill for **Google Antigravity**.
