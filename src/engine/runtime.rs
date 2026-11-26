@@ -1,4 +1,6 @@
 use super::*;
+#[path = "aeo.rs"]
+mod aeo;
 use crate::context::TransportOptions;
 use std::time::{Duration, Instant};
 
@@ -484,9 +486,7 @@ pub fn analyze_contexts_configured(
         .filter(|c| {
             opts.crawl
                 || metadata.iter().any(|m| {
-                    m["category"] == c["id"]
-                        && active_ids.contains(m["id"].as_str().unwrap())
-                        && m["advisory"] != true
+                    m["category"] == c["id"] && active_ids.contains(m["id"].as_str().unwrap())
                 })
         })
         .collect::<Vec<_>>();
@@ -537,15 +537,20 @@ pub fn analyze_contexts_configured(
             )
         })
         .collect::<Vec<_>>();
-    let sum = cats
-        .iter()
-        .zip(&results)
-        .map(|(c, r)| c["weight"].as_f64().unwrap() * r["score"].as_f64().unwrap())
-        .sum::<f64>();
-    let weights = cats
-        .iter()
-        .map(|c| c["weight"].as_f64().unwrap())
-        .sum::<f64>();
+    let scored = cats.iter().zip(&results).filter(|(category, _)| {
+        metadata.iter().any(|rule| {
+            rule["category"] == category["id"]
+                && rule["advisory"] != true
+                && active_ids.contains(rule["id"].as_str().unwrap())
+        })
+    });
+    let (sum, weights) = scored.fold((0., 0.), |(sum, weights), (c, r)| {
+        let weight = c["weight"].as_f64().unwrap();
+        (
+            sum + weight * r["score"].as_f64().unwrap(),
+            weights + weight,
+        )
+    });
     let covered = if opts.crawl && !page_records.is_empty() {
         page_records
             .iter()
@@ -594,6 +599,15 @@ pub fn analyze_contexts_configured(
         }
         result["extras"]["custom"] = custom.results();
     }
+    if let Some(question) = opts.question.as_deref() {
+        let entry = pages.iter().find(|page| {
+            page.url == url
+                || page_records
+                    .iter()
+                    .any(|record| record["url"] == page.url.as_str() && record["depth"] == 0)
+        });
+        result["extras"]["aeo"] = aeo::assess(question, &opts.url, entry);
+    }
     for (key, setting, effective, ceil) in [
         ("maxPages", "max_pages", opts.max_pages as f64, true),
         ("concurrency", "concurrency", opts.concurrency as f64, true),
@@ -640,6 +654,8 @@ pub fn analyze_contexts_configured(
     }) {
         apply_caps(&mut result, start, opts);
     }
+    result["ruleCoverage"] =
+        crate::reports::summary::rule_coverage(&result, metadata.len(), Some(active_ids.len()));
     Ok(result)
 }
 

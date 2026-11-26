@@ -4,6 +4,7 @@ use anyhow::{bail, Result};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
+pub(crate) mod summary;
 
 fn s<'a>(v: &'a Value, key: &str) -> &'a str {
     v.get(key).and_then(Value::as_str).unwrap_or("")
@@ -116,7 +117,7 @@ fn category_name(id: &str) -> &str {
         "a11y" => "Accessibility",
         "content" => "Content",
         "social" => "Social",
-        "eeat" => "E-E-A-T",
+        "eeat" => "E-E-A-T Signals",
         "url" => "URL Structure",
         "mobile" => "Mobile",
         "i18n" => "Internationalization",
@@ -124,7 +125,7 @@ fn category_name(id: &str) -> &str {
         "js" => "JavaScript Rendering",
         "redirect" => "Redirects",
         "htmlval" => "HTML Validation",
-        "geo" => "AI/GEO Readiness",
+        "geo" => "AI Search Readiness (GEO)",
         _ => id,
     }
 }
@@ -521,6 +522,17 @@ fn markdown_report(result: &Value) -> String {
     if let Some(c) = coverage(result) {
         lines.extend([format!("> {c}"), String::new()]);
     }
+    for (title, section) in summary::sections(result, usize::MAX) {
+        lines.extend([format!("## {title}"), String::new()]);
+        lines.extend(section.iter().map(|line| format!("- {}", markdown(line))));
+        lines.push(String::new());
+    }
+    let evidence = summary::focus_evidence(result, usize::MAX);
+    if !evidence.is_empty() {
+        lines.extend(["## E-E-A-T and GEO evidence".into(), String::new()]);
+        lines.extend(evidence.iter().map(|line| format!("- {}", markdown(line))));
+        lines.push(String::new());
+    }
     let findings = findings(result, false);
     for (st, heading, singular, plural, icon, label) in [
         (
@@ -680,6 +692,20 @@ fn llm_report_with_limit(result: &Value, max_issues: usize) -> String {
             xml(&clean(text, true))
         )
     };
+    for (title, lines) in summary::sections(result, max_issues) {
+        out += &format!(
+            "<report-section name=\"{}\">{}</report-section>",
+            xml(title),
+            untrusted(&lines.join("\n"))
+        );
+    }
+    let evidence = summary::focus_evidence(result, max_issues);
+    if !evidence.is_empty() {
+        out += &format!(
+            "<focus-evidence>{}</focus-evidence>",
+            untrusted(&evidence.join("\n"))
+        );
+    }
     if !ranked.is_empty() && max_issues > 0 {
         let count = ranked.len().min(max_issues);
         out += &format!(
@@ -957,6 +983,15 @@ fn console_report(result: &Value) -> String {
     if let Some(c) = coverage(&result) {
         lines.push(format!("  {c}"));
     }
+    for (title, section) in summary::sections(&result, usize::MAX) {
+        lines.extend([String::new(), title.into()]);
+        lines.extend(section.iter().map(|line| format!("  {line}")));
+    }
+    let evidence = summary::focus_evidence(&result, usize::MAX);
+    if !evidence.is_empty() {
+        lines.extend([String::new(), "E-E-A-T and GEO evidence".into()]);
+        lines.extend(evidence);
+    }
     if let Some(caps) = result["waivedCaps"].as_array() {
         lines.push("  Waived for staging, would cap the score in production:".into());
         for c in caps {
@@ -1216,6 +1251,7 @@ fn html_report(result: &Value) -> String {
     for row in groups
         .iter()
         .flat_map(|category| array(category, "results"))
+        .filter(|row| row["advisory"] != true || row["status"] == "not-measured")
     {
         let rank = severity(s(row, "status"));
         rules
@@ -1299,7 +1335,39 @@ footer{{border-block-start:1px solid #d9e1ef;padding-block:1rem;color:#4d5b76}}
                 .map_or_else(|| category_name(id), |item| s(item, "name"))
         })
         .collect::<Vec<_>>();
-    html.push_str("</header><main><section><h2>Findings</h2>");
+    html.push_str("</header><main>");
+    for (title, lines) in summary::sections(result, usize::MAX) {
+        let _ = write!(html, "<section><h2>{}</h2><ul>", xml(title));
+        for line in lines {
+            let _ = write!(html, "<li>{}</li>", xml(&line));
+        }
+        html.push_str("</ul></section>");
+    }
+    let queue = array(&result["reportSummary"], "fixQueue");
+    if !queue.is_empty() {
+        let mut pages: HashMap<&str, Vec<&Value>> = HashMap::new();
+        for row in array(result, "categoryResults")
+            .iter()
+            .flat_map(|c| array(c, "results"))
+        {
+            if matches!(s(row, "status"), "fail" | "warn") && row["advisory"] != true {
+                pages.entry(s(row, "ruleId")).or_default().push(row);
+            }
+        }
+        html.push_str("<section><details><summary>Developer briefs</summary>");
+        for row in queue {
+            let id = s(row, "ruleId");
+            let matching = pages.get(id).map(Vec::as_slice).unwrap_or_default();
+            let _ = write!(
+                html,
+                "<details><summary>{}</summary><pre tabindex=\"0\">{}</pre></details>",
+                xml(s(row, "ruleName")),
+                xml(&summary::brief_text(result, row, matching))
+            );
+        }
+        html.push_str("</details></section>");
+    }
+    html.push_str("<section><h2>Findings</h2>");
     if names.is_empty() {
         html.push_str("<p>There are no findings in this report.</p>");
     } else {
@@ -1330,6 +1398,9 @@ footer{{border-block-start:1px solid #d9e1ef;padding-block:1rem;color:#4d5b76}}
                 .unwrap_or_else(|| rule_metadata(id, "name"));
             let name = if name.is_empty() { id } else { name };
             let (class, label) = match s(row, "status") {
+                _ if row["advisory"] == true && row["status"] != "not-measured" => {
+                    ("unmeasured", "Advisory")
+                }
                 "fail" => ("fail", "Failed"),
                 "warn" => ("warn", "Warning"),
                 "pass" => ("pass", "Passed"),
@@ -1337,7 +1408,9 @@ footer{{border-block-start:1px solid #d9e1ef;padding-block:1rem;color:#4d5b76}}
             };
             let _ = write!(
                 html,
-                "<li><details><summary><strong class=\"tag {class}\">{label}</strong> {}</summary><p>{}</p>",
+                "<li data-rule-id=\"{}\" data-page-url=\"{}\"><details><summary><strong class=\"tag {class}\">{label}</strong> {}</summary><p>{}</p>",
+                xml(id),
+                xml(s(&row["details"], "pageUrl")),
                 xml(name),
                 xml(s(row, "message"))
             );
@@ -1356,6 +1429,14 @@ footer{{border-block-start:1px solid #d9e1ef;padding-block:1rem;color:#4d5b76}}
                 );
             }
             if let Some(details) = row.get("details").filter(|details| !details.is_null()) {
+                let lines = summary::evidence_lines(details);
+                if !lines.is_empty() {
+                    html.push_str("<details><summary>Page evidence</summary><ul>");
+                    for line in lines {
+                        let _ = write!(html, "<li>{}</li>", xml(&line));
+                    }
+                    html.push_str("</ul></details>");
+                }
                 let _ = write!(html, "<details><summary>Technical evidence</summary><pre tabindex=\"0\" aria-label=\"Technical evidence\">{}</pre></details>", xml(&format!("{details:#}")));
             }
             html.push_str("</details></li>");
@@ -1379,13 +1460,21 @@ footer{{border-block-start:1px solid #d9e1ef;padding-block:1rem;color:#4d5b76}}
 }
 
 pub fn render(result: &Value, format: &str) -> Result<String> {
+    render_owned(result.clone(), format)
+}
+
+fn render_owned(mut report: Value, format: &str) -> Result<String> {
+    let wrapped = report["result"]["categoryResults"].is_array();
+    let audit = if wrapped {
+        &mut report["result"]
+    } else {
+        &mut report
+    };
+    summary::prepare(audit);
     if format == "json" {
-        return Ok(serde_json::to_string_pretty(result)?);
+        return Ok(serde_json::to_string_pretty(&report)?);
     }
-    let result = result
-        .get("result")
-        .filter(|v| v.get("categoryResults").is_some())
-        .unwrap_or(result);
+    let result = &*audit;
     if result
         .get("categoryResults")
         .and_then(Value::as_array)
@@ -1412,10 +1501,23 @@ mod tests {
     #[test]
     fn json_preserves_evidence_and_unmeasured() {
         let f = fixture();
+        let output = serde_json::from_str::<Value>(&render(&f, "json").unwrap()).unwrap();
+        assert_eq!(output["ruleCoverage"]["measuredResults"], 2);
+        assert_eq!(output["ruleCoverage"]["notMeasuredResults"], 1);
         assert_eq!(
-            serde_json::from_str::<Value>(&render(&f, "json").unwrap()).unwrap(),
-            f
+            output["reportSummary"]["focusAreas"]
+                .as_array()
+                .unwrap()
+                .len(),
+            2
         );
+        assert_eq!(
+            output["reportSummary"]["fixQueue"][0]["ruleId"],
+            "core-title-present"
+        );
+        for (key, expected) in f.as_object().unwrap() {
+            assert_eq!(&output[key], expected);
+        }
     }
     #[test]
     fn report_formats_keep_not_measured_separate() {
@@ -1432,6 +1534,9 @@ mod tests {
         let llm = render(&f, "llm").unwrap();
         assert!(llm.contains("<not-measured>core-title-unique</not-measured>"));
         assert!(!llm.contains("<passed>core-title-unique"));
+        let limited = render_llm_limited(&f, 0).unwrap();
+        assert!(limited.contains("1 more fixes in the full report."));
+        assert!(!limited.contains("<issues "));
     }
     #[test]
     fn consistent_grade_boundaries() {
@@ -1539,7 +1644,9 @@ pub fn render_llm_limited(result: &Value, max_findings: usize) -> Result<String>
     if !result["categoryResults"].is_array() {
         bail!("Report input must contain categoryResults");
     }
-    Ok(llm_report_with_limit(result, max_findings))
+    let mut presentation = result.clone();
+    summary::prepare(&mut presentation);
+    Ok(llm_report_with_limit(&presentation, max_findings))
 }
 /// Source live objects retain explicit undefined keys which serialized JSON omits.
 pub fn render_live(result: &Value, format: &str) -> Result<String> {
@@ -1582,7 +1689,7 @@ pub fn render_live(result: &Value, format: &str) -> Result<String> {
             }
         }
     }
-    render(&presentation, format)
+    render_owned(presentation, format)
 }
 struct ExternalTarget {
     url: String,

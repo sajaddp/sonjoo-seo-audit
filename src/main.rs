@@ -45,6 +45,9 @@ impl Format {
 #[derive(Args)]
 struct AuditArgs {
     url: String,
+    /// Check whether the entry page answers a visitor's question.
+    #[arg(long)]
+    question: Option<String>,
     #[arg(short = 'c', long, value_delimiter = ',')]
     categories: Vec<String>,
     #[arg(short = 'f', long, value_enum)]
@@ -544,6 +547,7 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
             let mut config = loaded.config;
             config["_runtime"]["cliProgress"] = json!(true);
             let mut opts = audit_options(a.url, &config);
+            opts.question = a.question.map(|q| q.trim().to_owned());
             opts.crawl = a.crawl;
             opts.categories = cats;
             let (measure, mobile, simulate) =
@@ -1478,7 +1482,7 @@ fn report_command(
         return Ok(0);
     }
     let id = query.unwrap();
-    let detail = store.detail(&id).or_else(|_| {
+    let detail = store.report(&id).or_else(|_| {
         if !id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') {
             bail!("invalid report id")
         }
@@ -1494,11 +1498,14 @@ fn report_command(
     if format == "json" {
         println!(
             "{}",
-            serde_json::to_string_pretty(if detail["legacy"] == true {
-                &detail["result"]
-            } else {
-                &detail
-            })?
+            sonjoo::reports::render(
+                if detail["legacy"] == true {
+                    &detail["result"]
+                } else {
+                    &detail
+                },
+                "json"
+            )?
         )
     } else {
         emit(&detail["result"], "console", None, false)?;

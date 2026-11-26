@@ -220,6 +220,12 @@ impl Store {
         Ok(out)
     }
     pub fn detail(&self, id: &str) -> Result<Value> {
+        self.audit_detail(id, true)
+    }
+    pub fn report(&self, id: &str) -> Result<Value> {
+        self.audit_detail(id, false)
+    }
+    fn audit_detail(&self, id: &str, aggregate: bool) -> Result<Value> {
         let raw = self.raw(id)?;
         let summaries = self.list(None, i64::MAX as usize, 0)?;
         let mut meta = summaries
@@ -234,7 +240,10 @@ impl Store {
                 .sum::<usize>())
             .unwrap_or(0));
         meta["run"] = raw["run"].clone();
-        let mut value = detail(raw, meta);
+        let mut value = audit_data(raw, meta, aggregate);
+        if !aggregate {
+            return Ok(value);
+        }
         let result = value["result"]
             .as_object_mut()
             .expect("audit result object");
@@ -347,7 +356,10 @@ fn rank(status: &str) -> u8 {
         _ => 0,
     }
 }
-pub fn detail(mut raw: Value, meta: Value) -> Value {
+pub fn detail(raw: Value, meta: Value) -> Value {
+    audit_data(raw, meta, true)
+}
+fn audit_data(mut raw: Value, meta: Value, aggregate: bool) -> Value {
     let metadata = registry()
         .into_iter()
         .map(|m| (m["id"].as_str().unwrap().to_string(), m))
@@ -361,7 +373,9 @@ pub fn detail(mut raw: Value, meta: Value) -> Value {
             )
         })
         .collect::<HashMap<_, _>>();
-    if let Some(cats) = raw["categoryResults"].as_array_mut() {
+    if aggregate {
+        crate::reports::summary::prepare(&mut raw);
+        let cats = raw["categoryResults"].as_array_mut().unwrap();
         let total_cat_weight = cats
             .iter()
             .map(|c| {
@@ -416,14 +430,24 @@ pub fn detail(mut raw: Value, meta: Value) -> Value {
                 worst["points"]=json!(if denom>0.&&total_cat_weight>0.&&worst["advisory"]!=true{weight*(failed as f64*100.+(affected-failed)as f64*50.)/denom*(cw/total_cat_weight)}else{0.});
                 worst["totalPages"]=json!(rs.len());worst["measuredPages"]=json!(measured.len());worst["affectedPages"]=json!(affected);worst["failedPages"]=json!(failed);worst["notMeasured"]=json!(measured.is_empty());
                 let mut samples=rs.iter().collect::<Vec<_>>();samples.sort_by_key(|r|std::cmp::Reverse(rank(r["status"].as_str().unwrap_or(""))));
-                worst["samplePages"]=json!(samples.into_iter().take(5).map(|r|json!({"pageUrl":r["details"]["pageUrl"],"status":r["status"],"message":r["message"]})).collect::<Vec<_>>());
+                worst["samplePages"]=json!(samples.into_iter().take(5).map(|r|{
+                    let details=&r["details"];
+                    let mut sample=json!({"pageUrl":details["pageUrl"],"status":r["status"],"message":r["message"]});
+                    if ["pageType","access","direct"].iter().any(|key| details.get(key).is_some()) {
+                        sample["details"]=details.clone();
+                    }
+                    if r["advisory"]==true {
+                        sample["advisory"]=json!(true);
+                    }
+                    sample
+                }).collect::<Vec<_>>());
                 worst
             }).collect::<Vec<_>>();
             c["results"] = json!(summaries);
             c.as_object_mut().unwrap().remove("advisoryCount");
         }
+        raw["coverage"]["detail"] = json!("aggregated");
     }
-    raw["coverage"]["detail"] = json!("aggregated");
     let selected = raw["categoryResults"]
         .as_array()
         .unwrap()
@@ -820,7 +844,7 @@ fn scrub_url(raw: &str) -> String {
 fn stored_extras(result: &Value) -> Value {
     let mut out = result["extras"].as_object().cloned().unwrap_or_default();
     out.remove("linkScores");
-    for key in ["scoreCap", "waivedCaps"] {
+    for key in ["scoreCap", "waivedCaps", "ruleCoverage"] {
         if let Some(v) = result.get(key) {
             out.insert(key.into(), v.clone());
         }
@@ -1035,7 +1059,7 @@ fn hydrate_reference(c: &Connection, id: &str) -> Result<Value> {
     }
     if let Some(extras) = extras {
         result["extras"] = serde_json::from_str::<Value>(&extras)?;
-        for key in ["scoreCap", "waivedCaps"] {
+        for key in ["scoreCap", "waivedCaps", "ruleCoverage"] {
             if let Some(v) = result["extras"].get(key) {
                 result[key] = v.clone();
             }

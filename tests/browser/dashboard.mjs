@@ -18,15 +18,17 @@ try {
   page.on('pageerror', (error) => errors.push(error.message));
   page.setDefaultTimeout(15000);
 
-  async function audit(save) {
+  async function audit(save, address = target, question = '', limit = 1) {
     await page.getByRole('link', { name: 'New audit' }).click();
-    await page.getByLabel('Website URL').fill(target);
-    await page.getByRole('checkbox', { name: 'Crawl linked pages' }).uncheck();
+    await page.getByLabel('Website URL').fill(address);
+    await page.getByLabel('AEO question').fill(question);
+    await page.getByRole('checkbox', { name: 'Crawl linked pages' }).setChecked(limit > 1);
+    if (limit > 1) await page.getByRole('spinbutton', { name: 'Page limit' }).fill(String(limit));
     await page.getByRole('checkbox', { name: 'Save to history' }).setChecked(save);
     await page.getByRole('button', { name: 'Run audit' }).click();
     await page.waitForURL(save ? '**/audits/*' : '**/runs/*', { timeout: 30000 });
     await page.getByRole('heading', { name: 'Audit report' }).waitFor();
-    assert.match(await page.locator('#report-url').innerText(), /127\.0\.0\.1/);
+    assert.equal(await page.locator('#report-url').innerText(), address);
     assert.match(await page.locator('#score').innerText(), /^\d+ \/ 100$/);
     const credit = page.getByRole('link', { name: 'Created by Sajad Dehshiri' });
     assert.equal(await credit.getAttribute('href'), 'https://sajaddehshiri.ir/');
@@ -129,8 +131,125 @@ try {
   await page.getByRole('heading', { name: 'Report unavailable' }).waitFor();
   await page.getByRole('link', { name: 'Open saved reports' }).click();
   await page.getByRole('heading', { name: 'Audit history' }).waitFor();
+
+  const article = new URL('/answers', target).href;
+  const product = new URL('/answers/plan', target).href;
+  const question = 'What is the return window?';
+  const auditUrl = await audit(true, article, question, 2);
+  const auditPath = '/api' + new URL(auditUrl).pathname;
+  const dashboard = (await (await page.request.get(base + auditPath)).json()).result;
+  const raw = (await (await page.request.get(base + auditPath + '/export?format=json')).json()).result;
+  const aeo = raw.extras.aeo;
+  assert.equal(aeo.state, 'answer-found');
+  assert.equal(aeo.question, question);
+  assert.equal(aeo.evidenceUrl, article);
+  assert.match(aeo.passage, /^The return window is 30 days from delivery\./);
+  assert.equal(aeo.sources[0].url, article + '#returns-policy');
+  assert.equal(await page.locator('#aeo-result blockquote').innerText(), aeo.passage);
+  assert.deepEqual(dashboard.ruleCoverage, raw.ruleCoverage);
+  assert.deepEqual(dashboard.reportSummary, raw.reportSummary);
+  assert.match(await page.locator('#rule-coverage').innerText(), /398 catalog rules · 398 selected/);
+  assert.match(await page.locator('#unmeasured-reasons').innerText(), /manual-review/);
+  await page.getByLabel('Search findings').fill('EEAT');
+  assert.match(await page.locator('#findings').innerText(), /E-E-A-T Signals/);
+  await page.getByLabel('Search findings').fill('AI Search Readiness (GEO)');
+  assert.match(await page.locator('#findings').innerText(), /AI Search Readiness \(GEO\)/);
+  await page.getByLabel('Search findings').fill('');
+
+  const rules = raw.categoryResults.flatMap((category) => category.results);
+  const rule = (id, url) => rules.find((row) => row.ruleId === id && row.details?.pageUrl === url);
+  assert.equal(rule('eeat-author-byline', article).status, 'pass');
+  assert.match(rule('eeat-author-byline', article).details.signals.join(), /Rana Example/);
+  assert.equal(rule('eeat-author-byline', product).reason, 'not-applicable');
+  assert.equal(rule('eeat-author-expertise', article).reason, 'manual-review');
+  assert.equal(rule('eeat-citations', article).reason, 'manual-review');
+  assert.equal(rule('eeat-content-dates', article).details.signals[0].value, '2026-01-01');
+  await page.getByLabel('Category', { exact: true }).selectOption('eeat');
+  await page.getByLabel('Status', { exact: true }).selectOption('all');
+  for (const [term, evidence] of [
+    ['author expertise', 'Manual review'],
+    ['author byline', 'Rana Example'],
+    ['content dates', '2026-01-01'],
+  ]) {
+    await page.getByLabel('Search findings').fill(term);
+    await page.locator('.finding > summary').first().click();
+    await page.locator('.finding-content').getByText(evidence, { exact: false }).first().waitFor();
+  }
+  const access = (url, token) => rule('geo-ai-bot-access', url).details.access.find((row) => row.token === token);
+  assert.equal(access(article, 'OAI-SearchBot').directive, 'Allow: /%61nswers$');
+  assert.equal(access(article, 'OAI-SearchBot').state, 'allowed');
+  assert.equal(access(article, 'GPTBot').directive, 'Disallow: /answers$');
+  assert.equal(access(article, 'GPTBot').purpose, 'training');
+  assert.equal(access(article, 'Googlebot').state, 'allowed');
+  assert.equal(access(article, 'Google-Extended').state, 'blocked');
+  assert.equal(access(product, 'Googlebot').directive, 'Disallow: /answers/plan');
+  const geoPages = await (await page.request.get(base + auditPath + '/rules/geo-ai-bot-access/pages')).json();
+  for (const row of geoPages.pages) {
+    assert.deepEqual(row.details.access, rule('geo-ai-bot-access', row.pageUrl).details.access);
+  }
+  assert.equal(rule('geo-llms-txt', article).details.direct.state, 'valid');
+  assert.equal(rule('geo-llms-txt', article).details.referenceCount, 0);
+  assert.equal(rule('geo-llms-txt', article).advisory, true);
+  assert.deepEqual(rule('geo-llms-txt', product).details.references.map((ref) => ref.state), ['missing', 'html-fallback']);
+  await page.locator('#fix-queue > summary').click();
+  assert.equal(await page.locator('#fix-cap').isVisible(), true);
+  const queue = raw.reportSummary.fixQueue;
+  assert(queue.length > 0);
+  assert(queue.every((fix) => fix.ruleId !== 'geo-llms-txt' && fix.recommendation));
+  const priority = (row) => [row.status === 'fail' ? 1 : 0, row.affectedUrls, row.estimatedPoints];
+  const sorted = [...queue].sort((a, b) => {
+    const left = priority(a);
+    const right = priority(b);
+    return right[0] - left[0] || right[1] - left[1] || right[2] - left[2];
+  });
+  assert.deepEqual(queue, sorted);
+  const geoFix = queue.find((fix) => fix.ruleId === 'geo-ai-bot-access');
+  assert.equal(geoFix.status, 'warn');
+  assert.equal(geoFix.affectedUrls, 1);
+  assert.deepEqual(
+    await page.locator('#fix-items > li').evaluateAll((items) => items.map((item) => item.dataset.ruleId)),
+    queue.map((fix) => fix.ruleId),
+  );
+  await page.locator('#fix-items li').first().locator('summary').click();
+  await page.getByRole('button', { name: 'Copy developer brief' }).first().click();
+  await page.locator('#fix-items li').first().locator('pre').waitFor();
+  assert.match(await page.locator('#fix-items li').first().locator('pre').innerText(), /Affected URLs and evidence\nhttps?:\/\//);
+  await page.getByLabel('Category', { exact: true }).selectOption('geo');
+  await page.getByLabel('Search findings').fill('AI bot access');
+  await page.locator('.finding > summary').first().click();
+  await page.getByText('Crawler access by provider', { exact: true }).first().click();
+  await page.getByText('Disallow: /answers/plan', { exact: false }).first().waitFor();
+
+  const html = await (await page.request.get(base + auditPath + '/export?format=html')).text();
+  const offline = await context.newPage();
+  await offline.setContent(html);
+  await offline.getByRole('heading', { name: 'AEO assessment' }).waitFor();
+  assert.match(await offline.locator('body').innerText(), /398 catalog rules · 398 selected/);
+  const counts = await page.locator('#rule-coverage').innerText();
+  assert((await offline.locator('body').innerText()).includes(counts));
+  assert.match(await offline.locator('body').innerText(), /The return window is 30 days from delivery\./);
+  const htmlGeo = offline.locator(`[data-rule-id="geo-ai-bot-access"][data-page-url="${product}"]`);
+  assert.match(await htmlGeo.textContent(), /Warning/);
+  assert.match(await htmlGeo.textContent(), /Googlebot \(google-search-crawl\) · blocked · Disallow: \/answers\/plan/);
+  const htmlAuthor = offline.locator(`[data-rule-id="eeat-author-expertise"][data-page-url="${article}"]`);
+  assert.match(await htmlAuthor.textContent(), /Manual review/);
+  assert.match(await offline.locator('body').innerText(), /A score cap is active/);
+  assert(await offline.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await offline.close();
+
+  await audit(false, article, 'What is the lunar weather schedule?');
+  assert.match(await page.locator('#aeo-result').innerText(), /Inconclusive/);
+  assert.match(await page.locator('#aeo-result').innerText(), /Missing terms/);
+  await audit(false, new URL('/empty', target).href, question);
+  assert.match(await page.locator('#aeo-result').innerText(), /Unavailable/);
+  await audit(false, article.replace('127.0.0.1', 'localhost'), question);
+  const fallbackPath = '/api' + new URL(page.url()).pathname + '/export?format=json';
+  const fallback = await (await page.request.get(base + fallbackPath)).json();
+  const llms = fallback.categoryResults.flatMap((category) => category.results)
+    .find((row) => row.ruleId === 'geo-llms-txt');
+  assert.equal(llms.details.direct.state, 'html-fallback');
   assert.deepEqual(errors, []);
-  console.log('Dashboard: crawl, report filters and page evidence, repeat settings, downloads, history and recovery passed at 320 px.');
+  console.log('Dashboard: crawl, filters, history, download and P0 E-E-A-T/AEO/GEO, coverage and evidence parity passed at 320 px.');
 } finally {
   await browser.close();
 }

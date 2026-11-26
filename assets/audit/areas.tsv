@@ -9,7 +9,7 @@ schema	Structured data	5
 a11y	Accessibility	7
 content	Page content	5
 social	Social previews	3
-eeat	Credibility signals	3
+eeat	E-E-A-T Signals	3
 url	URLs	3
 mobile	Mobile layout	2
 i18n	Language and locale	2
@@ -17,4 +17,4 @@ legal	Policy signals	1
 js	Rendered content	5
 redirect	Redirects	3
 htmlval	HTML structure	2
-geo	Machine-readable content	2
+geo	AI Search Readiness (GEO)	2

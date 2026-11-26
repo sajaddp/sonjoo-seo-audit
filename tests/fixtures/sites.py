@@ -9,6 +9,20 @@ COPY = ' '.join(['Search engines need accessible pages with clear titles, helpfu
 def page(port, path):
     origin=f'http://127.0.0.1:{port}'
     head=f'<meta charset="utf-8"><title>A Practical Guide to Website SEO Auditing</title><meta name="description" content="Learn how to audit a website with practical technical checks, clear evidence, accessible content, useful reports, and repeatable measurements for your next project."><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="canonical" href="{origin}{path}"><link rel="icon" href="/favicon.ico">'
+    if path == '/answers':
+        return f'''<!doctype html><html lang="en"><head>{head}
+        <meta name="robots" content="noindex"><meta property="og:type" content="article"></head>
+        <body><main><article><h1>Returns guide</h1><a href="/answers/plan">View the plan</a>
+        <p class="byline">Rana Example</p><time datetime="2026-01-01">January 1, 2026</time>
+        <h2>What is the return window?</h2>
+        <p>The return window is 30 days from delivery. See our <a href="#returns-policy">returns policy</a> for details.</p>
+        <h2 id="returns-policy">Policy details</h2><p>Keep your receipt for a return.</p>
+        </article></main></body></html>'''
+    if path == '/answers/plan':
+        return f'''<!doctype html><html lang="en"><head>{head}
+        <link rel="llms" href="/missing-llms.txt"><link rel="describedby" href="/fallback/llms.txt">
+        <script type="application/ld+json">{{"@context":"https://schema.org","@type":"Product","name":"Example plan"}}</script>
+        </head><body><main><h1>Example plan</h1><p>{COPY}</p><button>Add to Cart</button></main></body></html>'''
     if path == '/rich':
         import json
         schema=json.dumps({'@context':'https://schema.org','@type':'Article','headline':'A practical audit guide','author':{'@type':'Person','name':'Sajad Dehshiri'},'datePublished':'2026-01-01','image':origin+'/image.png'})
@@ -29,7 +43,16 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self, head=False):
         path=urlsplit(self.path).path
         status=200; content_type='text/html; charset=utf-8'; extra={}
-        if path == '/robots.txt': content_type='text/plain'; body=f'User-agent: *\nAllow: /\nSitemap: http://127.0.0.1:{self.server.server_port}/sitemap.xml\n'
+        if path == '/robots.txt':
+            content_type='text/plain'; body=f'User-agent: *\nAllow: /\nSitemap: http://127.0.0.1:{self.server.server_port}/sitemap.xml\n'
+            body += 'User-agent: OAI-SearchBot\nDisallow: /answers\nUser-agent: OAI-SearchBot\nAllow: /%61nswers$\n'
+            body += 'User-agent: GPTBot\nDisallow: /answers$\n'
+            body += 'User-agent: Googlebot\nDisallow: /answers/plan\n'
+            body += 'User-agent: Google-Extended\nDisallow: /answers$\n'
+        elif path == '/llms.txt' and not self.headers.get('Host', '').startswith('localhost:'):
+            content_type='text/plain; charset=utf-8'; body='# Example site\n\n> Site guide for agents\n'
+        elif path in ['/llms.txt', '/fallback/llms.txt']:
+            body='<!doctype html><html><body>HTML fallback</body></html>'
         elif path == '/sitemap.xml': content_type='application/xml'; body=f'<?xml version="1.0" encoding="utf-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>http://127.0.0.1:{self.server.server_port}/healthy</loc></url></urlset>'
         elif path == '/redirect': status=301; extra['Location']='/healthy'; body='Moved'
         elif path == '/crawl-redirect': status=302; extra['Location']='/crawl-branch/'; body='Moved'
@@ -39,7 +62,7 @@ class Handler(BaseHTTPRequestHandler):
             if not head:
                 sleep(.8)
             body=page(self.server.server_port,path)
-        elif path in ['/healthy','/broken','/empty','/noindex','/js-shell','/rich','/crawl','/']: body=page(self.server.server_port,path)
+        elif path in ['/healthy','/broken','/empty','/noindex','/js-shell','/rich','/crawl','/answers','/answers/plan','/']: body=page(self.server.server_port,path)
         elif path in ['/image.png', '/crawl-fixture.png']:
             import base64
             if head and path == '/crawl-fixture.png':

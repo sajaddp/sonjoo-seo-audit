@@ -25,6 +25,8 @@ pub(crate) fn readable_key(key: &str) -> String {
         .join(" ")
 }
 
+pub(crate) const SCORING_VERSION: u64 = 6;
+
 pub fn registry() -> Vec<Value> {
     static CATALOG: std::sync::OnceLock<Vec<Value>> = std::sync::OnceLock::new();
     CATALOG.get_or_init(|| {
@@ -72,6 +74,8 @@ pub fn now() -> String {
 #[serde(rename_all = "camelCase", default, deny_unknown_fields)]
 pub struct AuditOptions {
     pub url: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub question: Option<String>,
     pub crawl: bool,
     pub max_pages: usize,
     pub concurrency: usize,
@@ -90,6 +94,7 @@ impl Default for AuditOptions {
     fn default() -> Self {
         Self {
             url: String::new(),
+            question: None,
             crawl: false,
             max_pages: 10,
             concurrency: 3,
@@ -109,6 +114,13 @@ impl Default for AuditOptions {
 impl AuditOptions {
     pub fn validate(&self) -> Result<()> {
         validate_url(&self.url)?;
+        if self
+            .question
+            .as_ref()
+            .is_some_and(|q| q.trim().is_empty() || q.chars().count() > 500)
+        {
+            bail!("question must be between 1 and 500 characters");
+        }
         if !(1..=10000).contains(&self.max_pages) {
             bail!("maxPages must be between 1 and 10000");
         }
@@ -127,9 +139,12 @@ impl AuditOptions {
         Ok(())
     }
     pub fn profile(&self) -> Value {
-        let mut profile = json!({"crawl":self.crawl,"maxPages":if self.crawl{self.max_pages}else{1},"concurrency":if self.crawl{self.concurrency}else{1},"timeout":self.timeout,"measureCwv":self.measure_cwv,"mobile":self.mobile,"simulateInteraction":self.simulate_interaction,"categories":self.categories,"scoringVersion":5,"enableRules":["*"],"disableRules":[]});
+        let mut profile = json!({"crawl":self.crawl,"maxPages":if self.crawl{self.max_pages}else{1},"concurrency":if self.crawl{self.concurrency}else{1},"timeout":self.timeout,"measureCwv":self.measure_cwv,"mobile":self.mobile,"simulateInteraction":self.simulate_interaction,"categories":self.categories,"scoringVersion":SCORING_VERSION,"enableRules":["*"],"disableRules":[]});
         if self.staging {
             profile["staging"] = json!(true);
+        }
+        if let Some(question) = &self.question {
+            profile["question"] = json!(question);
         }
         profile
     }
@@ -213,7 +228,7 @@ fn run_rules(
                 json!({"event":"category-start","categoryId":id,"categoryName":category["name"]}),
             );
         }
-        if selected_rules.is_empty() || selected_rules.iter().all(|rule| rule["advisory"] == true) {
+        if selected_rules.is_empty() {
             continue;
         }
         let selected = [id.to_owned()];
@@ -487,16 +502,18 @@ mod tests {
             let a = run(false);
             let b = run(true);
             assert_eq!(a["overallScore"], b["overallScore"]);
-            assert_eq!(a["categoryResults"], b["categoryResults"]);
-            assert!(b["categoryResults"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .all(|c| c["results"]
+            let category = |audit: &Value, id: &str| {
+                audit["categoryResults"]
                     .as_array()
                     .unwrap()
                     .iter()
-                    .all(|r| r["ruleId"] != "core-canonical-fragment")));
+                    .find(|c| c["categoryId"] == id)
+                    .cloned()
+                    .unwrap()
+            };
+            assert_eq!(category(&a, "content"), category(&b, "content"));
+            assert_eq!(category(&b, "core")["results"][0]["advisory"], true);
+            assert_eq!(b["ruleCoverage"]["selectedRules"], 2);
         }
     }
     #[test]

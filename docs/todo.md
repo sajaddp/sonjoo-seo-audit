@@ -2,31 +2,31 @@
 
 ## P0 — Audit and reporting
 
-- [ ] Name the report sections **E-E-A-T Signals** and **AI Search Readiness (GEO)**.
+- [x] Name the report sections **E-E-A-T Signals** and **AI Search Readiness (GEO)**.
   Keep their existing category IDs. Make the full names and acronyms searchable,
   and show both sections in the summary even when they have no warnings.
-- [ ] Add a rule coverage summary to the CLI, dashboard, HTML, and JSON reports.
+- [x] Add a rule coverage summary to the CLI, dashboard, HTML, and JSON reports.
   Show catalog size, selected rules, measured results, advisory results, and
   reasons for unmeasured rules. Keep the counts consistent across formats.
-- [ ] Make E-E-A-T checks depend on page type. Show the URL and evidence for the
+- [x] Make E-E-A-T checks depend on page type. Show the URL and evidence for the
   author, credentials, sources, and publication dates where relevant. Mark
   expertise and source quality for manual review when the evidence is insufficient.
-- [ ] Add an **AEO** report for a user-supplied question and page. Quote the
+- [x] Add an **AEO** report for a user-supplied question and page. Quote the
   passage that answers the question and show any missing part or supporting
   source. Record an unavailable or inconclusive assessment explicitly.
-- [ ] Report GEO crawler access by provider and purpose. Show the matching
+- [x] Report GEO crawler access by provider and purpose. Show the matching
   `robots.txt` directive for each audited URL. Test independent controls for
   OpenAI search and training, and keep Google Search AI controls distinct from
   `Google-Extended`.
-- [ ] Validate `/llms.txt` with a direct request. Report a valid file without a page
+- [x] Validate `/llms.txt` with a direct request. Report a valid file without a page
   link, a broken reference, and an HTML fallback as different outcomes. Keep the
   check informational and outside the audit score.
-- [ ] Add a fix queue ordered by severity, affected URL count, and estimated
+- [x] Add a fix queue ordered by severity, affected URL count, and estimated
   effect on the audit score. Show why each issue appears in its position. Break
   down lost points by category and explain when a score cap limits the benefit
   of a fix. Let users copy a brief for a developer with affected URLs, evidence,
   and the suggested fix.
-- [ ] Verify the URL-to-report workflow with Playwright and a local fixture.
+- [x] Verify the URL-to-report workflow with Playwright and a local fixture.
   Assert the E-E-A-T, AEO, and GEO states, affected URLs, severity, and evidence,
   then compare the corresponding HTML and JSON exports with the dashboard.
 
