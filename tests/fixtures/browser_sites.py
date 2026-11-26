@@ -1,6 +1,22 @@
 """Deterministic sites for real Chromium capture and browser network isolation."""
-import argparse, base64, http.server, json, time
+import argparse, base64, http.server, json, random, struct, time, zlib
 IMAGE=base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a7c0AAAAASUVORK5CYII=')
+
+def cover_png():
+    # Chromium excludes low-entropy placeholders from LCP. Use a deterministic
+    # RGB raster with enough detail to qualify as a real image candidate.
+    width, height = 500, 320
+    generator = random.Random(173)
+    scanlines = b''.join(b'\x00' + generator.randbytes(width * 3) for _ in range(height))
+
+    def chunk(kind, body):
+        return struct.pack('!I', len(body)) + kind + body + struct.pack('!I', zlib.crc32(kind + body))
+
+    return (b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('!2I5B', width, height, 8, 2, 0, 0, 0))
+            + chunk(b'IDAT', zlib.compress(scanlines)) + chunk(b'IEND', b''))
+
+COVER = cover_png()
+
 class Site(http.server.BaseHTTPRequestHandler):
     hits=[]
     def log_message(self,*args):pass
@@ -14,6 +30,13 @@ class Site(http.server.BaseHTTPRequestHandler):
         if self.path=='/browser':
             mobile='Mobile' if 'Mobile' in self.headers.get('User-Agent','') else 'Desktop'
             body=f'''<!doctype html><html lang="en"><head><title>Native Chromium SEO audit fixture</title><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/style.css"></head><body data-post="" data-worker=""><h1>{mobile} fixture</h1><main id="app"></main><img src="/pixel.png" width="100" height="80"><button onclick="const end=performance.now()+90;while(performance.now()<end){{}};this.textContent='Clicked'">Measure interaction</button><script src="/script.js"></script><script>console.warn('fixture warning');setTimeout(()=>{{document.querySelector('#app').textContent='Rendered JavaScript content';}},50);</script></body></html>'''.encode()
+        elif self.path=='/lcp-cover':
+            body=b'<!doctype html><html lang="en"><head><title>Article with a cover</title></head><body><header><img src="/author-avatar.svg" width="42" height="42" loading="lazy" alt="Author"></header><main><h1>A headline</h1><img src="/article-cover.png" width="750" height="480" fetchpriority="high" alt="Article cover"></main></body></html>'
+        elif self.path=='/author-avatar.svg':
+            content_type='image/svg+xml'
+            body=b'<svg xmlns="http://www.w3.org/2000/svg" width="42" height="42"><circle fill="#2365a5" cx="21" cy="21" r="20"/></svg>'
+        elif self.path=='/article-cover.png':
+            content_type='image/png';body=COVER
         elif self.path=='/mobile-failure':
             if 'Mobile' in self.headers.get('User-Agent',''):self.close_connection=True;return
             body=b'<!doctype html><html lang="en"><head><title>Desktop survives mobile failure</title></head><body><main><h1>Desktop evidence remains available</h1></main></body></html>'

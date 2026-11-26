@@ -47,10 +47,11 @@ impl Store {
         }
         Ok(s)
     }
-    fn connection(&self) -> Result<Connection> {
+    pub(crate) fn connection(&self) -> Result<Connection> {
         let c = Connection::open(&self.path)?;
         c.busy_timeout(std::time::Duration::from_millis(500))?;
         c.execute_batch(AUDIT_SCHEMA)?;
+        c.execute_batch(crate::schedule::SCHEMA)?;
         Ok(c)
     }
     pub fn save(&self, result: &Value, source: &str) -> Result<String> {
@@ -77,16 +78,7 @@ impl Store {
     ) -> Result<()> {
         let mut c = self.connection()?;
         let tx = c.transaction()?;
-        insert_audit_rows(&tx, id, result, source, project, config)?;
-        tx.execute(
-            "INSERT INTO native_audits(audit_id,domain,source,result)VALUES(?1,?2,?3,?4)",
-            params![
-                id,
-                domain_for_url(result["url"].as_str().unwrap_or(""))?,
-                source,
-                serde_json::to_string(result)?
-            ],
-        )?;
+        insert_record(&tx, id, result, source, project, config)?;
         tx.commit()?;
         Ok(())
     }
@@ -647,13 +639,33 @@ fn iso(raw: &str) -> String {
         })
         .unwrap_or_else(|_| raw.to_owned())
 }
-fn domain_for_url(raw: &str) -> Result<String> {
+pub(crate) fn domain_for_url(raw: &str) -> Result<String> {
     let url = url::Url::parse(raw)?;
     let host = url
         .host_str()
         .ok_or_else(|| anyhow!("URL hostname is missing"))?
         .to_ascii_lowercase();
     Ok(host.strip_prefix("www.").unwrap_or(&host).to_owned())
+}
+pub(crate) fn insert_record(
+    c: &Connection,
+    id: &str,
+    result: &Value,
+    source: &str,
+    project: Option<&str>,
+    config: Option<&Value>,
+) -> Result<()> {
+    insert_audit_rows(c, id, result, source, project, config)?;
+    c.execute(
+        "INSERT INTO native_audits(audit_id,domain,source,result)VALUES(?1,?2,?3,?4)",
+        params![
+            id,
+            domain_for_url(result["url"].as_str().unwrap_or(""))?,
+            source,
+            serde_json::to_string(result)?
+        ],
+    )?;
+    Ok(())
 }
 pub(crate) fn scrub_url(raw: &str) -> String {
     if let Ok(mut url) = url::Url::parse(raw) {

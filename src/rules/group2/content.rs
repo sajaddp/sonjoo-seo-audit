@@ -1,4 +1,7 @@
 use super::*;
+use icu_normalizer::ComposingNormalizerBorrowed;
+use std::{collections::HashMap, sync::LazyLock};
+use unicode_segmentation::UnicodeSegmentation;
 fn pixel_width(s: &str) -> u64 {
     s.chars()
         .map(|c| {
@@ -20,8 +23,8 @@ fn pixel_width(s: &str) -> u64 {
         .round() as u64
 }
 pub(super) fn run(ctx: &Context) -> Vec<Value> {
-    let main = ctx.main_text();
-    let n = js_tokens(&main).len();
+    let main = ctx.main_text_with_block_boundaries();
+    let n = main.unicode_words().count();
     let mut d = json!({"wordCount":n,"thresholds":{"fail":100,"warn":300,"optimal":{"min":500,"max":2500}}});
     let count = if n < 100 {
         d["impact"] =
@@ -62,7 +65,7 @@ pub(super) fn run(ctx: &Context) -> Vec<Value> {
     };
     let mut out = vec![
         count,
-        reading(&main),
+        reading(ctx, &main),
         keywords(&main),
         article_links(ctx, n),
         broken_html(ctx),
@@ -216,19 +219,45 @@ fn syllables(w: &str) -> usize {
     }
     (re("[aeiouy]+").find_iter(p).count() + usize::from(consonant_le)).max(1)
 }
-fn reading(main: &str) -> Value {
-    let words = js_tokens(main);
+fn reading(ctx: &Context, main: &str) -> Value {
+    let language = ctx
+        .attr("html", "lang")
+        .or_else(|| ctx.attr("html", "xml:lang"));
+    let english = language
+        .as_deref()
+        .and_then(|tag| tag.trim().parse::<icu_locale::LanguageIdentifier>().ok())
+        .is_some_and(|tag| tag.language.as_str() == "en");
+    if !english {
+        return not_measured(
+            "content-reading-level",
+            "Flesch Reading Ease requires an English language declaration",
+            json!({"language":language,"method":"Flesch Reading Ease"}),
+            if language
+                .as_deref()
+                .is_some_and(|tag| !tag.trim().is_empty())
+            {
+                "unsupported"
+            } else {
+                "could-not-verify"
+            },
+        );
+    }
+    let words: Vec<_> = main
+        .unicode_words()
+        .filter(|word| word.chars().any(char::is_alphabetic))
+        .collect();
     let n = words.len();
-    let sentences = re("[.!?]+")
-        .split(main)
-        .filter(|s| !s.trim().is_empty())
+    let sentences = main
+        .unicode_sentences()
+        .filter(|sentence| sentence.chars().any(char::is_alphabetic))
         .count()
         .max(1);
     if n < 50 {
-        return pass(
+        return not_measured(
             "content-reading-level",
             format!("Content too short for readability analysis ({n} words)"),
             json!({"wordCount":n,"sentenceCount":sentences,"skipped":true,"reason":"Minimum 50 words required for meaningful readability analysis"}),
+            "not-applicable",
         );
     }
     let score = (206.835
@@ -292,39 +321,43 @@ fn reading(main: &str) -> Value {
     }
 }
 fn keywords(main: &str) -> Value {
-    let stripped = re(r"(?i)\b[^\s@]+@[^\s@]+\.[a-z]{2,}\b").replace_all(main, " ");
-    let stripped=re(r"(?i)\bhttps?://\S+|\bwww\.\S+|\b[a-z0-9][a-z0-9-]*(?:\.[a-z0-9-]+)*\.(?:com|org|net|io|co|ai|app|dev|tv|me|info|biz|edu|gov|mil|int|eu|uk|de|fr|es|it|nl|ru|jp|cn|br|in|au|ca|ch|se|no|fi|dk|pl|tr)\b(?:/\S*)?").replace_all(&stripped," ").into_owned();
-    let words = js_tokens(&stripped);
-    let stop: Vec<String> =
-        serde_json::from_str(include_str!("stopwords.json")).expect("stopword table");
-    let content: Vec<_> = words
-        .iter()
-        .filter(|s| s.len() >= 3 && !stop.contains(s))
-        .collect();
-    let n = content.len();
+    let stripped = re(r"(?i)\b[^\s@]+@[^\s@]+\.\p{L}{2,}\b").replace_all(main, " ");
+    let stripped=re(r"(?i)\bhttps?://\S+|\bwww\.\S+|\b[\p{L}\p{N}][\p{L}\p{N}-]*(?:\.[\p{L}\p{N}-]+)*\.(?:com|org|net|io|co|ai|app|dev|tv|me|info|biz|edu|gov|mil|int|eu|uk|de|fr|es|it|nl|ru|jp|cn|br|in|au|ca|ch|se|no|fi|dk|pl|tr|ir|рф|ایران)\b(?:/\S*)?").replace_all(&stripped," ");
+    static STOP: LazyLock<HashSet<String>> = LazyLock::new(|| {
+        serde_json::from_str(include_str!("stopwords.json")).expect("stopword table")
+    });
+    let normalizer = ComposingNormalizerBorrowed::new_nfc();
+    let mut total = 0;
+    let mut n = 0;
+    let mut counts = HashMap::new();
+    for word in stripped.unicode_words() {
+        total += 1;
+        if !word.chars().any(char::is_alphabetic) || word.graphemes(true).take(3).count() < 3 {
+            continue;
+        }
+        let word = normalizer.normalize(&word.to_lowercase()).into_owned();
+        if !STOP.contains(&word) {
+            counts.entry(word).or_insert((0, n)).0 += 1;
+            n += 1;
+        }
+    }
     if n < 200 {
         return pass(
             "content-keyword-stuffing",
             format!("Content too short for keyword analysis ({n} content words)"),
-            json!({"totalWords":words.len(),"contentWords":n,"skipped":true,"reason":"Minimum 200 content words required. Below this, keyword density is dominated by sample size rather than by word choice."}),
+            json!({"totalWords":total,"contentWords":n,"skipped":true,"reason":"Minimum 200 content words required. Below this, keyword density is dominated by sample size rather than by word choice."}),
         );
     }
-    let mut freq: Vec<(String, usize)> = vec![];
-    for w in content {
-        if let Some((_, c)) = freq.iter_mut().find(|(s, _)| s == w) {
-            *c += 1
-        } else {
-            freq.push((w.clone(), 1))
-        }
-    }
+    let mut freq: Vec<_> = counts.into_iter().collect();
+    freq.sort_unstable_by_key(|(_, (_, order))| *order);
     let (topic, topic_count) = freq
         .iter()
-        .max_by(|a, b| a.1.cmp(&b.1).then(std::cmp::Ordering::Greater))
-        .cloned()
+        .max_by_key(|(_, (count, order))| (*count, std::cmp::Reverse(*order)))
+        .map(|(word, (count, _))| (word.clone(), *count))
         .unwrap_or_default();
     let mut over = vec![];
     let mut severe = vec![];
-    for (w, c) in freq {
+    for (w, (c, _)) in freq {
         if c < 5 {
             continue;
         }
@@ -345,7 +378,7 @@ fn keywords(main: &str) -> Value {
     over.sort_by(sort);
     severe.sort_by(sort);
     let note=format!("\"{topic}\" is treated as this page's primary topic and allowed up to 8% density before being flagged.");
-    let mut d = json!({"totalWords":words.len(),"contentWords":n,"topicTerm":topic,"topicTermCount":topic_count,"thresholds":{"warnDensity":4,"severeDensity":10,"topicTermAllowance":8,"minOccurrences":5},"overusedWords":over.iter().take(10).collect::<Vec<_>>(),"severelyOverusedWords":severe,"note":note});
+    let mut d = json!({"totalWords":total,"contentWords":n,"topicTerm":topic,"topicTermCount":topic_count,"thresholds":{"warnDensity":4,"severeDensity":10,"topicTermAllowance":8,"minOccurrences":5},"overusedWords":over.iter().take(10).collect::<Vec<_>>(),"severelyOverusedWords":severe,"note":note});
     if let Some(worst) = severe.first() {
         d["topOffenders"] = json!(severe.iter().take(3).collect::<Vec<_>>());
         d["impact"]=json!("Density above 10% is high enough that the repetition is likely noticeable to readers. Verify it reads naturally before acting.");
@@ -1279,31 +1312,65 @@ fn thin_site(ctx: &Context) -> Value {
         );
     }
     let kind = page_kind(ctx);
-    let words = js_tokens(&ctx.main_text()).len();
-    let mut sample = vec![];
-    for p in ctx.site_pages.iter() {
-        let page = Context::from_html(
-            p["url"].as_str().unwrap_or(ctx.url.as_str()),
-            p["html"].as_str().unwrap_or(""),
-        );
-        if page_kind(&page) == kind {
-            sample.push(js_tokens(&page.main_text()).len())
-        }
-    }
-    if sample.len() < 4 {
-        return pass(
+    let words = ctx
+        .main_text_with_block_boundaries()
+        .unicode_words()
+        .count();
+    let (samples, typical) = {
+        let mut cache = ctx
+            .site_analysis_cache
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let analysis = cache
+            .entry("content-length-cohorts".into())
+            .or_insert_with(|| {
+                let mut cohorts: HashMap<_, Vec<usize>> = HashMap::new();
+                for p in ctx.site_pages.iter() {
+                    if p["statusCode"]
+                        .as_u64()
+                        .is_some_and(|status| !(200..300).contains(&status))
+                    {
+                        continue;
+                    }
+                    let Some(html) = p["html"].as_str().filter(|html| !html.is_empty()) else {
+                        continue;
+                    };
+                    let page =
+                        Context::from_html(p["url"].as_str().unwrap_or(ctx.url.as_str()), html);
+                    cohorts.entry(page_kind(&page)).or_default().push(
+                        page.main_text_with_block_boundaries()
+                            .unicode_words()
+                            .count(),
+                    );
+                }
+                serde_json::to_value(
+                    cohorts
+                        .into_iter()
+                        .map(|(kind, mut lengths)| {
+                            lengths.sort_unstable();
+                            let mid = lengths.len() / 2;
+                            let median = (lengths[mid] as f64
+                                + lengths[(lengths.len() - 1) / 2] as f64)
+                                / 2.;
+                            (kind, (lengths.len(), median))
+                        })
+                        .collect::<HashMap<_, _>>(),
+                )
+                .expect("finite word counts")
+            });
+        (
+            analysis[kind][0].as_u64().unwrap_or_default(),
+            analysis[kind][1].as_f64().unwrap_or_default(),
+        )
+    };
+    if samples < 4 {
+        return not_measured(
             "content-thin-vs-site",
             format!("Fewer than 4 {kind} pages to compare"),
-            json!({"kind":kind,"words":words,"sample":sample.len()}),
+            json!({"kind":kind,"words":words,"sample":samples}),
+            "not-compared",
         );
     }
-    sample.sort_unstable();
-    let mid = sample.len() / 2;
-    let typical = if sample.len() % 2 == 0 {
-        (sample[mid - 1] + sample[mid]) as f64 / 2.
-    } else {
-        sample[mid] as f64
-    };
     let mut d = json!({"kind":kind,"words":words,"median":typical});
     if words as f64 >= typical * 0.5 {
         pass(
@@ -1410,5 +1477,70 @@ fn title_pattern(ctx: &Context) -> Value {
             format!("Title does not use the site suffix \"{dominant}\" shared by {n} pages"),
             json!({"title":own,"dominant":dominant,"dominantCount":n,"recommendation":format!("End the title with the same separator and \"{dominant}\" the rest of the site uses, or drop the suffix everywhere.")}),
         )
+    }
+}
+
+#[cfg(test)]
+mod unicode_tests {
+    use super::*;
+
+    #[test]
+    fn mixed_scripts_and_block_boundaries_are_counted() {
+        let ctx = Context::from_html(
+            "https://example.com/",
+            "<html lang=fa><body><main><p>می‌روم تهران</p><p>Привет мир<br>café déjà.</p><p hidden>hidden words</p></main></body></html>",
+        );
+        let rules = run(&ctx);
+        let rule = |id: &str| rules.iter().find(|row| row["ruleId"] == id).unwrap();
+        assert_eq!(rule("content-word-count")["details"]["wordCount"], 6);
+        assert_eq!(rule("content-keyword-stuffing")["details"]["totalWords"], 6);
+        assert_eq!(rule("content-reading-level")["reason"], "unsupported");
+    }
+
+    #[test]
+    fn canonical_spellings_share_a_keyword_count() {
+        let text = "CAFÉ café Привет می‌روم ".repeat(75);
+        let details = keywords(&text)["details"].clone();
+        assert_eq!(details["totalWords"], 300);
+        assert_eq!(details["topicTerm"], "café");
+        assert_eq!(details["topicTermCount"], 150);
+        assert!(details["severelyOverusedWords"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|word| word["word"] == "می‌روم" && word["count"] == 75));
+    }
+
+    #[test]
+    fn readability_requires_english_and_enough_words() {
+        let page =
+            |lang: &str| Context::from_html("https://example.com/", &format!("<html {lang}>"));
+        let sample = "The street is busy. I will go home tonight. ".repeat(12);
+        assert!(reading(&page("lang=en-GB"), &sample)["details"]["score"].is_number());
+        assert_eq!(
+            reading(&page("lang=en"), "Too short.")["status"],
+            "not-measured"
+        );
+        assert_eq!(reading(&page("lang=ru"), &sample)["reason"], "unsupported");
+        assert_eq!(reading(&page(""), &sample)["reason"], "could-not-verify");
+    }
+
+    #[test]
+    fn site_median_uses_the_same_word_boundaries() {
+        let mut ctx = Context::from_html("https://example.com/blog/own", "<p>می‌روم خانه</p>");
+        ctx.site_pages = (0..4)
+            .map(|i| {
+                json!({
+                    "url":format!("https://example.com/blog/{i}"),
+                    "html":"<p>می‌روم</p><p>Привет мир café déjà</p>",
+                    "statusCode":200,
+                })
+            })
+            .collect::<Vec<_>>()
+            .into();
+        let result = thin_site(&ctx);
+        assert_eq!(result["status"], "warn");
+        assert_eq!(result["details"]["words"], 2);
+        assert_eq!(result["details"]["median"], 5.0);
     }
 }

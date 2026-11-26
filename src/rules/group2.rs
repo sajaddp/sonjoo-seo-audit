@@ -74,13 +74,6 @@ fn normalize(s: &str) -> String {
         .join(" ")
         .to_lowercase()
 }
-fn js_tokens(s: &str) -> Vec<String> {
-    re(r"[^A-Za-z0-9_\s]")
-        .replace_all(&s.to_lowercase(), " ")
-        .split_whitespace()
-        .map(str::to_owned)
-        .collect()
-}
 fn present(v: &Value) -> bool {
     match v {
         Value::Null => false,

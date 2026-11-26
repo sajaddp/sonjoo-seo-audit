@@ -25,7 +25,7 @@ pub(crate) fn readable_key(key: &str) -> String {
         .join(" ")
 }
 
-pub(crate) const SCORING_VERSION: u64 = 6;
+pub(crate) const SCORING_VERSION: u64 = 7;
 
 pub fn registry() -> Vec<Value> {
     static CATALOG: std::sync::OnceLock<Vec<Value>> = std::sync::OnceLock::new();
@@ -472,7 +472,7 @@ fn apply_caps(r: &mut Value, c: &Context, opts: &AuditOptions) {
 mod runtime;
 pub use runtime::{
     analyze_contexts, analyze_contexts_configured, audit, audit_configured, collect_pages,
-    collect_pages_configured, Collected,
+    collect_pages_configured, collect_pages_with_journal, Collected,
 };
 #[cfg(test)]
 mod tests {

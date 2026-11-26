@@ -107,6 +107,16 @@ pub fn collect_pages_configured(
     opts: &AuditOptions,
     config: &Value,
     cancel: Arc<AtomicBool>,
+    progress: impl FnMut(Value),
+) -> Result<Collected> {
+    collect_pages_with_journal(opts, config, cancel, None, progress)
+}
+
+pub fn collect_pages_with_journal(
+    opts: &AuditOptions,
+    config: &Value,
+    cancel: Arc<AtomicBool>,
+    journal: Option<&crate::crawl_store::CrawlJournal>,
     mut progress: impl FnMut(Value),
 ) -> Result<Collected> {
     opts.validate()?;
@@ -120,7 +130,7 @@ pub fn collect_pages_configured(
         config,
         cancel.clone(),
     )?;
-    if opts.seed_urls.is_empty() {
+    if opts.seed_urls.is_empty() && journal.is_none() {
         fetcher.pin_entry_redirects(url.as_str())?;
     }
     if opts.crawl {
@@ -129,6 +139,7 @@ pub fn collect_pages_configured(
         );
         let filter = crate::url_filter::UrlFilterOptions::from_crawler_config(&config["crawler"]);
         let options = crate::crawler::CrawlOptions {
+            resume: None,
             max_pages: opts.max_pages,
             concurrency: opts.concurrency,
             timeout_ms: opts.timeout,
@@ -165,9 +176,6 @@ pub fn collect_pages_configured(
                 .into(),
             collect_sitemap: true,
             seed_urls: opts.seed_urls.clone(),
-            resume: config["_runtime"]["resume"]
-                .as_object()
-                .map(|_| config["_runtime"]["resume"].clone()),
         };
         let browser_options = browser_options(opts, config);
         let browser = opts
@@ -185,12 +193,13 @@ pub fn collect_pages_configured(
         let renderer = opts.measure_cwv.then_some(
             &render as &(dyn Fn(&str, &Fetcher) -> Result<crate::browser::BrowserResult> + Sync),
         );
-        let mut outcome = crate::crawler::crawl_with_renderer(
+        let mut outcome = crate::crawler::crawl_with_journal(
             &opts.url,
             &options,
             fetcher,
             cancel.clone(),
             renderer,
+            journal,
             |mut update| {
                 if update.get("event").is_some() {
                     progress(json!({"crawlEvent":update}));

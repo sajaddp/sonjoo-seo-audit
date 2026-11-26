@@ -9,7 +9,7 @@ use hickory_resolver::{
     ResolverBuilder, TokioResolver,
 };
 use reqwest::{Client, Method};
-use serde_json::json;
+use serde_json::{json, Value};
 use std::{
     collections::{HashMap, HashSet, VecDeque},
     future::Future,
@@ -1017,6 +1017,65 @@ impl Fetcher {
                 .map_err(|_| anyhow!("HTTP policy poisoned"))?
                 .insert(next.origin().ascii_serialization());
             current = next;
+        }
+        Ok(())
+    }
+
+    /// Re-establish address pins for the entry's saved redirect chain without refetching it.
+    pub(crate) fn restore_entry_redirects(&self, input: &str, chain: &[Value]) -> Result<()> {
+        if self.strict || self.open {
+            return Ok(());
+        }
+        let entry = canonical(input)?;
+        self.run_io(
+            Duration::from_millis(self.timeout_ms),
+            None,
+            self.socket_addresses(&entry, None),
+        )?;
+        if self
+            .shared
+            .pins
+            .lock()
+            .map_err(|_| anyhow!("HTTP policy poisoned"))?
+            .is_empty()
+            || !chain
+                .first()
+                .and_then(|hop| hop["url"].as_str())
+                .and_then(|url| canonical(url).ok())
+                .is_some_and(|url| url.origin() == entry.origin())
+        {
+            return Ok(());
+        }
+        for hop in chain.iter().skip(1).take(5) {
+            let Some(url) = hop["url"].as_str().and_then(|url| canonical(url).ok()) else {
+                break;
+            };
+            let ips = self
+                .run_io(
+                    Duration::from_millis(self.timeout_ms),
+                    None,
+                    resolve_addresses(&url, &self.shared.dns),
+                )?
+                .into_iter()
+                .map(|address| address.ip())
+                .collect::<Vec<_>>();
+            if ips.is_empty()
+                || ips
+                    .iter()
+                    .any(|ip| !private_ip(*ip) || metadata_address(*ip))
+            {
+                break;
+            }
+            self.shared
+                .pins
+                .lock()
+                .map_err(|_| anyhow!("HTTP policy poisoned"))?
+                .insert(pin_key(&url), ips);
+            self.shared
+                .entry_origins
+                .lock()
+                .map_err(|_| anyhow!("HTTP policy poisoned"))?
+                .insert(url.origin().ascii_serialization());
         }
         Ok(())
     }

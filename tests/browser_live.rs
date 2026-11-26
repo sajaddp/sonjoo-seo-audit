@@ -303,3 +303,36 @@ fn slow_render_is_inside_crawler_deadline_and_scheduler_slot() {
     assert_eq!(r.report["stoppedByDeadline"], true);
     assert_eq!(r.report["notFetched"].as_array().unwrap().len(), 2);
 }
+
+#[test]
+#[ignore = "requires a Chromium executable"]
+fn lcp_hints_use_the_observed_cover_instead_of_an_earlier_avatar() {
+    use sonjoo::{context::Context, rules::group3};
+    let (_fixture, port) = fixture();
+    let url = url::Url::parse(&format!("http://127.0.0.1:{port}/lcp-cover")).unwrap();
+    let cancel = Arc::new(AtomicBool::new(false));
+    let fetcher = Fetcher::new(&url, 5000).with_cancel(cancel.clone());
+    let rendered = render(url.as_str(), &fetcher, &BrowserOptions::default(), cancel).unwrap();
+    let mut context = Context::from_html(url.as_str(), &rendered.html);
+    let rule = |context: &Context| {
+        group3::run_filtered(context, &["perf".into()])
+            .into_iter()
+            .find(|row| row["ruleId"] == "perf-lcp-hints")
+            .unwrap()
+    };
+    let estimated = rule(&context);
+    assert_eq!(estimated["advisory"], true);
+    assert_eq!(estimated["details"]["source"], "html-estimate");
+    context.cwv = Some(rendered.cwv);
+    let observed = rule(&context);
+    assert_eq!(
+        observed["details"]["source"], "browser-observed",
+        "{observed}"
+    );
+    assert_eq!(
+        observed["details"]["candidate"]["src"],
+        url.join("/article-cover.png").unwrap().as_str(),
+        "{observed}"
+    );
+    assert_eq!(observed["status"], "pass", "{observed}");
+}

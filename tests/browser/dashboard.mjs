@@ -502,6 +502,26 @@ try {
   assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 
   await page.setViewportSize({ width: 320, height: 790 });
+  await page.locator('#report-schedule summary').press('Enter');
+  await page.getByLabel('Repeat', { exact: true }).selectOption('168');
+  await page.getByRole('button', { name: 'Create schedule' }).press('Enter');
+  await page.getByText('The first crawl is scheduled for one week from now.').waitFor();
+  await page.getByRole('link', { name: 'Manage schedules' }).click();
+  const schedule = page.locator('#schedule-items article').first();
+  const pause = schedule.getByRole('button', { name: /^Pause schedule/ });
+  await pause.waitFor();
+  await page.waitForFunction(() => document.activeElement.id === 'crawl-schedules-title');
+  assert.match(await schedule.innerText(), /Weekly · Next run/);
+  await schedule.getByRole('button', { name: /^Switch to daily schedule/ }).press('Enter');
+  await schedule.getByText(/Daily · Next run/).waitFor();
+  await pause.press('Enter');
+  await schedule.getByText('Daily · Paused').waitFor();
+  const resume = schedule.getByRole('button', { name: /^Resume schedule/ });
+  assert(await resume.evaluate((button) => button === document.activeElement));
+  await resume.press('Enter');
+  await schedule.getByText(/Daily · Next run/).waitFor();
+  assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+
   await page.getByRole('link', { name: 'Pay or donate' }).click();
   await page.waitForURL('**/donate');
   await page.getByRole('heading', { name: 'Free for personal and freelance use' }).waitFor();
@@ -537,7 +557,7 @@ try {
   assert.equal(await amount.evaluate((input) => input.validity.valid), false);
   assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   assert.deepEqual(errors, []);
-  console.log('Dashboard: P0 reports and P1 Crawl Explorer, CSV, list mode, comparisons, settings and finding links passed at 320 px.');
+  console.log('Dashboard: reports, Crawl Explorer, comparisons, and crawl schedule controls passed at 320 px.');
 } finally {
   try {
     await context?.close();

@@ -1,20 +1,20 @@
 //! Loopback-only audit dashboard and HTTP API.
 use crate::{
     engine::{self, AuditOptions},
-    reports,
+    reports, schedule,
     storage::{self, Store},
 };
 use anyhow::Result;
 use axum::{
     body::{to_bytes, Body},
-    extract::{Request, State},
+    extract::{FromRequest, Request, State},
     http::{header, HeaderMap, HeaderValue, StatusCode},
     response::{
         sse::{Event, Sse},
         IntoResponse, Response,
     },
     routing::any,
-    Router,
+    Json, Router,
 };
 use base64::Engine as _;
 use serde_json::{json, Value};
@@ -22,7 +22,7 @@ use std::{
     convert::Infallible,
     sync::{
         atomic::{AtomicBool, Ordering},
-        Arc, Mutex,
+        Arc, Mutex, MutexGuard,
     },
     time::{Duration, Instant},
 };
@@ -120,6 +120,9 @@ fn routes() -> Value {
      {"method":"GET","path":"/api/audits/:id/compare","purpose":"Compare an audit with the one before it, or with ?against=<id>"},
      {"method":"GET","path":"/api/domains","purpose":"One row per audited domain: latest score, movement, sparkline"},
      {"method":"GET","path":"/api/domains/:domain/trend","purpose":"A domain's score history, oldest first"},
+     {"method":"GET","path":"/api/schedules","purpose":"List local crawl schedules and recent outcomes"},
+     {"method":"POST","path":"/api/schedules","purpose":"Schedule a saved site's crawl, daily or weekly"},
+     {"method":"PATCH","path":"/api/schedules/:scheduleId","purpose":"Pause, resume or change a saved crawl schedule's cadence"},
      {"method":"POST","path":"/api/runs","purpose":"Start an audit; 409 when one is already running"},
      {"method":"GET","path":"/api/runs/current","purpose":"The run in progress, or null"},
      {"method":"DELETE","path":"/api/runs/current","purpose":"Cancel the run in progress"},
@@ -691,12 +694,8 @@ fn start_run(app: App, opts: AuditOptions) -> Result<Value, Box<Response>> {
         }
     }
     opts.validate().map_err(option_error)?;
-    let mut session = app.inner.lock().unwrap();
-    if app
-        .active
-        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
-        .is_err()
-    {
+    let session = app.inner.lock().unwrap();
+    if app.active.load(Ordering::SeqCst) {
         let state = &session.state;
         let mut r = api_error(
             StatusCode::CONFLICT,
@@ -713,6 +712,53 @@ fn start_run(app: App, opts: AuditOptions) -> Result<Value, Box<Response>> {
         );
         return Err(Box::new(r));
     }
+    if *app.stream_shutdown.borrow() {
+        return Err(Box::new(fail(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "shutting-down",
+            "Sonjoo is shutting down.",
+        )));
+    }
+    let lock = schedule::audit_lock(&app.store)
+        .map_err(|e| {
+            Box::new(fail(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "internal",
+                e.to_string(),
+            ))
+        })?
+        .ok_or_else(|| {
+            Box::new(fail(
+                StatusCode::CONFLICT,
+                "run-in-progress",
+                "An audit is running in another Sonjoo process.",
+            ))
+        })?;
+    Ok(launch_run(&app, session, opts, lock, None))
+}
+
+fn start_due_schedule(app: &App) -> Result<()> {
+    let session = app.inner.lock().unwrap();
+    if app.active.load(Ordering::SeqCst) || *app.stream_shutdown.borrow() {
+        return Ok(());
+    }
+    let Some(lock) = schedule::audit_lock(&app.store)? else {
+        return Ok(());
+    };
+    if let Some(claim) = schedule::claim_due(&app.store, schedule::now())? {
+        launch_run(app, session, claim.options, lock, Some(claim.id));
+    }
+    Ok(())
+}
+
+fn launch_run(
+    app: &App,
+    mut session: MutexGuard<'_, Session>,
+    opts: AuditOptions,
+    lock: std::fs::File,
+    scheduled: Option<i64>,
+) -> Value {
+    app.active.store(true, Ordering::SeqCst);
     let run_id = storage::id();
     let cancel = Arc::new(AtomicBool::new(false));
     let mut s = idle();
@@ -720,6 +766,9 @@ fn start_run(app: App, opts: AuditOptions) -> Result<Value, Box<Response>> {
     s["runId"] = json!(run_id);
     s["url"] = json!(opts.url);
     s["args"] = serde_json::to_value(&opts).unwrap();
+    if scheduled.is_some() {
+        s["source"] = json!("schedule");
+    }
     s["phase"] = json!(if opts.crawl { "crawling" } else { "auditing" });
     s["pages"] = json!({"completed":0,"total":if opts.crawl{0}else{1},"currentUrl":null});
     if opts.crawl {
@@ -731,8 +780,9 @@ fn start_run(app: App, opts: AuditOptions) -> Result<Value, Box<Response>> {
     session.result = None;
     session.finished = None;
     session.cancel = cancel.clone();
-    notify(&app, initial.clone());
+    notify(app, initial.clone());
     drop(session);
+    let app = app.clone();
     tokio::task::spawn_blocking(move || {
         let outcome = engine::audit(&opts, cancel.clone(), |update| {
             let mut session = app.inner.lock().unwrap();
@@ -755,15 +805,29 @@ fn start_run(app: App, opts: AuditOptions) -> Result<Value, Box<Response>> {
         session.finished = Some(Instant::now());
         session.state["finishedAt"] = json!(engine::now());
         session.state["phase"] = json!("done");
+        let record_failure = |status, message| {
+            if let Some(id) = scheduled {
+                if let Err(error) = schedule::fail_run(&app.store, id, status, message) {
+                    eprintln!("Could not record scheduled crawl {id}: {error}");
+                }
+            }
+        };
         if cancel.load(Ordering::Relaxed) {
             session.state["status"] = json!("cancelled");
             session.state["activity"] = Value::Null;
+            if *app.stream_shutdown.borrow() {
+                record_failure("interrupted", "Sonjoo closed before this run finished.");
+            } else {
+                record_failure("cancelled", "The run was cancelled.");
+            }
         } else {
             match outcome {
                 Ok(mut result) => {
                     result["run"]["save"] = json!(opts.save);
                     result["run"]["enableRules"] = json!([]);
-                    let saved = if opts.save {
+                    let saved = if let Some(id) = scheduled {
+                        schedule::save_result(&app.store, id, &result).map(Some)
+                    } else if opts.save {
                         app.store.save(&result, "dashboard").map(Some)
                     } else {
                         Ok(None)
@@ -776,6 +840,10 @@ fn start_run(app: App, opts: AuditOptions) -> Result<Value, Box<Response>> {
                         Err(e) => {
                             session.state["status"] = json!("complete");
                             session.state["error"] = json!({"code":"save-failed","message":format!("Audit completed but saving failed: {e}")});
+                            record_failure(
+                                "failed",
+                                "The scheduled audit ran, but its report could not be saved.",
+                            );
                         }
                     }
                     session.result = Some(result);
@@ -783,13 +851,20 @@ fn start_run(app: App, opts: AuditOptions) -> Result<Value, Box<Response>> {
                 Err(e) => {
                     session.state["status"] = json!("error");
                     session.state["error"] = crate::errors::classify_message(&e.to_string());
+                    record_failure(
+                        "failed",
+                        session.state["error"]["message"]
+                            .as_str()
+                            .unwrap_or("The audit failed."),
+                    );
                 }
             }
         }
         notify(&app, session.state.clone());
+        drop(lock);
         app.active.store(false, Ordering::SeqCst);
     });
-    Ok(json!({"runId":initial["runId"],"run":initial}))
+    json!({"runId":initial["runId"],"run":initial})
 }
 async fn dispatch(State(app): State<App>, req: Request) -> Response {
     let verbose = app.verbose;
@@ -914,6 +989,79 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
             return good(
                 json!({"name":crate::PRODUCT_NAME,"version":env!("CARGO_PKG_VERSION"),"routes":routes()}),
             );
+        }
+        if path == "/api/schedules" {
+            if method == "GET" {
+                return match schedule::list(&app.store) {
+                    Ok(schedules) => good(json!(schedules)),
+                    Err(error) => fail(
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        "internal",
+                        error.to_string(),
+                    ),
+                };
+            }
+            let Json(input) = match Json::<schedule::Create>::from_request(req, &()).await {
+                Ok(input) => input,
+                Err(error) => return fail(error.status(), "invalid-option", error.body_text()),
+            };
+            if !valid_id(&input.audit_id) || !matches!(input.interval_hours, 24 | 168) {
+                return option_error("Choose a saved audit and a daily or weekly schedule.");
+            }
+            return match schedule::create(&app.store, input, schedule::now()) {
+                Ok(schedule::CreateOutcome::Created) => {
+                    (StatusCode::CREATED, Json(json!({"created":true}))).into_response()
+                }
+                Ok(schedule::CreateOutcome::Existing) => fail(
+                    StatusCode::CONFLICT,
+                    "schedule-exists",
+                    "This domain already has a schedule. Manage it in Audit history.",
+                ),
+                Ok(schedule::CreateOutcome::ReportMissing) => fail(
+                    StatusCode::NOT_FOUND,
+                    "not-found",
+                    "Choose a saved audit for this website.",
+                ),
+                Ok(schedule::CreateOutcome::ListReport) => {
+                    option_error("Open a saved website audit to schedule a linked-page crawl.")
+                }
+                Err(error) => fail(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "internal",
+                    error.to_string(),
+                ),
+            };
+        }
+        if seg.len() == 3 && seg[1] == "schedules" && method == "PATCH" {
+            let Ok(id) = seg[2].parse::<i64>() else {
+                return option_error("Use a valid schedule ID.");
+            };
+            let Json(update) = match Json::<schedule::Update>::from_request(req, &()).await {
+                Ok(update) => update,
+                Err(error) => return fail(error.status(), "invalid-option", error.body_text()),
+            };
+            if (update.enabled.is_none() && update.interval_hours.is_none())
+                || update
+                    .interval_hours
+                    .is_some_and(|hours| !matches!(hours, 24 | 168))
+            {
+                return option_error(
+                    "Choose whether to enable the schedule or set it to daily or weekly.",
+                );
+            }
+            return match schedule::update(&app.store, id, update, schedule::now()) {
+                Ok(true) => good(json!({"updated":true})),
+                Ok(false) => fail(
+                    StatusCode::NOT_FOUND,
+                    "not-found",
+                    "This schedule was not found.",
+                ),
+                Err(error) => fail(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "internal",
+                    error.to_string(),
+                ),
+            };
         }
         if path == "/api/runs" && method == "POST" {
             if !req
@@ -1495,6 +1643,25 @@ pub async fn serve_with(
     }
     let shutdown_app = app.clone();
     let shutdown_file = file.clone();
+    let schedule_app = app.clone();
+    let schedule_worker = tokio::spawn(async move {
+        let mut shutdown = schedule_app.stream_shutdown.subscribe();
+        let mut ticks = tokio::time::interval(Duration::from_secs(5));
+        ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        loop {
+            tokio::select! {
+                _ = shutdown.changed() => break,
+                _ = ticks.tick() => {
+                    let app = schedule_app.clone();
+                    match tokio::task::spawn_blocking(move || start_due_schedule(&app)).await {
+                        Ok(Ok(())) => {}
+                        Ok(Err(error)) => eprintln!("Local crawl scheduler: {error}"),
+                        Err(error) => eprintln!("Local crawl scheduler task: {error}"),
+                    }
+                }
+            }
+        }
+    });
     let outcome = axum::serve(
         listener,
         Router::new().fallback(any(dispatch)).with_state(app),
@@ -1516,6 +1683,7 @@ pub async fn serve_with(
         });
     })
     .await;
+    schedule_worker.abort();
     let _ = std::fs::remove_file(file);
     outcome?;
     Ok(())

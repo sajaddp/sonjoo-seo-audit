@@ -177,14 +177,16 @@
       },
       {
         "ruleId": "perf-lcp-hints",
-        "status": "pass",
-        "message": "No clear LCP image candidate detected",
-        "score": 100,
+        "status": "not-measured",
+        "message": "No LCP image could be estimated from the HTML",
+        "score": 50,
         "details": {
+          "source": "html-estimate",
           "candidate": null,
-          "preloadedImages": [],
-          "hasAnyOptimization": false
-        }
+          "preloadedImages": []
+        },
+        "weight": 0,
+        "reason": "needs-render"
       },
       {
         "ruleId": "perf-text-compression",
@@ -1158,14 +1160,16 @@
       },
       {
         "ruleId": "perf-lcp-hints",
-        "status": "pass",
-        "message": "No clear LCP image candidate detected",
-        "score": 100,
+        "status": "not-measured",
+        "message": "No LCP image could be estimated from the HTML",
+        "score": 50,
         "details": {
+          "source": "html-estimate",
           "candidate": null,
-          "preloadedImages": [],
-          "hasAnyOptimization": false
-        }
+          "preloadedImages": []
+        },
+        "weight": 0,
+        "reason": "needs-render"
       },
       {
         "ruleId": "perf-text-compression",
@@ -2199,9 +2203,10 @@
       {
         "ruleId": "perf-lcp-hints",
         "status": "fail",
-        "message": "LCP candidate (img:first) has loading=\"lazy\" - this severely impacts LCP",
+        "message": "HTML estimate · LCP image (img:first) uses lazy loading. Render the page to verify its LCP element.",
         "score": 0,
         "details": {
+          "source": "html-estimate",
           "candidate": {
             "type": "image",
             "element": "img:first",
@@ -2211,9 +2216,9 @@
             "fetchPriority": null,
             "isLazyLoaded": true
           },
-          "preloadedImages": [],
-          "hasAnyOptimization": false
-        }
+          "preloadedImages": []
+        },
+        "advisory": true
       },
       {
         "ruleId": "perf-text-compression",
@@ -3287,14 +3292,16 @@
       },
       {
         "ruleId": "perf-lcp-hints",
-        "status": "pass",
-        "message": "No clear LCP image candidate detected",
-        "score": 100,
+        "status": "not-measured",
+        "message": "No LCP image could be estimated from the HTML",
+        "score": 50,
         "details": {
+          "source": "html-estimate",
           "candidate": null,
-          "preloadedImages": [],
-          "hasAnyOptimization": false
-        }
+          "preloadedImages": []
+        },
+        "weight": 0,
+        "reason": "needs-render"
       },
       {
         "ruleId": "perf-text-compression",
@@ -4494,14 +4501,16 @@
       },
       {
         "ruleId": "perf-lcp-hints",
-        "status": "pass",
-        "message": "No clear LCP image candidate detected",
-        "score": 100,
+        "status": "not-measured",
+        "message": "No LCP image could be estimated from the HTML",
+        "score": 50,
         "details": {
+          "source": "html-estimate",
           "candidate": null,
-          "preloadedImages": [],
-          "hasAnyOptimization": false
-        }
+          "preloadedImages": []
+        },
+        "weight": 0,
+        "reason": "needs-render"
       },
       {
         "ruleId": "perf-text-compression",
@@ -5573,14 +5582,16 @@
       },
       {
         "ruleId": "perf-lcp-hints",
-        "status": "pass",
-        "message": "No clear LCP image candidate detected",
-        "score": 100,
+        "status": "not-measured",
+        "message": "No LCP image could be estimated from the HTML",
+        "score": 50,
         "details": {
+          "source": "html-estimate",
           "candidate": null,
-          "preloadedImages": [],
-          "hasAnyOptimization": false
-        }
+          "preloadedImages": []
+        },
+        "weight": 0,
+        "reason": "needs-render"
       },
       {
         "ruleId": "perf-text-compression",
@@ -6566,14 +6577,16 @@
       },
       {
         "ruleId": "perf-lcp-hints",
-        "status": "pass",
-        "message": "No clear LCP image candidate detected",
-        "score": 100,
+        "status": "not-measured",
+        "message": "No LCP image could be estimated from the HTML",
+        "score": 50,
         "details": {
+          "source": "html-estimate",
           "candidate": null,
-          "preloadedImages": [],
-          "hasAnyOptimization": false
-        }
+          "preloadedImages": []
+        },
+        "weight": 0,
+        "reason": "needs-render"
       },
       {
         "ruleId": "perf-text-compression",
