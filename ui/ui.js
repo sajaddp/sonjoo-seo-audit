@@ -656,6 +656,7 @@ function showReport(detail, base, retained) {
   byId('report-url').textContent = report.url ?? detail.audit?.startUrl ?? '';
   const reportState = byId('report-state');
   reportState.textContent = retained ? 'Temporary report. Save it to keep it in Reports.' : 'Saved report';
+  if (detail.audit?.source === 'schedule') reportState.textContent = 'Scheduled crawl';
   if (retained && detail.saveFailed) {
     reportState.textContent = 'Automatic save failed. Save again or export a copy.';
   }
@@ -686,6 +687,9 @@ function showReport(detail, base, retained) {
   }
   if (report.extras?.crawlIndex?.scope?.mode === 'list') repeatOptions.set('fromList', base);
   byId('repeat').href = `/run?${repeatOptions}`;
+  if (!retained && report.extras?.crawlIndex?.scope?.mode !== 'list') {
+    mountScheduleForm(detail.audit.auditId, run.crawl);
+  }
   const saveError = byId('report-save-error');
   byId('save-result').hidden = !retained;
   byId('save-result').onclick = async () => {
@@ -719,6 +723,161 @@ function showReport(detail, base, retained) {
   showReportLocation();
 }
 
+function mountScheduleForm(auditId, linkedCrawl) {
+  const panel = byId('report-schedule');
+  const form = byId('schedule-form');
+  const button = form.querySelector('button');
+  const select = byId('schedule-interval');
+  const feedback = byId('report-schedule-status');
+  panel.hidden = false;
+  if (!linkedCrawl) {
+    byId('report-schedule-hint').textContent = 'Each run follows up to 10 pages on this site. Sonjoo must be running at the scheduled time.';
+  }
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    if (button.getAttribute('aria-disabled') === 'true') return;
+    button.setAttribute('aria-disabled', 'true');
+    button.setAttribute('aria-busy', 'true');
+    select.disabled = true;
+    const intervalHours = Number(select.value);
+    feedback.textContent = 'Creating schedule…';
+    try {
+      await api('/api/schedules', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ auditId, intervalHours }),
+      });
+      feedback.textContent = intervalHours === 24 ? 'The first crawl is scheduled for tomorrow.' : 'The first crawl is scheduled for one week from now.';
+      button.textContent = 'Scheduled';
+    } catch (failure) {
+      feedback.textContent = failure.message;
+      button.removeAttribute('aria-disabled');
+      select.disabled = false;
+    } finally {
+      button.removeAttribute('aria-busy');
+    }
+  });
+}
+
+const scheduleRunLabels = {
+  running: 'Running',
+  completed: 'Completed',
+  interrupted: 'Interrupted',
+  cancelled: 'Cancelled',
+  failed: 'Failed',
+};
+let scheduleSnapshot;
+let scheduleRequest = 0;
+
+async function loadSchedules(quiet = false) {
+  const request = ++scheduleRequest;
+  const feedback = byId('schedule-history-status');
+  const container = byId('schedule-items');
+  try {
+    const schedules = await api('/api/schedules');
+    if (request !== scheduleRequest) return false;
+    const snapshot = JSON.stringify(schedules);
+    if (snapshot !== scheduleSnapshot) {
+      const focused = container.contains(document.activeElement) && document.activeElement.id;
+      container.replaceChildren(...schedules.map(renderSchedule));
+      if (focused) (byId(focused) ?? byId('crawl-schedules-title')).focus({ preventScroll: true });
+      scheduleSnapshot = snapshot;
+    }
+    if (!quiet || feedback.dataset.loadFailed) {
+      feedback.textContent = schedules.length ? '' : 'No scheduled crawls. Open a saved website report to create one.';
+      delete feedback.dataset.loadFailed;
+    }
+    return true;
+  } catch (failure) {
+    if (!quiet && request === scheduleRequest) {
+      feedback.textContent = `Could not load schedules. ${failure.message}`;
+      feedback.dataset.loadFailed = 'true';
+    }
+    return false;
+  }
+}
+
+function renderSchedule(schedule) {
+  const section = node('article', undefined, 'schedule-site');
+  const head = node('header');
+  const summary = node('div');
+  const title = node('h3', schedule.domain);
+  const metadata = node('p', schedule.intervalHours === 24 ? 'Daily' : 'Weekly');
+  const next = schedule.enabled && dateElement(schedule.nextAt);
+  if (next) metadata.append(' · Next run ', next);
+  if (!schedule.enabled) metadata.append(' · Paused');
+  summary.append(title, metadata);
+  const controls = node('div', undefined, 'schedule-controls');
+  const period = schedule.intervalHours === 24 ? 'weekly' : 'daily';
+  controls.append(
+    scheduleAction(schedule, 'frequency', `Switch to ${period}`,
+      { intervalHours: schedule.intervalHours === 24 ? 168 : 24 }, `now repeats ${period}`),
+    scheduleAction(schedule, 'toggle', schedule.enabled ? 'Pause' : 'Resume',
+      { enabled: !schedule.enabled }, schedule.enabled ? 'paused' : 'resumed'),
+  );
+  head.append(summary, controls);
+  section.append(head);
+  if (!schedule.runs.length) return section;
+  const history = node('ol');
+  history.setAttribute('role', 'list');
+  history.setAttribute('aria-label', `Recent scheduled runs for ${schedule.domain}`);
+  for (const run of schedule.runs) {
+    const item = node('li');
+    const time = dateElement(run.dueAt);
+    if (time) item.append(time);
+    const outcome = run.status === 'missed'
+      ? `${run.missedCount} missed ${run.missedCount === 1 ? 'run' : 'runs'}`
+      : scheduleRunLabels[run.status];
+    const detail = node('span');
+    detail.append(node('b', outcome));
+    if (run.error) detail.append(` · ${run.error}`);
+    if (run.regressedRules > 0) {
+      detail.append(` · ${run.regressedRules} ${run.regressedRules === 1 ? 'rule regressed' : 'rules regressed'}`);
+    }
+    if (run.scoreDelta && run.baselineId) {
+      const delta = run.scoreDelta < 0 ? `−${Math.abs(run.scoreDelta)}` : `+${run.scoreDelta}`;
+      detail.append(` · Score ${delta}`);
+    }
+    item.append(detail);
+    if (run.auditId) {
+      const link = node('a', 'View report');
+      link.id = `scheduled-report-${run.auditId}`;
+      link.href = `/audits/${encodeURIComponent(run.auditId)}`;
+      link.setAttribute('aria-label', `View report for ${schedule.domain} · ${time?.textContent ?? ''}`);
+      item.append(link);
+    }
+    history.append(item);
+  }
+  section.append(history);
+  return section;
+}
+
+function scheduleAction(schedule, name, label, update, confirmation) {
+  const button = node('button', label);
+  button.id = `schedule-${name}-${schedule.id}`;
+  button.type = 'button';
+  button.setAttribute('aria-label', `${label} schedule for ${schedule.domain}`);
+  button.addEventListener('click', async () => {
+    if (button.getAttribute('aria-disabled') === 'true') return;
+    const actions = [...button.parentElement.children];
+    for (const action of actions) action.setAttribute('aria-disabled', 'true');
+    const feedback = byId('schedule-history-status');
+    try {
+      await api(`/api/schedules/${schedule.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(update),
+      });
+      if (await loadSchedules()) feedback.textContent = `The schedule for ${schedule.domain} ${confirmation}.`;
+    } catch (failure) {
+      feedback.textContent = failure.message;
+    } finally {
+      for (const action of actions) action.removeAttribute('aria-disabled');
+    }
+  });
+  return button;
+}
+
 async function loadHistory() {
   const button = byId('more-history');
   button.disabled = true;
@@ -741,6 +900,7 @@ async function loadHistory() {
       item.href = `/audits/${encodeURIComponent(row.auditId)}`;
       const info = node('div');
       info.append(node('span', row.startUrl ?? row.domain ?? 'Saved audit', 'history-url'));
+      if (row.source === 'schedule') info.append(node('span', 'Scheduled crawl', 'history-source'));
       const date = dateElement(row.startedAt);
       if (date) info.append(date);
       const pages = row.pagesAudited;
@@ -911,7 +1071,11 @@ async function initialize() {
   if (path === '/history') {
     document.title = 'Reports — Sonjoo';
     show('history');
-    await Promise.all([loadHistory(), mountScoreHistory()]);
+    await Promise.all([loadHistory(), mountScoreHistory(), loadSchedules()]);
+    if (location.hash === '#crawl-schedules') byId('crawl-schedules-title').focus();
+    setInterval(() => {
+      if (!document.hidden) loadSchedules(true);
+    }, 15000);
     return;
   }
   const match = path.match(/^\/(audits|runs)\/([a-z0-9-]+)\/?$/);

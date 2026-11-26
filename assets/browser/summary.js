@@ -9,8 +9,30 @@
   if (readings.CLS) {
     summary.cls = Number(readings.CLS.value.toFixed(3));
   }
-  const lcp = readings.LCP?.attribution?.element;
+  const attribution = readings.LCP?.attribution;
+  const lcp = attribution?.element;
   if (lcp) summary.lcpElement = lcp;
+  const entry = attribution?.lcpEntry ?? readings.LCP?.entries?.at(-1);
+  if (entry) {
+    const element = entry.element;
+    const tag = element?.localName;
+    const image = tag === 'img' || tag === 'image';
+    const url = entry.url || (image ? element.currentSrc : '') || '';
+    const networkUrl = /^https?:\/\//i.test(url);
+    const type = image ? 'image'
+      : tag === 'video' ? (networkUrl && element.poster === url ? 'video-poster' : 'video-frame')
+      : url ? 'background-image' : element ? 'text' : 'unknown';
+    const resource = attribution?.lcpResourceEntry;
+    const preload = networkUrl && Array.from(document.querySelectorAll('link[as="image" i][rel~="preload" i]')).some(link =>
+      (!link.media || matchMedia(link.media).matches)
+        && (link.imageSrcset ? resource?.initiatorType === 'link' && resource.name === url : link.href === url)
+    );
+    summary.lcpCandidate = {
+      type, element: lcp || tag || null, src: networkUrl ? url.slice(0, 2048) : null,
+      hasPreload: preload, hasFetchPriority: element?.getAttribute('fetchpriority')?.toLowerCase() === 'high',
+      isLazyLoaded: image && element?.getAttribute('loading')?.toLowerCase() === 'lazy',
+    };
+  }
   const shifted = readings.CLS?.attribution?.largestShiftTarget;
   if (shifted) summary.clsLargestShiftTarget = shifted;
   if (readings.FCP) {

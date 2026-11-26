@@ -6,6 +6,7 @@ pub mod engine;
 mod explorer;
 pub mod reports;
 pub mod rules;
+mod schedule;
 pub mod server;
 pub mod storage;
 

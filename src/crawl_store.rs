@@ -10,6 +10,10 @@ use std::{
     collections::HashMap,
     path::{Path, PathBuf},
 };
+#[path = "crawl_journal.rs"]
+mod journal;
+pub use journal::CrawlJournal;
+
 fn directories() -> Vec<PathBuf> {
     let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
     [cwd.join(".sonjoo"), storage::home()]
@@ -36,6 +40,27 @@ pub fn save_with_config(
     output: Option<&Path>,
 ) -> Result<(String, PathBuf)> {
     let id = storage::id();
+    let path = write_snapshot(&id, opts, collected, config, output)?;
+    Ok((id, path))
+}
+
+pub fn save_journal_snapshot(
+    journal: &CrawlJournal,
+    opts: &AuditOptions,
+    collected: &Collected,
+    config: &Value,
+    output: Option<&Path>,
+) -> Result<PathBuf> {
+    write_snapshot(journal.id(), opts, collected, config, output)
+}
+
+fn write_snapshot(
+    id: &str,
+    opts: &AuditOptions,
+    collected: &Collected,
+    config: &Value,
+    output: Option<&Path>,
+) -> Result<PathBuf> {
     let base = match output {
         Some(path) => path.to_path_buf(),
         None => std::env::current_dir()?,
@@ -68,7 +93,7 @@ pub fn save_with_config(
         }
     }
     let path = dir.join(format!("{id}.json"));
-    let temporary = dir.join(format!(".{id}.tmp"));
+    let temporary = dir.join(format!(".{id}-{}.tmp", storage::id()));
     {
         use std::io::Write;
         let mut opts = std::fs::OpenOptions::new();
@@ -83,7 +108,7 @@ pub fn save_with_config(
         f.sync_all()?;
     }
     std::fs::rename(temporary, &path)?;
-    Ok((id, path))
+    Ok(path)
 }
 pub fn find_snapshot(id: Option<&str>) -> Result<PathBuf> {
     if let Some(id) = id {

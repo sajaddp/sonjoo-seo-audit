@@ -789,20 +789,21 @@
       "expected": {
         "ruleId": "geo-schema-drift",
         "status": "fail",
-        "message": "Schema name/headline not found in visible page content",
+        "message": "Primary entity name or headline is missing from visible content",
         "score": 0,
         "details": {
           "jsonLdCount": 1,
-          "parsedSchemas": 1,
+          "primaryEntityType": "Article",
+          "primaryEntityId": null,
           "totalChecks": 1,
           "consistentFields": [],
           "driftFields": [
             {
-              "field": "name/headline",
+              "field": "headline",
               "schemaValue": "Invisible headline"
             }
           ],
-          "recommendation": "Ensure the name or headline in your JSON-LD matches text that actually appears on the page"
+          "recommendation": "Match the primary entity's name or headline to the visible page title."
         }
       }
     },

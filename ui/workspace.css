@@ -148,6 +148,45 @@ body:has(#start:not([hidden])) main { padding-block-start: 0; }
 #advanced .setting-grid { gap: 10px 12px; }
 .history-desk { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(275px, 1fr); gap: clamp(20px, 3vw, 40px); align-items: start; }
 .history-desk:has(.score-history[hidden]) { grid-template-columns: 1fr; }
+.schedule-tools {
+  color: var(--color-ink);
+  background: var(--color-surface);
+}
+.schedule-tools a { color: var(--color-accent-hover); text-decoration: underline; }
+.schedule-tools :focus-visible { outline: 3px solid var(--color-accent-hover); outline-offset: 3px; }
+.schedule-tools :is(button, select) { min-block-size: 44px; }
+.schedule-tools :is(a, b, h3, p, time) { overflow-wrap: anywhere; }
+.schedule-tools .primary { background: var(--color-night); border-color: var(--color-night); }
+.schedule-tools .primary:hover { background: var(--color-night-panel); border-color: var(--color-night-panel); }
+.schedule-tools [aria-disabled="true"] { cursor: wait; }
+.schedule-tools button.primary[aria-disabled="true"]:not([aria-busy="true"]) { cursor: default; }
+.schedule-feedback { color: var(--color-ink); font-weight: 650; margin-block: 10px 0; }
+.schedule-feedback:empty { margin: 0; }
+.report-schedule { border-block: 1px solid var(--color-line); margin-block: 16px 20px; }
+.report-schedule summary { min-block-size: 44px; width: fit-content; padding: 10px 4px; }
+.report-schedule[open] > div { padding: 0 4px 14px; }
+.report-schedule p { max-inline-size: 69ch; }
+.report-schedule form { display: flex; flex-wrap: wrap; align-items: end; gap: 12px 14px; margin-top: 14px; }
+.report-schedule .filter-control { min-inline-size: 9rem; }
+.report-schedule label { color: var(--color-ink); }
+.report-schedule form a { align-self: center; display: inline-flex; align-items: center; min-block-size: 44px; }
+.history-schedules { margin-block-start: clamp(32px, 5vw, 54px); }
+.history-schedules > h2 { width: fit-content; margin: 0 0 7px; font: 680 1.5rem/1.25 var(--display); scroll-margin-block: 24px; }
+.history-schedules > p { max-inline-size: 69ch; }
+.schedule-site { border-block-start: 1px solid var(--color-line); padding-block: 16px; }
+.schedule-site:last-child { border-block-end: 1px solid var(--color-line); }
+.schedule-site header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 20px; }
+.schedule-site header h3 { margin: 0; font-size: 1rem; }
+.schedule-site header p { margin: 2px 0 0; }
+.schedule-controls { display: flex; flex-wrap: wrap; gap: 8px; }
+.schedule-site ol { list-style: none; margin: 12px 0 0; padding: 0; }
+.schedule-site li { display: grid; align-items: baseline; grid-template-columns: minmax(12ch, .8fr) minmax(0, 2fr) minmax(7rem, max-content); gap: 6px 16px; padding: 8px 0; border-block-start: 1px solid var(--color-line); }
+.schedule-site li a { display: inline-flex; align-items: center; min-block-size: 44px; justify-self: start; }
+.schedule-site li time { font-variant-numeric: tabular-nums; }
+@media (max-width: 620px) {
+  .schedule-site li { grid-template-columns: 1fr; gap: 4px; }
+  .schedule-site li time { font-size: .875rem; }
+}
 .history { min-width: 0; }
 .library-heading { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 10px; margin-bottom: 14px; }
 .library-heading h2 { margin: 0; font-family: var(--display); }
@@ -222,6 +261,7 @@ body:has(#start:not([hidden])) main { padding-block-start: 0; }
 .history-item:hover { background: var(--color-accent-soft); }
 .history-item:focus-visible { outline-offset: -3px; }
 .history-item time, .history-pages { display: block; color: var(--color-muted); font-size: .86rem; }
+.history-source { display: block; color: var(--color-ink); font-size: .86rem; }
 .history-url { display: block; overflow-wrap: anywhere; font-weight: 650; }
 .history-score { display: flex; align-items: baseline; gap: 3px; color: var(--color-accent); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .history-score strong { font: 690 1.65rem / 1 var(--display); }

@@ -2,6 +2,7 @@
 use crate::{
     browser::BrowserResult,
     context::{parse_retry_after, Context, FetchedPage, Fetcher, RequestOptions},
+    crawl_store::CrawlJournal,
     sitemap::{self, SitemapResult},
     url_filter::{UrlFilter, UrlFilterOptions},
 };
@@ -555,6 +556,20 @@ pub fn crawl_with_renderer(
     fetcher: Fetcher,
     cancel: Arc<AtomicBool>,
     renderer: Option<&PageRenderer<'_>>,
+    callback: impl FnMut(Value),
+) -> Result<CrawlOutcome> {
+    crawl_with_journal(
+        start_url, options, fetcher, cancel, renderer, None, callback,
+    )
+}
+
+pub(crate) fn crawl_with_journal(
+    start_url: &str,
+    options: &CrawlOptions,
+    fetcher: Fetcher,
+    cancel: Arc<AtomicBool>,
+    renderer: Option<&PageRenderer<'_>>,
+    journal: Option<&CrawlJournal>,
     mut callback: impl FnMut(Value),
 ) -> Result<CrawlOutcome> {
     if options.max_pages == 0 || options.concurrency == 0 || options.per_host_concurrency == Some(0)
@@ -567,17 +582,53 @@ pub fn crawl_with_renderer(
     let filter = UrlFilter::new(options.filter.clone())?;
     let entry = filter.normalize_url(start_url);
     let list = !options.seed_urls.is_empty();
-    let mut effective_start = options
-        .resume
+    let checkpoint = match journal {
+        Some(journal) => Some(journal.checkpoint()?),
+        None => options.resume.as_ref().map(|snapshot| {
+            let records = snapshot["pages"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|page| {
+                    let url = filter.normalize_url(page["url"].as_str()?);
+                    Some(json!({"url":url,"statusCode":page["status"].as_u64().unwrap_or(200),
+                        "depth":page["depth"].as_u64().unwrap_or_default()}))
+                })
+                .collect::<Vec<_>>();
+            let frontier = snapshot["_frontier"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|url| {
+                    let url = filter.normalize_url(url.as_str()?);
+                    Some(json!({"url":url,"depth":snapshot["_depthByUrl"][&url].as_u64().unwrap_or_default()}))
+                })
+                .collect::<Vec<_>>();
+            json!({"pages":snapshot["pages"],"pageRecords":records,"frontier":frontier})
+        }),
+    };
+    let saved_entry = checkpoint
         .as_ref()
-        .and_then(|snapshot| snapshot["pages"].as_array())
+        .and_then(|value| value["pages"].as_array())
         .and_then(|pages| {
             pages.iter().find(|page| {
                 page["url"]
                     .as_str()
                     .is_some_and(|url| filter.normalize_url(url) == entry)
             })
-        })
+        });
+    if journal.is_some() {
+        if let Some(saved) = saved_entry {
+            let chain = saved["redirectChain"]
+                .as_array()
+                .map(Vec::as_slice)
+                .unwrap_or_default();
+            fetcher.restore_entry_redirects(start_url, chain)?;
+        } else if !list {
+            fetcher.pin_entry_redirects(start_url)?;
+        }
+    }
+    let mut effective_start = saved_entry
         .filter(|page| {
             page["status"]
                 .as_u64()
@@ -619,7 +670,26 @@ pub fn crawl_with_renderer(
     let mut records = vec![];
     let mut errors = vec![];
     let mut list_policies = HashMap::new();
-    if let Some(snapshot) = &options.resume {
+    if let Some(snapshot) = &checkpoint {
+        for record in snapshot["pageRecords"].as_array().into_iter().flatten() {
+            let url = record["url"]
+                .as_str()
+                .ok_or_else(|| anyhow!("Stored crawl record has no URL"))?;
+            if record["error"].is_string() {
+                errors.push(record.clone());
+            }
+            if record["rateLimited"] == true {
+                report["rateLimitedPages"]
+                    .as_array_mut()
+                    .unwrap()
+                    .push(json!(url));
+            }
+            depths.insert(
+                url.to_owned(),
+                record["depth"].as_u64().unwrap_or_default() as usize,
+            );
+            records.push(record.clone());
+        }
         for p in snapshot["pages"].as_array().into_iter().flatten() {
             let Some(raw) = p["url"].as_str() else {
                 continue;
@@ -661,8 +731,27 @@ pub fn crawl_with_renderer(
                 context.cookies = cookies.as_array().cloned();
             }
             depths.insert(url.clone(), p["depth"].as_u64().unwrap_or(0) as usize);
-            records.push(json!({"url":url,"statusCode":status,"depth":depths[&url]}));
             pages.push(context);
+        }
+        for record in &records {
+            if let Some(url) = record["url"].as_str() {
+                visited.insert(url.to_owned());
+            }
+        }
+        for item in snapshot["frontier"].as_array().into_iter().flatten() {
+            let url = item["url"]
+                .as_str()
+                .ok_or_else(|| anyhow!("Queued crawl record has no URL"))?;
+            if (url == entry || eligible_resource(url, &hostname))
+                && (url == entry || robots.as_ref().is_none_or(|policy| policy.is_allowed(url)))
+                && visited.insert(url.to_owned())
+            {
+                depths.insert(
+                    url.to_owned(),
+                    item["depth"].as_u64().unwrap_or_default() as usize,
+                );
+                queue.push_back(url.to_owned());
+            }
         }
         for context in &pages {
             Discovery {
@@ -675,17 +764,6 @@ pub fn crawl_with_renderer(
                 sources: &mut sources,
             }
             .discover(context);
-        }
-        if let Some(frontier) = snapshot["_frontier"].as_array() {
-            for p in frontier {
-                if let Some(url) = p.as_str() {
-                    let normalized = filter.normalize_url(url);
-                    if eligible_resource(&normalized, &hostname) && !visited.contains(&normalized) {
-                        visited.insert(normalized.clone());
-                        queue.push_back(normalized);
-                    }
-                }
-            }
         }
     }
     if list {
@@ -730,6 +808,9 @@ pub fn crawl_with_renderer(
     if !list {
         source(&mut sources, &entry, "entry");
     }
+    if let Some(journal) = journal {
+        journal.enqueue(queue.iter().map(|url| (url.as_str(), depths[url])))?;
+    }
     let pacing = Arc::new(Mutex::new(Pacing {
         next_global: Instant::now(),
         next_host: HashMap::new(),
@@ -745,7 +826,10 @@ pub fn crawl_with_renderer(
     let (tx, rx) = mpsc::channel();
     std::thread::scope(|scope| -> Result<()> {
         loop {
-            stopped(&cancel)?;
+            let stopping = cancel.load(Ordering::Relaxed);
+            if stopping && (journal.is_none() || active == 0) {
+                stopped(&cancel)?;
+            }
             if records.len() >= options.max_pages && active == 0 {
                 break;
             }
@@ -754,6 +838,7 @@ pub fn crawl_with_renderer(
                 report["stoppedByDeadline"] = json!(true);
             }
             while !deadline_hit
+                && !cancel.load(Ordering::Relaxed)
                 && active < options.concurrency
                 && records.len() + active < options.max_pages
             {
@@ -881,8 +966,11 @@ pub fn crawl_with_renderer(
                     let h = host(&url);
                     let state = hosts.get_mut(&h).unwrap();
                     state.active = state.active.saturating_sub(1);
-                    stopped(&cancel)?;
+                    if journal.is_none() {
+                        stopped(&cancel)?;
+                    }
                     match *result {
+                        Err(_) if cancel.load(Ordering::Relaxed) => continue,
                         Err(error) => {
                             if url == entry && !list {
                                 fatal = Some(error);
@@ -891,11 +979,17 @@ pub fn crawl_with_renderer(
                             state.consecutive_failures += 1;
                             state.abandoned = state.consecutive_failures >= HOST_FAILURE_LIMIT;
                             let error = json!({"url":url,"error":error.to_string(),"rateLimited":false,"statusCode":0,"depth":depths.get(&url).copied().unwrap_or(0)});
+                            if let Some(journal) = journal {
+                                journal.finish_url(&url, &error, None, std::iter::empty())?;
+                            }
                             errors.push(error.clone());
                             records.push(error);
                         }
                         Ok(mut page) => {
                             if matches!(page.status, 429 | 503) {
+                                if cancel.load(Ordering::Relaxed) {
+                                    continue;
+                                }
                                 let attempt = attempts.entry(url.clone()).or_insert(0);
                                 *attempt += 1;
                                 let requested =
@@ -944,8 +1038,6 @@ pub fn crawl_with_renderer(
                                     .unwrap()
                                     .push(json!(url));
                                 let error = json!({"url":url,"error":format!("rate-limited (HTTP {}) after 3 retries",page.status),"rateLimited":true,"statusCode":page.status,"depth":depths.get(&url).copied().unwrap_or(0)});
-                                errors.push(error.clone());
-                                records.push(error);
                                 if url == entry && !list {
                                     fatal = Some(anyhow!(
                                         "rate-limited: {}",
@@ -957,6 +1049,11 @@ pub fn crawl_with_renderer(
                                     ));
                                     break;
                                 }
+                                if let Some(journal) = journal {
+                                    journal.finish_url(&url, &error, None, std::iter::empty())?;
+                                }
+                                errors.push(error.clone());
+                                records.push(error);
                                 continue;
                             }
                             if page.status >= 500 {
@@ -970,7 +1067,9 @@ pub fn crawl_with_renderer(
                                 if page.url.origin() != effective_start.origin() {
                                     effective_start = page.url.clone();
                                     hostname = effective_start.host_str().unwrap().to_owned();
-                                    if options.respect_robots || options.collect_sitemap {
+                                    if (options.respect_robots || options.collect_sitemap)
+                                        && !cancel.load(Ordering::Relaxed)
+                                    {
                                         robots_txt = load_robots(
                                             &fetcher,
                                             &effective_start,
@@ -1008,8 +1107,11 @@ pub fn crawl_with_renderer(
                                     context.mobile_html = render.mobile_html;
                                 }
                             }
-                            records.push(json!({"url":url,"statusCode":context.status,"depth":depths.get(&url).copied().unwrap_or(0)}));
-                            if !list {
+                            let depth = depths.get(&url).copied().unwrap_or(0);
+                            let record =
+                                json!({"url":url,"statusCode":context.status,"depth":depth});
+                            let previously_queued = queue.len();
+                            if !list && !cancel.load(Ordering::Relaxed) {
                                 Discovery {
                                     hostname: &hostname,
                                     filter: &filter,
@@ -1021,6 +1123,15 @@ pub fn crawl_with_renderer(
                                 }
                                 .discover(&context);
                             }
+                            if let Some(journal) = journal {
+                                let page = snapshot_page(&context, depth);
+                                let discovered = queue
+                                    .iter()
+                                    .skip(previously_queued)
+                                    .map(|url| (url.as_str(), depths[url]));
+                                journal.finish_url(&url, &record, Some(&page), discovered)?;
+                            }
+                            records.push(record);
                             pages.push(context);
                         }
                     }
@@ -1109,35 +1220,32 @@ pub fn crawl_with_renderer(
     let snapshot_pages = pages
         .iter()
         .map(|context| {
-            let headers = context
-                .headers
-                .iter()
-                .filter(|(name, _)| {
-                    !matches!(
-                        name.to_ascii_lowercase().as_str(),
-                        "set-cookie" | "cookie" | "authorization" | "proxy-authorization"
-                    )
-                })
-                .collect::<HashMap<_, _>>();
-            let mut page = json!({
-                "url": context.url.as_str(),
-                "status": context.status,
-                "html": context.html,
-                "headers": headers,
-                "cookies": context.cookies,
-                "depth": depths.get(context.url.as_str()).copied().unwrap_or(0),
-                "loadTime": context.response_time_ms
-            });
-            if context.redirect_chain.len() > 1 {
-                page["redirectChain"] = json!(context.redirect_chain);
-            }
-            if let Some(cwv) = &context.cwv {
-                page["cwv"] = cwv.clone();
-            }
-            page
+            snapshot_page(
+                context,
+                depths.get(context.url.as_str()).copied().unwrap_or(0),
+            )
         })
         .collect::<Vec<_>>();
-    let snapshot = json!({"id":options.resume.as_ref().and_then(|p|p["id"].as_str()).map(str::to_owned).unwrap_or_else(||format!("{}-{:06x}",chrono::Utc::now().format("%Y-%m-%d"),rand::random::<u32>()&0xffffff)),"url":start_url,"project":options.resume.as_ref().and_then(|p|p["project"].as_str()).unwrap_or("default"),"timestamp":chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis,true),"config":options.resume.as_ref().and_then(|p|p.get("config")).cloned().unwrap_or_else(||json!({})),"pages":snapshot_pages,"stats":{"totalPages":pages.len(),"duration":started.elapsed().as_millis()as u64,"errorCount":errors.len()},"_frontier":frontier,"_depthByUrl":depths,"_discoverySources":sources});
+    let id = journal
+        .map(|journal| journal.id().to_owned())
+        .or_else(|| {
+            options
+                .resume
+                .as_ref()?
+                .get("id")?
+                .as_str()
+                .map(str::to_owned)
+        })
+        .unwrap_or_else(crate::storage::id);
+    let resumed = options.resume.as_ref();
+    let project = resumed
+        .and_then(|snapshot| snapshot["project"].as_str())
+        .unwrap_or("default");
+    let config = resumed
+        .and_then(|snapshot| snapshot.get("config"))
+        .cloned()
+        .unwrap_or_else(|| json!({}));
+    let snapshot = json!({"id":id,"url":start_url,"project":project,"timestamp":crate::engine::now(),"config":config,"pages":snapshot_pages,"stats":{"totalPages":pages.len(),"duration":started.elapsed().as_millis()as u64,"errorCount":errors.len()},"_frontier":frontier,"_depthByUrl":depths,"_discoverySources":sources});
     Ok(CrawlOutcome {
         pages,
         errors,
@@ -1149,6 +1257,34 @@ pub fn crawl_with_renderer(
         depth_by_url: depths,
         discovery_sources: sources,
     })
+}
+pub(crate) fn snapshot_page(context: &Context, depth: usize) -> Value {
+    let headers = context
+        .headers
+        .iter()
+        .filter(|(name, _)| {
+            !matches!(
+                name.to_ascii_lowercase().as_str(),
+                "set-cookie" | "cookie" | "authorization" | "proxy-authorization"
+            )
+        })
+        .collect::<HashMap<_, _>>();
+    let mut page = json!({
+        "url": context.url.as_str(),
+        "status": context.status,
+        "html": context.html,
+        "headers": headers,
+        "cookies": context.cookies,
+        "depth": depth,
+        "loadTime": context.response_time_ms
+    });
+    if context.redirect_chain.len() > 1 {
+        page["redirectChain"] = json!(context.redirect_chain);
+    }
+    if let Some(cwv) = &context.cwv {
+        page["cwv"] = cwv.clone();
+    }
+    page
 }
 #[cfg(test)]
 mod pacing_tests {

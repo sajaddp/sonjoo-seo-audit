@@ -441,118 +441,295 @@ fn llms(ctx: &Context) -> Value {
     result["advisory"] = json!(true);
     result
 }
-fn extract_string(v: &Value) -> Option<String> {
-    if let Some(s) = v.as_str() {
-        Some(s.to_owned())
-    } else if let Some(a) = v.as_array() {
-        a.first().and_then(extract_string)
-    } else {
-        v["name"]
-            .as_str()
-            .or(v["@value"].as_str())
-            .map(str::to_owned)
-    }
-}
-fn appears(target: &str, source: &str) -> bool {
-    let t = normalize(target);
-    if t.is_empty() || source.is_empty() {
-        return false;
-    }
-    if source.contains(&t) || (length(&t) > 40 && source.contains(&truncate(&t, 40))) {
-        return true;
-    }
-    let words: Vec<_> = t.split_whitespace().filter(|w| length(w) > 3).collect();
-    !words.is_empty()
-        && words.iter().filter(|w| source.contains(**w)).count() as f64 / words.len() as f64 >= 0.6
-}
-fn schema_drift(ctx: &Context) -> Value {
-    let scripts = json_scripts(ctx);
-    if scripts.is_empty() {
-        return pass(
-            "geo-schema-drift",
-            "No JSON-LD structured data to check",
-            json!({"jsonLdCount":0}),
-        );
-    }
-    let mut schemas = vec![];
-    for s in scripts.iter().flatten() {
-        if let Some(g) = s["@graph"].as_array() {
-            schemas.extend(g.iter().filter(|v| v.is_object()).cloned());
-        } else if s.is_object() || s.is_array() {
-            schemas.push(s.clone())
+fn graph_nodes<'a>(value: &'a Value, nodes: &mut Vec<&'a Value>) {
+    if let Some(list) = value.as_array() {
+        for item in list {
+            graph_nodes(item, nodes);
+        }
+    } else if value.is_object() {
+        if value.get("@type").is_some() || value.get("@id").is_some() {
+            nodes.push(value);
+        }
+        if let Some(graph) = value.get("@graph") {
+            graph_nodes(graph, nodes);
         }
     }
-    if schemas.is_empty() {
-        return pass(
-            "geo-schema-drift",
-            "No parseable JSON-LD structured data found",
-            json!({"jsonLdCount":scripts.len(),"parsedSchemas":0}),
-        );
+}
+
+fn schema_types(node: &Value) -> impl Iterator<Item = &str> {
+    let value = &node["@type"];
+    value
+        .as_str()
+        .into_iter()
+        .chain(
+            value
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str),
+        )
+        .filter_map(|kind| kind.rsplit(['/', ':']).next())
+}
+
+fn is_article(kind: &str) -> bool {
+    kind.ends_with("Article") || matches!(kind, "BlogPosting" | "LiveBlogPosting" | "Report")
+}
+
+fn primary_content_type(node: &Value) -> Option<&str> {
+    schema_types(node).find(|kind| {
+        is_article(kind)
+            || matches!(
+                *kind,
+                "Product"
+                    | "ProductGroup"
+                    | "Recipe"
+                    | "HowTo"
+                    | "Event"
+                    | "JobPosting"
+                    | "SoftwareApplication"
+                    | "Course"
+                    | "Book"
+                    | "VideoObject"
+                    | "PodcastEpisode"
+            )
+    })
+}
+
+fn entity_url(value: &Value, page: &url::Url) -> Option<url::Url> {
+    let id = value
+        .as_str()
+        .or_else(|| value["@id"].as_str())
+        .or_else(|| value["url"].as_str())?;
+    page.join(id).ok()
+}
+
+fn describes_page(value: &Value, page: &url::Url) -> bool {
+    let matches_document = |mut url: url::Url| {
+        url.set_fragment(None);
+        url == *page
+    };
+    entity_url(value, page).is_some_and(matches_document)
+        || value["url"]
+            .as_str()
+            .and_then(|address| page.join(address).ok())
+            .is_some_and(matches_document)
+}
+
+fn resolve_entity<'a>(value: &'a Value, nodes: &[&'a Value], page: &url::Url) -> Option<&'a Value> {
+    let inline = (value["@type"].is_string() || value["@type"].is_array()).then_some(value);
+    let fields = |entity: &Value| entity.as_object().map_or(0, serde_json::Map::len);
+    let definition = entity_url(value, page).and_then(|id| {
+        nodes
+            .iter()
+            .copied()
+            .filter(|node| entity_url(node, page).as_ref() == Some(&id))
+            .max_by_key(|node| fields(node))
+    });
+    inline
+        .into_iter()
+        .chain(definition)
+        .max_by_key(|node| fields(node))
+}
+
+fn entity_values(value: &Value) -> impl Iterator<Item = &Value> {
+    value
+        .as_array()
+        .into_iter()
+        .flatten()
+        .chain((!value.is_array() && !value.is_null()).then_some(value))
+}
+
+fn unique_entity<'a>(
+    entities: impl Iterator<Item = &'a Value>,
+    page: &url::Url,
+) -> Result<Option<&'a Value>, ()> {
+    let mut unique = None;
+    for entity in entities {
+        if let Some(first) = unique {
+            if first != entity
+                && !entity_url(first, page)
+                    .is_some_and(|id| entity_url(entity, page).as_ref() == Some(&id))
+            {
+                return Err(());
+            }
+        } else {
+            unique = Some(entity);
+        }
     }
-    let body = normalize(&visible(ctx, ""));
-    let desc = ctx
-        .attr("meta[name=description]", "content")
-        .unwrap_or_default()
-        .to_lowercase();
-    let mut checks = vec![];
-    for s in &schemas {
-        for (field, value) in [
-            (
-                "name/headline",
-                extract_string(&s["name"]).or(extract_string(&s["headline"])),
-            ),
-            ("description", extract_string(&s["description"])),
-            ("author.name", extract_string(&s["author"])),
-        ] {
-            if let Some(v) = value.filter(|s| !s.is_empty()) {
-                let found = appears(&v, &body) || (field == "description" && appears(&v, &desc));
-                checks
-                    .push(json!({"field":field,"schemaValue":truncate(&v,100),"foundOnPage":found}))
+    Ok(unique)
+}
+
+fn primary_entity<'a>(nodes: &[&'a Value], page: &url::Url) -> Option<&'a Value> {
+    let page_nodes = nodes
+        .iter()
+        .copied()
+        .filter(|node| schema_types(node).any(|kind| kind.ends_with("Page") || kind == "WebPage"));
+    // An unidentified page node is only usable when no URL contradicts its scope.
+    let explicit = page_nodes
+        .filter(|node| entity_url(node, page).is_none() || describes_page(node, page))
+        .flat_map(|node| entity_values(&node["mainEntity"]))
+        .filter_map(|value| resolve_entity(value, nodes, page));
+    if let Some(primary) = unique_entity(explicit, page).ok()? {
+        return Some(primary);
+    }
+    let related = nodes.iter().copied().filter(|node| {
+        primary_content_type(node).is_some()
+            && entity_values(&node["mainEntityOfPage"]).any(|value| describes_page(value, page))
+    });
+    if let Some(primary) = unique_entity(related, page).ok()? {
+        return Some(primary);
+    }
+    unique_entity(
+        nodes.iter().copied().filter(|node| {
+            primary_content_type(node).is_some()
+                && (node["mainEntityOfPage"].is_null()
+                    || entity_values(&node["mainEntityOfPage"])
+                        .any(|value| describes_page(value, page)))
+        }),
+        page,
+    )
+    .ok()
+    .flatten()
+}
+
+fn visible_words(input: &str) -> Vec<String> {
+    use icu_normalizer::ComposingNormalizerBorrowed;
+    use unicode_segmentation::UnicodeSegmentation;
+    let normalized = ComposingNormalizerBorrowed::new_nfc().normalize(input);
+    normalized.unicode_words().map(str::to_lowercase).collect()
+}
+
+fn contains_visible_phrase(words: &[String], value: &str) -> bool {
+    let phrase = visible_words(value);
+    !phrase.is_empty() && words.windows(phrase.len()).any(|window| window == phrase)
+}
+
+fn schema_drift(ctx: &Context) -> Value {
+    const ID: &str = "geo-schema-drift";
+    let mut page_url = ctx.document_url().into_owned();
+    page_url.set_fragment(None);
+    let rendered = ctx
+        .rendered_html
+        .as_deref()
+        .filter(|html| !html.is_empty())
+        .map(|html| Context::from_html(page_url.as_str(), html));
+    let doc = rendered.as_ref().unwrap_or(ctx);
+    let scripts = json_scripts(doc);
+    let mut nodes = Vec::new();
+    for value in scripts.iter().flatten() {
+        graph_nodes(value, &mut nodes);
+    }
+    let Some(primary) = primary_entity(&nodes, &page_url) else {
+        return not_measured(
+            ID,
+            "No unambiguous primary JSON-LD entity on this page",
+            json!({"jsonLdCount":scripts.len(),"parsedSchemas":nodes.len()}),
+            "not-applicable",
+        );
+    };
+    let kind = primary_content_type(primary).or_else(|| schema_types(primary).next());
+    let article = kind.is_some_and(is_article);
+    let excluded = Selector::parse(
+        "script,style,noscript,template,[hidden],[aria-hidden=true],nav,footer,aside,svg",
+    )
+    .unwrap();
+    let body = visible_words(&doc.text_with_block_boundaries(&excluded));
+    let mut headings = doc
+        .select("main h1,article h1,[role=main] h1")
+        .into_iter()
+        .filter(|heading| {
+            !excluded.matches(heading)
+                && !heading
+                    .ancestors()
+                    .filter_map(ElementRef::wrap)
+                    .any(|parent| excluded.matches(&parent))
+        })
+        .map(|heading| visible_words(&text(heading)))
+        .filter(|words| !words.is_empty());
+    let title = headings.next().filter(|_| headings.next().is_none());
+    let mut fields = Vec::new();
+    let headline = article.then(|| primary["headline"].as_str()).flatten();
+    if let Some(value) = headline
+        .or_else(|| primary["name"].as_str())
+        .filter(|s| !s.trim().is_empty())
+    {
+        fields.push((
+            if headline.is_some() {
+                "headline"
+            } else {
+                "name"
+            },
+            value,
+        ));
+    }
+    if article {
+        for author in entity_values(&primary["author"]) {
+            let name = author["name"]
+                .as_str()
+                .or_else(|| resolve_entity(author, &nodes, &page_url)?["name"].as_str())
+                .or_else(|| {
+                    author
+                        .as_str()
+                        .filter(|value| !value.contains("://") && !value.starts_with(['#', '/']))
+                });
+            if let Some(name) = name.filter(|name| !name.trim().is_empty()) {
+                fields.push(("author.name", name));
             }
         }
     }
-    if checks.is_empty() {
-        return pass(
-            "geo-schema-drift",
-            "JSON-LD found but no name, description, or author fields to verify",
-            json!({"jsonLdCount":scripts.len(),"parsedSchemas":schemas.len(),"checksPerformed":0}),
+    let mut details = json!({
+        "jsonLdCount":scripts.len(),"primaryEntityType":kind,
+        "primaryEntityId":primary["@id"].as_str(),"totalChecks":fields.len(),
+    });
+    if fields.is_empty() || body.is_empty() {
+        return not_measured(
+            ID,
+            "No visible primary-entity fields could be compared",
+            details,
+            "could-not-verify",
         );
     }
-    let drift: Vec<_> = checks
+    let (consistent, drift): (Vec<_>, Vec<_>) =
+        fields.iter().copied().partition(|(field, value)| {
+            let words = if *field == "headline" {
+                title.as_deref().unwrap_or(&body)
+            } else {
+                &body
+            };
+            contains_visible_phrase(words, value)
+        });
+    details["consistentFields"] = json!(consistent
         .iter()
-        .filter(|v| v["foundOnPage"] == false)
-        .collect();
-    let mut d = json!({"jsonLdCount":scripts.len(),"parsedSchemas":schemas.len(),"totalChecks":checks.len(),"consistentFields":checks.iter().filter(|v|v["foundOnPage"]==true).map(|v|v["field"].clone()).collect::<Vec<_>>(),"driftFields":drift.iter().map(|v|json!({"field":v["field"],"schemaValue":v["schemaValue"]})).collect::<Vec<_>>()});
+        .map(|(field, _)| field)
+        .collect::<Vec<_>>());
+    details["driftFields"] = json!(drift
+        .iter()
+        .map(|(field, value)| json!({"field":field,"schemaValue":short(value,100)}))
+        .collect::<Vec<_>>());
     if drift.is_empty() {
         pass(
-            "geo-schema-drift",
-            format!(
-                "Schema data is consistent with visible content ({} field(s) verified)",
-                checks.len()
-            ),
-            d,
+            ID,
+            "Primary JSON-LD entity matches the visible page content",
+            details,
         )
-    } else if drift.iter().any(|v| v["field"] == "name/headline") {
-        d["recommendation"]=json!("Ensure the name or headline in your JSON-LD matches text that actually appears on the page");
+    } else if drift
+        .iter()
+        .any(|(field, _)| matches!(*field, "name" | "headline"))
+    {
+        details["recommendation"] =
+            json!("Match the primary entity's name or headline to the visible page title.");
         fail(
-            "geo-schema-drift",
-            "Schema name/headline not found in visible page content",
-            d,
+            ID,
+            "Primary entity name or headline is missing from visible content",
+            details,
         )
     } else {
-        d["recommendation"]=json!("Keep JSON-LD structured data consistent with visible page content to avoid misleading AI systems");
+        details["recommendation"] =
+            json!("Align the article's JSON-LD authors with the visible byline.");
         warn(
-            "geo-schema-drift",
-            format!(
-                "{} schema field(s) don't match visible content: {}",
-                drift.len(),
-                drift
-                    .iter()
-                    .map(|v| v["field"].as_str().unwrap_or(""))
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            ),
-            d,
+            ID,
+            "A primary article author is missing from visible content",
+            details,
         )
     }
 }
@@ -715,5 +892,58 @@ fn license(ctx: &Context) -> Value {
             ),
             json!({"urls":urls,"broken":broken,"recommendation":"Point License: at a document that returns 200 and describes the license, not an HTML page."}),
         )
+    }
+}
+
+#[cfg(test)]
+mod schema_drift_tests {
+    use super::*;
+
+    #[test]
+    fn checks_the_article_and_its_author_without_checking_publisher_metadata() {
+        let article = |headline: &str| {
+            format!(
+                r##"
+          <main><h1>Restoring a Water Garden</h1><p>By <span>Ali Example</span></p>
+          <p>Also read Restoring a Water Fountain.</p></main>
+          <script type="application/ld+json">
+          {{"@graph":[
+            {{"@id":"#page","@type":"WebPage","mainEntity":{{"@id":"#article","@type":"NewsArticle"}}}},
+            {{"@id":"#article","@type":"NewsArticle","headline":"{headline}",
+               "description":"An editorial summary that is not shown verbatim.",
+               "author":{{"@id":"#author","@type":"Person"}},"publisher":{{"@id":"#publisher"}}}},
+            {{"@id":"#publisher","@type":"Organization","name":"Invisible Press"}},
+            {{"@id":"#author","@type":"Person","name":"Ali Example"}}
+          ]}}
+          </script>"##
+            )
+        };
+        let test = |headline| {
+            schema_drift(&Context::from_html(
+                "https://example.com/garden",
+                &article(headline),
+            ))
+        };
+        let good = test("Restoring a Water Garden");
+        assert_eq!(good["status"], "pass", "{good}");
+        assert_eq!(good["details"]["totalChecks"], 2);
+        assert_eq!(good["details"]["primaryEntityId"], "#article");
+        let bad = test("Restoring a Water Fountain");
+        assert_eq!(bad["status"], "fail", "{bad}");
+        assert_eq!(bad["details"]["driftFields"][0]["field"], "headline");
+    }
+
+    #[test]
+    fn multiple_unrelated_articles_are_not_treated_as_primary() {
+        let ctx = Context::from_html(
+            "https://example.com/",
+            r#"
+          <h1>Recent stories</h1>
+          <script type="application/ld+json">[
+            {"@type":"Article","headline":"Story A"},
+            {"@type":"Article","headline":"Story B"}
+          ]</script>"#,
+        );
+        assert_eq!(schema_drift(&ctx)["status"], "not-measured");
     }
 }
