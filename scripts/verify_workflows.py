@@ -85,6 +85,21 @@ def verify_rule_reporting(cli, workdir, target, catalog_size):
     assert 'How to fix it' in html and fix['recommendation'] in html
     assert f'{catalog_size} catalog rules · 2 selected · 1 measured results' in html
 
+    live = json.loads(cli([
+        'audit', defect, '--crawl', '--max-pages', '1', '--config', str(config),
+        '--no-save', '--fail-under', '0', '--format', 'json',
+    ]).stdout)
+    cli(['crawl', defect, '--max-pages', '1'])
+    replayed = json.loads(cli([
+        'analyze', '--latest', '--json', '--config', str(config), '--no-save', '--fail-under', '0',
+    ]).stdout)
+    assert 'run' not in replayed, 'Keep the stored analysis JSON shape'
+    assert replayed['overallScore'] == live['overallScore'] == 0
+    assert replayed['ruleCoverage'] == live['ruleCoverage']
+    assert findings(replayed) == findings(live)
+    assert replayed['reportSummary'] == live['reportSummary']
+    assert replayed['reportSummary']['fixQueue'][0]['estimatedPoints'] == 100
+
 
 def main():
     parser=argparse.ArgumentParser();parser.add_argument('--playwright',action='store_true');parser.add_argument('--output',type=pathlib.Path,default=ROOT/'parity-artifacts');args=parser.parse_args();args.output.mkdir(parents=True,exist_ok=True)
@@ -171,7 +186,7 @@ def main():
             compared=json.loads(cli(['compare','127.0.0.1','--json']).stdout);assert compared['current'] and compared['previous']
             checks.append('CLI help, invalid options/URLs, CI exit1, explain, stored crawl/analyze, report and compare')
             verify_rule_reporting(cli, pathlib.Path(tmp), target, info['ruleCount'])
-            checks.append('Controlled title removal preserves finding evidence, coverage, and scores across CLI JSON and HTML. Disabled llms.txt checks suppress probes.')
+            checks.append('Controlled title removal preserves findings, coverage and scoring across CLI JSON, HTML and stored crawl analysis. Disabled llms.txt checks suppress probes.')
             if args.playwright:
                 pw_env = dict(env, BASE_URL=base, TARGET_URL=target)
                 subprocess.run(

@@ -1,7 +1,7 @@
 use crate::{
     model::{
-        Case, Category, Input, Mode, TlsFixture, TLS_KEY, TLS_LEAF, TLS_OTHER_IP_LEAF, TLS_ROOT,
-        TLS_UTC_LEAF,
+        Case, Category, Input, Mode, Status, TlsFixture, TLS_KEY, TLS_LEAF, TLS_OTHER_IP_LEAF,
+        TLS_ROOT, TLS_UTC_LEAF,
     },
     network_support::{Response, Server},
     suite::{asset_path, command_version, input_for, inventory, write_report},
@@ -724,6 +724,23 @@ fn assert_case(scenario: &Scenario<'_>, output: &Output) -> Value {
                 expected.advisory, actual["advisory"]
             ));
         }
+        let score = match expected.status {
+            Status::Pass => Some(100),
+            Status::Warn => Some(50),
+            Status::Fail => Some(0),
+            Status::NotMeasured => None,
+        };
+        if let Some(score) = score {
+            compare_at("result", &actual, "/score", json!(score), &mut diagnostics);
+            if !actual["weight"].as_f64().is_some_and(|weight| weight > 0.) {
+                diagnostics.push(format!(
+                    "measured result has invalid weight {}",
+                    actual["weight"]
+                ));
+            }
+        } else {
+            compare_at("result", &actual, "/weight", json!(0), &mut diagnostics);
+        }
         for (pointer, value) in &expected.evidence {
             compare_at(
                 "evidence",
@@ -1010,10 +1027,14 @@ mod assertion_tests {
             input: case.input.as_ref().unwrap(),
             category: "core",
         };
-        let healthy_report =
-            json!({"ruleId":"core-title-present", "status":"fail", "details":{"pageUrl":url}});
+        let healthy_report = json!({"ruleId":"core-title-present", "status":"fail", "score":0,
+            "weight":7, "details":{"pageUrl":url}});
         let mut incorrect = healthy_report.clone();
         incorrect["status"] = json!("pass");
+        let mut incorrect_score = healthy_report.clone();
+        incorrect_score["score"] = json!(100);
+        let mut unscored_failure = healthy_report.clone();
+        unscored_failure["weight"] = json!(0);
         let mut unsupported = healthy_report.clone();
         unsupported["status"] = json!("not-measured");
         unsupported["reason"] = json!("unsupported");
@@ -1022,6 +1043,8 @@ mod assertion_tests {
         for (rows, outcome, diagnostic) in [
             (vec![healthy_report.clone()], "passed", ""),
             (vec![incorrect], "failed", "expected \"fail\""),
+            (vec![incorrect_score], "failed", "result /score"),
+            (vec![unscored_failure], "failed", "invalid weight"),
             (
                 vec![unsupported],
                 "failed",

@@ -724,7 +724,6 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
             result["gate"] = gate;
             persist(&result, &config, no_save, save, false);
             if let Some(o) = result.as_object_mut() {
-                o.remove("run");
                 o.remove("completionState");
             }
             if let Some(e) = result["extras"].as_object_mut() {
@@ -735,7 +734,10 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
                     result.as_object_mut().unwrap().remove("extras");
                 }
             }
-            emit(&result, if json { "json" } else { "console" }, None, false)?;
+            println!(
+                "{}",
+                reports::render_crawl_analysis(result, if json { "json" } else { "console" })?
+            );
             Ok(code)
         }
         Commands::Serve {

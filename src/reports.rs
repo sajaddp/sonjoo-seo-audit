@@ -1506,10 +1506,14 @@ footer{{border-block-start:1px solid var(--color-line);padding-block:1rem;color:
 }
 
 pub fn render(result: &Value, format: &str) -> Result<String> {
-    render_owned(result.clone(), format)
+    render_owned(result.clone(), format, false)
 }
 
-fn render_owned(mut report: Value, format: &str) -> Result<String> {
+pub fn render_crawl_analysis(result: Value, format: &str) -> Result<String> {
+    render_owned(result, format, true)
+}
+
+fn render_owned(mut report: Value, format: &str, omit_run: bool) -> Result<String> {
     let wrapped = report["result"]["categoryResults"].is_array();
     let audit = if wrapped {
         &mut report["result"]
@@ -1517,6 +1521,11 @@ fn render_owned(mut report: Value, format: &str) -> Result<String> {
         &mut report
     };
     summary::prepare(audit);
+    if omit_run {
+        if let Some(audit) = audit.as_object_mut() {
+            audit.remove("run");
+        }
+    }
     if format == "json" {
         return Ok(serde_json::to_string_pretty(&report)?);
     }
@@ -1735,7 +1744,7 @@ pub fn render_live(result: &Value, format: &str) -> Result<String> {
             }
         }
     }
-    render_owned(presentation, format)
+    render_owned(presentation, format, false)
 }
 struct ExternalTarget {
     url: String,
