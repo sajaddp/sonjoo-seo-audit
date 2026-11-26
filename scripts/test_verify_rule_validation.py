@@ -143,6 +143,13 @@ class GateTests(unittest.TestCase):
         self.assertEqual(status, 1)
         self.assertIn('unknown contract rule ID', report['error'])
 
+    def test_new_registered_rule_requires_independent_validation(self):
+        self.inventory['registry'].append({'id': 'new-rule', 'category': 'core'})
+        status, report = self.verify('--require-complete')
+        self.assertEqual(status, 1)
+        self.assertEqual(report['rules']['new-rule']['status'], 'incomplete')
+        self.assertIn('independent contract', report['rules']['new-rule']['missing_requirements'])
+
     def test_duplicate_case_id_is_invalid(self):
         self.inventory['cases'].append(copy.deepcopy(self.inventory['cases'][0]))
         status, report = self.verify()

@@ -2,7 +2,7 @@
 
 ## P0 — Independent rule validation
 
-- [ ] Implement the **Sonjoo SEO Test Lab** as specified in
+- [x] Implement the **Sonjoo SEO Test Lab** as specified in
   [RULE_VALIDATION.md](RULE_VALIDATION.md). Independently validate every
   registered SEO rule using reproducible local fixtures and the production
   engine, correct verified defects, and enforce complete rule coverage in CI.

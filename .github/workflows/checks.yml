@@ -63,8 +63,7 @@ jobs:
         if: ${{ !cancelled() && steps.rule-validation.outcome != 'skipped' && env.SONJOO_VALIDATION_OUTPUT != '' }}
         run: |
           set -o pipefail
-          # Keep the P0 milestone open until all rules have independently reviewed coverage.
-          python3 scripts/verify_rule_validation.py --input "$SONJOO_VALIDATION_OUTPUT" --allow-incomplete | tee -a "$GITHUB_STEP_SUMMARY"
+          python3 scripts/verify_rule_validation.py --input "$SONJOO_VALIDATION_OUTPUT" --require-complete | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Publish rule validation evidence
         if: ${{ !cancelled() && env.SONJOO_VALIDATION_OUTPUT != '' }}
         uses: actions/upload-artifact@v7.0.1
