@@ -345,6 +345,28 @@ requires resolution of blocking independent review findings. The browser job
 requires complete coverage and publishes the per-rule JSON and text summary
 as the `rule-validation` artifact.
 
+### Release-mode differential checks
+
+For PR #9 remediation, build `sonjoo` with `cargo build --release --locked`
+at `main`, at the original PR head (`7d09a27`), and on the remediation branch.
+Use detached worktrees for the historical revisions and separate Cargo target
+directories for each build. With builds and tests idle, compare the binaries
+on the same deterministic loopback website.
+
+```sh
+python3 scripts/benchmark_audit_comparison.py \
+  --baseline /path/to/main/sonjoo --original /path/to/original/sonjoo \
+  --candidate /path/to/candidate/sonjoo --counts 1 20 --repeats 3
+python3 scripts/benchmark_audit_comparison.py \
+  --baseline /path/to/main/sonjoo --original /path/to/original/sonjoo \
+  --candidate /path/to/candidate/sonjoo --style rich --categories crawl \
+  --counts 20 40 --repeats 3
+```
+
+The driver checks complete URL coverage and identical selected rule IDs,
+rotates binary order, and reports wall time, child CPU time, and HTTP request
+counts. The rich profile exercises cross-page rules on a denser link graph.
+
 ## 9. Implementation milestones
 
 1. **Inventory and baseline.** Inventory all rules and existing test cases.
