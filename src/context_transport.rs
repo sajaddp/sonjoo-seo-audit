@@ -1032,6 +1032,10 @@ impl Fetcher {
                 headers
                     .entry(k.as_str().to_owned())
                     .and_modify(|s: &mut String| {
+                        // RFC 6797 §8.1 requires processing the first HSTS field only.
+                        if k.as_str() == "strict-transport-security" {
+                            return;
+                        }
                         s.push_str(if k.as_str() == "set-cookie" {
                             "\n"
                         } else {

@@ -604,7 +604,7 @@ fn security(c: &Context) -> Vec<Value> {
     let csp = get("content-security-policy");
     let report = get("content-security-policy-report-only");
     let directives = |s: &str| -> Vec<String> {
-        s.split(';')
+        s.split([',', ';'])
             .filter_map(|p| p.split_whitespace().next().map(str::to_lowercase))
             .collect()
     };
@@ -878,19 +878,23 @@ if !ds.contains_key("base-uri"){adv.push("no base-uri directive (a <base> inject
     r.push(if effective.is_empty() {
         not_measured("security-trusted-types", "No Content-Security-Policy, so Trusted Types cannot be enforced yet", json!({"url":url}), "not-applicable")
     } else {
-        let mut requirement = None;
+        let mut requirement = false;
         let mut policy_names = false;
-        for directive in effective.split(';') {
-            let mut tokens = directive.split_ascii_whitespace();
-            match tokens.next().map(str::to_ascii_lowercase).as_deref() {
-                Some("require-trusted-types-for") => {
-                    requirement.get_or_insert_with(|| tokens.any(|token| token == "'script'"));
+        for policy in effective.split(',') {
+            let mut policy_requirement = None;
+            for directive in policy.split(';') {
+                let mut tokens = directive.split_ascii_whitespace();
+                match tokens.next().map(str::to_ascii_lowercase).as_deref() {
+                    Some("require-trusted-types-for") => {
+                        policy_requirement.get_or_insert_with(|| tokens.any(|token| token == "'script'"));
+                    }
+                    Some("trusted-types") => policy_names = true,
+                    _ => {}
                 }
-                Some("trusted-types") => policy_names = true,
-                _ => {}
             }
+            requirement |= policy_requirement.unwrap_or(false);
         }
-        let requires = !csp.is_empty() && requirement.unwrap_or(false);
+        let requires = !csp.is_empty() && requirement;
         let details = json!({"url":url,"requiresTrustedTypes":requires,"hasTrustedTypesDirective":policy_names});
         if requires {
             pass("security-trusted-types", "Content-Security-Policy requires Trusted Types for script sinks", details)

@@ -895,6 +895,91 @@ mod assertion_tests {
     }
 
     #[test]
+    fn https_audit_uses_first_hsts_field_and_all_enforced_csp_policies() {
+        const FIRST_HSTS: &str = "extension=\"a,b\"; includeSubDomains; max-age=31536000";
+        let server = Server::new_tls(
+            fixture_tls(TlsFixture::Tls13Http1, None).unwrap(),
+            |request| {
+                let (first, second) = if request.path == "/disabled" {
+                    ("max-age=0", FIRST_HSTS)
+                } else {
+                    (FIRST_HSTS, "max-age=0")
+                };
+                Response::html("<!doctype html><title>Local</title>")
+                    .header("Strict-Transport-Security", first)
+                    .header("Strict-Transport-Security", second)
+                    .header("Content-Security-Policy", "default-src 'self'")
+                    .header("Content-Security-Policy", "frame-ancestors 'none'")
+                    .header(
+                        "Content-Security-Policy",
+                        "require-trusted-types-for 'script'",
+                    )
+            },
+        );
+        let mut config = default_config();
+        config["external_links"]["cache_ttl_days"] = json!(0);
+        config["_runtime"]["network"]["fixtureRootDer"] =
+            json!(fs::read(asset_path(TLS_ROOT).unwrap()).unwrap());
+        config["_runtime"]["network"]["allowedOrigins"] = json!([server.base]);
+        config["rules"]["enable"] = json!([
+            "security-hsts",
+            "security-csp",
+            "security-x-frame-options",
+            "security-trusted-types"
+        ]);
+        let report = |route| {
+            audit_configured(
+                &AuditOptions {
+                    url: server.url(route),
+                    timeout: 1_500,
+                    save: false,
+                    ..Default::default()
+                },
+                &config,
+                Arc::new(AtomicBool::new(false)),
+                |_| {},
+            )
+            .unwrap()
+        };
+        let finding = |report: &Value, id| {
+            report["categoryResults"][0]["results"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|row| row["ruleId"] == id)
+                .unwrap()
+                .clone()
+        };
+        let protected = report("/protected");
+        let hsts = finding(&protected, "security-hsts");
+        let csp = finding(&protected, "security-csp");
+        let framing = finding(&protected, "security-x-frame-options");
+        let trusted_types = finding(&protected, "security-trusted-types");
+        assert_eq!(
+            [
+                &hsts["status"],
+                &csp["status"],
+                &framing["status"],
+                &trusted_types["status"]
+            ],
+            [
+                &json!("pass"),
+                &json!("pass"),
+                &json!("pass"),
+                &json!("pass")
+            ],
+            "Unexpected findings: {hsts}; {csp}; {framing}; {trusted_types}"
+        );
+        assert_eq!(hsts["details"]["maxAge"], 31536000);
+        assert_eq!(hsts["details"]["headerValue"], FIRST_HSTS);
+        assert_eq!(framing["details"]["hasFrameAncestors"], true);
+        assert_eq!(trusted_types["details"]["requiresTrustedTypes"], true);
+        let disabled = finding(&report("/disabled"), "security-hsts");
+        assert_eq!(disabled["status"], "fail");
+        assert_eq!(disabled["details"]["maxAge"], 0);
+    }
+
+    #[test]
     fn rejects_wrong_result_missing_duplicate_and_unsupported_rows() {
         let case: Case = serde_json::from_value(json!({
             "case_id":"core-title-present.missing-title",
