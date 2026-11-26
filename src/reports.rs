@@ -1498,8 +1498,9 @@ footer{{border-block-start:1px solid var(--color-line);padding-block:1rem;color:
     }
     let _ = write!(
         html,
-        r#"</main><footer><a href="https://sajaddehshiri.ir/">Created by Sajad Dehshiri</a><details><summary>DM Sans font license</summary><pre tabindex="0">{}</pre></details></footer></body></html>"#,
+        r#"</main><footer><a href="https://sajaddehshiri.ir/">Created by Sajad Dehshiri</a><details><summary>DM Sans font license</summary><pre tabindex="0">{}</pre></details><details><summary>Tailwind CSS license</summary><pre tabindex="0">{}</pre></details></footer></body></html>"#,
         xml(include_str!("../ui/fonts/OFL-DM-Sans.txt")),
+        xml(include_str!("../LICENSES/tailwindcss.txt")),
     );
     html
 }

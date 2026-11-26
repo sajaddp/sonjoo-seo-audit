@@ -1286,6 +1286,8 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
                 include_str!("../ui/fonts/OFL-DM-Sans.txt"),
                 "\n--- Bricolage Grotesque ---\n",
                 include_str!("../ui/fonts/OFL-Bricolage-Grotesque.txt"),
+                "\n--- Tailwind CSS ---\n\n",
+                include_str!("../LICENSES/tailwindcss.txt"),
             )
             .as_bytes(),
             "text/plain; charset=utf-8",

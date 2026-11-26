@@ -1460,29 +1460,25 @@ mod tests {
     #[test]
     #[ignore = "100-page Chromium stress test"]
     fn hundred_page_browser_contexts_and_process_are_cleaned() {
-        use std::io::Read;
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         listener.set_nonblocking(true).unwrap();
         let address = listener.local_addr().unwrap();
-        let stop = Arc::new(AtomicBool::new(false));
-        let stopped = stop.clone();
+        let (stop, stopped) = tokio::sync::oneshot::channel();
         let server = thread::spawn(move || {
-            while !stopped.load(Ordering::Relaxed) {
-                match listener.accept() {
-                    Ok((mut stream, _)) => {
-                        let _ = stream.set_read_timeout(Some(Duration::from_secs(1)));
-                        let mut request = [0u8; 4096];
-                        let _ = stream.read(&mut request);
-                        let body="<!doctype html><html lang=en><head><title>Browser lifecycle fixture</title></head><body><main><h1>Stable content</h1><p>A small complete document for repeated real browser capture.</p></main></body></html>";
-                        let response=format!("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",body.len());
-                        let _ = stream.write_all(response.as_bytes());
-                    }
-                    Err(e) if e.kind() == ErrorKind::WouldBlock => {
-                        thread::sleep(Duration::from_millis(5))
-                    }
-                    Err(_) => break,
-                }
-            }
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .unwrap()
+                .block_on(async {
+                    let listener = tokio::net::TcpListener::from_std(listener).unwrap();
+                    let site = axum::Router::new().fallback(|| async {
+                        axum::response::Html("<!doctype html><html lang=en><head><title>Browser lifecycle fixture</title></head><body><main><h1>Stable content</h1><p>A small complete document for repeated real browser capture.</p></main></body></html>")
+                    });
+                    axum::serve(listener, site)
+                        .with_graceful_shutdown(async { let _ = stopped.await; })
+                        .await
+                        .unwrap();
+                });
         });
         let url = validate_url(&format!("http://{address}/")).unwrap();
         let cancel = Arc::new(AtomicBool::new(false));
@@ -1537,7 +1533,7 @@ mod tests {
         );
         drop(session);
         assert!(!std::path::Path::new(&format!("/proc/{pid}")).exists());
-        stop.store(true, Ordering::Relaxed);
+        stop.send(()).unwrap();
         server.join().unwrap();
     }
 }
