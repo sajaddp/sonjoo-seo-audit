@@ -631,7 +631,7 @@ try {
     ['/donate', 'main h1'],
     ['/license', 'main h1'],
   ];
-  for (const width of [320, 416, 650, 820, 821, 1440]) {
+  for (const width of [320, 416, 650, 759, 760, 820, 821, 900, 901, 1440]) {
     await page.setViewportSize({ width, height: 850 });
     let expectedHeader;
     for (const [path, heading] of layoutRoutes) {
@@ -640,6 +640,7 @@ try {
       const repositoryLink = page.getByRole('navigation', { name: 'Main navigation' })
         .getByRole('link', { name: 'Sonjoo on GitHub', exact: true });
       assert.equal(await repositoryLink.getAttribute('href'), 'https://github.com/sajaddp/sonjoo-seo-audit');
+      assert.equal(await repositoryLink.getByText('GitHub', { exact: true }).isVisible(), width >= 760);
       assert(await repositoryLink.locator('img').evaluate(async (icon) => {
         await icon.decode();
         return icon.naturalWidth === 24;
@@ -658,6 +659,8 @@ try {
           footer: [footer.left, footer.right],
           themeFits: themeControl.left >= header.left && themeControl.right <= header.right
             && Math.abs(themeControl.top + themeControl.height / 2 - brand.top - brand.height / 2) <= 1,
+          // The 2px focus outline extends 4px past the control.
+          themeFocusFits: themeControl.top >= header.top + 6,
           navFits: [...document.querySelectorAll('.topbar nav a')].every((link) => {
             const { left, right } = link.getBoundingClientRect();
             return left >= header.left && right <= header.right;
@@ -671,6 +674,7 @@ try {
       assert.deepEqual(layout.main, expectedHeader.slice(0, 2), `Main alignment on ${location}`);
       assert.deepEqual(layout.footer, expectedHeader.slice(0, 2), `Footer alignment on ${location}`);
       assert(layout.themeFits, `Theme control fits beside the brand on ${location}`);
+      assert(layout.themeFocusFits, `Theme focus outline fits on ${location}`);
       assert(layout.navFits, `Navigation fits on ${location}`);
       assert(layout.pageFits, `Page fits on ${location}`);
     }
