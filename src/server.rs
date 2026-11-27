@@ -1443,6 +1443,11 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
             "image/png",
             false,
         ),
+        "/images/github-mark.svg" => (
+            include_bytes!("../ui/images/github-mark.svg"),
+            "image/svg+xml",
+            false,
+        ),
         "/images/crawl-whiteboard.webp" => (
             include_bytes!("../ui/images/crawl-whiteboard.webp"),
             "image/webp",
