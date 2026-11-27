@@ -1453,6 +1453,11 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
             "image/svg+xml",
             false,
         ),
+        "/images/theme-icons.svg" => (
+            include_bytes!("../ui/images/theme-icons.svg"),
+            "image/svg+xml",
+            false,
+        ),
         "/images/crawl-whiteboard.webp" => (
             include_bytes!("../ui/images/crawl-whiteboard.webp"),
             "image/webp",

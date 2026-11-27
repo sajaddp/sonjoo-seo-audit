@@ -13,23 +13,30 @@
   <header class="topbar bg-surface">
     <div class="shell bar">
       <a class="brand" href="/"><img class="mark" src="/images/sonjoo-mark.png" alt="" width="40" height="40"><span class="brand-label">Sonjoo <small>Free SEO Audit</small></span></a>
-      <label class="theme-control" hidden>
-        Theme
-        <select id="theme-preference">
-          <option value="system">System</option>
-          <option value="light">Light</option>
-          <option value="dark">Dark</option>
-        </select>
-      </label>
       <nav aria-label="Main navigation">
         <a href="/run">New audit</a>
         <a href="/history">Reports</a>
         <a href="/donate">Donate</a>
-        <a class="github-link" href="https://github.com/sajaddp/sonjoo-seo-audit" aria-label="Sonjoo on GitHub">
-          <img src="/images/github-mark.svg" alt="" width="24" height="24">
-          <span>GitHub</span>
-        </a>
       </nav>
+      <div class="header-tools">
+        <fieldset class="theme-control" id="theme-preference" aria-label="Color theme" hidden>
+          <label class="theme-option" title="System theme">
+            <input type="radio" name="color-theme" value="system" aria-label="System theme" checked>
+            <svg width="18" height="18" aria-hidden="true"><use href="/images/theme-icons.svg#system"></use></svg>
+          </label>
+          <label class="theme-option" title="Light theme">
+            <input type="radio" name="color-theme" value="light" aria-label="Light theme">
+            <svg width="18" height="18" aria-hidden="true"><use href="/images/theme-icons.svg#light"></use></svg>
+          </label>
+          <label class="theme-option" title="Dark theme">
+            <input type="radio" name="color-theme" value="dark" aria-label="Dark theme">
+            <svg width="18" height="18" aria-hidden="true"><use href="/images/theme-icons.svg#dark"></use></svg>
+          </label>
+        </fieldset>
+        <a class="github-link" href="https://github.com/sajaddp/sonjoo-seo-audit" aria-label="Sonjoo on GitHub" title="Sonjoo on GitHub">
+          <img src="/images/github-mark.svg" alt="" width="20" height="20">
+        </a>
+      </div>
     </div>
   </header>
   <main class="shell" id="main" tabindex="-1">

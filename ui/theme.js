@@ -19,10 +19,13 @@
 
   document.addEventListener('DOMContentLoaded', () => {
     const control = document.getElementById('theme-preference');
-    control.value = preference;
-    control.closest('label').hidden = false;
-    control.addEventListener('change', () => {
-      apply(control.value);
+    const selectPreference = () => {
+      control.querySelector(`input[value="${preference}"]`).checked = true;
+    };
+    selectPreference();
+    control.hidden = false;
+    control.addEventListener('change', (event) => {
+      apply(event.target.value);
       try {
         if (preference === 'system') storage?.removeItem(key);
         else storage?.setItem(key, preference);
@@ -33,7 +36,7 @@
     window.addEventListener('storage', (event) => {
       if (event.storageArea !== storage || (event.key !== key && event.key !== null)) return;
       apply(event.newValue);
-      control.value = preference;
+      selectPreference();
     });
   });
 })();

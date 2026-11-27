@@ -631,16 +631,20 @@ try {
     ['/donate', 'main h1'],
     ['/license', 'main h1'],
   ];
-  for (const width of [320, 416, 650, 759, 760, 820, 821, 900, 901, 1440]) {
+  for (const width of [320, 370, 371, 415, 416, 650, 820, 821, 900, 1440]) {
     await page.setViewportSize({ width, height: 850 });
     let expectedHeader;
     for (const [path, heading] of layoutRoutes) {
       await page.goto(base + path);
       await page.locator(heading).waitFor();
-      const repositoryLink = page.getByRole('navigation', { name: 'Main navigation' })
-        .getByRole('link', { name: 'Sonjoo on GitHub', exact: true });
+      const nav = page.getByRole('navigation', { name: 'Main navigation' });
+      const tools = page.locator('.header-tools');
+      const repositoryLink = tools.getByRole('link', { name: 'Sonjoo on GitHub', exact: true });
+      assert.deepEqual(await nav.getByRole('link').allTextContents(), ['New audit', 'Reports', 'Donate']);
+      assert.equal(await nav.getByRole('radio').count(), 0);
       assert.equal(await repositoryLink.getAttribute('href'), 'https://github.com/sajaddp/sonjoo-seo-audit');
-      assert.equal(await repositoryLink.getByText('GitHub', { exact: true }).isVisible(), width >= 760);
+      assert.equal((await tools.innerText()).trim(), '');
+      await page.waitForFunction(() => [...document.querySelectorAll('.theme-option svg')].every((icon) => icon.getBBox().width > 0));
       assert(await repositoryLink.locator('img').evaluate(async (icon) => {
         await icon.decode();
         return icon.naturalWidth === 24;
@@ -649,7 +653,8 @@ try {
         await document.fonts.ready;
         const bounds = (selector) => document.querySelector(selector).getBoundingClientRect();
         const header = bounds('.topbar > .shell');
-        const themeControl = bounds('.theme-control');
+        const tools = bounds('.header-tools');
+        const navigation = bounds('.bar > nav');
         const brand = bounds('.brand');
         const main = bounds('main.shell');
         const footer = bounds('footer.shell');
@@ -657,10 +662,10 @@ try {
           header: [header.left, header.right, header.height],
           main: [main.left, main.right],
           footer: [footer.left, footer.right],
-          themeFits: themeControl.left >= header.left && themeControl.right <= header.right
-            && Math.abs(themeControl.top + themeControl.height / 2 - brand.top - brand.height / 2) <= 1,
-          // The 2px focus outline extends 4px past the control.
-          themeFocusFits: themeControl.top >= header.top + 6,
+          toolsFit: tools.left >= brand.right && tools.right <= header.right
+            && Math.abs(tools.top + tools.height / 2 - brand.top - brand.height / 2) <= 1,
+          toolsSeparate: navigation.right <= tools.left || navigation.top >= tools.bottom,
+          brandSeparate: brand.right <= navigation.left || brand.bottom <= navigation.top,
           navFits: [...document.querySelectorAll('.topbar nav a')].every((link) => {
             const { left, right } = link.getBoundingClientRect();
             return left >= header.left && right <= header.right;
@@ -673,8 +678,9 @@ try {
       assert.deepEqual(layout.header, expectedHeader, `Header alignment on ${location}`);
       assert.deepEqual(layout.main, expectedHeader.slice(0, 2), `Main alignment on ${location}`);
       assert.deepEqual(layout.footer, expectedHeader.slice(0, 2), `Footer alignment on ${location}`);
-      assert(layout.themeFits, `Theme control fits beside the brand on ${location}`);
-      assert(layout.themeFocusFits, `Theme focus outline fits on ${location}`);
+      assert(layout.toolsFit, `Utilities fit beside the brand on ${location}`);
+      assert(layout.toolsSeparate, `Utilities are separate from navigation on ${location}`);
+      assert(layout.brandSeparate, `The brand is separate from navigation on ${location}`);
       assert(layout.navFits, `Navigation fits on ${location}`);
       assert(layout.pageFits, `Page fits on ${location}`);
     }
@@ -684,7 +690,9 @@ try {
   try {
     await themes.addInitScript({ path: fileURLToPath(new URL('../../assets/browser/axe.min.js', import.meta.url)) });
     const appearance = await themes.newPage();
-    const theme = appearance.getByRole('combobox', { name: 'Theme', exact: true });
+    const theme = appearance.getByRole('group', { name: 'Color theme', exact: true });
+    const selectedTheme = () => theme.locator('input:checked').inputValue();
+    const chooseTheme = (value) => theme.locator(`label:has(input[value="${value}"])`).click();
     const surface = () => appearance.locator('body').evaluate((body) => getComputedStyle(body).backgroundColor);
     const light = 'rgb(255, 255, 255)';
     const dark = 'rgb(22, 35, 53)';
@@ -704,7 +712,7 @@ try {
 
     await appearance.goto(`${base}/run`);
     await appearance.locator('#start-title').waitFor();
-    assert.equal(await theme.inputValue(), 'system');
+    assert.equal(await selectedTheme(), 'system');
     assert.equal(await surface(), dark);
     await appearance.emulateMedia({ colorScheme: 'light' });
     assert.equal(await surface(), light);
@@ -718,14 +726,14 @@ try {
       ['light', light, 'dark'],
       ['dark', dark, 'light'],
     ]) {
-      await theme.selectOption(value);
-      await anotherTab.waitForFunction((value) => document.querySelector('#theme-preference').value === value, value);
+      await chooseTheme(value);
+      await anotherTab.waitForFunction((value) => document.querySelector('#theme-preference input:checked').value === value, value);
       await appearance.emulateMedia({ colorScheme: preference });
       for (const [path, heading] of layoutRoutes) {
         await appearance.goto(base + path);
         await appearance.locator(heading).waitFor();
         assert.equal(await surface(), background, `Manual ${value} theme on ${path}`);
-        assert.equal(await theme.inputValue(), value);
+        assert.equal(await selectedTheme(), value);
         if (path === baseline) {
           await appearance.locator('#report-schedule summary').press('Enter');
           const createSchedule = appearance.getByRole('button', { name: 'Create schedule' });
@@ -741,11 +749,14 @@ try {
       }
 
       await appearance.goto(`${base}/run`);
-      for (const selector of ['.skip-link', '.brand', '#theme-preference', '.topbar nav a']) {
+      for (const selector of [
+        '.skip-link', '.brand', '.bar > nav a:nth-child(1)', '.bar > nav a:nth-child(2)',
+        '.bar > nav a:nth-child(3)', '#theme-preference input:checked', '.github-link',
+      ]) {
         await appearance.keyboard.press('Tab');
         const focused = appearance.locator(selector).first();
         const focus = await focused.evaluate((element) => {
-          const style = getComputedStyle(element);
+          const style = getComputedStyle(element.closest('.theme-option') ?? element);
           return {
             visible: element === document.activeElement && element.matches(':focus-visible')
               && style.outlineStyle === 'solid' && parseFloat(style.outlineWidth) >= 2,
@@ -758,11 +769,12 @@ try {
       }
     }
 
-    await theme.selectOption('system');
-    await anotherTab.waitForFunction(() => document.querySelector('#theme-preference').value === 'system');
+    await theme.getByRole('radio', { name: 'Dark theme' }).press('ArrowRight');
+    assert(await theme.getByRole('radio', { name: 'System theme' }).isChecked());
+    await anotherTab.waitForFunction(() => document.querySelector('#theme-preference input:checked').value === 'system');
     assert.equal(await surface(), light);
     await appearance.reload();
-    assert.equal(await theme.inputValue(), 'system');
+    assert.equal(await selectedTheme(), 'system');
     await appearance.emulateMedia({ colorScheme: 'dark' });
     await appearance.locator('#start-title').waitFor();
     assert.equal(await surface(), dark);
