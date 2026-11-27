@@ -45,7 +45,7 @@ jobs:
           SONJOO_CHROMIUM_NO_SANDBOX: '1'
         run: |
           export SONJOO_CHROMIUM="$CHROMIUM_PATH"
-          cargo test --locked --test browser_live -- --ignored
+          cargo test --locked --test browser_live -- --ignored --test-threads=1
           cargo test --locked --lib browser::tests -- --ignored --skip hundred_page
       - name: Run rule validation with Chromium
         id: rule-validation
