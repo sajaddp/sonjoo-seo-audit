@@ -17,6 +17,7 @@
       <nav aria-label="Main navigation">
         <a href="/run">New audit</a>
         <a href="/history">Reports</a>
+        <a href="/donate" aria-current="page">Donate</a>
       </nav>
     </div>
   </header>
@@ -32,7 +33,7 @@
     <div class="donation-desk">
       <section class="donation-intro" aria-labelledby="donation-intro-title">
         <h2 id="donation-intro-title">Even 1 USDT matters</h2>
-        <p>If Sonjoo saves you time or helps you deliver clearer reports, your donation supports maintenance and future improvements.</p>
+        <p>Did Sonjoo save you time on your last audit? Would you be open to giving {{suggested_usdt}} USDT toward the next improvement?</p>
       </section>
       <section class="transfer-panel" aria-labelledby="donation-title">
         <h2 id="donation-title">Donate in USDT</h2>
@@ -41,8 +42,8 @@
           <fieldset class="settings donation-presets">
             <legend>Donation amount</legend>
             <div class="donation-options">
-              <label><input type="radio" name="donation-preset" value="5"> <span>5 USDT</span></label>
-              <label><input type="radio" name="donation-preset" value="10" checked> <span>10 USDT</span></label>
+              <label><input type="radio" name="donation-preset" value="{{suggested_usdt}}" checked> <span>{{suggested_usdt}} USDT</span></label>
+              <label><input type="radio" name="donation-preset" value="10"> <span>10 USDT</span></label>
               <label><input type="radio" name="donation-preset" value="25"> <span>25 USDT</span></label>
               <label><input type="radio" name="donation-preset" value="50"> <span>50 USDT</span></label>
               <label><input type="radio" name="donation-preset" value="100"> <span>100 USDT</span></label>
@@ -52,7 +53,7 @@
           <label class="field-label" for="donation-amount">Amount in USDT</label>
           <p id="donation-precision" class="muted">Enter a positive amount with up to six decimal places.</p>
           <div class="actions donation-entry">
-            <input type="text" id="donation-amount" inputmode="decimal" value="10" required aria-describedby="donation-precision amount-error">
+            <input type="text" id="donation-amount" inputmode="decimal" value="{{suggested_usdt}}" required aria-describedby="donation-precision amount-error">
             <button type="submit" class="primary" aria-describedby="wallet-help">Open wallet</button>
             <button id="copy-amount" type="button">Copy amount</button>
           </div>
@@ -79,7 +80,6 @@
   </main>
   <footer class="shell">
     <a href="/license">MIT License</a>
-    <a href="/third-party-notices">Third-party notices</a>
     <a href="https://sajaddehshiri.ir/">Created by Sajad Dehshiri</a>
   </footer>
 </body>

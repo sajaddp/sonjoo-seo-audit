@@ -246,10 +246,12 @@ fn reading(ctx: &Context, main: &str) -> Value {
         .filter(|word| word.chars().any(char::is_alphabetic))
         .collect();
     let n = words.len();
+    // A fold avoids the sentence iterator's size_hint underflow on empty input.
     let sentences = main
         .split_sentence_bounds()
-        .map(|sentence| usize::from(sentence.chars().any(char::is_alphabetic)))
-        .sum::<usize>()
+        .fold(0, |count, sentence| {
+            count + usize::from(sentence.chars().any(char::is_alphabetic))
+        })
         .max(1);
     if n < 50 {
         return not_measured(
@@ -1531,6 +1533,23 @@ mod unicode_tests {
             "not-applicable"
         );
         assert_eq!(reading(&page(""), &sample)["reason"], "could-not-verify");
+    }
+
+    #[test]
+    fn readability_skips_an_english_page_without_visible_text() {
+        let ctx = Context::from_html(
+            "https://example.com/",
+            "<html lang=en><body><div id=root></div><script>document.title = 'Ready';</script></body></html>",
+        );
+        let rules = run(&ctx);
+        let result = rules
+            .iter()
+            .find(|row| row["ruleId"] == "content-reading-level")
+            .unwrap();
+        assert_eq!(result["status"], "not-measured");
+        assert_eq!(result["reason"], "not-applicable");
+        assert_eq!(result["details"]["wordCount"], 0);
+        assert_eq!(result["details"]["sentenceCount"], 1);
     }
 
     #[test]

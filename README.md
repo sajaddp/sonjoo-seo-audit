@@ -58,10 +58,19 @@ Sonjoo measures signals it can observe during the audit. Check actual indexing, 
 
 ## Use the CLI in scripts and CI
 
-From the repository root, install the `sonjoo` command and run a crawl. Replace `https://example.com` with the site you want to audit.
+From the repository root, install the command from source and confirm your shell can find it.
 
 ```sh
 cargo install --locked --path .
+sonjoo --version
+sonjoo --help
+```
+
+If your shell cannot find `sonjoo`, add Cargo's default binary directory to your `PATH` (`$HOME/.cargo/bin` on macOS and Linux, or `%USERPROFILE%\.cargo\bin` on Windows).
+
+Run a crawl and view your saved audits. Replace `https://example.com` with the site you want to audit.
+
+```sh
 sonjoo audit https://example.com --crawl --max-pages 10 --format html --output audit.html
 sonjoo report --list
 ```
@@ -109,6 +118,6 @@ See the [development guide](docs/DEVELOPMENT.md) for Rust and browser checks and
 
 Sonjoo is free and open source under the MIT License. Third-party components retain their own licenses and notices. [MIT License](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md)
 
-If Sonjoo saves you time on audits or helps you prioritize valuable fixes, you can support its development with an optional donation in USDT on Ethereum Mainnet (ERC-20). Even 1 USDT matters. Run `sonjoo donate` for terminal instructions. To check the transfer details, review and close the preview in your wallet. [Donation instructions](SUPPORT.md)
+If Sonjoo saved you time on an audit, consider helping keep it free for everyone. [How to donate](SUPPORT.md)
 
 [Created by Sajad Dehshiri](https://sajaddehshiri.ir/)

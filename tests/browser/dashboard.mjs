@@ -557,9 +557,13 @@ try {
   await schedule.getByText(/Daily · Next run/).waitFor();
   assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 
-  await page.getByRole('link', { name: 'Support Sonjoo', exact: true }).click();
+  const donateLink = page.getByRole('navigation', { name: 'Main navigation' })
+    .getByRole('link', { name: 'Donate', exact: true });
+  assert.equal(await donateLink.getAttribute('href'), '/donate');
+  await donateLink.click();
   await page.waitForURL('**/donate');
   await page.getByRole('heading', { name: 'Support Sonjoo', exact: true }).waitFor();
+  assert.equal(await donateLink.getAttribute('aria-current'), 'page');
   await page.getByRole('heading', { name: 'Even 1 USDT matters', exact: true }).waitFor();
   await page.evaluate(await readFile(new URL('../../assets/browser/axe.min.js', import.meta.url), 'utf8'));
   const accessibilityViolations = await page.evaluate(async () => {
@@ -571,9 +575,8 @@ try {
   });
   assert.deepEqual(accessibilityViolations, []);
   assert.equal(await page.getByRole('link', { name: 'Run an audit' }).getAttribute('href'), '/run');
-  const moved = await page.request.get(base + '/support', { maxRedirects: 0 });
-  assert.equal(moved.status(), 308);
-  assert.equal(moved.headers().location, '/donate');
+  const removedSupportRoute = await page.request.get(base + '/support', { maxRedirects: 0 });
+  assert.equal(removedSupportRoute.status(), 404);
   const donation = page.getByRole('main');
   assert.match(await donation.innerText(), /free for everyone.*MIT License.*Donations are always optional/i);
   assert.match(await donation.innerText(), /Ethereum Mainnet/);
@@ -610,12 +613,12 @@ try {
   const preset = (value) => page.getByRole('radio', { name: `${value} USDT`, exact: true });
   const custom = page.getByRole('radio', { name: 'Custom', exact: true });
   assert.equal(await page.getByRole('radio').count(), 6);
-  assert(await preset(10).isChecked());
-  assert.equal(await amount.inputValue(), '10');
+  assert(await preset(5).isChecked());
+  assert.equal(await amount.inputValue(), '5');
   assert.equal(await amount.getAttribute('inputmode'), 'decimal');
   assert.equal(await amount.getAttribute('maxlength'), null);
-  await preset(10).press('ArrowRight');
-  assert(await preset(25).isChecked());
+  await preset(5).press('ArrowRight');
+  assert(await preset(10).isChecked());
   for (const value of [5, 10, 25, 50, 100]) {
     await preset(value).check();
     assert.equal(await amount.inputValue(), String(value));
@@ -666,8 +669,8 @@ try {
     assert.equal(new URL(page.url()).pathname, '/donate');
     assert(await page.getByRole('heading', { name: 'Send from your wallet' }).isVisible());
   }
-  await preset(10).check();
-  await checkWalletHandoff('10000000');
+  await preset(5).check();
+  await checkWalletHandoff('5000000');
   await amount.fill('1');
   assert(await custom.isChecked());
   await checkWalletHandoff('1000000');

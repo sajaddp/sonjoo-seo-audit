@@ -187,6 +187,7 @@ footer a:hover { color: var(--color-accent); }
 }
 
 @media (max-width: 415px) {
+  .bar { flex-wrap: wrap; row-gap: 0; padding-block: 5px; }
   .brand { gap: 6px; }
   .mark { flex-basis: 32px; width: 32px; height: 32px; }
   nav { gap: 3px; }
@@ -227,7 +228,7 @@ body.reading-space, body:has(:is(#history, #report, #report-unavailable):not([hi
   font: 750 clamp(2.6rem, 5.8vw, 5.2rem)/1 var(--display);
   letter-spacing: -.04em;
 }
-.sheet-heading h1 span, .report-identity h1 span, .missing-report h1 span, .legal-heading h1 span { color: var(--color-accent); }
+.sheet-heading h1 span, .report-identity h1 span, .missing-report h1 span { color: var(--color-accent); }
 .sheet-heading p { max-width: 46ch; margin: 14px 0 0; color: var(--color-muted); font-size: 1.07rem; }
 .sheet-art { width: 100%; height: clamp(110px, 12vw, 170px); object-fit: contain; }
 .donate-heading h1 { font-size: clamp(2.15rem, 5vw, 4.2rem); text-wrap: balance; }
@@ -279,11 +280,7 @@ body.reading-space, body:has(:is(#history, #report, #report-unavailable):not([hi
 .legal-heading h1 { text-wrap: balance; }
 .legal-heading a { display: inline-block; margin-top: 14px; }
 .legal-body { max-width: 76ch; }
-.legal-body h2 { padding-block-start: 18px; border-top: 1px solid var(--color-line); margin-top: 28px; font-family: var(--display); }
 .legal-body p { overflow-wrap: anywhere; }
-.legal-body details { border-top: 1px solid var(--color-line); }
-.legal-body summary { padding: 16px 0; font-weight: 650; color: var(--color-accent); }
-.legal-body pre { max-height: none; font: inherit; }
 @media (max-width: 700px) {
   body.reading-space, body:has(:is(#history, #report, #report-unavailable):not([hidden])) { --workspace-shell-width: calc(100% - 28px); }
   .sheet-heading { grid-template-columns: minmax(0,1fr) 25%; gap: 10px; padding-block-end: 20px; }

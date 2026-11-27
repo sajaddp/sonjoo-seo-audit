@@ -881,39 +881,17 @@ async fn dispatch(State(app): State<App>, req: Request) -> Response {
     }
     secured(response)
 }
-fn document_page(path: &str, source: &str) -> String {
+fn license_page(source: &str) -> String {
     use std::fmt::Write as _;
     let mut body = String::new();
-    let (title, heading) = if path == "/license" {
-        let mut blocks = source.trim().split("\n\n");
-        let title = blocks.next().unwrap_or("License");
-        for block in blocks {
-            let _ = write!(body, "<p>{}</p>", crate::reports::xml(block));
-        }
-        body.push_str(
-            "<p><a href=\"/third-party-notices\">Third-party licenses and notices</a></p>",
-        );
-        (title, crate::reports::xml(title))
-    } else {
-        body.push_str("<p>Read the attributions and license terms for materials distributed with Sonjoo. Each section contains the original notice. The <a href=\"?format=text\">full notice index</a> also lists development tools and their licenses.</p>");
-        for part in source.split("\n--- ").skip(1) {
-            if let Some((name, text)) = part.split_once(" ---\n") {
-                let _ = write!(
-                    body,
-                    "<details><summary>{}</summary><pre>{}</pre></details>",
-                    crate::reports::xml(name),
-                    crate::reports::xml(text.trim())
-                );
-            }
-        }
-        (
-            "Third-party notices",
-            "Third-party <span>notices</span>".into(),
-        )
-    };
+    let mut blocks = source.trim().split("\n\n");
+    let title = crate::reports::xml(blocks.next().unwrap_or("License"));
+    for block in blocks {
+        let _ = write!(body, "<p>{}</p>", crate::reports::xml(block));
+    }
     include_str!("../ui/document.html")
-        .replace("{{title}}", &crate::reports::xml(title))
-        .replace("{{heading}}", &heading)
+        .replace("{{title}}", &title)
+        .replace("{{heading}}", &title)
         .replace("{{content}}", &body)
 }
 
@@ -1475,33 +1453,10 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
             "text/plain; charset=utf-8",
             false,
         ),
-        "/support" => return axum::response::Redirect::permanent("/donate").into_response(),
         "/donate" => (
             include_bytes!("../ui/support.html"),
             "text/html; charset=utf-8",
             true,
-        ),
-        "/third-party-notices" => (
-            concat!(
-                include_str!("../THIRD_PARTY_NOTICES.md"),
-                "\n--- Upstream material ---\n\n",
-                include_str!("../LICENSES/upstream-mit.txt"),
-                "\n--- Browser probe attributions ---\n\n",
-                include_str!("../assets/browser/NOTICE.md"),
-                "\n--- axe-core ---\n\n",
-                include_str!("../assets/browser/AXE_LICENSE"),
-                "\n--- web-vitals ---\n\n",
-                include_str!("../assets/browser/WEB_VITALS_LICENSE"),
-                "\n--- DM Sans ---\n\n",
-                include_str!("../ui/fonts/OFL-DM-Sans.txt"),
-                "\n--- Bricolage Grotesque ---\n",
-                include_str!("../ui/fonts/OFL-Bricolage-Grotesque.txt"),
-                "\n--- Tailwind CSS ---\n\n",
-                include_str!("../LICENSES/tailwindcss.txt"),
-            )
-            .as_bytes(),
-            "text/plain; charset=utf-8",
-            false,
         ),
         "/" | "/run" | "/history" => (
             include_bytes!("../ui/index.html"),
@@ -1520,8 +1475,8 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
         }
         _ => return StatusCode::NOT_FOUND.into_response(),
     };
-    let document = matches!(path.as_str(), "/license" | "/third-party-notices");
-    let read_document = document
+    let is_license = path == "/license";
+    let read_document = is_license
         && field(&query, "format") != Some("text")
         && req
             .headers()
@@ -1531,16 +1486,14 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
     let mut r = Response::new(if method == "HEAD" {
         Body::empty()
     } else if read_document {
-        Body::from(document_page(
-            &path,
-            std::str::from_utf8(content).expect("embedded legal text is UTF-8"),
-        ))
+        Body::from(license_page(include_str!("../LICENSE")))
     } else if path == "/donate" {
         Body::from(
             std::str::from_utf8(content)
                 .expect("embedded donation page is UTF-8")
                 .replace("{{donation_wallet}}", crate::donation::RECIPIENT)
                 .replace("{{usdt_contract}}", crate::donation::USDT_CONTRACT)
+                .replace("{{suggested_usdt}}", crate::donation::SUGGESTED_USDT)
                 .replace(
                     "{{ethereum_chain_id}}",
                     crate::donation::ETHEREUM_MAINNET_CHAIN_ID,
@@ -1549,7 +1502,7 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
     } else {
         Body::from(content)
     });
-    if document {
+    if is_license {
         r.headers_mut()
             .insert(header::VARY, HeaderValue::from_static("Accept"));
     }

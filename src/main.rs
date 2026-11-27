@@ -54,6 +54,7 @@ struct AuditArgs {
     format: Option<Format>,
     #[arg(short = 'j', long)]
     json: bool,
+    /// Write the report to this file.
     #[arg(short = 'o', long)]
     output: Option<PathBuf>,
     #[arg(long)]
@@ -177,6 +178,7 @@ enum Commands {
         list: bool,
         #[arg(long)]
         config: Option<PathBuf>,
+        /// Print the effective configuration or its validation result as JSON.
         #[arg(long)]
         json: bool,
     },
@@ -577,20 +579,20 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
                 );
             }
             persist(&result, &config, a.no_save, a.save, format == "console");
-            emit(
-                &result,
-                format,
-                if format == "console" { None } else { output },
-                true,
-            )?;
+            let writes_to_file = output.is_some();
+            emit(&result, format, output, true)?;
             if format == "console"
+                && !writes_to_file
                 && code == 0
                 && result["completionState"]
                     .as_str()
                     .is_none_or(|state| state == "completed")
                 && io::stdout().is_terminal()
             {
-                println!("\nIf Sonjoo saved you audit time or helped you prioritize valuable fixes,\nrun sonjoo donate to see how to support its development. Even 1 USDT matters.");
+                println!(
+                    "\nIf Sonjoo saved you time, would you be open to giving {} USDT toward the next improvement?\nEven 1 USDT matters. Run sonjoo donate for the transfer details.",
+                    donation::SUGGESTED_USDT
+                );
             }
             if let Some(reason) = result["gate"]["reason"].as_str().filter(|s| !s.is_empty()) {
                 eprintln!("Exit 1: {reason}");
@@ -600,16 +602,14 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
         Commands::Donate => {
             println!(
                 "Support Sonjoo\n\n\
-                 Sonjoo is free and open source. Donations are optional. Even 1 USDT matters.\n\n\
-                 1. Select USDT (ERC-20) on Ethereum Mainnet (chain ID {}).\n\
-                 2. Send any positive amount to the recipient below.\n\
-                 3. Review the token, network, address, and amount in your wallet before confirming.\n\n\
-                 Ethereum network fees are paid in ETH.\n\n\
-                 Recipient: {}\n\
-                 USDT token contract: {}",
+                 Did Sonjoo save you time? Would you be open to giving {} USDT toward the next improvement?\n\
+                 Donations are optional. Even 1 USDT matters.\n\n\
+                 Send USDT (ERC-20) on Ethereum Mainnet (chain ID {}) to this wallet.\n\
+                 {}\n\n\
+                 Check the network and recipient before confirming. Ethereum network fees are paid in ETH.",
+                donation::SUGGESTED_USDT,
                 donation::ETHEREUM_MAINNET_CHAIN_ID,
-                donation::RECIPIENT,
-                donation::USDT_CONTRACT
+                donation::RECIPIENT
             );
             Ok(0)
         }
@@ -710,8 +710,7 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
                     Some(if latest || crawl_id.is_none() {
                         "Run `sonjoo crawl <url>` first.".into()
                     } else {
-                        "List stored crawls with: sonjoo analyze (no id) or check .sonjoo/crawls/"
-                            .into()
+                        "Run `sonjoo analyze --latest` to analyze the newest crawl, or check .sonjoo/crawls/ for saved crawl IDs.".into()
                     }),
                 )
             })?;
@@ -1035,7 +1034,11 @@ fn config_command(
         );
         return Ok(0);
     }
-    let effective = config::load_config(&cwd, &json!({}), None)?;
+    let effective = config::load_config(&cwd, &json!({}), path.as_deref())?;
+    if json_mode && (list || key.is_none() || key.as_deref() == Some("show")) {
+        println!("{}", serde_json::to_string_pretty(&effective.config)?);
+        return Ok(0);
+    }
     if key.as_deref() == Some("show") {
         println!(
             "Merged Configuration\n{}\n\nSources (in priority order):\n  1. Built-in defaults",
@@ -1598,6 +1601,7 @@ fn main() {
             .unwrap_or(a.json),
         Commands::Analyze { json, .. }
         | Commands::Compare { json, .. }
+        | Commands::Config { json, .. }
         | Commands::Explain { json, .. } => *json,
         Commands::Report { format, .. } => format == "json",
         _ => false,
