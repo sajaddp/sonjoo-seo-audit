@@ -17,7 +17,8 @@ ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = ROOT / 'tests' / 'fixtures' / 'rule_validation'
 MODES = ('context', 'http', 'crawl', 'browser')
 INTENTS = ('healthy', 'defect', 'boundary', 'not-applicable', 'unavailable')
-STATUSES = {'pass', 'warn', 'fail', 'not-measured'}
+MEASURED_SCORES = {'pass': 100, 'warn': 50, 'fail': 0}
+STATUSES = {*MEASURED_SCORES, 'not-measured'}
 OUTCOMES = ('passed', 'failed', 'skipped')
 CONTROL_STATES = {'baseline', 'mutated', 'restored'}
 REPORT_NAMES = {'summary.json', 'summary.txt'}
@@ -434,6 +435,16 @@ def verify_result(case_id, row, case, browser):
         ensure(actual['status'] == expected['status'] and actual.get('reason') == expected.get('reason')
                and actual.get('advisory', False) is expected['advisory'],
                f'{label}: passing assertion disagrees with its status, reason or advisory flag')
+        weight = actual.get('weight')
+        if actual['status'] == 'not-measured':
+            ensure(type(weight) is int and weight == 0,
+                   f'{label}: unmeasured result must have zero weight')
+        else:
+            score = actual.get('score')
+            ensure(type(score) is int and score == MEASURED_SCORES[actual['status']],
+                   f'{label}: measured result has an incorrect score')
+            ensure(type(weight) in (int, float) and weight > 0,
+                   f'{label}: measured result must have positive weight')
         ensure(case['mode'] != 'browser' or browser, f'{label}: passing browser case has no Chromium version')
         verify_evidence(label, expected, actual, row['observation'])
     else:

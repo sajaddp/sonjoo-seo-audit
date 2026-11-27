@@ -82,7 +82,12 @@ class GateTests(unittest.TestCase):
         }
         result = {
             'case_id': case_id, 'rule_id': RULE, 'outcome': 'passed', 'diagnostics': [],
-            'actual': {'ruleId': RULE, 'status': status, 'details': {'found': found, 'pageUrl': URL}},
+            'actual': {
+                'ruleId': RULE, 'status': status,
+                'score': {'pass': 100, 'fail': 0, 'not-measured': 50}[status],
+                'weight': 0 if status == 'not-measured' else 7,
+                'details': {'found': found, 'pageUrl': URL},
+            },
             'observation': {'target_url': URL, 'entry_url': URL, 'origin': 'https://example.test',
                             'loopback_alias': None, 'requests': {}, 'report_evidence': {}},
         }
@@ -314,6 +319,28 @@ class GateTests(unittest.TestCase):
         status, report = self.verify()
         self.assertEqual(status, 1)
         self.assertIn('disagrees with expected evidence /details/found', report['error'])
+
+    def test_passing_measured_result_requires_the_correct_score_and_positive_weight(self):
+        actual = self.scenarios[1][1]['actual']
+        for field, value in [('score', 100), ('score', False), ('weight', 0), ('weight', True)]:
+            with self.subTest(field=field, value=value), patch.dict(actual, {field: value}):
+                status, report = self.verify()
+                self.assertEqual(status, 1)
+                self.assertIn(field, report['error'])
+
+    def test_passing_unmeasured_result_requires_zero_weight(self):
+        case, result = self.scenario('unavailable', 'not-measured', False)
+        case['expected']['reason'] = result['actual']['reason'] = 'probe-failed'
+        self.contract['intents']['unavailable'] = {'outcomes': ['not-measured']}
+        self.contract['review']['case_ids'].append(case['case_id'])
+        self.inventory['cases'].append(case)
+        self.modes['context']['results'].append(result)
+        self.record_approval()
+        self.assertEqual(self.verify()[0], 0)
+        result['actual']['weight'] = 7
+        status, report = self.verify()
+        self.assertEqual(status, 1)
+        self.assertIn('weight', report['error'])
 
     def test_unexpected_unmeasured_defect_counts_as_false_negative(self):
         result = self.scenarios[1][1]

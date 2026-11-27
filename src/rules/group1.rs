@@ -4274,7 +4274,7 @@ mod tests {
         for (value, expected) in [
             (r#"</wrong>; rel="canonical index""#, Some("/wrong")),
             (
-                r#"</asset,a>; rel=preload, </wrong>; title="a "quoted"; title, rel=preload"; ReL = "index CANONICAL""#,
+                r#"</asset,a>; rel=preload, </wrong>; title="a \"quoted\"; title, rel=preload"; ReL = "index CANONICAL""#,
                 Some("/wrong"),
             ),
             (
