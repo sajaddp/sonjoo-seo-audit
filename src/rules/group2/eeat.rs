@@ -1167,6 +1167,10 @@ fn disclaimers(ctx: &Context, ymyl: &Value) -> Value {
     }
 }
 fn nap(ctx: &Context) -> Value {
+    ctx.crawl_result("eeat-nap-consistency", || nap_site(ctx))
+}
+
+fn nap_site(ctx: &Context) -> Value {
     let id = "eeat-nap-consistency";
     if ctx.site_pages.len() < 2 {
         return not_measured(

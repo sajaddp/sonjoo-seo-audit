@@ -247,9 +247,10 @@ pub fn robots_allowed(content: &str, url: &url::Url, agent: &str) -> bool {
     crate::crawler::RobotsMatcher::new(content, agent).is_allowed(url.as_str())
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct CategoryScore {
-    score: u64,
+    weighted_score: f64,
+    total_weight: f64,
     passed: u64,
     warned: u64,
     failed: u64,
@@ -260,38 +261,46 @@ struct CategoryScore {
 impl CategoryScore {
     fn calculate(results: &[Value]) -> Self {
         let mut summary = Self::default();
-        let (mut score, mut weight) = (0., 0.);
         for row in results {
-            let status = row["status"].as_str().unwrap_or("not-measured");
-            if status == "not-measured" || row["weight"] == 0 {
-                summary.not_measured += 1;
-                continue;
-            }
-            if row["advisory"] == true {
-                summary.advisory += 1;
-                continue;
-            }
-            let row_weight = row["weight"].as_f64().unwrap_or(1.);
-            score += match status {
-                "pass" => {
-                    summary.passed += 1;
-                    100.
-                }
-                "warn" => {
-                    summary.warned += 1;
-                    50.
-                }
-                _ => {
-                    summary.failed += 1;
-                    0.
-                }
-            } * row_weight;
-            weight += row_weight;
-        }
-        if weight > 0. {
-            summary.score = (score / weight).round() as u64;
+            summary.record(row);
         }
         summary
+    }
+
+    fn record(&mut self, row: &Value) {
+        let status = row["status"].as_str().unwrap_or("not-measured");
+        if status == "not-measured" || row["weight"] == 0 {
+            self.not_measured += 1;
+            return;
+        }
+        if row["advisory"] == true {
+            self.advisory += 1;
+            return;
+        }
+        let row_weight = row["weight"].as_f64().unwrap_or(1.);
+        self.weighted_score += match status {
+            "pass" => {
+                self.passed += 1;
+                100.
+            }
+            "warn" => {
+                self.warned += 1;
+                50.
+            }
+            _ => {
+                self.failed += 1;
+                0.
+            }
+        } * row_weight;
+        self.total_weight += row_weight;
+    }
+
+    fn score(&self) -> u64 {
+        if self.total_weight > 0. {
+            (self.weighted_score / self.total_weight).round() as u64
+        } else {
+            0
+        }
     }
 
     fn has_scored_results(&self) -> bool {
@@ -300,11 +309,11 @@ impl CategoryScore {
 
     fn into_report(self, id: &str, results: Option<Vec<Value>>) -> Value {
         let mut report = json!({
-            "categoryId": id, "score": self.score, "passCount": self.passed,
+            "categoryId": id, "score": self.score(), "passCount": self.passed,
             "warnCount": self.warned, "failCount": self.failed, "notMeasuredCount": self.not_measured,
         });
         if let Some(results) = results {
-            report["results"] = json!(results);
+            report["results"] = Value::Array(results);
         }
         if self.advisory > 0 {
             report["advisoryCount"] = json!(self.advisory);

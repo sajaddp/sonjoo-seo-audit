@@ -5,6 +5,7 @@ use regex::Regex;
 use scraper::{ElementRef, Selector};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 use url::Url;
 
 fn re(p: &str, s: &str) -> bool {
@@ -2003,6 +2004,90 @@ fn link_redirect_chains(c: &Context, targets: &[String]) -> Value {
     }
 }
 
+pub(crate) struct InboundGraph {
+    entry: String,
+    depths: HashMap<String, usize>,
+    adjacency: HashMap<String, Vec<String>>,
+    edges: HashMap<String, Vec<Value>>,
+}
+
+impl InboundGraph {
+    pub(crate) fn new(c: &Context) -> Self {
+        let mut edges = HashMap::<String, Vec<Value>>::new();
+        let audited = c
+            .site_pages
+            .iter()
+            .filter_map(|page| page["url"].as_str())
+            .chain(std::iter::once(c.url.as_str()))
+            .map(normalized)
+            .collect::<HashSet<_>>();
+        let mut adjacency: HashMap<String, Vec<String>> = HashMap::new();
+        let entry = c.site_pages[0]["url"].as_str().unwrap_or("");
+        for p in c.site_pages.iter() {
+            let from = p["url"].as_str().unwrap_or("");
+            let Ok(base) = Url::parse(from) else { continue };
+            let doc = scraper::Html::parse_document(p["html"].as_str().unwrap_or(""));
+            let sel = Selector::parse("a[href]").unwrap();
+            let canonical = doc
+                .select(&Selector::parse("link[rel=canonical]").unwrap())
+                .next()
+                .and_then(|e| e.value().attr("href"))
+                .and_then(|h| base.join(h).ok());
+            let canon_away = canonical.is_some_and(|u| normalized(u.as_str()) != normalized(from));
+            for e in doc.select(&sel) {
+                let href = e.value().attr("href").unwrap_or("");
+                if href.is_empty()
+                    || href == "#"
+                    || re(r"(?i)^(javascript:|mailto:|tel:|data:)", href)
+                {
+                    continue;
+                }
+                if let Ok(u) = base.join(href) {
+                    if u.host_str() != c.url.host_str() {
+                        continue;
+                    }
+                    let to = normalized(u.as_str());
+                    let from = normalized(from);
+                    if from == to {
+                        continue;
+                    }
+                    adjacency.entry(from.clone()).or_default().push(to.clone());
+                    if audited.contains(&to) {
+                        edges.entry(to).or_default().push(json!({"from":from,"anchor":cut(&anchor_text(e),200),"nofollow":has_link_rel(e, "nofollow"),"chrome":e.ancestors().filter_map(ElementRef::wrap).any(|a|["nav","header","footer"].contains(&a.value().name())||[Some("navigation"),Some("banner"),Some("contentinfo")].contains(&a.value().attr("role"))),"canonicalized":canon_away}));
+                    }
+                }
+            }
+        }
+        let entry = normalized(entry);
+        let mut depths = HashMap::new();
+        depths.insert(entry.clone(), 0usize);
+        let mut queue = std::collections::VecDeque::from([entry.clone()]);
+        while let Some(u) = queue.pop_front() {
+            let d = depths[&u];
+            if let Some(links) = adjacency.get(&u) {
+                for to in links {
+                    if !depths.contains_key(to) {
+                        depths.insert(to.clone(), d + 1);
+                        queue.push_back(to.clone());
+                    }
+                }
+            }
+        }
+        // Discovery depth also covers redirect/canonical paths absent from anchor edges.
+        for page in c.site_pages.iter() {
+            if let (Some(url), Some(depth)) = (page["url"].as_str(), page["depth"].as_u64()) {
+                depths.insert(normalized(url), depth as usize);
+            }
+        }
+        Self {
+            entry,
+            depths,
+            adjacency,
+            edges,
+        }
+    }
+}
+
 fn inbound(c: &Context) -> Vec<Value> {
     let ids = [
         "links-depth",
@@ -2017,66 +2102,22 @@ fn inbound(c: &Context) -> Vec<Value> {
     if c.site_pages.is_empty() {
         return ids.into_iter().map(|id|not_measured(id,match id{"links-depth"=>"Click depth needs the site-wide link graph - run with --crawl to measure it","links-orphan-pages"=>"Inbound link counting needs the site-wide link graph - run with --crawl to build it",_=>"Inbound link analysis needs the site-wide link graph - run with --crawl to build it"},Value::Null,"needs-crawl")).collect();
     }
-    let mut edges = vec![];
-    let mut adjacency: HashMap<String, Vec<String>> = HashMap::new();
+    let graph = c
+        .crawl_links
+        .as_ref()
+        .filter(|cache| cache.matches(c))
+        .map_or_else(|| Arc::new(InboundGraph::new(c)), |cache| cache.inbound(c));
     let current = normalized(c.url.as_str());
-    let entry = c.site_pages[0]["url"].as_str().unwrap_or("");
+    let entry = graph.entry.as_str();
     let count = c.site_pages.len();
-    for p in c.site_pages.iter() {
-        let from = p["url"].as_str().unwrap_or("");
-        let Ok(base) = Url::parse(from) else { continue };
-        let doc = scraper::Html::parse_document(p["html"].as_str().unwrap_or(""));
-        let sel = Selector::parse("a[href]").unwrap();
-        let canonical = doc
-            .select(&Selector::parse("link[rel=canonical]").unwrap())
-            .next()
-            .and_then(|e| e.value().attr("href"))
-            .and_then(|h| base.join(h).ok());
-        let canon_away = canonical.is_some_and(|u| normalized(u.as_str()) != normalized(from));
-        for e in doc.select(&sel) {
-            let href = e.value().attr("href").unwrap_or("");
-            if href.is_empty() || href == "#" || re(r"(?i)^(javascript:|mailto:|tel:|data:)", href)
-            {
-                continue;
-            }
-            if let Ok(u) = base.join(href) {
-                if u.host_str() != c.url.host_str() {
-                    continue;
-                }
-                let to = normalized(u.as_str());
-                let from = normalized(from);
-                if from == to {
-                    continue;
-                }
-                adjacency.entry(from.clone()).or_default().push(to.clone());
-                if to == current {
-                    edges.push(json!({"from":from,"anchor":cut(&anchor_text(e),200),"nofollow":has_link_rel(e, "nofollow"),"chrome":e.ancestors().filter_map(ElementRef::wrap).any(|a|["nav","header","footer"].contains(&a.value().name())||[Some("navigation"),Some("banner"),Some("contentinfo")].contains(&a.value().attr("role"))),"canonicalized":canon_away}));
-                }
-            }
-        }
-    }
+    let edges = graph
+        .edges
+        .get(&current)
+        .map(Vec::as_slice)
+        .unwrap_or_default();
+    let depths = &graph.depths;
+    let adjacency = &graph.adjacency;
     let mut r = vec![];
-    let entry = normalized(entry);
-    let mut depths = HashMap::new();
-    depths.insert(entry.clone(), 0usize);
-    let mut queue = std::collections::VecDeque::from([entry.clone()]);
-    while let Some(u) = queue.pop_front() {
-        let d = depths[&u];
-        if let Some(links) = adjacency.get(&u) {
-            for to in links {
-                if !depths.contains_key(to) {
-                    depths.insert(to.clone(), d + 1);
-                    queue.push_back(to.clone());
-                }
-            }
-        }
-    }
-    // Discovery depth also covers redirect/canonical paths absent from anchor edges.
-    for page in c.site_pages.iter() {
-        if let (Some(url), Some(depth)) = (page["url"].as_str(), page["depth"].as_u64()) {
-            depths.insert(normalized(url), depth as usize);
-        }
-    }
     r.push(if let Some(depth)=depths.get(&current){let mut d=json!({"depth":depth,"entryUrl":entry,"maxRecommended":3,"pagesCrawled":count});if *depth==0{pass("links-depth","Crawl entry point (depth 0)",d)}else if *depth>5{d["impact"]=json!("Deeply buried pages are crawled less often and inherit little internal link equity. Link to them from a hub or category page closer to the entry point.");fail("links-depth",format!("Page is {depth} clicks from the entry point, well beyond the 3-click guideline"),d)}else if *depth>3{warn("links-depth",format!("Page is {depth} clicks from the entry point (more than the recommended 3)"),d)}else{pass("links-depth",format!("Page is {depth} click(s) from the entry point"),d)}}else{not_measured("links-depth","Page was not reached by following links from the entry point",json!({"url":current}),"")});
     let from = uniq(
         edges

@@ -1,10 +1,13 @@
 //! Persistence for audit measurements, history and comparisons.
 use crate::engine::{self, registry};
 use anyhow::{anyhow, Result};
+use flate2::{read::GzDecoder, write::GzEncoder, Compression};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
-use std::{collections::HashMap, path::PathBuf};
+use std::{collections::HashMap, io::BufReader, path::PathBuf};
+
+const LARGE_CRAWL_PAGES: u64 = 1_000;
 #[derive(Clone)]
 pub struct Store {
     pub path: PathBuf,
@@ -84,11 +87,17 @@ impl Store {
     }
     pub fn raw(&self, id: &str) -> Result<Value> {
         let c = self.connection()?;
-        let raw = c.query_row(
-            "SELECT result FROM native_audits WHERE audit_id=?1",
+        let (raw, compressed) = c.query_row(
+            "SELECT n.result, p.result FROM native_audits n
+             LEFT JOIN native_audit_payloads p USING(audit_id) WHERE n.audit_id=?1",
             [id],
-            |r| r.get::<_, String>(0),
+            |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<Vec<u8>>>(1)?)),
         )?;
+        if let Some(compressed) = compressed {
+            return Ok(serde_json::from_reader(BufReader::new(GzDecoder::new(
+                compressed.as_slice(),
+            )))?);
+        }
         Ok(serde_json::from_str(&raw)?)
     }
     pub(crate) fn crawl_inventory(&self, id: &str) -> Result<Option<(Value, Value)>> {
@@ -552,6 +561,10 @@ CREATE TABLE IF NOT EXISTS native_audits (
       source TEXT NOT NULL,
       result TEXT NOT NULL
     );
+CREATE TABLE IF NOT EXISTS native_audit_payloads (
+      audit_id TEXT PRIMARY KEY NOT NULL REFERENCES native_audits(audit_id) ON DELETE CASCADE,
+      result BLOB NOT NULL
+    );
 CREATE TABLE IF NOT EXISTS audits (
       id INTEGER PRIMARY KEY,
       audit_id TEXT NOT NULL UNIQUE,
@@ -660,15 +673,33 @@ pub(crate) fn insert_record(
     config: Option<&Value>,
 ) -> Result<()> {
     insert_audit_rows(c, id, result, source, project, config)?;
+    let large = result["crawledPages"].as_u64().unwrap_or(0) > LARGE_CRAWL_PAGES;
+    let raw = if large {
+        // Keep the fields read by SQLite JSON queries available in the native row.
+        serde_json::to_string(
+            &json!({"run":result["run"], "completionState":result["completionState"],
+            "extras":{"crawlIndex":result["extras"]["crawlIndex"]}}),
+        )?
+    } else {
+        serde_json::to_string(result)?
+    };
     c.execute(
         "INSERT INTO native_audits(audit_id,domain,source,result)VALUES(?1,?2,?3,?4)",
         params![
             id,
             domain_for_url(result["url"].as_str().unwrap_or(""))?,
             source,
-            serde_json::to_string(result)?
+            raw
         ],
     )?;
+    if large {
+        let mut encoder = GzEncoder::new(Vec::new(), Compression::fast());
+        serde_json::to_writer(&mut encoder, result)?;
+        c.execute(
+            "INSERT INTO native_audit_payloads(audit_id,result) VALUES(?1,?2)",
+            params![id, encoder.finish()?],
+        )?;
+    }
     Ok(())
 }
 pub(crate) fn scrub_url(raw: &str) -> String {
@@ -1042,6 +1073,38 @@ mod tests {
             .unwrap();
         assert!(store.list(None, 100, 0).unwrap().is_empty());
         assert!(store.raw(&audit).is_err());
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn large_audit_roundtrips_with_queryable_inventory_and_cascading_delete() {
+        let path = std::env::temp_dir().join(format!("sonjoo-large-audit-{}.db", id()));
+        let store = Store::at(path.clone()).unwrap();
+        let mut result = audit_for(vec![result_for("fail", "Missing", "https://example.com/")]);
+        result["crawledPages"] = json!(10_000);
+        result["run"] = json!({"maxPages":10_000,"crawl":true});
+        result["completionState"] = json!("completed");
+        result["extras"]["crawlIndex"] = json!({"scope":{"mode":"crawl"},"rows":[]});
+        let audit_id = store.save(&result, "cli").unwrap();
+        assert_eq!(store.raw(&audit_id).unwrap(), result);
+        assert_eq!(
+            store.crawl_inventory(&audit_id).unwrap(),
+            Some((
+                result["extras"]["crawlIndex"].clone(),
+                result["run"].clone()
+            ))
+        );
+        let db = store.connection().unwrap();
+        let summary: String = db.query_row("SELECT json_extract(result,'$.completionState') FROM native_audits WHERE audit_id=?1", [&audit_id], |row| row.get(0)).unwrap();
+        assert_eq!(summary, "completed");
+        assert!(store.delete(&audit_id).unwrap());
+        let remaining: i64 = db
+            .query_row("SELECT COUNT(*) FROM native_audit_payloads", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(remaining, 0);
+        drop(db);
         let _ = std::fs::remove_file(path);
     }
     #[test]

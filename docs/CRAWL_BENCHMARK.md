@@ -1,6 +1,6 @@
 # Sonjoo Crawl Benchmark Lab — Large-Scale Crawl Benchmark Specification
 
-Status: Proposed (P1; local performance and scalability)
+Status: Implemented (P1; local performance and scalability)
 Scope: Crawl collection, rule analysis, persistence, reporting and recovery
 Maximum crawl budget: 10,000 page records per run (hard limit)
 Related: [Independent Rule Validation](RULE_VALIDATION.md), [Roadmap](todo.md)
@@ -439,3 +439,103 @@ profile rejection tests pass; and existing checks remain green. Document
 measured results before updating the roadmap checkbox or publishing
 performance claims. Do not add any benchmark workload outside the fixed
 10,000-page limit.
+
+## Implementation notes
+
+The ignored Rust integration target is both the entry point and the isolated
+worker for timed engine phases. The Python driver creates an ephemeral
+loopback fixture, calibrates it, starts a fresh worker and validates the
+result against the fixture oracle. It samples worker and fixture resources
+separately. The end-to-end mode invokes the release `sonjoo audit` binary
+with `crawler.max_pages` in its isolated configuration, `--save` and JSON
+export, and checks both outputs. The existing CLI flag accepts up to 1,000
+pages, and the supported configuration accepts up to 10,000. Reports above
+1,000 pages store a gzip payload in SQLite with queryable crawl metadata.
+That keeps the 10,000-page raw report within SQLite’s value limit and keeps
+existing saved audits readable. The audit
+workloads leave the default SEO rule selection active and disable unrelated
+external link checks. Any rule that cannot measure this local HTTP fixture
+is reported in explicit rule coverage.
+
+| Profile | Workloads |
+| --- | --- |
+| `baseline` | 100 records with normal politeness delays. 1,000-record healthy concurrency sweep at 1, 3, 10 and 20, mixed phases, resource-heavy collection and a full CLI audit. |
+| `scale` | 10,000-record healthy phases, mixed collection and a full CLI audit. |
+| `rendered` | 100 and 1,000 records using Chromium to collect the actual DOM and local assets, followed by default-rule analysis and export. |
+| `recovery` | 10,000 records with a graceful stop after 500 completions, resume from the journal in a new process, and an uninterrupted control crawl. |
+
+The fixture keeps standard HTML navigation and adds marked JavaScript-created
+links in rendered mode. The scope stays equivalent across collection modes.
+Sitemap-only pages are checked against the sitemap inventory. The current
+linked crawler does not enqueue sitemap entries by interpreting that
+inventory as extra crawl seeds. The mixed profile expects exactly four
+fewer unique eligible HTML pages than terminal records.
+
+RSS is sampled for the process group every 200 ms. It includes Chromium
+processes that remain in the worker group and can miss peaks between samples.
+The raw output separates simultaneous sampled RSS and the child high-water
+mark from `wait4`. The reported peak is the larger lower-bound observation.
+CPU times are from `wait4` for the worker and descendants reaped by it.
+Utilization is normalized to one core, where 100% is one fully busy core.
+The disk measure tracks the isolated worker directory. These measurements
+exclude compilation and startup of the fixture. Scope-specific elapsed
+phases and end-to-end CLI wall time are separate. The fixture latency p95
+uses individual calibration requests. The capacity check considers both
+request rate and fixture CPU consumption, so the injected timeout alone
+does not count as fixture saturation. Each measurement starts with a fresh application state,
+while OS caches remain under normal operating-system behavior.
+
+The comparator refuses mismatched environment, fixture, policy, mode,
+rule coverage or scope, and always fails a correctness mismatch. Supply an
+optional JSON `--thresholds` file mapping metric name to approved relative
+tolerance, for example `{"collectionSeconds": 0.20}`. A performance gate
+fails only if every candidate sample exceeds the tolerance past the worst
+reference sample. Use this only for repeated runs on a controlled matching
+machine. The GitHub Actions workflow produces informational measurements.
+
+Use repeatable `--case` options to compare specific compatible workloads in
+a reference set that also preserves fixture-limited measurements.
+
+## Apple M4 reference measurements
+
+Reference host, Apple M4 with 10 logical cores and 16 GiB RAM, Darwin
+27.2.0 on arm64. Rust 1.100.0 built the production binary and integration
+worker with `--release --locked`. The compact files under
+[`tests/fixtures/crawl_benchmark/baselines/`](../tests/fixtures/crawl_benchmark/baselines/)
+keep raw samples, warm-ups, phase timings, resource measurements and
+correctness evidence. Each workload includes the checked-out Git commit
+and a digest of the exact measured implementation. Fixture version 1 and
+seed 719777 identify the generated site. Every row below uses the median
+of three fresh worker runs after a warm-up.
+
+| Workload | Terminal records | Eligible HTML | Median result | Median peak RSS |
+| --- | ---: | ---: | --- | ---: |
+| Normal crawl policy, healthy | 100 | 100 | 20.14 s collection | 18 MiB |
+| Healthy crawl and analysis | 1,000 | 1,000 | 0.27 s collection, 11.86 s analysis | 1.48 GiB |
+| Mixed crawl and analysis | 1,000 | 996 | 1.20 s collection, 15.29 s analysis | 1.50 GiB |
+| CLI audit with SQLite and JSON | 1,000 | 1,000 | 17.41 s end to end | 1.76 GiB |
+| Chromium crawl and analysis | 100 | 100 | 30.48 s collection, 1.29 s analysis | 1.85 GiB |
+| Chromium crawl and analysis | 1,000 | 1,000 | 301.86 s collection, 12.90 s analysis | 1.86 GiB |
+| Mixed crawl | 10,000 | 9,996 | 24.35 s collection | 445 MiB |
+| Healthy crawl and analysis | 10,000 | 10,000 | 24.79 s collection, 195.37 s analysis | 7.22 GiB |
+| CLI audit with SQLite and JSON | 10,000 | 10,000 | 315.88 s end to end | 7.83 GiB |
+| Graceful recovery | 10,000 | 10,000 | 22.67 s resume, zero completed-page refetches | 554 MiB |
+
+The scale CLI samples retained about 1.73 GB of SQLite data and exported
+about 1.69 GB of JSON per run. Every saved report and export agreed on
+scope, rule coverage and the seeded missing-title finding. Early attempts
+recorded CLI flag validation, an overbroad analysis-probe assertion, and
+SQLite rejecting the raw report as a single value. The reference artifacts
+retain those attempt outcomes alongside the corrected measurements.
+
+The healthy 1,000-record concurrency-3 sweep approached the calibrated
+fixture ceiling on this host. Its correctness checks passed and its
+throughput remains `inconclusive`. Target a comparable case for performance
+regression checks, for example:
+
+```sh
+python3 scripts/compare_crawl_benchmarks.py \
+  --baseline tests/fixtures/crawl_benchmark/baselines/apple-m4-baseline.json \
+  --candidate target/crawl-benchmark/<run-id>/results.json \
+  --case 1000-healthy-phases-local-throughput-10
+```

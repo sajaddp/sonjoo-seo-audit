@@ -18,6 +18,7 @@ jobs:
       - name: Run Rust tests, including fast rule validation
         run: cargo test --locked --all-targets
       - run: python3 scripts/test_verify_rule_validation.py
+      - run: python3 -B scripts/test_compare_crawl_benchmarks.py
   browser:
     # Playwright 1.57 supports Ubuntu 24.04.
     runs-on: ubuntu-24.04

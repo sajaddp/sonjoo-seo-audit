@@ -498,14 +498,47 @@ pub fn analyze_contexts_configured(
         external_report = crate::external::extras(&check);
         attach_external_check(&mut pages, check);
     }
-    let mut site=pages.iter().map(|page|{
-        let record=page_records.iter().find(|r|r["url"]==page.url.as_str());let mut sources=record.and_then(|r|r["discoverySources"].as_array()).cloned().unwrap_or_else(||vec![json!(if page.url==url{"entry"}else{"link"})]);
-        if pages.iter().any(|p|p.attr("link[rel=canonical]","href").and_then(|h|p.document_url().join(&h).ok()).is_some_and(|u|u==page.url))&&!sources.iter().any(|v|v=="canonical"){sources.push(json!("canonical"));}
-        if pages.iter().any(|p|p.sitemap_urls.iter().any(|u|*u==page.url.as_str()))&&!sources.iter().any(|v|v=="sitemap"){sources.push(json!("sitemap"));}
-        json!({"url":page.url.as_str(),"title":page.document_title().unwrap_or_default(),"html":page.html,"statusCode":page.status,"headers":page.headers,"redirectChain":page.redirect_chain,"discoverySources":sources,"depth":record.and_then(|r|r["depth"].as_u64()).unwrap_or(0)})
-    }).collect::<Vec<_>>();
+    let mut records_by_url = HashMap::new();
     for record in &page_records {
-        if !site.iter().any(|p| p["url"] == record["url"]) {
+        if let Some(url) = record["url"].as_str() {
+            records_by_url.entry(url).or_insert(record);
+        }
+    }
+    let mut canonical_targets = HashSet::new();
+    let mut sitemap_targets = HashSet::new();
+    let mut seen_inventories = HashSet::new();
+    let mut observed = HashSet::new();
+    for page in &pages {
+        observed.insert(Some(page.url.as_str()));
+        if let Some(target) = page
+            .attr("link[rel=canonical]", "href")
+            .and_then(|href| page.document_url().join(&href).ok())
+        {
+            canonical_targets.insert(target);
+        }
+        if seen_inventories.insert(Arc::as_ptr(&page.sitemap_urls)) {
+            sitemap_targets.extend(page.sitemap_urls.iter().map(String::as_str));
+        }
+    }
+    let mut site = Vec::with_capacity(pages.len().max(page_records.len()));
+    for page in &pages {
+        let record = records_by_url.get(page.url.as_str());
+        let mut sources = record
+            .and_then(|row| row["discoverySources"].as_array())
+            .cloned()
+            .unwrap_or_else(|| vec![json!(if page.url == url { "entry" } else { "link" })]);
+        if canonical_targets.contains(&page.url) && !sources.iter().any(|v| v == "canonical") {
+            sources.push(json!("canonical"));
+        }
+        if sitemap_targets.contains(page.url.as_str()) && !sources.iter().any(|v| v == "sitemap") {
+            sources.push(json!("sitemap"));
+        }
+        site.push(json!({"url":page.url.as_str(),"title":page.document_title().unwrap_or_default(),"html":page.html,
+            "statusCode":page.status,"headers":page.headers,"redirectChain":page.redirect_chain,"discoverySources":sources,
+            "depth":record.and_then(|row| row["depth"].as_u64()).unwrap_or(0)}));
+    }
+    for record in &page_records {
+        if observed.insert(record["url"].as_str()) {
             let mut page = record.clone();
             page["html"] = json!("");
             page["title"] = json!("");
@@ -523,6 +556,7 @@ pub fn analyze_contexts_configured(
         .collect::<Vec<_>>();
     let cli_progress = config["_runtime"]["cliProgress"] == true;
     let mut by_category = HashMap::<&str, Vec<Value>>::new();
+    let mut scores = HashMap::<&str, CategoryScore>::new();
     let mut custom = crate::custom::CustomRunner::new(&config["custom"])?;
     for (i, page) in pages.iter().enumerate() {
         aborted(&cancel)?;
@@ -541,16 +575,14 @@ pub fn analyze_contexts_configured(
             }))
             .collect::<Vec<_>>();
         for (rule, row) in rows {
+            scores.entry(rule.category).or_default().record(&row);
             by_category.entry(rule.category).or_default().push(row);
         }
         let values = cats
             .iter()
             .map(|cat| {
-                let rows = by_category
-                    .get(cat.id)
-                    .map(Vec::as_slice)
-                    .unwrap_or_default();
-                let mut value = CategoryScore::calculate(rows).into_report(cat.id, None);
+                let score = scores.get(cat.id).cloned().unwrap_or_default();
+                let mut value = score.into_report(cat.id, None);
                 value["categoryName"] = json!(cat.name);
                 value["pages"] = json!(i + 1);
                 value
@@ -571,6 +603,7 @@ pub fn analyze_contexts_configured(
                 let mut finding = rules::group1::redirect_loop_result(chain);
                 finding["details"]["pageUrl"] = json!(url);
                 finding["weight"] = json!(rule.weight);
+                scores.entry(rule.category).or_default().record(&finding);
                 by_category.entry(rule.category).or_default().push(finding);
             }
         }
@@ -579,10 +612,10 @@ pub fn analyze_contexts_configured(
     let (mut sum, mut weights) = (0., 0.);
     for cat in cats {
         let rows = by_category.remove(cat.id).unwrap_or_default();
-        let score = CategoryScore::calculate(&rows);
+        let score = scores.remove(cat.id).unwrap_or_default();
         if score.has_scored_results() {
             let weight = cat.weight as f64;
-            sum += weight * score.score as f64;
+            sum += weight * score.score() as f64;
             weights += weight;
         }
         results.push(score.into_report(cat.id, Some(rows)));

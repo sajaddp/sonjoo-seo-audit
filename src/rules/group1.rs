@@ -7,7 +7,7 @@ use serde_json::{json, Value};
 use std::{
     borrow::Cow,
     collections::{HashMap, HashSet},
-    sync::{Arc, OnceLock, Weak},
+    sync::{Arc, Mutex, OnceLock, Weak},
 };
 use url::Url;
 
@@ -26,6 +26,9 @@ fn resource_key(value: &str) -> String {
     resource_url(value).map_or_else(
         || value.to_owned(),
         |url| {
+            if !url.as_str().contains('%') {
+                return url.into();
+            }
             re(r"%[[:xdigit:]]{2}")
                 .replace_all(url.as_str(), |escape: &regex::Captures<'_>| {
                     let byte = u8::from_str_radix(&escape[0][1..], 16).expect("hex escape");
@@ -1031,17 +1034,12 @@ fn title_unique(c: &Context, title: &str) -> Value {
         );
     }
     let key = |s: &str| re(r"\s+").replace_all(s, " ").trim().to_lowercase();
-    let mut dup: Vec<_> = c
-        .site_pages
-        .iter()
-        .filter(|p| {
-            p["url"].as_str().is_some_and(|u| !same_url(u))
-                && crate::config::page_eligibility(c, p, id).is_none()
-                && p["title"].as_str().is_some_and(|t| key(t) == key(title))
-        })
-        .filter_map(|p| p["url"].as_str())
-        .collect();
-    dup.sort();
+    let dup = crate::config::matching_crawl_urls(c, id, &key(title), |page| {
+        page["title"].as_str().map(key)
+    })
+    .into_iter()
+    .filter(|url| !same_url(url))
+    .collect::<Vec<_>>();
     if dup.is_empty() {
         pass(
             id,
@@ -3057,6 +3055,20 @@ fn page_is_observed(page: &Value) -> bool {
 }
 
 fn find_page<'a>(c: &'a Context, url: &str) -> Option<&'a Value> {
+    if let Some(cache) = c.crawl_links.as_ref().filter(|cache| cache.matches(c)) {
+        let records = cache.records.get_or_init(|| {
+            let mut records = HashMap::new();
+            for (index, page) in c.site_pages.iter().enumerate() {
+                if let Some(url) = page["url"].as_str() {
+                    records.entry(resource_key(url)).or_insert(index);
+                }
+            }
+            records
+        });
+        return records
+            .get(&resource_key(url))
+            .and_then(|&index| c.site_pages.get(index));
+    }
     c.site_pages
         .iter()
         .find(|p| p["url"].as_str().is_some_and(|u| same_resource(u, url)))
@@ -3365,15 +3377,34 @@ fn crawled_anchor_urls(page: &Value, base: &Url) -> Vec<Url> {
 }
 pub(crate) struct CrawlLinksCache {
     inventory: Weak<Vec<Value>>,
+    records: OnceLock<HashMap<String, usize>>,
     links: OnceLock<Arc<CrawlLinks>>,
+    inbound: Mutex<HashMap<Option<String>, Arc<super::group3::InboundGraph>>>,
 }
 
 impl CrawlLinksCache {
     pub(crate) fn new(inventory: &Arc<Vec<Value>>) -> Self {
         Self {
             inventory: Arc::downgrade(inventory),
+            records: OnceLock::new(),
             links: OnceLock::new(),
+            inbound: Mutex::default(),
         }
+    }
+
+    pub(crate) fn matches(&self, context: &Context) -> bool {
+        std::ptr::eq(self.inventory.as_ptr(), Arc::as_ptr(&context.site_pages))
+    }
+
+    pub(crate) fn inbound(&self, context: &Context) -> Arc<super::group3::InboundGraph> {
+        let host = context.url.host_str().map(str::to_owned);
+        Arc::clone(
+            self.inbound
+                .lock()
+                .unwrap_or_else(|error| error.into_inner())
+                .entry(host)
+                .or_insert_with(|| Arc::new(super::group3::InboundGraph::new(context))),
+        )
     }
 }
 
@@ -3386,7 +3417,7 @@ struct CrawlLinks {
 fn crawl_links(c: &Context) -> Arc<CrawlLinks> {
     let build = || Arc::new(CrawlLinks::from_inventory(&c.site_pages));
     if let Some(cache) = &c.crawl_links {
-        if std::ptr::eq(cache.inventory.as_ptr(), Arc::as_ptr(&c.site_pages)) {
+        if cache.matches(c) {
             return Arc::clone(cache.links.get_or_init(build));
         }
     }
@@ -3760,25 +3791,43 @@ fn cross_incoming(c: &Context, links: &CrawlLinks, o: &mut Vec<Value>) {
     let url = c.url.as_str();
     let mut codes: Vec<(String, Vec<String>)> = Vec::new();
     let mut referring = Vec::new();
-    for p in c.site_pages.iter().filter(|page| page_is_observed(page)) {
-        let u = p["url"].as_str().unwrap_or("");
+    let indexed = c.crawl_result("incoming-hreflang-annotations", || {
+        Value::Array(
+            c.site_pages
+                .iter()
+                .filter(|page| page_is_observed(page))
+                .filter_map(|page| {
+                    let annotations = page_hreflang(page);
+                    (!annotations.is_empty()).then(|| json!([page["url"], annotations]))
+                })
+                .collect(),
+        )
+    });
+    for source in indexed.as_array().into_iter().flatten() {
+        let u = source[0].as_str().unwrap_or("");
         if same_resource(u, url) {
             continue;
         }
-        let annotations = page_hreflang(p);
-        if annotations.iter().any(|(_, u)| same_resource(u, url)) {
+        let annotations = source[1].as_array().into_iter().flatten();
+        if annotations
+            .clone()
+            .any(|entry| same_resource(entry[1].as_str().unwrap_or(""), url))
+        {
             referring.push(u.to_string());
         }
-        for (code, target) in annotations {
-            if code == "x-default" || !same_resource(&target, url) {
+        for entry in annotations {
+            let (Some(code), Some(target)) = (entry[0].as_str(), entry[1].as_str()) else {
+                continue;
+            };
+            if code == "x-default" || !same_resource(target, url) {
                 continue;
             }
-            if let Some((_, sources)) = codes.iter_mut().find(|(k, _)| k == &code) {
+            if let Some((_, sources)) = codes.iter_mut().find(|(k, _)| k == code) {
                 if !sources.iter().any(|s| s == u) {
                     sources.push(u.into());
                 }
             } else {
-                codes.push((code, vec![u.to_string()]));
+                codes.push((code.to_owned(), vec![u.to_string()]));
             }
         }
     }
@@ -3927,15 +3976,17 @@ fn isolated_result(c: &Context, links: &CrawlLinks) -> Value {
     )
 }
 fn canonical_forms(c: &Context, o: &mut Vec<Value>) {
+    o.push(c.crawl_result("crawl-canonical-form-drift", || canonical_forms_site(c)));
+}
+fn canonical_forms_site(c: &Context) -> Value {
     let id = "crawl-canonical-form-drift";
     if c.site_pages.len() < 2 {
-        o.push(not_measured(
+        return not_measured(
             id,
             "Canonical form comparison needs a crawl of at least two pages — run with --crawl",
             Value::Null,
             "needs-crawl",
-        ));
-        return;
+        );
     }
     let forms: Vec<_> = c
         .site_pages
@@ -3944,12 +3995,11 @@ fn canonical_forms(c: &Context, o: &mut Vec<Value>) {
         .filter_map(|s| Url::parse(&s).ok())
         .collect();
     if forms.len() < 2 {
-        o.push(pass(
+        return pass(
             id,
             "Fewer than two canonicals to compare",
             json!({"canonicals":forms.len()}),
-        ));
-        return;
+        );
     }
     let protocols = unique(forms.iter().map(|u| format!("{}:", u.scheme())).collect());
     let hosts = unique(
@@ -3989,7 +4039,19 @@ fn canonical_forms(c: &Context, o: &mut Vec<Value>) {
     if slash && noslash {
         issues.push("trailing-slash and no-trailing-slash paths".into());
     }
-    o.push(if issues.is_empty(){pass(id,"Canonicals use one host, scheme, and slash form",json!({"canonicals":forms.len()}))}else{warn(id,format!("Canonicals disagree on {}",issues.join("; ")),json!({"canonicals":forms.len(),"issues":issues,"recommendation":"Pick one canonical form — https, one host, and one trailing-slash rule — and use it on every page."}))});
+    if issues.is_empty() {
+        pass(
+            id,
+            "Canonicals use one host, scheme, and slash form",
+            json!({"canonicals":forms.len()}),
+        )
+    } else {
+        warn(
+            id,
+            format!("Canonicals disagree on {}", issues.join("; ")),
+            json!({"canonicals":forms.len(),"issues":issues,"recommendation":"Pick one canonical form — https, one host, and one trailing-slash rule — and use it on every page."}),
+        )
+    }
 }
 fn schema_result_types(value: &Value, types: &mut Vec<String>) {
     if let Some(nodes) = value.as_array() {
