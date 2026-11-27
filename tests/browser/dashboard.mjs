@@ -557,9 +557,13 @@ try {
   await schedule.getByText(/Daily · Next run/).waitFor();
   assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 
-  await page.getByRole('link', { name: 'Support Sonjoo', exact: true }).click();
+  const donateLink = page.getByRole('navigation', { name: 'Main navigation' })
+    .getByRole('link', { name: 'Donate', exact: true });
+  assert.equal(await donateLink.getAttribute('href'), '/donate');
+  await donateLink.click();
   await page.waitForURL('**/donate');
   await page.getByRole('heading', { name: 'Support Sonjoo', exact: true }).waitFor();
+  assert.equal(await donateLink.getAttribute('aria-current'), 'page');
   await page.getByRole('heading', { name: 'Even 1 USDT matters', exact: true }).waitFor();
   await page.evaluate(await readFile(new URL('../../assets/browser/axe.min.js', import.meta.url), 'utf8'));
   const accessibilityViolations = await page.evaluate(async () => {
@@ -571,9 +575,8 @@ try {
   });
   assert.deepEqual(accessibilityViolations, []);
   assert.equal(await page.getByRole('link', { name: 'Run an audit' }).getAttribute('href'), '/run');
-  const moved = await page.request.get(base + '/support', { maxRedirects: 0 });
-  assert.equal(moved.status(), 308);
-  assert.equal(moved.headers().location, '/donate');
+  const removedSupportRoute = await page.request.get(base + '/support', { maxRedirects: 0 });
+  assert.equal(removedSupportRoute.status(), 404);
   const donation = page.getByRole('main');
   assert.match(await donation.innerText(), /free for everyone.*MIT License.*Donations are always optional/i);
   assert.match(await donation.innerText(), /Ethereum Mainnet/);

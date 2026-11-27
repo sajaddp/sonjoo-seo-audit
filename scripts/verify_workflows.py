@@ -33,7 +33,11 @@ def verify_donation_instructions(cli, request, target):
     assert 'Ethereum network fees are paid in ETH' in terminal
     assert request('/license?format=text')[0] == (ROOT / 'LICENSE').read_bytes()
     license_page = request('/license', headers={'Accept': 'text/html'})[0].decode('utf-8')
-    assert '<h1>MIT License</h1>' in license_page and 'href="/third-party-notices"' in license_page
+    assert '<h1>MIT License</h1>' in license_page
+    for html in (license_page, page, request('/run')[0].decode('utf-8')):
+        assert 'href="/third-party-notices"' not in html
+    request('/third-party-notices', status=404, headers={'Accept': 'text/html'})
+    request('/third-party-notices?format=text', status=404)
     audit = ['audit', target, '--categories', 'core', '--no-save', '--fail-under', '0']
     piped = cli(audit + ['--format', 'console'])
     assert 'sonjoo donate' not in piped.stdout + piped.stderr
