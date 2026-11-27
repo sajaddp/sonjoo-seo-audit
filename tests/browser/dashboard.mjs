@@ -20,6 +20,11 @@ try {
   page.on('pageerror', (error) => errors.push(error.message));
   page.setDefaultTimeout(15000);
   const auditSupport = page.locator('#report-support');
+  // Close the Node-side HTTP connections so the test can exit after Chromium closes.
+  const getResponse = (url, options) => page.request.get(url, {
+    ...options,
+    headers: { connection: 'close' },
+  });
 
   async function checkAuditSupport() {
     await auditSupport.waitFor();
@@ -137,7 +142,7 @@ try {
   await page.waitForURL('**/runs/*');
   await page.getByRole('heading', { name: 'Audit report' }).waitFor();
   assert.equal(await page.locator('#pages').innerText(), '3');
-  const crawlResult = await page.request.get(`${base}/api${new URL(page.url()).pathname}/result`);
+  const crawlResult = await getResponse(`${base}/api${new URL(page.url()).pathname}/result`);
   assert(crawlResult.ok());
   const { result: crawled } = await crawlResult.json();
   assert.deepEqual(new Set(crawled.coverage.pages), new Set([
@@ -146,12 +151,12 @@ try {
     new URL('/crawl-branch/second', target).href,
   ]));
   const runPath = new URL(page.url()).pathname;
-  const pageResults = await page.request.get(`${base}/api${runPath}/rules/core-title-present/pages?limit=1`);
+  const pageResults = await getResponse(`${base}/api${runPath}/rules/core-title-present/pages?limit=1`);
   assert(pageResults.ok());
   const evidence = await pageResults.json();
   assert.equal(evidence.total, 3);
   assert.equal(evidence.pages.length, 1);
-  const reportDownload = await page.request.get(`${base}/api${runPath}/export?format=html`);
+  const reportDownload = await getResponse(`${base}/api${runPath}/export?format=html`);
   const downloadedReport = await reportDownload.text();
   const failures = await page.locator('#failures').innerText();
   assert(downloadedReport.includes(`<dt>Failed rules</dt><dd>${failures}</dd>`));
@@ -249,8 +254,8 @@ try {
   const question = 'What is the return window?';
   const auditUrl = await audit(true, article, question, 2);
   const auditPath = '/api' + new URL(auditUrl).pathname;
-  const dashboard = (await (await page.request.get(base + auditPath)).json()).result;
-  const raw = (await (await page.request.get(base + auditPath + '/export?format=json')).json()).result;
+  const dashboard = (await (await getResponse(base + auditPath)).json()).result;
+  const raw = (await (await getResponse(base + auditPath + '/export?format=json')).json()).result;
   const aeo = raw.extras.aeo;
   assert.equal(aeo.state, 'answer-found');
   assert.equal(aeo.question, question);
@@ -297,7 +302,7 @@ try {
   assert.equal(access(article, 'Googlebot').state, 'allowed');
   assert.equal(access(article, 'Google-Extended').state, 'blocked');
   assert.equal(access(product, 'Googlebot').directive, 'Disallow: /answers/plan');
-  const geoPages = await (await page.request.get(base + auditPath + '/rules/geo-ai-bot-access/pages')).json();
+  const geoPages = await (await getResponse(base + auditPath + '/rules/geo-ai-bot-access/pages')).json();
   for (const row of geoPages.pages) {
     assert.deepEqual(row.details.access, rule('geo-ai-bot-access', row.pageUrl).details.access);
   }
@@ -345,7 +350,7 @@ try {
   await page.getByText('Crawler access by provider', { exact: true }).first().click();
   await page.getByText('Disallow: /answers/plan', { exact: false }).first().waitFor();
 
-  const html = await (await page.request.get(base + auditPath + '/export?format=html')).text();
+  const html = await (await getResponse(base + auditPath + '/export?format=html')).text();
   const offline = await context.newPage();
   await offline.setContent(html);
   assert.equal(await offline.locator('.report-brand img').evaluate(async (mark) => {
@@ -373,7 +378,7 @@ try {
   assert.match(await page.locator('#aeo-result').innerText(), /Unavailable/);
   await audit(false, article.replace('127.0.0.1', 'localhost'), question);
   const fallbackPath = '/api' + new URL(page.url()).pathname + '/export?format=json';
-  const fallback = await (await page.request.get(base + fallbackPath)).json();
+  const fallback = await (await getResponse(base + fallbackPath)).json();
   const llms = fallback.categoryResults.flatMap((category) => category.results)
     .find((row) => row.ruleId === 'geo-llms-txt');
   assert.equal(llms.details.direct.state, 'html-fallback');
@@ -412,12 +417,12 @@ try {
   await explorer.getByText(/1–1 of 1 URL ·/).waitFor();
   await filterToggle.press('Enter');
   assert.match(await filterToggle.innerText(), /3 applied/);
-  const urlRows = await page.request.get(base + await explorer.getByRole('link', { name: 'URL rows CSV' }).getAttribute('href'));
+  const urlRows = await getResponse(base + await explorer.getByRole('link', { name: 'URL rows CSV' }).getAttribute('href'));
   assert(urlRows.ok());
   assert.match(urlRows.headers()['content-type'], /^text\/csv/);
   assert.match(await urlRows.text(), new RegExp(missing + ',404'));
   assert.equal((await urlRows.text()).trim().split('\n').length, 2);
-  const brokenLinks = await page.request.get(base + await explorer.getByRole('link', { name: 'Broken-link inlinks CSV' }).getAttribute('href'));
+  const brokenLinks = await getResponse(base + await explorer.getByRole('link', { name: 'Broken-link inlinks CSV' }).getAttribute('href'));
   assert(brokenLinks.ok());
   const links = await brokenLinks.text();
   assert(links.includes(`${address('a')},${missing},"'=SUM(1,2) فارسی ""guide""",follow`));
@@ -436,9 +441,9 @@ try {
   await filterToggle.press('Enter');
   assert.equal(await explorer.getByRole('textbox', { name: 'HTTP status', exact: true }).inputValue(), '404');
   assert.equal(await explorer.getByLabel('Discovery source').inputValue(), 'link');
-  const canonicals = await (await page.request.get(inventoryApi + '?canonical=' + encodeURIComponent(address('a')) + '&indexability=indexable')).json();
+  const canonicals = await (await getResponse(inventoryApi + '?canonical=' + encodeURIComponent(address('a')) + '&indexability=indexable')).json();
   assert.deepEqual(canonicals.rows.map((row) => row.url), [address('a')]);
-  const orphans = await (await page.request.get(inventoryApi + '?orphans=true&source=sitemap')).json();
+  const orphans = await (await getResponse(inventoryApi + '?orphans=true&source=sitemap')).json();
   assert(orphans.rows.some((row) => row.url === target && row.orphanCandidate && row.indexability === 'not-fetched'));
   await explorer.getByRole('button', { name: 'Clear', exact: true }).click();
   await explorer.getByText(/1–25 of \d+ URLs/).waitFor();
@@ -449,9 +454,9 @@ try {
   await explorer.getByText(/Orphan candidate\. No inlinks found in 4 of 4/).waitFor();
   assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 
-  const stored = await (await page.request.get(base + '/api' + baseline + '/export?format=json')).json();
+  const stored = await (await getResponse(base + '/api' + baseline + '/export?format=json')).json();
   assert.deepEqual(stored.result.extras.crawlIndex.links.filter((link) => link.targetUrl === missing).map((link) => link.sourceUrl).sort(), [address('a'), address('b')]);
-  const inventoryHtml = await (await page.request.get(base + '/api' + baseline + '/export?format=html')).text();
+  const inventoryHtml = await (await getResponse(base + '/api' + baseline + '/export?format=html')).text();
   const inventoryOffline = await context.newPage();
   await inventoryOffline.setContent(inventoryHtml);
   await inventoryOffline.getByText(/Crawl Explorer · \d+ URLs/).click();
@@ -476,7 +481,7 @@ try {
   await page.waitForURL('**/audits/*');
   const listPath = new URL(page.url()).pathname;
   const listApi = base + '/api' + listPath;
-  const listReport = (await (await page.request.get(listApi + '/export?format=json')).json()).result;
+  const listReport = (await (await getResponse(listApi + '/export?format=json')).json()).result;
   assert.equal(listReport.completionState, 'completed-with-gaps');
   assert(await auditSupport.isHidden());
   assert.deepEqual(new Set(listReport.coverage.pages), new Set([address('a'), address('redirect'), missing]));
@@ -495,7 +500,7 @@ try {
   await page.getByText('Compare crawls', { exact: true }).click();
   await page.getByLabel('Baseline crawl').selectOption(baseline.split('/').at(-1));
   await page.getByText(/Crawl scope differs/).waitFor();
-  const changed = await (await page.request.get(listApi + '/crawl?against=' + baseline.split('/').at(-1))).json();
+  const changed = await (await getResponse(listApi + '/crawl?against=' + baseline.split('/').at(-1))).json();
   const changedMissing = changed.changed.find((row) => row.url === missing);
   assert.equal(changedMissing.fields.inlinks.before.length, 2);
   assert.equal(changedMissing.fields.inlinks.after.length, 1);
@@ -571,7 +576,7 @@ try {
   });
   assert.deepEqual(accessibilityViolations, []);
   assert.equal(await page.getByRole('link', { name: 'Run an audit' }).getAttribute('href'), '/run');
-  const moved = await page.request.get(base + '/support', { maxRedirects: 0 });
+  const moved = await getResponse(base + '/support', { maxRedirects: 0 });
   assert.equal(moved.status(), 308);
   assert.equal(moved.headers().location, '/donate');
   const donation = page.getByRole('main');
