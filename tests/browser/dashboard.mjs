@@ -622,6 +622,54 @@ try {
     assert(controlsFit, `Donation controls fit at ${width}px`);
   }
 
+  const layoutRoutes = [
+    ['/run', '#start-title'],
+    ['/history', '#history-title'],
+    [baseline, '#report-title'],
+    ['/runs/2026-01-01-404404', '#unavailable-title'],
+    ['/donate', 'main h1'],
+    ['/license', 'main h1'],
+  ];
+  for (const width of [320, 416, 650, 1440]) {
+    await page.setViewportSize({ width, height: 850 });
+    let expectedHeader;
+    for (const [path, heading] of layoutRoutes) {
+      await page.goto(base + path);
+      await page.locator(heading).waitFor();
+      const repositoryLink = page.getByRole('navigation', { name: 'Main navigation' })
+        .getByRole('link', { name: 'Sonjoo on GitHub', exact: true });
+      assert.equal(await repositoryLink.getAttribute('href'), 'https://github.com/sajaddp/sonjoo-seo-audit');
+      assert(await repositoryLink.locator('img').evaluate(async (icon) => {
+        await icon.decode();
+        return icon.naturalWidth === 24;
+      }));
+      const layout = await page.evaluate(async () => {
+        await document.fonts.ready;
+        const bounds = (selector) => document.querySelector(selector).getBoundingClientRect();
+        const header = bounds('.topbar > .shell');
+        const main = bounds('main.shell');
+        const footer = bounds('footer.shell');
+        return {
+          header: [header.left, header.right, header.height],
+          main: [main.left, main.right],
+          footer: [footer.left, footer.right],
+          navFits: [...document.querySelectorAll('.topbar nav a')].every((link) => {
+            const { left, right } = link.getBoundingClientRect();
+            return left >= header.left && right <= header.right;
+          }),
+          pageFits: document.documentElement.scrollWidth <= innerWidth,
+        };
+      });
+      const location = `${path} at ${width}px`;
+      expectedHeader ??= layout.header;
+      assert.deepEqual(layout.header, expectedHeader, `Header alignment on ${location}`);
+      assert.deepEqual(layout.main, expectedHeader.slice(0, 2), `Main alignment on ${location}`);
+      assert.deepEqual(layout.footer, expectedHeader.slice(0, 2), `Footer alignment on ${location}`);
+      assert(layout.navFits, `Navigation fits on ${location}`);
+      assert(layout.pageFits, `Page fits on ${location}`);
+    }
+  }
+
   const noScript = await browser.newContext({ javaScriptEnabled: false, viewport: { width: 320, height: 790 } });
   try {
     const manual = await noScript.newPage();

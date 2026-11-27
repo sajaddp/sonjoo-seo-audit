@@ -9,7 +9,7 @@ use std::{
     collections::{HashMap, HashSet},
     sync::{
         atomic::{AtomicBool, Ordering},
-        Arc,
+        Arc, LazyLock,
     },
 };
 use unicode_segmentation::UnicodeSegmentation;
@@ -28,45 +28,115 @@ pub(crate) fn readable_key(key: &str) -> String {
 pub(crate) const ADVISORY_SCORING_VERSION: u64 = 7;
 pub(crate) const SCORING_VERSION: u64 = 8;
 
-pub fn registry() -> Vec<Value> {
-    static CATALOG: std::sync::OnceLock<Vec<Value>> = std::sync::OnceLock::new();
-    CATALOG.get_or_init(|| {
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct RuleDefinition {
+    pub(crate) id: &'static str,
+    pub(crate) category: &'static str,
+    weight: u64,
+    name: String,
+    description: String,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    requires_render: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    advisory: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) options: Option<serde_json::Map<String, Value>>,
+}
+
+pub(crate) fn rule_definitions() -> &'static [RuleDefinition] {
+    static DEFINITIONS: LazyLock<Vec<RuleDefinition>> = LazyLock::new(|| {
         let options: Value = serde_json::from_str(include_str!("../assets/audit/options.json"))
             .expect("valid audit options");
-        include_str!("../assets/audit/checks.tsv").lines().map(|line| {
-            let mut columns = line.split('\t');
-            let id = columns.next().expect("check id");
-            let area = columns.next().expect("check category");
-            let weight: u64 = columns.next().expect("check weight").parse().expect("numeric weight");
-            let flags = columns.next().expect("check flags");
-            let key = id.strip_prefix(area).and_then(|key| key.strip_prefix('-')).unwrap_or(id);
-            let name = readable_key(key);
-            let mut check = json!({
-                "id": id, "category": area, "weight": weight, "name": name,
-                "description": format!("Measure {} for the audited page.", name.to_lowercase())
-            });
-            if flags.contains('B') { check["requiresRender"] = json!(true); }
-            if flags.contains('A') { check["advisory"] = json!(true); }
-            if let Some(specs) = options.get(id).and_then(Value::as_object) {
-                let mut specs = specs.clone();
-                for (key, spec) in &mut specs {
-                    spec["description"] = json!(readable_key(key));
+        include_str!("../assets/audit/checks.tsv")
+            .lines()
+            .map(|line| {
+                let mut columns = line.split('\t');
+                let id = columns.next().expect("check id");
+                let category = columns.next().expect("check category");
+                let weight = columns
+                    .next()
+                    .expect("check weight")
+                    .parse()
+                    .expect("numeric weight");
+                let flags = columns.next().expect("check flags");
+                let key = id
+                    .strip_prefix(category)
+                    .and_then(|key| key.strip_prefix('-'))
+                    .unwrap_or(id);
+                let name = readable_key(key);
+                let description = format!("Measure {} for the audited page.", name.to_lowercase());
+                let options =
+                    options
+                        .get(id)
+                        .and_then(Value::as_object)
+                        .cloned()
+                        .map(|mut specs| {
+                            for (key, spec) in &mut specs {
+                                spec["description"] = json!(readable_key(key));
+                            }
+                            specs
+                        });
+                RuleDefinition {
+                    id,
+                    category,
+                    weight,
+                    name,
+                    description,
+                    requires_render: flags.contains('B'),
+                    advisory: flags.contains('A'),
+                    options,
                 }
-                check["options"] = json!(specs);
-            }
-            check
-        }).collect()
-    }).clone()
+            })
+            .collect()
+    });
+    &DEFINITIONS
+}
+
+pub fn registry() -> Vec<Value> {
+    static REGISTRY_JSON: LazyLock<Vec<Value>> =
+        LazyLock::new(|| rule_definitions().iter().map(|rule| json!(rule)).collect());
+    REGISTRY_JSON.clone()
+}
+
+#[derive(Serialize)]
+struct CategoryDefinition {
+    id: &'static str,
+    name: &'static str,
+    description: String,
+    weight: u64,
+}
+
+fn category_definitions() -> &'static [CategoryDefinition] {
+    static DEFINITIONS: LazyLock<Vec<CategoryDefinition>> = LazyLock::new(|| {
+        include_str!("../assets/audit/areas.tsv")
+            .lines()
+            .map(|line| {
+                let mut columns = line.split('\t');
+                let id = columns.next().expect("category id");
+                let name = columns.next().expect("category name");
+                let weight = columns
+                    .next()
+                    .expect("category weight")
+                    .parse()
+                    .expect("numeric weight");
+                CategoryDefinition {
+                    id,
+                    name,
+                    description: format!("Checks for {}.", name.to_lowercase()),
+                    weight,
+                }
+            })
+            .collect()
+    });
+    &DEFINITIONS
 }
 
 pub fn categories() -> Vec<Value> {
-    include_str!("../assets/audit/areas.tsv").lines().map(|line| {
-        let mut columns = line.split('\t');
-        let id = columns.next().expect("category id");
-        let name = columns.next().expect("category name");
-        let weight: u64 = columns.next().expect("category weight").parse().expect("numeric weight");
-        json!({"id":id, "name":name, "description":format!("Checks for {}.", name.to_lowercase()), "weight":weight})
-    }).collect()
+    category_definitions()
+        .iter()
+        .map(|category| json!(category))
+        .collect()
 }
 pub fn now() -> String {
     chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
@@ -177,37 +247,74 @@ pub fn robots_allowed(content: &str, url: &url::Url, agent: &str) -> bool {
     crate::crawler::RobotsMatcher::new(content, agent).is_allowed(url.as_str())
 }
 
+#[derive(Default)]
+struct CategoryScore {
+    score: u64,
+    passed: u64,
+    warned: u64,
+    failed: u64,
+    not_measured: u64,
+    advisory: u64,
+}
+
+impl CategoryScore {
+    fn calculate(results: &[Value]) -> Self {
+        let mut summary = Self::default();
+        let (mut score, mut weight) = (0., 0.);
+        for row in results {
+            let status = row["status"].as_str().unwrap_or("not-measured");
+            if status == "not-measured" || row["weight"] == 0 {
+                summary.not_measured += 1;
+                continue;
+            }
+            if row["advisory"] == true {
+                summary.advisory += 1;
+                continue;
+            }
+            let row_weight = row["weight"].as_f64().unwrap_or(1.);
+            score += match status {
+                "pass" => {
+                    summary.passed += 1;
+                    100.
+                }
+                "warn" => {
+                    summary.warned += 1;
+                    50.
+                }
+                _ => {
+                    summary.failed += 1;
+                    0.
+                }
+            } * row_weight;
+            weight += row_weight;
+        }
+        if weight > 0. {
+            summary.score = (score / weight).round() as u64;
+        }
+        summary
+    }
+
+    fn has_scored_results(&self) -> bool {
+        self.passed > 0 || self.warned > 0 || self.failed > 0
+    }
+
+    fn into_report(self, id: &str, results: Option<Vec<Value>>) -> Value {
+        let mut report = json!({
+            "categoryId": id, "score": self.score, "passCount": self.passed,
+            "warnCount": self.warned, "failCount": self.failed, "notMeasuredCount": self.not_measured,
+        });
+        if let Some(results) = results {
+            report["results"] = json!(results);
+        }
+        if self.advisory > 0 {
+            report["advisoryCount"] = json!(self.advisory);
+        }
+        report
+    }
+}
+
 pub fn category_result(id: &str, results: Vec<Value>) -> Value {
-    let mut counts = [0u64; 5];
-    let (mut score, mut weight) = (0., 0.);
-    for r in &results {
-        let status = r["status"].as_str().unwrap_or("not-measured");
-        if status == "not-measured" || r["weight"] == 0 {
-            counts[3] += 1;
-            continue;
-        }
-        if r["advisory"] == true {
-            counts[4] += 1;
-            continue;
-        }
-        let w = r["weight"].as_f64().unwrap_or(1.);
-        score += match status {
-            "pass" => 100.,
-            "warn" => 50.,
-            _ => 0.,
-        } * w;
-        weight += w;
-        counts[match status {
-            "pass" => 0,
-            "warn" => 1,
-            _ => 2,
-        }] += 1;
-    }
-    let mut c = json!({"categoryId":id,"score":if weight>0.{(score/weight).round() as u64}else{0},"passCount":counts[0],"warnCount":counts[1],"failCount":counts[2],"notMeasuredCount":counts[3],"results":results});
-    if counts[4] > 0 {
-        c["advisoryCount"] = json!(counts[4]);
-    }
-    c
+    CategoryScore::calculate(&results).into_report(id, Some(results))
 }
 
 pub(crate) fn category_has_scored_results(category: &Value) -> bool {
@@ -219,38 +326,27 @@ pub(crate) fn category_has_scored_results(category: &Value) -> bool {
 fn run_rules(
     ctx: &Context,
     opts: &AuditOptions,
-    config: &Value,
+    active_rules: &[&'static RuleDefinition],
+    cli_progress: bool,
     progress: &mut dyn FnMut(Value),
-) -> Result<Vec<Value>> {
-    let enable: Vec<String> =
-        serde_json::from_value(config["rules"]["enable"].clone()).unwrap_or_default();
-    let disable: Vec<String> =
-        serde_json::from_value(config["rules"]["disable"].clone()).unwrap_or_default();
-    let metadata = registry();
-    let active = metadata
-        .iter()
-        .filter(|m| {
-            (opts.categories.is_empty() || opts.categories.iter().any(|c| m["category"] == *c))
-                && crate::config::is_rule_enabled(m["id"].as_str().unwrap(), &enable, &disable)
-        })
-        .collect::<Vec<_>>();
-    let cli_progress = config["_runtime"]["cliProgress"] == true;
+) -> Result<Vec<(&'static RuleDefinition, Value)>> {
     let mut results = vec![];
-    for category in categories() {
+    for category in category_definitions() {
         if ctx.fetcher.cancelled() {
             bail!("aborted: Audit cancelled");
         }
-        let id = category["id"].as_str().unwrap();
-        let selected_rules = active
-            .iter()
-            .filter(|m| m["category"] == id)
-            .collect::<Vec<_>>();
+        let id = category.id;
         if !opts.categories.is_empty() && !opts.categories.iter().any(|selected| selected == id) {
             continue;
         }
+        let selected_rules = active_rules
+            .iter()
+            .copied()
+            .filter(|rule| rule.category == id)
+            .collect::<Vec<_>>();
         if cli_progress {
             progress(
-                json!({"event":"category-start","categoryId":id,"categoryName":category["name"]}),
+                json!({"event":"category-start","categoryId":id,"categoryName":category.name}),
             );
         }
         if selected_rules.is_empty() {
@@ -264,19 +360,24 @@ fn run_rules(
             .chain(rules::group4::run_filtered(ctx, &selected));
         let mut raw = HashMap::new();
         for result in all {
-            let Some(rule_id) = result["ruleId"].as_str().map(str::to_owned) else {
+            let Some(rule_id) = result["ruleId"].as_str() else {
                 bail!("Rule in category {id} returned a result without a rule ID");
             };
-            if selected_rules.iter().any(|rule| rule["id"] == rule_id)
-                && raw.insert(rule_id.clone(), result).is_some()
-            {
-                bail!("Rule {rule_id} returned duplicate results for {}", ctx.url);
+            let Some(rule) = selected_rules.iter().find(|rule| rule.id == rule_id) else {
+                continue;
+            };
+            if raw.insert(rule.id, result).is_some() {
+                bail!(
+                    "Rule {} returned duplicate results for {}",
+                    rule.id,
+                    ctx.url
+                );
             }
         }
         let mut rows = vec![];
-        for rule in selected_rules {
-            let rule_id = rule["id"].as_str().unwrap();
-            let mut row = if rule["requiresRender"] == true && ctx.rendered_html.is_none() {
+        for rule in &selected_rules {
+            let rule_id = rule.id;
+            let mut row = if rule.requires_render && ctx.rendered_html.is_none() {
                 rules::not_measured(
                     rule_id,
                     if opts.measure_cwv {
@@ -302,9 +403,9 @@ fn run_rules(
                 })
             };
             if row.get("weight").is_none() {
-                row["weight"] = rule["weight"].clone();
+                row["weight"] = json!(rule.weight);
             }
-            if rule["advisory"] == true {
+            if rule.advisory {
                 row["advisory"] = json!(true);
             }
             if !row["details"].is_object() {
@@ -313,17 +414,17 @@ fn run_rules(
             row["details"]["pageUrl"] = json!(ctx.url.as_str());
             if cli_progress {
                 progress(
-                    json!({"event":"rule-complete","ruleId":rule_id,"ruleName":rule["name"],"result":row}),
+                    json!({"event":"rule-complete","ruleId":rule_id,"ruleName":rule.name,"result":row}),
                 );
             }
             rows.push(row);
         }
         if cli_progress {
             progress(
-                json!({"event":"category-complete","categoryId":id,"categoryName":category["name"],"result":category_result(id,rows.clone())}),
+                json!({"event":"category-complete","categoryId":id,"categoryName":category.name,"result":category_result(id,rows.clone())}),
             );
         }
-        results.extend(rows);
+        results.extend(selected_rules.into_iter().zip(rows));
     }
     Ok(results)
 }

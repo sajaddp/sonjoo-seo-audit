@@ -1,7 +1,4 @@
-body:has(#start:not([hidden])) {
-  background: var(--color-surface);
-  --workspace-shell-width: min(1120px, calc(100% - 64px));
-}
+body:has(#start:not([hidden])) { background: var(--color-surface); }
 body:has(#start:not([hidden])) main { padding-block-start: 0; }
 .audit-intro {
   display: grid;
@@ -296,7 +293,6 @@ body:has(#start:not([hidden])) main { padding-block-start: 0; }
   .audit-options { grid-template-columns: minmax(0,1fr); }
 }
 @media (max-width: 620px) {
-  body:has(#start:not([hidden])) { --workspace-shell-width: calc(100% - 28px); }
   .audit-intro { grid-template-columns: minmax(0, 1fr) minmax(84px, 29%); padding: 24px 0; }
   .audit-intro h1 { font-size: clamp(2.4rem, 9.5vw, 3.55rem); }
   .audit-intro p { margin-block-start: 10px; font-size: .94rem; }

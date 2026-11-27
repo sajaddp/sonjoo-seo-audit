@@ -1,5 +1,5 @@
 //! Audit settings, validation and configuration loading.
-use crate::context::Context;
+use crate::{context::Context, engine::rule_definitions};
 use anyhow::{bail, Result};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
@@ -7,7 +7,6 @@ use serde_json::{json, Value};
 use std::{
     fs,
     path::{Path, PathBuf},
-    sync::LazyLock,
 };
 pub const PRESETS: &[&str] = &["default", "blog", "ecommerce", "ci"];
 pub const CONFIG_FILE: &str = "sonjoo.toml";
@@ -347,10 +346,6 @@ fn validate_type(
         }
     }
 }
-fn rule_registry() -> &'static [Value] {
-    static REGISTRY: LazyLock<Vec<Value>> = LazyLock::new(crate::engine::registry);
-    &REGISTRY
-}
 pub fn validate_config(config: &Value, unknown_rule_option_ids_warning: bool) -> ValidationResult {
     let mut errors = crate::custom::custom_config_problems(&config["custom"]);
     let mut warnings = vec![];
@@ -485,11 +480,8 @@ pub fn validate_config(config: &Value, unknown_rule_option_ids_warning: bool) ->
             config.get("rules").cloned(),
         ));
     }
-    let registry = rule_registry();
-    let ids: Vec<_> = registry
-        .iter()
-        .filter_map(|rule| rule["id"].as_str().map(str::to_owned))
-        .collect();
+    let registry = rule_definitions();
+    let ids: Vec<_> = registry.iter().map(|rule| rule.id.to_owned()).collect();
     if let Some(value) = get_value(config, "rules.override") {
         if let Some(overrides) = value.as_object() {
             for (id, entry) in overrides {
@@ -566,7 +558,7 @@ pub fn validate_config(config: &Value, unknown_rule_option_ids_warning: bool) ->
     if let Some(options) = config["rule_options"].as_object() {
         for (id, entry) in options {
             let path = format!("rule_options.\"{id}\"");
-            let Some(rule) = registry.iter().find(|rule| rule["id"] == *id) else {
+            let Some(rule) = registry.iter().find(|rule| rule.id == id) else {
                 let message = if id == "meta-tags/description-length" {
                     format!("\"{id}\" is now \"core-description-length\"; this entry is ignored until it uses the new id.")
                 } else {
@@ -591,7 +583,7 @@ pub fn validate_config(config: &Value, unknown_rule_option_ids_warning: bool) ->
                 ));
                 continue;
             };
-            let specs = rule["options"].as_object();
+            let specs = rule.options.as_ref();
             let keys: Vec<_> = specs
                 .map(|specs| specs.keys().cloned().collect())
                 .unwrap_or_default();
@@ -602,8 +594,10 @@ pub fn validate_config(config: &Value, unknown_rule_option_ids_warning: bool) ->
                     } else {
                         format!(
                             " It reads: {}.",
-                            keys.iter()
-                                .map(|key| describe_option(key, &rule["options"][key]))
+                            specs
+                                .into_iter()
+                                .flatten()
+                                .map(|(key, spec)| describe_option(key, spec))
                                 .collect::<Vec<_>>()
                                 .join("; ")
                         )
@@ -735,17 +729,13 @@ pub fn check_run_config(config: &Value, categories: &[String]) -> ValidationResu
     let enable = strings(&config["rules"]["enable"]);
     let disable = strings(&config["rules"]["disable"]);
     for id in gated_rule_ids(&config["rules"]["override"]) {
-        let Some(rule) = rule_registry().iter().find(|rule| rule["id"] == id) else {
+        let Some(rule) = rule_definitions().iter().find(|rule| rule.id == id) else {
             continue;
         };
         if !is_rule_enabled(&id, &enable, &disable) {
             result.errors.push(issue("",format!("fail_ci rule {id} is turned off by [rules] enable/disable, so its gate can never run"),None));
-        } else if !categories.is_empty()
-            && !rule["category"]
-                .as_str()
-                .is_some_and(|category| categories.iter().any(|selected| selected == category))
-        {
-            result.errors.push(issue("",format!("fail_ci rule {id} is in category \"{}\", which --categories leaves out, so its gate can never run",rule["category"].as_str().unwrap_or("")),None));
+        } else if !categories.is_empty() && !categories.iter().any(|id| id == rule.category) {
+            result.errors.push(issue("",format!("fail_ci rule {id} is in category \"{}\", which --categories leaves out, so its gate can never run",rule.category),None));
         }
     }
     result.valid = result.errors.is_empty();
@@ -793,11 +783,11 @@ pub fn read_rule_options(context: &Context, id: &str) -> Value {
     effective_rule_options(&context.rule_options, id)
 }
 pub fn effective_rule_options(options: &Value, id: &str) -> Value {
-    let Some(rule) = rule_registry().iter().find(|rule| rule["id"] == id) else {
+    let Some(rule) = rule_definitions().iter().find(|rule| rule.id == id) else {
         return json!({});
     };
     let mut result = json!({});
-    if let Some(specs) = rule["options"].as_object() {
+    if let Some(specs) = &rule.options {
         for (key, spec) in specs {
             result[key] = options[id]
                 .get(key)

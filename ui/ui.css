@@ -16,6 +16,7 @@
 
 :root {
   color-scheme: light;
+  scrollbar-gutter: stable;
   font-family: "DM Sans", system-ui, sans-serif;
   --display: "Bricolage Grotesque", "DM Sans", system-ui, sans-serif;
   --mono: ui-monospace, "SFMono-Regular", Consolas, monospace;
@@ -39,9 +40,7 @@ body {
 
 a { color: var(--color-accent); text-underline-offset: 3px; }
 :focus-visible { outline: 2px solid var(--color-accent); outline-offset: 4px; }
-.shell { width: min(1140px, calc(100% - 64px)); margin-inline: auto; }
-body:has(:is(#start, #history, #report):not([hidden])) { --workspace-shell-width: min(1320px, calc(100% - 64px)); }
-body:has(:is(#start, #history, #report):not([hidden])) :is(.topbar > .shell, main.shell, footer.shell) { width: var(--workspace-shell-width); }
+.shell { width: min(1120px, calc(100% - 64px)); margin-inline: auto; }
 .skip-link { position: fixed; inset: 10px auto auto 10px; z-index: 5; padding: 10px 16px; background: var(--color-surface); transform: translateY(-150%); }
 .skip-link:focus { transform: none; }
 
@@ -55,6 +54,7 @@ nav { display: flex; gap: 5px; }
 nav a { display: flex; align-items: center; min-height: 44px; padding-inline: 13px; border-radius: 7px; color: var(--color-muted); text-decoration: none; font-weight: 600; white-space: nowrap; }
 nav a:hover { background: var(--color-soft); color: var(--color-ink); }
 nav a[aria-current] { color: var(--color-accent); background: var(--color-accent-soft); }
+.github-link { flex: none; width: 44px; justify-content: center; padding-inline: 0; }
 
 main { flex: 1; padding-block: 32px 54px; }
 h2 { margin: 0; font-size: 1.55rem; font-weight: 650; letter-spacing: -.02em; }
@@ -164,15 +164,8 @@ footer { display: flex; flex-wrap: wrap; gap: .35rem 1rem; border-block-start: 1
 footer a { color: inherit; }
 footer a:hover { color: var(--color-accent); }
 
-@media (max-width: 900px) {
-  body:has(:is(#start, #history, #report):not([hidden])) { --workspace-shell-width: calc(100% - 40px); }
-  .shell { width: calc(100% - 40px); }
-}
-
 @media (max-width: 620px) {
-  body:has(:is(#start, #history, #report):not([hidden])) { --workspace-shell-width: calc(100% - 28px); }
-  .shell { width: calc(100% - 28px); }
-  .bar { min-height: 62px; gap: 8px; }
+  .bar { min-height: 62px; flex-wrap: wrap; gap: 0 8px; padding-block: 5px; }
   .brand { font-size: 1.13rem; }
   .brand-label { display: grid; gap: 0; line-height: 1.2; }
   .brand small { font-size: .8125rem; }
@@ -187,7 +180,6 @@ footer a:hover { color: var(--color-accent); }
 }
 
 @media (max-width: 415px) {
-  .bar { flex-wrap: wrap; row-gap: 0; padding-block: 5px; }
   .brand { gap: 6px; }
   .mark { flex-basis: 32px; width: 32px; height: 32px; }
   nav { gap: 3px; }
@@ -216,12 +208,10 @@ textarea { width: 100%; min-width: 0; border: 1px solid var(--color-line); borde
 #crawl-url-facts dt { font-weight: 650; }
 #crawl-url-facts dd { margin: 0; }
 
-/* Report and document pages share the audit form's paper, type and measure. */
+/* Report and document pages share the audit form's paper and type. */
 body.reading-space, body:has(:is(#history, #report, #report-unavailable):not([hidden])) {
   background: var(--color-surface);
-  --workspace-shell-width: min(1120px, calc(100% - 64px));
 }
-.reading-space .shell, body:has(#report-unavailable:not([hidden])) .shell { width: var(--workspace-shell-width); }
 .sheet-heading { display: grid; grid-template-columns: minmax(0, 1fr) minmax(130px, 30%); align-items: center; gap: 16px; padding-block: 4px 26px; }
 .sheet-heading h1, .report-identity h1, .missing-report h1, .legal-heading h1 {
   margin: 0;
@@ -232,7 +222,6 @@ body.reading-space, body:has(:is(#history, #report, #report-unavailable):not([hi
 .sheet-heading p { max-width: 46ch; margin: 14px 0 0; color: var(--color-muted); font-size: 1.07rem; }
 .sheet-art { width: 100%; height: clamp(110px, 12vw, 170px); object-fit: contain; }
 .donate-heading h1 { font-size: clamp(2.15rem, 5vw, 4.2rem); text-wrap: balance; }
-.support { max-width: 56rem; }
 .transfer-panel { padding: clamp(18px, 3vw, 36px); border-radius: 16px; background: var(--color-night); color: var(--color-night-text); }
 .transfer-panel h2 { font: 680 1.6rem / 1.15 var(--display); }
 .transfer-panel > p { max-width: 68ch; margin: 8px 0 14px; color: var(--color-night-muted); }
@@ -258,7 +247,7 @@ body.reading-space, body:has(:is(#history, #report, #report-unavailable):not([hi
 .legal-body { max-width: 76ch; }
 .legal-body p { overflow-wrap: anywhere; }
 @media (max-width: 700px) {
-  body.reading-space, body:has(:is(#history, #report, #report-unavailable):not([hidden])) { --workspace-shell-width: calc(100% - 28px); }
+  .shell { width: calc(100% - 28px); }
   .sheet-heading { grid-template-columns: minmax(0,1fr) 25%; gap: 10px; padding-block-end: 20px; }
   .sheet-heading h1 { font-size: clamp(2.4rem, 9.5vw, 3.55rem); }
   .donate-heading h1 { font-size: clamp(2.05rem, 6.8vw, 3.3rem); }

@@ -465,14 +465,17 @@ pub fn analyze_contexts_configured(
         serde_json::from_value(config["rules"]["enable"].clone()).unwrap_or_default();
     let disabled: Vec<String> =
         serde_json::from_value(config["rules"]["disable"].clone()).unwrap_or_default();
-    let metadata = registry();
-    let active_ids = metadata
+    let definitions = rule_definitions();
+    let active_rules = definitions
         .iter()
-        .filter(|m| {
-            (opts.categories.is_empty() || opts.categories.iter().any(|c| m["category"] == *c))
-                && crate::config::is_rule_enabled(m["id"].as_str().unwrap(), &enabled, &disabled)
+        .filter(|rule| {
+            (opts.categories.is_empty() || opts.categories.iter().any(|id| id == rule.category))
+                && crate::config::is_rule_enabled(rule.id, &enabled, &disabled)
         })
-        .map(|m| m["id"].as_str().unwrap().to_owned())
+        .collect::<Vec<_>>();
+    let active_ids = active_rules
+        .iter()
+        .map(|rule| rule.id.to_owned())
         .collect::<HashSet<_>>();
     for page in &mut pages {
         page.rule_options = config["rule_options"].clone();
@@ -513,45 +516,43 @@ pub fn analyze_contexts_configured(
     if opts.crawl && !stored_analysis {
         attach_site_pages(&mut pages, site);
     }
-    let cats = categories()
-        .into_iter()
-        .filter(|c| opts.categories.is_empty() || opts.categories.iter().any(|id| *id == c["id"]))
-        .filter(|c| {
-            opts.crawl
-                || metadata.iter().any(|m| {
-                    m["category"] == c["id"] && active_ids.contains(m["id"].as_str().unwrap())
-                })
-        })
+    let cats = category_definitions()
+        .iter()
+        .filter(|cat| opts.categories.is_empty() || opts.categories.iter().any(|id| id == cat.id))
+        .filter(|cat| opts.crawl || active_rules.iter().any(|rule| rule.category == cat.id))
         .collect::<Vec<_>>();
-    let mut by_category = HashMap::<String, Vec<Value>>::new();
+    let cli_progress = config["_runtime"]["cliProgress"] == true;
+    let mut by_category = HashMap::<&str, Vec<Value>>::new();
     let mut custom = crate::custom::CustomRunner::new(&config["custom"])?;
     for (i, page) in pages.iter().enumerate() {
         aborted(&cancel)?;
         progress(
             json!({"activity":null,"pages":{"completed":i,"total":pages.len(),"currentUrl":page.url.as_str()}}),
         );
-        let rows = run_rules(page, opts, config, &mut progress)?;
+        let rows = run_rules(page, opts, &active_rules, cli_progress, &mut progress)?;
         custom.run_page(page);
-        let recent=rows.iter().rev().take(50).rev().map(|r|json!({"ruleId":r["ruleId"],"ruleName":metadata.iter().find(|m|m["id"]==r["ruleId"]).map(|m|m["name"].clone()).unwrap_or_else(||r["ruleId"].clone()),"status":r["status"],"message":r["message"]})).collect::<Vec<_>>();
-        for row in rows {
-            let category = metadata.iter().find(|m| m["id"] == row["ruleId"]).unwrap()["category"]
-                .as_str()
-                .unwrap();
-            by_category.entry(category.into()).or_default().push(row);
+        let recent = rows
+            .iter()
+            .rev()
+            .take(50)
+            .rev()
+            .map(|(rule, row)| json!({
+                "ruleId": rule.id, "ruleName": rule.name, "status": row["status"], "message": row["message"],
+            }))
+            .collect::<Vec<_>>();
+        for (rule, row) in rows {
+            by_category.entry(rule.category).or_default().push(row);
         }
         let values = cats
             .iter()
             .map(|cat| {
-                let mut value = category_result(
-                    cat["id"].as_str().unwrap(),
-                    by_category
-                        .get(cat["id"].as_str().unwrap())
-                        .cloned()
-                        .unwrap_or_default(),
-                );
-                value["categoryName"] = cat["name"].clone();
+                let rows = by_category
+                    .get(cat.id)
+                    .map(Vec::as_slice)
+                    .unwrap_or_default();
+                let mut value = CategoryScore::calculate(rows).into_report(cat.id, None);
+                value["categoryName"] = json!(cat.name);
                 value["pages"] = json!(i + 1);
-                value.as_object_mut().unwrap().remove("results");
                 value
             })
             .collect::<Vec<_>>();
@@ -559,10 +560,7 @@ pub fn analyze_contexts_configured(
             json!({"phase":"auditing","pages":{"completed":i+1,"total":pages.len(),"currentUrl":page.url.as_str()},"categories":values,"recentRules":recent,"activity":null,"lastPageAt":now()}),
         );
     }
-    if let Some(rule) = metadata
-        .iter()
-        .find(|rule| rule["id"] == "redirect-loop" && active_ids.contains("redirect-loop"))
-    {
+    if let Some(rule) = active_rules.iter().find(|rule| rule.id == "redirect-loop") {
         for record in page_records
             .iter()
             .filter(|row| row["redirectLoop"] == true)
@@ -572,36 +570,23 @@ pub fn analyze_contexts_configured(
             {
                 let mut finding = rules::group1::redirect_loop_result(chain);
                 finding["details"]["pageUrl"] = json!(url);
-                finding["weight"] = rule["weight"].clone();
-                by_category
-                    .entry("redirect".into())
-                    .or_default()
-                    .push(finding);
+                finding["weight"] = json!(rule.weight);
+                by_category.entry(rule.category).or_default().push(finding);
             }
         }
     }
-    let results = cats
-        .iter()
-        .map(|cat| {
-            category_result(
-                cat["id"].as_str().unwrap(),
-                by_category
-                    .remove(cat["id"].as_str().unwrap())
-                    .unwrap_or_default(),
-            )
-        })
-        .collect::<Vec<_>>();
-    let scored = cats
-        .iter()
-        .zip(&results)
-        .filter(|(_, result)| category_has_scored_results(result));
-    let (sum, weights) = scored.fold((0., 0.), |(sum, weights), (c, r)| {
-        let weight = c["weight"].as_f64().unwrap();
-        (
-            sum + weight * r["score"].as_f64().unwrap(),
-            weights + weight,
-        )
-    });
+    let mut results = Vec::with_capacity(cats.len());
+    let (mut sum, mut weights) = (0., 0.);
+    for cat in cats {
+        let rows = by_category.remove(cat.id).unwrap_or_default();
+        let score = CategoryScore::calculate(&rows);
+        if score.has_scored_results() {
+            let weight = cat.weight as f64;
+            sum += weight * score.score as f64;
+            weights += weight;
+        }
+        results.push(score.into_report(cat.id, Some(rows)));
+    }
     let covered = if opts.crawl && !page_records.is_empty() {
         page_records
             .iter()
@@ -715,7 +700,7 @@ pub fn analyze_contexts_configured(
         apply_caps(&mut result, start, opts);
     }
     result["ruleCoverage"] =
-        crate::reports::summary::rule_coverage(&result, metadata.len(), Some(active_ids.len()));
+        crate::reports::summary::rule_coverage(&result, definitions.len(), Some(active_ids.len()));
     Ok(result)
 }
 
