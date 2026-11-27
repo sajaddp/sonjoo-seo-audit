@@ -980,12 +980,17 @@ fn cross_page(ctx: &Context) -> Vec<Value> {
             "needs-crawl",
         ));
     } else {
-        let urls = other_pages(ctx, "content-duplicate-description", |p| {
-            normalize(
-                &p.attr("meta[name=description]", "content")
-                    .unwrap_or_default(),
-            ) == normalize(&desc)
-        });
+        let urls = other_pages(
+            ctx,
+            "content-duplicate-description",
+            &normalize(&desc),
+            |p| {
+                normalize(
+                    &p.attr("meta[name=description]", "content")
+                        .unwrap_or_default(),
+                )
+            },
+        );
         let short = length(&desc) < 50;
         let mut d = json!({"description":desc,"length":length(&desc)});
         if !urls.is_empty() {
@@ -1026,7 +1031,7 @@ fn cross_page(ctx: &Context) -> Vec<Value> {
         for(id,msg)in [("content-duplicate-exact","Duplicate content detection needs other pages to compare against - run with --crawl"),("content-duplicate-near","Near-duplicate detection needs other pages to compare against - run with --crawl"),("content-duplicate-h1","Cross-page H1 comparison needs the crawl page inventory - run with --crawl to build it")]{out.push(not_measured(id,msg,Value::Null,"needs-crawl"));}
     } else {
         let main = ctx.body_text();
-        let urls = other_pages(ctx, "content-duplicate-exact", |p| p.body_text() == main);
+        let urls = other_pages(ctx, "content-duplicate-exact", &main, Context::body_text);
         let mut d = json!({"url":ctx.url.as_str()});
         if main.len() < 50 {
             d["reason"] = json!("skipped");
@@ -1067,7 +1072,7 @@ fn cross_page(ctx: &Context) -> Vec<Value> {
                 "not-applicable",
             ));
         } else {
-            let urls = other_pages(ctx, "content-duplicate-h1", |p| p.text("h1") == h1);
+            let urls = other_pages(ctx, "content-duplicate-h1", &h1, |p| p.text("h1"));
             let mut d = json!({"url":ctx.url.as_str(),"h1":h1,"pagesCrawled":ctx.site_pages.len()});
             if !urls.is_empty() {
                 d["duplicateCount"] = json!(urls.len());
@@ -1126,22 +1131,22 @@ fn cross_page(ctx: &Context) -> Vec<Value> {
     out.push(title_pattern(ctx));
     out
 }
-fn other_pages(ctx: &Context, rule_id: &str, predicate: impl Fn(&Context) -> bool) -> Vec<String> {
-    let mut urls = vec![];
-    for p in ctx.site_pages.iter() {
-        let Some(url) = p["url"].as_str() else {
-            continue;
-        };
-        if url == ctx.url.as_str() || crate::config::page_eligibility(ctx, p, rule_id).is_some() {
-            continue;
-        }
-        let page = Context::from_html(url, p["html"].as_str().unwrap_or(""));
-        if predicate(&page) {
-            urls.push(url.to_owned())
-        }
-    }
-    urls.sort();
-    urls
+fn other_pages(
+    ctx: &Context,
+    rule_id: &str,
+    own: &str,
+    extract: impl Fn(&Context) -> String,
+) -> Vec<String> {
+    crate::config::matching_crawl_urls(ctx, rule_id, own, |page| {
+        let url = page["url"].as_str()?;
+        Some(extract(&Context::from_html(
+            url,
+            page["html"].as_str().unwrap_or(""),
+        )))
+    })
+    .into_iter()
+    .filter(|url| url != ctx.url.as_str())
+    .collect()
 }
 fn near(ctx: &Context) -> Value {
     let id = "content-duplicate-near";
@@ -1427,43 +1432,43 @@ fn title_pattern(ctx: &Context) -> Value {
             "needs-crawl",
         );
     }
-    let titles: Vec<_> = ctx
-        .site_pages
-        .iter()
-        .filter_map(|p| p["title"].as_str())
-        .filter(|s| !s.is_empty())
-        .collect();
-    if titles.len() < 4 {
+    let pattern = ctx.crawl_result("content-title-pattern-inventory", || {
+        let titles = ctx
+            .site_pages
+            .iter()
+            .filter_map(|page| page["title"].as_str())
+            .filter(|title| !title.is_empty());
+        let mut total = 0;
+        let mut counts = HashMap::<String, usize>::new();
+        for title in titles {
+            total += 1;
+            if let Some(suffix) = suffix(title) {
+                *counts.entry(suffix).or_default() += 1;
+            }
+        }
+        let dominant = counts.iter().max_by_key(|(_, count)| *count);
+        json!({"titles":total, "dominant":dominant.map(|(suffix, _)| suffix),
+            "count":dominant.map(|(_, count)| *count).unwrap_or(0)})
+    });
+    let total = pattern["titles"].as_u64().unwrap_or(0);
+    if total < 4 {
         return pass(
             "content-title-pattern",
             "Fewer than four titles to infer a template",
-            json!({"titles":titles.len()}),
+            json!({"titles":total}),
         );
     }
-    let mut counts: Vec<(String, usize)> = vec![];
-    for title in &titles {
-        if let Some(s) = suffix(title) {
-            if let Some((_, n)) = counts.iter_mut().find(|(k, _)| k == &s) {
-                *n += 1
-            } else {
-                counts.push((s, 1))
-            }
-        }
-    }
-    let Some((dominant, n)) = counts.iter().max_by_key(|(_, n)| *n) else {
+    let n = pattern["count"].as_u64().unwrap_or(0);
+    let Some(dominant) = pattern["dominant"]
+        .as_str()
+        .filter(|_| n as f64 / total as f64 >= 0.6)
+    else {
         return pass(
             "content-title-pattern",
             "Titles do not share one suffix",
-            json!({"titles":titles.len()}),
+            json!({"titles":total}),
         );
     };
-    if *n as f64 / (titles.len() as f64) < 0.6 {
-        return pass(
-            "content-title-pattern",
-            "Titles do not share one suffix",
-            json!({"titles":titles.len()}),
-        );
-    }
     let own = ctx.text("title:not(svg title)");
     if own.is_empty() {
         return pass(
@@ -1472,7 +1477,7 @@ fn title_pattern(ctx: &Context) -> Value {
             json!({"dominant":dominant}),
         );
     }
-    if suffix(&own).is_some_and(|s| s == *dominant) || own.trim().to_lowercase() == *dominant {
+    if suffix(&own).is_some_and(|s| s == dominant) || own.trim().to_lowercase() == dominant {
         pass(
             "content-title-pattern",
             format!("Title follows the site suffix \"{dominant}\""),

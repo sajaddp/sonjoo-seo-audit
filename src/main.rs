@@ -580,7 +580,17 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
             }
             persist(&result, &config, a.no_save, a.save, format == "console");
             let writes_to_file = output.is_some();
-            emit(&result, format, output, true)?;
+            if let Some(path) = output.as_ref().filter(|_| format == "json") {
+                if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
+                    std::fs::create_dir_all(parent)?;
+                }
+                let mut file = io::BufWriter::new(std::fs::File::create(path)?);
+                reports::write_audit_json(&mut result, &mut file)?;
+                file.flush()?;
+                eprintln!("Report saved to: {}", path.display());
+            } else {
+                emit(&result, format, output, true)?;
+            }
             if format == "console"
                 && !writes_to_file
                 && code == 0

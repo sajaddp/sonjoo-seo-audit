@@ -798,6 +798,60 @@ pub fn effective_rule_options(options: &Value, id: &str) -> Value {
     }
     result
 }
+/// Index the comparable metadata once for every rule and effective crawl policy.
+pub(crate) fn matching_crawl_urls(
+    context: &Context,
+    rule_id: &str,
+    value: &str,
+    extract: impl Fn(&Value) -> Option<String>,
+) -> Vec<String> {
+    let key = format!(
+        "comparisons:{rule_id}:{}:{:?}:{:?}",
+        read_rule_options(context, rule_id),
+        context.robots_txt,
+        context.url_filter_options,
+    );
+    let build = || {
+        let mut groups = std::collections::BTreeMap::<String, Vec<&str>>::new();
+        for page in context.site_pages.iter() {
+            let Some(url) = page["url"].as_str() else {
+                continue;
+            };
+            if page_eligibility(context, page, rule_id).is_some() {
+                continue;
+            }
+            if let Some(metadata) = extract(page) {
+                groups.entry(metadata).or_default().push(url);
+            }
+        }
+        for urls in groups.values_mut() {
+            urls.sort_unstable();
+        }
+        serde_json::json!(groups)
+    };
+    let matching = |index: &Value| {
+        index[value]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .map(str::to_owned)
+            .collect()
+    };
+    if !context
+        .crawl_links
+        .as_ref()
+        .is_some_and(|cache| cache.matches(context))
+    {
+        return matching(&build());
+    }
+    let mut cache = context
+        .site_analysis_cache
+        .lock()
+        .unwrap_or_else(|error| error.into_inner());
+    matching(cache.entry(key).or_insert_with(build))
+}
+
 pub fn page_eligibility(context: &Context, page: &Value, rule_id: &str) -> Option<String> {
     let url = page["url"].as_str()?;
     let status = page["statusCode"].as_u64().unwrap_or(200);

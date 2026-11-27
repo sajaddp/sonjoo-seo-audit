@@ -1513,6 +1513,13 @@ pub fn render_crawl_analysis(result: Value, format: &str) -> Result<String> {
     render_owned(result, format, true)
 }
 
+/// Write a native audit report without cloning its per-page findings or buffering the JSON.
+pub fn write_audit_json(result: &mut Value, writer: impl std::io::Write) -> Result<()> {
+    summary::prepare(result);
+    serde_json::to_writer_pretty(writer, result)?;
+    Ok(())
+}
+
 fn render_owned(mut report: Value, format: &str, omit_run: bool) -> Result<String> {
     let wrapped = report["result"]["categoryResults"].is_array();
     let audit = if wrapped {

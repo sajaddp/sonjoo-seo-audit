@@ -1365,6 +1365,18 @@ fn collect_defined_ids(value: &Value, defined: &mut HashSet<String>) {
 }
 
 fn entity_crawl(ctx: &Context) -> Vec<Value> {
+    let key = if ctx.rule_enabled("schema-entity-dangling") {
+        "schema-entity-crawl-with-declarations"
+    } else {
+        "schema-entity-crawl"
+    };
+    match ctx.crawl_result(key, || Value::Array(entity_crawl_site(ctx))) {
+        Value::Array(results) => results,
+        _ => unreachable!("crawl entity results are an array"),
+    }
+}
+
+fn entity_crawl_site(ctx: &Context) -> Vec<Value> {
     let ids = [
         "schema-entity-conflict",
         "schema-entity-dangling",

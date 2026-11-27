@@ -288,6 +288,23 @@ pub struct Context {
     pub sitemap_inventory: Option<Arc<Value>>,
 }
 impl Context {
+    /// Memoize a crawl-wide result shared by the page contexts in this audit.
+    pub(crate) fn crawl_result(&self, key: &str, compute: impl FnOnce() -> Value) -> Value {
+        if !self
+            .crawl_links
+            .as_ref()
+            .is_some_and(|cache| cache.matches(self))
+        {
+            return compute();
+        }
+        self.site_analysis_cache
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .entry(key.into())
+            .or_insert_with(compute)
+            .clone()
+    }
+
     /// Attach measurements and DOM snapshots from the production renderer.
     pub fn apply_browser_result(&mut self, result: crate::browser::BrowserResult) {
         self.rendered_html = (!result.html.is_empty()).then_some(result.html);

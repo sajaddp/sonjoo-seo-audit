@@ -1047,7 +1047,9 @@ if !redirects.is_empty(){issues.push(format!("{} returned a 3xx redirect during 
         let mut incoming = 0;
         let mut invalid = Vec::new();
         let current = c.document_url();
-        for page in c.site_pages.iter() {
+        let annotations = c.crawl_result("incoming-i18n-annotations", || {
+            let mut rows = Vec::new();
+            for page in c.site_pages.iter() {
             let Some(source) = page["url"].as_str() else {
                 continue;
             };
@@ -1060,22 +1062,30 @@ if !redirects.is_empty(){issues.push(format!("{} returned a 3xx redirect during 
                 .and_then(|hop| hop["url"].as_str())
                 .and_then(|address| url::Url::parse(address).ok())
                 .unwrap_or(source_url);
-            if same_document(&document_url, &current) {
-                continue;
-            }
             let doc = Html::parse_document(page["html"].as_str().unwrap_or(""));
             for e in doc.select(&Selector::parse("link[rel~='alternate' i][hreflang]").unwrap()) {
                 let code = attr(e, "hreflang");
                 let href = attr(e, "href");
-                if !href.trim().is_empty()
-                    && document_url
-                        .join(&href)
-                        .is_ok_and(|target| same_document(&target, &current))
-                {
-                    incoming += 1;
-                    if !language_tag(code.trim(), true) {
-                        invalid.push(json!({"source":source,"hreflang":code}))
+                if !href.trim().is_empty() {
+                    if let Ok(target) = document_url.join(&href) {
+                        rows.push(json!({"document":document_url,"target":target,"source":source,"code":code,"valid":language_tag(code.trim(), true)}));
                     }
+                }
+            }
+        }
+        Value::Array(rows)
+        });
+        for row in annotations.as_array().into_iter().flatten() {
+            let document = row["document"]
+                .as_str()
+                .and_then(|v| url::Url::parse(v).ok());
+            let target = row["target"].as_str().and_then(|v| url::Url::parse(v).ok());
+            if !document.is_some_and(|v| same_document(&v, &current))
+                && target.is_some_and(|v| same_document(&v, &current))
+            {
+                incoming += 1;
+                if row["valid"] == false {
+                    invalid.push(json!({"source":row["source"],"hreflang":row["code"]}));
                 }
             }
         }
