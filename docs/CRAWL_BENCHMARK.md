@@ -512,34 +512,41 @@ worker with `--release --locked`. The compact files under
 [`tests/fixtures/crawl_benchmark/baselines/`](../tests/fixtures/crawl_benchmark/baselines/)
 keep raw samples, warm-ups, phase timings, resource measurements and
 correctness evidence. Each workload includes the checked-out Git commit
-and a digest of the exact measured implementation. Fixture version 1 and
-seed 719777 identify the generated site. Every row below uses the median
-of three fresh worker runs after a warm-up.
+and a digest of the measured implementation. The 2026-11-28 refresh
+measured the source later committed as `d844c2eb1c8426e5287dec984c5831227faccb66`.
+Fixture version 1 and seed 719777 identify the generated site. Every row
+below uses the median of three fresh worker runs after a warm-up.
 
 | Workload | Terminal records | Eligible HTML | Median result | Median peak RSS |
 | --- | ---: | ---: | --- | ---: |
-| Normal crawl policy, healthy | 100 | 100 | 20.14 s collection | 18 MiB |
-| Healthy crawl and analysis | 1,000 | 1,000 | 0.27 s collection, 11.86 s analysis | 1.48 GiB |
-| Mixed crawl and analysis | 1,000 | 996 | 1.20 s collection, 15.29 s analysis | 1.50 GiB |
-| CLI audit with SQLite and JSON | 1,000 | 1,000 | 17.41 s end to end | 1.76 GiB |
-| Chromium crawl and analysis | 100 | 100 | 30.48 s collection, 1.29 s analysis | 1.85 GiB |
-| Chromium crawl and analysis | 1,000 | 1,000 | 301.86 s collection, 12.90 s analysis | 1.86 GiB |
-| Mixed crawl | 10,000 | 9,996 | 24.35 s collection | 445 MiB |
-| Healthy crawl and analysis | 10,000 | 10,000 | 24.79 s collection, 195.37 s analysis | 7.22 GiB |
-| CLI audit with SQLite and JSON | 10,000 | 10,000 | 315.88 s end to end | 7.83 GiB |
-| Graceful recovery | 10,000 | 10,000 | 22.67 s resume, zero completed-page refetches | 554 MiB |
+| Normal crawl policy, healthy | 100 | 100 | 20.02 s collection | 17 MiB |
+| Healthy crawl and analysis | 1,000 | 1,000 | 0.28 s collection, 11.65 s analysis | 896 MiB |
+| Mixed crawl and analysis | 1,000 | 996 | 1.22 s collection, 15.29 s analysis | 907 MiB |
+| CLI audit with SQLite and JSON | 1,000 | 1,000 | 18.49 s end to end | 1.17 GiB |
+| Chromium crawl and analysis | 100 | 100 | 30.57 s collection, 1.22 s analysis | 1.86 GiB |
+| Chromium crawl and analysis | 1,000 | 1,000 | 299.14 s collection, 12.49 s analysis | 1.87 GiB |
+| Mixed crawl | 10,000 | 9,996 | 21.67 s collection | 446 MiB |
+| Healthy crawl and analysis | 10,000 | 10,000 | 21.75 s collection, 165.63 s analysis | 5.37 GiB |
+| CLI audit with SQLite and JSON | 10,000 | 10,000 | 307.14 s end to end | 8.35 GiB |
+| Graceful recovery | 10,000 | 10,000 | 22.36 s resume, zero completed-page refetches | 586 MiB |
 
 The scale CLI samples retained about 1.73 GB of SQLite data and exported
 about 1.69 GB of JSON per run. Every saved report and export agreed on
-scope, rule coverage and the seeded missing-title finding. Early attempts
-recorded CLI flag validation, an overbroad analysis-probe assertion, and
-SQLite rejecting the raw report as a single value. The reference artifacts
-retain those attempt outcomes alongside the corrected measurements.
+scope, rule coverage and the seeded missing-title finding.
 
-The healthy 1,000-record concurrency-3 sweep approached the calibrated
-fixture ceiling on this host. Its correctness checks passed and its
-throughput remains `inconclusive`. Target a comparable case for performance
-regression checks, for example:
+The healthy 1,000-page crawl at concurrency 3 passed the correctness
+checks. Its throughput result remains `inconclusive` because the workload
+approached the CPU-saturated fixture's calibrated rate.
+
+Compared with the previous Apple M4 reference, median peak RSS decreased by
+41.0% for the 1,000-page analysis and 25.6% for the 10,000-page analysis.
+The 10,000-page CLI audit's median peak RSS increased from 7.83 GiB to
+8.35 GiB, with refreshed samples ranging from 7.07 GiB to 8.35 GiB. These
+comparisons describe runs with different lockfiles.
+
+Use a compatible workload for performance regression checks. The comparator
+requires a matching lockfile, including when comparing against a reference
+from the same machine.
 
 ```sh
 python3 scripts/compare_crawl_benchmarks.py \
