@@ -17,7 +17,7 @@ Treat outbound HTTP as a resource and trust boundary. Reuse a configured client,
 
 Use this skill for HTTP/1.1, HTTP/2, optional HTTP/3 support, request construction, connection pools, DNS, proxies, TLS, redirects, retries, streaming, and client-side tests.
 
-Route inbound routers and handlers to `rust-web`, SSRF and credential policy to `rust-web-security`, task lifecycle and bulk concurrency to `rust-concurrency`, telemetry to `rust-observability`, and raw TCP/UDP or protocol implementation to the later network-protocol skill.
+Route inbound routers and handlers to `rust-web`, SSRF and credential policy to `rust-web-security`, and task lifecycle and bulk concurrency to `rust-concurrency`.
 
 ## Workflow
 

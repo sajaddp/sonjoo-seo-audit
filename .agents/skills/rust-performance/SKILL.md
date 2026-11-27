@@ -17,7 +17,7 @@ Optimize from evidence. Define the user-visible metric, reproduce the workload, 
 
 Use this skill for microbenchmarks, end-to-end load tests, CPU profiles, allocation and heap analysis, binary size, compile time, cache behavior, and regression budgets.
 
-Route concurrency semantics to `rust-concurrency`, telemetry pipelines to `rust-observability`, general test architecture to `rust-testing`, release profiles and features to `rust-cargo-build`, and semantic review to `rust-code-review`.
+Use [rust-concurrency](../rust-concurrency/SKILL.md) for concurrency semantics, [rust-testing](../rust-testing/SKILL.md) for test architecture, [rust-cargo-build](../rust-cargo-build/SKILL.md) for release profiles and features, and [rust-best-practices](../rust-best-practices/SKILL.md) for code review.
 
 ## Workflow
 

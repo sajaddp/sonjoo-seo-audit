@@ -11,7 +11,7 @@ name: rust-concurrency
 ---
 # Rust Concurrency
 
-> Based on the standard library `std::thread`, `std::sync`, and `std::sync::atomic` modules, along with the Async Book. Use when designing, debugging, load-testing, or reviewing threaded and async Rust code; cancellation, task ownership, lock scope, runtime sizing, queues, overload management, message passing, hand basic ownership to rust-stable and unsafe invariants to rust-unsafe-ffi.
+> Based on the standard library `std::thread`, `std::sync`, and `std::sync::atomic` modules, along with the Async Book. Use when designing, debugging, load-testing, or reviewing threaded and async Rust code; cancellation, task ownership, lock scope, runtime sizing, queues, overload management, and message passing.
 
 ## Capability Boundaries
 
@@ -32,11 +32,11 @@ name: rust-concurrency
 14. Loom model checking and Tokio runtime diagnostics
 
 ### ⚠️ Prerequisites
-1. Understanding Rust ownership model (`rust-stable`)
+1. Understanding [Rust ownership](https://doc.rust-lang.org/book/ch04-00-understanding-ownership.html)
 
 ### ❌ Inapplicable Scenarios
-1. Unsafe code concurrent execution → use `rust-unsafe-ffi` skill
-2. Basic ownership/borrowing → use `rust-stable` skill
+1. Unsafe code concurrent execution → consult [The Rustonomicon](https://doc.rust-lang.org/nomicon/) for unsafe invariants
+2. Basic ownership/borrowing → consult [rust-best-practices](../rust-best-practices/SKILL.md)
 
 ## When to Use
 
