@@ -218,7 +218,8 @@ const observer = new IntersectionObserver((entries) => {
 ## Performance Monitoring
 
 **Tools to use**:
-- The Performance panel in Chrome DevTools
+- Chrome DevTools (Lighthouse, Performance panel)
+- WebPageTest
 - Core Web Vitals (Chrome UX Report)
 - Bundle analyzers (webpack-bundle-analyzer)
 - Performance monitoring (Sentry, DataDog, New Relic)
@@ -246,7 +247,7 @@ Measure on real devices with real network conditions. Desktop Chrome on a fast c
 
 Test that optimizations worked:
 
-- **Before/after metrics**: Compare performance measurements using the same test conditions
+- **Before/after metrics**: Compare Lighthouse scores
 - **Real user monitoring**: Track improvements for real users
 - **Different devices**: Test on low-end Android, not just flagship iPhone
 - **Slow connections**: Throttle to 3G, test experience
