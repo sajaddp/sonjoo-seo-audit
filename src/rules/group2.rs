@@ -1,5 +1,5 @@
 //! Content, social, schema, E-E-A-T, GEO and legal checks.
-//! Upstream MIT copyright is retained in LICENSE.
+//! The upstream MIT notice is retained in LICENSES/upstream-mit.txt.
 use crate::context::Context;
 use crate::rules::{fail, not_measured, pass, warn};
 use regex::Regex;

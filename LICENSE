@@ -1,60 +1,21 @@
-Sonjoo Use License 1.1
+MIT License
 
-Copyright (c) 2026 Sajad Dehshiri for the contributions he owns.
+Copyright (c) 2026 Sajad Dehshiri
 
-1. Scope
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
 
-This license applies to copyrightable contributions to Sonjoo that the
-licensor owns or has authority to license under these terms (Covered
-Material). Upstream material and third-party components remain under their
-own licenses. Their notices accompany the distribution. This license does
-not take away permissions granted under those licenses or earlier grants.
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
 
-2. Individual use
-
-An individual may install, run, copy, and privately modify the Covered
-Material at no charge for personal projects and for freelance projects the
-individual takes on in their own name and carries out independently. The
-freelancer may deliver the resulting audit reports to any client, including
-a company. Receiving those reports does not require the client to pay.
-
-3. Business projects
-
-A company or other business may install, run, copy, and privately modify the
-Covered Material for a project after paying an amount of its choice from
-5 to 100 USDT, inclusive, for that project. This applies to internal and
-client projects and covers the people using Sonjoo on the business's behalf.
-The independent freelance work described in section 2 is free.
-
-A project is a distinct assignment or body of work for which the business
-uses Sonjoo. One payment covers that project, including repeated audits on
-it. Pay separately for each other project that uses Sonjoo.
-
-Send the chosen amount in USDT on Ethereum Mainnet (ERC-20, chain ID 1) to
-0xe933564191F41129993582d52E932b4d14FD60E1. Pay network fees separately so the
-full chosen amount reaches the recipient. There is no need to submit a
-transaction hash or wait for the licensor to approve the payment. Transfer
-instructions are in SUPPORT.md.
-
-4. Voluntary support
-
-Anyone may support Sonjoo's development by sending an amount of their choice
-in USDT to the same wallet on Ethereum Mainnet. Donations are optional.
-
-5. Reports, copies, and redistribution
-
-You may use and share audit reports generated through permitted use. Any
-rights in content obtained from audited sites continue to apply to that
-content. Copies of the Covered Material made under this license must retain
-this license and the applicable copyright and third-party notices. Obtain
-separate permission from the licensor to redistribute or sublicense the
-Covered Material itself.
-
-6. Termination and liability
-
-The permissions under this license end if you materially breach these
-terms. Rights under separate licenses are governed by those licenses.
-To the extent permitted by law, the Covered Material is provided as is,
-without warranties. The licensor is not liable for loss or damage arising
-from the Covered Material or its use. Mandatory legal rights remain in
-effect.
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
