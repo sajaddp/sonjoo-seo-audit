@@ -6,6 +6,9 @@
   supported versions and how to report vulnerabilities. Enable GitHub private
   vulnerability reporting and verify that **Report a vulnerability** appears
   in the repository's Security tab.
+- [ ] Build Sonjoo for macOS on Apple silicon (M-series, arm64).
+- [ ] Build Sonjoo for Ubuntu and Debian Linux.
+- [ ] Build Sonjoo for 64-bit Windows.
 - [ ] Publish prebuilt Sonjoo binaries for supported operating systems. Provide
   versioned downloads, checksums, and installation instructions. Verify that
   each binary can start the dashboard on a clean system without a Rust toolchain.
