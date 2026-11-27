@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 
 const base = process.env.BASE_URL;
@@ -13,7 +14,7 @@ const browser = await chromium.launch({
 
 let context;
 try {
-  context = await browser.newContext({ acceptDownloads: true, viewport: { width: 320, height: 790 } });
+  context = await browser.newContext({ acceptDownloads: true, viewport: { width: 320, height: 790 }, colorScheme: 'light' });
   const page = await context.newPage();
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
@@ -630,7 +631,7 @@ try {
     ['/donate', 'main h1'],
     ['/license', 'main h1'],
   ];
-  for (const width of [320, 416, 650, 1440]) {
+  for (const width of [320, 416, 650, 820, 821, 1440]) {
     await page.setViewportSize({ width, height: 850 });
     let expectedHeader;
     for (const [path, heading] of layoutRoutes) {
@@ -647,12 +648,16 @@ try {
         await document.fonts.ready;
         const bounds = (selector) => document.querySelector(selector).getBoundingClientRect();
         const header = bounds('.topbar > .shell');
+        const themeControl = bounds('.theme-control');
+        const brand = bounds('.brand');
         const main = bounds('main.shell');
         const footer = bounds('footer.shell');
         return {
           header: [header.left, header.right, header.height],
           main: [main.left, main.right],
           footer: [footer.left, footer.right],
+          themeFits: themeControl.left >= header.left && themeControl.right <= header.right
+            && Math.abs(themeControl.top + themeControl.height / 2 - brand.top - brand.height / 2) <= 1,
           navFits: [...document.querySelectorAll('.topbar nav a')].every((link) => {
             const { left, right } = link.getBoundingClientRect();
             return left >= header.left && right <= header.right;
@@ -665,15 +670,108 @@ try {
       assert.deepEqual(layout.header, expectedHeader, `Header alignment on ${location}`);
       assert.deepEqual(layout.main, expectedHeader.slice(0, 2), `Main alignment on ${location}`);
       assert.deepEqual(layout.footer, expectedHeader.slice(0, 2), `Footer alignment on ${location}`);
+      assert(layout.themeFits, `Theme control fits beside the brand on ${location}`);
       assert(layout.navFits, `Navigation fits on ${location}`);
       assert(layout.pageFits, `Page fits on ${location}`);
     }
   }
 
-  const noScript = await browser.newContext({ javaScriptEnabled: false, viewport: { width: 320, height: 790 } });
+  const themes = await browser.newContext({ colorScheme: 'dark', viewport: { width: 320, height: 790 } });
+  try {
+    await themes.addInitScript({ path: fileURLToPath(new URL('../../assets/browser/axe.min.js', import.meta.url)) });
+    const appearance = await themes.newPage();
+    const theme = appearance.getByRole('combobox', { name: 'Theme', exact: true });
+    const surface = () => appearance.locator('body').evaluate((body) => getComputedStyle(body).backgroundColor);
+    const light = 'rgb(255, 255, 255)';
+    const dark = 'rgb(22, 35, 53)';
+
+    function luminance(rgb) {
+      const [red, green, blue] = rgb.match(/\d+/g).map(Number).map((channel) => {
+        const value = channel / 255;
+        return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+      });
+      return red * 0.2126 + green * 0.7152 + blue * 0.0722;
+    }
+
+    function contrast(first, second) {
+      const [darker, lighter] = [luminance(first), luminance(second)].sort((a, b) => a - b);
+      return (lighter + 0.05) / (darker + 0.05);
+    }
+
+    await appearance.goto(`${base}/run`);
+    await appearance.locator('#start-title').waitFor();
+    assert.equal(await theme.inputValue(), 'system');
+    assert.equal(await surface(), dark);
+    await appearance.emulateMedia({ colorScheme: 'light' });
+    assert.equal(await surface(), light);
+    await appearance.emulateMedia({ colorScheme: 'dark' });
+    assert.equal(await surface(), dark);
+
+    const anotherTab = await themes.newPage();
+    await anotherTab.goto(`${base}/license`);
+
+    for (const [value, background, preference] of [
+      ['light', light, 'dark'],
+      ['dark', dark, 'light'],
+    ]) {
+      await theme.selectOption(value);
+      await anotherTab.waitForFunction((value) => document.querySelector('#theme-preference').value === value, value);
+      await appearance.emulateMedia({ colorScheme: preference });
+      for (const [path, heading] of layoutRoutes) {
+        await appearance.goto(base + path);
+        await appearance.locator(heading).waitFor();
+        assert.equal(await surface(), background, `Manual ${value} theme on ${path}`);
+        assert.equal(await theme.inputValue(), value);
+        if (path === baseline) {
+          await appearance.locator('#report-schedule summary').press('Enter');
+          const createSchedule = appearance.getByRole('button', { name: 'Create schedule' });
+          assert(await createSchedule.isVisible());
+          const boundary = await createSchedule.evaluate((button) => getComputedStyle(button).borderTopColor);
+          assert(contrast(boundary, background) >= 3, `Schedule button boundary in ${value} mode`);
+        }
+        const violations = await appearance.evaluate(async () => {
+          const result = await axe.run(document, { runOnly: ['color-contrast'] });
+          return result.violations.flatMap((violation) => violation.nodes.map((node) => node.target));
+        });
+        assert.deepEqual(violations, [], `Text contrast on ${path} in ${value} mode`);
+      }
+
+      await appearance.goto(`${base}/run`);
+      for (const selector of ['.skip-link', '.brand', '#theme-preference', '.topbar nav a']) {
+        await appearance.keyboard.press('Tab');
+        const focused = appearance.locator(selector).first();
+        const focus = await focused.evaluate((element) => {
+          const style = getComputedStyle(element);
+          return {
+            visible: element === document.activeElement && element.matches(':focus-visible')
+              && style.outlineStyle === 'solid' && parseFloat(style.outlineWidth) >= 2,
+            ring: style.outlineColor,
+            backdrop: getComputedStyle(document.querySelector('.topbar')).backgroundColor,
+          };
+        });
+        assert(focus.visible, `Keyboard focus on ${selector} in ${value} mode`);
+        assert(contrast(focus.ring, focus.backdrop) >= 3, `Focus contrast on ${selector} in ${value} mode`);
+      }
+    }
+
+    await theme.selectOption('system');
+    await anotherTab.waitForFunction(() => document.querySelector('#theme-preference').value === 'system');
+    assert.equal(await surface(), light);
+    await appearance.reload();
+    assert.equal(await theme.inputValue(), 'system');
+    await appearance.emulateMedia({ colorScheme: 'dark' });
+    await appearance.locator('#start-title').waitFor();
+    assert.equal(await surface(), dark);
+  } finally {
+    await themes.close();
+  }
+
+  const noScript = await browser.newContext({ javaScriptEnabled: false, colorScheme: 'dark', viewport: { width: 320, height: 790 } });
   try {
     const manual = await noScript.newPage();
     await manual.goto(`${base}/donate`);
+    assert(await manual.locator('#theme-preference').isHidden());
+    assert.equal(await manual.locator('body').evaluate((body) => getComputedStyle(body).backgroundColor), 'rgb(22, 35, 53)');
     assert.equal((await manual.locator('#recipient').innerText()).trim(), recipient);
     assert.match(await manual.getByRole('main').innerText(), /Ethereum Mainnet/);
     assert(await manual.getByRole('heading', { name: 'Send from your wallet' }).isVisible());
@@ -682,7 +780,7 @@ try {
     await noScript.close();
   }
   assert.deepEqual(errors, []);
-  console.log('Dashboard reports, crawl workflows, and voluntary donation checks passed.');
+  console.log('Dashboard reports, crawl workflows, themes, and voluntary donation checks passed.');
 } finally {
   try {
     await context?.close();

@@ -2,11 +2,11 @@
 
 ## P2 — Opportunities for the local edition
 
-- [ ] Support resumable crawls with a disk-backed frontier within the
+- [x] Support resumable crawls with a disk-backed frontier within the
   10,000-page maximum crawl budget. Verify a 10,000-page local crawl can stop
   and resume without losing durably completed URLs or duplicating their page
   collection requests.
-- [ ] Add light and dark dashboard themes with a system preference default and
+- [x] Add light and dark dashboard themes with a system preference default and
   a manual override. Check contrast and keyboard focus in both themes.
 
 ## P2 — Distribution, documentation, and integrations

@@ -46,3 +46,17 @@ benchmark profiles use Python 3 and its standard library.
 the ignored runs publish under `target/crawl-benchmark/`. The output contains
 diagnostics and raw sample measurements. Generated HTML and audit exports
 stay in the local run directories.
+
+For a single forced-stop check through the public CLI, run from the repository
+root:
+
+```sh
+cargo build --locked --release
+python3 tests/fixtures/crawl_benchmark/verify_cli_recovery.py target/release/sonjoo
+```
+
+The check stops Sonjoo as soon as at least 500 URLs are committed in SQLite,
+starts a new process with the same crawl ID, and compares the final journal
+and saved snapshot with the 10,000-URL fixture inventory. The fixture counts
+GETs for every URL committed before the stop. Requests in flight at the stop
+can be retried if their results had yet to commit.

@@ -5,7 +5,8 @@
 .report-identity .site-url { margin: 12px 0 3px; font: .95rem/1.5 var(--mono); overflow-wrap: anywhere; }
 .report-state { margin: 0; color: var(--color-muted); font-size: .88rem; }
 .report-actions .exports summary { background: var(--color-gold); border-color: transparent; color: var(--color-night); }
-.report-actions .exports summary:hover { background: var(--color-warn-bg); }
+.report-actions .exports summary::after { color: inherit; }
+.report-actions .exports summary:hover { background: var(--color-gold-hover); }
 .report-dashboard { display: grid; grid-template-columns: minmax(0, .95fr) minmax(0, 1.45fr); border-radius: 16px; background: var(--color-accent-soft); }
 .report-instrument { padding: clamp(18px, 2.4vw, 30px); border-radius: 16px 0 0 16px; color: var(--color-night-text); background: var(--color-night); }
 .report-instrument h2 { margin: 0; font-size: .92rem; color: var(--color-night-muted); }
@@ -43,6 +44,7 @@
 .report-workspace { margin-top: 20px; }
 .report-rail { position: sticky; top: 0; z-index: 3; overflow-x: auto; padding: 6px 0; background: var(--color-surface); border-bottom: 1px solid var(--color-line); scrollbar-width: thin; }
 .report-rail a { padding-inline: 14px; }
+.report-rail a:focus-visible { outline-offset: -3px; }
 .report-body > *, #report .finding { scroll-margin-block-start: 68px; }
 .report-overview {
   padding-block: 4px 18px;

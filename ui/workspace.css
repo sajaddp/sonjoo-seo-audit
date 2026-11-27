@@ -62,7 +62,7 @@ body:has(#start:not([hidden])) main { padding-block-start: 0; }
   border-color: transparent;
 }
 .audit-submit span { font-size: 1.25rem; }
-.audit-launch .audit-submit:hover { background: var(--color-warn-bg); }
+.audit-launch .audit-submit:hover { background: var(--color-gold-hover); }
 .audit-launch .audit-feedback {
   margin: 14px 0 0;
   padding: 10px 14px;
@@ -153,8 +153,8 @@ body:has(#start:not([hidden])) main { padding-block-start: 0; }
 .schedule-tools :focus-visible { outline: 3px solid var(--color-accent-hover); outline-offset: 3px; }
 .schedule-tools :is(button, select) { min-block-size: 44px; }
 .schedule-tools :is(a, b, h3, p, time) { overflow-wrap: anywhere; }
-.schedule-tools .primary { background: var(--color-night); border-color: var(--color-night); }
-.schedule-tools .primary:hover { background: var(--color-night-panel); border-color: var(--color-night-panel); }
+.schedule-tools .primary { color: var(--color-night-text); background: var(--color-night); border-color: var(--color-control-line); }
+.schedule-tools .primary:hover { background: var(--color-night-panel); border-color: var(--color-accent); }
 .schedule-tools [aria-disabled="true"] { cursor: wait; }
 .schedule-tools button.primary[aria-disabled="true"]:not([aria-busy="true"]) { cursor: default; }
 .schedule-feedback { color: var(--color-ink); font-weight: 650; margin-block: 10px 0; }
