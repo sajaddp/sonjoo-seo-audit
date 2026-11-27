@@ -644,7 +644,7 @@ try {
       assert.equal(await nav.getByRole('radio').count(), 0);
       assert.equal(await repositoryLink.getAttribute('href'), 'https://github.com/sajaddp/sonjoo-seo-audit');
       assert.equal((await tools.innerText()).trim(), '');
-      await page.waitForFunction(() => [...document.querySelectorAll('.theme-option svg')].every((icon) => icon.getBBox().width > 0));
+      await page.waitForFunction(() => document.querySelector('.theme-trigger svg').getBBox().width > 0);
       assert(await repositoryLink.locator('img').evaluate(async (icon) => {
         await icon.decode();
         return icon.naturalWidth === 24;
@@ -690,9 +690,17 @@ try {
   try {
     await themes.addInitScript({ path: fileURLToPath(new URL('../../assets/browser/axe.min.js', import.meta.url)) });
     const appearance = await themes.newPage();
-    const theme = appearance.getByRole('group', { name: 'Color theme', exact: true });
+    const theme = appearance.locator('#theme-preference');
+    const trigger = appearance.locator('.theme-trigger');
     const selectedTheme = () => theme.locator('input:checked').inputValue();
-    const chooseTheme = (value) => theme.locator(`label:has(input[value="${value}"])`).click();
+    const activeIcon = () => trigger.locator('use').getAttribute('href');
+    const chooseTheme = async (value) => {
+      await trigger.click();
+      assert(await theme.isVisible());
+      await theme.locator(`label:has(input[value="${value}"])`).click();
+      assert(await theme.isHidden());
+      assert.match(await activeIcon(), new RegExp(`#${value}$`));
+    };
     const surface = () => appearance.locator('body').evaluate((body) => getComputedStyle(body).backgroundColor);
     const light = 'rgb(255, 255, 255)';
     const dark = 'rgb(22, 35, 53)';
@@ -713,6 +721,8 @@ try {
     await appearance.goto(`${base}/run`);
     await appearance.locator('#start-title').waitFor();
     assert.equal(await selectedTheme(), 'system');
+    assert.match(await activeIcon(), /#system$/);
+    assert(await theme.isHidden());
     assert.equal(await surface(), dark);
     await appearance.emulateMedia({ colorScheme: 'light' });
     assert.equal(await surface(), light);
@@ -728,12 +738,14 @@ try {
     ]) {
       await chooseTheme(value);
       await anotherTab.waitForFunction((value) => document.querySelector('#theme-preference input:checked').value === value, value);
+      assert.match(await anotherTab.locator('.theme-trigger use').getAttribute('href'), new RegExp(`#${value}$`));
       await appearance.emulateMedia({ colorScheme: preference });
       for (const [path, heading] of layoutRoutes) {
         await appearance.goto(base + path);
         await appearance.locator(heading).waitFor();
         assert.equal(await surface(), background, `Manual ${value} theme on ${path}`);
         assert.equal(await selectedTheme(), value);
+        assert.match(await activeIcon(), new RegExp(`#${value}$`));
         if (path === baseline) {
           await appearance.locator('#report-schedule summary').press('Enter');
           const createSchedule = appearance.getByRole('button', { name: 'Create schedule' });
@@ -751,7 +763,7 @@ try {
       await appearance.goto(`${base}/run`);
       for (const selector of [
         '.skip-link', '.brand', '.bar > nav a:nth-child(1)', '.bar > nav a:nth-child(2)',
-        '.bar > nav a:nth-child(3)', '#theme-preference input:checked', '.github-link',
+        '.bar > nav a:nth-child(3)', '.theme-trigger', '.github-link',
       ]) {
         await appearance.keyboard.press('Tab');
         const focused = appearance.locator(selector).first();
@@ -769,8 +781,18 @@ try {
       }
     }
 
-    await theme.getByRole('radio', { name: 'Dark theme' }).press('ArrowRight');
+    await trigger.press('Enter');
+    await appearance.keyboard.press('Tab');
+    assert(await theme.getByRole('radio', { name: 'Dark theme' }).evaluate((radio) => radio === document.activeElement));
+    await appearance.keyboard.press('ArrowRight');
     assert(await theme.getByRole('radio', { name: 'System theme' }).isChecked());
+    assert.match(await activeIcon(), /#system$/);
+    await appearance.keyboard.press('Escape');
+    assert(await theme.isHidden());
+    assert(await trigger.evaluate((element) => element === document.activeElement));
+    await trigger.click();
+    await appearance.locator('#start-title').click();
+    assert(await theme.isHidden());
     await anotherTab.waitForFunction(() => document.querySelector('#theme-preference input:checked').value === 'system');
     assert.equal(await surface(), light);
     await appearance.reload();

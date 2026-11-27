@@ -91,8 +91,8 @@ nav a[aria-current] { color: var(--color-accent); background: var(--color-accent
   border-inline-start: 1px solid var(--color-line);
   padding-inline-start: 10px;
 }
-.theme-control { display: flex; min-inline-size: 0; margin: 0; padding: 0; border: 0; }
-.theme-option, .github-link {
+.theme-control { position: relative; }
+.theme-trigger, .theme-option, .github-link {
   display: grid;
   place-items: center;
   position: relative;
@@ -102,18 +102,51 @@ nav a[aria-current] { color: var(--color-accent); background: var(--color-accent
   color: var(--color-muted);
   cursor: pointer;
 }
-.theme-option:hover, .github-link:hover { background: var(--color-soft); color: var(--color-ink); }
-.theme-option input[type="radio"] { position: absolute; width: 1px; min-height: 0; height: 1px; margin: 0; padding: 0; border: 0; opacity: 0; }
-.theme-option svg { fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
-.theme-option:has(:checked) { color: var(--color-ink); }
-.theme-option:has(:checked)::after {
-  content: "";
-  position: absolute;
-  inset-block-end: 5px;
-  width: 10px;
-  border-block-end: 2px solid var(--color-control-line);
+.theme-trigger {
+  display: flex;
+  justify-content: center;
+  gap: 5px;
+  width: 44px;
+  list-style: none;
 }
-.theme-option:has(:focus-visible), .github-link:focus-visible { outline: 2px solid var(--color-accent); outline-offset: -2px; }
+.theme-trigger::-webkit-details-marker { display: none; }
+.theme-trigger::after, .theme-option:has(:checked)::after {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg);
+}
+.theme-options {
+  position: absolute;
+  z-index: 2;
+  inset-block-start: calc(100% + 4px);
+  inset-inline-end: 0;
+  min-inline-size: 9rem;
+  margin: 0;
+  padding: 4px;
+  border: 1px solid var(--color-line);
+  border-radius: 9px;
+  background: var(--color-surface);
+}
+.theme-option {
+  grid-template-columns: 18px 1fr 10px;
+  justify-items: start;
+  gap: 8px;
+  width: 100%;
+  padding-inline: 10px;
+  font-size: .875rem;
+  font-weight: 600;
+}
+.theme-trigger:hover, .theme-control[open] > summary, .theme-option:hover, .github-link:hover { background: var(--color-soft); color: var(--color-ink); }
+.theme-option input[type="radio"] { position: absolute; width: 1px; min-height: 0; height: 1px; margin: 0; padding: 0; border: 0; opacity: 0; }
+.theme-control svg { fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+.theme-option:has(:checked) { background: var(--color-accent-soft); color: var(--color-accent); }
+.theme-option:has(:checked)::after {
+  height: 10px;
+}
+.theme-trigger:focus-visible, .theme-option:has(:focus-visible), .github-link:focus-visible { outline: 2px solid var(--color-accent); outline-offset: -2px; }
 .github-link img { opacity: .74; }
 .github-link:hover img, .github-link:focus-visible img { opacity: 1; }
 
