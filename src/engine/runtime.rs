@@ -628,7 +628,8 @@ pub fn analyze_contexts_configured(
     } else {
         pages.iter().map(|p| p.url.as_str()).collect::<Vec<_>>()
     };
-    let mut result = json!({"schemaVersion":4,"url":opts.url,"overallScore":if weights>0.{(sum/weights).round()as u64}else{0},"categoryResults":results,"timestamp":now(),"crawledPages":if opts.crawl&&!list_mode&&!page_records.is_empty(){page_records.len()}else{pages.len()},"run":opts.profile(),"coverage":{"pages":covered,"detail":"per-page"},"completionState":if failures>0{"completed-with-gaps"}else{"completed"}});
+    let mut result = json!({"schemaVersion":4,"url":opts.url,"overallScore":if weights>0.{(sum/weights).round()as u64}else{0},"categoryResults":null,"timestamp":now(),"crawledPages":if opts.crawl&&!list_mode&&!page_records.is_empty(){page_records.len()}else{pages.len()},"run":opts.profile(),"coverage":{"pages":covered,"detail":"per-page"},"completionState":if failures>0{"completed-with-gaps"}else{"completed"}});
+    result["categoryResults"] = Value::Array(results);
     if opts.crawl {
         let extras = if stored_analysis {
             json!({})

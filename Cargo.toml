@@ -45,6 +45,7 @@ icu_collator = "2"
 icu_locale = "2"
 icu_normalizer = "2"
 csv = "1"
+tempfile = { version = "3", default-features = false }
 
 [dev-dependencies]
 brotli = "8"

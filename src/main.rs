@@ -354,11 +354,11 @@ fn resolve_output_target(
     });
     (resolved, output)
 }
-fn emit(value: &Value, format: &str, path: Option<PathBuf>, live: bool) -> Result<()> {
+fn emit(value: Value, format: &str, path: Option<PathBuf>, live: bool) -> Result<()> {
     let text = if live {
-        reports::render_live(value, format)?
+        reports::render_live_owned(value, format)?
     } else {
-        reports::render(value, format)?
+        reports::render_owned(value, format, false)?
     };
     if let Some(path) = path {
         if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
@@ -369,6 +369,23 @@ fn emit(value: &Value, format: &str, path: Option<PathBuf>, live: bool) -> Resul
     } else {
         println!("{text}");
     }
+    Ok(())
+}
+fn write_json_stdout(write_json: impl FnOnce(&mut dyn Write) -> Result<()>) -> Result<()> {
+    let mut stdout = io::BufWriter::new(io::stdout().lock());
+    // Match println!'s treatment of stdout write failures, including a closed pipe.
+    if let Err(error) = write_json(&mut stdout) {
+        if let Some(io_error) = error
+            .downcast_ref::<serde_json::Error>()
+            .filter(|error| error.is_io())
+        {
+            panic!("failed printing to stdout: {io_error}");
+        }
+        return Err(error);
+    }
+    writeln!(stdout)
+        .and_then(|()| stdout.flush())
+        .unwrap_or_else(|error| panic!("failed printing to stdout: {error}"));
     Ok(())
 }
 fn persist(result: &Value, config: &Value, no_save: bool, explicit_save: bool, console: bool) {
@@ -580,6 +597,13 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
             }
             persist(&result, &config, a.no_save, a.save, format == "console");
             let writes_to_file = output.is_some();
+            let completed = result["completionState"]
+                .as_str()
+                .is_none_or(|state| state == "completed");
+            let gate_reason = result["gate"]["reason"]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned);
             if let Some(path) = output.as_ref().filter(|_| format == "json") {
                 if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
                     std::fs::create_dir_all(parent)?;
@@ -588,15 +612,15 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
                 reports::write_audit_json(&mut result, &mut file)?;
                 file.flush()?;
                 eprintln!("Report saved to: {}", path.display());
+            } else if format == "json" {
+                write_json_stdout(|writer| reports::write_audit_json(&mut result, writer))?;
             } else {
-                emit(&result, format, output, true)?;
+                emit(result, format, output, true)?;
             }
             if format == "console"
                 && !writes_to_file
                 && code == 0
-                && result["completionState"]
-                    .as_str()
-                    .is_none_or(|state| state == "completed")
+                && completed
                 && io::stdout().is_terminal()
             {
                 println!(
@@ -604,7 +628,7 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
                     donation::SUGGESTED_USDT
                 );
             }
-            if let Some(reason) = result["gate"]["reason"].as_str().filter(|s| !s.is_empty()) {
+            if let Some(reason) = gate_reason {
                 eprintln!("Exit 1: {reason}");
             }
             Ok(code)
@@ -770,10 +794,13 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
                     result.as_object_mut().unwrap().remove("extras");
                 }
             }
-            println!(
-                "{}",
-                reports::render_crawl_analysis(result, if json { "json" } else { "console" })?
-            );
+            if json {
+                write_json_stdout(|writer| {
+                    reports::write_crawl_analysis_json(&mut result, writer)
+                })?;
+            } else {
+                println!("{}", reports::render_crawl_analysis(result, "console")?);
+            }
             Ok(code)
         }
         Commands::Serve {
@@ -1410,7 +1437,7 @@ fn report_command(
         return Ok(0);
     }
     let id = query.unwrap();
-    let detail = store.report(&id).map_err(|_| {
+    let mut detail = store.report(&id).map_err(|_| {
         failure(
             "audit-not-found",
             format!("Audit not found: {id}"),
@@ -1418,9 +1445,9 @@ fn report_command(
         )
     })?;
     if format == "json" {
-        println!("{}", sonjoo::reports::render(&detail, "json")?);
+        write_json_stdout(|writer| reports::write_audit_json(&mut detail, writer))?;
     } else {
-        emit(&detail["result"], "console", None, false)?;
+        emit(detail["result"].take(), "console", None, false)?;
     }
     Ok(0)
 }

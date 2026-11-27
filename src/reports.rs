@@ -1513,19 +1513,25 @@ pub fn render_crawl_analysis(result: Value, format: &str) -> Result<String> {
     render_owned(result, format, true)
 }
 
-/// Write a native audit report without cloning its per-page findings or buffering the JSON.
+/// Write an audit report without cloning its per-page findings or buffering the JSON.
 pub fn write_audit_json(result: &mut Value, writer: impl std::io::Write) -> Result<()> {
-    summary::prepare(result);
+    prepare_report(result, false);
     serde_json::to_writer_pretty(writer, result)?;
     Ok(())
 }
 
-fn render_owned(mut report: Value, format: &str, omit_run: bool) -> Result<String> {
+pub fn write_crawl_analysis_json(result: &mut Value, writer: impl std::io::Write) -> Result<()> {
+    prepare_report(result, true);
+    serde_json::to_writer_pretty(writer, result)?;
+    Ok(())
+}
+
+fn prepare_report(report: &mut Value, omit_run: bool) -> &Value {
     let wrapped = report["result"]["categoryResults"].is_array();
     let audit = if wrapped {
         &mut report["result"]
     } else {
-        &mut report
+        report
     };
     summary::prepare(audit);
     if omit_run {
@@ -1533,10 +1539,14 @@ fn render_owned(mut report: Value, format: &str, omit_run: bool) -> Result<Strin
             audit.remove("run");
         }
     }
+    audit
+}
+
+pub fn render_owned(mut report: Value, format: &str, omit_run: bool) -> Result<String> {
+    let result = prepare_report(&mut report, omit_run);
     if format == "json" {
         return Ok(serde_json::to_string_pretty(&report)?);
     }
-    let result = &*audit;
     if result
         .get("categoryResults")
         .and_then(Value::as_array)
@@ -1712,10 +1722,13 @@ pub fn render_llm_limited(result: &Value, max_findings: usize) -> Result<String>
 }
 /// Source live objects retain explicit undefined keys which serialized JSON omits.
 pub fn render_live(result: &Value, format: &str) -> Result<String> {
+    render_live_owned(result.clone(), format)
+}
+
+pub fn render_live_owned(mut presentation: Value, format: &str) -> Result<String> {
     if format == "json" {
-        return render(result, format);
+        return render_owned(presentation, format, false);
     }
-    let mut presentation = result.clone();
     if let Some(cats) = presentation["categoryResults"].as_array_mut() {
         for cat in cats {
             if let Some(rows) = cat["results"].as_array_mut() {

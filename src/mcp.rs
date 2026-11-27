@@ -27,7 +27,7 @@ pub struct Options {
 }
 struct Run {
     state: Value,
-    result: Option<Value>,
+    summary: Option<Value>,
     failure: Option<Value>,
     config_path: Option<PathBuf>,
     cancel: Arc<AtomicBool>,
@@ -257,7 +257,7 @@ impl Service {
             return fail("run-not-found",format!("No run with id {id}. Runs are kept until the server exits; a restart forgets them."),Some("Call list_audits with the domain and match startedAt before starting a new run."));
         };
         let s = &run.state;
-        let status = if run.result.is_some() {
+        let status = if run.summary.is_some() {
             "completed"
         } else if s["status"] == "cancelled" {
             "cancelled"
@@ -274,8 +274,8 @@ impl Service {
         if !warnings.is_empty() {
             out["warnings"] = json!(warnings)
         }
-        if let Some(result) = &run.result {
-            out["summary"] = summary(result, &s["auditId"]);
+        if let Some(summary) = &run.summary {
+            out["summary"] = summary.clone();
             if let Some(error) = s.get("saveError") {
                 out["summary"]["saveError"] = error.clone();
             }
@@ -481,7 +481,7 @@ impl Service {
                     id.clone(),
                     Run {
                         state,
-                        result: None,
+                        summary: None,
                         failure: None,
                         config_path: loaded.config_path,
                         cancel: cancel.clone(),
@@ -534,7 +534,7 @@ impl Service {
                                     }
                                 }
                                 run.state["status"] = json!("complete");
-                                run.result = Some(result)
+                                run.summary = Some(summary(&result, &run.state["auditId"]));
                             }
                             Ok(Err(error)) => {
                                 run.state["status"] = json!("error");
@@ -558,7 +558,7 @@ impl Service {
                         .lock()
                         .unwrap()
                         .get(&id)
-                        .is_some_and(|r| r.result.is_some() || r.failure.is_some())
+                        .is_some_and(|r| r.summary.is_some() || r.failure.is_some())
                     {
                         break;
                     }

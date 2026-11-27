@@ -87,18 +87,66 @@ impl Store {
     }
     pub fn raw(&self, id: &str) -> Result<Value> {
         let c = self.connection()?;
-        let (raw, compressed) = c.query_row(
+        let mut statement = c.prepare(
             "SELECT n.result, p.result FROM native_audits n
              LEFT JOIN native_audit_payloads p USING(audit_id) WHERE n.audit_id=?1",
-            [id],
-            |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<Vec<u8>>>(1)?)),
         )?;
-        if let Some(compressed) = compressed {
+        let mut rows = statement.query([id])?;
+        let row = rows.next()?.ok_or(rusqlite::Error::QueryReturnedNoRows)?;
+        let raw = row.get_ref(0)?.as_str()?;
+        if let Some(compressed) = row.get_ref(1)?.as_blob_or_null()? {
             return Ok(serde_json::from_reader(BufReader::new(GzDecoder::new(
-                compressed.as_slice(),
+                compressed,
             )))?);
         }
-        Ok(serde_json::from_str(&raw)?)
+        Ok(serde_json::from_str(raw)?)
+    }
+    pub(crate) fn indexed_rule_pages(
+        &self,
+        audit_id: &str,
+        rule_id: &str,
+        issues_only: bool,
+        limit: i64,
+        offset: i64,
+    ) -> Result<Option<Value>> {
+        let mut c = self.connection()?;
+        let tx = c.transaction()?;
+        let Some(id) = tx
+            .query_row(
+                "SELECT a.id FROM audits a JOIN native_audits n USING(audit_id)
+                 WHERE a.audit_id=?1 AND json_extract(a.extras_json,'$._rulePageRows')=1",
+                [audit_id],
+                |row| row.get::<_, i64>(0),
+            )
+            .optional()?
+        else {
+            return Ok(None);
+        };
+        let filter = "FROM audit_results WHERE audit_id=?1 AND rule_id=?2
+                      AND (NOT ?3 OR (status IN ('fail','warn') AND advisory IS NULL))";
+        let total: i64 = tx.query_row(
+            &format!("SELECT COUNT(*) {filter}"),
+            params![id, rule_id, issues_only],
+            |row| row.get(0),
+        )?;
+        let mut statement = tx.prepare(&format!(
+            "SELECT page_url,status,score,message,details_json,advisory {filter}
+             ORDER BY id LIMIT ?4 OFFSET ?5"
+        ))?;
+        let mut rows = statement.query(params![id, rule_id, issues_only, limit, offset])?;
+        let mut pages = Vec::new();
+        while let Some(row) = rows.next()? {
+            let status: String = row.get(1)?;
+            let details: Value = serde_json::from_str(row.get_ref(4)?.as_str()?)?;
+            pages.push(json!({
+                "pageUrl":row.get::<_, String>(0)?, "status":status, "score":row.get::<_, i64>(2)?,
+                "message":row.get::<_, String>(3)?, "details":details,
+                "advisory":row.get::<_, Option<i64>>(5)? == Some(1), "notMeasured":status == "not-measured"
+            }));
+        }
+        let mut result = json!({"total":total,"pages":null});
+        result["pages"] = Value::Array(pages);
+        Ok(Some(result))
     }
     pub(crate) fn crawl_inventory(&self, id: &str) -> Result<Option<(Value, Value)>> {
         let c = self.connection()?;
@@ -372,13 +420,13 @@ fn audit_data(mut raw: Value, meta: Value, aggregate: bool) -> Value {
         for c in cats {
             let cid = c["categoryId"].as_str().unwrap().to_string();
             let cw = cat_weights.get(&cid).copied().unwrap_or(0.);
-            let mut groups: Vec<(String, Vec<Value>)> = vec![];
+            let mut groups: Vec<(String, Vec<&Value>)> = vec![];
             for r in c["results"].as_array().unwrap() {
                 let id = r["ruleId"].as_str().unwrap();
                 if let Some(g) = groups.iter_mut().find(|g| g.0 == id) {
-                    g.1.push(r.clone());
+                    g.1.push(r);
                 } else {
-                    groups.push((id.into(), vec![r.clone()]));
+                    groups.push((id.into(), vec![r]));
                 }
             }
             let denom = groups
@@ -401,7 +449,7 @@ fn audit_data(mut raw: Value, meta: Value, aggregate: bool) -> Value {
                 let measured=rs.iter().filter(|r|r["status"]!="not-measured"&&r["weight"]!=0).collect::<Vec<_>>();
                 let affected=measured.iter().filter(|r|r["status"]!="pass").count();
                 let failed=measured.iter().filter(|r|r["status"]=="fail").count();
-                let mut worst=rs.iter().fold(&rs[0],|best,r|if rank(r["status"].as_str().unwrap_or(""))>rank(best["status"].as_str().unwrap_or("")){r}else{best}).clone();
+                let mut worst=rs.iter().copied().fold(rs[0],|best,r|if rank(r["status"].as_str().unwrap_or(""))>rank(best["status"].as_str().unwrap_or("")){r}else{best}).clone();
                 let m=metadata.get(&id);
                 let weight=m.map(|m|m["weight"].as_f64().unwrap_or(1.)).unwrap_or(1.);
                 let severity=match worst["status"].as_str(){Some("fail")=>1.,Some("warn")=>0.5,_=>0.};
@@ -413,7 +461,7 @@ fn audit_data(mut raw: Value, meta: Value, aggregate: bool) -> Value {
                 worst["priority"]=json!(if measured.is_empty(){0.}else{weight*cw*severity*(affected as f64/measured.len()as f64)*match worst["overridden"]["priority"].as_str(){Some("high")=>4.,Some("low")=>0.25,Some("ignore")=>0.,_=>1.}});
                 worst["points"]=json!(if denom>0.&&total_cat_weight>0.&&worst["advisory"]!=true{weight*(failed as f64*100.+(affected-failed)as f64*50.)/denom*(cw/total_cat_weight)}else{0.});
                 worst["totalPages"]=json!(rs.len());worst["measuredPages"]=json!(measured.len());worst["affectedPages"]=json!(affected);worst["failedPages"]=json!(failed);worst["notMeasured"]=json!(measured.is_empty());
-                let mut samples=rs.iter().collect::<Vec<_>>();samples.sort_by_key(|r|std::cmp::Reverse(rank(r["status"].as_str().unwrap_or(""))));
+                let mut samples=rs;samples.sort_by_key(|r|std::cmp::Reverse(rank(r["status"].as_str().unwrap_or(""))));
                 worst["samplePages"]=json!(samples.into_iter().take(5).map(|r|{
                     let details=&r["details"];
                     let mut sample=json!({"pageUrl":details["pageUrl"],"status":r["status"],"message":r["message"]});
@@ -427,7 +475,7 @@ fn audit_data(mut raw: Value, meta: Value, aggregate: bool) -> Value {
                 }).collect::<Vec<_>>());
                 worst
             }).collect::<Vec<_>>();
-            c["results"] = json!(summaries);
+            c["results"] = Value::Array(summaries);
             c.as_object_mut().unwrap().remove("advisoryCount");
         }
         raw["coverage"]["detail"] = json!("aggregated");
@@ -445,7 +493,9 @@ fn audit_data(mut raw: Value, meta: Value, aggregate: bool) -> Value {
         })
         .collect::<std::collections::HashSet<_>>();
     let rule_metadata=metadata.iter().filter(|(id,_)|selected.contains(id.as_str())).map(|(id,m)|(id.clone(),json!({"name":m["name"],"description":m["description"],"fix":crate::reports::fix(id)}))).collect::<Map<_,_>>();
-    json!({"audit":meta,"result":raw,"ruleMetadata":rule_metadata,"categoryWeights":cat_weights})
+    let mut detail = json!({"audit":meta,"result":null,"ruleMetadata":rule_metadata,"categoryWeights":cat_weights});
+    detail["result"] = raw;
+    detail
 }
 fn compare_details(a: Value, b: Value, current: Value, previous: Value) -> Value {
     let flatten = |d: &Value| {
@@ -755,6 +805,7 @@ fn insert_audit_rows(
     let row = c.last_insert_rowid();
     let defs = engine::categories();
     let rules = engine::registry();
+    let mut exact_rule_pages = true;
     for category in categories {
         let cid = category["categoryId"].as_str().unwrap_or("");
         let def = defs.iter().find(|d| d["id"] == cid);
@@ -763,12 +814,33 @@ fn insert_audit_rows(
             let rid = r["ruleId"].as_str().unwrap_or("");
             let page = scrub_url(r["details"]["pageUrl"].as_str().unwrap_or(&url));
             let hash = hex::encode(Sha256::digest(page.as_bytes()));
-            let mut details = r.get("details").cloned();
-            if let Some(d) = details.as_mut().filter(|d| d.is_object()) {
-                d["pageUrl"] = json!(page);
-            }
-            c.execute("INSERT INTO audit_results(audit_id,category_id,rule_id,rule_name,page_url,page_url_hash,status,score,message,details_json,weight,reason,advisory)VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)",params![row,cid,rid,rules.iter().find(|m|m["id"]==rid).and_then(|m|m["name"].as_str()).unwrap_or(rid),page,&hash[..16],r["status"].as_str().unwrap_or("not-measured"),r["score"].as_i64().unwrap_or(50),r["message"].as_str().unwrap_or(""),details.as_ref().map(serde_json::to_string).transpose()?,r["weight"].as_i64(),r["reason"].as_str(),if r["advisory"]==true{Some(1)}else{None}])?;
+            let same_page = r["details"]["pageUrl"].as_str() == Some(page.as_str());
+            // Only use indexed rows when their storage normalization preserves the raw API fields.
+            exact_rule_pages &= same_page
+                && r["ruleId"].is_string()
+                && r["status"].is_string()
+                && r["score"].as_i64().is_some()
+                && r["message"].is_string();
+            let details = r
+                .get("details")
+                .map(|details| {
+                    if same_page || !details.is_object() {
+                        return serde_json::to_string(details);
+                    }
+                    let mut details = details.clone();
+                    details["pageUrl"] = json!(page);
+                    serde_json::to_string(&details)
+                })
+                .transpose()?;
+            c.execute("INSERT INTO audit_results(audit_id,category_id,rule_id,rule_name,page_url,page_url_hash,status,score,message,details_json,weight,reason,advisory)VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)",params![row,cid,rid,rules.iter().find(|m|m["id"]==rid).and_then(|m|m["name"].as_str()).unwrap_or(rid),page,&hash[..16],r["status"].as_str().unwrap_or("not-measured"),r["score"].as_i64().unwrap_or(50),r["message"].as_str().unwrap_or(""),details,r["weight"].as_i64(),r["reason"].as_str(),if r["advisory"]==true{Some(1)}else{None}])?;
         }
+    }
+    if exact_rule_pages {
+        c.execute(
+            "UPDATE audits SET extras_json=json_set(COALESCE(extras_json,'{}'),'$._rulePageRows',json('true'))
+             WHERE id=?1",
+            [row],
+        )?;
     }
     if let Some((previous, before)) = c.query_row(
         "SELECT a.id,a.overall_score FROM audits a JOIN audits b ON b.id=?2 WHERE a.domain=?1 AND a.status='completed' AND a.id!=b.id AND(a.started_at<b.started_at OR(a.started_at=b.started_at AND a.id<b.id))ORDER BY a.started_at DESC,a.id DESC LIMIT 1",

@@ -20,6 +20,8 @@ use base64::Engine as _;
 use serde_json::{json, Value};
 use std::{
     convert::Infallible,
+    fs::File,
+    io::{BufReader, BufWriter, Seek, Write},
     sync::{
         atomic::{AtomicBool, Ordering},
         Arc, Mutex, MutexGuard,
@@ -103,9 +105,53 @@ struct App {
 }
 struct Session {
     state: Value,
-    result: Option<Value>,
+    result: Option<RetainedReport>,
     finished: Option<Instant>,
     cancel: Arc<AtomicBool>,
+}
+impl Session {
+    fn expire_result(&mut self) {
+        if self
+            .finished
+            .is_some_and(|t| t.elapsed() > Duration::from_secs(900))
+        {
+            self.result = None;
+        }
+    }
+}
+
+enum RetainedReport {
+    Saved(String),
+    Temporary(File),
+    InMemory(Value),
+}
+
+impl RetainedReport {
+    fn unsaved(result: Value) -> Self {
+        let spool = || -> Result<File> {
+            let mut file = tempfile::tempfile()?;
+            let mut writer = BufWriter::new(&mut file);
+            serde_json::to_writer(&mut writer, &result)?;
+            writer.flush()?;
+            drop(writer);
+            Ok(file)
+        };
+        match spool() {
+            Ok(file) => Self::Temporary(file),
+            Err(_) => Self::InMemory(result),
+        }
+    }
+
+    fn load(&mut self, store: &Store) -> Result<Value> {
+        match self {
+            Self::Saved(id) => store.raw(id),
+            Self::Temporary(file) => {
+                file.rewind()?;
+                Ok(serde_json::from_reader(BufReader::new(file))?)
+            }
+            Self::InMemory(result) => Ok(result.clone()),
+        }
+    }
 }
 fn routes() -> Value {
     let mut routes = json!([
@@ -529,7 +575,7 @@ fn valid_id(id: &str) -> bool {
         .unwrap()
         .is_match(id)
 }
-fn export(result: &Value, format: &str, id: &str) -> Response {
+fn export(result: Value, format: &str, id: &str) -> Response {
     if !["html", "markdown", "json", "llm"].contains(&format) {
         return api_error(
             StatusCode::BAD_REQUEST,
@@ -539,7 +585,7 @@ fn export(result: &Value, format: &str, id: &str) -> Response {
             Some(json!({"option":"format","allowed":["html","markdown","json","llm"]})),
         );
     }
-    match reports::render(result, format) {
+    match reports::render_owned(result, format, false) {
         Ok(text) => {
             let (ext, mime) = match format {
                 "json" => ("json", "application/json; charset=utf-8"),
@@ -562,33 +608,39 @@ fn export(result: &Value, format: &str, id: &str) -> Response {
 fn notify(app: &App, state: Value) {
     app.sender.send_replace(state);
 }
-fn rule_pages(result: &Value, id: &str, query: &[(String, String)]) -> Response {
-    let limit = match bounded(query, "limit", 100, 1, 200) {
-        Ok(value) => value,
-        Err(error) => return *error,
-    };
-    let offset = match bounded(query, "offset", 0, 0, 1000000) {
-        Ok(value) => value,
-        Err(error) => return *error,
-    };
-    let rows = result["categoryResults"]
+struct RulePageQuery {
+    limit: usize,
+    offset: usize,
+    issues_only: bool,
+}
+
+impl RulePageQuery {
+    fn parse(query: &[(String, String)]) -> Result<Self, Box<Response>> {
+        Ok(Self {
+            limit: bounded(query, "limit", 100, 1, 200)?,
+            offset: bounded(query, "offset", 0, 0, 1000000)?,
+            issues_only: field(query, "status") == Some("issues"),
+        })
+    }
+}
+
+fn rule_pages(result: &Value, id: &str, query: RulePageQuery) -> Response {
+    let mut total = 0;
+    let mut pages = Vec::new();
+    for row in result["categoryResults"]
         .as_array()
         .into_iter()
         .flatten()
         .flat_map(|category| category["results"].as_array().into_iter().flatten())
         .filter(|row| row["ruleId"] == id)
         .filter(|row| {
-            field(query, "status") != Some("issues")
+            !query.issues_only
                 || matches!(row["status"].as_str(), Some("fail" | "warn"))
                     && row["advisory"] != true
         })
-        .collect::<Vec<_>>();
-    let pages = rows
-        .iter()
-        .skip(offset)
-        .take(limit)
-        .map(|row| {
-            json!({
+    {
+        if total >= query.offset && pages.len() < query.limit {
+            pages.push(json!({
                 "pageUrl": row["details"]["pageUrl"],
                 "status": row["status"],
                 "score": row["score"],
@@ -596,10 +648,36 @@ fn rule_pages(result: &Value, id: &str, query: &[(String, String)]) -> Response 
                 "details": row["details"],
                 "advisory": row["advisory"] == true,
                 "notMeasured": row["status"] == "not-measured"
-            })
-        })
-        .collect::<Vec<_>>();
-    good(json!({"total":rows.len(),"pages":pages}))
+            }));
+        }
+        total += 1;
+    }
+    good(json!({"total":total,"pages":pages}))
+}
+
+fn saved_rule_pages(
+    store: &Store,
+    id: &str,
+    rule: &str,
+    query: &[(String, String)],
+) -> Result<Response> {
+    let paging = RulePageQuery::parse(query);
+    if let Ok(paging) = &paging {
+        if let Some(pages) = store.indexed_rule_pages(
+            id,
+            rule,
+            paging.issues_only,
+            paging.limit as i64,
+            paging.offset as i64,
+        )? {
+            return Ok(good(pages));
+        }
+    }
+    let result = store.raw(id)?;
+    Ok(match paging {
+        Ok(paging) => rule_pages(&result, rule, paging),
+        Err(error) => *error,
+    })
 }
 fn crawl_unavailable() -> Response {
     fail(
@@ -738,7 +816,8 @@ fn start_run(app: App, opts: AuditOptions) -> Result<Value, Box<Response>> {
 }
 
 fn start_due_schedule(app: &App) -> Result<()> {
-    let session = app.inner.lock().unwrap();
+    let mut session = app.inner.lock().unwrap();
+    session.expire_result();
     if app.active.load(Ordering::SeqCst) || *app.stream_shutdown.borrow() {
         return Ok(());
     }
@@ -832,10 +911,14 @@ fn launch_run(
                     } else {
                         Ok(None)
                     };
-                    match saved {
+                    session.result = Some(match saved {
                         Ok(id) => {
                             session.state["status"] = json!("complete");
                             session.state["auditId"] = json!(id);
+                            match id {
+                                Some(id) => RetainedReport::Saved(id),
+                                None => RetainedReport::unsaved(result),
+                            }
                         }
                         Err(e) => {
                             session.state["status"] = json!("complete");
@@ -844,9 +927,9 @@ fn launch_run(
                                 "failed",
                                 "The scheduled audit ran, but its report could not be saved.",
                             );
+                            RetainedReport::unsaved(result)
                         }
-                    }
-                    session.result = Some(result);
+                    });
                 }
                 Err(e) => {
                     session.state["status"] = json!("error");
@@ -1161,13 +1244,9 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
             if seg.len() == 3 && method == "GET" {
                 return good(s.state.clone());
             }
-            if s.finished
-                .is_some_and(|t| t.elapsed() > Duration::from_secs(900))
-            {
-                s.result = None;
-            }
-            let Some(result) = s.result.as_ref() else {
-                return api_error(
+            s.expire_result();
+            let missing_result = || {
+                api_error(
                     StatusCode::NOT_FOUND,
                     "not-found",
                     format!("The result of run {id} was not found."),
@@ -1177,17 +1256,49 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
                         None
                     },
                     None,
+                )
+            };
+            let already_saved = !s.state["auditId"].is_null();
+            let Some(report) = s.result.as_mut() else {
+                return missing_result();
+            };
+            let saving = seg.get(3) == Some(&"save") && method == "POST";
+            if saving && already_saved {
+                return api_error(
+                    StatusCode::NOT_FOUND,
+                    "not-found",
+                    format!("An unsaved result for run {id} was not found."),
+                    Some("It was already saved, or it is no longer retained."),
+                    None,
                 );
+            }
+            let drill_down =
+                seg.len() == 6 && seg[3] == "rules" && seg[5] == "pages" && method == "GET";
+            if let RetainedReport::Saved(audit_id) = report {
+                if drill_down {
+                    return saved_rule_pages(&app.store, audit_id, seg[4], &query)
+                        .unwrap_or_else(|_| missing_result());
+                }
+                if seg.get(3) == Some(&"crawl") {
+                    return match app.store.crawl_inventory(audit_id) {
+                        Ok(Some((inventory, _))) => crawl_inventory(&inventory, id, &query),
+                        Ok(None) => crawl_unavailable(),
+                        Err(_) => missing_result(),
+                    };
+                }
+            }
+            let result = match report.load(&app.store) {
+                Ok(result) => result,
+                Err(_) => return missing_result(),
             };
             if seg.get(3) == Some(&"result") && method == "GET" {
-                return good(storage::transient_detail_with_state(
-                    result.clone(),
-                    id,
-                    &s.state,
-                ));
+                return good(storage::transient_detail_with_state(result, id, &s.state));
             }
-            if seg.len() == 6 && seg[3] == "rules" && seg[5] == "pages" && method == "GET" {
-                return rule_pages(result, seg[4], &query);
+            if drill_down {
+                return match RulePageQuery::parse(&query) {
+                    Ok(paging) => rule_pages(&result, seg[4], paging),
+                    Err(error) => *error,
+                };
             }
             if seg.get(3) == Some(&"crawl") {
                 return crawl_inventory(&result["extras"]["crawlIndex"], id, &query);
@@ -1202,19 +1313,11 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
                 }
                 return response;
             }
-            if seg.get(3) == Some(&"save") && method == "POST" {
-                if !s.state["auditId"].is_null() {
-                    return api_error(
-                        StatusCode::NOT_FOUND,
-                        "not-found",
-                        format!("An unsaved result for run {id} was not found."),
-                        Some("It was already saved, or it is no longer retained."),
-                        None,
-                    );
-                }
-                return match app.store.save(result, "dashboard") {
+            if saving {
+                return match app.store.save(&result, "dashboard") {
                     Ok(audit_id) => {
                         s.state["auditId"] = json!(audit_id);
+                        s.result = Some(RetainedReport::Saved(audit_id.clone()));
                         let domain = url::Url::parse(s.state["url"].as_str().unwrap())
                             .unwrap()
                             .host_str()
@@ -1258,8 +1361,8 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
                 );
             }
             if seg.len() == 6 && seg[3] == "rules" && seg[5] == "pages" && method == "GET" {
-                return match app.store.raw(id) {
-                    Ok(result) => rule_pages(&result, seg[4], &query),
+                return match saved_rule_pages(&app.store, id, seg[4], &query) {
+                    Ok(response) => response,
                     Err(_) => fail(
                         StatusCode::NOT_FOUND,
                         "not-found",
@@ -1298,7 +1401,7 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
                 return crawl_inventory(&inventory, id, &query);
             }
             let exporting = seg.get(3) == Some(&"export") && method == "GET";
-            let detail = match if exporting {
+            let mut detail = match if exporting {
                 app.store.report(id)
             } else {
                 app.store.detail(id)
@@ -1323,6 +1426,15 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
                     return good(detail);
                 }
                 if method == "DELETE" {
+                    let mut session = app.inner.lock().unwrap();
+                    session.expire_result();
+                    if matches!(session.result.as_ref(), Some(RetainedReport::Saved(saved)) if saved == id)
+                    {
+                        // The recent-run routes remain available even when its history entry is deleted.
+                        if let Ok(result) = app.store.raw(id) {
+                            session.result = Some(RetainedReport::unsaved(result));
+                        }
+                    }
                     return match app.store.delete(id) {
                         Ok(_) => StatusCode::NO_CONTENT.into_response(),
                         Err(e) => {
@@ -1334,9 +1446,9 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
             if exporting {
                 let format = field(&query, "format").unwrap_or("html");
                 if format == "json" {
-                    return export(&detail, "json", id);
+                    return export(detail, "json", id);
                 }
-                return export(&detail["result"], format, id);
+                return export(detail["result"].take(), format, id);
             }
             if seg.get(3) == Some(&"compare") && method == "GET" {
                 if let Some(against) = field(&query, "against") {
