@@ -54,7 +54,7 @@ nav { display: flex; gap: 5px; }
 nav a { display: flex; align-items: center; min-height: 44px; padding-inline: 13px; border-radius: 7px; color: var(--color-muted); text-decoration: none; font-weight: 600; white-space: nowrap; }
 nav a:hover { background: var(--color-soft); color: var(--color-ink); }
 nav a[aria-current] { color: var(--color-accent); background: var(--color-accent-soft); }
-.github-link { flex: 0 0 44px; justify-content: center; padding-inline: 0; }
+.github-link { flex: none; width: 44px; justify-content: center; padding-inline: 0; }
 
 main { flex: 1; padding-block: 32px 54px; }
 h2 { margin: 0; font-size: 1.55rem; font-weight: 650; letter-spacing: -.02em; }

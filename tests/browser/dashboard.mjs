@@ -647,14 +647,16 @@ try {
         await document.fonts.ready;
         const bounds = (selector) => document.querySelector(selector).getBoundingClientRect();
         const header = bounds('.topbar > .shell');
-        const nav = bounds('.topbar nav');
         const main = bounds('main.shell');
         const footer = bounds('footer.shell');
         return {
           header: [header.left, header.right, header.height],
           main: [main.left, main.right],
           footer: [footer.left, footer.right],
-          navFits: nav.left >= header.left && nav.right <= header.right,
+          navFits: [...document.querySelectorAll('.topbar nav a')].every((link) => {
+            const { left, right } = link.getBoundingClientRect();
+            return left >= header.left && right <= header.right;
+          }),
           pageFits: document.documentElement.scrollWidth <= innerWidth,
         };
       });
