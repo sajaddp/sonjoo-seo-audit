@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f3f6fa">
-  <title>Free use, business payments, and donations — Sonjoo</title>
+  <title>Support Sonjoo</title>
   <link rel="icon" href="/images/sonjoo-mark.png" type="image/png" sizes="160x160">
   <link rel="stylesheet" href="/ui.css">
   <script src="/support.js" defer></script>
@@ -23,51 +23,62 @@
   <main class="shell support" id="main" tabindex="-1">
     <header class="sheet-heading donate-heading">
       <div>
-        <h1><span>Free</span> for personal and freelance use</h1>
-        <p>Use Sonjoo for your own projects or for paid client work you take on independently in your own name. Donations are optional.</p>
-        <a class="button primary" href="/run">Start a free audit</a>
+        <h1>Support <span>Sonjoo</span></h1>
+        <p>Sonjoo is free for everyone and open source under the MIT License. Donations are always optional.</p>
+        <a class="button" href="/run">Run an audit</a>
       </div>
       <img class="sheet-art" src="/images/support-whiteboard.webp" width="300" height="160" alt="">
     </header>
-    <div class="payment-desk">
-      <section class="payment-terms" aria-labelledby="terms-title">
-        <h2 id="terms-title">Payments and donations</h2>
-        <dl>
-          <dt>Business projects</dt><dd>Companies and other businesses pay <strong>5 to 100 USDT per project</strong>. One payment covers repeat audits for that project. There is no need to send a transaction hash.</dd>
-          <dt>Optional donations</dt><dd>Anyone can donate any amount of USDT to support Sonjoo’s development.</dd>
-        </dl>
-        <a href="/license">Read the license</a>
+    <div class="donation-desk">
+      <section class="donation-intro" aria-labelledby="donation-intro-title">
+        <h2 id="donation-intro-title">Even 1 USDT matters</h2>
+        <p>If Sonjoo saves you time or helps you deliver clearer reports, your donation supports maintenance and future improvements.</p>
       </section>
-      <section class="transfer-panel" aria-labelledby="payment-title">
-        <h2 id="payment-title">Send USDT on Ethereum</h2>
-        <p>Ethereum Mainnet · ERC-20 · Chain ID 1</p>
-        <div class="payment-address">
-          <span class="field-label">Recipient wallet</span>
-          <div class="actions"><code id="recipient">0xe933564191F41129993582d52E932b4d14FD60E1</code><button id="copy-wallet" type="button" hidden>Copy address</button></div>
-          <p id="copy-status" role="status"></p>
-        </div>
-        <p>Send USDT to this address in your wallet and pay the network fee separately.</p>
-        <form id="wallet-payment" hidden data-token-contract="0xdAC17F958D2ee523a2206206994597C13D831ec7" data-chain-id="1">
-          <div class="filter-control">
-            <label for="payment-purpose">Payment purpose</label>
-            <select id="payment-purpose">
-              <option value="project">Business project payment</option>
-              <option value="donation">Voluntary donation</option>
-            </select>
+      <section class="transfer-panel" aria-labelledby="donation-title">
+        <h2 id="donation-title">Donate in USDT</h2>
+        <p>Ethereum Mainnet · ERC-20 · Chain ID {{ethereum_chain_id}}</p>
+        <form id="wallet-donation" hidden data-token-contract="{{usdt_contract}}" data-chain-id="{{ethereum_chain_id}}">
+          <fieldset class="settings donation-presets">
+            <legend>Donation amount</legend>
+            <div class="donation-options">
+              <label><input type="radio" name="donation-preset" value="5"> <span>5 USDT</span></label>
+              <label><input type="radio" name="donation-preset" value="10" checked> <span>10 USDT</span></label>
+              <label><input type="radio" name="donation-preset" value="25"> <span>25 USDT</span></label>
+              <label><input type="radio" name="donation-preset" value="50"> <span>50 USDT</span></label>
+              <label><input type="radio" name="donation-preset" value="100"> <span>100 USDT</span></label>
+              <label><input type="radio" name="donation-preset" value="custom" id="donation-custom"> <span>Custom</span></label>
+            </div>
+          </fieldset>
+          <label class="field-label" for="donation-amount">Amount in USDT</label>
+          <p id="donation-precision" class="muted">Enter a positive amount with up to six decimal places.</p>
+          <div class="actions donation-entry">
+            <input type="text" id="donation-amount" inputmode="decimal" value="10" required aria-describedby="donation-precision amount-error">
+            <button type="submit" class="primary" aria-describedby="wallet-help">Open wallet</button>
+            <button id="copy-amount" type="button">Copy amount</button>
           </div>
-          <label class="filter-control" for="payment-amount">Amount in USDT</label>
-          <div class="actions">
-            <input type="text" id="payment-amount" inputmode="decimal" maxlength="79" placeholder="5–100" required aria-describedby="payment-range wallet-help">
-            <button type="submit" class="primary">Open wallet</button>
-          </div>
-          <p id="payment-range" class="muted">Choose 5 to 100 USDT for this project.</p>
-          <p id="wallet-help" class="muted" role="status">Use a compatible Ethereum wallet to review and confirm the transfer.</p>
+          <p id="amount-error" class="donation-status" role="status"></p>
+          <p id="wallet-help" class="muted">Review and confirm the transfer in your wallet.</p>
+          <p id="wallet-status" class="donation-status" role="status"></p>
         </form>
+        <section class="donation-manual" aria-labelledby="manual-transfer-title">
+          <h3 id="manual-transfer-title">Send from your wallet</h3>
+          <p>Choose USDT on Ethereum Mainnet (ERC-20). Paste the recipient address, enter an amount, and confirm the details in your wallet. The network fee is paid separately in ETH.</p>
+          <div class="donation-address">
+            <span class="field-label">Recipient wallet</span>
+            <div class="actions"><code id="recipient">{{donation_wallet}}</code><button id="copy-wallet" type="button" hidden>Copy address</button></div>
+            <p id="copy-status" class="donation-status" role="status"></p>
+          </div>
+          <details class="donation-token">
+            <summary>USDT token contract</summary>
+            <p>Verify the token in your wallet using its Ethereum Mainnet contract.</p>
+            <code>{{usdt_contract}}</code>
+          </details>
+        </section>
       </section>
     </div>
   </main>
   <footer class="shell">
-    <a href="/license">License</a>
+    <a href="/license">MIT License</a>
     <a href="/third-party-notices">Third-party notices</a>
     <a href="https://sajaddehshiri.ir/">Created by Sajad Dehshiri</a>
   </footer>

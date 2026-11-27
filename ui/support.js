@@ -1,38 +1,44 @@
 const recipient = document.getElementById('recipient');
 const copyWallet = document.getElementById('copy-wallet');
 const copyStatus = document.getElementById('copy-status');
-const walletPayment = document.getElementById('wallet-payment');
-const purpose = document.getElementById('payment-purpose');
-const paymentRange = document.getElementById('payment-range');
-const amount = document.getElementById('payment-amount');
-const walletHelp = document.getElementById('wallet-help');
-const initialWalletHelp = walletHelp.textContent;
+const walletDonation = document.getElementById('wallet-donation');
+const presets = walletDonation.querySelector('.donation-presets');
+const custom = document.getElementById('donation-custom');
+const amount = document.getElementById('donation-amount');
+const amountError = document.getElementById('amount-error');
+const copyAmount = document.getElementById('copy-amount');
+const walletStatus = document.getElementById('wallet-status');
 const recipientAddress = recipient.textContent.trim();
 const unitsPerUsdt = 1_000_000n;
 const maxTransferUnits = (1n << 256n) - 1n;
+const maxTransferDigits = maxTransferUnits.toString().length;
 
 copyWallet.addEventListener('click', async () => {
   try {
     await navigator.clipboard.writeText(recipientAddress);
     copyStatus.textContent = 'Wallet address copied.';
   } catch {
-    const range = document.createRange();
-    range.selectNodeContents(recipient);
     const selection = window.getSelection();
-    selection.removeAllRanges();
-    selection.addRange(range);
-    copyStatus.textContent = 'Use your browser to copy the selected address.';
+    if (selection) {
+      const range = document.createRange();
+      range.selectNodeContents(recipient);
+      selection.removeAllRanges();
+      selection.addRange(range);
+      copyStatus.textContent = 'Use your browser to copy the selected address.';
+    } else {
+      copyStatus.textContent = 'Select the address and copy it in your browser.';
+    }
   }
 });
 
-function paymentUnits() {
+function donationUnits() {
   amount.setCustomValidity('');
   const value = amount.value.trim()
     .replace(/[٠-٩]/g, (digit) => '٠١٢٣٤٥٦٧٨٩'.indexOf(digit))
     .replace(/[۰-۹]/g, (digit) => '۰۱۲۳۴۵۶۷۸۹'.indexOf(digit))
     .replace(/[,٫]/g, '.');
   if (!value) {
-    if (amount.value) amount.setCustomValidity('Enter a USDT amount.');
+    amount.setCustomValidity('Enter a USDT amount.');
     return null;
   }
   if (!/^(?:[0-9]+(?:\.[0-9]{1,6})?|\.[0-9]{1,6})$/.test(value)) {
@@ -40,45 +46,71 @@ function paymentUnits() {
     return null;
   }
   const [whole, fraction = ''] = value.split('.');
-  const units = BigInt(whole || '0') * unitsPerUsdt + BigInt(fraction.padEnd(6, '0'));
-  if (purpose.value === 'project' && (units < 5n * unitsPerUsdt || units > 100n * unitsPerUsdt)) {
-    amount.setCustomValidity('Enter an amount from 5 to 100 USDT for a business project.');
+  const digits = `${whole}${fraction.padEnd(6, '0')}`.replace(/^0+/, '');
+  if (!digits) {
+    amount.setCustomValidity('Enter a positive USDT amount.');
     return null;
   }
-  if (units === 0n || units > maxTransferUnits) {
-    amount.setCustomValidity('Enter a positive amount that fits one USDT transfer.');
+  // Check the representation before conversion so pasted input cannot cause unbounded BigInt work.
+  const units = digits.length <= maxTransferDigits ? BigInt(digits) : null;
+  if (units === null || units > maxTransferUnits) {
+    amount.setCustomValidity('This amount exceeds the ERC-20 limit for a single transfer.');
     return null;
   }
   return units;
 }
 
-function updatePurpose() {
-  const isProject = purpose.value === 'project';
-  amount.placeholder = isProject ? '5–100' : 'Any amount';
-  paymentRange.textContent = isProject
-    ? 'Choose 5 to 100 USDT for this project.'
-    : 'Choose any amount of USDT to donate.';
-  walletHelp.textContent = initialWalletHelp;
-  paymentUnits();
+function refreshAmount() {
+  amount.removeAttribute('aria-invalid');
+  amountError.textContent = '';
+  walletStatus.textContent = '';
+  donationUnits();
 }
 
-purpose.addEventListener('change', updatePurpose);
-amount.addEventListener('input', () => {
-  if (walletHelp.textContent !== initialWalletHelp) walletHelp.textContent = initialWalletHelp;
-  paymentUnits();
+presets.addEventListener('change', (event) => {
+  amount.value = event.target === custom ? '' : event.target.value;
+  refreshAmount();
 });
-walletPayment.addEventListener('submit', (event) => {
+amount.addEventListener('input', () => {
+  custom.checked = true;
+  refreshAmount();
+});
+amount.addEventListener('invalid', (event) => {
   event.preventDefault();
-  const units = paymentUnits();
+  amount.setAttribute('aria-invalid', 'true');
+  amountError.textContent = amount.validationMessage;
+  amount.focus();
+});
+copyAmount.addEventListener('click', async () => {
+  const units = donationUnits();
   if (units === null) {
     amount.reportValidity();
     return;
   }
-  const { tokenContract, chainId } = walletPayment.dataset;
-  walletHelp.textContent = 'If your wallet does not open, copy the address above and send USDT on Ethereum Mainnet from your wallet.';
-  window.location.href = `ethereum:pay-${tokenContract}@${chainId}/transfer?address=${recipientAddress}&uint256=${units}`;
+  const whole = units / unitsPerUsdt;
+  const fraction = (units % unitsPerUsdt).toString().padStart(6, '0').replace(/0+$/, '');
+  try {
+    await navigator.clipboard.writeText(fraction ? `${whole}.${fraction}` : `${whole}`);
+    walletStatus.textContent = 'Donation amount copied.';
+  } catch {
+    amount.focus();
+    amount.select();
+    walletStatus.textContent = 'Use your browser to copy the selected amount.';
+  }
+});
+walletDonation.addEventListener('submit', (event) => {
+  event.preventDefault();
+  const units = donationUnits();
+  if (units === null) {
+    amount.reportValidity();
+    return;
+  }
+  const { tokenContract, chainId } = walletDonation.dataset;
+  walletStatus.textContent = 'If your wallet did not open, follow the manual transfer instructions below.';
+  const uri = `ethereum:pay-${tokenContract}@${chainId}/transfer?address=${recipientAddress}&uint256=${units}`;
+  window.open(uri, '_blank', 'noopener,noreferrer');
 });
 
-updatePurpose();
+refreshAmount();
 copyWallet.hidden = false;
-walletPayment.hidden = false;
+walletDonation.hidden = false;

@@ -2,13 +2,13 @@ use anyhow::{bail, Result};
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use serde_json::{json, Value};
 use sonjoo::{
-    config, crawl_store,
+    config, crawl_store, donation,
     engine::{self, AuditOptions},
     reports, server,
     storage::{self, Store},
 };
 use std::{
-    io::{self, Write},
+    io::{self, IsTerminal, Write},
     path::{Path, PathBuf},
     sync::{atomic::AtomicBool, Arc},
 };
@@ -16,7 +16,7 @@ use std::{
 #[command(
     name = env!("CARGO_PKG_NAME"),
     version,
-    about = "Sonjoo — local website auditing",
+    about = "Sonjoo — free, open-source website auditing",
     arg_required_else_help = true
 )]
 struct Cli {
@@ -133,6 +133,8 @@ enum Commands {
     },
     /// Run an SEO audit on a URL
     Audit(AuditArgs),
+    /// Show how to make an optional donation to Sonjoo
+    Donate,
     /// Run the loopback web dashboard
     Serve {
         #[arg(short = 'p', long, default_value_t = 7360)]
@@ -581,10 +583,35 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
                 if format == "console" { None } else { output },
                 true,
             )?;
+            if format == "console"
+                && code == 0
+                && result["completionState"]
+                    .as_str()
+                    .is_none_or(|state| state == "completed")
+                && io::stdout().is_terminal()
+            {
+                println!("\nIf Sonjoo saved you audit time or helped you prioritize valuable fixes,\nrun sonjoo donate to see how to support its development. Even 1 USDT matters.");
+            }
             if let Some(reason) = result["gate"]["reason"].as_str().filter(|s| !s.is_empty()) {
                 eprintln!("Exit 1: {reason}");
             }
             Ok(code)
+        }
+        Commands::Donate => {
+            println!(
+                "Support Sonjoo\n\n\
+                 Sonjoo is free and open source. Donations are optional. Even 1 USDT matters.\n\n\
+                 1. Select USDT (ERC-20) on Ethereum Mainnet (chain ID {}).\n\
+                 2. Send any positive amount to the recipient below.\n\
+                 3. Review the token, network, address, and amount in your wallet before confirming.\n\n\
+                 Ethereum network fees are paid in ETH.\n\n\
+                 Recipient: {}\n\
+                 USDT token contract: {}",
+                donation::ETHEREUM_MAINNET_CHAIN_ID,
+                donation::RECIPIENT,
+                donation::USDT_CONTRACT
+            );
+            Ok(0)
         }
         Commands::Crawl {
             url,

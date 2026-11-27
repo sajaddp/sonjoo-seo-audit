@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { once } from 'node:events';
 import { readFile } from 'node:fs/promises';
 import { chromium } from 'playwright';
 
@@ -18,6 +19,26 @@ try {
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
   page.setDefaultTimeout(15000);
+  const auditSupport = page.locator('#report-support');
+
+  async function checkAuditSupport() {
+    await auditSupport.waitFor();
+    assert(await page.getByRole('complementary', { name: 'Voluntary support' }).isVisible());
+    const invitation = auditSupport.getByRole('link', { name: 'Make a voluntary donation' });
+    assert.equal(await invitation.getAttribute('href'), '/donate');
+    const message = await auditSupport.innerText();
+    assert.match(message, /\btime\b/i);
+    assert.match(message, /\b(?:teams?|clients?|work|business)\b/i);
+    assert(await auditSupport.evaluate((element) => {
+      const score = document.getElementById('score');
+      return (score.compareDocumentPosition(element) & Node.DOCUMENT_POSITION_FOLLOWING)
+        && ['static', 'relative'].includes(getComputedStyle(element).position)
+        && !element.closest('dialog, [role="dialog"], [aria-modal="true"], [aria-live]')
+        && !element.contains(document.activeElement);
+    }));
+    assert(await page.getByRole('link', { name: 'Audit again' }).isVisible());
+    assert(await page.getByText('Export report', { exact: true }).isVisible());
+  }
 
   async function audit(save, address = target, question = '', limit = 1) {
     await page.getByRole('link', { name: 'New audit' }).click();
@@ -41,6 +62,7 @@ try {
   }
 
   await page.goto(base);
+  assert(await auditSupport.isHidden());
   assert.equal(await page.title(), 'Sonjoo — Free SEO Audit');
   assert.equal(await page.locator('.brand img').evaluate(async (mark) => {
     await mark.decode();
@@ -74,6 +96,7 @@ try {
   await websiteAddressField.press('Enter');
   await feedback.filter({ hasText: 'The example website could not be reached.' }).waitFor();
   assert.equal(await websiteAddressField.getAttribute('aria-invalid'), null);
+  assert(await auditSupport.isHidden());
 
   await websiteAddressField.fill(new URL('/novice-missing-page', target).href);
   await advanced.locator('summary').click();
@@ -98,6 +121,7 @@ try {
   await page.getByRole('status').filter({ hasText: 'Audit cancelled. You can run another audit.' }).waitFor();
   assert(await startAudit.isEnabled());
   assert(await startAudit.evaluate((element) => element === document.activeElement));
+  assert(await auditSupport.isHidden());
   await page.setViewportSize({ width: 320, height: 790 });
 
   const crawlTarget = new URL('/crawl-redirect', target).href;
@@ -108,6 +132,7 @@ try {
   assert.equal(await page.locator('#scope-save').innerText(), 'Temporary unless you save it.');
   await page.getByRole('button', { name: 'Run audit' }).click();
   await page.getByRole('status').filter({ hasText: 'Crawling · 1 page collected' }).waitFor();
+  assert(await auditSupport.isHidden());
   await page.getByRole('status').filter({ hasText: 'Checking pages · 0 of 3 completed' }).waitFor();
   await page.waitForURL('**/runs/*');
   await page.getByRole('heading', { name: 'Audit report' }).waitFor();
@@ -136,6 +161,9 @@ try {
   assert.equal(await page.getByRole('checkbox', { name: 'Save to history' }).isChecked(), false);
 
   const first = await audit(true);
+  await checkAuditSupport();
+  await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
+  assert(await auditSupport.isHidden());
   const exportToggle = page.getByText('Export report', { exact: true });
   await exportToggle.click();
   await page.getByRole('link', { name: 'Offline HTML', exact: true }).focus();
@@ -173,6 +201,7 @@ try {
   await page.reload();
   await page.getByRole('heading', { name: 'Audit report' }).waitFor();
   assert.equal(page.url(), second);
+  assert(await auditSupport.isHidden());
   await page.getByLabel('Status', { exact: true }).selectOption('not-measured');
   assert(await page.locator('.finding').count() > 0);
   assert.equal(await page.locator('.finding .tag:not(.not-measured)').count(), 0);
@@ -185,6 +214,7 @@ try {
   assert.equal(await crawl.isChecked(), false);
 
   await audit(false);
+  await checkAuditSupport();
   const saveRoute = base + '/api' + new URL(page.url()).pathname + '/save';
   await page.route(saveRoute, (route) => route.fulfill({
     status: 500, json: { error: { message: 'Storage is temporarily unavailable.' } },
@@ -205,9 +235,12 @@ try {
   await page.goto(base);
   await page.getByRole('link', { name: 'Open latest report' }).click();
   await page.waitForURL(`**${savedLater}`);
+  await page.getByRole('heading', { name: 'Audit report' }).waitFor();
   assert.equal(new URL(page.url()).pathname, savedLater);
+  assert(await auditSupport.isHidden());
   await page.goto(`${base}/runs/2026-01-01-404404`);
   await page.getByRole('heading', { name: 'Report unavailable' }).waitFor();
+  assert(await auditSupport.isHidden());
   await page.getByRole('link', { name: 'Open saved reports' }).click();
   await page.getByRole('heading', { name: 'Audit history' }).waitFor();
 
@@ -444,6 +477,8 @@ try {
   const listPath = new URL(page.url()).pathname;
   const listApi = base + '/api' + listPath;
   const listReport = (await (await page.request.get(listApi + '/export?format=json')).json()).result;
+  assert.equal(listReport.completionState, 'completed-with-gaps');
+  assert(await auditSupport.isHidden());
   assert.deepEqual(new Set(listReport.coverage.pages), new Set([address('a'), address('redirect'), missing]));
   assert.deepEqual(listReport.extras.crawlIndex.invalidRows.map((row) => row.row), [5]);
   const redirectRow = listReport.extras.crawlIndex.rows.find((row) => row.url === address('redirect'));
@@ -522,42 +557,157 @@ try {
   await schedule.getByText(/Daily · Next run/).waitFor();
   assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 
-  await page.getByRole('link', { name: 'Pay or donate' }).click();
+  await page.getByRole('link', { name: 'Support Sonjoo', exact: true }).click();
   await page.waitForURL('**/donate');
-  await page.getByRole('heading', { name: 'Free for personal and freelance use' }).waitFor();
-  assert.match(await page.locator('.donate-heading').innerText(), /independently in your own name.*Donations are optional/s);
-  assert.equal(await page.getByRole('link', { name: 'Start a free audit' }).getAttribute('href'), '/run');
+  await page.getByRole('heading', { name: 'Support Sonjoo', exact: true }).waitFor();
+  await page.getByRole('heading', { name: 'Even 1 USDT matters', exact: true }).waitFor();
+  await page.evaluate(await readFile(new URL('../../assets/browser/axe.min.js', import.meta.url), 'utf8'));
+  const accessibilityViolations = await page.evaluate(async () => {
+    const { violations } = await window.axe.run({
+      runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'] },
+      resultTypes: ['violations'],
+    });
+    return violations.map(({ id, nodes }) => ({ id, targets: nodes.map(({ target }) => target) }));
+  });
+  assert.deepEqual(accessibilityViolations, []);
+  assert.equal(await page.getByRole('link', { name: 'Run an audit' }).getAttribute('href'), '/run');
   const moved = await page.request.get(base + '/support', { maxRedirects: 0 });
   assert.equal(moved.status(), 308);
   assert.equal(moved.headers().location, '/donate');
-  assert.match(await page.locator('main').innerText(), /5 to 100 USDT per project/);
-  assert.match(await page.locator('main').innerText(), /no need to send a transaction hash/i);
-  assert.match(await page.locator('main').innerText(), /Ethereum Mainnet/);
-  const recipient = await page.locator('#recipient').textContent();
-  assert.equal(recipient, '0xe933564191F41129993582d52E932b4d14FD60E1');
-  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
-  await page.getByRole('button', { name: 'Copy address' }).click();
+  const donation = page.getByRole('main');
+  assert.match(await donation.innerText(), /free for everyone.*MIT License.*Donations are always optional/i);
+  assert.match(await donation.innerText(), /Ethereum Mainnet/);
+  assert.match(await donation.innerText(), /ERC-20/);
+  assert.match(await donation.innerText(), /network fee/i);
+  assert.doesNotMatch(await donation.innerText(), /per project|payment purpose|business project payment|license key/i);
+  const recipient = '0xe933564191F41129993582d52E932b4d14FD60E1';
+  const tokenContract = '0xdAC17F958D2ee523a2206206994597C13D831ec7';
+  assert.equal((await page.locator('#recipient').textContent()).trim(), recipient);
+
+  const keyboardSkip = page.getByRole('link', { name: 'Skip to content' });
+  await keyboardSkip.press('Enter');
+  assert(await donation.evaluate((element) => element === document.activeElement));
+  const tokenDetails = donation.getByText('USDT token contract', { exact: true });
+  await tokenDetails.press('Enter');
+  assert(await donation.getByText(tokenContract, { exact: true }).isVisible());
+  await tokenDetails.press('Enter');
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(base).origin });
+  const copyAddress = page.getByRole('button', { name: 'Copy address' });
+  await copyAddress.press('Enter');
   await page.getByText('Wallet address copied.').waitFor();
   assert.equal(await page.evaluate(() => navigator.clipboard.readText()), recipient);
+
+  // Capture protocol navigation in headless Chromium. The suite needs no wallet or credentials.
+  const walletNavigation = await context.newCDPSession(page);
+  const walletRequests = [];
+  await walletNavigation.send('Page.enable');
+  walletNavigation.on('Page.windowOpen', ({ url }) => {
+    if (url.startsWith('ethereum:')) walletRequests.push(url);
+  });
+  const closeWalletTab = (opened) => opened.close().catch(() => {});
+  context.on('page', closeWalletTab);
   const amount = page.getByLabel('Amount in USDT');
-  for (const [value, valid] of [
-    ['4.99', false], ['5', true], ['12.345678', true], ['100', true], ['100.01', false],
-    ['۴٫۹۹', false], ['۵', true], ['٩٩٫٩٩٩٩٩٩', true], ['۱۰۰٫۰۱', false],
-  ]) {
-    await amount.fill(value);
-    assert.equal(await amount.evaluate((input) => input.validity.valid), valid, value);
+  const preset = (value) => page.getByRole('radio', { name: `${value} USDT`, exact: true });
+  const custom = page.getByRole('radio', { name: 'Custom', exact: true });
+  assert.equal(await page.getByRole('radio').count(), 6);
+  assert(await preset(10).isChecked());
+  assert.equal(await amount.inputValue(), '10');
+  assert.equal(await amount.getAttribute('inputmode'), 'decimal');
+  assert.equal(await amount.getAttribute('maxlength'), null);
+  await preset(10).press('ArrowRight');
+  assert(await preset(25).isChecked());
+  for (const value of [5, 10, 25, 50, 100]) {
+    await preset(value).check();
+    assert.equal(await amount.inputValue(), String(value));
+    assert(await amount.evaluate((input) => input.validity.valid));
   }
-  const purpose = page.getByLabel('Payment purpose');
-  await purpose.selectOption('donation');
-  for (const [value, valid] of [['0', false], ['0.0000001', false], ['0.000001', true], ['0.5', true], ['110', true]]) {
+  await custom.press('Space');
+  assert(await custom.isChecked());
+  assert.equal(await amount.inputValue(), '');
+  for (const value of ['1', '0.000001', '12.345678', '100.01', '12345678901234567890.123456', '۱٫۲۵', '٩٩٫٩٩٩٩٩٩']) {
     await amount.fill(value);
-    assert.equal(await amount.evaluate((input) => input.validity.valid), valid, value);
+    assert(await amount.evaluate((input) => input.validity.valid), value);
+    assert(await custom.isChecked());
   }
-  await purpose.selectOption('project');
-  assert.equal(await amount.evaluate((input) => input.validity.valid), false);
-  assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  const uint256Max = (1n << 256n) - 1n;
+  const asUsdt = (units) => `${units / 1_000_000n}.${String(units % 1_000_000n).padStart(6, '0')}`;
+  await amount.fill(asUsdt(uint256Max));
+  assert(await amount.evaluate((input) => input.validity.valid));
+  await amount.fill('000000000000000000000000000000000000000000000000000000000000000000000000000000000001');
+  assert(await amount.evaluate((input) => input.validity.valid));
+  assert.deepEqual(walletRequests, []);
+
+  for (const value of ['', '0', '-1', '0.0000001', '1e2', '1.2.3', asUsdt(uint256Max + 1n)]) {
+    await amount.fill(value);
+    await page.getByRole('button', { name: 'Open wallet' }).press('Enter');
+    assert(!await amount.evaluate((input) => input.validity.valid), value);
+    assert(await amount.evaluate((input) => document.activeElement === input), value);
+    assert.equal(await amount.getAttribute('aria-invalid'), 'true', value);
+  }
+  await page.getByRole('status').filter({ hasText: /ERC-20 limit/ }).waitFor();
+  await amount.fill('۰۰۱٫۲۵۰۰۰۰');
+  assert.equal(await amount.getAttribute('aria-invalid'), null);
+  await page.getByRole('button', { name: 'Copy amount' }).press('Enter');
+  await page.getByRole('status').filter({ hasText: 'Donation amount copied.' }).waitFor();
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), '1.25');
+  assert.deepEqual(walletRequests, []);
+
+  const expectedUri = (units) => `ethereum:pay-${tokenContract}@1/transfer?address=${recipient}&uint256=${units}`;
+  async function checkWalletHandoff(units) {
+    const before = walletRequests.length;
+    const [navigation] = await Promise.all([
+      once(walletNavigation, 'Page.windowOpen', { signal: AbortSignal.timeout(10000) }),
+      page.getByRole('button', { name: 'Open wallet' }).press('Enter'),
+    ]);
+    await page.getByRole('status').filter({ hasText: /If your wallet did not open/i }).waitFor();
+    assert.equal(navigation[0].url, expectedUri(units));
+    assert.equal(navigation[0].userGesture, true);
+    assert.deepEqual(walletRequests.slice(before), [expectedUri(units)]);
+    assert.equal(new URL(page.url()).pathname, '/donate');
+    assert(await page.getByRole('heading', { name: 'Send from your wallet' }).isVisible());
+  }
+  await preset(10).check();
+  await checkWalletHandoff('10000000');
+  await amount.fill('1');
+  assert(await custom.isChecked());
+  await checkWalletHandoff('1000000');
+  await amount.fill('12345678901234567890.123456');
+  await checkWalletHandoff('12345678901234567890123456');
+  await walletNavigation.detach();
+  context.off('page', closeWalletTab);
+
+  await page.evaluate(() => {
+    Object.defineProperty(navigator.clipboard, 'writeText', {
+      value: () => Promise.reject(new DOMException('Clipboard unavailable', 'NotAllowedError')),
+    });
+  });
+  await copyAddress.press('Enter');
+  await page.getByRole('status').filter({ hasText: 'Use your browser to copy the selected address.' }).waitFor();
+  assert.equal(await page.evaluate(() => window.getSelection().toString()), recipient);
+
+  for (const width of [320, 768, 1280]) {
+    await page.setViewportSize({ width, height: 850 });
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `Donation page overflows at ${width}px`);
+    const controlsFit = await donation.locator('button, input, label, #recipient').evaluateAll((controls) =>
+      controls.filter((control) => control.getClientRects().length).every((control) => {
+        const bounds = control.getBoundingClientRect();
+        return bounds.left >= 0 && bounds.right <= innerWidth;
+      }));
+    assert(controlsFit, `Donation controls fit at ${width}px`);
+  }
+
+  const noScript = await browser.newContext({ javaScriptEnabled: false, viewport: { width: 320, height: 790 } });
+  try {
+    const manual = await noScript.newPage();
+    await manual.goto(`${base}/donate`);
+    assert.equal((await manual.locator('#recipient').innerText()).trim(), recipient);
+    assert.match(await manual.getByRole('main').innerText(), /Ethereum Mainnet/);
+    assert(await manual.getByRole('button', { name: 'Open wallet' }).isHidden());
+  } finally {
+    await noScript.close();
+  }
   assert.deepEqual(errors, []);
-  console.log('Dashboard: reports, Crawl Explorer, comparisons, and crawl schedule controls passed at 320 px.');
+  console.log('Dashboard reports, crawl workflows, and voluntary donation checks passed.');
 } finally {
   try {
     await context?.close();

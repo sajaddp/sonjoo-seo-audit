@@ -123,6 +123,18 @@ function runPath(id) {
   return `/api/runs/${encodeURIComponent(id)}`;
 }
 
+const completedReportKey = 'sonjoo-completed-report';
+
+function takeCompletedReport(path) {
+  try {
+    if (sessionStorage.getItem(completedReportKey) !== path) return false;
+    sessionStorage.removeItem(completedReportKey);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 async function watchRun(id) {
   if (tracking) return;
   tracking = true;
@@ -136,6 +148,13 @@ async function watchRun(id) {
         const path = run.auditId
           ? `/audits/${encodeURIComponent(run.auditId)}`
           : `/runs/${encodeURIComponent(id)}`;
+        if (run.source !== 'schedule') {
+          try {
+            sessionStorage.setItem(completedReportKey, path);
+          } catch {
+            // The report is available when browser storage is blocked.
+          }
+        }
         location.assign(path);
         return;
       }
@@ -1080,6 +1099,7 @@ async function initialize() {
   }
   const match = path.match(/^\/(audits|runs)\/([a-z0-9-]+)\/?$/);
   if (match) {
+    const justCompleted = takeCompletedReport(path);
     const retained = match[1] === 'runs';
     const base = `/api/${match[1]}/${match[2]}`;
     const loading = byId('route-status');
@@ -1092,6 +1112,9 @@ async function initialize() {
       ]);
       categoryNames = new Map((info?.categories ?? []).map(({ id, name }) => [id, name]));
       showReport(detail, base, retained);
+      if (justCompleted && detail.result.completionState !== 'completed-with-gaps' && !detail.saveFailed) {
+        byId('report-support').hidden = false;
+      }
     } catch (failure) {
       document.title = 'Report unavailable — Sonjoo';
       byId('unavailable-message').textContent = failure.status === 404
@@ -1151,4 +1174,7 @@ async function initialize() {
     }
   }
 }
+window.addEventListener('pageshow', (event) => {
+  if (event.persisted) byId('report-support').hidden = true;
+});
 initialize().catch((failure) => error(failure.message));

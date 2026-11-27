@@ -2,7 +2,7 @@
 
 Sonjoo is a local website crawler and technical SEO audit tool. It shows which URLs are affected, the evidence behind each finding, and what to fix first. Use it to audit a single page, crawl internal links, or check a list of URLs. It also checks signals relevant to answer engine optimization (AEO) and generative engine optimization (GEO).
 
-Run Sonjoo from a browser dashboard or the command line. Audits run on your machine, with no Sonjoo account or third-party API key required. Personal and independent freelance projects are free. Business use is covered by the [Sonjoo Use License](LICENSE).
+Run Sonjoo from a browser dashboard or the command line. Audits run on your machine and require no Sonjoo account or third-party API key. Every feature is free for individuals, freelancers, agencies, and businesses.
 
 ## What Sonjoo checks
 
@@ -107,8 +107,8 @@ See the [development guide](docs/DEVELOPMENT.md) for Rust and browser checks and
 
 ## License and support
 
-Personal projects and freelance projects taken on independently by individuals in their own name are free. Companies and other businesses choose **5 to 100 USDT per project**, with one payment covering repeat audits for that project. There is no need to send a transaction hash. Anyone can make a voluntary donation of any amount. Payments and donations use the same wallet on Ethereum Mainnet (ERC-20).
+Sonjoo is free and open source under the MIT License. Third-party components retain their own licenses and notices. [MIT License](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md)
 
-[Pay or donate in USDT](SUPPORT.md) · [Sonjoo Use License](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md)
+If Sonjoo saves you time on audits or helps you prioritize valuable fixes, you can support its development with an optional donation in USDT on Ethereum Mainnet (ERC-20). Even 1 USDT matters. Run `sonjoo donate` for terminal instructions. To check the transfer details, review and close the preview in your wallet. [Donation instructions](SUPPORT.md)
 
 [Created by Sajad Dehshiri](https://sajaddehshiri.ir/)

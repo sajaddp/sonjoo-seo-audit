@@ -1,7 +1,8 @@
 # Third-party notices
 
-The Sonjoo Use License applies to Sonjoo contributions as defined in
-[LICENSE](LICENSE). The following notices accompany separate material.
+Sonjoo-owned contributions are available under the [MIT License](LICENSE).
+Upstream and third-party materials retain their original licenses and
+copyright notices.
 
 | Material | Terms |
 | --- | --- |

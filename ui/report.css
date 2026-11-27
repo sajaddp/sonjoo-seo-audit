@@ -12,6 +12,9 @@
 #score { display: block; font: 690 clamp(2.4rem,4vw,3.8rem)/1.08 var(--display); color: var(--color-gold); }
 .result-totals { align-self: center; padding: 18px clamp(14px, 2.5vw, 32px); }
 .result-totals .coverage { margin: 14px 0 0; }
+.report-support { margin-block: 12px; color: var(--color-muted); font-size: .88rem; }
+.report-support p { margin: 0; }
+.report-support a { text-decoration: underline; text-underline-offset: .18em; }
 .measurement { margin-block-start: 20px; }
 .measurement-strip {
   display: flex;

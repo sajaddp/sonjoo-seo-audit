@@ -2,13 +2,15 @@
 //! social/share-image, eeat and geo tests at the pinned reference commit.
 use serde_json::{json, Value};
 use sonjoo::{context::Context, rules::group2};
-fn local_context(url: &str, html: &str, rule_id: &str) -> Context {
+
+fn context_for(url: &str, html: &str, rule_id: &str) -> Context {
     let mut context = Context::from_html(url, html);
     context.active_rule_ids = Some([rule_id.to_owned()].into_iter().collect());
     context
 }
+
 fn result(html: &str, id: &str) -> Value {
-    group2::run(&local_context("https://example.com/page", html, id))
+    group2::run(&context_for("https://example.com/page", html, id))
         .into_iter()
         .find(|v| v["ruleId"] == id)
         .unwrap_or_else(|| panic!("Missing {id}"))
@@ -133,7 +135,7 @@ fn legal_tracking_without_consent_warns() {
 }
 #[test]
 fn ai_policy_training_opt_out_does_not_penalize() {
-    let mut ctx = local_context(
+    let mut ctx = context_for(
         "https://example.com/",
         "<main><h1>Heading</h1></main>",
         "geo-content-signals",
@@ -155,7 +157,7 @@ fn matches_pinned_reference_rule_goldens() {
     let mut failures = vec![];
     for case in fixture["cases"].as_array().unwrap() {
         let id = case["id"].as_str().unwrap();
-        let mut ctx = local_context(
+        let mut ctx = context_for(
             case["url"].as_str().unwrap(),
             case["html"].as_str().unwrap(),
             id,
