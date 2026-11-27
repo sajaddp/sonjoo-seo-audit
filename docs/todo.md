@@ -14,10 +14,12 @@
   each binary can start the dashboard on a clean system without a Rust toolchain.
 - [ ] Add a desktop launcher that opens the local dashboard and manages the
   Sonjoo process. Keep audit history shared with the CLI.
-- [ ] Document configuration, exports, CI gates, the local HTTP API, and
-  troubleshooting with runnable examples. Identify supported Rust library
-  entry points and show how to run an audit and read findings from JavaScript
-  or TypeScript through the local API.
+- [ ] Complete the CLI and local HTTP API documentation with runnable examples
+  for configuration, exports, CI gates, and troubleshooting. Identify
+  supported Rust library entry points and show how to run an audit and read
+  findings from JavaScript or TypeScript through the local API.
+- [ ] Prepare the GitHub Pages documentation site and verify it locally before
+  the repository becomes public. Publish the site once the repository is public.
 - [ ] Write a shared Sonjoo audit workflow for agent skills. Cover starting an
   audit with the CLI or MCP, interpreting coverage, and citing findings with
   affected URLs and evidence.
