@@ -319,8 +319,12 @@ commands. Use an ignored Rust integration-test target and an explicit
 benchmark profile selected by a test-only environment variable.
 
 ```sh
-# Fast fixture and benchmark-harness correctness smoke
+# Fast 100-page Rust smoke test and page-budget checks
 cargo test --locked --test crawl_benchmark
+
+# Also exercise the benchmark fixture, oracle and worker harness
+SONJOO_BENCH_FIXTURE_SMOKE=1 \
+  cargo test --locked --test crawl_benchmark smoke -- --exact
 
 # Release-mode 1,000-page baseline (HTML)
 SONJOO_BENCH_PROFILE=baseline \
@@ -351,7 +355,10 @@ python3 scripts/compare_crawl_benchmarks.py \
 Define the profile-to-scenario mapping explicitly. The ignored target must
 accept exactly `baseline`, `scale`, `rendered` and `recovery`; require an
 explicit profile and reject any unknown profile. The normal smoke test
-uses the 100-page fixture. Apply the 10,000-page hard limit to all profiles.
+uses a 100-page Rust fixture. The benchmark fixture smoke, release profiles
+and comparison tool use Python 3 and its standard library. The standard
+Cargo test command and installed Sonjoo binary work without Python.
+Apply the 10,000-page hard limit to all profiles.
 Allow an optional `SONJOO_BENCH_OUTPUT` directory, defaulting to a unique
 run directory under `target/crawl-benchmark/`.
 
@@ -385,10 +392,11 @@ do not weaken tests to make a build pass.
 
 ## 11. CI and release integration
 
-Keep existing format, Clippy, unit, integration and Chromium checks.
-Run only lightweight generator/oracle and small-crawl smoke cases as part
-of the normal mandatory Rust test workflow. Keep heavyweight benchmark
-tests explicitly ignored by default.
+Keep existing format, Clippy, unit, integration and Chromium checks. Run
+the small Rust crawl in the normal test suite and set
+`SONJOO_BENCH_FIXTURE_SMOKE=1` in CI to also exercise the lightweight
+benchmark generator and oracle. Keep heavyweight benchmark tests explicitly
+ignored by default.
 
 Provide a separate opt-in GitHub Actions benchmark workflow with selectable
 profiles, bounded timeouts, isolated storage and uploaded JSON/Markdown

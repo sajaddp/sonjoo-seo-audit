@@ -38,8 +38,11 @@ production-default workload keeps its actual 100 ms/200 ms delays and
 per-host concurrency of 2. External link probes are disabled. Local rule
 probes and asset traffic are counted separately from terminal records.
 
-Normal Rust tests run only the small healthy and mixed workloads and verify
-fixture, oracle, cleanup and budget boundaries. `SONJOO_BENCH_OUTPUT` must
-refer to an empty directory. With no override the ignored runs publish under
-`target/crawl-benchmark/`. The output contains diagnostics and raw sample
-measurements rather than committed generated HTML or audit exports.
+Normal Rust tests check a small Rust-only crawl and the page-budget limits.
+CI uses `SONJOO_BENCH_FIXTURE_SMOKE=1` to also verify the healthy and mixed
+workloads, fixture oracle and cleanup. This fixture smoke and the opt-in
+benchmark profiles use Python 3 and its standard library.
+`SONJOO_BENCH_OUTPUT` must refer to an empty directory. With no override
+the ignored runs publish under `target/crawl-benchmark/`. The output contains
+diagnostics and raw sample measurements. Generated HTML and audit exports
+stay in the local run directories.

@@ -1,5 +1,9 @@
 //! Opt-in production benchmark. The Python driver owns fixture and worker processes.
+#[allow(dead_code)] // The transport suite uses the other fixture request fields.
+mod network_support;
+
 use anyhow::{bail, ensure, Context as _, Result};
+use network_support::{Response, Server};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use sonjoo::{config, crawl_store, engine, reports};
@@ -439,7 +443,56 @@ fn driver(profile: &str) -> Result<()> {
 
 #[test]
 fn smoke() -> Result<()> {
-    driver("smoke")
+    const PAGES: usize = 100;
+    let paths = (1..PAGES)
+        .map(|index| format!("/page/{index}"))
+        .collect::<BTreeSet<_>>();
+    let links = paths
+        .iter()
+        .map(|path| format!("<a href='{path}'>Page</a>"))
+        .collect::<String>();
+    let mut expected = paths.clone();
+    expected.insert("/".to_owned());
+    let site = Server::new(move |request| match request.path.as_str() {
+        "/" => Response::html(format!("<!doctype html><title>Home</title>{links}")),
+        "/robots.txt" => Response::new(200, "User-agent: *\n").header("Content-Type", "text/plain"),
+        path if paths.contains(path) => {
+            Response::html("<!doctype html><title>Page</title><a href='/'>Home</a>")
+        }
+        _ => Response::new(404, ""),
+    });
+    let worker = Worker {
+        origin: site.url(""),
+        pages: PAGES,
+        concurrency: 3,
+        scenario: "healthy".into(),
+        policy: "local-throughput".into(),
+        mode: "collection".into(),
+        journal_id: None,
+    };
+    let collected = engine::collect_pages_configured(
+        &worker.options()?,
+        &worker.settings(),
+        Arc::new(AtomicBool::new(false)),
+        |_| {},
+    )?;
+    assert_eq!(collected.attempted, PAGES);
+    assert_eq!(collected.failures, 0);
+    assert_eq!(collected.page_records.len(), PAGES);
+    for record in collected.page_records {
+        assert_eq!(record["statusCode"], 200, "{record}");
+        let path = path(record["url"].as_str().context("missing record URL")?)?;
+        assert!(
+            expected.remove(&path),
+            "unexpected or duplicate path: {path}"
+        );
+    }
+    assert!(expected.is_empty(), "missing paths: {expected:?}");
+
+    if env::var("SONJOO_BENCH_FIXTURE_SMOKE").as_deref() == Ok("1") {
+        driver("smoke")?;
+    }
+    Ok(())
 }
 
 #[test]
