@@ -1,0 +1,2782 @@
+{
+  "version": 1,
+  "category": "mobile",
+  "contracts": [
+    {
+      "rule_id": "mobile-parity-content",
+      "behavior": "Compare desktop and mobile render evidence for primary body text.",
+      "page_types": "HTML pages",
+      "prerequisites": "Successful desktop and mobile Chromium documents.",
+      "kinds": [
+        "heuristic",
+        "conditional"
+      ],
+      "sources": [
+        {
+          "url": "https://developers.google.com/search/docs/crawling-indexing/mobile/mobile-sites-mobile-first-indexing",
+          "section": "Make sure that your mobile site has the same content and metadata as your desktop site",
+          "reviewed": "2026-11-26",
+          "basis": "recommendation"
+        }
+      ],
+      "evidence": "Paired values for primary body text.",
+      "required_modes": [
+        "browser",
+        "context"
+      ],
+      "policy": "Compare Unicode word counts when the desktop render has at least 100 words. Below minimum, mark not applicable. Mobile/desktop ratios below 0.5 fail, below 0.8 warn and otherwise pass.",
+      "binary_defect_statuses": [
+        "warn",
+        "fail"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "fail"
+          ]
+        },
+        "boundary": {
+          "outcomes": [
+            "fail",
+            "pass",
+            "warn",
+            "not-measured"
+          ]
+        },
+        "not-applicable": {
+          "exemption": "The below-minimum desktop sample scope is explicitly tested in the numeric boundary cases."
+        },
+        "unavailable": {
+          "outcomes": [
+            "not-measured"
+          ]
+        }
+      },
+      "review": {
+        "content_digest": "978a4dd9e3d09753d9f1e47f8063ed40ef25cb87089564f20ad42e9969d8fe21",
+        "reviewer": "Technical contract reviewer",
+        "date": "2026-11-26",
+        "note": "Chromium checks actual user-agent-dependent changes to page content. Source word counts independently bracket reduced content ratios and the low-sample unmeasured state.",
+        "case_ids": [
+          "mobile-parity-content.both-user-agents-retain-copy",
+          "mobile-parity-content.desktop-minimum-100-words",
+          "mobile-parity-content.desktop-minimum-101-words",
+          "mobile-parity-content.desktop-minimum-99-words",
+          "mobile-parity-content.desktop-only-mobile-evidence-missing",
+          "mobile-parity-content.mobile-removes-copy",
+          "mobile-parity-content.render-disabled",
+          "mobile-parity-content.unicode-mobile-49-of-100",
+          "mobile-parity-content.unicode-mobile-50-of-100",
+          "mobile-parity-content.unicode-mobile-51-of-100",
+          "mobile-parity-content.unicode-mobile-79-of-100",
+          "mobile-parity-content.unicode-mobile-80-of-100",
+          "mobile-parity-content.unicode-mobile-81-of-100"
+        ]
+      }
+    },
+    {
+      "rule_id": "mobile-parity-title",
+      "behavior": "Compare desktop and mobile render evidence for title and description.",
+      "page_types": "HTML pages",
+      "prerequisites": "Successful desktop and mobile Chromium documents.",
+      "kinds": [
+        "heuristic",
+        "conditional"
+      ],
+      "sources": [
+        {
+          "url": "https://developers.google.com/search/docs/crawling-indexing/mobile/mobile-sites-mobile-first-indexing",
+          "section": "Make sure that your mobile site has the same content and metadata as your desktop site",
+          "reviewed": "2026-11-26",
+          "basis": "recommendation"
+        }
+      ],
+      "evidence": "Paired values for title and description.",
+      "required_modes": [
+        "browser",
+        "context"
+      ],
+      "policy": "Title mismatch fails; description-only mismatch warns.",
+      "binary_defect_statuses": [
+        "warn",
+        "fail"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "fail",
+            "warn"
+          ]
+        },
+        "boundary": {
+          "outcomes": [
+            "fail"
+          ]
+        },
+        "not-applicable": {
+          "exemption": "Two available render snapshots can be compared even if either omits metadata."
+        },
+        "unavailable": {
+          "outcomes": [
+            "not-measured"
+          ]
+        }
+      },
+      "review": {
+        "content_digest": "39e0399f20ad50d5207ef2338bd5a802b47c72e5cf9637dec2c32bedea2de151",
+        "reviewer": "Technical contract reviewer",
+        "date": "2026-11-26",
+        "note": "Actual paired renders distinguish unchanged title, modification, and description-only effects. MathML and HTML namespace handling is checked with browser DOM evidence.",
+        "case_ids": [
+          "mobile-parity-title.both-user-agents-agree",
+          "mobile-parity-title.desktop-only-mobile-evidence-missing",
+          "mobile-parity-title.mobile-description-only",
+          "mobile-parity-title.mobile-formula-title-is-not-document-title",
+          "mobile-parity-title.mobile-removes-or-changes-signal",
+          "mobile-parity-title.render-disabled"
+        ]
+      }
+    },
+    {
+      "rule_id": "mobile-parity-canonical",
+      "behavior": "Compare desktop and mobile render evidence for canonical annotation.",
+      "page_types": "HTML pages",
+      "prerequisites": "Successful desktop and mobile Chromium documents.",
+      "kinds": [
+        "heuristic",
+        "conditional"
+      ],
+      "sources": [
+        {
+          "url": "https://developers.google.com/search/docs/crawling-indexing/mobile/mobile-sites-mobile-first-indexing",
+          "section": "Make sure that your mobile site has the same content and metadata as your desktop site",
+          "reviewed": "2026-11-26",
+          "basis": "recommendation"
+        }
+      ],
+      "evidence": "Paired values for canonical annotation.",
+      "required_modes": [
+        "browser",
+        "context"
+      ],
+      "policy": "A changed canonical declaration fails.",
+      "binary_defect_statuses": [
+        "fail"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "fail"
+          ]
+        },
+        "boundary": {
+          "exemption": "This contract tests a discrete attribute, structure or signal; there is no numeric cutoff."
+        },
+        "not-applicable": {
+          "exemption": "Two available render snapshots can be compared even if either omits the annotation."
+        },
+        "unavailable": {
+          "outcomes": [
+            "not-measured"
+          ]
+        }
+      },
+      "review": {
+        "content_digest": "34fcc95834b7084ad4be6c14bb323ccb8fa5ff36e514eeb48fd9d3434e1c2466",
+        "reviewer": "Technical contract reviewer",
+        "date": "2026-11-26",
+        "note": "The local render comparison observes a canonical declaration pointing to a different path under mobile conditions. The result is annotation parity evidence rather than indexing behavior.",
+        "case_ids": [
+          "mobile-parity-canonical.both-user-agents-agree",
+          "mobile-parity-canonical.desktop-only-mobile-evidence-missing",
+          "mobile-parity-canonical.mobile-removes-or-changes-signal",
+          "mobile-parity-canonical.render-disabled"
+        ]
+      }
+    },
+    {
+      "rule_id": "mobile-parity-structured-data",
+      "behavior": "Compare desktop and mobile render evidence for JSON-LD blocks.",
+      "page_types": "HTML pages",
+      "prerequisites": "Successful desktop and mobile Chromium documents.",
+      "kinds": [
+        "heuristic",
+        "conditional"
+      ],
+      "sources": [
+        {
+          "url": "https://developers.google.com/search/docs/crawling-indexing/mobile/mobile-sites-mobile-first-indexing",
+          "section": "Make sure that your mobile site has the same content and metadata as your desktop site",
+          "reviewed": "2026-11-26",
+          "basis": "recommendation"
+        }
+      ],
+      "evidence": "Paired values for JSON-LD blocks.",
+      "required_modes": [
+        "browser",
+        "context"
+      ],
+      "policy": "Detect a smaller number of blocks on mobile. Matching counts alone do not certify semantic parity.",
+      "binary_defect_statuses": [
+        "fail"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "fail"
+          ]
+        },
+        "boundary": {
+          "exemption": "This contract tests a discrete attribute, structure or signal; there is no numeric cutoff."
+        },
+        "not-applicable": {
+          "exemption": "A pair of rendered documents with no structured blocks establishes the zero-count state."
+        },
+        "unavailable": {
+          "outcomes": [
+            "not-measured"
+          ]
+        }
+      },
+      "review": {
+        "content_digest": "a4aa2f4e9501c64f94b2c28a9526d4a83948fe5086a19fed50201cccdf299bcd",
+        "reviewer": "Technical contract reviewer",
+        "date": "2026-11-26",
+        "note": "Mobile-first guidance supports checking the presence of structured data on mobile. Exact observed block counts demonstrate loss without claiming semantic validation.",
+        "case_ids": [
+          "mobile-parity-structured-data.both-user-agents-agree",
+          "mobile-parity-structured-data.desktop-only-mobile-evidence-missing",
+          "mobile-parity-structured-data.mobile-removes-or-changes-signal",
+          "mobile-parity-structured-data.render-disabled"
+        ]
+      }
+    },
+    {
+      "rule_id": "mobile-parity-links",
+      "behavior": "Compare desktop and mobile render evidence for discoverable anchors.",
+      "page_types": "HTML pages",
+      "prerequisites": "Successful desktop and mobile Chromium documents.",
+      "kinds": [
+        "heuristic",
+        "conditional"
+      ],
+      "sources": [
+        {
+          "url": "https://developers.google.com/search/docs/crawling-indexing/mobile/mobile-sites-mobile-first-indexing",
+          "section": "Make sure that your mobile site has the same content and metadata as your desktop site",
+          "reviewed": "2026-11-26",
+          "basis": "recommendation"
+        }
+      ],
+      "evidence": "Paired values for discoverable anchors.",
+      "required_modes": [
+        "browser",
+        "context"
+      ],
+      "policy": "Compare discoverable anchors when the desktop render exposes at least ten links. Below minimum, mark not applicable. A mobile/desktop ratio below 0.5 warns.",
+      "binary_defect_statuses": [
+        "warn"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "warn"
+          ]
+        },
+        "boundary": {
+          "outcomes": [
+            "pass",
+            "warn",
+            "not-measured"
+          ]
+        },
+        "not-applicable": {
+          "exemption": "The below-minimum desktop sample scope is explicitly tested in the link-count boundary cases."
+        },
+        "unavailable": {
+          "outcomes": [
+            "not-measured"
+          ]
+        }
+      },
+      "review": {
+        "content_digest": "859979fc231dfc1e62df5ecc36df0add1cafd050fbfbb1cb98d73d1aaebe799d",
+        "reviewer": "Technical contract reviewer",
+        "date": "2026-11-26",
+        "note": "The fixture independently controls desktop and mobile anchor populations. Observations around ten desktop anchors and one-half parity distinguish unmeasured, warning and pass.",
+        "case_ids": [
+          "mobile-parity-links.both-user-agents-agree",
+          "mobile-parity-links.desktop-minimum-10-links",
+          "mobile-parity-links.desktop-minimum-11-links",
+          "mobile-parity-links.desktop-minimum-9-links",
+          "mobile-parity-links.desktop-only-mobile-evidence-missing",
+          "mobile-parity-links.mobile-links-4-of-10",
+          "mobile-parity-links.mobile-links-5-of-10",
+          "mobile-parity-links.mobile-links-6-of-10",
+          "mobile-parity-links.mobile-removes-or-changes-signal",
+          "mobile-parity-links.render-disabled"
+        ]
+      }
+    },
+    {
+      "rule_id": "mobile-viewport-width",
+      "behavior": "Flag a fixed numeric viewport width in place of device-width.",
+      "page_types": "HTML pages",
+      "prerequisites": "HTML must be available.",
+      "kinds": [
+        "heuristic"
+      ],
+      "sources": [
+        {
+          "url": "https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/meta/name/viewport",
+          "section": "width viewport directive",
+          "reviewed": "2026-11-26",
+          "basis": "recommendation"
+        }
+      ],
+      "evidence": "Parsed viewport width.",
+      "required_modes": [
+        "context"
+      ],
+      "policy": "Sonjoo fails explicit fixed widths as a responsive design signal.",
+      "binary_defect_statuses": [
+        "fail"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "fail"
+          ]
+        },
+        "boundary": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "not-applicable": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "unavailable": {
+          "exemption": "The rule evaluates the supplied document or response directly and does not depend on a separate evidence collector."
+        }
+      },
+      "review": {
+        "content_digest": "cdfeed6e4fec0ceaa144c36eaeded859b59aeb16a370ca61ebee7753fc8bb93e",
+        "reviewer": "Technical contract reviewer",
+        "date": "2026-11-26",
+        "note": "The fixture varies width independently from height and treats fixed numeric width as a policy warning signal at fail severity, not a universal browser or indexing rule.",
+        "case_ids": [
+          "mobile-viewport-width.control",
+          "mobile-viewport-width.height-is-not-width",
+          "mobile-viewport-width.missing-viewport-checked-by-core",
+          "mobile-viewport-width.violation"
+        ]
+      }
+    },
+    {
+      "rule_id": "mobile-multiple-viewports",
+      "behavior": "Detect conflicting or repeated viewport metadata tags.",
+      "page_types": "HTML pages",
+      "prerequisites": "HTML must be available.",
+      "kinds": [
+        "heuristic"
+      ],
+      "sources": [
+        {
+          "url": "https://html.spec.whatwg.org/multipage/semantics.html#the-meta-element",
+          "section": "Document metadata syntax",
+          "reviewed": "2026-11-26",
+          "basis": "observation"
+        }
+      ],
+      "evidence": "Count and original viewport declarations.",
+      "required_modes": [
+        "context"
+      ],
+      "policy": "Sonjoo fails more than one viewport tag because duplicate responsive instructions are ambiguous to maintainers.",
+      "binary_defect_statuses": [
+        "fail"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "fail"
+          ]
+        },
+        "boundary": {
+          "exemption": "This contract tests a discrete attribute, structure or signal; there is no numeric cutoff."
+        },
+        "not-applicable": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "unavailable": {
+          "exemption": "The rule evaluates the supplied document or response directly and does not depend on a separate evidence collector."
+        }
+      },
+      "review": {
+        "content_digest": "0d8e8f40c2006ffe1fd26244dfba2401479e5ec7ee8b3398562d48dda507cfb7",
+        "reviewer": "Technical contract reviewer",
+        "date": "2026-11-26",
+        "note": "The case count and exact conflicting content attributes support the duplicated-declaration hygiene check. A missing viewport is assigned to the dedicated presence rule.",
+        "case_ids": [
+          "mobile-multiple-viewports.control",
+          "mobile-multiple-viewports.no-viewports-checked-by-core",
+          "mobile-multiple-viewports.violation"
+        ]
+      }
+    },
+    {
+      "rule_id": "mobile-image-maps",
+      "behavior": "Report coordinate-based image map elements as a review signal for small screens.",
+      "page_types": "HTML pages",
+      "prerequisites": "HTML must be available.",
+      "kinds": [
+        "heuristic"
+      ],
+      "sources": [
+        {
+          "url": "https://html.spec.whatwg.org/multipage/image-maps.html#image-maps",
+          "section": "Coordinate-based client-side image maps",
+          "reviewed": "2026-11-26",
+          "basis": "observation"
+        }
+      ],
+      "evidence": "Counts of maps and areas.",
+      "required_modes": [
+        "context"
+      ],
+      "policy": "Warn when map or area elements are present; the finding does not establish that the map is unusable.",
+      "binary_defect_statuses": [
+        "warn"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "warn"
+          ]
+        },
+        "boundary": {
+          "exemption": "This contract tests a discrete attribute, structure or signal; there is no numeric cutoff."
+        },
+        "not-applicable": {
+          "exemption": "The absence of image-map elements is the ordinary healthy condition for an auditable HTML document."
+        },
+        "unavailable": {
+          "exemption": "The rule evaluates the supplied document or response directly and does not depend on a separate evidence collector."
+        }
+      },
+      "review": {
+        "content_digest": "b0ba808e731124659b576c6943a7a6dd92c8b91fa9e6402dfd7c44b9a310f2cc",
+        "reviewer": "Technical contract reviewer",
+        "date": "2026-11-26",
+        "note": "The original semantic HTML fixture deliberately adds a coordinate area under a map and checks both counts. This static warning does not infer actual difficulty using the map.",
+        "case_ids": [
+          "mobile-image-maps.control",
+          "mobile-image-maps.violation"
+        ]
+      }
+    },
+    {
+      "rule_id": "mobile-viewport-content",
+      "behavior": "Report missing width, non-unit initial scale, or a zoom-out limit in declared viewport metadata.",
+      "page_types": "HTML pages",
+      "prerequisites": "HTML must be available.",
+      "kinds": [
+        "heuristic"
+      ],
+      "sources": [
+        {
+          "url": "https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/meta/name/viewport",
+          "section": "Viewport directives and accessibility",
+          "reviewed": "2026-11-26",
+          "basis": "recommendation"
+        }
+      ],
+      "evidence": "Viewport content and missing or restrictive directive.",
+      "required_modes": [
+        "context"
+      ],
+      "policy": "Sonjoo recommends an explicit width and initial-scale=1 without minimum-scale.",
+      "binary_defect_statuses": [
+        "warn"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "warn"
+          ]
+        },
+        "boundary": {
+          "outcomes": [
+            "pass",
+            "warn"
+          ]
+        },
+        "not-applicable": {
+          "outcomes": [
+            "not-measured"
+          ]
+        },
+        "unavailable": {
+          "exemption": "The rule evaluates the supplied document or response directly and does not depend on a separate evidence collector."
+        }
+      },
+      "review": {
+        "content_digest": "52e9861c8ba153925fd26de582fbb6ac8f351e84dfce1c713b3b94e0d0fd7e64",
+        "reviewer": "Technical contract reviewer",
+        "date": "2026-11-26",
+        "note": "The ordinary width and scale, scale perturbations, explicit zoom constraint, and missing viewport separately exercise the metadata recommendations and scope.",
+        "case_ids": [
+          "mobile-viewport-content.control",
+          "mobile-viewport-content.initial-scale-0-9",
+          "mobile-viewport-content.initial-scale-1",
+          "mobile-viewport-content.initial-scale-1-1",
+          "mobile-viewport-content.minimum-scale-restricts-zoom",
+          "mobile-viewport-content.no-viewport",
+          "mobile-viewport-content.violation"
+        ]
+      }
+    },
+    {
+      "rule_id": "mobile-font-size",
+      "behavior": "Flag small declared text sizes and tight line spacing as static readability signals.",
+      "page_types": "HTML pages",
+      "prerequisites": "HTML must be available.",
+      "kinds": [
+        "heuristic"
+      ],
+      "sources": [
+        {
+          "url": "https://www.w3.org/TR/WCAG22/#text-spacing",
+          "section": "Text spacing is customizable; this lab tests Sonjoo's separate static thresholds.",
+          "reviewed": "2026-11-26",
+          "basis": "recommendation"
+        }
+      ],
+      "evidence": "Small-font and line-height issue counts or static scope note.",
+      "required_modes": [
+        "context"
+      ],
+      "policy": "Inline font size below 16 px warns and below 12 px fails; unitless inline line height below 1.2 warns.",
+      "binary_defect_statuses": [
+        "warn",
+        "fail"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "fail"
+          ]
+        },
+        "boundary": {
+          "outcomes": [
+            "fail",
+            "pass",
+            "warn"
+          ]
+        },
+        "not-applicable": {
+          "exemption": "When no matching inline font or leading style is declared, no static small-text signal was found."
+        },
+        "unavailable": {
+          "exemption": "The rule evaluates the supplied document or response directly and does not depend on a separate evidence collector."
+        }
+      },
+      "review": {
+        "content_digest": "64d5ff3ab43277590a4d31eabf8d9f388f36236433221a6827e435fa097a36c4",
+        "reviewer": "Technical contract reviewer",
+        "date": "2026-11-26",
+        "note": "The exact CSS sizes and unitless spacing controls are Sonjoo readability heuristics. WCAG text-spacing success remains separate from these static measurements.",
+        "case_ids": [
+          "mobile-font-size.boundary-font-11px",
+          "mobile-font-size.boundary-font-12px",
+          "mobile-font-size.boundary-font-13px",
+          "mobile-font-size.boundary-font-15px",
+          "mobile-font-size.boundary-font-16px",
+          "mobile-font-size.boundary-font-17px",
+          "mobile-font-size.defect-font-11px",
+          "mobile-font-size.healthy-font-17px",
+          "mobile-font-size.line-height-1-1",
+          "mobile-font-size.line-height-1-2",
+          "mobile-font-size.line-height-1-3"
+        ]
+      }
+    },
+    {
+      "rule_id": "mobile-horizontal-scroll",
+      "behavior": "Flag fixed-width layout elements that may overflow a small viewport.",
+      "page_types": "HTML pages",
+      "prerequisites": "HTML must be available.",
+      "kinds": [
+        "heuristic"
+      ],
+      "sources": [
+        {
+          "url": "https://www.w3.org/TR/WCAG22/#reflow",
+          "section": "Reflow at a width equivalent to 320 CSS pixels, with exceptions",
+          "reviewed": "2026-11-26",
+          "basis": "recommendation"
+        }
+      ],
+      "evidence": "Potentially overflowing element and literal source width.",
+      "required_modes": [
+        "context"
+      ],
+      "policy": "Sonjoo uses a static >400 px fixed width signal, rather than a computed WCAG conformance decision.",
+      "binary_defect_statuses": [
+        "warn",
+        "fail"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "warn"
+          ]
+        },
+        "boundary": {
+          "outcomes": [
+            "pass",
+            "warn"
+          ]
+        },
+        "not-applicable": {
+          "exemption": "A document without a matching static width declaration is within scope and supplies no overflow-risk signal."
+        },
+        "unavailable": {
+          "exemption": "The rule evaluates the supplied document or response directly and does not depend on a separate evidence collector."
+        }
+      },
+      "review": {
+        "content_digest": "cda029ba10db0c686179592fded2fe541c683de121676226e7a96698a38d9a8b",
+        "reviewer": "Technical contract reviewer",
+        "date": "2026-11-26",
+        "note": "The context controls isolate the 400 px fixed-width threshold. Evidence identifies the element and cause without claiming computed overflow or WCAG conformance.",
+        "case_ids": [
+          "mobile-horizontal-scroll.boundary-fixed-width-399",
+          "mobile-horizontal-scroll.boundary-fixed-width-400",
+          "mobile-horizontal-scroll.boundary-fixed-width-401",
+          "mobile-horizontal-scroll.defect-fixed-width-401",
+          "mobile-horizontal-scroll.healthy-fixed-width-399"
+        ]
+      }
+    },
+    {
+      "rule_id": "mobile-interstitials",
+      "behavior": "Report full-screen fixed elements or popup signals for review.",
+      "page_types": "HTML pages",
+      "prerequisites": "HTML must be available.",
+      "kinds": [
+        "heuristic"
+      ],
+      "sources": [
+        {
+          "url": "https://developers.google.com/search/docs/appearance/avoid-intrusive-interstitials",
+          "section": "Use banners instead of full-page interstitials",
+          "reviewed": "2026-11-26",
+          "basis": "recommendation"
+        }
+      ],
+      "evidence": "Matched overlay style or identifier.",
+      "required_modes": [
+        "context"
+      ],
+      "policy": "Source overlay hints warn. A fixed element positioned at the top and occupying strictly more than half the viewport height fails. Static analysis cannot establish that the overlay actually obscures the content.",
+      "binary_defect_statuses": [
+        "warn",
+        "fail"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "fail",
+            "warn"
+          ]
+        },
+        "boundary": {
+          "outcomes": [
+            "pass",
+            "fail"
+          ]
+        },
+        "not-applicable": {
+          "exemption": "The ordinary no-overlay state is within scope of the static HTML signal inventory."
+        },
+        "unavailable": {
+          "exemption": "The rule evaluates the supplied document or response directly and does not depend on a separate evidence collector."
+        }
+      },
+      "review": {
+        "content_digest": "e32c11ca0ec922482a03aa6a21a8afe4e291e1f751c5bcebf4cb706af6b73974",
+        "reviewer": "Technical contract reviewer",
+        "date": "2026-11-26",
+        "note": "Static controls separately check ordinary layout, potential overlays and critical fixed coverage. The 50 percent boundary is an editorial signal with clear uncertainty.",
+        "case_ids": [
+          "mobile-interstitials.control",
+          "mobile-interstitials.noncritical-overlay-warning",
+          "mobile-interstitials.overlay-height-49vh",
+          "mobile-interstitials.overlay-height-50vh",
+          "mobile-interstitials.overlay-height-51vh",
+          "mobile-interstitials.violation"
+        ]
+      }
+    },
+    {
+      "rule_id": "mobile-separate-urls",
+      "behavior": "Verify that a declared narrow-screen alternate is reachable and names the desktop URL as its canonical.",
+      "page_types": "HTML pages",
+      "prerequisites": "A narrow-screen alternate declaration and reachable same-origin fixture route for measured cases.",
+      "kinds": [
+        "heuristic",
+        "conditional",
+        "advisory"
+      ],
+      "sources": [
+        {
+          "url": "https://developers.google.com/search/docs/crawling-indexing/mobile/mobile-sites-mobile-first-indexing",
+          "section": "Additional best practices for separate URLs",
+          "reviewed": "2026-11-26",
+          "basis": "recommendation"
+        }
+      ],
+      "evidence": "Alternate URL, HTTP status on failure, or canonical mismatch.",
+      "required_modes": [
+        "http",
+        "context"
+      ],
+      "policy": "Only alternate declarations with max-width up to 640px qualify. Warn on missing reciprocal canonical, fail broken local alternates, and do not score unavailable evidence.",
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "fail",
+            "warn"
+          ]
+        },
+        "boundary": {
+          "outcomes": [
+            "not-measured",
+            "pass"
+          ]
+        },
+        "not-applicable": {
+          "outcomes": [
+            "not-measured"
+          ]
+        },
+        "unavailable": {
+          "outcomes": [
+            "not-measured"
+          ]
+        }
+      },
+      "review": {
+        "content_digest": "f2e4f8e72025cb113b41d010d1557f618a8f8bfdfbc8f48758c179d6fd59404a",
+        "reviewer": "Technical contract reviewer",
+        "date": "2026-11-26",
+        "note": "Loopback collection verifies positive and negative relationships, candidate media width boundaries, fetch failure and absent alternate. No indexing or ranking outcome is implied.",
+        "case_ids": [
+          "mobile-separate-urls.alternate-unavailable",
+          "mobile-separate-urls.maximum-width-639",
+          "mobile-separate-urls.maximum-width-640",
+          "mobile-separate-urls.maximum-width-641",
+          "mobile-separate-urls.missing-alternate",
+          "mobile-separate-urls.missing-canonical",
+          "mobile-separate-urls.reciprocal-canonical",
+          "mobile-separate-urls.responsive-page-without-alternate"
+        ]
+      }
+    }
+  ],
+  "fixtures": {
+    "shipping-control": {
+      "route": "/",
+      "routes": {
+        "/": {
+          "body": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Shipping guide</title><meta name=\"description\" content=\"Parcel collection and delivery\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><link rel=\"canonical\" href=\"/guide\"><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"WebPage\",\"name\":\"Shipping guide\"}</script><style>nav a,body>a { display:inline-block; min-width:32px; min-height:26px; margin:4px; }</style></head><body><a href=\"#content\">Skip to content</a><header><nav aria-label=\"Primary\"><a href=\"/delivery\">Delivery times</a></nav></header><main id=\"content\"><h1>Shipping guide</h1><p id=\"copy\">parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel</p><nav id=\"links\" aria-label=\"Topics\"><a href=\"/topic/0\">Topic 0</a><a href=\"/topic/1\">Topic 1</a><a href=\"/topic/2\">Topic 2</a><a href=\"/topic/3\">Topic 3</a><a href=\"/topic/4\">Topic 4</a><a href=\"/topic/5\">Topic 5</a><a href=\"/topic/6\">Topic 6</a><a href=\"/topic/7\">Topic 7</a><a href=\"/topic/8\">Topic 8</a><a href=\"/topic/9\">Topic 9</a></nav><button type=\"button\" style=\"width:60px;height:44px\">Check delivery</button></main><footer>Shipping assistance</footer></body></html>",
+          "headers": [
+            [
+              "Content-Type",
+              "text/html; charset=utf-8"
+            ]
+          ]
+        },
+        "/favicon.ico": {
+          "status": 204
+        }
+      }
+    },
+    "shipping-mobile-loss": {
+      "route": "/",
+      "routes": {
+        "/": {
+          "body": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Shipping guide</title><meta name=\"description\" content=\"Parcel collection and delivery\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><link rel=\"canonical\" href=\"/guide\"><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"WebPage\",\"name\":\"Shipping guide\"}</script><style>nav a,body>a { display:inline-block; min-width:32px; min-height:26px; margin:4px; }</style></head><body><a href=\"#content\">Skip to content</a><header><nav aria-label=\"Primary\"><a href=\"/delivery\">Delivery times</a></nav></header><main id=\"content\"><h1>Shipping guide</h1><p id=\"copy\">parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel</p><nav id=\"links\" aria-label=\"Topics\"><a href=\"/topic/0\">Topic 0</a><a href=\"/topic/1\">Topic 1</a><a href=\"/topic/2\">Topic 2</a><a href=\"/topic/3\">Topic 3</a><a href=\"/topic/4\">Topic 4</a><a href=\"/topic/5\">Topic 5</a><a href=\"/topic/6\">Topic 6</a><a href=\"/topic/7\">Topic 7</a><a href=\"/topic/8\">Topic 8</a><a href=\"/topic/9\">Topic 9</a></nav><button type=\"button\" style=\"width:60px;height:44px\">Check delivery</button></main><footer>Shipping assistance</footer><script>\nif (navigator.userAgent.includes('Mobile')) {\n  document.title = 'Mobile guide';\n  document.querySelector('[name=\"description\"]').content = 'Mobile description';\n  document.querySelector('[rel=\"canonical\"]').setAttribute('href','/different');\n  document.querySelector('[type=\"application/ld+json\"]').remove();\n  document.querySelector('#copy').textContent = 'parcel';\n  document.querySelector('#links').remove();\n}\n</script></body></html>",
+          "headers": [
+            [
+              "Content-Type",
+              "text/html; charset=utf-8"
+            ]
+          ]
+        },
+        "/favicon.ico": {
+          "status": 204
+        }
+      }
+    },
+    "shipping-mobile-description": {
+      "route": "/",
+      "routes": {
+        "/": {
+          "body": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Shipping guide</title><meta name=\"description\" content=\"Parcel collection and delivery\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><link rel=\"canonical\" href=\"/guide\"><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"WebPage\",\"name\":\"Shipping guide\"}</script><style>nav a,body>a { display:inline-block; min-width:32px; min-height:26px; margin:4px; }</style></head><body><a href=\"#content\">Skip to content</a><header><nav aria-label=\"Primary\"><a href=\"/delivery\">Delivery times</a></nav></header><main id=\"content\"><h1>Shipping guide</h1><p id=\"copy\">parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel</p><nav id=\"links\" aria-label=\"Topics\"><a href=\"/topic/0\">Topic 0</a><a href=\"/topic/1\">Topic 1</a><a href=\"/topic/2\">Topic 2</a><a href=\"/topic/3\">Topic 3</a><a href=\"/topic/4\">Topic 4</a><a href=\"/topic/5\">Topic 5</a><a href=\"/topic/6\">Topic 6</a><a href=\"/topic/7\">Topic 7</a><a href=\"/topic/8\">Topic 8</a><a href=\"/topic/9\">Topic 9</a></nav><button type=\"button\" style=\"width:60px;height:44px\">Check delivery</button></main><footer>Shipping assistance</footer>\n<script>if (navigator.userAgent.includes('Mobile')) document.querySelector('[name=\"description\"]').content = 'Mobile description';</script></body></html>",
+          "headers": [
+            [
+              "Content-Type",
+              "text/html; charset=utf-8"
+            ]
+          ]
+        },
+        "/favicon.ico": {
+          "status": 204
+        }
+      }
+    },
+    "render-disabled-c303d2": {
+      "html": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Shipping guide</title><meta name=\"description\" content=\"Parcel collection and delivery\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><link rel=\"canonical\" href=\"/guide\"><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"WebPage\",\"name\":\"Shipping guide\"}</script><style>nav a,body>a { display:inline-block; min-width:32px; min-height:26px; margin:4px; }</style></head><body><main>Shipping guide</main></body></html>"
+    },
+    "control-30d47d": {
+      "html": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"></head><body><main>Guide</main></body></html>"
+    },
+    "mobile-mathml-title-only": {
+      "routes": {
+        "/": {
+          "body": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Shipping</title></head><body><main><math><title>Formula name</title></math><h1>Shipping</h1><script>if(navigator.userAgent.includes(\"Mobile\")) document.querySelector(\"head title\").remove();</script></main></body></html>"
+        },
+        "/favicon.ico": {
+          "status": 204
+        }
+      }
+    }
+  },
+  "cases": [
+    {
+      "case_id": "mobile-parity-content.both-user-agents-retain-copy",
+      "rule_id": "mobile-parity-content",
+      "intent": "healthy",
+      "scenario": "Both user agents retain copy.",
+      "mode": "browser",
+      "prerequisites": "Successful desktop and mobile Chromium documents.",
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/ratio": 1
+        },
+        "numeric_evidence": {
+          "/details/mobileWords": {
+            "min": 120
+          },
+          "/details/desktopWords": {
+            "min": 120
+          }
+        }
+      },
+      "fixture": "shipping-control",
+      "options": {
+        "mobile": true,
+        "simulate_interaction": false
+      }
+    },
+    {
+      "case_id": "mobile-parity-content.mobile-removes-copy",
+      "rule_id": "mobile-parity-content",
+      "intent": "defect",
+      "scenario": "Mobile removes copy.",
+      "mode": "browser",
+      "prerequisites": "Successful desktop and mobile Chromium documents.",
+      "expected": {
+        "status": "fail",
+        "advisory": false,
+        "evidence": {
+          "/details/pageUrl": "{{url}}"
+        },
+        "numeric_evidence": {
+          "/details/mobileWords": {
+            "max": 20
+          },
+          "/details/desktopWords": {
+            "min": 120
+          }
+        }
+      },
+      "fixture": "shipping-mobile-loss",
+      "options": {
+        "mobile": true,
+        "simulate_interaction": false
+      }
+    },
+    {
+      "case_id": "mobile-parity-content.unicode-mobile-49-of-100",
+      "rule_id": "mobile-parity-content",
+      "intent": "boundary",
+      "scenario": "Unicode mobile 49 of 100.",
+      "mode": "context",
+      "prerequisites": "Successful desktop and mobile Chromium documents.",
+      "expected": {
+        "status": "fail",
+        "advisory": false,
+        "evidence": {
+          "/details/desktopWords": 100,
+          "/details/mobileWords": 49,
+          "/details/ratio": 0.49
+        }
+      },
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Shipping guide</title><meta name=\"description\" content=\"Parcel collection and delivery\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><link rel=\"canonical\" href=\"/guide\"><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"WebPage\",\"name\":\"Shipping guide\"}</script><style>nav a,body>a { display:inline-block; min-width:32px; min-height:26px; margin:4px; }</style></head><body><main><p lang=\"fa\">می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café</p></main></body></html>",
+        "rendered_html": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Shipping guide</title><meta name=\"description\" content=\"Parcel collection and delivery\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><link rel=\"canonical\" href=\"/guide\"><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"WebPage\",\"name\":\"Shipping guide\"}</script><style>nav a,body>a { display:inline-block; min-width:32px; min-height:26px; margin:4px; }</style></head><body><main><p lang=\"fa\">می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café</p></main></body></html>",
+        "mobile_html": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Shipping guide</title><meta name=\"description\" content=\"Parcel collection and delivery\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><link rel=\"canonical\" href=\"/guide\"><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"WebPage\",\"name\":\"Shipping guide\"}</script><style>nav a,body>a { display:inline-block; min-width:32px; min-height:26px; margin:4px; }</style></head><body><main><p lang=\"fa\">می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café café</p></main></body></html>"
+      }
+    },
+    {
+      "case_id": "mobile-parity-content.unicode-mobile-50-of-100",
+      "rule_id": "mobile-parity-content",
+      "intent": "boundary",
+      "scenario": "Unicode mobile 50 of 100.",
+      "mode": "context",
+      "prerequisites": "Successful desktop and mobile Chromium documents.",
+      "expected": {
+        "status": "warn",
+        "advisory": false,
+        "evidence": {
+          "/details/desktopWords": 100,
+          "/details/mobileWords": 50,
+          "/details/ratio": 0.5
+        }
+      },
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Shipping guide</title><meta name=\"description\" content=\"Parcel collection and delivery\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><link rel=\"canonical\" href=\"/guide\"><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"WebPage\",\"name\":\"Shipping guide\"}</script><style>nav a,body>a { display:inline-block; min-width:32px; min-height:26px; margin:4px; }</style></head><body><main><p lang=\"fa\">می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café</p></main></body></html>",
+        "rendered_html": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Shipping guide</title><meta name=\"description\" content=\"Parcel collection and delivery\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><link rel=\"canonical\" href=\"/guide\"><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"WebPage\",\"name\":\"Shipping guide\"}</script><style>nav a,body>a { display:inline-block; min-width:32px; min-height:26px; margin:4px; }</style></head><body><main><p lang=\"fa\">می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café</p></main></body></html>",
+        "mobile_html": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Shipping guide</title><meta name=\"description\" content=\"Parcel collection and delivery\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><link rel=\"canonical\" href=\"/guide\"><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"WebPage\",\"name\":\"Shipping guide\"}</script><style>nav a,body>a { display:inline-block; min-width:32px; min-height:26px; margin:4px; }</style></head><body><main><p lang=\"fa\">می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café café café</p></main></body></html>"
+      }
+    },
+    {
+      "case_id": "mobile-parity-content.unicode-mobile-51-of-100",
+      "rule_id": "mobile-parity-content",
+      "intent": "boundary",
+      "scenario": "Unicode mobile 51 of 100.",
+      "mode": "context",
+      "prerequisites": "Successful desktop and mobile Chromium documents.",
+      "expected": {
+        "status": "warn",
+        "advisory": false,
+        "evidence": {
+          "/details/desktopWords": 100,
+          "/details/mobileWords": 51,
+          "/details/ratio": 0.51
+        }
+      },
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Shipping guide</title><meta name=\"description\" content=\"Parcel collection and delivery\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><link rel=\"canonical\" href=\"/guide\"><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"WebPage\",\"name\":\"Shipping guide\"}</script><style>nav a,body>a { display:inline-block; min-width:32px; min-height:26px; margin:4px; }</style></head><body><main><p lang=\"fa\">می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café</p></main></body></html>",
+        "rendered_html": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Shipping guide</title><meta name=\"description\" content=\"Parcel collection and delivery\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><link rel=\"canonical\" href=\"/guide\"><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"WebPage\",\"name\":\"Shipping guide\"}</script><style>nav a,body>a { display:inline-block; min-width:32px; min-height:26px; margin:4px; }</style></head><body><main><p lang=\"fa\">می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café</p></main></body></html>",
+        "mobile_html": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Shipping guide</title><meta name=\"description\" content=\"Parcel collection and delivery\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><link rel=\"canonical\" href=\"/guide\"><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"WebPage\",\"name\":\"Shipping guide\"}</script><style>nav a,body>a { display:inline-block; min-width:32px; min-height:26px; margin:4px; }</style></head><body><main><p lang=\"fa\">می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café café café café</p></main></body></html>"
+      }
+    },
+    {
+      "case_id": "mobile-parity-content.unicode-mobile-79-of-100",
+      "rule_id": "mobile-parity-content",
+      "intent": "boundary",
+      "scenario": "Unicode mobile 79 of 100.",
+      "mode": "context",
+      "prerequisites": "Successful desktop and mobile Chromium documents.",
+      "expected": {
+        "status": "warn",
+        "advisory": false,
+        "evidence": {
+          "/details/desktopWords": 100,
+          "/details/mobileWords": 79,
+          "/details/ratio": 0.79
+        }
+      },
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Shipping guide</title><meta name=\"description\" content=\"Parcel collection and delivery\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><link rel=\"canonical\" href=\"/guide\"><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"WebPage\",\"name\":\"Shipping guide\"}</script><style>nav a,body>a { display:inline-block; min-width:32px; min-height:26px; margin:4px; }</style></head><body><main><p lang=\"fa\">می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café</p></main></body></html>",
+        "rendered_html": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Shipping guide</title><meta name=\"description\" content=\"Parcel collection and delivery\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><link rel=\"canonical\" href=\"/guide\"><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"WebPage\",\"name\":\"Shipping guide\"}</script><style>nav a,body>a { display:inline-block; min-width:32px; min-height:26px; margin:4px; }</style></head><body><main><p lang=\"fa\">می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café</p></main></body></html>",
+        "mobile_html": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Shipping guide</title><meta name=\"description\" content=\"Parcel collection and delivery\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><link rel=\"canonical\" href=\"/guide\"><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"WebPage\",\"name\":\"Shipping guide\"}</script><style>nav a,body>a { display:inline-block; min-width:32px; min-height:26px; margin:4px; }</style></head><body><main><p lang=\"fa\">می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café café café café</p></main></body></html>"
+      }
+    },
+    {
+      "case_id": "mobile-parity-content.unicode-mobile-80-of-100",
+      "rule_id": "mobile-parity-content",
+      "intent": "boundary",
+      "scenario": "Unicode mobile 80 of 100.",
+      "mode": "context",
+      "prerequisites": "Successful desktop and mobile Chromium documents.",
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/desktopWords": 100,
+          "/details/mobileWords": 80,
+          "/details/ratio": 0.8
+        }
+      },
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Shipping guide</title><meta name=\"description\" content=\"Parcel collection and delivery\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><link rel=\"canonical\" href=\"/guide\"><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"WebPage\",\"name\":\"Shipping guide\"}</script><style>nav a,body>a { display:inline-block; min-width:32px; min-height:26px; margin:4px; }</style></head><body><main><p lang=\"fa\">می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café</p></main></body></html>",
+        "rendered_html": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Shipping guide</title><meta name=\"description\" content=\"Parcel collection and delivery\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><link rel=\"canonical\" href=\"/guide\"><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"WebPage\",\"name\":\"Shipping guide\"}</script><style>nav a,body>a { display:inline-block; min-width:32px; min-height:26px; margin:4px; }</style></head><body><main><p lang=\"fa\">می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café</p></main></body></html>",
+        "mobile_html": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Shipping guide</title><meta name=\"description\" content=\"Parcel collection and delivery\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><link rel=\"canonical\" href=\"/guide\"><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"WebPage\",\"name\":\"Shipping guide\"}</script><style>nav a,body>a { display:inline-block; min-width:32px; min-height:26px; margin:4px; }</style></head><body><main><p lang=\"fa\">می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café</p></main></body></html>"
+      }
+    },
+    {
+      "case_id": "mobile-parity-content.unicode-mobile-81-of-100",
+      "rule_id": "mobile-parity-content",
+      "intent": "boundary",
+      "scenario": "Unicode mobile 81 of 100.",
+      "mode": "context",
+      "prerequisites": "Successful desktop and mobile Chromium documents.",
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/desktopWords": 100,
+          "/details/mobileWords": 81,
+          "/details/ratio": 0.81
+        }
+      },
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Shipping guide</title><meta name=\"description\" content=\"Parcel collection and delivery\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><link rel=\"canonical\" href=\"/guide\"><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"WebPage\",\"name\":\"Shipping guide\"}</script><style>nav a,body>a { display:inline-block; min-width:32px; min-height:26px; margin:4px; }</style></head><body><main><p lang=\"fa\">می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café</p></main></body></html>",
+        "rendered_html": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Shipping guide</title><meta name=\"description\" content=\"Parcel collection and delivery\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><link rel=\"canonical\" href=\"/guide\"><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"WebPage\",\"name\":\"Shipping guide\"}</script><style>nav a,body>a { display:inline-block; min-width:32px; min-height:26px; margin:4px; }</style></head><body><main><p lang=\"fa\">می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café</p></main></body></html>",
+        "mobile_html": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Shipping guide</title><meta name=\"description\" content=\"Parcel collection and delivery\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><link rel=\"canonical\" href=\"/guide\"><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"WebPage\",\"name\":\"Shipping guide\"}</script><style>nav a,body>a { display:inline-block; min-width:32px; min-height:26px; margin:4px; }</style></head><body><main><p lang=\"fa\">می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café می‌رود مرحبًا пример café café</p></main></body></html>"
+      }
+    },
+    {
+      "case_id": "mobile-parity-content.render-disabled",
+      "rule_id": "mobile-parity-content",
+      "intent": "unavailable",
+      "scenario": "Render disabled.",
+      "mode": "context",
+      "prerequisites": "Rendering is disabled.",
+      "expected": {
+        "status": "not-measured",
+        "advisory": false,
+        "evidence": {
+          "/details/pageUrl": "{{url}}"
+        },
+        "reason": "needs-render"
+      },
+      "fixture": "render-disabled-c303d2"
+    },
+    {
+      "case_id": "mobile-parity-title.both-user-agents-agree",
+      "rule_id": "mobile-parity-title",
+      "intent": "healthy",
+      "scenario": "Both user agents agree.",
+      "mode": "browser",
+      "prerequisites": "Successful desktop and mobile Chromium documents.",
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/titleMatches": true
+        }
+      },
+      "fixture": "shipping-control",
+      "options": {
+        "mobile": true,
+        "simulate_interaction": false
+      }
+    },
+    {
+      "case_id": "mobile-parity-title.mobile-removes-or-changes-signal",
+      "rule_id": "mobile-parity-title",
+      "intent": "defect",
+      "scenario": "Mobile removes or changes signal.",
+      "mode": "browser",
+      "prerequisites": "Successful desktop and mobile Chromium documents.",
+      "expected": {
+        "status": "fail",
+        "advisory": false,
+        "evidence": {
+          "/details/titleMatches": false
+        }
+      },
+      "fixture": "shipping-mobile-loss",
+      "options": {
+        "mobile": true,
+        "simulate_interaction": false
+      }
+    },
+    {
+      "case_id": "mobile-parity-title.mobile-description-only",
+      "rule_id": "mobile-parity-title",
+      "intent": "defect",
+      "scenario": "Mobile description only.",
+      "mode": "browser",
+      "prerequisites": "Successful desktop and mobile Chromium documents.",
+      "expected": {
+        "status": "warn",
+        "advisory": false,
+        "evidence": {
+          "/details/titleMatches": true,
+          "/details/descMatches": false
+        }
+      },
+      "fixture": "shipping-mobile-description",
+      "options": {
+        "mobile": true,
+        "simulate_interaction": false
+      }
+    },
+    {
+      "case_id": "mobile-parity-title.render-disabled",
+      "rule_id": "mobile-parity-title",
+      "intent": "unavailable",
+      "scenario": "Render disabled.",
+      "mode": "context",
+      "prerequisites": "Rendering is disabled.",
+      "expected": {
+        "status": "not-measured",
+        "advisory": false,
+        "evidence": {
+          "/details/pageUrl": "{{url}}"
+        },
+        "reason": "needs-render"
+      },
+      "fixture": "render-disabled-c303d2"
+    },
+    {
+      "case_id": "mobile-parity-canonical.both-user-agents-agree",
+      "rule_id": "mobile-parity-canonical",
+      "intent": "healthy",
+      "scenario": "Both user agents agree.",
+      "mode": "browser",
+      "prerequisites": "Successful desktop and mobile Chromium documents.",
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/mobileCanonical": "/guide"
+        }
+      },
+      "fixture": "shipping-control",
+      "options": {
+        "mobile": true,
+        "simulate_interaction": false
+      }
+    },
+    {
+      "case_id": "mobile-parity-canonical.mobile-removes-or-changes-signal",
+      "rule_id": "mobile-parity-canonical",
+      "intent": "defect",
+      "scenario": "Mobile removes or changes signal.",
+      "mode": "browser",
+      "prerequisites": "Successful desktop and mobile Chromium documents.",
+      "expected": {
+        "status": "fail",
+        "advisory": false,
+        "evidence": {
+          "/details/mobileCanonical": "/different"
+        }
+      },
+      "fixture": "shipping-mobile-loss",
+      "options": {
+        "mobile": true,
+        "simulate_interaction": false
+      }
+    },
+    {
+      "case_id": "mobile-parity-canonical.render-disabled",
+      "rule_id": "mobile-parity-canonical",
+      "intent": "unavailable",
+      "scenario": "Render disabled.",
+      "mode": "context",
+      "prerequisites": "Rendering is disabled.",
+      "expected": {
+        "status": "not-measured",
+        "advisory": false,
+        "evidence": {
+          "/details/pageUrl": "{{url}}"
+        },
+        "reason": "needs-render"
+      },
+      "fixture": "render-disabled-c303d2"
+    },
+    {
+      "case_id": "mobile-parity-structured-data.both-user-agents-agree",
+      "rule_id": "mobile-parity-structured-data",
+      "intent": "healthy",
+      "scenario": "Both user agents agree.",
+      "mode": "browser",
+      "prerequisites": "Successful desktop and mobile Chromium documents.",
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/mobileBlocks": 1
+        }
+      },
+      "fixture": "shipping-control",
+      "options": {
+        "mobile": true,
+        "simulate_interaction": false
+      }
+    },
+    {
+      "case_id": "mobile-parity-structured-data.mobile-removes-or-changes-signal",
+      "rule_id": "mobile-parity-structured-data",
+      "intent": "defect",
+      "scenario": "Mobile removes or changes signal.",
+      "mode": "browser",
+      "prerequisites": "Successful desktop and mobile Chromium documents.",
+      "expected": {
+        "status": "fail",
+        "advisory": false,
+        "evidence": {
+          "/details/mobileBlocks": 0
+        }
+      },
+      "fixture": "shipping-mobile-loss",
+      "options": {
+        "mobile": true,
+        "simulate_interaction": false
+      }
+    },
+    {
+      "case_id": "mobile-parity-structured-data.render-disabled",
+      "rule_id": "mobile-parity-structured-data",
+      "intent": "unavailable",
+      "scenario": "Render disabled.",
+      "mode": "context",
+      "prerequisites": "Rendering is disabled.",
+      "expected": {
+        "status": "not-measured",
+        "advisory": false,
+        "evidence": {
+          "/details/pageUrl": "{{url}}"
+        },
+        "reason": "needs-render"
+      },
+      "fixture": "render-disabled-c303d2"
+    },
+    {
+      "case_id": "mobile-parity-links.both-user-agents-agree",
+      "rule_id": "mobile-parity-links",
+      "intent": "healthy",
+      "scenario": "Both user agents agree.",
+      "mode": "browser",
+      "prerequisites": "Successful desktop and mobile Chromium documents.",
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/mobileLinks": 11
+        }
+      },
+      "fixture": "shipping-control",
+      "options": {
+        "mobile": true,
+        "simulate_interaction": false
+      }
+    },
+    {
+      "case_id": "mobile-parity-links.mobile-removes-or-changes-signal",
+      "rule_id": "mobile-parity-links",
+      "intent": "defect",
+      "scenario": "Mobile removes or changes signal.",
+      "mode": "browser",
+      "prerequisites": "Successful desktop and mobile Chromium documents.",
+      "expected": {
+        "status": "warn",
+        "advisory": false,
+        "evidence": {
+          "/details/mobileLinks": 1
+        }
+      },
+      "fixture": "shipping-mobile-loss",
+      "options": {
+        "mobile": true,
+        "simulate_interaction": false
+      }
+    },
+    {
+      "case_id": "mobile-parity-links.mobile-links-4-of-10",
+      "rule_id": "mobile-parity-links",
+      "intent": "boundary",
+      "scenario": "Mobile links 4 of 10.",
+      "mode": "context",
+      "prerequisites": "Successful desktop and mobile Chromium documents.",
+      "expected": {
+        "status": "warn",
+        "advisory": false,
+        "evidence": {
+          "/details/desktopLinks": 10,
+          "/details/mobileLinks": 4
+        }
+      },
+      "input": {
+        "html": "<main><a href=\"/item/0\">Topic 0</a><a href=\"/item/1\">Topic 1</a><a href=\"/item/2\">Topic 2</a><a href=\"/item/3\">Topic 3</a><a href=\"/item/4\">Topic 4</a><a href=\"/item/5\">Topic 5</a><a href=\"/item/6\">Topic 6</a><a href=\"/item/7\">Topic 7</a><a href=\"/item/8\">Topic 8</a><a href=\"/item/9\">Topic 9</a></main>",
+        "rendered_html": "<main><a href=\"/item/0\">Topic 0</a><a href=\"/item/1\">Topic 1</a><a href=\"/item/2\">Topic 2</a><a href=\"/item/3\">Topic 3</a><a href=\"/item/4\">Topic 4</a><a href=\"/item/5\">Topic 5</a><a href=\"/item/6\">Topic 6</a><a href=\"/item/7\">Topic 7</a><a href=\"/item/8\">Topic 8</a><a href=\"/item/9\">Topic 9</a></main>",
+        "mobile_html": "<main><a href=\"/item/0\">Topic 0</a><a href=\"/item/1\">Topic 1</a><a href=\"/item/2\">Topic 2</a><a href=\"/item/3\">Topic 3</a></main>"
+      }
+    },
+    {
+      "case_id": "mobile-parity-links.mobile-links-5-of-10",
+      "rule_id": "mobile-parity-links",
+      "intent": "boundary",
+      "scenario": "Mobile links 5 of 10.",
+      "mode": "context",
+      "prerequisites": "Successful desktop and mobile Chromium documents.",
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/desktopLinks": 10,
+          "/details/mobileLinks": 5
+        }
+      },
+      "input": {
+        "html": "<main><a href=\"/item/0\">Topic 0</a><a href=\"/item/1\">Topic 1</a><a href=\"/item/2\">Topic 2</a><a href=\"/item/3\">Topic 3</a><a href=\"/item/4\">Topic 4</a><a href=\"/item/5\">Topic 5</a><a href=\"/item/6\">Topic 6</a><a href=\"/item/7\">Topic 7</a><a href=\"/item/8\">Topic 8</a><a href=\"/item/9\">Topic 9</a></main>",
+        "rendered_html": "<main><a href=\"/item/0\">Topic 0</a><a href=\"/item/1\">Topic 1</a><a href=\"/item/2\">Topic 2</a><a href=\"/item/3\">Topic 3</a><a href=\"/item/4\">Topic 4</a><a href=\"/item/5\">Topic 5</a><a href=\"/item/6\">Topic 6</a><a href=\"/item/7\">Topic 7</a><a href=\"/item/8\">Topic 8</a><a href=\"/item/9\">Topic 9</a></main>",
+        "mobile_html": "<main><a href=\"/item/0\">Topic 0</a><a href=\"/item/1\">Topic 1</a><a href=\"/item/2\">Topic 2</a><a href=\"/item/3\">Topic 3</a><a href=\"/item/4\">Topic 4</a></main>"
+      }
+    },
+    {
+      "case_id": "mobile-parity-links.mobile-links-6-of-10",
+      "rule_id": "mobile-parity-links",
+      "intent": "boundary",
+      "scenario": "Mobile links 6 of 10.",
+      "mode": "context",
+      "prerequisites": "Successful desktop and mobile Chromium documents.",
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/desktopLinks": 10,
+          "/details/mobileLinks": 6
+        }
+      },
+      "input": {
+        "html": "<main><a href=\"/item/0\">Topic 0</a><a href=\"/item/1\">Topic 1</a><a href=\"/item/2\">Topic 2</a><a href=\"/item/3\">Topic 3</a><a href=\"/item/4\">Topic 4</a><a href=\"/item/5\">Topic 5</a><a href=\"/item/6\">Topic 6</a><a href=\"/item/7\">Topic 7</a><a href=\"/item/8\">Topic 8</a><a href=\"/item/9\">Topic 9</a></main>",
+        "rendered_html": "<main><a href=\"/item/0\">Topic 0</a><a href=\"/item/1\">Topic 1</a><a href=\"/item/2\">Topic 2</a><a href=\"/item/3\">Topic 3</a><a href=\"/item/4\">Topic 4</a><a href=\"/item/5\">Topic 5</a><a href=\"/item/6\">Topic 6</a><a href=\"/item/7\">Topic 7</a><a href=\"/item/8\">Topic 8</a><a href=\"/item/9\">Topic 9</a></main>",
+        "mobile_html": "<main><a href=\"/item/0\">Topic 0</a><a href=\"/item/1\">Topic 1</a><a href=\"/item/2\">Topic 2</a><a href=\"/item/3\">Topic 3</a><a href=\"/item/4\">Topic 4</a><a href=\"/item/5\">Topic 5</a></main>"
+      }
+    },
+    {
+      "case_id": "mobile-parity-links.render-disabled",
+      "rule_id": "mobile-parity-links",
+      "intent": "unavailable",
+      "scenario": "Render disabled.",
+      "mode": "context",
+      "prerequisites": "Rendering is disabled.",
+      "expected": {
+        "status": "not-measured",
+        "advisory": false,
+        "evidence": {
+          "/details/pageUrl": "{{url}}"
+        },
+        "reason": "needs-render"
+      },
+      "fixture": "render-disabled-c303d2"
+    },
+    {
+      "case_id": "mobile-viewport-width.control",
+      "rule_id": "mobile-viewport-width",
+      "intent": "healthy",
+      "scenario": "Control.",
+      "mode": "context",
+      "prerequisites": "HTML must be available.",
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/widthValue": "device-width"
+        }
+      },
+      "fixture": "control-30d47d"
+    },
+    {
+      "case_id": "mobile-viewport-width.violation",
+      "rule_id": "mobile-viewport-width",
+      "intent": "defect",
+      "scenario": "Violation.",
+      "mode": "context",
+      "prerequisites": "HTML must be available.",
+      "expected": {
+        "status": "fail",
+        "advisory": false,
+        "evidence": {
+          "/details/widthValue": "900",
+          "/details/fixedWidth": 900
+        }
+      },
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=900, initial-scale=1\"></head><body><main>Guide</main></body></html>"
+      }
+    },
+    {
+      "case_id": "mobile-viewport-width.height-is-not-width",
+      "rule_id": "mobile-viewport-width",
+      "intent": "boundary",
+      "scenario": "Height is not width.",
+      "mode": "context",
+      "prerequisites": "HTML must be available.",
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/viewportContent": "height=900, initial-scale=1"
+        }
+      },
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"height=900, initial-scale=1\"></head><body><main>Guide</main></body></html>"
+      }
+    },
+    {
+      "case_id": "mobile-viewport-width.missing-viewport-checked-by-core",
+      "rule_id": "mobile-viewport-width",
+      "intent": "not-applicable",
+      "scenario": "Missing viewport checked by core.",
+      "mode": "context",
+      "prerequisites": "HTML must be available.",
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/viewportFound": false
+        }
+      },
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"></head><body><main>Guide</main></body></html>"
+      }
+    },
+    {
+      "case_id": "mobile-multiple-viewports.control",
+      "rule_id": "mobile-multiple-viewports",
+      "intent": "healthy",
+      "scenario": "Control.",
+      "mode": "context",
+      "prerequisites": "HTML must be available.",
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/viewportCount": 1
+        }
+      },
+      "fixture": "control-30d47d"
+    },
+    {
+      "case_id": "mobile-multiple-viewports.violation",
+      "rule_id": "mobile-multiple-viewports",
+      "intent": "defect",
+      "scenario": "Violation.",
+      "mode": "context",
+      "prerequisites": "HTML must be available.",
+      "expected": {
+        "status": "fail",
+        "advisory": false,
+        "evidence": {
+          "/details/viewportCount": 2,
+          "/details/viewportContents": [
+            "width=device-width, initial-scale=1",
+            "width=900"
+          ]
+        }
+      },
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><meta name=\"viewport\" content=\"width=900\"></head><body><main>Guide</main></body></html>"
+      }
+    },
+    {
+      "case_id": "mobile-multiple-viewports.no-viewports-checked-by-core",
+      "rule_id": "mobile-multiple-viewports",
+      "intent": "not-applicable",
+      "scenario": "No viewports checked by core.",
+      "mode": "context",
+      "prerequisites": "HTML must be available.",
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/viewportCount": 0
+        }
+      },
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"></head><body><main>Guide</main></body></html>"
+      }
+    },
+    {
+      "case_id": "mobile-image-maps.control",
+      "rule_id": "mobile-image-maps",
+      "intent": "healthy",
+      "scenario": "Control.",
+      "mode": "context",
+      "prerequisites": "HTML must be available.",
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/mapCount": 0,
+          "/details/areaCount": 0
+        }
+      },
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"></head><body><main><a href=\"/shipping\">Shipping</a></main></body></html>"
+      }
+    },
+    {
+      "case_id": "mobile-image-maps.violation",
+      "rule_id": "mobile-image-maps",
+      "intent": "defect",
+      "scenario": "Violation.",
+      "mode": "context",
+      "prerequisites": "HTML must be available.",
+      "expected": {
+        "status": "warn",
+        "advisory": false,
+        "evidence": {
+          "/details/mapCount": 1,
+          "/details/areaCount": 1
+        }
+      },
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"></head><body><main><img src=\"/map.png\" alt=\"Shipping regions\" usemap=\"#regions\"><map name=\"regions\"><area shape=\"rect\" coords=\"0,0,30,40\" href=\"/shipping\" alt=\"Shipping\"></map></main></body></html>"
+      }
+    },
+    {
+      "case_id": "mobile-viewport-content.control",
+      "rule_id": "mobile-viewport-content",
+      "intent": "healthy",
+      "scenario": "Control.",
+      "mode": "context",
+      "prerequisites": "HTML must be available.",
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/viewportContent": "width=device-width, initial-scale=1"
+        }
+      },
+      "fixture": "control-30d47d"
+    },
+    {
+      "case_id": "mobile-viewport-content.violation",
+      "rule_id": "mobile-viewport-content",
+      "intent": "defect",
+      "scenario": "Violation.",
+      "mode": "context",
+      "prerequisites": "HTML must be available.",
+      "expected": {
+        "status": "warn",
+        "advisory": false,
+        "evidence": {
+          "/details/issues/0": "initial-scale is set to \"2\" instead of 1"
+        }
+      },
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=2\"></head><body><main>Guide</main></body></html>"
+      }
+    },
+    {
+      "case_id": "mobile-viewport-content.minimum-scale-restricts-zoom",
+      "rule_id": "mobile-viewport-content",
+      "intent": "defect",
+      "scenario": "Minimum scale restricts zoom.",
+      "mode": "context",
+      "prerequisites": "HTML must be available.",
+      "expected": {
+        "status": "warn",
+        "advisory": false,
+        "evidence": {
+          "/details/issues/0": "minimum-scale is set, limiting how far users can zoom out"
+        }
+      },
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1, minimum-scale=1\"></head><body><main>Guide</main></body></html>"
+      }
+    },
+    {
+      "case_id": "mobile-viewport-content.no-viewport",
+      "rule_id": "mobile-viewport-content",
+      "intent": "not-applicable",
+      "scenario": "No viewport.",
+      "mode": "context",
+      "prerequisites": "HTML must be available.",
+      "expected": {
+        "status": "not-measured",
+        "advisory": false,
+        "evidence": {
+          "/details/viewportFound": false
+        },
+        "reason": "not-applicable"
+      },
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"></head><body><main>Guide</main></body></html>"
+      }
+    },
+    {
+      "case_id": "mobile-viewport-content.initial-scale-0-9",
+      "rule_id": "mobile-viewport-content",
+      "intent": "boundary",
+      "scenario": "Initial scale 0 9.",
+      "mode": "context",
+      "prerequisites": "HTML must be available.",
+      "expected": {
+        "status": "warn",
+        "advisory": false,
+        "evidence": {
+          "/details/viewportContent": "width=device-width, initial-scale=0.9"
+        }
+      },
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=0.9\"></head><body><main>Guide</main></body></html>"
+      }
+    },
+    {
+      "case_id": "mobile-viewport-content.initial-scale-1",
+      "rule_id": "mobile-viewport-content",
+      "intent": "boundary",
+      "scenario": "Initial scale 1.",
+      "mode": "context",
+      "prerequisites": "HTML must be available.",
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/viewportContent": "width=device-width, initial-scale=1"
+        }
+      },
+      "fixture": "control-30d47d"
+    },
+    {
+      "case_id": "mobile-viewport-content.initial-scale-1-1",
+      "rule_id": "mobile-viewport-content",
+      "intent": "boundary",
+      "scenario": "Initial scale 1 1.",
+      "mode": "context",
+      "prerequisites": "HTML must be available.",
+      "expected": {
+        "status": "warn",
+        "advisory": false,
+        "evidence": {
+          "/details/viewportContent": "width=device-width, initial-scale=1.1"
+        }
+      },
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1.1\"></head><body><main>Guide</main></body></html>"
+      }
+    },
+    {
+      "case_id": "mobile-font-size.boundary-font-11px",
+      "rule_id": "mobile-font-size",
+      "intent": "boundary",
+      "scenario": "Boundary font 11px.",
+      "mode": "context",
+      "prerequisites": "HTML must be available.",
+      "expected": {
+        "status": "fail",
+        "advisory": false,
+        "evidence": {
+          "/details/smallFontCount": 1
+        }
+      },
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"></head><body><main><p style=\"font-size:11px\">Guide</p></main></body></html>"
+      }
+    },
+    {
+      "case_id": "mobile-font-size.defect-font-11px",
+      "rule_id": "mobile-font-size",
+      "intent": "defect",
+      "scenario": "Defect font 11px.",
+      "mode": "context",
+      "prerequisites": "HTML must be available.",
+      "expected": {
+        "status": "fail",
+        "advisory": false,
+        "evidence": {
+          "/details/smallFontCount": 1
+        }
+      },
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"></head><body><main><p style=\"font-size:11px\">Guide</p></main></body></html>"
+      }
+    },
+    {
+      "case_id": "mobile-font-size.boundary-font-12px",
+      "rule_id": "mobile-font-size",
+      "intent": "boundary",
+      "scenario": "Boundary font 12px.",
+      "mode": "context",
+      "prerequisites": "HTML must be available.",
+      "expected": {
+        "status": "warn",
+        "advisory": false,
+        "evidence": {
+          "/details/smallFontCount": 1
+        }
+      },
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"></head><body><main><p style=\"font-size:12px\">Guide</p></main></body></html>"
+      }
+    },
+    {
+      "case_id": "mobile-font-size.boundary-font-13px",
+      "rule_id": "mobile-font-size",
+      "intent": "boundary",
+      "scenario": "Boundary font 13px.",
+      "mode": "context",
+      "prerequisites": "HTML must be available.",
+      "expected": {
+        "status": "warn",
+        "advisory": false,
+        "evidence": {
+          "/details/smallFontCount": 1
+        }
+      },
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"></head><body><main><p style=\"font-size:13px\">Guide</p></main></body></html>"
+      }
+    },
+    {
+      "case_id": "mobile-font-size.boundary-font-15px",
+      "rule_id": "mobile-font-size",
+      "intent": "boundary",
+      "scenario": "Boundary font 15px.",
+      "mode": "context",
+      "prerequisites": "HTML must be available.",
+      "expected": {
+        "status": "warn",
+        "advisory": false,
+        "evidence": {
+          "/details/smallFontCount": 1
+        }
+      },
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"></head><body><main><p style=\"font-size:15px\">Guide</p></main></body></html>"
+      }
+    },
+    {
+      "case_id": "mobile-font-size.boundary-font-16px",
+      "rule_id": "mobile-font-size",
+      "intent": "boundary",
+      "scenario": "Boundary font 16px.",
+      "mode": "context",
+      "prerequisites": "HTML must be available.",
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/note": "Static analysis - verify on actual mobile device"
+        }
+      },
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"></head><body><main><p style=\"font-size:16px\">Guide</p></main></body></html>"
+      }
+    },
+    {
+      "case_id": "mobile-font-size.boundary-font-17px",
+      "rule_id": "mobile-font-size",
+      "intent": "boundary",
+      "scenario": "Boundary font 17px.",
+      "mode": "context",
+      "prerequisites": "HTML must be available.",
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/note": "Static analysis - verify on actual mobile device"
+        }
+      },
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"></head><body><main><p style=\"font-size:17px\">Guide</p></main></body></html>"
+      }
+    },
+    {
+      "case_id": "mobile-font-size.healthy-font-17px",
+      "rule_id": "mobile-font-size",
+      "intent": "healthy",
+      "scenario": "Healthy font 17px.",
+      "mode": "context",
+      "prerequisites": "HTML must be available.",
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/note": "Static analysis - verify on actual mobile device"
+        }
+      },
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"></head><body><main><p style=\"font-size:17px\">Guide</p></main></body></html>"
+      }
+    },
+    {
+      "case_id": "mobile-font-size.line-height-1-1",
+      "rule_id": "mobile-font-size",
+      "intent": "boundary",
+      "scenario": "Line height 1 1.",
+      "mode": "context",
+      "prerequisites": "HTML must be available.",
+      "expected": {
+        "status": "warn",
+        "advisory": false,
+        "evidence": {
+          "/details/tightLineHeightCount": 1
+        }
+      },
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"></head><body><main><p style=\"line-height:1.1\">Guide</p></main></body></html>"
+      }
+    },
+    {
+      "case_id": "mobile-font-size.line-height-1-2",
+      "rule_id": "mobile-font-size",
+      "intent": "boundary",
+      "scenario": "Line height 1 2.",
+      "mode": "context",
+      "prerequisites": "HTML must be available.",
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/note": "Static analysis - verify on actual mobile device"
+        }
+      },
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"></head><body><main><p style=\"line-height:1.2\">Guide</p></main></body></html>"
+      }
+    },
+    {
+      "case_id": "mobile-font-size.line-height-1-3",
+      "rule_id": "mobile-font-size",
+      "intent": "boundary",
+      "scenario": "Line height 1 3.",
+      "mode": "context",
+      "prerequisites": "HTML must be available.",
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/note": "Static analysis - verify on actual mobile device"
+        }
+      },
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"></head><body><main><p style=\"line-height:1.3\">Guide</p></main></body></html>"
+      }
+    },
+    {
+      "case_id": "mobile-horizontal-scroll.boundary-fixed-width-399",
+      "rule_id": "mobile-horizontal-scroll",
+      "intent": "boundary",
+      "scenario": "Boundary fixed width 399.",
+      "mode": "context",
+      "prerequisites": "HTML must be available.",
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/note": "Static analysis - test on actual mobile devices"
+        }
+      },
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"></head><body><main><div id=\"wide\" style=\"width:399px\">Guide</div></main></body></html>"
+      }
+    },
+    {
+      "case_id": "mobile-horizontal-scroll.healthy-fixed-width-399",
+      "rule_id": "mobile-horizontal-scroll",
+      "intent": "healthy",
+      "scenario": "Healthy fixed width 399.",
+      "mode": "context",
+      "prerequisites": "HTML must be available.",
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/note": "Static analysis - test on actual mobile devices"
+        }
+      },
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"></head><body><main><div id=\"wide\" style=\"width:399px\">Guide</div></main></body></html>"
+      }
+    },
+    {
+      "case_id": "mobile-horizontal-scroll.boundary-fixed-width-400",
+      "rule_id": "mobile-horizontal-scroll",
+      "intent": "boundary",
+      "scenario": "Boundary fixed width 400.",
+      "mode": "context",
+      "prerequisites": "HTML must be available.",
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/note": "Static analysis - test on actual mobile devices"
+        }
+      },
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"></head><body><main><div id=\"wide\" style=\"width:400px\">Guide</div></main></body></html>"
+      }
+    },
+    {
+      "case_id": "mobile-horizontal-scroll.boundary-fixed-width-401",
+      "rule_id": "mobile-horizontal-scroll",
+      "intent": "boundary",
+      "scenario": "Boundary fixed width 401.",
+      "mode": "context",
+      "prerequisites": "HTML must be available.",
+      "expected": {
+        "status": "warn",
+        "advisory": false,
+        "evidence": {
+          "/details/issues/0/element": "div#wide",
+          "/details/issues/0/cause": "width: 401px"
+        }
+      },
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"></head><body><main><div id=\"wide\" style=\"width:401px\">Guide</div></main></body></html>"
+      }
+    },
+    {
+      "case_id": "mobile-horizontal-scroll.defect-fixed-width-401",
+      "rule_id": "mobile-horizontal-scroll",
+      "intent": "defect",
+      "scenario": "Defect fixed width 401.",
+      "mode": "context",
+      "prerequisites": "HTML must be available.",
+      "expected": {
+        "status": "warn",
+        "advisory": false,
+        "evidence": {
+          "/details/issues/0/element": "div#wide",
+          "/details/issues/0/cause": "width: 401px"
+        }
+      },
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"></head><body><main><div id=\"wide\" style=\"width:401px\">Guide</div></main></body></html>"
+      }
+    },
+    {
+      "case_id": "mobile-interstitials.control",
+      "rule_id": "mobile-interstitials",
+      "intent": "healthy",
+      "scenario": "Control.",
+      "mode": "context",
+      "prerequisites": "HTML must be available.",
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/note": "Static analysis - JavaScript-triggered popups may not be detected"
+        }
+      },
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"></head><body><main><aside style=\"position:static;height:100vh\">Shipping information</aside></main></body></html>"
+      }
+    },
+    {
+      "case_id": "mobile-interstitials.violation",
+      "rule_id": "mobile-interstitials",
+      "intent": "defect",
+      "scenario": "Violation.",
+      "mode": "context",
+      "prerequisites": "HTML must be available.",
+      "expected": {
+        "status": "fail",
+        "advisory": false,
+        "evidence": {
+          "/details/issues/0/type": "Full-screen fixed element"
+        }
+      },
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"></head><body><main><aside style=\"position:fixed;height:100vh;top:0\">Shipping information</aside></main></body></html>"
+      }
+    },
+    {
+      "case_id": "mobile-separate-urls.reciprocal-canonical",
+      "rule_id": "mobile-separate-urls",
+      "intent": "healthy",
+      "scenario": "Reciprocal canonical.",
+      "mode": "http",
+      "prerequisites": "A narrow-screen alternate declaration and reachable same-origin fixture route for measured cases.",
+      "expected": {
+        "status": "pass",
+        "advisory": true,
+        "evidence": {
+          "/details/mobileUrl": "{{origin}}/m"
+        },
+        "requests": {
+          "/m": {
+            "min": 1
+          }
+        }
+      },
+      "input": {
+        "route": "/",
+        "routes": {
+          "/": {
+            "body": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><link rel=\"alternate\" media=\"only screen and (max-width: 640px)\" href=\"/m\"></head><body><main>Desktop shipping</main></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html; charset=utf-8"
+              ]
+            ]
+          },
+          "/favicon.ico": {
+            "status": 204
+          },
+          "/m": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><link rel=\"canonical\" href=\"/\"></head><body><main>Mobile shipping</main></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ],
+              [
+                "Retry-After",
+                "0"
+              ]
+            ]
+          }
+        }
+      }
+    },
+    {
+      "case_id": "mobile-separate-urls.missing-canonical",
+      "rule_id": "mobile-separate-urls",
+      "intent": "defect",
+      "scenario": "Missing canonical.",
+      "mode": "http",
+      "prerequisites": "A narrow-screen alternate declaration and reachable same-origin fixture route for measured cases.",
+      "expected": {
+        "status": "warn",
+        "advisory": true,
+        "evidence": {
+          "/details/mobileUrl": "{{origin}}/m",
+          "/details/mobileCanonical": null
+        },
+        "requests": {
+          "/m": {
+            "min": 1
+          }
+        }
+      },
+      "input": {
+        "route": "/",
+        "routes": {
+          "/": {
+            "body": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><link rel=\"alternate\" media=\"only screen and (max-width: 640px)\" href=\"/m\"></head><body><main>Desktop shipping</main></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html; charset=utf-8"
+              ]
+            ]
+          },
+          "/favicon.ico": {
+            "status": 204
+          },
+          "/m": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"></head><body><main>Mobile shipping</main></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ],
+              [
+                "Retry-After",
+                "0"
+              ]
+            ]
+          }
+        }
+      }
+    },
+    {
+      "case_id": "mobile-separate-urls.missing-alternate",
+      "rule_id": "mobile-separate-urls",
+      "intent": "defect",
+      "scenario": "Missing alternate.",
+      "mode": "http",
+      "prerequisites": "A narrow-screen alternate declaration and reachable same-origin fixture route for measured cases.",
+      "expected": {
+        "status": "fail",
+        "advisory": true,
+        "evidence": {
+          "/details/mobileUrl": "{{origin}}/m",
+          "/details/status": 404
+        },
+        "requests": {
+          "/m": {
+            "min": 1
+          }
+        }
+      },
+      "input": {
+        "route": "/",
+        "routes": {
+          "/": {
+            "body": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><link rel=\"alternate\" media=\"only screen and (max-width: 640px)\" href=\"/m\"></head><body><main>Desktop shipping</main></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html; charset=utf-8"
+              ]
+            ]
+          },
+          "/favicon.ico": {
+            "status": 204
+          },
+          "/m": {
+            "status": 404,
+            "body": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"></head><body><main>Mobile shipping</main></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ],
+              [
+                "Retry-After",
+                "0"
+              ]
+            ]
+          }
+        }
+      }
+    },
+    {
+      "case_id": "mobile-separate-urls.alternate-unavailable",
+      "rule_id": "mobile-separate-urls",
+      "intent": "unavailable",
+      "scenario": "Alternate unavailable.",
+      "mode": "http",
+      "prerequisites": "A narrow-screen alternate declaration and reachable same-origin fixture route for measured cases.",
+      "expected": {
+        "status": "not-measured",
+        "advisory": true,
+        "evidence": {
+          "/details/mobileUrl": "{{origin}}/m"
+        },
+        "reason": "could-not-verify",
+        "requests": {
+          "/m": {
+            "min": 1
+          }
+        }
+      },
+      "input": {
+        "route": "/",
+        "routes": {
+          "/": {
+            "body": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><link rel=\"alternate\" media=\"only screen and (max-width: 640px)\" href=\"/m\"></head><body><main>Desktop shipping</main></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html; charset=utf-8"
+              ]
+            ]
+          },
+          "/favicon.ico": {
+            "status": 204
+          },
+          "/m": {
+            "status": 503,
+            "body": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"></head><body><main>Mobile shipping</main></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ],
+              [
+                "Retry-After",
+                "0"
+              ]
+            ]
+          }
+        }
+      }
+    },
+    {
+      "case_id": "mobile-separate-urls.maximum-width-639",
+      "rule_id": "mobile-separate-urls",
+      "intent": "boundary",
+      "scenario": "Maximum width 639.",
+      "mode": "http",
+      "prerequisites": "A narrow-screen alternate declaration and reachable same-origin fixture route for measured cases.",
+      "expected": {
+        "status": "pass",
+        "advisory": true,
+        "evidence": {
+          "/details/mobileUrl": "{{origin}}/m"
+        },
+        "requests": {
+          "/m": {
+            "min": 1
+          }
+        }
+      },
+      "input": {
+        "route": "/",
+        "routes": {
+          "/": {
+            "body": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><link rel=\"alternate\" media=\"only screen and (max-width: 639px)\" href=\"/m\"></head><body><main>Desktop shipping</main></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html; charset=utf-8"
+              ]
+            ]
+          },
+          "/favicon.ico": {
+            "status": 204
+          },
+          "/m": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><link rel=\"canonical\" href=\"/\"></head><body><main>Mobile shipping</main></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ],
+              [
+                "Retry-After",
+                "0"
+              ]
+            ]
+          }
+        }
+      }
+    },
+    {
+      "case_id": "mobile-separate-urls.maximum-width-640",
+      "rule_id": "mobile-separate-urls",
+      "intent": "boundary",
+      "scenario": "Maximum width 640.",
+      "mode": "http",
+      "prerequisites": "A narrow-screen alternate declaration and reachable same-origin fixture route for measured cases.",
+      "expected": {
+        "status": "pass",
+        "advisory": true,
+        "evidence": {
+          "/details/mobileUrl": "{{origin}}/m"
+        },
+        "requests": {
+          "/m": {
+            "min": 1
+          }
+        }
+      },
+      "input": {
+        "route": "/",
+        "routes": {
+          "/": {
+            "body": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><link rel=\"alternate\" media=\"only screen and (max-width: 640px)\" href=\"/m\"></head><body><main>Desktop shipping</main></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html; charset=utf-8"
+              ]
+            ]
+          },
+          "/favicon.ico": {
+            "status": 204
+          },
+          "/m": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><link rel=\"canonical\" href=\"/\"></head><body><main>Mobile shipping</main></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ],
+              [
+                "Retry-After",
+                "0"
+              ]
+            ]
+          }
+        }
+      }
+    },
+    {
+      "case_id": "mobile-separate-urls.maximum-width-641",
+      "rule_id": "mobile-separate-urls",
+      "intent": "boundary",
+      "scenario": "Maximum width 641.",
+      "mode": "http",
+      "prerequisites": "A narrow-screen alternate declaration and reachable same-origin fixture route for measured cases.",
+      "expected": {
+        "status": "not-measured",
+        "advisory": true,
+        "evidence": {
+          "/details/pageUrl": "{{url}}"
+        },
+        "reason": "not-applicable",
+        "requests": {
+          "/m": {
+            "min": 0,
+            "max": 0
+          }
+        }
+      },
+      "input": {
+        "route": "/",
+        "routes": {
+          "/": {
+            "body": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><link rel=\"alternate\" media=\"only screen and (max-width: 641px)\" href=\"/m\"></head><body><main>Desktop shipping</main></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html; charset=utf-8"
+              ]
+            ]
+          },
+          "/favicon.ico": {
+            "status": 204
+          },
+          "/m": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><link rel=\"canonical\" href=\"/\"></head><body><main>Mobile shipping</main></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ],
+              [
+                "Retry-After",
+                "0"
+              ]
+            ]
+          }
+        }
+      }
+    },
+    {
+      "case_id": "mobile-separate-urls.responsive-page-without-alternate",
+      "rule_id": "mobile-separate-urls",
+      "intent": "not-applicable",
+      "scenario": "Responsive page without alternate.",
+      "mode": "context",
+      "prerequisites": "There is no separate mobile alternate.",
+      "expected": {
+        "status": "not-measured",
+        "advisory": true,
+        "evidence": {
+          "/details/pageUrl": "{{url}}"
+        },
+        "reason": "not-applicable"
+      },
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"></head><body><main>Shipping guide</main></body></html>"
+      }
+    },
+    {
+      "case_id": "mobile-parity-content.desktop-minimum-99-words",
+      "rule_id": "mobile-parity-content",
+      "intent": "boundary",
+      "scenario": "The desktop word count is immediately around the minimum evidence threshold, while mobile has one word.",
+      "mode": "context",
+      "prerequisites": "Successful desktop and mobile Chromium documents.",
+      "expected": {
+        "status": "not-measured",
+        "advisory": false,
+        "evidence": {
+          "/details/desktopWords": 99,
+          "/details/mobileWords": 1
+        },
+        "reason": "not-applicable"
+      },
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"></head><body><main><p>parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel</p></main></body></html>",
+        "rendered_html": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"></head><body><main><p>parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel</p></main></body></html>",
+        "mobile_html": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"></head><body><main><p>parcel</p></main></body></html>"
+      }
+    },
+    {
+      "case_id": "mobile-parity-content.desktop-minimum-100-words",
+      "rule_id": "mobile-parity-content",
+      "intent": "boundary",
+      "scenario": "The desktop word count is immediately around the minimum evidence threshold, while mobile has one word.",
+      "mode": "context",
+      "prerequisites": "Successful desktop and mobile Chromium documents.",
+      "expected": {
+        "status": "fail",
+        "advisory": false,
+        "evidence": {
+          "/details/desktopWords": 100,
+          "/details/mobileWords": 1
+        }
+      },
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"></head><body><main><p>parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel</p></main></body></html>",
+        "rendered_html": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"></head><body><main><p>parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel</p></main></body></html>",
+        "mobile_html": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"></head><body><main><p>parcel</p></main></body></html>"
+      }
+    },
+    {
+      "case_id": "mobile-parity-content.desktop-minimum-101-words",
+      "rule_id": "mobile-parity-content",
+      "intent": "boundary",
+      "scenario": "The desktop word count is immediately around the minimum evidence threshold, while mobile has one word.",
+      "mode": "context",
+      "prerequisites": "Successful desktop and mobile Chromium documents.",
+      "expected": {
+        "status": "fail",
+        "advisory": false,
+        "evidence": {
+          "/details/desktopWords": 101,
+          "/details/mobileWords": 1
+        }
+      },
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"></head><body><main><p>parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel</p></main></body></html>",
+        "rendered_html": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"></head><body><main><p>parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel</p></main></body></html>",
+        "mobile_html": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"></head><body><main><p>parcel</p></main></body></html>"
+      }
+    },
+    {
+      "case_id": "mobile-parity-links.desktop-minimum-9-links",
+      "rule_id": "mobile-parity-links",
+      "intent": "boundary",
+      "scenario": "The desktop link count is immediately around the minimum evidence threshold, while mobile exposes one link.",
+      "mode": "context",
+      "prerequisites": "Successful desktop and mobile Chromium documents.",
+      "expected": {
+        "status": "not-measured",
+        "advisory": false,
+        "evidence": {
+          "/details/desktopLinks": 9,
+          "/details/mobileLinks": 1
+        },
+        "reason": "not-applicable"
+      },
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"></head><body><main><a href=\"/topic/0\">Topic 0</a><a href=\"/topic/1\">Topic 1</a><a href=\"/topic/2\">Topic 2</a><a href=\"/topic/3\">Topic 3</a><a href=\"/topic/4\">Topic 4</a><a href=\"/topic/5\">Topic 5</a><a href=\"/topic/6\">Topic 6</a><a href=\"/topic/7\">Topic 7</a><a href=\"/topic/8\">Topic 8</a></main></body></html>",
+        "rendered_html": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"></head><body><main><a href=\"/topic/0\">Topic 0</a><a href=\"/topic/1\">Topic 1</a><a href=\"/topic/2\">Topic 2</a><a href=\"/topic/3\">Topic 3</a><a href=\"/topic/4\">Topic 4</a><a href=\"/topic/5\">Topic 5</a><a href=\"/topic/6\">Topic 6</a><a href=\"/topic/7\">Topic 7</a><a href=\"/topic/8\">Topic 8</a></main></body></html>",
+        "mobile_html": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"></head><body><main><a href=\"/topic/0\">Topic 0</a></main></body></html>"
+      }
+    },
+    {
+      "case_id": "mobile-parity-links.desktop-minimum-10-links",
+      "rule_id": "mobile-parity-links",
+      "intent": "boundary",
+      "scenario": "The desktop link count is immediately around the minimum evidence threshold, while mobile exposes one link.",
+      "mode": "context",
+      "prerequisites": "Successful desktop and mobile Chromium documents.",
+      "expected": {
+        "status": "warn",
+        "advisory": false,
+        "evidence": {
+          "/details/desktopLinks": 10,
+          "/details/mobileLinks": 1
+        }
+      },
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"></head><body><main><a href=\"/topic/0\">Topic 0</a><a href=\"/topic/1\">Topic 1</a><a href=\"/topic/2\">Topic 2</a><a href=\"/topic/3\">Topic 3</a><a href=\"/topic/4\">Topic 4</a><a href=\"/topic/5\">Topic 5</a><a href=\"/topic/6\">Topic 6</a><a href=\"/topic/7\">Topic 7</a><a href=\"/topic/8\">Topic 8</a><a href=\"/topic/9\">Topic 9</a></main></body></html>",
+        "rendered_html": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"></head><body><main><a href=\"/topic/0\">Topic 0</a><a href=\"/topic/1\">Topic 1</a><a href=\"/topic/2\">Topic 2</a><a href=\"/topic/3\">Topic 3</a><a href=\"/topic/4\">Topic 4</a><a href=\"/topic/5\">Topic 5</a><a href=\"/topic/6\">Topic 6</a><a href=\"/topic/7\">Topic 7</a><a href=\"/topic/8\">Topic 8</a><a href=\"/topic/9\">Topic 9</a></main></body></html>",
+        "mobile_html": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"></head><body><main><a href=\"/topic/0\">Topic 0</a></main></body></html>"
+      }
+    },
+    {
+      "case_id": "mobile-parity-links.desktop-minimum-11-links",
+      "rule_id": "mobile-parity-links",
+      "intent": "boundary",
+      "scenario": "The desktop link count is immediately around the minimum evidence threshold, while mobile exposes one link.",
+      "mode": "context",
+      "prerequisites": "Successful desktop and mobile Chromium documents.",
+      "expected": {
+        "status": "warn",
+        "advisory": false,
+        "evidence": {
+          "/details/desktopLinks": 11,
+          "/details/mobileLinks": 1
+        }
+      },
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"></head><body><main><a href=\"/topic/0\">Topic 0</a><a href=\"/topic/1\">Topic 1</a><a href=\"/topic/2\">Topic 2</a><a href=\"/topic/3\">Topic 3</a><a href=\"/topic/4\">Topic 4</a><a href=\"/topic/5\">Topic 5</a><a href=\"/topic/6\">Topic 6</a><a href=\"/topic/7\">Topic 7</a><a href=\"/topic/8\">Topic 8</a><a href=\"/topic/9\">Topic 9</a><a href=\"/topic/10\">Topic 10</a></main></body></html>",
+        "rendered_html": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"></head><body><main><a href=\"/topic/0\">Topic 0</a><a href=\"/topic/1\">Topic 1</a><a href=\"/topic/2\">Topic 2</a><a href=\"/topic/3\">Topic 3</a><a href=\"/topic/4\">Topic 4</a><a href=\"/topic/5\">Topic 5</a><a href=\"/topic/6\">Topic 6</a><a href=\"/topic/7\">Topic 7</a><a href=\"/topic/8\">Topic 8</a><a href=\"/topic/9\">Topic 9</a><a href=\"/topic/10\">Topic 10</a></main></body></html>",
+        "mobile_html": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"></head><body><main><a href=\"/topic/0\">Topic 0</a></main></body></html>"
+      }
+    },
+    {
+      "case_id": "mobile-parity-title.mobile-formula-title-is-not-document-title",
+      "rule_id": "mobile-parity-title",
+      "intent": "boundary",
+      "scenario": "Only the mobile variant removes the document title, while both keep a MathML title.",
+      "mode": "browser",
+      "prerequisites": "Successful desktop and mobile Chromium documents.",
+      "expected": {
+        "status": "fail",
+        "advisory": false,
+        "evidence": {
+          "/details/desktopTitle": "Shipping",
+          "/details/mobileTitle": "",
+          "/details/titleMatches": false
+        }
+      },
+      "fixture": "mobile-mathml-title-only",
+      "options": {
+        "mobile": true
+      }
+    },
+    {
+      "case_id": "mobile-parity-content.desktop-only-mobile-evidence-missing",
+      "rule_id": "mobile-parity-content",
+      "intent": "unavailable",
+      "scenario": "Desktop HTML was collected and mobile HTML is unavailable.",
+      "mode": "context",
+      "prerequisites": "Only the desktop collector returned a document.",
+      "expected": {
+        "status": "not-measured",
+        "advisory": false,
+        "evidence": {
+          "/details/pageUrl": "{{url}}"
+        },
+        "reason": "could-not-verify"
+      },
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"></head><body><main><h1>Desktop collected</h1></main></body></html>",
+        "rendered_html": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"></head><body><main><h1>Desktop collected</h1></main></body></html>"
+      },
+      "options": {
+        "mobile": true,
+        "render_requested": true
+      }
+    },
+    {
+      "case_id": "mobile-parity-title.desktop-only-mobile-evidence-missing",
+      "rule_id": "mobile-parity-title",
+      "intent": "unavailable",
+      "scenario": "Desktop HTML was collected and mobile HTML is unavailable.",
+      "mode": "context",
+      "prerequisites": "Only the desktop collector returned a document.",
+      "expected": {
+        "status": "not-measured",
+        "advisory": false,
+        "evidence": {
+          "/details/pageUrl": "{{url}}"
+        },
+        "reason": "could-not-verify"
+      },
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"></head><body><main><h1>Desktop collected</h1></main></body></html>",
+        "rendered_html": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"></head><body><main><h1>Desktop collected</h1></main></body></html>"
+      },
+      "options": {
+        "mobile": true,
+        "render_requested": true
+      }
+    },
+    {
+      "case_id": "mobile-parity-canonical.desktop-only-mobile-evidence-missing",
+      "rule_id": "mobile-parity-canonical",
+      "intent": "unavailable",
+      "scenario": "Desktop HTML was collected and mobile HTML is unavailable.",
+      "mode": "context",
+      "prerequisites": "Only the desktop collector returned a document.",
+      "expected": {
+        "status": "not-measured",
+        "advisory": false,
+        "evidence": {
+          "/details/pageUrl": "{{url}}"
+        },
+        "reason": "could-not-verify"
+      },
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"></head><body><main><h1>Desktop collected</h1></main></body></html>",
+        "rendered_html": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"></head><body><main><h1>Desktop collected</h1></main></body></html>"
+      },
+      "options": {
+        "mobile": true,
+        "render_requested": true
+      }
+    },
+    {
+      "case_id": "mobile-parity-structured-data.desktop-only-mobile-evidence-missing",
+      "rule_id": "mobile-parity-structured-data",
+      "intent": "unavailable",
+      "scenario": "Desktop HTML was collected and mobile HTML is unavailable.",
+      "mode": "context",
+      "prerequisites": "Only the desktop collector returned a document.",
+      "expected": {
+        "status": "not-measured",
+        "advisory": false,
+        "evidence": {
+          "/details/pageUrl": "{{url}}"
+        },
+        "reason": "could-not-verify"
+      },
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"></head><body><main><h1>Desktop collected</h1></main></body></html>",
+        "rendered_html": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"></head><body><main><h1>Desktop collected</h1></main></body></html>"
+      },
+      "options": {
+        "mobile": true,
+        "render_requested": true
+      }
+    },
+    {
+      "case_id": "mobile-parity-links.desktop-only-mobile-evidence-missing",
+      "rule_id": "mobile-parity-links",
+      "intent": "unavailable",
+      "scenario": "Desktop HTML was collected and mobile HTML is unavailable.",
+      "mode": "context",
+      "prerequisites": "Only the desktop collector returned a document.",
+      "expected": {
+        "status": "not-measured",
+        "advisory": false,
+        "evidence": {
+          "/details/pageUrl": "{{url}}"
+        },
+        "reason": "could-not-verify"
+      },
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"></head><body><main><h1>Desktop collected</h1></main></body></html>",
+        "rendered_html": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"></head><body><main><h1>Desktop collected</h1></main></body></html>"
+      },
+      "options": {
+        "mobile": true,
+        "render_requested": true
+      }
+    },
+    {
+      "case_id": "mobile-interstitials.overlay-height-49vh",
+      "rule_id": "mobile-interstitials",
+      "intent": "boundary",
+      "scenario": "A top-fixed box spans a controlled fraction of viewport height.",
+      "mode": "context",
+      "prerequisites": "HTML must be available.",
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/note": "Static analysis - JavaScript-triggered popups may not be detected"
+        }
+      },
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"></head><body><main><aside style=\"position:fixed;height:49vh;top:0\">Shipping information</aside></main></body></html>"
+      }
+    },
+    {
+      "case_id": "mobile-interstitials.overlay-height-50vh",
+      "rule_id": "mobile-interstitials",
+      "intent": "boundary",
+      "scenario": "A top-fixed box spans a controlled fraction of viewport height.",
+      "mode": "context",
+      "prerequisites": "HTML must be available.",
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/note": "Static analysis - JavaScript-triggered popups may not be detected"
+        }
+      },
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"></head><body><main><aside style=\"position:fixed;height:50vh;top:0\">Shipping information</aside></main></body></html>"
+      }
+    },
+    {
+      "case_id": "mobile-interstitials.overlay-height-51vh",
+      "rule_id": "mobile-interstitials",
+      "intent": "boundary",
+      "scenario": "A top-fixed box spans a controlled fraction of viewport height.",
+      "mode": "context",
+      "prerequisites": "HTML must be available.",
+      "expected": {
+        "status": "fail",
+        "advisory": false,
+        "evidence": {
+          "/details/issues/0/evidence": "Fixed element covers 51vh of viewport"
+        }
+      },
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"></head><body><main><aside style=\"position:fixed;height:51vh;top:0\">Shipping information</aside></main></body></html>"
+      }
+    },
+    {
+      "case_id": "mobile-interstitials.noncritical-overlay-warning",
+      "rule_id": "mobile-interstitials",
+      "intent": "defect",
+      "scenario": "A popup-like relative overlay merits review without evidence of full coverage.",
+      "mode": "context",
+      "prerequisites": "HTML must be available.",
+      "expected": {
+        "status": "warn",
+        "advisory": false,
+        "evidence": {
+          "/details/issues/0/type": "Popup/Modal overlay"
+        }
+      },
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"></head><body><main><div class=\"overlay\" style=\"z-index:3;position:relative\">Shipping updates</div></main></body></html>"
+      }
+    }
+  ]
+}

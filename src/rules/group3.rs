@@ -1,5 +1,5 @@
 //! Native ports of the upstream image, link, performance and security rules.
-use crate::context::Context;
+use crate::context::{anchor_text, has_link_rel, image_source, Context};
 use crate::rules::{fail, not_measured, pass, warn};
 use regex::Regex;
 use scraper::{ElementRef, Selector};
@@ -23,6 +23,37 @@ fn select<'a>(e: ElementRef<'a>, s: &str) -> Vec<ElementRef<'a>> {
 }
 fn text(e: ElementRef<'_>) -> String {
     e.text().collect::<String>().trim().to_string()
+}
+fn has_inline_code_marker(code: &str, marker: &str) -> bool {
+    let pattern = format!(
+        r#"//[^\r\n]*|/\*(?s:.*?)\*/|"(?:[^"\\]|\\(?s:.))*"|'(?:[^'\\]|\\(?s:.))*'|`(?:[^`\\]|\\(?s:.))*`|(?P<marker>{marker})"#,
+    );
+    crate::rules::compiled_regex(&pattern)
+        .captures_iter(code)
+        .any(|captures| captures.name("marker").is_some())
+}
+fn is_javascript(element: ElementRef<'_>) -> bool {
+    let script_type = element.value().attr("type").unwrap_or("").trim();
+    matches!(
+        script_type.to_ascii_lowercase().as_str(),
+        "" | "module"
+            | "application/ecmascript"
+            | "application/javascript"
+            | "application/x-ecmascript"
+            | "application/x-javascript"
+            | "text/ecmascript"
+            | "text/javascript"
+            | "text/javascript1.0"
+            | "text/javascript1.1"
+            | "text/javascript1.2"
+            | "text/javascript1.3"
+            | "text/javascript1.4"
+            | "text/javascript1.5"
+            | "text/jscript"
+            | "text/livescript"
+            | "text/x-ecmascript"
+            | "text/x-javascript"
+    )
 }
 fn n(s: Option<&String>) -> i64 {
     s.and_then(|s| {
@@ -124,8 +155,16 @@ fn images(c: &Context) -> Vec<Value> {
         let dims: Vec<_> = imgs
             .iter()
             .filter_map(|i| {
-                let w = i.width.as_ref().is_some_and(|s| !s.trim().is_empty());
-                let h = i.height.as_ref().is_some_and(|s| !s.trim().is_empty());
+                let positive_dimension = |dimension: Option<&String>| {
+                    dimension.is_some_and(|s| {
+                        let value = s.trim();
+                        !value.is_empty()
+                            && value.bytes().all(|byte| byte.is_ascii_digit())
+                            && value.bytes().any(|byte| byte != b'0')
+                    })
+                };
+                let w = positive_dimension(i.width.as_ref());
+                let h = positive_dimension(i.height.as_ref());
                 if w && h {
                     None
                 } else {
@@ -136,7 +175,7 @@ fn images(c: &Context) -> Vec<Value> {
         r.push(if dims.is_empty(){pass("images-dimensions",format!("All {total} image(s) have width and height attributes"),json!({"totalImages":total}))}else{warn("images-dimensions",format!("Found {} image(s) missing width and/or height attributes ({:.1}% of images)",dims.len(),dims.len()as f64/total as f64*100.),json!({"issueCount":dims.len(),"totalImages":total,"missingBothCount":dims.iter().filter(|d|d["hasWidth"]==false&&d["hasHeight"]==false).count(),"missingWidthOnlyCount":dims.iter().filter(|d|d["hasWidth"]==false&&d["hasHeight"]==true).count(),"missingHeightOnlyCount":dims.iter().filter(|d|d["hasWidth"]==true&&d["hasHeight"]==false).count(),"images":dims.iter().take(10).collect::<Vec<_>>(),"suggestion":"Add explicit width and height attributes to images to prevent Cumulative Layout Shift (CLS)"}))});
         let below: Vec<_> = imgs.iter().skip(3).collect();
         let notlazy: Vec<_> = below.iter().filter(|i| !i.is_lazy_loaded).collect();
-        r.push(if below.is_empty(){pass("images-lazy-loading",format!("Only {total} image(s) found (considered above fold)"),json!({"totalImages":total,"aboveFoldThreshold":3}))}else if notlazy.is_empty(){pass("images-lazy-loading",format!("All {} below-fold image(s) use lazy loading",below.len()),json!({"belowFoldCount":below.len(),"totalImages":total}))}else{warn("images-lazy-loading",format!("Found {} below-fold image(s) not using lazy loading ({:.1}%)",notlazy.len(),notlazy.len()as f64/below.len()as f64*100.),json!({"notLazyLoadedCount":notlazy.len(),"belowFoldCount":below.len(),"totalImages":total,"images":notlazy.iter().take(10).map(|i|json!({"src":i.src})).collect::<Vec<_>>(),"suggestion":"Set loading=\"lazy\" on images outside the first screen so they load only when scrolled to"}))});
+        r.push(if below.is_empty(){pass("images-lazy-loading",format!("Found {total} image(s). The rule starts at the fourth image."),json!({"totalImages":total,"aboveFoldThreshold":3}))}else if notlazy.is_empty(){pass("images-lazy-loading",format!("All {} image(s) after the first three have lazy-loading indicators",below.len()),json!({"belowFoldCount":below.len(),"totalImages":total}))}else{warn("images-lazy-loading",format!("Found {} image(s) after the first three without lazy-loading indicators ({:.1}%)",notlazy.len(),notlazy.len()as f64/below.len()as f64*100.),json!({"notLazyLoadedCount":notlazy.len(),"belowFoldCount":below.len(),"totalImages":total,"images":notlazy.iter().take(10).map(|i|json!({"src":i.src})).collect::<Vec<_>>(),"suggestion":"Consider loading=\"lazy\" for noncritical images after confirming they appear outside the initial viewport"}))});
         let mut stats = serde_json::Map::new();
         let mut legacy = vec![];
         let mut modern = vec![];
@@ -212,39 +251,82 @@ fn images(c: &Context) -> Vec<Value> {
         r.push(if large.is_empty(){pass("images-size",format!("No obviously oversized images detected among {total} image(s)"),json!({"totalImages":total,"maxRecommendedSizeKB":200,"note":"This is a heuristic check. Use browser DevTools to verify actual file sizes."}))}else{warn("images-size",format!("Found {} potentially oversized image(s) (may exceed 200KB)",large.len()),json!({"potentiallyOversizedCount":large.len(),"totalImages":total,"maxRecommendedSizeKB":200,"images":large.iter().take(10).collect::<Vec<_>>(),"suggestion":"Optimize large images using compression, resizing, or modern formats (WebP/AVIF)","note":"File sizes are estimated based on image attributes and filenames. Use browser DevTools for actual sizes."}))});
         let srcsets = c.count("img[srcset]");
         let sizes = c.count("img[sizes]");
-        let mut non = vec![];
-        for i in imgs {
-            let matches: Vec<_> = c
-                .select("img")
-                .into_iter()
-                .filter(|e| e.value().attr("src") == Some(i.src.as_str()))
-                .collect();
-            let inpic = matches.iter().any(|e| {
-                e.ancestors()
-                    .filter_map(ElementRef::wrap)
-                    .any(|p| p.value().name() == "picture")
-            });
-            let has = matches
-                .first()
-                .is_some_and(|e| e.value().attr("srcset").is_some());
-            let (w, h) = (n(i.width.as_ref()), n(i.height.as_ref()));
-            if !inpic && !has && (w >= 300 || h >= 300 || (w == 0 && h == 0)) {
-                non.push(obj_img(&i.src, &i.width, &i.height));
-            }
-        }
-        r.push(if non.is_empty(){pass("images-responsive",format!("Good responsive image usage ({pics} picture element(s), {srcsets} srcset attribute(s))"),json!({"totalImages":total,"pictureElements":pics,"imagesWithSrcset":srcsets,"imagesWithSizes":sizes,"sourceElements":c.count("picture source")}))}else if pics+srcsets==0{warn("images-responsive",format!("No responsive image techniques detected ({:.1}% of images could benefit)",non.len()as f64/total as f64*100.),json!({"nonResponsiveCount":non.len(),"totalImages":total,"pictureElements":0,"imagesWithSrcset":0,"images":non.iter().take(10).collect::<Vec<_>>(),"suggestion":"Use srcset attribute or picture element to serve appropriately sized images for different screen sizes"}))}else{warn("images-responsive",format!("Found {} image(s) not using responsive techniques ({:.1}%)",non.len(),non.len()as f64/total as f64*100.),json!({"nonResponsiveCount":non.len(),"totalImages":total,"pictureElements":pics,"imagesWithSrcset":srcsets,"imagesWithSizes":sizes,"images":non.iter().take(10).collect::<Vec<_>>(),"suggestion":"Consider adding srcset or picture element for larger images to improve performance on various devices"}))});
-        let broken: Vec<_> = imgs
-            .iter()
-            .filter(|_| c.rule_enabled("images-broken"))
-            .take(20)
-            .filter_map(|i| {
-                c.fetch_status(&i.src)
-                    .ok()
-                    .filter(|p| p.status == 404 || p.status == 410)
-                    .map(|p| json!({"src":i.src,"status":p.status}))
+        let document_url = c.document_url();
+        let non: Vec<_> = c
+            .select("img")
+            .into_iter()
+            .filter_map(|image| {
+                let source = image_source(image, &document_url)?;
+                let attrs = image.value();
+                let in_picture = image
+                    .parent()
+                    .and_then(ElementRef::wrap)
+                    .is_some_and(|parent| {
+                        parent.value().name() == "picture"
+                            && select(parent, "source[srcset]").iter().any(|source| {
+                                source
+                                    .value()
+                                    .attr("srcset")
+                                    .is_some_and(|value| !value.trim().is_empty())
+                            })
+                    });
+                let has_srcset = attrs
+                    .attr("srcset")
+                    .is_some_and(|value| !value.trim().is_empty());
+                let width = attrs.attr("width").map(str::to_owned);
+                let height = attrs.attr("height").map(str::to_owned);
+                let (w, h) = (n(width.as_ref()), n(height.as_ref()));
+                (!in_picture && !has_srcset && (w >= 300 || h >= 300 || (w == 0 && h == 0)))
+                    .then(|| obj_img(&source, &width, &height))
             })
             .collect();
-        r.push(if broken.is_empty(){let mut d=json!({"checkedCount":total.min(20),"totalImages":total});if total>20{d["note"]=json!("Only first 20 images were checked")}pass("images-broken",format!("All {} checked image(s) are accessible",total.min(20)),d)}else{fail("images-broken",format!("Found {} broken image(s) (404/410 errors)",broken.len()),json!({"brokenCount":broken.len(),"checkedCount":total.min(20),"totalImages":total,"brokenImages":broken.iter().take(10).collect::<Vec<_>>(),"suggestion":"Fix or remove broken image references"}))});
+        r.push(if non.is_empty(){pass("images-responsive",format!("Good responsive image usage ({pics} picture element(s), {srcsets} srcset attribute(s))"),json!({"totalImages":total,"pictureElements":pics,"imagesWithSrcset":srcsets,"imagesWithSizes":sizes,"sourceElements":c.count("picture source")}))}else if pics+srcsets==0{warn("images-responsive",format!("No responsive image techniques detected ({:.1}% of images could benefit)",non.len()as f64/total as f64*100.),json!({"nonResponsiveCount":non.len(),"totalImages":total,"pictureElements":0,"imagesWithSrcset":0,"images":non.iter().take(10).collect::<Vec<_>>(),"suggestion":"Use srcset attribute or picture element to serve appropriately sized images for different screen sizes"}))}else{warn("images-responsive",format!("Found {} image(s) not using responsive techniques ({:.1}%)",non.len(),non.len()as f64/total as f64*100.),json!({"nonResponsiveCount":non.len(),"totalImages":total,"pictureElements":pics,"imagesWithSrcset":srcsets,"imagesWithSizes":sizes,"images":non.iter().take(10).collect::<Vec<_>>(),"suggestion":"Consider adding srcset or picture element for larger images to improve performance on various devices"}))});
+        if c.rule_enabled("images-broken") {
+            let mut broken = Vec::new();
+            let mut unchecked = Vec::new();
+            let mut checked = 0;
+            for image in imgs.iter().take(20) {
+                match c.fetch_status(&image.src) {
+                    Ok(response) if matches!(response.status, 404 | 410) => {
+                        checked += 1;
+                        broken.push(json!({"src":image.src,"status":response.status}));
+                    }
+                    Ok(response) if (200..300).contains(&response.status) => checked += 1,
+                    Ok(_) | Err(_) => unchecked.push(&image.src),
+                }
+            }
+            let mut details = json!({"checkedCount":checked,"totalImages":total});
+            if total > 20 {
+                details["note"] = json!("Only the first 20 images were sampled");
+            }
+            if !unchecked.is_empty() {
+                details["uncheckedCount"] = json!(unchecked.len());
+                details["uncheckedImages"] = json!(unchecked.iter().take(10).collect::<Vec<_>>());
+            }
+            r.push(if !broken.is_empty() {
+                details["brokenCount"] = json!(broken.len());
+                details["brokenImages"] = json!(broken.iter().take(10).collect::<Vec<_>>());
+                details["suggestion"] = json!("Fix or remove broken image references");
+                fail(
+                    "images-broken",
+                    format!("Found {} broken image(s) (404/410 errors)", broken.len()),
+                    details,
+                )
+            } else if !unchecked.is_empty() {
+                not_measured(
+                    "images-broken",
+                    format!("Could not verify {} sampled image(s)", unchecked.len()),
+                    details,
+                    "could-not-verify",
+                )
+            } else {
+                pass(
+                    "images-broken",
+                    format!("All {checked} checked image(s) are accessible"),
+                    details,
+                )
+            });
+        }
         let mut poor = vec![];
         for i in imgs {
             let path = Url::parse(&i.src)
@@ -339,24 +421,36 @@ fn images(c: &Context) -> Vec<Value> {
         .collect();
     let long:Vec<_>=withtext.iter().filter(|i|len(i.alt.trim())>125).map(|i|json!({"src":i.src,"alt":format!("{}...",cut(&i.alt,60)),"length":len(i.alt.trim()),"severity":if len(i.alt.trim())>250{"excessive"}else{"long"}})).collect();
     let excessive = long.iter().filter(|v| v["severity"] == "excessive").count();
-    r.push(if withtext.is_empty(){pass("images-alt-length","No images with alt text to evaluate for length",json!({"imageCount":0}))}else if long.is_empty(){pass("images-alt-length",format!("All {} image(s) have alt text within the recommended length (125 chars)",withtext.len()),json!({"totalImagesWithAlt":withtext.len(),"maxRecommended":125}))}else if excessive>0{fail("images-alt-length",format!("Found {excessive} image(s) with excessively long alt text (over 250 chars)"),json!({"totalImagesWithAlt":withtext.len(),"excessiveCount":excessive,"longCount":long.len()-excessive,"issues":long.iter().take(10).collect::<Vec<_>>(),"recommendation":"Keep alt text concise and under 125 characters; use longdesc or figcaption for detailed descriptions"}))}else{warn("images-alt-length",format!("Found {} image(s) with long alt text (125-250 chars)",long.len()),json!({"totalImagesWithAlt":withtext.len(),"longCount":long.len(),"issues":long.iter().take(10).collect::<Vec<_>>(),"recommendation":"Aim for alt text under 125 characters for optimal screen reader and SEO performance"}))});
-    let figures = c.select("figure");
-    let nocap = figures
+    r.push(if withtext.is_empty(){pass("images-alt-length","No images with alt text to evaluate for length",json!({"imageCount":0}))}else if long.is_empty(){pass("images-alt-length",format!("All {} image(s) have alt text within the recommended length (125 chars)",withtext.len()),json!({"totalImagesWithAlt":withtext.len(),"maxRecommended":125}))}else if excessive>0{fail("images-alt-length",format!("Found {excessive} image(s) with excessively long alt text (over 250 chars)"),json!({"totalImagesWithAlt":withtext.len(),"excessiveCount":excessive,"longCount":long.len()-excessive,"issues":long.iter().take(10).collect::<Vec<_>>(),"recommendation":"Keep alt text concise and provide extra detail in a visible description or figcaption"}))}else{warn("images-alt-length",format!("Found {} image(s) with long alt text (125-250 chars)",long.len()),json!({"totalImagesWithAlt":withtext.len(),"longCount":long.len(),"issues":long.iter().take(10).collect::<Vec<_>>(),"recommendation":"Aim for alt text under 125 characters for optimal screen reader and SEO performance"}))});
+    let all_figures = c.select("figure");
+    let figures: Vec<_> = all_figures
         .iter()
-        .filter(|e| select(**e, "figcaption").is_empty())
-        .count();
-    let empty = figures
+        .copied()
+        .filter(|figure| {
+            select(*figure, "img").iter().any(|image| {
+                image
+                    .ancestors()
+                    .filter_map(ElementRef::wrap)
+                    .find(|parent| parent.value().name() == "figure")
+                    == Some(*figure)
+            })
+        })
+        .collect();
+    let no_caption = figures
         .iter()
-        .filter(|e| select(**e, "img").is_empty())
+        .filter(|figure| {
+            !figure
+                .child_elements()
+                .any(|child| child.value().name() == "figcaption" && !text(child).is_empty())
+        })
         .count();
-    let mut issues = vec![];
-    if nocap > 0 {
-        issues.push(format!("{nocap} figure(s) missing figcaption"))
-    }
-    if empty > 0 {
-        issues.push(format!("{empty} figure(s) without images"))
-    }
-    r.push(if figures.is_empty(){pass("images-figure-captions","No figure elements found on page",json!({"figureCount":0}))}else if issues.is_empty(){pass("images-figure-captions",format!("All {} figure element(s) have proper figcaption",figures.len()),json!({"totalFigures":figures.len()}))}else{warn("images-figure-captions",issues.join("; "),json!({"totalFigures":figures.len(),"withoutCaptions":nocap,"emptyFigures":empty,"suggestion":"Add figcaption elements to describe figure content for accessibility"}))});
+    r.push(if figures.is_empty() {
+        pass("images-figure-captions", if all_figures.is_empty() { "No figure elements found on page" } else { "No image figure elements found on page" }, json!({"figureCount":0}))
+    } else if no_caption == 0 {
+        pass("images-figure-captions", format!("All {} figure element(s) have proper figcaption", figures.len()), json!({"totalFigures":figures.len()}))
+    } else {
+        warn("images-figure-captions", format!("{no_caption} figure(s) missing nonempty figcaption"), json!({"totalFigures":figures.len(),"withoutCaptions":no_caption,"suggestion":"Add figcaption elements to describe figure content for accessibility"}))
+    });
     let svgs = c.select("svg");
     let totalbytes: usize = svgs.iter().map(|e| e.html().len()).sum();
     let large: Vec<_> = svgs.iter().filter(|e| e.html().len() > 5120).collect();
@@ -365,11 +459,17 @@ fn images(c: &Context) -> Vec<Value> {
     let pics = c.select("picture");
     let noimg = pics
         .iter()
-        .filter(|e| select(**e, "img").is_empty())
+        .filter(|e| {
+            !e.child_elements()
+                .any(|child| child.value().name() == "img")
+        })
         .count();
     let nosrc = pics
         .iter()
-        .filter(|e| select(**e, "source").is_empty())
+        .filter(|e| {
+            !e.child_elements()
+                .any(|child| child.value().name() == "source")
+        })
         .count();
     let mut issues = vec![];
     if noimg > 0 {
@@ -380,7 +480,7 @@ fn images(c: &Context) -> Vec<Value> {
             "{nosrc} picture element(s) without source elements"
         ))
     }
-    r.push(if pics.is_empty(){pass("images-picture-element","No picture elements found on page",json!({"pictureCount":0}))}else if noimg>0{fail("images-picture-element",issues.join("; "),json!({"totalPictures":pics.len(),"missingFallback":noimg,"noSources":nosrc,"suggestion":"Every <picture> element must contain an <img> element as fallback for browsers that do not support picture"}))}else if nosrc>0{fail("images-picture-element",issues.join("; "),json!({"totalPictures":pics.len(),"noSources":nosrc,"suggestion":"Add <source> elements inside <picture> to provide alternative image formats"}))}else{let modern=pics.iter().filter(|p|select(**p,"source").iter().any(|e|e.value().attr("type").is_some_and(|s|s.contains("webp")||s.contains("avif")))).count();let sources:usize=pics.iter().map(|p|select(*p,"source").len()).sum();pass("images-picture-element",format!("All {} picture element(s) are valid ({modern} use modern formats)",pics.len()),json!({"totalPictures":pics.len(),"withModernFormats":modern,"avgSourcesPerPicture":format!("{:.1}",sources as f64/pics.len()as f64)}))});
+    r.push(if pics.is_empty(){pass("images-picture-element","No picture elements found on page",json!({"pictureCount":0}))}else if noimg>0{fail("images-picture-element",issues.join("; "),json!({"totalPictures":pics.len(),"missingFallback":noimg,"noSources":nosrc,"suggestion":"Every <picture> element must contain an <img> element as fallback for browsers that do not support picture"}))}else if nosrc>0{warn("images-picture-element",issues.join("; "),json!({"totalPictures":pics.len(),"noSources":nosrc,"suggestion":"Add <source> elements inside <picture> to provide alternative image formats"}))}else{let modern=pics.iter().filter(|p|select(**p,"source").iter().any(|e|e.value().attr("type").is_some_and(|s|s.contains("webp")||s.contains("avif")))).count();let sources:usize=pics.iter().map(|p|select(*p,"source").len()).sum();pass("images-picture-element",format!("All {} picture element(s) are valid ({modern} use modern formats)",pics.len()),json!({"totalPictures":pics.len(),"withModernFormats":modern,"avgSourcesPerPicture":format!("{:.1}",sources as f64/pics.len()as f64)}))});
     let mut found = vec![];
     let bg =
         Regex::new(r#"(?i)background-image\s*:\s*url\s*\(\s*['"]?([^'")]+)['"]?\s*\)"#).unwrap();
@@ -428,18 +528,32 @@ fn security(c: &Context) -> Vec<Value> {
         )
     });
     let hsts = get("strict-transport-security");
-    let age = Regex::new(r"(?i)max-age=(\d+)")
-        .unwrap()
-        .captures(hsts)
-        .and_then(|c| c[1].parse::<i64>().ok());
-    let sub = hsts
-        .to_lowercase()
+    let parts = hsts
         .split(';')
-        .any(|s| s.trim() == "includesubdomains");
-    let preload = hsts
-        .to_lowercase()
-        .split(';')
-        .any(|s| s.trim() == "preload");
+        .map(str::trim)
+        .filter(|part| !part.is_empty());
+    let mut directives = HashMap::new();
+    let mut duplicates = false;
+    for part in parts {
+        let (name, value) = part.split_once('=').unwrap_or((part, ""));
+        duplicates |= directives
+            .insert(name.trim().to_ascii_lowercase(), value.trim())
+            .is_some();
+    }
+    let age = (!duplicates)
+        .then_some(())
+        .and_then(|_| directives.get("max-age"))
+        .and_then(|value| {
+            let value = value
+                .strip_prefix('"')
+                .and_then(|value| value.strip_suffix('"'))
+                .unwrap_or(value);
+            (!value.is_empty() && value.bytes().all(|byte| byte.is_ascii_digit()))
+                .then(|| value.parse::<i64>().ok())
+                .flatten()
+        });
+    let sub = directives.contains_key("includesubdomains");
+    let preload = directives.contains_key("preload");
     let hd = json!({"url":url,"headerValue":hsts,"maxAge":age,"includeSubDomains":sub,"preload":preload,"recommendedMaxAge":31536000});
     r.push(if !https {
         warn(
@@ -454,7 +568,13 @@ fn security(c: &Context) -> Vec<Value> {
             json!({"url":url}),
         )
     } else if let Some(age) = age {
-        if age < 31536000 {
+        if age == 0 {
+            fail(
+                "security-hsts",
+                "HSTS max-age is zero, which disables the policy",
+                hd,
+            )
+        } else if age < 31536000 {
             warn(
                 "security-hsts",
                 format!("HSTS max-age is {age} seconds (recommended: 31536000 seconds / 1 year)"),
@@ -484,7 +604,7 @@ fn security(c: &Context) -> Vec<Value> {
     let csp = get("content-security-policy");
     let report = get("content-security-policy-report-only");
     let directives = |s: &str| -> Vec<String> {
-        s.split(';')
+        s.split([',', ';'])
             .filter_map(|p| p.split_whitespace().next().map(str::to_lowercase))
             .collect()
     };
@@ -507,7 +627,7 @@ fn security(c: &Context) -> Vec<Value> {
     })
     .collect();
     r.push(if csp.is_empty()&&report.is_empty(){warn("security-csp","Content-Security-Policy header is missing. Consider adding CSP to prevent XSS attacks.",json!({"url":url}))}else if csp.is_empty(){warn("security-csp","Content-Security-Policy is in report-only mode. Consider enforcing the policy.",json!({"url":url,"mode":"report-only","headerValue":report,"directives":directives(report)}))}else{let d=json!({"url":url,"headerValue":csp,"directives":dirs,"missingRecommended":missing,"hasReportOnly":!report.is_empty()});if missing.is_empty(){pass("security-csp",format!("Content-Security-Policy is properly configured with {} directives",dirs.len()),d)}else{warn("security-csp",format!("Content-Security-Policy is present but missing recommended directives: {}",missing.join(", ")),d)}});
-    let ancestors = csp.to_lowercase().contains("frame-ancestors");
+    let ancestors = dirs.iter().any(|name| name == "frame-ancestors");
     let mut d = json!({"url":url,"xFrameOptions":if xfo.is_empty(){Value::Null}else{json!(xfo)}});
     if c.header("content-security-policy").is_some() {
         d["hasFrameAncestors"] = json!(ancestors)
@@ -517,33 +637,49 @@ fn security(c: &Context) -> Vec<Value> {
     r.push(if xct.is_empty(){fail("security-x-content-type-options","X-Content-Type-Options header is missing. Add \"nosniff\" to prevent MIME type sniffing attacks.",json!({"url":url}))}else if xct.trim().to_lowercase()!="nosniff"{fail("security-x-content-type-options",format!("X-Content-Type-Options has invalid value \"{xct}\". Should be \"nosniff\"."),json!({"url":url,"value":xct}))}else{pass("security-x-content-type-options","X-Content-Type-Options is correctly set to nosniff",json!({"url":url,"value":xct}))});
     let mut insecure = vec![];
     let mut blank = 0;
-    for e in c.select("a[target=\"_blank\"]") {
-        let href = e.value().attr("href").unwrap_or("");
-        if href.is_empty()
-            || ["#", "javascript:", "mailto:", "tel:"]
-                .iter()
-                .any(|p| href.starts_with(p))
-        {
+    let document_url = c.document_url();
+    for e in c.select("a[target='_blank' i]") {
+        let href = e.value().attr("href").unwrap_or("").trim();
+        if href.is_empty() || href.starts_with('#') {
+            continue;
+        }
+        let Some(target) = c.resolve(href) else {
+            continue;
+        };
+        if !matches!(target.scheme(), "http" | "https") {
             continue;
         }
         blank += 1;
-        if let Some(u) = c.resolve(href) {
-            if u.host_str() == c.url.host_str() {
-                continue;
-            }
-            let rel = e.value().attr("rel").unwrap_or("").to_lowercase();
-            if !rel
-                .split_whitespace()
-                .any(|s| s == "noopener" || s == "noreferrer")
-            {
-                let t = text(e);
-                insecure.push(json!({"href":href,"text":if t.is_empty(){"[no text]".into()}else{cut(&t,50)},"rel":if rel.is_empty(){"[none]"}else{&rel},"missingNoopener":true,"missingNoreferrer":true}));
-            }
+        if target.host_str() == document_url.host_str() {
+            continue;
+        }
+        let rel = e.value().attr("rel").unwrap_or("").to_ascii_lowercase();
+        if !rel
+            .split_ascii_whitespace()
+            .any(|s| s == "noopener" || s == "noreferrer")
+        {
+            let t = text(e);
+            insecure.push(json!({"href":href,"text":if t.is_empty(){"[no text]".into()}else{cut(&t,50)},"rel":if rel.is_empty(){"[none]"}else{&rel},"missingNoopener":true,"missingNoreferrer":true}));
         }
     }
     r.push(if insecure.is_empty(){pass("security-external-links","All external target=\"_blank\" links have noopener/noreferrer",json!({"checkedLinks":blank}))}else{warn("security-external-links",format!("{} external link(s) with target=\"_blank\" missing noopener/noreferrer",insecure.len()),json!({"insecureLinks":insecure.iter().take(10).collect::<Vec<_>>(),"totalInsecure":insecure.len(),"totalBlankLinks":blank}))});
     let forms = c.select("form");
-    let insecure:Vec<_>=forms.iter().filter_map(|e|{let action=e.value().attr("action").unwrap_or("");if action.to_lowercase().starts_with("http://"){Some(json!({"action":action,"method":e.value().attr("method").unwrap_or("get").to_lowercase(),"id":e.value().attr("id").unwrap_or(""),"name":e.value().attr("name").unwrap_or("")}))}else{None}}).collect();
+    let insecure: Vec<_> = forms
+        .iter()
+        .filter_map(|form| {
+            let attrs = form.value();
+            let action = attrs.attr("action").unwrap_or("");
+            let target = document_url.join(action).ok()?;
+            (target.scheme() == "http").then(|| {
+                json!({
+                    "action":action,
+                    "method":attrs.attr("method").unwrap_or("get").trim().to_ascii_lowercase(),
+                    "id":attrs.attr("id").unwrap_or(""),
+                    "name":attrs.attr("name").unwrap_or("")
+                })
+            })
+        })
+        .collect();
     r.push(if forms.is_empty() {
         pass(
             "security-form-https",
@@ -571,26 +707,26 @@ fn security(c: &Context) -> Vec<Value> {
     let mut mixed = vec![];
     if https {
         for (selector, attr, kind) in [
-            ("script[src^=\"http://\"]", "src", "script"),
+            ("script[src^=\"http://\" i]", "src", "script"),
             (
-                "link[rel=\"stylesheet\"][href^=\"http://\"]",
+                "link[rel=\"stylesheet\"][href^=\"http://\" i]",
                 "href",
                 "stylesheet",
             ),
-            ("img[src^=\"http://\"]", "src", "image"),
-            ("iframe[src^=\"http://\"]", "src", "iframe"),
+            ("img[src^=\"http://\" i]", "src", "image"),
+            ("iframe[src^=\"http://\" i]", "src", "iframe"),
             (
-                "audio[src^=\"http://\"], audio source[src^=\"http://\"]",
+                "audio[src^=\"http://\" i], audio source[src^=\"http://\" i]",
                 "src",
                 "audio",
             ),
             (
-                "video[src^=\"http://\"], video source[src^=\"http://\"]",
+                "video[src^=\"http://\" i], video source[src^=\"http://\" i]",
                 "src",
                 "video",
             ),
-            ("object[data^=\"http://\"]", "data", "object"),
-            ("embed[src^=\"http://\"]", "src", "embed"),
+            ("object[data^=\"http://\" i]", "data", "object"),
+            ("embed[src^=\"http://\" i]", "src", "embed"),
         ] {
             for e in c.select(selector) {
                 mixed.push(json!({"type":kind,"url":e.value().attr(attr).unwrap_or("")}));
@@ -601,13 +737,21 @@ fn security(c: &Context) -> Vec<Value> {
     let pp = get("permissions-policy");
     let fp = get("feature-policy");
     let features = |s: &str| {
-        Regex::new(r"(?i)([a-z-]+)\s*=")
+        Regex::new(r"(?i)(?:^|,)\s*([a-z][a-z0-9-]*)\s*=\s*(?:\*|\([^)]*\))")
             .unwrap()
             .captures_iter(s)
             .map(|c| c[1].to_lowercase())
             .collect::<Vec<_>>()
     };
-    r.push(if pp.is_empty()&&fp.is_empty(){warn("security-permissions-policy","Permissions-Policy header is missing. Consider adding to control browser features.",json!({"url":url}))}else if pp.is_empty(){warn("security-permissions-policy","Using deprecated Feature-Policy header. Migrate to Permissions-Policy.",json!({"url":url,"headerName":"Feature-Policy","headerValue":fp,"features":features(fp)}))}else{let fs=features(pp);pass("security-permissions-policy",format!("Permissions-Policy header is set with {} feature(s)",fs.len()),json!({"url":url,"headerValue":pp,"features":fs}))});
+    r.push(if pp.is_empty()&&fp.is_empty(){warn("security-permissions-policy","Permissions-Policy header is missing. Consider adding to control browser features.",json!({"url":url}))}else if pp.is_empty(){warn("security-permissions-policy","Using deprecated Feature-Policy header. Migrate to Permissions-Policy.",json!({"url":url,"headerName":"Feature-Policy","headerValue":fp,"features":features(fp)}))}else{
+        let fs = features(pp);
+        let details = json!({"url":url,"headerValue":pp,"features":fs});
+        if fs.is_empty() {
+            warn("security-permissions-policy", "Permissions-Policy contains no recognizable feature declaration", details)
+        } else {
+            pass("security-permissions-policy",format!("Permissions-Policy header is set with {} feature(s)",fs.len()),details)
+        }
+    });
     let valid = [
         "no-referrer",
         "no-referrer-when-downgrade",
@@ -625,6 +769,16 @@ fn security(c: &Context) -> Vec<Value> {
             .attr("meta[name=\"referrer\"]", "content")
             .unwrap_or_default();
         source = "meta";
+    }
+    if source == "header" {
+        if let Some(value) = policy
+            .split(',')
+            .map(str::trim)
+            .rev()
+            .find(|value| valid.iter().any(|token| value.eq_ignore_ascii_case(token)))
+        {
+            policy = value.to_owned();
+        }
     }
     let norm = policy.to_lowercase();
     r.push(if policy.is_empty(){warn("security-referrer-policy","Referrer-Policy is not set. Consider adding to control referrer information.",json!({"url":url}))}else if !valid.contains(&norm.trim()){warn("security-referrer-policy",format!("Invalid Referrer-Policy value: \"{policy}\""),json!({"url":url,"policy":policy,"source":source,"validPolicies":valid}))}else if norm.trim()=="unsafe-url"{warn("security-referrer-policy","Referrer-Policy \"unsafe-url\" leaks full URL to all origins. Consider a stricter policy.",json!({"url":url,"policy":policy,"source":source,"recommendation":"strict-origin-when-cross-origin"}))}else{let recommended=["no-referrer","strict-origin","strict-origin-when-cross-origin","same-origin"].contains(&norm.trim());pass("security-referrer-policy",format!("Referrer-Policy is set to \"{policy}\"{}",if recommended{" (recommended)"}else{""}),json!({"url":url,"policy":policy,"source":source,"isRecommended":recommended}))});
@@ -670,12 +824,12 @@ fn security(c: &Context) -> Vec<Value> {
     let d = json!({"url":url,"value":coop});
     r.push(if cov.is_empty(){warn("security-coop","Missing Cross-Origin-Opener-Policy header. Pages that open this one keep a reference to its window.",d)}else if cov=="unsafe-none"{warn("security-coop","Cross-Origin-Opener-Policy is \"unsafe-none\", which is the default and provides no isolation.",d)}else if !["same-origin","same-origin-allow-popups"].contains(&cov.as_str()){warn("security-coop",format!("Cross-Origin-Opener-Policy has unrecognised value \"{}\". Expected same-origin or same-origin-allow-popups.",coop.unwrap_or("")),d)}else{pass("security-coop",format!("Cross-Origin-Opener-Policy is \"{cov}\""),d)});
     let effective = if csp.is_empty() { report } else { csp };
-    r.push(if effective.is_empty(){not_measured("security-csp-xss","No Content-Security-Policy to grade",json!({"url":url}),"not-applicable")}else{let mut ds=HashMap::new();for p in effective.split(';'){let mut ts=p.split_whitespace();if let Some(k)=ts.next(){ds.insert(k.to_lowercase(),ts.map(str::to_string).collect::<Vec<_>>());}}let scripts=ds.get("script-src").or_else(||ds.get("default-src")).cloned().unwrap_or_default();let lower:Vec<_>=scripts.iter().map(|s|s.to_lowercase()).collect();let nonce=lower.iter().any(|s|["'nonce-","'sha256-","'sha384-","'sha512-"].iter().any(|p|s.starts_with(p)));let has=|s:&str|lower.iter().any(|p|p==s);let mut crit=vec![];let mut adv=vec![];if has("'unsafe-inline'")&&!nonce&&!has("'strict-dynamic'"){crit.push("script-src allows 'unsafe-inline' with no nonce or hash")}
+    r.push(if effective.is_empty(){not_measured("security-csp-xss","No Content-Security-Policy to grade",json!({"url":url}),"not-applicable")}else{let mut ds=HashMap::new();for p in effective.split(';'){let mut ts=p.split_whitespace();if let Some(k)=ts.next(){ds.entry(k.to_lowercase()).or_insert_with(||ts.map(str::to_string).collect::<Vec<_>>());}}let scripts=ds.get("script-src").or_else(||ds.get("default-src")).cloned().unwrap_or_default();let lower:Vec<_>=scripts.iter().map(|s|s.to_lowercase()).collect();let nonce=lower.iter().any(|s|["'nonce-","'sha256-","'sha384-","'sha512-"].iter().any(|p|s.starts_with(p)));let has=|s:&str|lower.iter().any(|p|p==s);let mut crit=vec![];let mut adv=vec![];if has("'unsafe-inline'")&&!nonce&&!has("'strict-dynamic'"){crit.push("script-src allows 'unsafe-inline' with no nonce or hash")}
 if has("*")||has("http:")||has("https:"){crit.push("script-src allows any host")}
 if lower.is_empty(){crit.push("no script-src or default-src directive")}
 if has("'unsafe-eval'"){adv.push("script-src allows 'unsafe-eval'")}
 if !ds.contains_key("object-src")&&!ds.contains_key("default-src"){adv.push("no object-src directive (plugins can execute; set object-src 'none')")}
-if !ds.contains_key("base-uri"){adv.push("no base-uri directive (a <base> injection can redirect relative scripts)")}let d=json!({"url":url,"reportOnly":csp.is_empty(),"scriptSrc":scripts,"critical":crit,"advisory":adv});if !crit.is_empty(){fail("security-csp-xss",format!("Content-Security-Policy does not effectively restrict scripts: {}",crit.join("; ")),d)}else if !adv.is_empty(){warn("security-csp-xss",format!("Content-Security-Policy restricts scripts but could be tightened: {}",adv.join("; ")),d)}else{pass("security-csp-xss","Content-Security-Policy meaningfully restricts script execution",d)}});
+if !ds.contains_key("base-uri"){adv.push("no base-uri directive (a <base> injection can redirect relative scripts)")}let d=json!({"url":url,"reportOnly":csp.is_empty(),"scriptSrc":scripts,"critical":crit,"advisory":adv});if !crit.is_empty(){fail("security-csp-xss",format!("Content-Security-Policy does not effectively restrict scripts: {}",crit.join("; ")),d)}else if csp.is_empty(){warn("security-csp-xss","Restrictive Content-Security-Policy is report-only and does not enforce script restrictions",d)}else if !adv.is_empty(){warn("security-csp-xss",format!("Content-Security-Policy restricts scripts but could be tightened: {}",adv.join("; ")),d)}else{pass("security-csp-xss","Content-Security-Policy meaningfully restricts script execution",d)}});
     let mut disclosed = vec![];
     for k in [
         "x-powered-by",
@@ -706,7 +860,10 @@ if !ds.contains_key("base-uri"){adv.push("no base-uri directive (a <base> inject
     let mut blocked = vec![];
     for e in c.select("input[onpaste], textarea[onpaste]") {
         let handler = e.value().attr("onpaste").unwrap_or("");
-        if re(r"(?i)return\s+false|preventDefault", handler) {
+        if has_inline_code_marker(
+            handler,
+            r"\breturn[\t ]+false\s*(?:[;}]|$)|\bevent\s*\.\s*preventDefault\s*\(\s*\)",
+        ) {
             let mut d = json!({"tag":e.value().name(),"handler":cut(handler,120)});
             for k in ["type", "name"] {
                 if let Some(v) = e.value().attr(k).filter(|s| !s.is_empty()) {
@@ -718,7 +875,41 @@ if !ds.contains_key("base-uri"){adv.push("no base-uri directive (a <base> inject
     }
     let passwords = blocked.iter().filter(|v| v["type"] == "password").count();
     r.push(if blocked.is_empty(){pass("security-paste-blocking","No inputs block pasting",json!({"url":url,"blocked":blocked}))}else{fail("security-paste-blocking",format!("{} input(s) block pasting{}. This breaks password managers and encourages weaker passwords.",blocked.len(),if passwords>0{format!(", including {passwords} password field(s)")}else{String::new()}),json!({"url":url,"blocked":blocked}))});
-    r.push(if effective.is_empty(){not_measured("security-trusted-types","No Content-Security-Policy, so Trusted Types cannot be enforced yet",json!({"url":url}),"not-applicable")}else{let norm=effective.to_lowercase();let requires=norm.contains("require-trusted-types-for");let d=json!({"url":url,"requiresTrustedTypes":requires,"hasTrustedTypesDirective":norm.contains("trusted-types")});if requires{pass("security-trusted-types","Content-Security-Policy requires Trusted Types for script sinks",d)}else{warn("security-trusted-types","Content-Security-Policy does not set require-trusted-types-for 'script', which would block DOM-based XSS sinks.",d)}});
+    r.push(if effective.is_empty() {
+        not_measured("security-trusted-types", "No Content-Security-Policy, so Trusted Types cannot be enforced yet", json!({"url":url}), "not-applicable")
+    } else {
+        let mut requirement = false;
+        let mut policy_names = false;
+        for policy in effective.split(',') {
+            let mut policy_requirement = None;
+            for directive in policy.split(';') {
+                let mut tokens = directive.split_ascii_whitespace();
+                match tokens.next().map(str::to_ascii_lowercase).as_deref() {
+                    Some("require-trusted-types-for") => {
+                        policy_requirement.get_or_insert_with(|| tokens.any(|token| token == "'script'"));
+                    }
+                    Some("trusted-types") => policy_names = true,
+                    _ => {}
+                }
+            }
+            requirement |= policy_requirement.unwrap_or(false);
+        }
+        let requires = !csp.is_empty() && requirement;
+        let details = json!({"url":url,"requiresTrustedTypes":requires,"hasTrustedTypesDirective":policy_names});
+        if requires {
+            pass("security-trusted-types", "Content-Security-Policy requires Trusted Types for script sinks", details)
+        } else {
+            warn(
+                "security-trusted-types",
+                if csp.is_empty() {
+                    "Report-only Content-Security-Policy does not enforce Trusted Types"
+                } else {
+                    "Content-Security-Policy does not set require-trusted-types-for 'script', which would block DOM-based XSS sinks."
+                },
+                details,
+            )
+        }
+    });
     let mut assets = vec![];
     for (sel, attr, kind) in [
         ("script[src]", "src", "script"),
@@ -746,24 +937,35 @@ if !ds.contains_key("base-uri"){adv.push("no base-uri directive (a <base> inject
     }
     r.push(if assets.is_empty(){pass("security-sri","No cross-origin script or stylesheet is missing an integrity hash",json!({"assets":[]}))}else{warn("security-sri",format!("{} cross-origin asset(s) have no integrity hash",assets.len()),json!({"assets":assets,"recommendation":"Add an integrity attribute with a sha384 or sha256 hash, and crossorigin=\"anonymous\", to cross-origin scripts and stylesheets."}))});
     let mut hits = vec![];
-    for e in c.select("script:not([src])") {
+    for e in c
+        .select("script:not([src])")
+        .into_iter()
+        .filter(|&e| is_javascript(e))
+    {
         let code = e.text().collect::<String>();
-        if len(&code) < 1500 || !re(r"(?:eval|Function|atob|unescape|fromCharCode)\s*\(", &code) {
+        let length = len(&code);
+        if length < 1500
+            || !has_inline_code_marker(
+                &code,
+                r"\b(?:eval|Function|atob|unescape|fromCharCode)\s*\(",
+            )
+        {
             continue;
         }
         let mut freq = HashMap::new();
         for ch in code.chars() {
             *freq.entry(ch).or_insert(0usize) += 1;
         }
+        let characters = freq.values().sum::<usize>() as f64;
         let entropy: f64 = freq
             .values()
             .map(|n| {
-                let p = *n as f64 / len(&code) as f64;
+                let p = *n as f64 / characters;
                 -p * p.log2()
             })
             .sum();
         if entropy >= 4.8 && hits.len() < 3 {
-            hits.push(json!({"length":len(&code),"entropy":(entropy*100.).round()/100.}));
+            hits.push(json!({"length":length,"entropy":(entropy*100.).round()/100.}));
         }
     }
     r.push(if hits.is_empty(){pass("security-obfuscated-script","No obfuscated inline script found",json!({"hits":[]}))}else{warn("security-obfuscated-script",format!("{} inline script(s) are long, high-entropy, and call an eval-style function",hits.len()),json!({"hits":hits,"recommendation":"Remove the inline script if it is not yours. A legitimate decoder should live in a reviewed file, not an opaque block in the page."}))});
@@ -795,18 +997,22 @@ if !ds.contains_key("base-uri"){adv.push("no base-uri directive (a <base> inject
             .unwrap_or("");
         if let Some(u) = c.resolve(href) {
             if let Some(host) = u.host_str() {
-                if Some(host) != c.url.host_str()
+                if u.origin() != document_url.origin()
                     && !brand
                         .iter()
                         .any(|h| host == *h || host.ends_with(&format!(".{h}")))
                     && found.len() < 5
                 {
-                    found.push(json!({"text":cut(&t,80),"host":host}));
+                    let mut observation = json!({"text":cut(&t,80),"host":host});
+                    if u.host_str() == document_url.host_str() {
+                        observation["destinationOrigin"] = json!(u.origin().ascii_serialization());
+                    }
+                    found.push(observation);
                 }
             }
         }
     }
-    r.push(if found.is_empty(){pass("security-brand-impersonation","Brand sign-in links point at the brand or this host",json!({"found":[]}))}else{warn("security-brand-impersonation",format!("{} brand sign-in control(s) point at an unexpected host",found.len()),json!({"found":found,"recommendation":"Point \"Sign in with …\" controls at the brand host, or at a URL on your own host that starts the real flow."}))});
+    r.push(if found.is_empty(){pass("security-brand-impersonation","Brand sign-in links point at the brand or this host",json!({"found":[]}))}else{let destination=if found.iter().any(|row| row.get("destinationOrigin").is_some()){"origin"}else{"host"};warn("security-brand-impersonation",format!("{} brand sign-in control(s) point at an unexpected {destination}",found.len()),json!({"found":found,"recommendation":"Point \"Sign in with …\" controls at the brand host, or at a URL on your own host that starts the real flow."}))});
     r.extend(security_tls(c));
     r.extend(security_cookies(c));
     r.push(secrets(c));
@@ -815,30 +1021,63 @@ if !ds.contains_key("base-uri"){adv.push("no base-uri directive (a <base> inject
 
 fn security_tls(c: &Context) -> Vec<Value> {
     let mut r = vec![];
-    let https = c.url.scheme() == "https";
-    let hsts = c.header("strict-transport-security").unwrap_or("");
-    let age = Regex::new(r"(?i)max-age=(\d+)")
-        .unwrap()
-        .captures(hsts)
-        .and_then(|c| c[1].parse::<i64>().ok());
-    r.push(if !https{fail("security-ssl-expiry","Page is served over HTTP; no SSL certificate in use",json!({"isHttps":false,"recommendation":"Install an SSL certificate and serve the site over HTTPS"}))}else if hsts.is_empty(){warn("security-ssl-expiry","HTTPS is enabled but no Strict-Transport-Security header found; browsers can be downgraded to HTTP",json!({"isHttps":true,"hasHsts":false,"recommendation":"Add Strict-Transport-Security header with max-age of at least 1 year (31536000 seconds)"}))}else if let Some(age)=age{if age<86400{warn("security-ssl-expiry",format!("HSTS max-age is very short ({age} seconds / {:.1} hours); this provides minimal protection",age as f64/3600.),json!({"isHttps":true,"hasHsts":true,"maxAge":age,"maxAgeHours":(age as f64/3600.).round(),"recommendation":"Increase HSTS max-age to at least 1 year (31536000 seconds) for proper browser enforcement"}))}else if age>=31536000{pass("security-ssl-expiry",format!("SSL health indicators are good: HSTS max-age is {:.0} days",age as f64/86400.),json!({"isHttps":true,"hasHsts":true,"maxAge":age,"maxAgeDays":(age as f64/86400.).round()}))}else{warn("security-ssl-expiry",format!("HSTS max-age is {:.0} days; recommended minimum is 1 year (365 days)",age as f64/86400.),json!({"isHttps":true,"hasHsts":true,"maxAge":age,"maxAgeDays":(age as f64/86400.).round(),"recommendation":"Increase HSTS max-age to at least 31536000 seconds (1 year)"}))}}else{warn("security-ssl-expiry","HSTS header present but max-age is missing or invalid",json!({"isHttps":true,"hasHsts":true,"hstsHeader":hsts,"recommendation":"Set a valid max-age directive in the Strict-Transport-Security header"}))});
-    let lower = hsts.to_lowercase();
-    let sub = lower.contains("includesubdomains");
-    let preload = lower.contains("preload");
-    let upgrade = c
-        .header("content-security-policy")
-        .unwrap_or("")
-        .to_lowercase()
-        .contains("upgrade-insecure-requests");
-    let mut d = json!({"isHttps":true,"hasHsts":true,"hstsHeader":hsts,"hasIncludeSubDomains":sub,"hasPreload":preload,"hasUpgradeInsecureRequests":upgrade});
-    let mut missing = vec![];
-    if !sub {
-        missing.push("includeSubDomains")
+    let https = c.document_url().scheme() == "https";
+    let observed = (https
+        && (c.rule_enabled("security-ssl-expiry") || c.rule_enabled("security-ssl-protocol")))
+    .then(|| c.tls_peer())
+    .flatten();
+    for (id, observation) in [
+        (
+            "security-ssl-expiry",
+            "TLS peer certificate validity was not collected",
+        ),
+        (
+            "security-ssl-protocol",
+            "The negotiated TLS protocol was not collected",
+        ),
+    ] {
+        if let Some(peer) = &observed {
+            if id == "security-ssl-protocol" {
+                let evidence = json!({"isHttps": true, "tlsVersion": peer.version, "source": "verified-tls-handshake"});
+                r.push(if peer.version == "TLS 1.3" {
+                    pass(id, "Verified TLS 1.3 in the audit handshake", evidence)
+                } else {
+                    warn(id, "The verified audit handshake negotiated TLS 1.2. Offer TLS 1.3 where clients support it.", evidence)
+                });
+                continue;
+            }
+            if let Some(expiry) = peer.not_after {
+                let now = c
+                    .now
+                    .unwrap_or_else(|| chrono::Utc::now().timestamp_millis());
+                let remaining = expiry.saturating_sub(now);
+                const DAY_MS: i64 = 86_400_000;
+                let evidence = json!({"isHttps": true, "expiresAtMs": expiry, "remainingMs": remaining, "warningDays": 30, "source": "verified-tls-handshake"});
+                r.push(if remaining <= 0 {
+                    fail(id, "The observed TLS leaf certificate has reached its expiry time", evidence)
+                } else if remaining <= 30 * DAY_MS {
+                    warn(id, "The observed TLS leaf certificate expires within 30 days. Renew it before expiry.", evidence)
+                } else {
+                    pass(id, "The observed TLS leaf certificate expires in more than 30 days", evidence)
+                });
+                continue;
+            }
+        }
+        r.push(not_measured(
+            id,
+            if https {
+                observation
+            } else {
+                "No TLS session for an HTTP page"
+            },
+            json!({"isHttps":https}),
+            if https {
+                "could-not-verify"
+            } else {
+                "not-applicable"
+            },
+        ));
     }
-    if !preload {
-        missing.push("preload")
-    }
-    r.push(if !https{fail("security-ssl-protocol","Page is served over HTTP; TLS configuration check not applicable",json!({"isHttps":false,"recommendation":"Migrate to HTTPS to enable TLS protection"}))}else if hsts.is_empty(){fail("security-ssl-protocol","No Strict-Transport-Security header on HTTPS site; browsers cannot enforce secure connections",json!({"isHttps":true,"hasHsts":false,"recommendation":"Add Strict-Transport-Security: max-age=31536000; includeSubDomains; preload"}))}else if missing.is_empty(){pass("security-ssl-protocol","TLS configuration is robust: HSTS with includeSubDomains and preload enabled",d)}else{d["missingDirectives"]=json!(missing);d["recommendation"]=json!(format!("Add {} to the Strict-Transport-Security header for complete TLS enforcement",missing.join(" and ")));warn("security-ssl-protocol",format!("HSTS is present but missing {}; full protection requires both directives",missing.join(" and ")),d)});
     let mut http = c.url.clone();
     let _ = http.set_scheme("http");
     http.set_fragment(None);
@@ -852,11 +1091,12 @@ fn security_tls(c: &Context) -> Vec<Value> {
         .as_ref()
         .and_then(|p| p.headers.get("location").cloned());
     let d = json!({"httpUrl":http.as_str(),"expectedHttpsUrl":expected,"statusCode":code,"redirectLocation":loc});
-    r.push(if code == 0 {
-        warn(
+    r.push(if matches!(code, 0 | 429 | 503) {
+        not_measured(
             "security-https-redirect",
-            "Could not connect to HTTP version (timeout or network error)",
+            "Could not verify the HTTP redirect from the available response",
             d,
+            "could-not-verify",
         )
     } else if (300..400).contains(&code) {
         if let Some(loc) = loc {
@@ -907,7 +1147,7 @@ fn security_tls(c: &Context) -> Vec<Value> {
 }
 fn security_cookies(c: &Context) -> Vec<Value> {
     let Some(cookies) = c.cookies.as_ref() else {
-        return ["security-cookie-flags","security-cookie-lifetime"].into_iter().map(|id|not_measured(id,"Response cookies not available - Set-Cookie headers are only captured on a live fetch",Value::Null,"")).collect();
+        return ["security-cookie-flags","security-cookie-lifetime"].into_iter().map(|id|not_measured(id,"Response cookies not available - Set-Cookie headers are only captured on a live fetch",Value::Null,"could-not-verify")).collect();
     };
     if cookies.is_empty() {
         return ["security-cookie-flags", "security-cookie-lifetime"]
@@ -1042,10 +1282,6 @@ fn secrets(c: &Context) -> Value {
             r#"(?i)aws_secret_access_key\s*[:=]\s*["']?([A-Za-z0-9/+=]{40})["']?"#,
         ),
         ("Google API Key", r"AIza[0-9A-Za-z_-]{35}"),
-        (
-            "Google OAuth",
-            r"[0-9]+-[0-9A-Za-z_]{32}\.apps\.googleusercontent\.com",
-        ),
         ("GitHub Token", r"gh[pousr]_[A-Za-z0-9_]{36,}"),
         ("Stripe Secret Key", r"sk_(?:live|test)_[0-9a-zA-Z]{24,}"),
         (
@@ -1060,7 +1296,6 @@ fn secrets(c: &Context) -> Value {
             "Slack Webhook",
             r"hooks\.slack\.com/services/T[A-Z0-9]{8,}/B[A-Z0-9]{8,}/[a-zA-Z0-9]{20,}",
         ),
-        ("Firebase URL", r"(?i)[a-z0-9-]+\.firebaseio\.com"),
         ("Twilio API Key", r"SK[a-f0-9]{32}"),
         ("Twilio Account SID", r"AC[a-f0-9]{32}"),
         (
@@ -1133,26 +1368,7 @@ fn secrets(c: &Context) -> Value {
                         .collect::<String>()
                 )
             };
-            let start = scan[..m.start()]
-                .char_indices()
-                .rev()
-                .nth(19)
-                .map(|(i, _)| i)
-                .unwrap_or(0);
-            let end = scan[m.end()..]
-                .char_indices()
-                .nth(20)
-                .map(|(i, _)| m.end() + i)
-                .unwrap_or(scan.len());
-            let context = scan[start..end]
-                .split_whitespace()
-                .collect::<Vec<_>>()
-                .join(" ");
-            let context = format!(
-                "{}{}",
-                cut(&context, 60),
-                if len(&context) > 60 { "..." } else { "" }
-            );
+            let context = "[redacted]";
             found.push(json!({"type":name,"match":masked,"context":context}));
             *bytype.entry(name).or_insert(0) += 1;
         }
@@ -1161,7 +1377,7 @@ fn secrets(c: &Context) -> Value {
         pass(
             "security-leaked-secrets",
             "No exposed secrets detected",
-            json!({"patternsChecked":25}),
+            json!({"patternsChecked":patterns.len()}),
         )
     } else {
         fail(
@@ -1243,12 +1459,48 @@ fn links(c: &Context) -> Vec<Value> {
             _ => {}
         }
     }
-    let mut d = json!({"totalChecked":targets.len(),"totalLinks":internal.len()});
+    let checked = targets.len() - unchecked.len();
+    let mut d = json!({"totalChecked":checked,"totalLinks":internal.len()});
     if !unchecked.is_empty() {
         d["uncheckedCount"] = json!(unchecked.len());
         d["uncheckedLinks"] = json!(unchecked.iter().take(10).collect::<Vec<_>>());
     }
-    r.push(if internal.is_empty(){pass("links-broken-internal","No internal links found to check",json!({"totalLinks":0}))}else if !broken.is_empty(){d["brokenCount"]=json!(broken.len());d["brokenLinks"]=json!(broken.iter().take(10).collect::<Vec<_>>());fail("links-broken-internal",format!("Found {} broken internal link(s) out of {}",broken.len(),targets.len()),d)}else if !unchecked.is_empty(){warn("links-broken-internal",format!("No broken internal links found, but {} of {} could not be checked (timeout or network error)",unchecked.len(),targets.len()),d)}else{pass("links-broken-internal",format!("All {} internal link(s) are accessible",targets.len()),d)});
+    let id = "links-broken-internal";
+    r.push(if internal.is_empty() {
+        pass(
+            id,
+            "No internal links found to check",
+            json!({"totalLinks":0}),
+        )
+    } else if !broken.is_empty() {
+        d["brokenCount"] = json!(broken.len());
+        d["brokenLinks"] = json!(broken.iter().take(10).collect::<Vec<_>>());
+        fail(
+            id,
+            format!(
+                "Found {} broken internal link(s) out of {checked} checked",
+                broken.len()
+            ),
+            d,
+        )
+    } else if !unchecked.is_empty() {
+        let message = format!(
+            "Could not verify {} of {} internal link targets",
+            unchecked.len(),
+            targets.len()
+        );
+        if checked == 0 {
+            not_measured(id, message, d, "could-not-verify")
+        } else {
+            warn(id, message, d)
+        }
+    } else {
+        pass(
+            id,
+            format!("All {checked} internal link target(s) are accessible"),
+            d,
+        )
+    });
     if c.rule_enabled("links-external-valid") {
         r.push(crate::external::rule_result(c));
     }
@@ -1258,10 +1510,11 @@ fn links(c: &Context) -> Vec<Value> {
         .collect();
     r.push(if unique_internal.is_empty(){warn("links-internal-present","No internal links found on this page",json!({"internalLinkCount":0,"selfLinks":internal.len(),"suggestion":"Add internal links to improve site navigation and help search engines crawl your site"}))}else{pass("links-internal-present",format!("Found {} internal link(s) on this page",unique_internal.len()),json!({"internalLinkCount":unique_internal.len(),"examples":unique_internal.iter().take(5).map(|l|&l.href).collect::<Vec<_>>()}))});
     let mut issues = vec![];
-    for l in ls {
+    for (l, link) in c.links_with_elements() {
         let t = l.text.to_lowercase();
         let issue = if !l.is_internal
             && !l.is_no_follow
+            && !has_link_rel(link, "sponsored")
             && ["sponsor", "advertis", "partner", "paid"]
                 .iter()
                 .any(|s| t.contains(s))
@@ -1450,124 +1703,103 @@ fn links(c: &Context) -> Vec<Value> {
         issues.push(format!("{mail} invalid email(s)"))
     }
     r.push(if special.is_empty(){pass("links-tel-mailto","No tel: or mailto: links found",json!({"totalSpecialLinks":0}))}else if invalid.is_empty(){pass("links-tel-mailto",format!("All {} tel:/mailto: link(s) have valid formats",special.len()),json!({"totalSpecialLinks":special.len(),"telCount":special.iter().filter(|v|v["type"]=="tel").count(),"mailtoCount":special.iter().filter(|v|v["type"]=="mailto").count()}))}else{warn("links-tel-mailto",format!("Found {} invalid special link(s): {}",invalid.len(),issues.join(", ")),json!({"totalSpecialLinks":special.len(),"invalidCount":invalid.len(),"invalidTelCount":tel,"invalidMailtoCount":mail,"invalidLinks":invalid.iter().take(10).collect::<Vec<_>>(),"recommendation":"Use E.164 format for phone numbers (+1234567890), use valid email format for mailto"}))});
-    let mut redirects = vec![];
-    for u in targets
-        .iter()
-        .filter(|_| c.rule_enabled("links-redirect-chains"))
-        .take(20)
-    {
-        let mut current = u.clone();
-        let mut chain = vec![u.clone()];
-        let mut count = 0;
-        for _ in 0..5 {
-            let Ok(p) = c.fetch_raw_head(&current) else {
-                break;
-            };
-            if !(300..400).contains(&p.status) {
-                break;
-            }
-            let Some(location) = p.headers.get("location") else {
-                break;
-            };
-            let Some(next) = Url::parse(&current)
-                .ok()
-                .and_then(|u| u.join(location).ok())
-            else {
-                break;
-            };
-            current = next.to_string();
-            chain.push(current.clone());
-            count += 1;
-        }
-        if count > 0 {
-            redirects.push(json!({"url":u,"finalUrl":current,"redirectCount":count,"chain":chain}));
-        }
+    if c.rule_enabled("links-redirect-chains") {
+        r.push(link_redirect_chains(c, &targets));
     }
-    let long: Vec<_> = redirects
-        .iter()
-        .filter(|v| v["redirectCount"].as_u64().unwrap_or(0) >= 3)
-        .collect();
-    let short: Vec<_> = redirects
-        .iter()
-        .filter(|v| v["redirectCount"].as_u64().unwrap_or(0) < 3)
-        .map(|v| {
-            let mut v = v.clone();
-            v.as_object_mut().unwrap().remove("chain");
-            v
-        })
-        .collect();
-    r.push(if targets.is_empty(){pass("links-redirect-chains","No internal links to check",json!({"totalChecked":0}))}else if redirects.is_empty(){pass("links-redirect-chains",format!("All {} sampled internal link(s) resolve directly",targets.len().min(20)),json!({"totalChecked":targets.len().min(20),"totalInternalLinks":targets.len()}))}else if !long.is_empty(){fail("links-redirect-chains",format!("Found {} link(s) with 3+ redirect hops",long.len()),json!({"totalChecked":targets.len().min(20),"totalInternalLinks":targets.len(),"longChainCount":long.len(),"shortChainCount":short.len(),"longChains":long.iter().take(5).collect::<Vec<_>>(),"recommendation":"Update links to point directly to final destination URLs"}))}else{warn("links-redirect-chains",format!("Found {} link(s) with 1-2 redirect hops",short.len()),json!({"totalChecked":targets.len().min(20),"totalInternalLinks":targets.len(),"redirectingLinkCount":short.len(),"redirectingLinks":short.iter().take(10).collect::<Vec<_>>(),"recommendation":"Update links to point directly to final destination URLs"}))});
-    let local = |href: &str| {
-        let s = href.to_lowercase();
-        ["localhost", "127.0.0.1", "0.0.0.0"]
-            .iter()
-            .any(|p| s.contains(p))
-            || re(r"[a-z0-9.\]]:(3000|8080|8000|4200|5173|5000)", &s)
-    };
-    let mut found: Vec<_> = ls
-        .iter()
-        .filter(|l| local(&l.href))
-        .map(|l| json!({"element":"a","href":l.href}))
-        .collect();
-    for e in c.select("a[href], link[href], script[src], img[src]") {
-        let href = e
+    let mut found = Vec::new();
+    for element in c.select("a[href], link[href], script[src], img[src]") {
+        let href = element
             .value()
             .attr("href")
-            .or_else(|| e.value().attr("src"))
+            .or_else(|| element.value().attr("src"))
             .unwrap_or("");
-        let v = json!({"element":e.value().name(),"href":href});
-        if !href.is_empty() && local(href) && !found.contains(&v) {
-            found.push(v);
+        let url = if href.trim().starts_with("//") {
+            c.document_url().join(href)
+        } else {
+            Url::parse(href)
+        };
+        let Ok(url) = url else { continue };
+        if !matches!(url.scheme(), "http" | "https") {
+            continue;
+        }
+        let local_host = match url.host() {
+            Some(url::Host::Domain(host)) => {
+                let host = host.trim_end_matches('.');
+                host.eq_ignore_ascii_case("localhost") || host.ends_with(".localhost")
+            }
+            Some(url::Host::Ipv4(ip)) => ip.is_loopback() || ip.is_unspecified(),
+            Some(url::Host::Ipv6(ip)) => ip.is_loopback() || ip.is_unspecified(),
+            None => false,
+        };
+        if local_host || matches!(url.port(), Some(3000 | 8080 | 8000 | 4200 | 5173 | 5000)) {
+            let value = json!({"element":element.value().name(),"href":href});
+            if !found.contains(&value) {
+                found.push(value);
+            }
         }
     }
     r.push(if found.is_empty(){pass("links-localhost","No localhost or development URL references found",json!({"totalElementsChecked":total}))}else{fail("links-localhost",format!("Found {} localhost/development URL reference(s)",found.len()),json!({"localhostCount":found.len(),"localhostLinks":found.iter().take(10).collect::<Vec<_>>(),"recommendation":"Replace localhost and development URLs with production URLs before deploying"}))});
     let mut found = vec![];
-    for e in c.select("[href^=\"file://\"], [src^=\"file://\"]") {
-        found.push(json!({"element":e.value().name(),"href":e.value().attr("href").or_else(||e.value().attr("src")).unwrap_or(""),"reason":"file:// protocol"}));
-    }
-    for e in c.select("[href], [src]") {
-        let href = e
+    for element in c.select("[href], [src]") {
+        let value = element
             .value()
             .attr("href")
-            .or_else(|| e.value().attr("src"))
+            .or_else(|| element.value().attr("src"))
             .unwrap_or("");
-        if ["/Users/", "/home/", "C:\\", "C:/", "D:\\", "D:/"]
-            .iter()
-            .any(|p| href.starts_with(p))
-            && !found
-                .iter()
-                .any(|v| v["element"] == e.value().name() && v["href"] == href)
+        let href = value.trim();
+        let reason = if href
+            .get(..5)
+            .is_some_and(|part| part.eq_ignore_ascii_case("file:"))
         {
-            found.push(json!({"element":e.value().name(),"href":href,"reason":"absolute OS path"}));
+            Some("file:// protocol")
+        } else if matches!(href.as_bytes(), [letter, b':', b'/' | b'\\', ..] if letter.is_ascii_alphabetic())
+        {
+            Some("absolute OS path")
+        } else {
+            None
+        };
+        if let Some(reason) = reason {
+            found.push(json!({"element":element.value().name(),"href":value,"reason":reason}));
         }
     }
     r.push(if found.is_empty(){pass("links-local-file","No local file references found",Value::Null)}else{fail("links-local-file",format!("Found {} local file reference(s)",found.len()),json!({"localFileCount":found.len(),"localFiles":found.iter().take(10).collect::<Vec<_>>(),"recommendation":"Replace local file references with proper relative or absolute HTTP/HTTPS URLs"}))});
+    let document = normalized(c.document_url().as_str());
     let frags: Vec<_> = internal
         .iter()
-        .filter_map(|l| {
-            Url::parse(&l.href)
-                .ok()
-                .filter(|u| {
-                    u.host_str() == c.url.host_str()
-                        && u.path() == c.url.path()
-                        && u.query() == c.url.query()
-                })
-                .and_then(|u| {
-                    u.fragment()
-                        .filter(|f| !f.is_empty())
-                        .map(|f| json!({"href":l.href,"fragment":f}))
-                })
+        .filter_map(|link| {
+            if normalized(&link.href) != document {
+                return None;
+            }
+            let url = Url::parse(&link.href).ok()?;
+            let fragment = url.fragment().filter(|fragment| !fragment.is_empty())?;
+            Some(json!({"href":link.href,"fragment":fragment}))
         })
+        .collect();
+    let targets: HashSet<_> = c
+        .select("[id], a[name]")
+        .iter()
+        .flat_map(|element| {
+            let attrs = element.value();
+            [
+                attrs.attr("id"),
+                (attrs.name() == "a").then(|| attrs.attr("name")).flatten(),
+            ]
+        })
+        .flatten()
+        .map(str::to_owned)
         .collect();
     let broken = uniq(
         frags
             .iter()
-            .map(|v| v["fragment"].as_str().unwrap_or("").into()),
+            .map(|value| value["fragment"].as_str().unwrap_or("").to_owned()),
     )
     .into_iter()
-    .filter(|f| {
-        !c.select("[id], [name]").iter().any(|e| {
-            e.value().attr("id") == Some(f.as_str()) || e.value().attr("name") == Some(f.as_str())
+    .filter(|fragment| {
+        if targets.contains(fragment) || fragment.eq_ignore_ascii_case("top") {
+            return false;
+        }
+        !crate::rules::group1::percent_decode(fragment).is_some_and(|decoded| {
+            targets.contains(&decoded) || decoded.eq_ignore_ascii_case("top")
         })
     })
     .collect::<Vec<_>>();
@@ -1577,6 +1809,16 @@ fn links(c: &Context) -> Vec<Value> {
     for sel in ["a[onclick]", "span[onclick], div[onclick], button[onclick]"] {
         for e in c.select(sel) {
             let onclick = e.value().attr("onclick").unwrap_or("");
+            if e.value().name() == "a"
+                && e.value().attr("href").is_some_and(|href| {
+                    !href.trim().is_empty()
+                        && href.trim() != "#"
+                        && c.resolve(href)
+                            .is_some_and(|url| matches!(url.scheme(), "http" | "https"))
+                })
+            {
+                continue;
+            }
             if [
                 "window.location",
                 "location.href",
@@ -1654,6 +1896,113 @@ fn links(c: &Context) -> Vec<Value> {
     r
 }
 
+fn link_redirect_chains(c: &Context, targets: &[String]) -> Value {
+    let id = "links-redirect-chains";
+    if targets.is_empty() {
+        return pass(id, "No internal links to check", json!({"totalChecked":0}));
+    }
+    let mut redirects = vec![];
+    let mut unchecked_redirects = vec![];
+    for u in targets.iter().take(20) {
+        let mut current = u.clone();
+        let mut chain = vec![u.clone()];
+        let mut count = 0;
+        let mut reached_destination = false;
+        for _ in 0..5 {
+            let p = match c.fetch_raw_head(&current) {
+                Ok(response) if !matches!(response.status, 0 | 429 | 503) => response,
+                Ok(_) | Err(_) => {
+                    unchecked_redirects.push(u);
+                    break;
+                }
+            };
+            if !(300..400).contains(&p.status) {
+                reached_destination = true;
+                break;
+            }
+            let Some(location) = p.headers.get("location") else {
+                break;
+            };
+            let Some(next) = Url::parse(&current)
+                .ok()
+                .and_then(|u| u.join(location).ok())
+            else {
+                break;
+            };
+            current = next.to_string();
+            chain.push(current.clone());
+            count += 1;
+        }
+        if count > 0 {
+            let mut details = json!({"url":u,"redirectCount":count,"chain":chain});
+            if reached_destination {
+                details["finalUrl"] = json!(current);
+            } else {
+                details["lastObservedLocation"] = json!(current);
+                details["truncated"] = json!(true);
+            }
+            redirects.push(details);
+        }
+    }
+    let long: Vec<_> = redirects
+        .iter()
+        .filter(|v| v["redirectCount"].as_u64().unwrap_or(0) >= 3)
+        .collect();
+    let short: Vec<_> = redirects
+        .iter()
+        .filter(|v| v["redirectCount"].as_u64().unwrap_or(0) < 3)
+        .map(|v| {
+            let mut v = v.clone();
+            v.as_object_mut().unwrap().remove("chain");
+            v
+        })
+        .collect();
+    let checked = targets.len().min(20) - unchecked_redirects.len();
+    let mut details = json!({"totalChecked":checked,"totalInternalLinks":targets.len()});
+    if !unchecked_redirects.is_empty() {
+        details["uncheckedCount"] = json!(unchecked_redirects.len());
+        details["uncheckedLinks"] = json!(unchecked_redirects.iter().take(10).collect::<Vec<_>>());
+    }
+    if redirects.is_empty() {
+        return if unchecked_redirects.is_empty() {
+            pass(
+                id,
+                format!("All {checked} sampled internal link(s) resolve directly"),
+                details,
+            )
+        } else {
+            not_measured(
+                id,
+                format!(
+                    "Could not verify {} sampled internal link(s)",
+                    unchecked_redirects.len()
+                ),
+                details,
+                "could-not-verify",
+            )
+        };
+    }
+    details["recommendation"] = json!("Update links to point directly to final destination URLs");
+    if long.is_empty() {
+        details["redirectingLinkCount"] = json!(short.len());
+        details["redirectingLinks"] = json!(short.iter().take(10).collect::<Vec<_>>());
+        warn(
+            id,
+            format!("Found {} link(s) with 1-2 redirect hops", short.len()),
+            details,
+        )
+    } else {
+        details["longChainCount"] = json!(long.len());
+        details["shortChainCount"] = json!(short.len());
+        details["longChains"] = json!(long.iter().take(5).collect::<Vec<_>>());
+        fail(
+            id,
+            format!("Found {} link(s) with 3+ redirect hops", long.len()),
+            details,
+        )
+    }
+}
+
 fn inbound(c: &Context) -> Vec<Value> {
     let ids = [
         "links-depth",
@@ -1701,7 +2050,7 @@ fn inbound(c: &Context) -> Vec<Value> {
                 }
                 adjacency.entry(from.clone()).or_default().push(to.clone());
                 if to == current {
-                    edges.push(json!({"from":from,"anchor":cut(&text(e),200),"nofollow":e.value().attr("rel").unwrap_or("").to_lowercase().contains("nofollow"),"chrome":e.ancestors().filter_map(ElementRef::wrap).any(|a|["nav","header","footer"].contains(&a.value().name())||[Some("navigation"),Some("banner"),Some("contentinfo")].contains(&a.value().attr("role"))),"canonicalized":canon_away}));
+                    edges.push(json!({"from":from,"anchor":cut(&anchor_text(e),200),"nofollow":has_link_rel(e, "nofollow"),"chrome":e.ancestors().filter_map(ElementRef::wrap).any(|a|["nav","header","footer"].contains(&a.value().name())||[Some("navigation"),Some("banner"),Some("contentinfo")].contains(&a.value().attr("role"))),"canonicalized":canon_away}));
                 }
             }
         }
@@ -2062,28 +2411,40 @@ fn perf(c: &Context) -> Vec<Value> {
     );
     let alt = c.header("alt-svc").unwrap_or("");
     let mut d = json!({"altSvc":if alt.is_empty(){"not set"}else{alt}});
-    r.push(if alt.is_empty() {
-        warn(
+    let protocols = alt.split(',').filter_map(|alternative| {
+        alternative
+            .split_once('=')
+            .map(|(protocol, _)| protocol.trim())
+    });
+    let advertised = protocols
+        .filter(|protocol| matches!(*protocol, "h2" | "h3"))
+        .max();
+    if let Some(protocol) = advertised {
+        d["advertisedProtocol"] = json!(protocol);
+    }
+    let peer = c.rule_enabled("perf-http2").then(|| c.tls_peer()).flatten();
+    r.push(if let Some(peer) = peer {
+        d["source"] = json!("verified-tls-alpn");
+        d["protocol"] = json!(peer.alpn);
+        if peer.alpn.as_deref() == Some("h2") {
+            pass("perf-http2", "The audited HTTPS endpoint negotiated HTTP/2 in the ALPN probe", d)
+        } else {
+            warn("perf-http2", "The audited HTTPS endpoint did not negotiate HTTP/2 when it was offered", d)
+        }
+    } else if let Some(protocol) = advertised {
+        d["protocol"] = json!(protocol);
+        not_measured(
             "perf-http2",
-            "No alt-svc header found — server may not support HTTP/2 or HTTP/3 (informational)",
+            format!("The server advertises {protocol} as an alternative service; the negotiated protocol was not measured"),
             d,
-        )
-    } else if alt.contains("h3") {
-        d["protocol"] = json!("h3");
-        pass(
-            "perf-http2",
-            "HTTP/3 support advertised via alt-svc header — optimal protocol performance",
-            d,
+            "could-not-verify",
         )
     } else {
-        pass(
+        not_measured(
             "perf-http2",
-            format!(
-                "alt-svc header present (\"{}{}\") — modern protocol support indicated",
-                cut(alt, 80),
-                if len(alt) > 80 { "..." } else { "" }
-            ),
+            "The negotiated HTTP protocol was not measured and no HTTP/2 or HTTP/3 alternative service was advertised",
             d,
+            "could-not-verify",
         )
     });
     let time = c.response_time_ms;
@@ -2173,9 +2534,18 @@ fn vitals(c: &Context) -> Vec<Value> {
         let metric = key.to_uppercase();
         let val = c.cwv.as_ref().and_then(|c| c[key].as_f64());
         let Some(value) = val else {
-            r.push(if key=="inp"{not_measured(id,"INP not measured - it requires real user interaction, which an automated crawl does not perform. Use field data (CrUX or RUM) for INP, or --simulate-interaction for an indicative lab value.",json!({"metric":"INP","reason":"INP requires user interaction and cannot be measured in a lab crawl"}),"")}else{not_measured(id,format!("Could not measure {label}"),json!({"metric":metric,"reason":"Metric not available"}),"")});
+            r.push(if key=="inp"{not_measured(id,"INP not measured - it requires real user interaction, which an automated crawl does not perform. Use field data (CrUX or RUM) for INP, or --simulate-interaction for an indicative lab value.",json!({"metric":"INP","reason":"INP requires user interaction and cannot be measured in a lab crawl"}),"could-not-verify")}else{not_measured(id,format!("Could not measure {label}"),json!({"metric":metric,"reason":"Metric not available"}),"could-not-verify")});
             continue;
         };
+        if !value.is_finite() || value < 0. {
+            r.push(not_measured(
+                id,
+                format!("The browser returned an invalid {metric} sample"),
+                json!({"metric":metric,"value":value}),
+                "could-not-verify",
+            ));
+            continue;
+        }
         let formatted = match key {
             "lcp" | "fcp" => format!("{:.2}s", value / 1000.),
             "cls" => format!("{value:.3}"),
@@ -2185,11 +2555,11 @@ fn vitals(c: &Context) -> Vec<Value> {
         if key == "inp" && c.cwv.as_ref().is_some_and(|v| v["inpSynthetic"] == true) {
             d["synthetic"] = json!(true);
             d["reason"]=json!("Measured from a crawler-generated interaction, which reflects one arbitrary element rather than real usage");
-            r.push(not_measured(id,format!("INP is {value}ms from a synthetic interaction (indicative only - not real user data)"),d,""));
+            r.push(not_measured(id,format!("INP is {value}ms from a synthetic interaction (indicative only - not real user data)"),d,"synthetic-only"));
             continue;
         }
-        let (status, quality) = if value < good {
-            ("pass", format!("good, under {limit}"))
+        let (status, quality) = if value <= good {
+            ("pass", format!("good, at or under {limit}"))
         } else if value <= poor {
             (
                 "warn",
@@ -2427,11 +2797,15 @@ fn render_blocking(c: &Context) -> Value {
     let mut d = 0;
     let mut m = 0;
     for (sel, head) in [("head script", true), ("body script[src]", false)] {
-        for e in c.select(sel) {
-            let src = e.value().attr("src");
-            let aa = e.value().attr("async").is_some();
-            let dd = e.value().attr("defer").is_some();
-            let mm = e.value().attr("type") == Some("module");
+        for e in c.select(sel).into_iter().filter(|e| is_javascript(*e)) {
+            let src = e.value().attr("src").map(str::trim);
+            let external = src.is_some_and(|src| !src.is_empty());
+            let aa = external && e.value().attr("async").is_some();
+            let dd = external && e.value().attr("defer").is_some();
+            let mm = e
+                .value()
+                .attr("type")
+                .is_some_and(|kind| kind.trim().eq_ignore_ascii_case("module"));
             a += usize::from(aa);
             d += usize::from(dd);
             m += usize::from(mm);
@@ -2441,20 +2815,24 @@ fn render_blocking(c: &Context) -> Value {
                 }
             } else if head {
                 inline += 1;
-                let kb = (len(&e.text().collect::<String>()) as f64 / 1024.).round() as usize;
-                if kb > 10 {
-                    large.push(json!({"size":kb}));
+                let bytes = e.text().map(str::len).sum::<usize>();
+                let kb = (bytes as f64 / 1024.).round() as usize;
+                if !mm && kb > 10 {
+                    large.push(json!({"size":kb,"sizeBytes":bytes}));
                 }
             }
         }
     }
-    for e in c.select("head link[rel=\"stylesheet\"]") {
-        let href = e.value().attr("href");
-        let media = e.value().attr("media");
-        if let Some(href) = href {
-            if !href.is_empty() && matches!(media, None | Some("") | Some("all") | Some("screen")) {
-                css.push(href.to_string());
-            }
+    for e in c.select("head link[rel~=stylesheet i]:not([rel~=alternate i],[disabled])") {
+        let href = e.value().attr("href").map(str::trim).unwrap_or_default();
+        let media = e
+            .value()
+            .attr("media")
+            .unwrap_or_default()
+            .trim()
+            .to_ascii_lowercase();
+        if !href.is_empty() && matches!(media.as_str(), "" | "all" | "screen") {
+            css.push(href.to_owned());
         }
     }
     let inhead = blocking.iter().filter(|v| v["inHead"] == true).count();
@@ -2477,14 +2855,16 @@ fn render_blocking(c: &Context) -> Value {
             status = "warn"
         }
     }
-    if css.len() > 5 && status == "pass" {
+    if css.len() > 5 {
         issues.push(format!(
             "{} CSS files in head (consider critical CSS extraction)",
             css.len()
         ));
-        status = "warn"
+        if status == "pass" {
+            status = "warn"
+        }
     }
-    let details = json!({"blockingScripts":blocking.iter().take(10).collect::<Vec<_>>(),"inlineScriptsInHead":inline,"largeInlineScripts":large,"potentiallyBlockingCss":css.iter().take(5).collect::<Vec<_>>(),"asyncScripts":a,"deferScripts":d,"moduleScripts":m});
+    let details = json!({"blockingScripts":blocking.iter().take(10).collect::<Vec<_>>(),"inlineScriptsInHead":inline,"largeInlineScripts":large,"potentiallyBlockingCss":css.iter().take(5).collect::<Vec<_>>(),"asyncScripts":a,"deferScripts":d,"moduleScripts":m,"potentiallyBlockingCssCount":css.len()});
     let optimized = a + d + m;
     emit(
         "perf-render-blocking",
@@ -2651,6 +3031,15 @@ fn asset_ok(a: &Value) -> bool {
         .as_u64()
         .is_some_and(|s| (200..300).contains(&s))
 }
+fn minification_whitespace(code: &str) -> usize {
+    code.bytes()
+        .filter(|byte| matches!(byte, b'\n' | b'\t'))
+        .count()
+        + crate::rules::compiled_regex(" {2,}")
+            .find_iter(code)
+            .map(|run| run.len() - 1)
+            .sum::<usize>()
+}
 fn minify(c: &Context, js: bool) -> Value {
     let id = if js {
         "perf-minify-js"
@@ -2667,14 +3056,13 @@ fn minify(c: &Context, js: bool) -> Value {
     let mut count = 0;
     let mut code = String::new();
     for e in c.select(if js { "script:not([src])" } else { "style" }) {
-        if js
-            && !matches!(
-                e.value().attr("type"),
-                None | Some("")
-                    | Some("text/javascript")
-                    | Some("module")
-                    | Some("application/javascript")
-            )
+        if js && !is_javascript(e) {
+            continue;
+        }
+        if !js
+            && e.value().attr("type").is_some_and(|media| {
+                !media.trim().is_empty() && !media.trim().eq_ignore_ascii_case("text/css")
+            })
         {
             continue;
         }
@@ -2697,23 +3085,20 @@ fn minify(c: &Context, js: bool) -> Value {
             format!("Inline {label} is minimal ({size} bytes across {count} <{tag}> tag(s))")
         };
     } else {
-        let waste = code.matches('\n').count()
-            + code.matches('\t').count()
-            + Regex::new(" {2,}")
-                .unwrap()
-                .find_iter(&code)
-                .map(|m| m.len() - 1)
-                .sum::<usize>();
-        let ratio = waste as f64 / len(&code) as f64;
+        let waste = minification_whitespace(&code);
+        let ratio = waste as f64 / size as f64;
         d["whitespaceRatio"] = json!((ratio * 1000.).round() / 1000.);
-        let comments = if js {
-            Regex::new(r"(?s)/\*.*?\*/")
-                .unwrap()
-                .find_iter(&code)
-                .map(|m| len(m.as_str()))
-                .sum::<usize>()
+        let (comments, comment_whitespace) = if js {
+            crate::rules::compiled_regex(
+                r#"//[^\r\n]*|(?P<block>/\*(?s:.*?)\*/)|"(?:[^"\\]|\\(?s:.))*"|'(?:[^'\\]|\\(?s:.))*'|`(?:[^`\\]|\\(?s:.))*`"#,
+            )
+            .captures_iter(&code)
+            .filter_map(|capture| capture.name("block"))
+            .fold((0, 0), |(comments, whitespace), block| {
+                (comments + block.len(), whitespace + minification_whitespace(block.as_str()))
+            })
         } else {
-            0
+            (0, 0)
         };
         if js {
             d["blockCommentBytes"] = json!(comments)
@@ -2727,7 +3112,7 @@ fn minify(c: &Context, js: bool) -> Value {
             if comments > 0 {
                 reasons.push(format!("{comments} bytes in block comments"))
             }
-            let savings = (size as f64 * ratio).round() as usize + comments;
+            let savings = waste - comment_whitespace + comments;
             d["estimatedSavingsBytes"] = json!(savings);
             message=format!("Inline {label} appears unminified ({size} bytes, {}) — minification could save ~{savings} bytes",reasons.join(", "));
         } else {
@@ -2747,12 +3132,14 @@ fn minify(c: &Context, js: bool) -> Value {
                     && asset_ok(a)
                     && !a["url"]
                         .as_str()
-                        .unwrap_or("")
-                        .split('?')
-                        .next()
-                        .unwrap_or("")
-                        .to_lowercase()
-                        .contains(".min.")
+                        .and_then(|source| Url::parse(source).ok())
+                        .is_some_and(|url| {
+                            url.path_segments()
+                                .and_then(|mut segments| segments.next_back())
+                                .is_some_and(|filename| {
+                                    filename.to_ascii_lowercase().contains(".min.")
+                                })
+                        })
             })
             .collect();
         let unknown: Vec<_> = candidates
@@ -2776,7 +3163,7 @@ fn minify(c: &Context, js: bool) -> Value {
                         unsized_reason(unknown.len(), noun)
                     ),
                     d,
-                    "",
+                    "could-not-verify",
                 );
             }
         } else {
@@ -2949,7 +3336,14 @@ fn asset_rules(c: &Context) -> Vec<Value> {
             ),
         ]
         .into_iter()
-        .map(|(id, msg)| not_measured(id, msg, json!({"reason":"Asset data not available"}), ""))
+        .map(|(id, msg)| {
+            not_measured(
+                id,
+                msg,
+                json!({"reason":"Asset data not available"}),
+                "probe-failed",
+            )
+        })
         .collect();
     };
     let mut r = vec![];
@@ -3087,7 +3481,7 @@ fn asset_rules(c: &Context) -> Vec<Value> {
                 unsized_reason(unknown.len(), "uncompressed text asset")
             ),
             d,
-            "",
+            "could-not-verify",
         )
     } else {
         pass(
@@ -3195,7 +3589,7 @@ fn asset_rules(c: &Context) -> Vec<Value> {
                 unsized_reason(unknown.len(), "image")
             ),
             d,
-            "",
+            "could-not-verify",
         )
     } else {
         pass(
@@ -3233,13 +3627,13 @@ mod tests {
         }
     }
     #[test]
-    fn cwv_thresholds_and_synthetic_inp_match_reference() {
+    fn cwv_good_thresholds_are_inclusive_and_synthetic_inp_is_unscored() {
         let mut c = ctx("<p>Fixture</p>");
         c.cwv =
             Some(json!({"lcp":2500,"cls":0.1,"fcp":900,"ttfb":300,"inp":8,"inpSynthetic":true}));
         let rows = vitals(&c);
-        assert_eq!(result(&rows, "cwv-lcp")["status"], "warn");
-        assert_eq!(result(&rows, "cwv-cls")["status"], "warn");
+        assert_eq!(result(&rows, "cwv-lcp")["status"], "pass");
+        assert_eq!(result(&rows, "cwv-cls")["status"], "pass");
         assert_eq!(result(&rows, "cwv-fcp")["status"], "pass");
         assert_eq!(result(&rows, "cwv-inp")["weight"], 0);
         assert_eq!(result(&rows, "cwv-inp")["details"]["synthetic"], true);
@@ -3511,9 +3905,9 @@ fn unused_code(c: &Context, kind: &str) -> Value {
     let Some(coverage) = c.coverage.as_ref() else {
         return not_measured(
             id,
-            "This renderer does not collect code coverage (the desktop app cannot yet)",
+            "The browser code coverage probe did not return results",
             Value::Null,
-            "unsupported",
+            "probe-failed",
         );
     };
     let resources = coverage[kind].as_array().cloned().unwrap_or_default();

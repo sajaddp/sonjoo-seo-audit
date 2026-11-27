@@ -2314,12 +2314,14 @@ dependencies = [
  "reqwest",
  "rquickjs",
  "rusqlite",
+ "rustls",
  "scraper",
  "serde",
  "serde_json",
  "sha2",
  "signal-hook",
  "tokio",
+ "tokio-rustls",
  "tokio-stream",
  "tokio-util",
  "toml",
@@ -2328,6 +2330,7 @@ dependencies = [
  "unicode-segmentation",
  "unicode-width",
  "url",
+ "webpki-roots",
 ]
 
 [[package]]

@@ -10,6 +10,7 @@ use hickory_resolver::{
 };
 use reqwest::{Client, Method};
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 use std::{
     collections::{HashMap, HashSet, VecDeque},
     future::Future,
@@ -22,6 +23,10 @@ use std::{
 };
 use tokio::io::{AsyncRead, AsyncReadExt, BufReader};
 use url::Url;
+
+#[path = "context_transport/tls.rs"]
+mod tls;
+pub use tls::TlsObservation;
 #[derive(Clone, Debug)]
 pub struct TransportOptions {
     pub concurrency: usize,
@@ -61,6 +66,7 @@ pub struct RequestOptions {
     pub abandon_deadline: Option<Instant>,
     pub private_origin: Option<Url>,
 }
+
 impl Default for RequestOptions {
     fn default() -> Self {
         Self {
@@ -80,14 +86,57 @@ impl Default for RequestOptions {
         }
     }
 }
+
+/// A traversal error with enough evidence to diagnose a loop in a crawl.
+#[derive(Clone, Debug)]
+pub(crate) struct RedirectLoop(pub Vec<Value>);
+
+impl std::fmt::Display for RedirectLoop {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("Redirect loop")
+    }
+}
+
+impl std::error::Error for RedirectLoop {}
+
+#[derive(Clone)]
+enum MemoError {
+    RedirectLoop(RedirectLoop),
+    BodyLimitExceeded(BodyLimitExceeded),
+    Message(String),
+}
+
+impl From<&anyhow::Error> for MemoError {
+    fn from(error: &anyhow::Error) -> Self {
+        if let Some(loop_error) = error.downcast_ref::<RedirectLoop>() {
+            Self::RedirectLoop(loop_error.clone())
+        } else if let Some(limit) = BodyLimitExceeded::from_error(error) {
+            Self::BodyLimitExceeded(limit.clone())
+        } else {
+            Self::Message(error.to_string())
+        }
+    }
+}
+
+impl From<MemoError> for anyhow::Error {
+    fn from(error: MemoError) -> Self {
+        match error {
+            MemoError::RedirectLoop(error) => Self::new(error),
+            MemoError::BodyLimitExceeded(error) => Self::new(error),
+            MemoError::Message(message) => Self::msg(message),
+        }
+    }
+}
+
 pub trait StatusCache: Send + Sync {
     fn get(&self, url: &str) -> Option<u16>;
     fn set(&self, url: &str, status: u16);
 }
-struct MemoEntry {
-    value: Mutex<Option<std::result::Result<FetchedPage, String>>>,
+struct MemoEntry<T> {
+    value: Mutex<Option<std::result::Result<T, MemoError>>>,
     ready: Condvar,
 }
+type Memo<T> = Mutex<HashMap<String, Arc<MemoEntry<T>>>>;
 #[derive(Default)]
 struct HostState {
     active: usize,
@@ -108,7 +157,8 @@ struct DnsEntry {
 }
 #[derive(Default)]
 struct Shared {
-    memo: Mutex<HashMap<String, Arc<MemoEntry>>>,
+    memo: Memo<FetchedPage>,
+    tls_memo: Memo<TlsObservation>,
     scheduler: Mutex<Scheduler>,
     changed: Condvar,
     request_count: AtomicU64,
@@ -127,8 +177,15 @@ pub struct Fetcher {
     strict: bool,
     open: bool,
     allow_hosts: Vec<String>,
+    allowed_origins: Option<Vec<url::Origin>>,
+    fixture_root: Option<Arc<FixtureAuthority>>,
     entry_host: String,
     entry_origin: Url,
+}
+struct FixtureAuthority {
+    der: Vec<u8>,
+    certificate: reqwest::Certificate,
+    fingerprint: [u8; 32],
 }
 fn canonical(input: &str) -> Result<Url> {
     let mut url = validate_url(input)?;
@@ -226,6 +283,8 @@ impl Fetcher {
             strict: false,
             open: false,
             allow_hosts: vec![],
+            allowed_origins: None,
+            fixture_root: None,
             entry_host: pin_key(target),
             entry_origin: target.clone(),
         }
@@ -248,6 +307,94 @@ impl Fetcher {
         self.allow_hosts = allow_hosts;
         self
     }
+    /// Further restrict transport to an explicit set of origins, before DNS resolution.
+    pub(crate) fn restrict_origins(mut self, origins: Vec<url::Origin>) -> Self {
+        if self.allowed_origins.as_deref() != Some(origins.as_slice()) {
+            self.fixture_root = None;
+        }
+        self.allowed_origins = Some(origins);
+        self
+    }
+
+    /// Trust a fixture CA only for an exclusively loopback-bound transport.
+    pub(crate) fn with_fixture_root(mut self, root: Vec<u8>) -> Result<Self> {
+        let loopback_scope = self.allowed_origins.as_ref().is_some_and(|origins| {
+            !origins.is_empty()
+                && origins.iter().all(|origin| {
+                    Url::parse(&origin.ascii_serialization())
+                    .ok()
+                    .is_some_and(|url| {
+                        url.scheme() == "https"
+                            && matches!(url.host(), Some(url::Host::Ipv4(ip)) if ip.is_loopback())
+                    })
+                })
+        });
+        if !loopback_scope {
+            bail!("TLS fixture trust requires an exclusive HTTPS loopback origin scope");
+        }
+        let certificate = reqwest::Certificate::from_der(&root)?;
+        self.fixture_root = Some(Arc::new(FixtureAuthority {
+            fingerprint: Sha256::digest(&root).into(),
+            der: root,
+            certificate,
+        }));
+        Ok(self)
+    }
+
+    fn fixture_fingerprint(&self) -> Option<&[u8; 32]> {
+        self.fixture_root.as_ref().map(|root| &root.fingerprint)
+    }
+
+    pub(crate) fn observe_tls(&self, url: &Url) -> Result<TlsObservation> {
+        self.check_origin(url)?;
+        check_fetch_port(url)?;
+        let key = format!(
+            "{}:{:?}:{:?}:{:?}",
+            url.origin().ascii_serialization(),
+            self.allowed_origins,
+            (self.strict, self.open, &self.allow_hosts),
+            self.fixture_fingerprint()
+        );
+        let budget = Duration::from_millis(self.timeout_ms.min(5000));
+        let deadline = Some(Instant::now() + budget);
+        self.memoized(&self.shared.tls_memo, key, true, deadline, || {
+            let _slot = self.take_slot(&host(url), deadline)?;
+            self.run_io(budget, deadline, async {
+                let addresses = self.socket_addresses(url, None).await?;
+                tls::observe(
+                    url,
+                    &addresses,
+                    self.fixture_root.as_ref().map(|root| root.der.as_slice()),
+                )
+                .await
+            })
+        })
+    }
+
+    fn check_origin(&self, url: &Url) -> Result<()> {
+        if self
+            .allowed_origins
+            .as_ref()
+            .is_some_and(|allowed| !allowed.contains(&url.origin()))
+        {
+            bail!("network: destination is outside the allowed origins");
+        }
+        Ok(())
+    }
+
+    async fn resolve_scoped_addresses(&self, url: &Url) -> Result<Vec<SocketAddr>> {
+        self.check_origin(url)?;
+        // Exact loopback fixture origins are resolved locally, including the virtual host.
+        if self.allowed_origins.is_some()
+            && matches!(url.host_str(), Some("localhost" | "www.localhost"))
+        {
+            return Ok(vec![SocketAddr::new(
+                IpAddr::V4(std::net::Ipv4Addr::LOCALHOST),
+                url.port_or_known_default().unwrap_or(80),
+            )]);
+        }
+        resolve_addresses(url, &self.shared.dns).await
+    }
     pub fn cancelled(&self) -> bool {
         self.cancel.load(Ordering::Relaxed)
     }
@@ -256,8 +403,10 @@ impl Fetcher {
     }
     pub fn resolve_destination(&self, input: &str, timeout_ms: u64) -> Result<Vec<IpAddr>> {
         let url = canonical(input)?;
+        self.check_origin(&url)?;
         self.run_io(Duration::from_millis(timeout_ms), None, async {
-            Ok(resolve_addresses(&url, &self.shared.dns)
+            Ok(self
+                .resolve_scoped_addresses(&url)
                 .await?
                 .into_iter()
                 .map(|a| a.ip())
@@ -366,12 +515,21 @@ impl Fetcher {
         deadline: Option<Instant>,
     ) -> Result<FetchedPage> {
         let url = canonical(input)?;
+        self.check_origin(&url)?;
         let key = format!(
-            "STATUS:{}:{}:{}:{:?}:{}",
-            url, self.strict, self.open, self.allow_hosts, self.options.refresh
+            "STATUS:{}:{}:{}:{:?}:{:?}:{:?}:{}",
+            url,
+            self.strict,
+            self.open,
+            self.allow_hosts,
+            self.allowed_origins,
+            self.fixture_fingerprint(),
+            self.options.refresh
         );
-        self.memoized(key, true, deadline, || {
-            let persists = self.status_cache.is_some() && pin_key(&url) != self.entry_host;
+        self.memoized(&self.shared.memo, key, true, deadline, || {
+            let persists = self.fixture_root.is_none()
+                && self.status_cache.is_some()
+                && pin_key(&url) != self.entry_host;
             if persists && !self.options.refresh {
                 if let Some(status) = self
                     .status_cache
@@ -429,6 +587,7 @@ impl Fetcher {
     }
     pub fn request(&self, input: &str, mut options: RequestOptions) -> Result<FetchedPage> {
         let url = canonical(input)?;
+        self.check_origin(&url)?;
         if options.prefix_bytes.is_some() {
             options.method = "GET".into()
         }
@@ -439,7 +598,7 @@ impl Fetcher {
             .collect::<Vec<_>>();
         headers.sort_by(|(a, _), (b, _)| a.cmp(b));
         let key = format!(
-            "{}:{:?}:{:?}:{}:{}:{}:{:?}:{:?}:{}:{}:{}:{:?}:{:?}",
+            "{}:{:?}:{:?}:{}:{}:{}:{:?}:{:?}:{}:{}:{}:{:?}:{:?}:{:?}:{:?}",
             url,
             options.method,
             headers,
@@ -452,13 +611,21 @@ impl Fetcher {
             self.strict,
             self.open,
             self.allow_hosts,
+            self.allowed_origins,
+            self.fixture_fingerprint(),
             options.private_origin
         );
-        self.memoized(key, options.memoize, options.abandon_deadline, || {
-            self.retry(&url, options.retry_rate_limits, &options, || {
-                self.send(&url, &options)
-            })
-        })
+        self.memoized(
+            &self.shared.memo,
+            key,
+            options.memoize,
+            options.abandon_deadline,
+            || {
+                self.retry(&url, options.retry_rate_limits, &options, || {
+                    self.send(&url, &options)
+                })
+            },
+        )
     }
     fn check(&self, deadline: Option<Instant>) -> Result<()> {
         check_cancellation(Some(&self.cancel))?;
@@ -467,23 +634,20 @@ impl Fetcher {
         }
         Ok(())
     }
-    fn memoized(
+    fn memoized<T: Clone>(
         &self,
+        memo: &Memo<T>,
         key: String,
         memoize: bool,
         deadline: Option<Instant>,
-        run: impl FnOnce() -> Result<FetchedPage>,
-    ) -> Result<FetchedPage> {
+        run: impl FnOnce() -> Result<T>,
+    ) -> Result<T> {
         self.check(deadline)?;
         if !memoize {
             return run();
         }
         let (entry, owner) = {
-            let mut memo = self
-                .shared
-                .memo
-                .lock()
-                .map_err(|_| anyhow!("HTTP memo poisoned"))?;
+            let mut memo = memo.lock().map_err(|_| anyhow!("HTTP memo poisoned"))?;
             if let Some(entry) = memo.get(&key) {
                 (entry.clone(), false)
             } else {
@@ -501,14 +665,12 @@ impl Fetcher {
                 .value
                 .lock()
                 .map_err(|_| anyhow!("HTTP memo poisoned"))? =
-                Some(result.as_ref().cloned().map_err(|e| e.to_string()));
+                Some(result.as_ref().cloned().map_err(MemoError::from));
             entry.ready.notify_all();
             if result.as_ref().is_err_and(|e| {
                 e.to_string().contains("aborted:") || e.to_string().contains("abandoned:")
             }) {
-                self.shared
-                    .memo
-                    .lock()
+                memo.lock()
                     .map_err(|_| anyhow!("HTTP memo poisoned"))?
                     .remove(&key);
             }
@@ -521,7 +683,7 @@ impl Fetcher {
             loop {
                 self.check(deadline)?;
                 if let Some(value) = &*value {
-                    return value.clone().map_err(anyhow::Error::msg);
+                    return value.clone().map_err(anyhow::Error::from);
                 }
                 value = entry
                     .ready
@@ -706,6 +868,7 @@ impl Fetcher {
         url: &Url,
         private_origin: Option<&Url>,
     ) -> Result<Vec<SocketAddr>> {
+        self.check_origin(url)?;
         let key = pin_key(url);
         if !self.strict {
             let pins = self
@@ -722,7 +885,7 @@ impl Fetcher {
                 return Ok(addresses);
             }
         }
-        let addresses = resolve_addresses(url, &self.shared.dns).await?;
+        let addresses = self.resolve_scoped_addresses(url).await?;
         if !self.strict && key == self.entry_host {
             let mut pins = self
                 .shared
@@ -798,7 +961,7 @@ impl Fetcher {
             if remaining.is_zero() {
                 bail!("abandoned: Request abandoned by its caller")
             }
-            let client = Client::builder()
+            let mut client = Client::builder()
                 .no_proxy()
                 .gzip(false)
                 .brotli(false)
@@ -806,8 +969,11 @@ impl Fetcher {
                 .timeout(remaining)
                 .redirect(reqwest::redirect::Policy::none())
                 .resolve_to_addrs(url.host_str().unwrap(), &addresses)
-                .user_agent(&self.options.user_agent)
-                .build()?;
+                .user_agent(&self.options.user_agent);
+            if let Some(root) = &self.fixture_root {
+                client = client.add_root_certificate(root.certificate.clone());
+            }
+            let client = client.build()?;
             let mut headers = reqwest::header::HeaderMap::new();
             headers.insert(
                 reqwest::header::ACCEPT,
@@ -877,8 +1043,9 @@ impl Fetcher {
             if options.follow_redirects && (300..400).contains(&status) {
                 if let Some(location) = response.headers().get("location") {
                     let next = canonical(url.join(location.to_str()?)?.as_str())?;
-                    if chain.iter().any(|h| h["url"] == next.as_str()) {
-                        bail!("Redirect loop")
+                    if let Some(repeated) = chain.iter().find(|h| h["url"] == next.as_str()) {
+                        chain.push(repeated.clone());
+                        return Err(RedirectLoop(chain).into());
                     }
                     if status == 303 && method != Method::HEAD
                         || matches!(status, 301 | 302) && method == Method::POST
@@ -894,10 +1061,14 @@ impl Fetcher {
                 headers
                     .entry(k.as_str().to_owned())
                     .and_modify(|s: &mut String| {
-                        s.push_str(if k.as_str() == "set-cookie" {
-                            "\n"
-                        } else {
-                            ", "
+                        // RFC 6797 §8.1 requires processing the first HSTS field only.
+                        if k.as_str() == "strict-transport-security" {
+                            return;
+                        }
+                        s.push_str(match k.as_str() {
+                            // Each X-Robots-Tag field starts a new crawler scope.
+                            "set-cookie" | "x-robots-tag" => "\n",
+                            _ => ", ",
                         });
                         s.push_str(v.to_str().unwrap_or(""));
                     })
@@ -980,6 +1151,9 @@ impl Fetcher {
             else {
                 break;
             };
+            if self.check_origin(&next).is_err() {
+                break;
+            }
             let key = pin_key(&next);
             if !self
                 .shared
@@ -992,7 +1166,7 @@ impl Fetcher {
                     .run_io(
                         Duration::from_millis(self.timeout_ms),
                         None,
-                        resolve_addresses(&next, &self.shared.dns),
+                        self.resolve_scoped_addresses(&next),
                     )
                     .unwrap_or_default()
                     .into_iter()
@@ -1050,11 +1224,14 @@ impl Fetcher {
             let Some(url) = hop["url"].as_str().and_then(|url| canonical(url).ok()) else {
                 break;
             };
+            if self.check_origin(&url).is_err() {
+                break;
+            }
             let ips = self
                 .run_io(
                     Duration::from_millis(self.timeout_ms),
                     None,
-                    resolve_addresses(&url, &self.shared.dns),
+                    self.resolve_scoped_addresses(&url),
                 )?
                 .into_iter()
                 .map(|address| address.ip())
@@ -1196,6 +1373,37 @@ async fn resolve_addresses(
         .map(|ip| SocketAddr::new(ip, port))
         .collect())
 }
+#[derive(Clone, Debug)]
+pub(crate) struct BodyLimitExceeded {
+    pub limit: usize,
+    pub decoded: bool,
+}
+
+impl BodyLimitExceeded {
+    pub(crate) fn from_error(error: &anyhow::Error) -> Option<&Self> {
+        error.chain().find_map(|cause| {
+            cause.downcast_ref::<Self>().or_else(|| {
+                cause
+                    .downcast_ref::<std::io::Error>()?
+                    .get_ref()?
+                    .downcast_ref::<Self>()
+            })
+        })
+    }
+}
+
+impl std::fmt::Display for BodyLimitExceeded {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            formatter,
+            "Response exceeded {} byte safety limit",
+            self.limit
+        )
+    }
+}
+
+impl std::error::Error for BodyLimitExceeded {}
+
 async fn read_decoded_body(
     response: reqwest::Response,
     encoding: &str,
@@ -1203,6 +1411,10 @@ async fn read_decoded_body(
     prefix: Option<usize>,
 ) -> Result<Vec<u8>> {
     let mut wire_bytes = 0usize;
+    let identity = encoding
+        .split(',')
+        .map(str::trim)
+        .all(|coding| coding.is_empty() || coding.eq_ignore_ascii_case("identity"));
     let stream = response
         .bytes_stream()
         .map_err(std::io::Error::other)
@@ -1210,9 +1422,10 @@ async fn read_decoded_body(
             let chunk = chunk?;
             wire_bytes = wire_bytes.saturating_add(chunk.len());
             if wire_bytes > max_bytes {
-                return Err(std::io::Error::other(format!(
-                    "Response exceeded {max_bytes} byte safety limit"
-                )));
+                return Err(std::io::Error::other(BodyLimitExceeded {
+                    limit: max_bytes,
+                    decoded: identity,
+                }));
             }
             Ok(chunk)
         });
@@ -1284,7 +1497,11 @@ pub(super) async fn decode_reader(
             break;
         }
         if bytes.len().saturating_add(n) > limit {
-            bail!("Response exceeded {limit} byte safety limit")
+            return Err(BodyLimitExceeded {
+                limit,
+                decoded: true,
+            }
+            .into());
         }
         bytes.extend_from_slice(&chunk[..n]);
         tokio::task::yield_now().await;

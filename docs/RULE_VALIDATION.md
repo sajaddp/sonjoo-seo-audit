@@ -1,6 +1,6 @@
 # Sonjoo SEO Test Lab — Independent Rule Validation Specification
 
-Status: Proposed (P0; release-blocking completion milestone)
+Status: Open for independent audit remediation (P0 release gate enabled)
 Scope: Built-in SEO audit rules and their observable results
 Baseline: 398 rule IDs across 20 categories
 
@@ -325,6 +325,47 @@ Use bounded timeouts, deterministic fixtures, isolated temporary storage
 (`SONJOO_HOME` where appropriate), cleanup on failure, and safe concurrent
 execution. Keep tests reproducible and practical for regular CI; reuse
 fixture server and browser sessions only where isolation is preserved.
+
+The [fixture README](../tests/fixtures/rule_validation/README.md) documents
+the versioned case format, evidence assertions, and review records. The
+verifier writes `summary.json` and `summary.txt` to the run directory by
+default. Review `summary.json` for each rule's missing requirements, known
+gaps, and case diagnostics. A fast run omits the Chromium artifact by design
+and cannot establish complete coverage.
+
+The lab has executable cases for every registered rule. Approval is tracked
+per rule. For HTTPS, the guarded transport can observe the verified leaf
+certificate expiry, negotiated TLS version, and selected ALPN protocol. The
+lab exercises these measurements with a scoped loopback CA. HSTS and
+`Alt-Svc` remain header observations with their own evidence.
+
+The initial gate reported 398 of 398 registered rules across 20 categories
+and 2,477 passing cases, including 140 Chromium cases. P0 completion also
+requires resolution of blocking independent review findings. The browser job
+requires complete coverage and publishes the per-rule JSON and text summary
+as the `rule-validation` artifact.
+
+### Release-mode differential checks
+
+For PR #9 remediation, build `sonjoo` with `cargo build --release --locked`
+at `main`, at the original PR head (`7d09a27`), and on the remediation branch.
+Use detached worktrees for the historical revisions and separate Cargo target
+directories for each build. With builds and tests idle, compare the binaries
+on the same deterministic loopback website.
+
+```sh
+python3 scripts/benchmark_audit_comparison.py \
+  --baseline /path/to/main/sonjoo --original /path/to/original/sonjoo \
+  --candidate /path/to/candidate/sonjoo --counts 1 20 --repeats 3
+python3 scripts/benchmark_audit_comparison.py \
+  --baseline /path/to/main/sonjoo --original /path/to/original/sonjoo \
+  --candidate /path/to/candidate/sonjoo --style rich --categories crawl \
+  --counts 20 40 --repeats 3
+```
+
+The driver checks complete URL coverage and identical selected rule IDs,
+rotates binary order, and reports wall time, child CPU time, and HTTP request
+counts. The rich profile exercises cross-page rules on a denser link graph.
 
 ## 9. Implementation milestones
 

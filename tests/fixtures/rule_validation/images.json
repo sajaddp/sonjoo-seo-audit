@@ -1,0 +1,4163 @@
+{
+  "version": 1,
+  "category": "images",
+  "contracts": [
+    {
+      "rule_id": "images-alt-present",
+      "behavior": "Report an image missing its alternative-text attribute; an explicit empty alternative is valid for decorative imagery.",
+      "page_types": "Any HTML document",
+      "prerequisites": "A document collected for audit",
+      "kinds": [
+        "objective"
+      ],
+      "sources": [
+        {
+          "url": "https://html.spec.whatwg.org/multipage/images.html#alt",
+          "section": "Requirements for providing text to act as an alternative for images",
+          "reviewed": "2026-11-26",
+          "basis": "requirement"
+        }
+      ],
+      "evidence": "Image count and affected source.",
+      "required_modes": [
+        "context"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "fail"
+          ]
+        },
+        "not-applicable": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "boundary": {
+          "exemption": "The asserted behavior is categorical and has no additional numeric transition."
+        },
+        "unavailable": {
+          "exemption": "The required evidence is the supplied HTML or response header fields. A missing document prevents the page audit upstream."
+        }
+      },
+      "binary_defect_statuses": [
+        "fail"
+      ],
+      "review": {
+        "content_digest": "6cb9e1a08a12c91bca98bc7b8963036bcf356f47643d8d8712fb7981b009cab4",
+        "reviewer": "Independent content and standards reviewer",
+        "date": "2026-11-26",
+        "note": "Reviewed WHATWG text alternative requirements and confirmed missing attribute differs from a deliberately empty decorative alternative and absence of an image.",
+        "case_ids": [
+          "images-alt-present.decorative-image",
+          "images-alt-present.missing-attribute",
+          "images-alt-present.no-image"
+        ]
+      }
+    },
+    {
+      "rule_id": "images-alt-quality",
+      "behavior": "Flag short, overlong, generic, filename-like or repetitious alternatives for review, preserving explicit decorative alt.",
+      "page_types": "Any HTML document",
+      "prerequisites": "A document collected for audit",
+      "kinds": [
+        "heuristic"
+      ],
+      "sources": [
+        {
+          "url": "https://developers.google.com/search/docs/appearance/google-images",
+          "section": "Use descriptive alt text",
+          "reviewed": "2026-11-26",
+          "basis": "recommendation"
+        }
+      ],
+      "evidence": "Quality issue count and alternative text.",
+      "required_modes": [
+        "context"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "warn"
+          ]
+        },
+        "boundary": {
+          "outcomes": [
+            "warn",
+            "pass"
+          ]
+        },
+        "not-applicable": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "unavailable": {
+          "exemption": "The required evidence is the supplied HTML or response header fields. A missing document prevents the page audit upstream."
+        }
+      },
+      "policy": "Minimum five and maximum 125 UTF-16 code units, with generic/filename patterns and more than three repetitions of a word in a sequence of more than five words. These are triage signals.",
+      "binary_defect_statuses": [
+        "warn"
+      ],
+      "review": {
+        "content_digest": "9d1a215ecca446302240b2dffa093988643dc6f33c237f3a19a0f71fa8ebc763",
+        "reviewer": "Independent content and standards reviewer",
+        "date": "2026-11-26",
+        "note": "Reviewed descriptive alternative guidance and exercised the local numeric thresholds, Persian text, filename pattern, empty alternative and repeated-word boundaries separately.",
+        "case_ids": [
+          "images-alt-quality.camera-filename-alternative",
+          "images-alt-quality.decorative-alternative",
+          "images-alt-quality.generic",
+          "images-alt-quality.length-124",
+          "images-alt-quality.length-125",
+          "images-alt-quality.length-126",
+          "images-alt-quality.length-4",
+          "images-alt-quality.length-5",
+          "images-alt-quality.length-6",
+          "images-alt-quality.no-alternatives",
+          "images-alt-quality.repetition-3-of-6",
+          "images-alt-quality.repetition-4-of-5",
+          "images-alt-quality.repetition-4-of-6",
+          "images-alt-quality.repetition-4-of-7",
+          "images-alt-quality.repetition-5-of-6",
+          "images-alt-quality.translated-description"
+        ]
+      }
+    },
+    {
+      "rule_id": "images-dimensions",
+      "behavior": "Report missing or invalid intrinsic width or height markup, which can reserve space before media loads.",
+      "page_types": "Any HTML document",
+      "prerequisites": "A document collected for audit",
+      "kinds": [
+        "heuristic"
+      ],
+      "sources": [
+        {
+          "url": "https://web.dev/learn/performance/image-performance",
+          "section": "Provide width and height attributes",
+          "reviewed": "2026-11-26",
+          "basis": "recommendation"
+        }
+      ],
+      "evidence": "Missing width and height counts.",
+      "required_modes": [
+        "context"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "warn"
+          ]
+        },
+        "boundary": {
+          "outcomes": [
+            "warn",
+            "pass"
+          ]
+        },
+        "not-applicable": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "unavailable": {
+          "exemption": "The required evidence is the supplied HTML or response header fields. A missing document prevents the page audit upstream."
+        }
+      },
+      "policy": "A positive integer HTML dimension on both axes satisfies the explicit-size signal.",
+      "binary_defect_statuses": [
+        "warn"
+      ],
+      "review": {
+        "content_digest": "bd1c932193b3050b3450b361fe544649c45cb79ed919e2ac36fa1a28fcfb6ac6",
+        "reviewer": "Independent content and standards reviewer",
+        "date": "2026-11-26",
+        "note": "Reviewed width/height presentation advice and checked the nonnumeric and positive-only cases, including the 0/1/2 boundary for reserving layout space.",
+        "case_ids": [
+          "images-dimensions.explicit-size",
+          "images-dimensions.invalid-dimension",
+          "images-dimensions.missing-height",
+          "images-dimensions.no-image",
+          "images-dimensions.positive-width-0",
+          "images-dimensions.positive-width-1",
+          "images-dimensions.positive-width-2"
+        ]
+      }
+    },
+    {
+      "rule_id": "images-lazy-loading",
+      "behavior": "Flag eager images after the first three in document order as likely deferred-loading candidates.",
+      "page_types": "Any HTML document",
+      "prerequisites": "A document collected for audit",
+      "kinds": [
+        "heuristic"
+      ],
+      "sources": [
+        {
+          "url": "https://web.dev/learn/performance/image-performance",
+          "section": "Lazy load images",
+          "reviewed": "2026-11-26",
+          "basis": "recommendation"
+        }
+      ],
+      "evidence": "Candidate count and affected source.",
+      "required_modes": [
+        "context"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "warn"
+          ]
+        },
+        "boundary": {
+          "outcomes": [
+            "pass",
+            "warn"
+          ]
+        },
+        "not-applicable": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "unavailable": {
+          "exemption": "The required evidence is the supplied HTML or response header fields. A missing document prevents the page audit upstream."
+        }
+      },
+      "policy": "First three are exempt as potential above-fold images. Order is an approximation and does not locate the visible fold.",
+      "binary_defect_statuses": [
+        "warn"
+      ],
+      "review": {
+        "content_digest": "ffc27e4a358574ecb9ce091eef0db5f98d6cb7849b48fb5f8bbd75ee205371ea",
+        "reviewer": "Independent content and standards reviewer",
+        "date": "2026-11-26",
+        "note": "Reviewed web.dev image loading guidance. Checked actual attribute placement before, at and after the first-three cutoff and the explicit document-order approximation.",
+        "case_ids": [
+          "images-lazy-loading.candidate-eager",
+          "images-lazy-loading.candidate-lazy",
+          "images-lazy-loading.image-2",
+          "images-lazy-loading.image-3",
+          "images-lazy-loading.image-4",
+          "images-lazy-loading.no-image"
+        ]
+      }
+    },
+    {
+      "rule_id": "images-modern-format",
+      "behavior": "Report recognizable legacy image formats as possible candidates for modern-format delivery.",
+      "page_types": "Any HTML document",
+      "prerequisites": "A document collected for audit",
+      "kinds": [
+        "heuristic"
+      ],
+      "sources": [
+        {
+          "url": "https://web.dev/learn/performance/image-performance",
+          "section": "Use modern image formats",
+          "reviewed": "2026-11-26",
+          "basis": "recommendation"
+        }
+      ],
+      "evidence": "Recognized format tally.",
+      "required_modes": [
+        "context"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "warn"
+          ]
+        },
+        "boundary": {
+          "outcomes": [
+            "warn"
+          ]
+        },
+        "not-applicable": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "unavailable": {
+          "exemption": "The required evidence is the supplied HTML or response header fields. A missing document prevents the page audit upstream."
+        }
+      },
+      "policy": "WebP, AVIF and SVG are modern candidates; any legacy JPEG, PNG, GIF or BMP without a verified conversion is a review signal. This does not inspect encoding.",
+      "binary_defect_statuses": [
+        "warn"
+      ],
+      "review": {
+        "content_digest": "12e960af68f5d76951f21024cb4b7fad063f2470cfc9946c103b4985ab9d84df",
+        "reviewer": "Independent content and standards reviewer",
+        "date": "2026-11-26",
+        "note": "Reviewed web.dev guidance and checked a modern recognized extension, a legacy extension and mixed use. The contract limits claim to URL declarations and does not inspect image encoding.",
+        "case_ids": [
+          "images-modern-format.legacy-extension",
+          "images-modern-format.mixed-adoption",
+          "images-modern-format.modern-extension",
+          "images-modern-format.no-image"
+        ]
+      }
+    },
+    {
+      "rule_id": "images-size",
+      "behavior": "Flag suspicious image dimensions or origin-filename signals for review, with no claim to measured bytes.",
+      "page_types": "Any HTML document",
+      "prerequisites": "A document collected for audit",
+      "kinds": [
+        "heuristic"
+      ],
+      "sources": [
+        {
+          "url": "https://web.dev/learn/performance/image-performance",
+          "section": "Size images correctly",
+          "reviewed": "2026-11-26",
+          "basis": "recommendation"
+        }
+      ],
+      "evidence": "Flagged source and stated heuristic.",
+      "required_modes": [
+        "context"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "warn"
+          ]
+        },
+        "boundary": {
+          "outcomes": [
+            "pass",
+            "warn"
+          ]
+        },
+        "not-applicable": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "unavailable": {
+          "exemption": "The required evidence is the supplied HTML or response header fields. A missing document prevents the page audit upstream."
+        }
+      },
+      "policy": "Review at 2000 px on either axis or 2,000,000 pixels, or when naming signals suggest a large unoptimized original. 200 KB is guidance, not measured.",
+      "binary_defect_statuses": [
+        "warn"
+      ],
+      "review": {
+        "content_digest": "8f9d9340aa7f06d9ac487e9da02cb38bc5ef76fecd1379b29680821216998f1c",
+        "reviewer": "Independent content and standards reviewer",
+        "date": "2026-11-26",
+        "note": "Checked independently computed width and area thresholds and the distinct filename-trigger control. The 200 KB recommendation is documented as guidance rather than a size measurement.",
+        "case_ids": [
+          "images-size.no-image",
+          "images-size.oversize-by-name",
+          "images-size.pixel-threshold-height-1249",
+          "images-size.pixel-threshold-height-1250",
+          "images-size.pixel-threshold-height-1251",
+          "images-size.small-image",
+          "images-size.width-1999",
+          "images-size.width-2000",
+          "images-size.width-2001"
+        ]
+      }
+    },
+    {
+      "rule_id": "images-responsive",
+      "behavior": "Flag larger or dimension-unknown images lacking a per-element responsive source declaration.",
+      "page_types": "Any HTML document",
+      "prerequisites": "A document collected for audit",
+      "kinds": [
+        "heuristic"
+      ],
+      "sources": [
+        {
+          "url": "https://web.dev/learn/performance/image-performance",
+          "section": "Serve responsive images",
+          "reviewed": "2026-11-26",
+          "basis": "recommendation"
+        }
+      ],
+      "evidence": "Source-set counts and affected image references.",
+      "required_modes": [
+        "context"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "warn"
+          ]
+        },
+        "boundary": {
+          "outcomes": [
+            "pass",
+            "warn"
+          ]
+        },
+        "not-applicable": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "unavailable": {
+          "exemption": "The required evidence is the supplied HTML or response header fields. A missing document prevents the page audit upstream."
+        }
+      },
+      "policy": "300 px or larger on either axis, or both dimensions unknown, warrants a responsive-source suggestion. Empty srcset provides no candidates.",
+      "binary_defect_statuses": [
+        "warn"
+      ],
+      "review": {
+        "content_digest": "c3228289009f370d075c180f1a1bf1f6b3460c440f9971490cf8258d5902c84a",
+        "reviewer": "Independent content and standards reviewer",
+        "date": "2026-11-26",
+        "note": "Reviewed responsive image source guidance; checked actual element-level srcset, blank value, reuse of the same src on multiple elements and the 299/300/301 threshold.",
+        "case_ids": [
+          "images-responsive.duplicate-source",
+          "images-responsive.empty-source-set",
+          "images-responsive.no-image",
+          "images-responsive.relative-source-set",
+          "images-responsive.width-299",
+          "images-responsive.width-300",
+          "images-responsive.width-301"
+        ]
+      }
+    },
+    {
+      "rule_id": "images-broken",
+      "behavior": "Probe sampled image targets and detect definite 404/410 failures; a temporarily unavailable probe cannot establish availability.",
+      "page_types": "Any HTML document",
+      "prerequisites": "Local HTTP fixture serves the page and image response",
+      "kinds": [
+        "heuristic",
+        "conditional"
+      ],
+      "sources": [
+        {
+          "url": "https://developers.google.com/search/docs/appearance/google-images",
+          "section": "Use standard HTML image elements",
+          "reviewed": "2026-11-26",
+          "basis": "recommendation"
+        }
+      ],
+      "evidence": "Verified count, failed source/status and unavailable count.",
+      "required_modes": [
+        "http"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "fail"
+          ]
+        },
+        "unavailable": {
+          "outcomes": [
+            "not-measured"
+          ]
+        },
+        "not-applicable": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "boundary": {
+          "outcomes": [
+            "pass"
+          ]
+        }
+      },
+      "policy": "The first 20 image elements are probed using production HTTP collection. A definite 404 or 410 outranks incomplete evidence.",
+      "binary_defect_statuses": [
+        "fail"
+      ],
+      "review": {
+        "content_digest": "5980a1695fa3e9e87204f160452c4d2851c79350866ef6b85b921e77a79a625e",
+        "reviewer": "Independent content and standards reviewer",
+        "date": "2026-11-26",
+        "note": "Checked real HTTP 200, 404, 410 and temporary failure cases under the availability policy; verified the probe sampling boundaries place the 21st target outside required evidence.",
+        "case_ids": [
+          "images-broken.available",
+          "images-broken.gone",
+          "images-broken.missing",
+          "images-broken.no-image",
+          "images-broken.sample-19",
+          "images-broken.sample-20",
+          "images-broken.sample-21",
+          "images-broken.temporarily-unavailable"
+        ]
+      }
+    },
+    {
+      "rule_id": "images-figure-captions",
+      "behavior": "Suggest visible captions for image figures. An empty caption provides no description, and figures for code or other non-image content are outside scope.",
+      "page_types": "Any HTML document",
+      "prerequisites": "A document collected for audit",
+      "kinds": [
+        "heuristic"
+      ],
+      "sources": [
+        {
+          "url": "https://html.spec.whatwg.org/multipage/grouping-content.html#the-figure-element",
+          "section": "The figure and figcaption elements",
+          "reviewed": "2026-11-26",
+          "basis": "recommendation"
+        }
+      ],
+      "evidence": "Image-figure and missing-caption counts.",
+      "required_modes": [
+        "context"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "warn"
+          ]
+        },
+        "boundary": {
+          "outcomes": [
+            "warn"
+          ]
+        },
+        "not-applicable": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "unavailable": {
+          "exemption": "The required evidence is the supplied HTML or response header fields. A missing document prevents the page audit upstream."
+        }
+      },
+      "policy": "An optional caption is a Sonjoo editorial recommendation for image figures.",
+      "binary_defect_statuses": [
+        "warn"
+      ],
+      "review": {
+        "content_digest": "670d4aa6916d1c5424c282a3194149d2a9d974d172d4097125bc9eaf12906434",
+        "reviewer": "Independent content and standards reviewer",
+        "date": "2026-11-26",
+        "note": "Reviewed WHATWG figure and figcaption semantics and confirmed that the warning is advisory. Checked empty captions and the non-image figure control.",
+        "case_ids": [
+          "images-figure-captions.empty-caption",
+          "images-figure-captions.image-caption",
+          "images-figure-captions.image-uncaptioned",
+          "images-figure-captions.non-image-figure"
+        ]
+      }
+    },
+    {
+      "rule_id": "images-filename-quality",
+      "behavior": "Flag standard placeholder, camera-generated and especially short filename stems for review.",
+      "page_types": "Any HTML document",
+      "prerequisites": "A document collected for audit",
+      "kinds": [
+        "heuristic"
+      ],
+      "sources": [
+        {
+          "url": "https://developers.google.com/search/docs/appearance/google-images",
+          "section": "Use descriptive filenames",
+          "reviewed": "2026-11-26",
+          "basis": "recommendation"
+        }
+      ],
+      "evidence": "Filename and affected image count.",
+      "required_modes": [
+        "context"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "warn"
+          ]
+        },
+        "boundary": {
+          "outcomes": [
+            "warn",
+            "pass"
+          ]
+        },
+        "not-applicable": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "unavailable": {
+          "exemption": "The required evidence is the supplied HTML or response header fields. A missing document prevents the page audit upstream."
+        }
+      },
+      "policy": "Stems under three characters and explicit placeholder patterns are review triggers.",
+      "binary_defect_statuses": [
+        "warn"
+      ],
+      "review": {
+        "content_digest": "777a3354917976db3a79bc18c18a38168c28b8c6c791fdb5ee0f45d68014501a",
+        "reviewer": "Independent content and standards reviewer",
+        "date": "2026-11-26",
+        "note": "Reviewed Google’s descriptive-name recommendation. Checked filename rather than URL query and assessed generated camera name and 2–4 character local threshold.",
+        "case_ids": [
+          "images-filename-quality.camera-default",
+          "images-filename-quality.descriptive-name",
+          "images-filename-quality.no-image",
+          "images-filename-quality.stem-2",
+          "images-filename-quality.stem-3",
+          "images-filename-quality.stem-4"
+        ]
+      }
+    },
+    {
+      "rule_id": "images-inline-svg-size",
+      "behavior": "Identify inline SVG payloads above the local per-element HTML byte budget.",
+      "page_types": "Any HTML document",
+      "prerequisites": "A document collected for audit",
+      "kinds": [
+        "heuristic"
+      ],
+      "sources": [
+        {
+          "url": "https://web.dev/learn/performance/image-performance",
+          "section": "Optimize image delivery",
+          "reviewed": "2026-11-26",
+          "basis": "recommendation"
+        }
+      ],
+      "evidence": "Oversized SVG and checked element counts.",
+      "required_modes": [
+        "context"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "warn"
+          ]
+        },
+        "boundary": {
+          "outcomes": [
+            "pass",
+            "warn"
+          ]
+        },
+        "not-applicable": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "unavailable": {
+          "exemption": "The required evidence is the supplied HTML or response header fields. A missing document prevents the page audit upstream."
+        }
+      },
+      "policy": "Warn only above 5 KiB per serialized SVG. This is a caching and document-size recommendation.",
+      "binary_defect_statuses": [
+        "warn"
+      ],
+      "review": {
+        "content_digest": "5ceb482726d27bfa969c3458403c0a9e7b7e49a757dd778955ad6cc68a6b78b5",
+        "reviewer": "Independent content and standards reviewer",
+        "date": "2026-11-26",
+        "note": "Checked the byte count of generated ASCII serialization around 5 KiB and verified no SVG case is out of scope for this local performance heuristic.",
+        "case_ids": [
+          "images-inline-svg-size.bytes-5119",
+          "images-inline-svg-size.bytes-5120",
+          "images-inline-svg-size.bytes-5121",
+          "images-inline-svg-size.large-markup",
+          "images-inline-svg-size.no-svg",
+          "images-inline-svg-size.small-symbol"
+        ]
+      }
+    },
+    {
+      "rule_id": "images-picture-element",
+      "behavior": "Require a direct image fallback in each picture and recommend a candidate source for meaningful picture markup.",
+      "page_types": "Any HTML document",
+      "prerequisites": "A document collected for audit",
+      "kinds": [
+        "heuristic"
+      ],
+      "sources": [
+        {
+          "url": "https://html.spec.whatwg.org/multipage/embedded-content.html#the-picture-element",
+          "section": "Picture content model: zero or more source elements followed by one img",
+          "reviewed": "2026-11-26",
+          "basis": "recommendation"
+        }
+      ],
+      "evidence": "Fallback and source counts.",
+      "required_modes": [
+        "context"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "fail"
+          ]
+        },
+        "boundary": {
+          "outcomes": [
+            "warn"
+          ]
+        },
+        "not-applicable": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "unavailable": {
+          "exemption": "The required evidence is the supplied HTML or response header fields. A missing document prevents the page audit upstream."
+        }
+      },
+      "policy": "Missing fallback fails the HTML requirement; a picture with no source can be valid HTML but earns a Sonjoo usability warning for redundant markup.",
+      "binary_defect_statuses": [
+        "warn",
+        "fail"
+      ],
+      "review": {
+        "content_digest": "b3d2b69245dd5b0e436e199f8bb25c6dd01ed60d4b3c6c1a403c4d9c9fd32db0",
+        "reviewer": "Independent content and standards reviewer",
+        "date": "2026-11-26",
+        "note": "Reviewed WHATWG content model: required fallback img, zero or more sources. No sources merits a Sonjoo usability recommendation rather than a conformance failure.",
+        "case_ids": [
+          "images-picture-element.missing-fallback",
+          "images-picture-element.no-picture",
+          "images-picture-element.picture-with-fallback",
+          "images-picture-element.redundant-picture"
+        ]
+      }
+    },
+    {
+      "rule_id": "images-alt-length",
+      "behavior": "Flag unusually long alternatives using the documented Sonjoo thresholds. Do not count an empty decorative alternative.",
+      "page_types": "Any HTML document",
+      "prerequisites": "A document collected for audit",
+      "kinds": [
+        "heuristic"
+      ],
+      "sources": [
+        {
+          "url": "https://html.spec.whatwg.org/multipage/images.html#alt",
+          "section": "General guidelines for alternative text",
+          "reviewed": "2026-11-26",
+          "basis": "recommendation"
+        }
+      ],
+      "evidence": "Alternative length and severity.",
+      "required_modes": [
+        "context"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "fail"
+          ]
+        },
+        "boundary": {
+          "outcomes": [
+            "pass",
+            "warn",
+            "fail"
+          ]
+        },
+        "not-applicable": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "unavailable": {
+          "exemption": "The required evidence is the supplied HTML or response header fields. A missing document prevents the page audit upstream."
+        }
+      },
+      "policy": "Up to 125 characters passes, 126–250 warns, and 251 or more fails. WCAG specifies meaningful alternatives without a numeric length limit.",
+      "binary_defect_statuses": [
+        "warn",
+        "fail"
+      ],
+      "review": {
+        "content_digest": "cbb5a165958ee1fcbd08e276c2a4ca5f8e713b0a33cf1d4cf8ebf8d139c833e8",
+        "reviewer": "Independent content and standards reviewer",
+        "date": "2026-11-26",
+        "note": "Checked the local 125/250 character transitions and empty alternative control against the policy, which does not attribute numeric length limits to WHATWG.",
+        "case_ids": [
+          "images-alt-length.brief-description",
+          "images-alt-length.decorative-alt",
+          "images-alt-length.excessive-description",
+          "images-alt-length.length-124",
+          "images-alt-length.length-125",
+          "images-alt-length.length-126",
+          "images-alt-length.length-249",
+          "images-alt-length.length-250",
+          "images-alt-length.length-251"
+        ]
+      }
+    },
+    {
+      "rule_id": "images-background-seo",
+      "behavior": "Count inline URL-based background declarations as a discoverability signal.",
+      "page_types": "Any HTML document",
+      "prerequisites": "A document collected for audit",
+      "kinds": [
+        "heuristic"
+      ],
+      "sources": [
+        {
+          "url": "https://developers.google.com/search/docs/appearance/google-images",
+          "section": "Help Google discover your images",
+          "reviewed": "2026-11-26",
+          "basis": "recommendation"
+        }
+      ],
+      "evidence": "Inline background and important-container counts.",
+      "required_modes": [
+        "context"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "fail"
+          ]
+        },
+        "boundary": {
+          "outcomes": [
+            "pass",
+            "warn",
+            "fail"
+          ]
+        },
+        "not-applicable": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "unavailable": {
+          "exemption": "The required evidence is the supplied HTML or response header fields. A missing document prevents the page audit upstream."
+        }
+      },
+      "policy": "Up to one declared background passes, two through five warns, and more than five fails. This only checks inline CSS, with no claim about all CSS or expected indexing.",
+      "binary_defect_statuses": [
+        "warn",
+        "fail"
+      ],
+      "review": {
+        "content_digest": "d2419c87db49a814420cf787ea7bf87537f36337963fbff6b843fa8959580e04",
+        "reviewer": "Independent content and standards reviewer",
+        "date": "2026-11-26",
+        "note": "Reviewed Google image discovery guidance and verified inline background URL count and both local thresholds without claims about all CSS or indexing.",
+        "case_ids": [
+          "images-background-seo.backgrounds-1",
+          "images-background-seo.backgrounds-2",
+          "images-background-seo.backgrounds-3",
+          "images-background-seo.backgrounds-4",
+          "images-background-seo.backgrounds-5",
+          "images-background-seo.backgrounds-6",
+          "images-background-seo.decorative-background",
+          "images-background-seo.no-inline-background",
+          "images-background-seo.several-backgrounds"
+        ]
+      }
+    },
+    {
+      "rule_id": "images-oversized-delivery",
+      "behavior": "Estimate avoidable payload when intrinsic image area exceeds the area needed at twice the displayed density.",
+      "page_types": "Any HTML document",
+      "prerequisites": "Chromium records displayed image dimensions and the production network path observes transfer size",
+      "kinds": [
+        "heuristic",
+        "advisory",
+        "conditional"
+      ],
+      "sources": [
+        {
+          "url": "https://web.dev/learn/performance/image-performance",
+          "section": "Deliver appropriately sized images",
+          "reviewed": "2026-11-26",
+          "basis": "recommendation"
+        }
+      ],
+      "evidence": "Rendered and natural dimensions, byte estimate and affected URL.",
+      "required_modes": [
+        "browser"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "warn"
+          ]
+        },
+        "not-applicable": {
+          "outcomes": [
+            "not-measured"
+          ]
+        },
+        "unavailable": {
+          "outcomes": [
+            "not-measured"
+          ]
+        },
+        "boundary": {
+          "outcomes": [
+            "pass",
+            "warn",
+            "fail"
+          ]
+        }
+      },
+      "policy": "Review when estimated avoidable image bytes exceed 4096 and fail the finding above 204800 total. The ratio is an estimate, and advisory scoring excludes the rule.",
+      "binary_defect_statuses": [
+        "warn",
+        "fail"
+      ],
+      "review": {
+        "content_digest": "957b0d81f93a8ccf716289041393a0c146865918b4b1bc56b07168f53350ed30",
+        "reviewer": "Independent content and standards reviewer",
+        "date": "2026-11-26",
+        "note": "Reviewed web.dev sizing guidance and independently verified displayed versus intrinsic dimensions and 8/9 synthetic waste arithmetic. Checked actual Chromium collection and excluded advisory scoring from binary metrics.",
+        "case_ids": [
+          "images-oversized-delivery.large-for-thumbnail",
+          "images-oversized-delivery.matched-display",
+          "images-oversized-delivery.no-rendered-images",
+          "images-oversized-delivery.render-disabled",
+          "images-oversized-delivery.waste-bytes-204799",
+          "images-oversized-delivery.waste-bytes-204800",
+          "images-oversized-delivery.waste-bytes-204801",
+          "images-oversized-delivery.waste-bytes-4095",
+          "images-oversized-delivery.waste-bytes-4096",
+          "images-oversized-delivery.waste-bytes-4097"
+        ]
+      }
+    }
+  ],
+  "fixtures": {},
+  "cases": [
+    {
+      "case_id": "images-alt-present.decorative-image",
+      "rule_id": "images-alt-present",
+      "intent": "healthy",
+      "scenario": "Decorative flourish deliberately has the null text alternative.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<img src=\"/market.webp\" alt=\"\">"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/totalImages": 1
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "images-alt-present.missing-attribute",
+      "rule_id": "images-alt-present",
+      "intent": "defect",
+      "scenario": "The same inline photograph has no alt attribute.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<img src=\"/market.webp\" >"
+      },
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/missingCount": 1,
+          "/details/missingAltImages/0/src": "https://example.test/market.webp"
+        },
+        "advisory": false,
+        "message_contains": "missing alt"
+      }
+    },
+    {
+      "case_id": "images-alt-present.no-image",
+      "rule_id": "images-alt-present",
+      "intent": "not-applicable",
+      "scenario": "No image needs an alternative.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<p>Text-only guide</p>"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/imageCount": 0
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "images-alt-quality.translated-description",
+      "rule_id": "images-alt-quality",
+      "intent": "healthy",
+      "scenario": "Meaningful Persian text with a ZWNJ is preserved.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<img src=\"/market.webp\" alt=\"میوه‌های تازه در بازار\">"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/totalImagesWithAlt": 1
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "images-alt-quality.generic",
+      "rule_id": "images-alt-quality",
+      "intent": "defect",
+      "scenario": "Generic photo label does not distinguish the image.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<img src=\"/market.webp\" alt=\"photo\">"
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/issueCount": 1,
+          "/details/issues/0/alt": "photo"
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "images-alt-quality.length-4",
+      "rule_id": "images-alt-quality",
+      "intent": "boundary",
+      "scenario": "An otherwise neutral Cyrillic alternative has 4 characters.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<img src=\"/market.webp\" alt=\"абвг\">"
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/totalImagesWithAlt": 1,
+          "/details/issueCount": 1
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "images-alt-quality.length-5",
+      "rule_id": "images-alt-quality",
+      "intent": "boundary",
+      "scenario": "An otherwise neutral Cyrillic alternative has 5 characters.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<img src=\"/market.webp\" alt=\"абвгд\">"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/totalImagesWithAlt": 1
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "images-alt-quality.length-6",
+      "rule_id": "images-alt-quality",
+      "intent": "boundary",
+      "scenario": "An otherwise neutral Cyrillic alternative has 6 characters.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<img src=\"/market.webp\" alt=\"абвгде\">"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/totalImagesWithAlt": 1
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "images-alt-quality.length-124",
+      "rule_id": "images-alt-quality",
+      "intent": "boundary",
+      "scenario": "An otherwise neutral Cyrillic alternative has 124 characters.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<img src=\"/market.webp\" alt=\"абвгдежзийћабвгдежзийћабвгдежзийћабвгдежзийћабвгдежзийћабвгдежзийћабвгдежзийћабвгдежзийћабвгдежзийћабвгдежзийћабвгдежзийћабв\">"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/totalImagesWithAlt": 1
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "images-alt-quality.length-125",
+      "rule_id": "images-alt-quality",
+      "intent": "boundary",
+      "scenario": "An otherwise neutral Cyrillic alternative has 125 characters.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<img src=\"/market.webp\" alt=\"абвгдежзийћабвгдежзийћабвгдежзийћабвгдежзийћабвгдежзийћабвгдежзийћабвгдежзийћабвгдежзийћабвгдежзийћабвгдежзийћабвгдежзийћабвг\">"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/totalImagesWithAlt": 1
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "images-alt-quality.length-126",
+      "rule_id": "images-alt-quality",
+      "intent": "boundary",
+      "scenario": "An otherwise neutral Cyrillic alternative has 126 characters.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<img src=\"/market.webp\" alt=\"абвгдежзийћабвгдежзийћабвгдежзийћабвгдежзийћабвгдежзийћабвгдежзийћабвгдежзийћабвгдежзийћабвгдежзийћабвгдежзийћабвгдежзийћабвгд\">"
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/totalImagesWithAlt": 1,
+          "/details/issueCount": 1
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "images-alt-quality.no-alternatives",
+      "rule_id": "images-alt-quality",
+      "intent": "not-applicable",
+      "scenario": "HTML provides no alternative to grade for quality.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<img src=\"/market.webp\" >"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/imageCount": 0
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "images-alt-quality.decorative-alternative",
+      "rule_id": "images-alt-quality",
+      "intent": "boundary",
+      "scenario": "An explicitly empty decorative alternative is valid and is not a generic label.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<img src=\"/market.webp\" alt=\"\">"
+      },
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/totalImagesWithAlt": 1
+        }
+      }
+    },
+    {
+      "case_id": "images-dimensions.explicit-size",
+      "rule_id": "images-dimensions",
+      "intent": "healthy",
+      "scenario": "Intrinsic metadata supplies both dimensions.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<img src=\"/market.webp\" width=\"320\" height=\"240\">"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/totalImages": 1
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "images-dimensions.missing-height",
+      "rule_id": "images-dimensions",
+      "intent": "defect",
+      "scenario": "The height attribute is absent.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<img src=\"/market.webp\" width=\"320\">"
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/missingHeightOnlyCount": 1
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "images-dimensions.invalid-dimension",
+      "rule_id": "images-dimensions",
+      "intent": "boundary",
+      "scenario": "A percentage is not a valid width dimension attribute.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<img src=\"/market.webp\" width=\"40%\" height=\"240\">"
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/issueCount": 1,
+          "/details/missingWidthOnlyCount": 1
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "images-dimensions.no-image",
+      "rule_id": "images-dimensions",
+      "intent": "not-applicable",
+      "scenario": "There is no image needing space reservation.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<p>Text-only guide</p>"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/imageCount": 0
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "images-lazy-loading.candidate-lazy",
+      "rule_id": "images-lazy-loading",
+      "intent": "healthy",
+      "scenario": "The fourth image declares native lazy loading.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<img src=\"/first.webp\" ><img src=\"/second.webp\" ><img src=\"/third.webp\" ><img src=\"/market.webp\" loading=\"lazy\">"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/belowFoldCount": 1
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "images-lazy-loading.candidate-eager",
+      "rule_id": "images-lazy-loading",
+      "intent": "defect",
+      "scenario": "The fourth image is eager.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<img src=\"/first.webp\" ><img src=\"/second.webp\" ><img src=\"/third.webp\" ><img src=\"/market.webp\" >"
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/notLazyLoadedCount": 1,
+          "/details/images/0/src": "https://example.test/market.webp"
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "images-lazy-loading.image-2",
+      "rule_id": "images-lazy-loading",
+      "intent": "boundary",
+      "scenario": "2 eager images by source order.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<img src=\"/market.webp\" ><img src=\"/market.webp\" >"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/totalImages": 2,
+          "/details/aboveFoldThreshold": 3
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "images-lazy-loading.image-3",
+      "rule_id": "images-lazy-loading",
+      "intent": "boundary",
+      "scenario": "3 eager images by source order.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<img src=\"/market.webp\" ><img src=\"/market.webp\" ><img src=\"/market.webp\" >"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/totalImages": 3,
+          "/details/aboveFoldThreshold": 3
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "images-lazy-loading.image-4",
+      "rule_id": "images-lazy-loading",
+      "intent": "boundary",
+      "scenario": "4 eager images by source order.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<img src=\"/market.webp\" ><img src=\"/market.webp\" ><img src=\"/market.webp\" ><img src=\"/market.webp\" >"
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/totalImages": 4,
+          "/details/notLazyLoadedCount": 1
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "images-lazy-loading.no-image",
+      "rule_id": "images-lazy-loading",
+      "intent": "not-applicable",
+      "scenario": "No image can be classified for deferred loading.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<p>Text-only guide</p>"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/imageCount": 0
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "images-modern-format.modern-extension",
+      "rule_id": "images-modern-format",
+      "intent": "healthy",
+      "scenario": "A WebP URL with a query retains its path extension.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<img src=\"/market.WEBP?v=1\" >"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/modernImageCount": 1,
+          "/details/formatBreakdown/webp": 1
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "images-modern-format.legacy-extension",
+      "rule_id": "images-modern-format",
+      "intent": "defect",
+      "scenario": "One PNG image and no modern alternative.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<img src=\"/market.png\" >"
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/legacyImageCount": 1,
+          "/details/formatBreakdown/png": 1
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "images-modern-format.mixed-adoption",
+      "rule_id": "images-modern-format",
+      "intent": "boundary",
+      "scenario": "One AVIF and one JPEG represent partial adoption.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<img src=\"/market.avif\" ><img src=\"/lake.jpg\" >"
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/legacyImageCount": 1,
+          "/details/modernImageCount": 1
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "images-modern-format.no-image",
+      "rule_id": "images-modern-format",
+      "intent": "not-applicable",
+      "scenario": "There is no image URL to classify.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<p>Text-only guide</p>"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/imageCount": 0
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "images-size.small-image",
+      "rule_id": "images-size",
+      "intent": "healthy",
+      "scenario": "A regular 500 by 250 image is below dimension signals.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<img src=\"/market.webp\" width=\"500\" height=\"250\">"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/totalImages": 1,
+          "/details/maxRecommendedSizeKB": 200
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "images-size.oversize-by-name",
+      "rule_id": "images-size",
+      "intent": "defect",
+      "scenario": "An unoptimized-original filename is a review signal.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<img src=\"/original.webp\" >"
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/potentiallyOversizedCount": 1,
+          "/details/images/0/src": "https://example.test/original.webp"
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "images-size.width-1999",
+      "rule_id": "images-size",
+      "intent": "boundary",
+      "scenario": "Width 1999 pixels and height under the area threshold.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<img src=\"/market.webp\" width=\"1999\" height=\"200\">"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/totalImages": 1
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "images-size.width-2000",
+      "rule_id": "images-size",
+      "intent": "boundary",
+      "scenario": "Width 2000 pixels and height under the area threshold.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<img src=\"/market.webp\" width=\"2000\" height=\"200\">"
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/totalImages": 1,
+          "/details/potentiallyOversizedCount": 1
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "images-size.width-2001",
+      "rule_id": "images-size",
+      "intent": "boundary",
+      "scenario": "Width 2001 pixels and height under the area threshold.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<img src=\"/market.webp\" width=\"2001\" height=\"200\">"
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/totalImages": 1,
+          "/details/potentiallyOversizedCount": 1
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "images-size.pixel-threshold-height-1249",
+      "rule_id": "images-size",
+      "intent": "boundary",
+      "scenario": "1600 by 1249 pixels isolates the area threshold.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<img src=\"/market.webp\" width=\"1600\" height=\"1249\">"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/totalImages": 1
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "images-size.pixel-threshold-height-1250",
+      "rule_id": "images-size",
+      "intent": "boundary",
+      "scenario": "1600 by 1250 pixels isolates the area threshold.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<img src=\"/market.webp\" width=\"1600\" height=\"1250\">"
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/totalImages": 1,
+          "/details/potentiallyOversizedCount": 1
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "images-size.pixel-threshold-height-1251",
+      "rule_id": "images-size",
+      "intent": "boundary",
+      "scenario": "1600 by 1251 pixels isolates the area threshold.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<img src=\"/market.webp\" width=\"1600\" height=\"1251\">"
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/totalImages": 1,
+          "/details/potentiallyOversizedCount": 1
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "images-size.no-image",
+      "rule_id": "images-size",
+      "intent": "not-applicable",
+      "scenario": "There is no image to inspect.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<p>Text-only guide</p>"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/imageCount": 0
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "images-responsive.relative-source-set",
+      "rule_id": "images-responsive",
+      "intent": "healthy",
+      "scenario": "A relative URL and its responsive source candidates belong to the same image.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<img src=\"/market.webp\" srcset=\"/market.webp 1x, /market-2x.webp 2x\" width=\"640\" height=\"320\">"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/imagesWithSrcset": 1,
+          "/details/totalImages": 1
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "images-responsive.empty-source-set",
+      "rule_id": "images-responsive",
+      "intent": "defect",
+      "scenario": "A whitespace-only srcset does not provide an alternate resource.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<img src=\"/market.webp\" srcset=\" \" width=\"640\" height=\"320\">"
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/nonResponsiveCount": 1,
+          "/details/images/0/src": "https://example.test/market.webp"
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "images-responsive.duplicate-source",
+      "rule_id": "images-responsive",
+      "intent": "defect",
+      "scenario": "Only the second of two elements using one source has source candidates.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<img src=\"/market.webp\" width=\"640\" height=\"320\"><img src=\"/market.webp\" srcset=\"/market.webp 1x, /market-2x.webp 2x\" width=\"640\" height=\"320\">"
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/nonResponsiveCount": 1,
+          "/details/totalImages": 2
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "images-responsive.width-299",
+      "rule_id": "images-responsive",
+      "intent": "boundary",
+      "scenario": "One fixed-source image has width 299 pixels.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<img src=\"/market.webp\" width=\"299\" height=\"200\">"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/totalImages": 1
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "images-responsive.width-300",
+      "rule_id": "images-responsive",
+      "intent": "boundary",
+      "scenario": "One fixed-source image has width 300 pixels.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<img src=\"/market.webp\" width=\"300\" height=\"200\">"
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/totalImages": 1,
+          "/details/nonResponsiveCount": 1
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "images-responsive.width-301",
+      "rule_id": "images-responsive",
+      "intent": "boundary",
+      "scenario": "One fixed-source image has width 301 pixels.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<img src=\"/market.webp\" width=\"301\" height=\"200\">"
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/totalImages": 1,
+          "/details/nonResponsiveCount": 1
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "images-responsive.no-image",
+      "rule_id": "images-responsive",
+      "intent": "not-applicable",
+      "scenario": "There is no image to inspect.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<p>Text-only guide</p>"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/imageCount": 0
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "images-broken.available",
+      "rule_id": "images-broken",
+      "intent": "healthy",
+      "scenario": "The referenced image endpoint consistently returns HTTP 200.",
+      "mode": "http",
+      "prerequisites": "Local HTTP fixture serves the page and image response",
+      "input": {
+        "route": "/",
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title></head><body><img src=\"/market.webp\" ></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/market.webp": {
+            "status": 200,
+            "body": "",
+            "headers": [
+              [
+                "Content-Type",
+                "image/webp"
+              ]
+            ]
+          }
+        }
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/totalImages": 1,
+          "/details/checkedCount": 1
+        },
+        "advisory": false,
+        "requests": {
+          "/market.webp": {
+            "min": 1
+          }
+        }
+      }
+    },
+    {
+      "case_id": "images-broken.missing",
+      "rule_id": "images-broken",
+      "intent": "defect",
+      "scenario": "The referenced image endpoint consistently returns HTTP 404.",
+      "mode": "http",
+      "prerequisites": "Local HTTP fixture serves the page and image response",
+      "input": {
+        "route": "/",
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title></head><body><img src=\"/market.webp\" ></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/market.webp": {
+            "status": 404,
+            "body": "",
+            "headers": [
+              [
+                "Content-Type",
+                "image/webp"
+              ]
+            ]
+          }
+        }
+      },
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/totalImages": 1,
+          "/details/checkedCount": 1,
+          "/details/brokenCount": 1,
+          "/details/brokenImages/0/status": 404,
+          "/details/brokenImages/0/src": "{{origin}}/market.webp"
+        },
+        "advisory": false,
+        "requests": {
+          "/market.webp": {
+            "min": 1
+          }
+        }
+      }
+    },
+    {
+      "case_id": "images-broken.gone",
+      "rule_id": "images-broken",
+      "intent": "defect",
+      "scenario": "The referenced image endpoint consistently returns HTTP 410.",
+      "mode": "http",
+      "prerequisites": "Local HTTP fixture serves the page and image response",
+      "input": {
+        "route": "/",
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title></head><body><img src=\"/market.webp\" ></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/market.webp": {
+            "status": 410,
+            "body": "",
+            "headers": [
+              [
+                "Content-Type",
+                "image/webp"
+              ]
+            ]
+          }
+        }
+      },
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/totalImages": 1,
+          "/details/checkedCount": 1,
+          "/details/brokenCount": 1,
+          "/details/brokenImages/0/status": 410,
+          "/details/brokenImages/0/src": "{{origin}}/market.webp"
+        },
+        "advisory": false,
+        "requests": {
+          "/market.webp": {
+            "min": 1
+          }
+        }
+      }
+    },
+    {
+      "case_id": "images-broken.temporarily-unavailable",
+      "rule_id": "images-broken",
+      "intent": "unavailable",
+      "scenario": "The referenced image endpoint consistently returns HTTP 503.",
+      "mode": "http",
+      "prerequisites": "Local HTTP fixture serves the page and image response",
+      "input": {
+        "route": "/",
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title></head><body><img src=\"/market.webp\" ></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/market.webp": {
+            "status": 503,
+            "body": "",
+            "headers": [
+              [
+                "Content-Type",
+                "image/webp"
+              ],
+              [
+                "Retry-After",
+                "0"
+              ]
+            ]
+          }
+        }
+      },
+      "expected": {
+        "status": "not-measured",
+        "evidence": {
+          "/details/totalImages": 1,
+          "/details/checkedCount": 0,
+          "/details/uncheckedCount": 1
+        },
+        "advisory": false,
+        "reason": "could-not-verify",
+        "requests": {
+          "/market.webp": {
+            "min": 1
+          }
+        }
+      }
+    },
+    {
+      "case_id": "images-broken.no-image",
+      "rule_id": "images-broken",
+      "intent": "not-applicable",
+      "scenario": "The HTTP document has no image resources.",
+      "mode": "http",
+      "prerequisites": "Local HTTP fixture serves the page and image response",
+      "input": {
+        "route": "/",
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title></head><body><p>Text-only guide</p></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          }
+        }
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/imageCount": 0
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "images-broken.sample-19",
+      "rule_id": "images-broken",
+      "intent": "boundary",
+      "scenario": "19 successful image routes test the 20-element probe cap.",
+      "mode": "http",
+      "prerequisites": "Local HTTP fixture serves the page and image response",
+      "input": {
+        "route": "/",
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title></head><body><img src=\"/sample-0.webp\" ><img src=\"/sample-1.webp\" ><img src=\"/sample-2.webp\" ><img src=\"/sample-3.webp\" ><img src=\"/sample-4.webp\" ><img src=\"/sample-5.webp\" ><img src=\"/sample-6.webp\" ><img src=\"/sample-7.webp\" ><img src=\"/sample-8.webp\" ><img src=\"/sample-9.webp\" ><img src=\"/sample-10.webp\" ><img src=\"/sample-11.webp\" ><img src=\"/sample-12.webp\" ><img src=\"/sample-13.webp\" ><img src=\"/sample-14.webp\" ><img src=\"/sample-15.webp\" ><img src=\"/sample-16.webp\" ><img src=\"/sample-17.webp\" ><img src=\"/sample-18.webp\" ></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/sample-0.webp": {
+            "status": 200,
+            "body": "image",
+            "headers": [
+              [
+                "Content-Type",
+                "image/webp"
+              ]
+            ]
+          },
+          "/sample-1.webp": {
+            "status": 200,
+            "body": "image",
+            "headers": [
+              [
+                "Content-Type",
+                "image/webp"
+              ]
+            ]
+          },
+          "/sample-2.webp": {
+            "status": 200,
+            "body": "image",
+            "headers": [
+              [
+                "Content-Type",
+                "image/webp"
+              ]
+            ]
+          },
+          "/sample-3.webp": {
+            "status": 200,
+            "body": "image",
+            "headers": [
+              [
+                "Content-Type",
+                "image/webp"
+              ]
+            ]
+          },
+          "/sample-4.webp": {
+            "status": 200,
+            "body": "image",
+            "headers": [
+              [
+                "Content-Type",
+                "image/webp"
+              ]
+            ]
+          },
+          "/sample-5.webp": {
+            "status": 200,
+            "body": "image",
+            "headers": [
+              [
+                "Content-Type",
+                "image/webp"
+              ]
+            ]
+          },
+          "/sample-6.webp": {
+            "status": 200,
+            "body": "image",
+            "headers": [
+              [
+                "Content-Type",
+                "image/webp"
+              ]
+            ]
+          },
+          "/sample-7.webp": {
+            "status": 200,
+            "body": "image",
+            "headers": [
+              [
+                "Content-Type",
+                "image/webp"
+              ]
+            ]
+          },
+          "/sample-8.webp": {
+            "status": 200,
+            "body": "image",
+            "headers": [
+              [
+                "Content-Type",
+                "image/webp"
+              ]
+            ]
+          },
+          "/sample-9.webp": {
+            "status": 200,
+            "body": "image",
+            "headers": [
+              [
+                "Content-Type",
+                "image/webp"
+              ]
+            ]
+          },
+          "/sample-10.webp": {
+            "status": 200,
+            "body": "image",
+            "headers": [
+              [
+                "Content-Type",
+                "image/webp"
+              ]
+            ]
+          },
+          "/sample-11.webp": {
+            "status": 200,
+            "body": "image",
+            "headers": [
+              [
+                "Content-Type",
+                "image/webp"
+              ]
+            ]
+          },
+          "/sample-12.webp": {
+            "status": 200,
+            "body": "image",
+            "headers": [
+              [
+                "Content-Type",
+                "image/webp"
+              ]
+            ]
+          },
+          "/sample-13.webp": {
+            "status": 200,
+            "body": "image",
+            "headers": [
+              [
+                "Content-Type",
+                "image/webp"
+              ]
+            ]
+          },
+          "/sample-14.webp": {
+            "status": 200,
+            "body": "image",
+            "headers": [
+              [
+                "Content-Type",
+                "image/webp"
+              ]
+            ]
+          },
+          "/sample-15.webp": {
+            "status": 200,
+            "body": "image",
+            "headers": [
+              [
+                "Content-Type",
+                "image/webp"
+              ]
+            ]
+          },
+          "/sample-16.webp": {
+            "status": 200,
+            "body": "image",
+            "headers": [
+              [
+                "Content-Type",
+                "image/webp"
+              ]
+            ]
+          },
+          "/sample-17.webp": {
+            "status": 200,
+            "body": "image",
+            "headers": [
+              [
+                "Content-Type",
+                "image/webp"
+              ]
+            ]
+          },
+          "/sample-18.webp": {
+            "status": 200,
+            "body": "image",
+            "headers": [
+              [
+                "Content-Type",
+                "image/webp"
+              ]
+            ]
+          }
+        }
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/totalImages": 19,
+          "/details/checkedCount": 19
+        },
+        "advisory": false,
+        "requests": {
+          "/sample-0.webp": {
+            "min": 1
+          },
+          "/sample-1.webp": {
+            "min": 1
+          },
+          "/sample-2.webp": {
+            "min": 1
+          },
+          "/sample-3.webp": {
+            "min": 1
+          },
+          "/sample-4.webp": {
+            "min": 1
+          },
+          "/sample-5.webp": {
+            "min": 1
+          },
+          "/sample-6.webp": {
+            "min": 1
+          },
+          "/sample-7.webp": {
+            "min": 1
+          },
+          "/sample-8.webp": {
+            "min": 1
+          },
+          "/sample-9.webp": {
+            "min": 1
+          },
+          "/sample-10.webp": {
+            "min": 1
+          },
+          "/sample-11.webp": {
+            "min": 1
+          },
+          "/sample-12.webp": {
+            "min": 1
+          },
+          "/sample-13.webp": {
+            "min": 1
+          },
+          "/sample-14.webp": {
+            "min": 1
+          },
+          "/sample-15.webp": {
+            "min": 1
+          },
+          "/sample-16.webp": {
+            "min": 1
+          },
+          "/sample-17.webp": {
+            "min": 1
+          },
+          "/sample-18.webp": {
+            "min": 1
+          }
+        }
+      }
+    },
+    {
+      "case_id": "images-broken.sample-20",
+      "rule_id": "images-broken",
+      "intent": "boundary",
+      "scenario": "20 successful image routes test the 20-element probe cap.",
+      "mode": "http",
+      "prerequisites": "Local HTTP fixture serves the page and image response",
+      "input": {
+        "route": "/",
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title></head><body><img src=\"/sample-0.webp\" ><img src=\"/sample-1.webp\" ><img src=\"/sample-2.webp\" ><img src=\"/sample-3.webp\" ><img src=\"/sample-4.webp\" ><img src=\"/sample-5.webp\" ><img src=\"/sample-6.webp\" ><img src=\"/sample-7.webp\" ><img src=\"/sample-8.webp\" ><img src=\"/sample-9.webp\" ><img src=\"/sample-10.webp\" ><img src=\"/sample-11.webp\" ><img src=\"/sample-12.webp\" ><img src=\"/sample-13.webp\" ><img src=\"/sample-14.webp\" ><img src=\"/sample-15.webp\" ><img src=\"/sample-16.webp\" ><img src=\"/sample-17.webp\" ><img src=\"/sample-18.webp\" ><img src=\"/sample-19.webp\" ></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/sample-0.webp": {
+            "status": 200,
+            "body": "image",
+            "headers": [
+              [
+                "Content-Type",
+                "image/webp"
+              ]
+            ]
+          },
+          "/sample-1.webp": {
+            "status": 200,
+            "body": "image",
+            "headers": [
+              [
+                "Content-Type",
+                "image/webp"
+              ]
+            ]
+          },
+          "/sample-2.webp": {
+            "status": 200,
+            "body": "image",
+            "headers": [
+              [
+                "Content-Type",
+                "image/webp"
+              ]
+            ]
+          },
+          "/sample-3.webp": {
+            "status": 200,
+            "body": "image",
+            "headers": [
+              [
+                "Content-Type",
+                "image/webp"
+              ]
+            ]
+          },
+          "/sample-4.webp": {
+            "status": 200,
+            "body": "image",
+            "headers": [
+              [
+                "Content-Type",
+                "image/webp"
+              ]
+            ]
+          },
+          "/sample-5.webp": {
+            "status": 200,
+            "body": "image",
+            "headers": [
+              [
+                "Content-Type",
+                "image/webp"
+              ]
+            ]
+          },
+          "/sample-6.webp": {
+            "status": 200,
+            "body": "image",
+            "headers": [
+              [
+                "Content-Type",
+                "image/webp"
+              ]
+            ]
+          },
+          "/sample-7.webp": {
+            "status": 200,
+            "body": "image",
+            "headers": [
+              [
+                "Content-Type",
+                "image/webp"
+              ]
+            ]
+          },
+          "/sample-8.webp": {
+            "status": 200,
+            "body": "image",
+            "headers": [
+              [
+                "Content-Type",
+                "image/webp"
+              ]
+            ]
+          },
+          "/sample-9.webp": {
+            "status": 200,
+            "body": "image",
+            "headers": [
+              [
+                "Content-Type",
+                "image/webp"
+              ]
+            ]
+          },
+          "/sample-10.webp": {
+            "status": 200,
+            "body": "image",
+            "headers": [
+              [
+                "Content-Type",
+                "image/webp"
+              ]
+            ]
+          },
+          "/sample-11.webp": {
+            "status": 200,
+            "body": "image",
+            "headers": [
+              [
+                "Content-Type",
+                "image/webp"
+              ]
+            ]
+          },
+          "/sample-12.webp": {
+            "status": 200,
+            "body": "image",
+            "headers": [
+              [
+                "Content-Type",
+                "image/webp"
+              ]
+            ]
+          },
+          "/sample-13.webp": {
+            "status": 200,
+            "body": "image",
+            "headers": [
+              [
+                "Content-Type",
+                "image/webp"
+              ]
+            ]
+          },
+          "/sample-14.webp": {
+            "status": 200,
+            "body": "image",
+            "headers": [
+              [
+                "Content-Type",
+                "image/webp"
+              ]
+            ]
+          },
+          "/sample-15.webp": {
+            "status": 200,
+            "body": "image",
+            "headers": [
+              [
+                "Content-Type",
+                "image/webp"
+              ]
+            ]
+          },
+          "/sample-16.webp": {
+            "status": 200,
+            "body": "image",
+            "headers": [
+              [
+                "Content-Type",
+                "image/webp"
+              ]
+            ]
+          },
+          "/sample-17.webp": {
+            "status": 200,
+            "body": "image",
+            "headers": [
+              [
+                "Content-Type",
+                "image/webp"
+              ]
+            ]
+          },
+          "/sample-18.webp": {
+            "status": 200,
+            "body": "image",
+            "headers": [
+              [
+                "Content-Type",
+                "image/webp"
+              ]
+            ]
+          },
+          "/sample-19.webp": {
+            "status": 200,
+            "body": "image",
+            "headers": [
+              [
+                "Content-Type",
+                "image/webp"
+              ]
+            ]
+          }
+        }
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/totalImages": 20,
+          "/details/checkedCount": 20
+        },
+        "advisory": false,
+        "requests": {
+          "/sample-0.webp": {
+            "min": 1
+          },
+          "/sample-1.webp": {
+            "min": 1
+          },
+          "/sample-2.webp": {
+            "min": 1
+          },
+          "/sample-3.webp": {
+            "min": 1
+          },
+          "/sample-4.webp": {
+            "min": 1
+          },
+          "/sample-5.webp": {
+            "min": 1
+          },
+          "/sample-6.webp": {
+            "min": 1
+          },
+          "/sample-7.webp": {
+            "min": 1
+          },
+          "/sample-8.webp": {
+            "min": 1
+          },
+          "/sample-9.webp": {
+            "min": 1
+          },
+          "/sample-10.webp": {
+            "min": 1
+          },
+          "/sample-11.webp": {
+            "min": 1
+          },
+          "/sample-12.webp": {
+            "min": 1
+          },
+          "/sample-13.webp": {
+            "min": 1
+          },
+          "/sample-14.webp": {
+            "min": 1
+          },
+          "/sample-15.webp": {
+            "min": 1
+          },
+          "/sample-16.webp": {
+            "min": 1
+          },
+          "/sample-17.webp": {
+            "min": 1
+          },
+          "/sample-18.webp": {
+            "min": 1
+          },
+          "/sample-19.webp": {
+            "min": 1
+          }
+        }
+      }
+    },
+    {
+      "case_id": "images-broken.sample-21",
+      "rule_id": "images-broken",
+      "intent": "boundary",
+      "scenario": "21 successful image routes test the 20-element probe cap.",
+      "mode": "http",
+      "prerequisites": "Local HTTP fixture serves the page and image response",
+      "input": {
+        "route": "/",
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title></head><body><img src=\"/sample-0.webp\" ><img src=\"/sample-1.webp\" ><img src=\"/sample-2.webp\" ><img src=\"/sample-3.webp\" ><img src=\"/sample-4.webp\" ><img src=\"/sample-5.webp\" ><img src=\"/sample-6.webp\" ><img src=\"/sample-7.webp\" ><img src=\"/sample-8.webp\" ><img src=\"/sample-9.webp\" ><img src=\"/sample-10.webp\" ><img src=\"/sample-11.webp\" ><img src=\"/sample-12.webp\" ><img src=\"/sample-13.webp\" ><img src=\"/sample-14.webp\" ><img src=\"/sample-15.webp\" ><img src=\"/sample-16.webp\" ><img src=\"/sample-17.webp\" ><img src=\"/sample-18.webp\" ><img src=\"/sample-19.webp\" ><img src=\"/sample-20.webp\" ></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/sample-0.webp": {
+            "status": 200,
+            "body": "image",
+            "headers": [
+              [
+                "Content-Type",
+                "image/webp"
+              ]
+            ]
+          },
+          "/sample-1.webp": {
+            "status": 200,
+            "body": "image",
+            "headers": [
+              [
+                "Content-Type",
+                "image/webp"
+              ]
+            ]
+          },
+          "/sample-2.webp": {
+            "status": 200,
+            "body": "image",
+            "headers": [
+              [
+                "Content-Type",
+                "image/webp"
+              ]
+            ]
+          },
+          "/sample-3.webp": {
+            "status": 200,
+            "body": "image",
+            "headers": [
+              [
+                "Content-Type",
+                "image/webp"
+              ]
+            ]
+          },
+          "/sample-4.webp": {
+            "status": 200,
+            "body": "image",
+            "headers": [
+              [
+                "Content-Type",
+                "image/webp"
+              ]
+            ]
+          },
+          "/sample-5.webp": {
+            "status": 200,
+            "body": "image",
+            "headers": [
+              [
+                "Content-Type",
+                "image/webp"
+              ]
+            ]
+          },
+          "/sample-6.webp": {
+            "status": 200,
+            "body": "image",
+            "headers": [
+              [
+                "Content-Type",
+                "image/webp"
+              ]
+            ]
+          },
+          "/sample-7.webp": {
+            "status": 200,
+            "body": "image",
+            "headers": [
+              [
+                "Content-Type",
+                "image/webp"
+              ]
+            ]
+          },
+          "/sample-8.webp": {
+            "status": 200,
+            "body": "image",
+            "headers": [
+              [
+                "Content-Type",
+                "image/webp"
+              ]
+            ]
+          },
+          "/sample-9.webp": {
+            "status": 200,
+            "body": "image",
+            "headers": [
+              [
+                "Content-Type",
+                "image/webp"
+              ]
+            ]
+          },
+          "/sample-10.webp": {
+            "status": 200,
+            "body": "image",
+            "headers": [
+              [
+                "Content-Type",
+                "image/webp"
+              ]
+            ]
+          },
+          "/sample-11.webp": {
+            "status": 200,
+            "body": "image",
+            "headers": [
+              [
+                "Content-Type",
+                "image/webp"
+              ]
+            ]
+          },
+          "/sample-12.webp": {
+            "status": 200,
+            "body": "image",
+            "headers": [
+              [
+                "Content-Type",
+                "image/webp"
+              ]
+            ]
+          },
+          "/sample-13.webp": {
+            "status": 200,
+            "body": "image",
+            "headers": [
+              [
+                "Content-Type",
+                "image/webp"
+              ]
+            ]
+          },
+          "/sample-14.webp": {
+            "status": 200,
+            "body": "image",
+            "headers": [
+              [
+                "Content-Type",
+                "image/webp"
+              ]
+            ]
+          },
+          "/sample-15.webp": {
+            "status": 200,
+            "body": "image",
+            "headers": [
+              [
+                "Content-Type",
+                "image/webp"
+              ]
+            ]
+          },
+          "/sample-16.webp": {
+            "status": 200,
+            "body": "image",
+            "headers": [
+              [
+                "Content-Type",
+                "image/webp"
+              ]
+            ]
+          },
+          "/sample-17.webp": {
+            "status": 200,
+            "body": "image",
+            "headers": [
+              [
+                "Content-Type",
+                "image/webp"
+              ]
+            ]
+          },
+          "/sample-18.webp": {
+            "status": 200,
+            "body": "image",
+            "headers": [
+              [
+                "Content-Type",
+                "image/webp"
+              ]
+            ]
+          },
+          "/sample-19.webp": {
+            "status": 200,
+            "body": "image",
+            "headers": [
+              [
+                "Content-Type",
+                "image/webp"
+              ]
+            ]
+          },
+          "/sample-20.webp": {
+            "status": 200,
+            "body": "image",
+            "headers": [
+              [
+                "Content-Type",
+                "image/webp"
+              ]
+            ]
+          }
+        }
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/totalImages": 21,
+          "/details/checkedCount": 20
+        },
+        "advisory": false,
+        "requests": {
+          "/sample-0.webp": {
+            "min": 1
+          },
+          "/sample-1.webp": {
+            "min": 1
+          },
+          "/sample-2.webp": {
+            "min": 1
+          },
+          "/sample-3.webp": {
+            "min": 1
+          },
+          "/sample-4.webp": {
+            "min": 1
+          },
+          "/sample-5.webp": {
+            "min": 1
+          },
+          "/sample-6.webp": {
+            "min": 1
+          },
+          "/sample-7.webp": {
+            "min": 1
+          },
+          "/sample-8.webp": {
+            "min": 1
+          },
+          "/sample-9.webp": {
+            "min": 1
+          },
+          "/sample-10.webp": {
+            "min": 1
+          },
+          "/sample-11.webp": {
+            "min": 1
+          },
+          "/sample-12.webp": {
+            "min": 1
+          },
+          "/sample-13.webp": {
+            "min": 1
+          },
+          "/sample-14.webp": {
+            "min": 1
+          },
+          "/sample-15.webp": {
+            "min": 1
+          },
+          "/sample-16.webp": {
+            "min": 1
+          },
+          "/sample-17.webp": {
+            "min": 1
+          },
+          "/sample-18.webp": {
+            "min": 1
+          },
+          "/sample-19.webp": {
+            "min": 1
+          },
+          "/sample-20.webp": {
+            "min": 0,
+            "max": 0
+          }
+        }
+      }
+    },
+    {
+      "case_id": "images-figure-captions.image-caption",
+      "rule_id": "images-figure-captions",
+      "intent": "healthy",
+      "scenario": "The image has an explanatory caption.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<figure><img src=\"/market.webp\" ><figcaption>Fresh pears in a market basket</figcaption></figure>"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/totalFigures": 1
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "images-figure-captions.image-uncaptioned",
+      "rule_id": "images-figure-captions",
+      "intent": "defect",
+      "scenario": "The image figure has no caption.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<figure><img src=\"/market.webp\" ></figure>"
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/withoutCaptions": 1
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "images-figure-captions.empty-caption",
+      "rule_id": "images-figure-captions",
+      "intent": "boundary",
+      "scenario": "Whitespace alone supplies no useful caption.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<figure><img src=\"/market.webp\" ><figcaption> </figcaption></figure>"
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/withoutCaptions": 1
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "images-figure-captions.non-image-figure",
+      "rule_id": "images-figure-captions",
+      "intent": "not-applicable",
+      "scenario": "A figure containing a code example is valid independently of image captions.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<figure><pre>cargo test</pre><figcaption>Example command</figcaption></figure>"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/figureCount": 0
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "images-filename-quality.descriptive-name",
+      "rule_id": "images-filename-quality",
+      "intent": "healthy",
+      "scenario": "The stem describes the image topic.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<img src=\"/red-pear-basket.webp\" >"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/totalImages": 1
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "images-filename-quality.camera-default",
+      "rule_id": "images-filename-quality",
+      "intent": "defect",
+      "scenario": "The camera's default numbered image name is retained.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<img src=\"/IMG_001.jpg\" >"
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/poorFilenameCount": 1,
+          "/details/images/0/filename": "IMG_001.jpg"
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "images-filename-quality.stem-2",
+      "rule_id": "images-filename-quality",
+      "intent": "boundary",
+      "scenario": "Plain stem length is 2 characters.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<img src=\"/ab.webp\" >"
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/totalImages": 1,
+          "/details/poorFilenameCount": 1
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "images-filename-quality.stem-3",
+      "rule_id": "images-filename-quality",
+      "intent": "boundary",
+      "scenario": "Plain stem length is 3 characters.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<img src=\"/abc.webp\" >"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/totalImages": 1
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "images-filename-quality.stem-4",
+      "rule_id": "images-filename-quality",
+      "intent": "boundary",
+      "scenario": "Plain stem length is 4 characters.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<img src=\"/abcd.webp\" >"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/totalImages": 1
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "images-filename-quality.no-image",
+      "rule_id": "images-filename-quality",
+      "intent": "not-applicable",
+      "scenario": "There are no image paths to classify.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<p>Text-only guide</p>"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/imageCount": 0
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "images-inline-svg-size.small-symbol",
+      "rule_id": "images-inline-svg-size",
+      "intent": "healthy",
+      "scenario": "A small inline SVG contains only its descriptive title.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<svg><title>aaaaaaaaaaaaaa</title></svg>"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/svgCount": 1
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "images-inline-svg-size.large-markup",
+      "rule_id": "images-inline-svg-size",
+      "intent": "defect",
+      "scenario": "An inline SVG has 5,200 serialized bytes.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<svg><title>aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa</title></svg>"
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/largeSvgCount": 1,
+          "/details/totalSvgCount": 1
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "images-inline-svg-size.bytes-5119",
+      "rule_id": "images-inline-svg-size",
+      "intent": "boundary",
+      "scenario": "An inline SVG contains exactly 5119 serialized bytes.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<svg><title>aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa</title></svg>"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/svgCount": 1
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "images-inline-svg-size.bytes-5120",
+      "rule_id": "images-inline-svg-size",
+      "intent": "boundary",
+      "scenario": "An inline SVG contains exactly 5120 serialized bytes.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<svg><title>aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa</title></svg>"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/svgCount": 1
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "images-inline-svg-size.bytes-5121",
+      "rule_id": "images-inline-svg-size",
+      "intent": "boundary",
+      "scenario": "An inline SVG contains exactly 5121 serialized bytes.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<svg><title>aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa</title></svg>"
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/largeSvgCount": 1
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "images-inline-svg-size.no-svg",
+      "rule_id": "images-inline-svg-size",
+      "intent": "not-applicable",
+      "scenario": "There are no inline graphics.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<p>Text-only guide</p>"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/svgCount": 0
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "images-picture-element.picture-with-fallback",
+      "rule_id": "images-picture-element",
+      "intent": "healthy",
+      "scenario": "A typed WebP source precedes a direct image fallback.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<picture><source type=\"image/webp\" srcset=\"/market.webp\"><img src=\"/market.jpg\" ></picture>"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/totalPictures": 1,
+          "/details/withModernFormats": 1
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "images-picture-element.missing-fallback",
+      "rule_id": "images-picture-element",
+      "intent": "defect",
+      "scenario": "A picture provides a source but omits its required img fallback.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<picture><source type=\"image/webp\" srcset=\"/market.webp\"></picture>"
+      },
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/missingFallback": 1
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "images-picture-element.redundant-picture",
+      "rule_id": "images-picture-element",
+      "intent": "boundary",
+      "scenario": "A picture with the required fallback and zero sources is valid but redundant.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<picture><img src=\"/market.webp\" ></picture>"
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/noSources": 1
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "images-picture-element.no-picture",
+      "rule_id": "images-picture-element",
+      "intent": "not-applicable",
+      "scenario": "An ordinary standalone image is outside the picture content model.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<img src=\"/market.webp\" >"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/pictureCount": 0
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "images-alt-length.brief-description",
+      "rule_id": "images-alt-length",
+      "intent": "healthy",
+      "scenario": "The informative alt gives a concise description.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<img src=\"/market.webp\" alt=\"Enfants cueillant des pêches\">"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/totalImagesWithAlt": 1,
+          "/details/maxRecommended": 125
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "images-alt-length.excessive-description",
+      "rule_id": "images-alt-length",
+      "intent": "defect",
+      "scenario": "A decorative scene has a full paragraph in its alternative.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<img src=\"/market.webp\" alt=\"اااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااا\">"
+      },
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/excessiveCount": 1,
+          "/details/issues/0/length": 270
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "images-alt-length.length-124",
+      "rule_id": "images-alt-length",
+      "intent": "boundary",
+      "scenario": "An Arabic alternative has 124 characters.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<img src=\"/market.webp\" alt=\"بببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببب\">"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/totalImagesWithAlt": 1
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "images-alt-length.length-125",
+      "rule_id": "images-alt-length",
+      "intent": "boundary",
+      "scenario": "An Arabic alternative has 125 characters.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<img src=\"/market.webp\" alt=\"ببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببب\">"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/totalImagesWithAlt": 1
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "images-alt-length.length-126",
+      "rule_id": "images-alt-length",
+      "intent": "boundary",
+      "scenario": "An Arabic alternative has 126 characters.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<img src=\"/market.webp\" alt=\"بببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببب\">"
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/totalImagesWithAlt": 1,
+          "/details/issues/0/length": 126
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "images-alt-length.length-249",
+      "rule_id": "images-alt-length",
+      "intent": "boundary",
+      "scenario": "An Arabic alternative has 249 characters.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<img src=\"/market.webp\" alt=\"ببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببب\">"
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/totalImagesWithAlt": 1,
+          "/details/issues/0/length": 249
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "images-alt-length.length-250",
+      "rule_id": "images-alt-length",
+      "intent": "boundary",
+      "scenario": "An Arabic alternative has 250 characters.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<img src=\"/market.webp\" alt=\"بببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببب\">"
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/totalImagesWithAlt": 1,
+          "/details/issues/0/length": 250
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "images-alt-length.length-251",
+      "rule_id": "images-alt-length",
+      "intent": "boundary",
+      "scenario": "An Arabic alternative has 251 characters.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<img src=\"/market.webp\" alt=\"ببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببببب\">"
+      },
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/totalImagesWithAlt": 1,
+          "/details/issues/0/length": 251
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "images-alt-length.decorative-alt",
+      "rule_id": "images-alt-length",
+      "intent": "not-applicable",
+      "scenario": "Decorative image's null alternative has no text to measure.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<img src=\"/market.webp\" alt=\"\">"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/imageCount": 0
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "images-background-seo.decorative-background",
+      "rule_id": "images-background-seo",
+      "intent": "healthy",
+      "scenario": "One inline background is below the audit threshold.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<main style=\"background-image:url(/market.webp)\">Market</main>"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/totalCount": 1
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "images-background-seo.several-backgrounds",
+      "rule_id": "images-background-seo",
+      "intent": "defect",
+      "scenario": "A page relies on CSS backgrounds for six visual sections.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<main style=\"background-image:url(/market.webp)\">Market</main><main style=\"background-image:url(/market.webp)\">Market</main><main style=\"background-image:url(/market.webp)\">Market</main><main style=\"background-image:url(/market.webp)\">Market</main><main style=\"background-image:url(/market.webp)\">Market</main><main style=\"background-image:url(/market.webp)\">Market</main>"
+      },
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/totalCount": 6,
+          "/details/importantCount": 6,
+          "/details/examples/0/url": "/market.webp"
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "images-background-seo.backgrounds-1",
+      "rule_id": "images-background-seo",
+      "intent": "boundary",
+      "scenario": "Exactly 1 inline URL-based declarations.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "append_html": {
+          "text": "<main style=\"background-image:url(/market.webp)\">Market</main>",
+          "count": 1
+        }
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/totalCount": 1
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "images-background-seo.backgrounds-2",
+      "rule_id": "images-background-seo",
+      "intent": "boundary",
+      "scenario": "Exactly 2 inline URL-based declarations.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "append_html": {
+          "text": "<main style=\"background-image:url(/market.webp)\">Market</main>",
+          "count": 2
+        }
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/totalCount": 2
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "images-background-seo.backgrounds-3",
+      "rule_id": "images-background-seo",
+      "intent": "boundary",
+      "scenario": "Exactly 3 inline URL-based declarations.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "append_html": {
+          "text": "<main style=\"background-image:url(/market.webp)\">Market</main>",
+          "count": 3
+        }
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/totalCount": 3
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "images-background-seo.backgrounds-4",
+      "rule_id": "images-background-seo",
+      "intent": "boundary",
+      "scenario": "Exactly 4 inline URL-based declarations.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "append_html": {
+          "text": "<main style=\"background-image:url(/market.webp)\">Market</main>",
+          "count": 4
+        }
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/totalCount": 4
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "images-background-seo.backgrounds-5",
+      "rule_id": "images-background-seo",
+      "intent": "boundary",
+      "scenario": "Exactly 5 inline URL-based declarations.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "append_html": {
+          "text": "<main style=\"background-image:url(/market.webp)\">Market</main>",
+          "count": 5
+        }
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/totalCount": 5
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "images-background-seo.backgrounds-6",
+      "rule_id": "images-background-seo",
+      "intent": "boundary",
+      "scenario": "Exactly 6 inline URL-based declarations.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "append_html": {
+          "text": "<main style=\"background-image:url(/market.webp)\">Market</main>",
+          "count": 6
+        }
+      },
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/totalCount": 6
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "images-background-seo.no-inline-background",
+      "rule_id": "images-background-seo",
+      "intent": "not-applicable",
+      "scenario": "The page has no inline background URL.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<p>Text-only guide</p>"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/count": 0
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "images-oversized-delivery.matched-display",
+      "rule_id": "images-oversized-delivery",
+      "intent": "healthy",
+      "scenario": "A 1000 by 1000 SVG occupies 500 by 500 CSS pixels on screen.",
+      "mode": "browser",
+      "prerequisites": "Chromium records displayed image dimensions and the production network path observes transfer size",
+      "input": {
+        "route": "/",
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title></head><body><img src=\"/pattern.svg\" width=\"500\" height=\"500\"></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/pattern.svg": {
+            "status": 200,
+            "body": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"1000\" height=\"1000\"><rect width=\"1000\" height=\"1000\" fill=\"green\"/><!--render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture --></svg>",
+            "headers": [
+              [
+                "Content-Type",
+                "image/svg+xml"
+              ]
+            ]
+          }
+        }
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/imagesChecked": 1
+        },
+        "advisory": true,
+        "requests": {
+          "/pattern.svg": {
+            "min": 1
+          }
+        }
+      }
+    },
+    {
+      "case_id": "images-oversized-delivery.large-for-thumbnail",
+      "rule_id": "images-oversized-delivery",
+      "intent": "defect",
+      "scenario": "The identical asset is shown at 100 by 100 pixels; estimated wasted transfer exceeds 4 KiB.",
+      "mode": "browser",
+      "prerequisites": "Chromium records displayed image dimensions and the production network path observes transfer size",
+      "input": {
+        "route": "/",
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title></head><body><img src=\"/pattern.svg\" width=\"100\" height=\"100\"></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/pattern.svg": {
+            "status": 200,
+            "body": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"1000\" height=\"1000\"><rect width=\"1000\" height=\"1000\" fill=\"green\"/><!--render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture render fixture --></svg>",
+            "headers": [
+              [
+                "Content-Type",
+                "image/svg+xml"
+              ]
+            ]
+          }
+        }
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/imagesChecked": 1,
+          "/details/oversizedCount": 1,
+          "/details/oversized/0/url": "{{origin}}/pattern.svg"
+        },
+        "advisory": true,
+        "requests": {
+          "/pattern.svg": {
+            "min": 1
+          }
+        }
+      }
+    },
+    {
+      "case_id": "images-oversized-delivery.no-rendered-images",
+      "rule_id": "images-oversized-delivery",
+      "intent": "not-applicable",
+      "scenario": "Chromium loads a text-only document with no visible image.",
+      "mode": "browser",
+      "prerequisites": "Chromium records displayed image dimensions and the production network path observes transfer size",
+      "input": {
+        "route": "/",
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title></head><body><p>No images</p></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          }
+        }
+      },
+      "expected": {
+        "status": "not-measured",
+        "evidence": {
+          "/details/pageUrl": "{{url}}"
+        },
+        "advisory": true,
+        "reason": "not-applicable",
+        "message_contains": "No displayed images"
+      }
+    },
+    {
+      "case_id": "images-oversized-delivery.render-disabled",
+      "rule_id": "images-oversized-delivery",
+      "intent": "unavailable",
+      "scenario": "The selected rule requires a render and no renderer was requested.",
+      "mode": "context",
+      "prerequisites": "Chromium records displayed image dimensions and the production network path observes transfer size",
+      "input": {
+        "html": "<img src=\"/market.webp\" >"
+      },
+      "expected": {
+        "status": "not-measured",
+        "evidence": {
+          "/details/pageUrl": "{{url}}"
+        },
+        "advisory": true,
+        "reason": "needs-render",
+        "message_contains": "render"
+      }
+    },
+    {
+      "case_id": "images-oversized-delivery.waste-bytes-4095",
+      "rule_id": "images-oversized-delivery",
+      "intent": "boundary",
+      "scenario": "Synthetic inputs put the independent size model at exactly 4095 wasted bytes.",
+      "mode": "context",
+      "prerequisites": "Chromium records displayed image dimensions and the production network path observes transfer size",
+      "input": {
+        "probes": {
+          "imageSizing": [
+            {
+              "src": "https://example.test/pattern.svg",
+              "naturalWidth": 12,
+              "naturalHeight": 12,
+              "width": 2,
+              "height": 2
+            }
+          ]
+        },
+        "assets": [
+          {
+            "url": "https://example.test/pattern.svg",
+            "headers": {
+              "content-length": "4607"
+            }
+          }
+        ],
+        "rendered_html": "<img src='/pattern.svg' width='2' height='2'>"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/imagesChecked": 1
+        },
+        "advisory": true
+      }
+    },
+    {
+      "case_id": "images-oversized-delivery.waste-bytes-4096",
+      "rule_id": "images-oversized-delivery",
+      "intent": "boundary",
+      "scenario": "Synthetic inputs put the independent size model at exactly 4096 wasted bytes.",
+      "mode": "context",
+      "prerequisites": "Chromium records displayed image dimensions and the production network path observes transfer size",
+      "input": {
+        "probes": {
+          "imageSizing": [
+            {
+              "src": "https://example.test/pattern.svg",
+              "naturalWidth": 12,
+              "naturalHeight": 12,
+              "width": 2,
+              "height": 2
+            }
+          ]
+        },
+        "assets": [
+          {
+            "url": "https://example.test/pattern.svg",
+            "headers": {
+              "content-length": "4608"
+            }
+          }
+        ],
+        "rendered_html": "<img src='/pattern.svg' width='2' height='2'>"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/imagesChecked": 1
+        },
+        "advisory": true
+      }
+    },
+    {
+      "case_id": "images-oversized-delivery.waste-bytes-4097",
+      "rule_id": "images-oversized-delivery",
+      "intent": "boundary",
+      "scenario": "Synthetic inputs put the independent size model at exactly 4097 wasted bytes.",
+      "mode": "context",
+      "prerequisites": "Chromium records displayed image dimensions and the production network path observes transfer size",
+      "input": {
+        "probes": {
+          "imageSizing": [
+            {
+              "src": "https://example.test/pattern.svg",
+              "naturalWidth": 12,
+              "naturalHeight": 12,
+              "width": 2,
+              "height": 2
+            }
+          ]
+        },
+        "assets": [
+          {
+            "url": "https://example.test/pattern.svg",
+            "headers": {
+              "content-length": "4609"
+            }
+          }
+        ],
+        "rendered_html": "<img src='/pattern.svg' width='2' height='2'>"
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/imagesChecked": 1,
+          "/details/totalWasteBytes": 4097
+        },
+        "advisory": true
+      }
+    },
+    {
+      "case_id": "images-oversized-delivery.waste-bytes-204799",
+      "rule_id": "images-oversized-delivery",
+      "intent": "boundary",
+      "scenario": "Synthetic inputs put the independent size model at exactly 204799 wasted bytes.",
+      "mode": "context",
+      "prerequisites": "Chromium records displayed image dimensions and the production network path observes transfer size",
+      "input": {
+        "probes": {
+          "imageSizing": [
+            {
+              "src": "https://example.test/pattern.svg",
+              "naturalWidth": 12,
+              "naturalHeight": 12,
+              "width": 2,
+              "height": 2
+            }
+          ]
+        },
+        "assets": [
+          {
+            "url": "https://example.test/pattern.svg",
+            "headers": {
+              "content-length": "230399"
+            }
+          }
+        ],
+        "rendered_html": "<img src='/pattern.svg' width='2' height='2'>"
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/imagesChecked": 1,
+          "/details/totalWasteBytes": 204799
+        },
+        "advisory": true
+      }
+    },
+    {
+      "case_id": "images-oversized-delivery.waste-bytes-204800",
+      "rule_id": "images-oversized-delivery",
+      "intent": "boundary",
+      "scenario": "Synthetic inputs put the independent size model at exactly 204800 wasted bytes.",
+      "mode": "context",
+      "prerequisites": "Chromium records displayed image dimensions and the production network path observes transfer size",
+      "input": {
+        "probes": {
+          "imageSizing": [
+            {
+              "src": "https://example.test/pattern.svg",
+              "naturalWidth": 12,
+              "naturalHeight": 12,
+              "width": 2,
+              "height": 2
+            }
+          ]
+        },
+        "assets": [
+          {
+            "url": "https://example.test/pattern.svg",
+            "headers": {
+              "content-length": "230400"
+            }
+          }
+        ],
+        "rendered_html": "<img src='/pattern.svg' width='2' height='2'>"
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/imagesChecked": 1,
+          "/details/totalWasteBytes": 204800
+        },
+        "advisory": true
+      }
+    },
+    {
+      "case_id": "images-oversized-delivery.waste-bytes-204801",
+      "rule_id": "images-oversized-delivery",
+      "intent": "boundary",
+      "scenario": "Synthetic inputs put the independent size model at exactly 204801 wasted bytes.",
+      "mode": "context",
+      "prerequisites": "Chromium records displayed image dimensions and the production network path observes transfer size",
+      "input": {
+        "probes": {
+          "imageSizing": [
+            {
+              "src": "https://example.test/pattern.svg",
+              "naturalWidth": 12,
+              "naturalHeight": 12,
+              "width": 2,
+              "height": 2
+            }
+          ]
+        },
+        "assets": [
+          {
+            "url": "https://example.test/pattern.svg",
+            "headers": {
+              "content-length": "230401"
+            }
+          }
+        ],
+        "rendered_html": "<img src='/pattern.svg' width='2' height='2'>"
+      },
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/imagesChecked": 1,
+          "/details/totalWasteBytes": 204801
+        },
+        "advisory": true
+      }
+    },
+    {
+      "case_id": "images-alt-quality.camera-filename-alternative",
+      "rule_id": "images-alt-quality",
+      "intent": "defect",
+      "scenario": "A camera-generated filename does not provide an image description.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<img src=\"/market.webp\" alt=\"IMG_1234\">"
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/issueCount": 1,
+          "/details/issues/0/issue": "Alt text appears to be a file name"
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "images-alt-quality.repetition-4-of-5",
+      "rule_id": "images-alt-quality",
+      "intent": "boundary",
+      "scenario": "An alternative repeats the same word 4 times in a 5-word sample.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<img src=\"/market.webp\" alt=\"pear pear pear pear ripe\">"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/totalImagesWithAlt": 1
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "images-alt-quality.repetition-3-of-6",
+      "rule_id": "images-alt-quality",
+      "intent": "boundary",
+      "scenario": "An alternative repeats the same word 3 times in a 6-word sample.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<img src=\"/market.webp\" alt=\"pear pear pear ripe round market\">"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/totalImagesWithAlt": 1
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "images-alt-quality.repetition-4-of-6",
+      "rule_id": "images-alt-quality",
+      "intent": "boundary",
+      "scenario": "An alternative repeats the same word 4 times in a 6-word sample.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<img src=\"/market.webp\" alt=\"pear pear pear pear ripe round\">"
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/totalImagesWithAlt": 1,
+          "/details/issues/0/issue": "Alt text may contain keyword stuffing"
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "images-alt-quality.repetition-5-of-6",
+      "rule_id": "images-alt-quality",
+      "intent": "boundary",
+      "scenario": "An alternative repeats the same word 5 times in a 6-word sample.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<img src=\"/market.webp\" alt=\"pear pear pear pear pear ripe\">"
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/totalImagesWithAlt": 1,
+          "/details/issues/0/issue": "Alt text may contain keyword stuffing"
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "images-alt-quality.repetition-4-of-7",
+      "rule_id": "images-alt-quality",
+      "intent": "boundary",
+      "scenario": "An alternative repeats the same word 4 times in a 7-word sample.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<img src=\"/market.webp\" alt=\"pear pear pear pear ripe round market\">"
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/totalImagesWithAlt": 1,
+          "/details/issues/0/issue": "Alt text may contain keyword stuffing"
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "images-dimensions.positive-width-0",
+      "rule_id": "images-dimensions",
+      "intent": "boundary",
+      "scenario": "One explicit intrinsic dimension is 0 pixels.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<img src=\"/market.webp\" width=\"0\" height=\"240\">"
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/totalImages": 1,
+          "/details/missingWidthOnlyCount": 1
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "images-dimensions.positive-width-1",
+      "rule_id": "images-dimensions",
+      "intent": "boundary",
+      "scenario": "One explicit intrinsic dimension is 1 pixels.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<img src=\"/market.webp\" width=\"1\" height=\"240\">"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/totalImages": 1
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "images-dimensions.positive-width-2",
+      "rule_id": "images-dimensions",
+      "intent": "boundary",
+      "scenario": "One explicit intrinsic dimension is 2 pixels.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<img src=\"/market.webp\" width=\"2\" height=\"240\">"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/totalImages": 1
+        },
+        "advisory": false
+      }
+    }
+  ]
+}

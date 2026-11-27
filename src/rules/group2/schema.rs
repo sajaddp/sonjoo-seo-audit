@@ -56,6 +56,12 @@ struct FieldItem {
     data: Value,
 }
 fn shallow_items(v: &Value, out: &mut Vec<FieldItem>) {
+    if let Some(items) = v.as_array() {
+        for item in items {
+            shallow_items(item, out);
+        }
+        return;
+    }
     if !v.is_object() {
         return;
     }
@@ -76,6 +82,12 @@ fn shallow_items(v: &Value, out: &mut Vec<FieldItem>) {
     }
 }
 fn type_values(v: &Value, out: &mut Vec<Value>) {
+    if let Some(items) = v.as_array() {
+        for item in items {
+            type_values(item, out);
+        }
+        return;
+    }
     if !v.is_object() {
         return;
     }
@@ -398,7 +410,12 @@ fn required_fields(all: &[FieldItem]) -> Value {
             let fields: Vec<_> = i
                 .data
                 .as_object()
-                .map(|o| o.keys().filter(|k| !k.starts_with('@')).cloned().collect())
+                .map(|o| {
+                    o.iter()
+                        .filter(|(key, value)| !key.starts_with('@') && present(value))
+                        .map(|(key, _)| key.clone())
+                        .collect()
+                })
                 .unwrap_or_default();
             let mr: Vec<_> = r
                 .iter()
@@ -935,7 +952,7 @@ fn product(all: &[Item]) -> Value {
                 }
             }
         } else {
-            issues.push("Product missing offers (required for rich results)".to_owned())
+            issues.push("Product missing offers for the merchant listing profile".to_owned())
         }
         let m = missing(
             &i.data,
@@ -1115,7 +1132,7 @@ fn website(ctx: &Context, all: &[Item]) -> Value {
             warn(
                 "schema-website-search",
                 "Homepage missing WebSite schema",
-                json!({"isHomepage":true,"suggestion":"Add WebSite schema to enable sitelinks searchbox"}),
+                json!({"isHomepage":true,"suggestion":"Add WebSite schema to identify your site name and canonical homepage."}),
             )
         } else {
             pass(
@@ -1168,10 +1185,10 @@ fn website(ctx: &Context, all: &[Item]) -> Value {
             json!({"websiteCount":a.len(),"hasSearchAction":search,"issues":issues}),
         )
     } else if !search {
-        warn(
+        pass(
             "schema-website-search",
-            "WebSite found but no SearchAction for sitelinks searchbox",
-            json!({"websiteCount":a.len(),"hasSearchAction":false,"suggestion":"Add potentialAction with SearchAction for sitelinks searchbox eligibility"}),
+            "WebSite schema is present; SearchAction is optional",
+            json!({"websiteCount":a.len(),"hasSearchAction":false}),
         )
     } else {
         pass(
@@ -1318,6 +1335,35 @@ fn rating_scope(ctx: &Context, all: &[Item]) -> Value {
         )
     }
 }
+fn absolute_identity(id: &str) -> bool {
+    url::Url::parse(id).is_ok_and(|url| matches!(url.scheme(), "http" | "https") && url.has_host())
+}
+
+fn collect_defined_ids(value: &Value, defined: &mut HashSet<String>) {
+    match value {
+        Value::Array(values) => {
+            for value in values {
+                collect_defined_ids(value, defined);
+            }
+        }
+        Value::Object(object) => {
+            // A bare node reference contains only @id. A node with an
+            // ordinary property can define an identity without an @type.
+            if let Some(id) = value["@id"].as_str().filter(|id| absolute_identity(id)) {
+                if present(&value["@type"]) || object.keys().any(|key| !key.starts_with('@')) {
+                    defined.insert(id.to_owned());
+                }
+            }
+            for (key, value) in object {
+                if key != "@context" {
+                    collect_defined_ids(value, defined);
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
 fn entity_crawl(ctx: &Context) -> Vec<Value> {
     let ids = [
         "schema-entity-conflict",
@@ -1329,12 +1375,36 @@ fn entity_crawl(ctx: &Context) -> Vec<Value> {
         return ids.iter().map(|id|not_measured(id,"Schema identity across pages needs a crawl of at least two pages — run with --crawl",Value::Null,"needs-crawl")).collect();
     }
     let mut all = vec![];
+    let mut types: Vec<(String, Vec<Vec<String>>)> = vec![];
+    let mut declared = HashSet::new();
     for p in ctx.site_pages.iter() {
         let c = Context::from_html(
             p["url"].as_str().unwrap_or(ctx.url.as_str()),
             p["html"].as_str().unwrap_or(""),
         );
-        all.extend(summary_items(&c));
+        let items = summary_items(&c);
+        if ctx.rule_enabled(ids[1]) {
+            for value in json_scripts(&c).iter().flatten() {
+                collect_defined_ids(value, &mut declared);
+            }
+        }
+        let mut page_profiles: std::collections::BTreeMap<&str, Vec<String>> =
+            std::collections::BTreeMap::new();
+        for item in &items {
+            if let Some(id) = item.data["@id"].as_str().filter(|id| absolute_identity(id)) {
+                page_profiles.entry(id).or_default().push(item.kind.clone());
+            }
+        }
+        for (id, mut profile) in page_profiles {
+            profile.sort();
+            profile.dedup();
+            match types.iter_mut().find(|(known, _)| known == id) {
+                Some((_, profiles)) if !profiles.contains(&profile) => profiles.push(profile),
+                Some(_) => {}
+                None => types.push((id.to_owned(), vec![profile])),
+            }
+        }
+        all.extend(items);
     }
     if all.is_empty() {
         return ids
@@ -1344,17 +1414,14 @@ fn entity_crawl(ctx: &Context) -> Vec<Value> {
                     id,
                     "No structured data on the crawled pages to compare",
                     Value::Null,
-                    "",
+                    "not-applicable",
                 )
             })
             .collect();
     }
-    let absolute = |s: &str| re("(?i)^https?://").is_match(s);
     let mut logos: Vec<(String, Vec<String>)> = vec![];
     let mut phones: Vec<(String, Vec<String>)> = vec![];
-    let mut types: Vec<(String, Vec<String>)> = vec![];
     let mut names: Vec<(String, Vec<String>)> = vec![];
-    let mut declared = HashSet::new();
     let add = |map: &mut Vec<(String, Vec<String>)>, key: String, val: String| {
         if let Some((_, vs)) = map.iter_mut().find(|(k, _)| k == &key) {
             if !vs.contains(&val) {
@@ -1365,7 +1432,7 @@ fn entity_crawl(ctx: &Context) -> Vec<Value> {
         }
     };
     for i in &all {
-        let Some(id) = i.data["@id"].as_str().filter(|s| absolute(s)) else {
+        let Some(id) = i.data["@id"].as_str().filter(|id| absolute_identity(id)) else {
             continue;
         };
         declared.insert(id.to_owned());
@@ -1375,14 +1442,13 @@ fn entity_crawl(ctx: &Context) -> Vec<Value> {
         if let Some(phone) = i.data["telephone"].as_str() {
             add(&mut phones, id.to_owned(), phone.trim().to_owned())
         }
-        add(&mut types, id.to_owned(), i.kind.clone());
         if i.kind == "Person"
             || i.kind == "Organization"
             || i.kind.ends_with("Organization")
             || i.kind.ends_with("Business")
         {
             if let Some(name) = i.data["name"].as_str() {
-                let name = re("[^a-z0-9]+")
+                let name = re(r"[^\p{L}\p{N}\p{M}\u{200c}\u{200d}]+")
                     .replace_all(&name.to_lowercase(), " ")
                     .trim()
                     .to_owned();
@@ -1436,7 +1502,10 @@ fn entity_crawl(ctx: &Context) -> Vec<Value> {
             let vals = v.as_array().cloned().unwrap_or_else(|| vec![v.clone()]);
             for r in vals {
                 if let Some(id) = r.as_str().or(r["@id"].as_str()) {
-                    if absolute(id) && !declared.contains(id) && !missing.contains(&id.to_owned()) {
+                    if absolute_identity(id)
+                        && !declared.contains(id)
+                        && !missing.contains(&id.to_owned())
+                    {
                         missing.push(id.to_owned())
                     }
                 }
@@ -1468,7 +1537,13 @@ fn entity_crawl(ctx: &Context) -> Vec<Value> {
     let drifts: Vec<_> = types
         .iter()
         .filter(|(_, v)| v.len() > 1)
-        .map(|(k, v)| format!("{k}: {}", v.join(" vs ")))
+        .map(|(id, profiles)| {
+            let labels = profiles
+                .iter()
+                .map(|profile| profile.join(" + "))
+                .collect::<Vec<_>>();
+            format!("{id}: {}", labels.join(" vs "))
+        })
         .collect();
     let drift = if drifts.is_empty() {
         pass(
@@ -1485,7 +1560,7 @@ fn entity_crawl(ctx: &Context) -> Vec<Value> {
                 .cloned()
                 .collect::<Vec<_>>()
                 .join("; "),
-            json!({"drifts":drifts,"recommendation":"Give each @id one @type on every page that declares it."}),
+            json!({"drifts":drifts,"recommendation":"Use a consistent set of types on pages that declare the same @id."}),
         )
     };
     let splits: Vec<_> = names

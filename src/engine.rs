@@ -3,7 +3,6 @@ use crate::{
     rules,
 };
 use anyhow::{anyhow, bail, Result};
-use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
@@ -13,6 +12,7 @@ use std::{
         Arc,
     },
 };
+use unicode_segmentation::UnicodeSegmentation;
 
 pub(crate) fn readable_key(key: &str) -> String {
     key.split(['-', '_'])
@@ -25,7 +25,8 @@ pub(crate) fn readable_key(key: &str) -> String {
         .join(" ")
 }
 
-pub(crate) const SCORING_VERSION: u64 = 7;
+pub(crate) const ADVISORY_SCORING_VERSION: u64 = 7;
+pub(crate) const SCORING_VERSION: u64 = 8;
 
 pub fn registry() -> Vec<Value> {
     static CATALOG: std::sync::OnceLock<Vec<Value>> = std::sync::OnceLock::new();
@@ -208,6 +209,13 @@ pub fn category_result(id: &str, results: Vec<Value>) -> Value {
     }
     c
 }
+
+pub(crate) fn category_has_scored_results(category: &Value) -> bool {
+    ["passCount", "warnCount", "failCount"]
+        .iter()
+        .any(|key| category[*key].as_u64().is_some_and(|count| count > 0))
+}
+
 fn run_rules(
     ctx: &Context,
     opts: &AuditOptions,
@@ -254,9 +262,17 @@ fn run_rules(
             .chain(rules::group2::run_filtered(ctx, &selected))
             .chain(rules::group3::run_filtered(ctx, &selected))
             .chain(rules::group4::run_filtered(ctx, &selected));
-        let mut raw = all
-            .map(|r| (r["ruleId"].as_str().unwrap_or("").to_owned(), r))
-            .collect::<HashMap<_, _>>();
+        let mut raw = HashMap::new();
+        for result in all {
+            let Some(rule_id) = result["ruleId"].as_str().map(str::to_owned) else {
+                bail!("Rule in category {id} returned a result without a rule ID");
+            };
+            if selected_rules.iter().any(|rule| rule["id"] == rule_id)
+                && raw.insert(rule_id.clone(), result).is_some()
+            {
+                bail!("Rule {rule_id} returned duplicate results for {}", ctx.url);
+            }
+        }
         let mut rows = vec![];
         for rule in selected_rules {
             let rule_id = rule["id"].as_str().unwrap();
@@ -330,10 +346,7 @@ fn snapshot(c: &Context) -> Value {
     if ratio.fract() == 0. {
         p["metrics"]["textRatio"] = json!(ratio as u64);
     }
-    let title = c
-        .select("title:not(svg title)")
-        .first()
-        .map(|e| e.text().collect::<String>());
+    let title = c.document_title();
     for (key, value) in [
         ("title", title),
         ("description", c.attr("meta[name=description]", "content")),
@@ -370,43 +383,87 @@ fn snapshot(c: &Context) -> Value {
     }
     p
 }
+const ROBOTS_ARGUMENTS: [&str; 4] = [
+    "max-snippet",
+    "max-image-preview",
+    "max-video-preview",
+    "unavailable_after",
+];
+
+pub(crate) fn robots_directive_tokens(content: &str) -> Vec<String> {
+    let mut tokens = Vec::new();
+    for segment in content.split(',') {
+        let lower = segment.to_ascii_lowercase();
+        let mut words = lower.split_whitespace().peekable();
+        while let Some(word) = words.next() {
+            let (name, mut value) = word.split_once(':').unwrap_or((word, ""));
+            if value.is_empty() && !word.ends_with(':') {
+                if let Some(next) = words.peek().and_then(|next| next.strip_prefix(':')) {
+                    words.next();
+                    value = next;
+                } else {
+                    tokens.push(word.to_owned());
+                    continue;
+                }
+            }
+            if ROBOTS_ARGUMENTS.contains(&name) {
+                if name == "unavailable_after" {
+                    // Dates can include spaces and commas; standalone flags
+                    // after a date need a comma separator.
+                    break;
+                }
+                if value.is_empty() {
+                    words.next();
+                }
+            }
+        }
+    }
+    tokens
+}
+
+// A crawler prefix scopes the remaining directives in the same HTTP field.
+pub(crate) fn robots_header_values(header: &str) -> impl Iterator<Item = (Option<&str>, &str)> {
+    header.lines().flat_map(|field| {
+        let mut agent = None;
+        field.split(',').map(move |segment| {
+            let segment = segment.trim();
+            if let Some((name, directive)) = segment.split_once(':') {
+                let name = name.trim();
+                if !name.is_empty()
+                    && name
+                        .bytes()
+                        .all(|byte| byte.is_ascii_alphanumeric() || b"_-*".contains(&byte))
+                    && !ROBOTS_ARGUMENTS
+                        .iter()
+                        .any(|known| name.eq_ignore_ascii_case(known))
+                {
+                    agent = Some(name);
+                    return (agent, directive.trim());
+                }
+            }
+            (agent, segment)
+        })
+    })
+}
+
+pub(crate) fn google_header_directives(header: &str) -> Vec<String> {
+    robots_header_values(header)
+        .filter(|(agent, _)| agent.is_none_or(|name| name.eq_ignore_ascii_case("googlebot")))
+        .flat_map(|(_, directive)| robots_directive_tokens(directive))
+        .collect()
+}
+
 /// Only unscoped and Google-scoped X-Robots-Tag directives govern indexability.
 pub fn google_directives(c: &Context) -> Vec<String> {
-    let split = |s: &str| {
-        s.to_lowercase()
-            .split(|ch: char| ch == ',' || ch.is_whitespace())
-            .filter(|s| !s.is_empty())
-            .map(str::to_string)
-            .collect::<Vec<_>>()
-    };
     let mut tokens = c
         .select("meta[name=robots i],meta[name=googlebot i]")
         .iter()
         .filter_map(|m| m.value().attr("content"))
-        .flat_map(split)
+        .flat_map(robots_directive_tokens)
         .collect::<Vec<_>>();
-    let mut agent = None;
-    for segment in c.header("x-robots-tag").unwrap_or("").split(',') {
-        let mut directive = segment;
-        if let Some((name, body)) = segment.trim().split_once(':') {
-            let name = name.trim().to_ascii_lowercase();
-            if ![
-                "max-snippet",
-                "max-image-preview",
-                "max-video-preview",
-                "unavailable_after",
-            ]
-            .contains(&name.as_str())
-                && !name.contains(char::is_whitespace)
-            {
-                agent = Some(name);
-                directive = body;
-            }
-        }
-        if agent.as_deref().is_none_or(|a| a == "googlebot") {
-            tokens.extend(split(directive));
-        }
-    }
+    tokens.extend(google_header_directives(
+        c.header("x-robots-tag").unwrap_or(""),
+    ));
     tokens
 }
 fn apply_caps(r: &mut Value, c: &Context, opts: &AuditOptions) {
@@ -435,13 +492,11 @@ fn apply_caps(r: &mut Value, c: &Context, opts: &AuditOptions) {
             .as_ref()
             .map(|html| Context::from_html(c.url.as_str(), html));
         let page = rendered.as_ref().unwrap_or(c);
-        let main = page.main_text();
-        let words = Regex::new(r"[^a-zA-Z0-9_\s]")
-            .unwrap()
-            .replace_all(&main, " ")
-            .split_whitespace()
+        let words = page
+            .main_text_with_block_boundaries()
+            .unicode_words()
             .count();
-        let title = !page.text("title:not(svg title)").is_empty();
+        let title = page.document_title().is_some_and(|title| !title.is_empty());
         let shell = c.rendered_html.is_none()
             && ["#root", "#app", "#__next", "#__nuxt", "#__svelte"]
                 .iter()

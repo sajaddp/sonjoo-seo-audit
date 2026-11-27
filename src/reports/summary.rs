@@ -50,14 +50,17 @@ pub(crate) fn prepare(result: &mut Value) {
         return;
     }
     let categories = array(result, "categoryResults");
+    let scoring_version = n(&result["run"], "scoringVersion");
     let mut queue = Vec::new();
     let mut losses = Vec::new();
     let weights = categories
         .iter()
         .filter(|c| {
+            if scoring_version >= crate::engine::SCORING_VERSION {
+                return crate::engine::category_has_scored_results(c);
+            }
             let rows = array(c, "results");
-            (rows.is_empty()
-                && n(&result["run"], "scoringVersion") < crate::engine::SCORING_VERSION)
+            (rows.is_empty() && scoring_version < crate::engine::ADVISORY_SCORING_VERSION)
                 || rows.iter().any(|r| r["advisory"] != true)
         })
         .map(|c| category_weight(s(c, "categoryId")))

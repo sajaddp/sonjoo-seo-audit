@@ -40,6 +40,9 @@ fn jsonld_parser_acceptance_values_and_grammar_diagnostics_match_reference() {
 }
 #[test]
 fn schema_scalar_graph_malformed_type_and_multi_script_branches_match_reference() {
+    // These snapshots retain the pinned parser and rule coverage. The lab
+    // independently fixes typed JSON-LD arrays, rejects an empty FAQ
+    // mainEntity, and scopes the offer requirement to merchant listings.
     let mut errors = vec![];
     for c in fixture()["cases"].as_array().unwrap() {
         let ctx = Context::from_html("https://example.com/page", c["html"].as_str().unwrap());

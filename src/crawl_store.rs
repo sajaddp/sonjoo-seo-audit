@@ -205,6 +205,9 @@ pub fn load_value(v: &Value) -> Result<(AuditOptions, Collected)> {
             .as_str()
             .or_else(|| v["robotsTxtContent"].as_str())
             .map(str::to_owned);
+        c.robots_response_status = p["robotsTxtStatus"]
+            .as_u64()
+            .and_then(|status| u16::try_from(status).ok());
         c.sitemap_content = p["sitemapContent"].as_str().map(std::sync::Arc::from);
         c.sitemap_urls = if let Some(urls) = p.get("sitemapUrls") {
             serde_json::from_value(urls.clone())?

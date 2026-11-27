@@ -860,9 +860,14 @@
         },
         {
           "ruleId": "js-blocked-resources",
-          "status": "pass",
-          "message": "No robots.txt available to check for blocked JS resources",
-          "score": 100
+          "status": "not-measured",
+          "message": "No same-origin script URLs to check against robots.txt",
+          "score": 50,
+          "weight": 0,
+          "reason": "not-applicable",
+          "details": {
+            "scriptCount": 0
+          }
         },
         {
           "ruleId": "js-ssr-check",
@@ -894,7 +899,7 @@
         {
           "ruleId": "js-document-write",
           "status": "pass",
-          "message": "No document.write() calls in inline scripts",
+          "message": "No document.write() patterns in inline scripts",
           "score": 100,
           "details": {
             "url": "https://example.com/page",
@@ -1784,9 +1789,14 @@
         },
         {
           "ruleId": "js-blocked-resources",
-          "status": "pass",
-          "message": "No robots.txt available to check for blocked JS resources",
-          "score": 100
+          "status": "not-measured",
+          "message": "No same-origin script URLs to check against robots.txt",
+          "score": 50,
+          "weight": 0,
+          "reason": "not-applicable",
+          "details": {
+            "scriptCount": 0
+          }
         },
         {
           "ruleId": "js-ssr-check",
@@ -1818,7 +1828,7 @@
         {
           "ruleId": "js-document-write",
           "status": "pass",
-          "message": "No document.write() calls in inline scripts",
+          "message": "No document.write() patterns in inline scripts",
           "score": 100,
           "details": {
             "url": "https://example.com/page",
@@ -2730,9 +2740,14 @@
         },
         {
           "ruleId": "js-blocked-resources",
-          "status": "pass",
-          "message": "No robots.txt available to check for blocked JS resources",
-          "score": 100
+          "status": "not-measured",
+          "message": "No same-origin script URLs to check against robots.txt",
+          "score": 50,
+          "weight": 0,
+          "reason": "not-applicable",
+          "details": {
+            "scriptCount": 0
+          }
         },
         {
           "ruleId": "js-ssr-check",
@@ -2764,7 +2779,7 @@
         {
           "ruleId": "js-document-write",
           "status": "pass",
-          "message": "No document.write() calls in inline scripts",
+          "message": "No document.write() patterns in inline scripts",
           "score": 100,
           "details": {
             "url": "https://example.com/page",
@@ -3638,9 +3653,14 @@
         },
         {
           "ruleId": "js-blocked-resources",
-          "status": "pass",
-          "message": "No robots.txt available to check for blocked JS resources",
-          "score": 100
+          "status": "not-measured",
+          "message": "No same-origin script URLs to check against robots.txt",
+          "score": 50,
+          "weight": 0,
+          "reason": "not-applicable",
+          "details": {
+            "scriptCount": 0
+          }
         },
         {
           "ruleId": "js-ssr-check",
@@ -3672,7 +3692,7 @@
         {
           "ruleId": "js-document-write",
           "status": "warn",
-          "message": "1 document.write() call(s) found in 1 inline script(s). This blocks the parser and delays first paint.",
+          "message": "1 possible document.write() call(s) found in 1 inline script(s). Confirm that the source matches are executable calls before reviewing blocking behavior.",
           "score": 50,
           "details": {
             "url": "https://example.com/page",
@@ -3723,7 +3743,7 @@
               }
             ],
             "totalMissing": 3,
-            "checkedElements": 6
+            "checkedElements": 7
           }
         },
         {
@@ -4609,9 +4629,14 @@
         },
         {
           "ruleId": "js-blocked-resources",
-          "status": "pass",
-          "message": "No robots.txt available to check for blocked JS resources",
-          "score": 100
+          "status": "not-measured",
+          "message": "No same-origin script URLs to check against robots.txt",
+          "score": 50,
+          "weight": 0,
+          "reason": "not-applicable",
+          "details": {
+            "scriptCount": 0
+          }
         },
         {
           "ruleId": "js-ssr-check",
@@ -4643,7 +4668,7 @@
         {
           "ruleId": "js-document-write",
           "status": "pass",
-          "message": "No document.write() calls in inline scripts",
+          "message": "No document.write() patterns in inline scripts",
           "score": 100,
           "details": {
             "url": "https://example.com/page",
@@ -4669,22 +4694,11 @@
       "expected": [
         {
           "ruleId": "a11y-aria-labels",
-          "status": "warn",
-          "message": "Found 2 interactive element(s) without accessible names",
-          "score": 50,
+          "status": "pass",
+          "message": "All interactive elements have accessible names",
+          "score": 100,
           "details": {
-            "missingLabels": [
-              {
-                "tag": "button",
-                "reason": "Buttons need accessible names for screen readers"
-              },
-              {
-                "tag": "div",
-                "reason": "Elements with role=\"tab\" need accessible names for screen readers"
-              }
-            ],
-            "totalMissing": 2,
-            "checkedElements": 7
+            "checkedElements": 0
           }
         },
         {
@@ -4850,18 +4864,13 @@
         },
         {
           "ruleId": "a11y-empty-heading",
-          "status": "fail",
-          "message": "1 empty heading(s) found",
-          "score": 0,
+          "status": "pass",
+          "message": "No headings are exposed",
+          "score": 100,
           "details": {
             "url": "https://example.com/page",
             "total": 3,
-            "empty": [
-              {
-                "tag": "h1",
-                "reason": "no text, labelled image, or ARIA label"
-              }
-            ]
+            "empty": []
           }
         },
         {
@@ -5088,14 +5097,11 @@
         },
         {
           "ruleId": "a11y-button-name",
-          "status": "warn",
-          "message": "1 button(s) have no accessible name",
-          "score": 50,
+          "status": "pass",
+          "message": "Buttons have accessible names, or the page has none",
+          "score": 100,
           "details": {
-            "unnamed": [
-              "BUTTON"
-            ],
-            "recommendation": "Give the button text, an aria-label, or an img alt. An icon alone is not a name."
+            "unnamed": []
           }
         },
         {
@@ -5630,9 +5636,14 @@
         },
         {
           "ruleId": "js-blocked-resources",
-          "status": "pass",
-          "message": "No robots.txt available to check for blocked JS resources",
-          "score": 100
+          "status": "not-measured",
+          "message": "No same-origin script URLs to check against robots.txt",
+          "score": 50,
+          "weight": 0,
+          "reason": "not-applicable",
+          "details": {
+            "scriptCount": 0
+          }
         },
         {
           "ruleId": "js-ssr-check",
@@ -5664,7 +5675,7 @@
         {
           "ruleId": "js-document-write",
           "status": "pass",
-          "message": "No document.write() calls in inline scripts",
+          "message": "No document.write() patterns in inline scripts",
           "score": 100,
           "details": {
             "url": "https://example.com/page",
@@ -6616,9 +6627,14 @@
         },
         {
           "ruleId": "js-blocked-resources",
-          "status": "pass",
-          "message": "No robots.txt available to check for blocked JS resources",
-          "score": 100
+          "status": "not-measured",
+          "message": "No same-origin script URLs to check against robots.txt",
+          "score": 50,
+          "weight": 0,
+          "reason": "not-applicable",
+          "details": {
+            "scriptCount": 0
+          }
         },
         {
           "ruleId": "js-ssr-check",
@@ -6650,7 +6666,7 @@
         {
           "ruleId": "js-document-write",
           "status": "pass",
-          "message": "No document.write() calls in inline scripts",
+          "message": "No document.write() patterns in inline scripts",
           "score": 100,
           "details": {
             "url": "https://example.com/page",
@@ -6808,10 +6824,10 @@
             "viewport": "width=960,initial-scale=2,user-scalable=no,maximum-scale=1,minimum-scale=1",
             "issues": [
               "user-scalable=no prevents zooming",
-              "maximum-scale=1 prevents zoom beyond 100%"
+              "maximum-scale=1 prevents zoom to 200%"
             ],
             "wcagReference": "WCAG 2.1 SC 1.4.4 Resize Text (Level AA)",
-            "recommendation": "Remove user-scalable=no and ensure maximum-scale > 1 (or remove it entirely)",
+            "recommendation": "Remove user-scalable=no and ensure maximum-scale is at least 2 (or remove it entirely)",
             "fixedViewport": "width=device-width, initial-scale=1"
           }
         },
@@ -7596,9 +7612,14 @@
         },
         {
           "ruleId": "js-blocked-resources",
-          "status": "pass",
-          "message": "No robots.txt available to check for blocked JS resources",
-          "score": 100
+          "status": "not-measured",
+          "message": "No same-origin script URLs to check against robots.txt",
+          "score": 50,
+          "weight": 0,
+          "reason": "not-applicable",
+          "details": {
+            "scriptCount": 0
+          }
         },
         {
           "ruleId": "js-ssr-check",
@@ -7630,7 +7651,7 @@
         {
           "ruleId": "js-document-write",
           "status": "pass",
-          "message": "No document.write() calls in inline scripts",
+          "message": "No document.write() patterns in inline scripts",
           "score": 100,
           "details": {
             "url": "https://example.com/page",
@@ -8565,9 +8586,14 @@
         },
         {
           "ruleId": "js-blocked-resources",
-          "status": "pass",
-          "message": "No robots.txt available to check for blocked JS resources",
-          "score": 100
+          "status": "not-measured",
+          "message": "No same-origin script URLs to check against robots.txt",
+          "score": 50,
+          "weight": 0,
+          "reason": "not-applicable",
+          "details": {
+            "scriptCount": 0
+          }
         },
         {
           "ruleId": "js-ssr-check",
@@ -8599,7 +8625,7 @@
         {
           "ruleId": "js-document-write",
           "status": "pass",
-          "message": "No document.write() calls in inline scripts",
+          "message": "No document.write() patterns in inline scripts",
           "score": 100,
           "details": {
             "url": "https://example.com/page",
@@ -8629,7 +8655,7 @@
           "message": "All interactive elements have accessible names",
           "score": 100,
           "details": {
-            "checkedElements": 5
+            "checkedElements": 6
           }
         },
         {
@@ -8980,8 +9006,8 @@
               {
                 "text": "read more",
                 "destinations": [
-                  "/one",
-                  "/two"
+                  "https://example.com/one",
+                  "https://example.com/two"
                 ],
                 "count": 2
               }
@@ -9536,9 +9562,14 @@
         },
         {
           "ruleId": "js-blocked-resources",
-          "status": "pass",
-          "message": "No robots.txt available to check for blocked JS resources",
-          "score": 100
+          "status": "not-measured",
+          "message": "No same-origin script URLs to check against robots.txt",
+          "score": 50,
+          "weight": 0,
+          "reason": "not-applicable",
+          "details": {
+            "scriptCount": 0
+          }
         },
         {
           "ruleId": "js-ssr-check",
@@ -9570,7 +9601,7 @@
         {
           "ruleId": "js-document-write",
           "status": "pass",
-          "message": "No document.write() calls in inline scripts",
+          "message": "No document.write() patterns in inline scripts",
           "score": 100,
           "details": {
             "url": "https://example.com/page",
@@ -10562,9 +10593,14 @@
         },
         {
           "ruleId": "js-blocked-resources",
-          "status": "pass",
-          "message": "No robots.txt available to check for blocked JS resources",
-          "score": 100
+          "status": "not-measured",
+          "message": "No same-origin script URLs to check against robots.txt",
+          "score": 50,
+          "weight": 0,
+          "reason": "not-applicable",
+          "details": {
+            "scriptCount": 0
+          }
         },
         {
           "ruleId": "js-ssr-check",
@@ -10596,7 +10632,7 @@
         {
           "ruleId": "js-document-write",
           "status": "pass",
-          "message": "No document.write() calls in inline scripts",
+          "message": "No document.write() patterns in inline scripts",
           "score": 100,
           "details": {
             "url": "https://example.com/page",
@@ -11518,9 +11554,14 @@
         },
         {
           "ruleId": "js-blocked-resources",
-          "status": "pass",
-          "message": "No robots.txt available to check for blocked JS resources",
-          "score": 100
+          "status": "not-measured",
+          "message": "No same-origin script URLs to check against robots.txt",
+          "score": 50,
+          "weight": 0,
+          "reason": "not-applicable",
+          "details": {
+            "scriptCount": 0
+          }
         },
         {
           "ruleId": "js-ssr-check",
@@ -11552,7 +11593,7 @@
         {
           "ruleId": "js-document-write",
           "status": "pass",
-          "message": "No document.write() calls in inline scripts",
+          "message": "No document.write() patterns in inline scripts",
           "score": 100,
           "details": {
             "url": "https://example.com/page",
@@ -12429,9 +12470,14 @@
         },
         {
           "ruleId": "js-blocked-resources",
-          "status": "pass",
+          "status": "not-measured",
           "message": "No robots.txt available to check for blocked JS resources",
-          "score": 100
+          "score": 50,
+          "weight": 0,
+          "reason": "could-not-verify",
+          "details": {
+            "totalScripts": 1
+          }
         },
         {
           "ruleId": "js-ssr-check",
@@ -12466,7 +12512,7 @@
         {
           "ruleId": "js-document-write",
           "status": "warn",
-          "message": "2 document.write() call(s) found in 1 inline script(s). This blocks the parser and delays first paint.",
+          "message": "2 possible document.write() call(s) found in 1 inline script(s). Confirm that the source matches are executable calls before reviewing blocking behavior.",
           "score": 50,
           "details": {
             "url": "https://example.com/page",
@@ -13385,9 +13431,14 @@
         },
         {
           "ruleId": "js-blocked-resources",
-          "status": "pass",
-          "message": "No robots.txt available to check for blocked JS resources",
-          "score": 100
+          "status": "not-measured",
+          "message": "No same-origin script URLs to check against robots.txt",
+          "score": 50,
+          "weight": 0,
+          "reason": "not-applicable",
+          "details": {
+            "scriptCount": 0
+          }
         },
         {
           "ruleId": "js-ssr-check",
@@ -13419,7 +13470,7 @@
         {
           "ruleId": "js-document-write",
           "status": "pass",
-          "message": "No document.write() calls in inline scripts",
+          "message": "No document.write() patterns in inline scripts",
           "score": 100,
           "details": {
             "url": "https://example.com/page",
@@ -13445,19 +13496,11 @@
       "expected": [
         {
           "ruleId": "a11y-aria-labels",
-          "status": "warn",
-          "message": "Found 1 interactive element(s) without accessible names",
-          "score": 50,
+          "status": "pass",
+          "message": "All interactive elements have accessible names",
+          "score": 100,
           "details": {
-            "missingLabels": [
-              {
-                "tag": "input",
-                "type": "image",
-                "reason": "Form inputs need labels for screen readers"
-              }
-            ],
-            "totalMissing": 1,
-            "checkedElements": 4
+            "checkedElements": 5
           }
         },
         {
@@ -14309,9 +14352,14 @@
         },
         {
           "ruleId": "js-blocked-resources",
-          "status": "pass",
-          "message": "No robots.txt available to check for blocked JS resources",
-          "score": 100
+          "status": "not-measured",
+          "message": "No same-origin script URLs to check against robots.txt",
+          "score": 50,
+          "weight": 0,
+          "reason": "not-applicable",
+          "details": {
+            "scriptCount": 0
+          }
         },
         {
           "ruleId": "js-ssr-check",
@@ -14343,7 +14391,7 @@
         {
           "ruleId": "js-document-write",
           "status": "pass",
-          "message": "No document.write() calls in inline scripts",
+          "message": "No document.write() patterns in inline scripts",
           "score": 100,
           "details": {
             "url": "https://example.com/page",
@@ -15237,9 +15285,14 @@
         },
         {
           "ruleId": "js-blocked-resources",
-          "status": "pass",
-          "message": "No robots.txt available to check for blocked JS resources",
-          "score": 100
+          "status": "not-measured",
+          "message": "No same-origin script URLs to check against robots.txt",
+          "score": 50,
+          "weight": 0,
+          "reason": "not-applicable",
+          "details": {
+            "scriptCount": 0
+          }
         },
         {
           "ruleId": "js-ssr-check",
@@ -15271,7 +15324,7 @@
         {
           "ruleId": "js-document-write",
           "status": "pass",
-          "message": "No document.write() calls in inline scripts",
+          "message": "No document.write() patterns in inline scripts",
           "score": 100,
           "details": {
             "url": "https://example.com/page",
@@ -15398,11 +15451,19 @@
         },
         {
           "ruleId": "a11y-video-captions",
-          "status": "pass",
-          "message": "All video/audio elements have captions or transcripts",
-          "score": 100,
+          "status": "warn",
+          "message": "1 video/audio element(s) may need captions",
+          "score": 50,
           "details": {
-            "mediaWithCaptions": 3
+            "issues": [
+              {
+                "video": "video-1",
+                "issue": "No captions track or transcript found",
+                "src": "unknown"
+              }
+            ],
+            "totalMedia": 4,
+            "validMedia": 3
           }
         },
         {
@@ -16148,9 +16209,14 @@
         },
         {
           "ruleId": "js-blocked-resources",
-          "status": "pass",
-          "message": "No robots.txt available to check for blocked JS resources",
-          "score": 100
+          "status": "not-measured",
+          "message": "No same-origin script URLs to check against robots.txt",
+          "score": 50,
+          "weight": 0,
+          "reason": "not-applicable",
+          "details": {
+            "scriptCount": 0
+          }
         },
         {
           "ruleId": "js-ssr-check",
@@ -16182,7 +16248,7 @@
         {
           "ruleId": "js-document-write",
           "status": "pass",
-          "message": "No document.write() calls in inline scripts",
+          "message": "No document.write() patterns in inline scripts",
           "score": 100,
           "details": {
             "url": "https://example.com/page",
@@ -16225,13 +16291,13 @@
         },
         {
           "ruleId": "a11y-focus-visible",
-          "status": "warn",
-          "message": "Focus outline removed but :focus-visible detected",
-          "score": 50,
+          "status": "pass",
+          "message": "No focus indicator issues detected",
+          "score": 100,
           "details": {
-            "issues": [],
             "hasFocusVisibleSupport": true,
-            "recommendation": "Ensure :focus-visible provides clear focus indicators"
+            "customTabindexElements": 0,
+            "externalStylesheets": 0
           }
         },
         {
@@ -17059,9 +17125,14 @@
         },
         {
           "ruleId": "js-blocked-resources",
-          "status": "pass",
-          "message": "No robots.txt available to check for blocked JS resources",
-          "score": 100
+          "status": "not-measured",
+          "message": "No same-origin script URLs to check against robots.txt",
+          "score": 50,
+          "weight": 0,
+          "reason": "not-applicable",
+          "details": {
+            "scriptCount": 0
+          }
         },
         {
           "ruleId": "js-ssr-check",
@@ -17093,7 +17164,7 @@
         {
           "ruleId": "js-document-write",
           "status": "pass",
-          "message": "No document.write() calls in inline scripts",
+          "message": "No document.write() patterns in inline scripts",
           "score": 100,
           "details": {
             "url": "https://example.com/page",
@@ -17311,7 +17382,7 @@
         {
           "ruleId": "a11y-duplicate-id",
           "status": "warn",
-          "message": "1 duplicated ID(s) found: dupe",
+          "message": "2 duplicated ID(s) found: clip, dupe",
           "score": 50,
           "details": {
             "url": "https://example.com/page",
@@ -17998,9 +18069,14 @@
         },
         {
           "ruleId": "js-blocked-resources",
-          "status": "pass",
-          "message": "No robots.txt available to check for blocked JS resources",
-          "score": 100
+          "status": "not-measured",
+          "message": "No same-origin script URLs to check against robots.txt",
+          "score": 50,
+          "weight": 0,
+          "reason": "not-applicable",
+          "details": {
+            "scriptCount": 0
+          }
         },
         {
           "ruleId": "js-ssr-check",
@@ -18032,7 +18108,7 @@
         {
           "ruleId": "js-document-write",
           "status": "pass",
-          "message": "No document.write() calls in inline scripts",
+          "message": "No document.write() patterns in inline scripts",
           "score": 100,
           "details": {
             "url": "https://example.com/page",
@@ -18913,9 +18989,14 @@
         },
         {
           "ruleId": "js-blocked-resources",
-          "status": "pass",
-          "message": "No robots.txt available to check for blocked JS resources",
-          "score": 100
+          "status": "not-measured",
+          "message": "No same-origin script URLs to check against robots.txt",
+          "score": 50,
+          "weight": 0,
+          "reason": "not-applicable",
+          "details": {
+            "scriptCount": 0
+          }
         },
         {
           "ruleId": "js-ssr-check",
@@ -18947,7 +19028,7 @@
         {
           "ruleId": "js-document-write",
           "status": "pass",
-          "message": "No document.write() calls in inline scripts",
+          "message": "No document.write() patterns in inline scripts",
           "score": 100,
           "details": {
             "url": "https://example.com/page",
@@ -19824,9 +19905,14 @@
         },
         {
           "ruleId": "js-blocked-resources",
-          "status": "pass",
-          "message": "No robots.txt available to check for blocked JS resources",
-          "score": 100
+          "status": "not-measured",
+          "message": "No same-origin script URLs to check against robots.txt",
+          "score": 50,
+          "weight": 0,
+          "reason": "not-applicable",
+          "details": {
+            "scriptCount": 0
+          }
         },
         {
           "ruleId": "js-ssr-check",
@@ -19858,7 +19944,7 @@
         {
           "ruleId": "js-document-write",
           "status": "pass",
-          "message": "No document.write() calls in inline scripts",
+          "message": "No document.write() patterns in inline scripts",
           "score": 100,
           "details": {
             "url": "https://example.com/page",
@@ -20784,7 +20870,7 @@
         {
           "ruleId": "js-document-write",
           "status": "pass",
-          "message": "No document.write() calls in inline scripts",
+          "message": "No document.write() patterns in inline scripts",
           "score": 100,
           "details": {
             "url": "https://example.com/page",
@@ -21455,35 +21541,40 @@
           "status": "not-measured",
           "message": "Mobile parity not measured - run with --cwv --mobile to render desktop and mobile and compare them",
           "score": 50,
-          "weight": 0
+          "weight": 0,
+          "reason": "could-not-verify"
         },
         {
           "ruleId": "mobile-parity-title",
           "status": "not-measured",
           "message": "Mobile parity not measured - run with --cwv --mobile to render desktop and mobile and compare them",
           "score": 50,
-          "weight": 0
+          "weight": 0,
+          "reason": "could-not-verify"
         },
         {
           "ruleId": "mobile-parity-canonical",
           "status": "not-measured",
           "message": "Mobile parity not measured - run with --cwv --mobile to render desktop and mobile and compare them",
           "score": 50,
-          "weight": 0
+          "weight": 0,
+          "reason": "could-not-verify"
         },
         {
           "ruleId": "mobile-parity-structured-data",
           "status": "not-measured",
           "message": "Mobile parity not measured - run with --cwv --mobile to render desktop and mobile and compare them",
           "score": 50,
-          "weight": 0
+          "weight": 0,
+          "reason": "could-not-verify"
         },
         {
           "ruleId": "mobile-parity-links",
           "status": "not-measured",
           "message": "Mobile parity not measured - run with --cwv --mobile to render desktop and mobile and compare them",
           "score": 50,
-          "weight": 0
+          "weight": 0,
+          "reason": "could-not-verify"
         },
         {
           "ruleId": "mobile-separate-urls",
@@ -21702,9 +21793,14 @@
         },
         {
           "ruleId": "js-blocked-resources",
-          "status": "pass",
-          "message": "No robots.txt available to check for blocked JS resources",
-          "score": 100
+          "status": "not-measured",
+          "message": "No same-origin script URLs to check against robots.txt",
+          "score": 50,
+          "weight": 0,
+          "reason": "not-applicable",
+          "details": {
+            "scriptCount": 0
+          }
         },
         {
           "ruleId": "js-ssr-check",
@@ -21746,7 +21842,7 @@
         {
           "ruleId": "js-document-write",
           "status": "pass",
-          "message": "No document.write() calls in inline scripts",
+          "message": "No document.write() patterns in inline scripts",
           "score": 100,
           "details": {
             "url": "https://example.com/page",
@@ -22274,7 +22370,7 @@
           "score": 100,
           "details": {
             "hasHreflang": false,
-            "hasNoindex": false
+            "hasNoindex": true
           }
         },
         {
@@ -22429,35 +22525,40 @@
           "status": "not-measured",
           "message": "Mobile parity not measured - run with --cwv --mobile to render desktop and mobile and compare them",
           "score": 50,
-          "weight": 0
+          "weight": 0,
+          "reason": "could-not-verify"
         },
         {
           "ruleId": "mobile-parity-title",
           "status": "not-measured",
           "message": "Mobile parity not measured - run with --cwv --mobile to render desktop and mobile and compare them",
           "score": 50,
-          "weight": 0
+          "weight": 0,
+          "reason": "could-not-verify"
         },
         {
           "ruleId": "mobile-parity-canonical",
           "status": "not-measured",
           "message": "Mobile parity not measured - run with --cwv --mobile to render desktop and mobile and compare them",
           "score": 50,
-          "weight": 0
+          "weight": 0,
+          "reason": "could-not-verify"
         },
         {
           "ruleId": "mobile-parity-structured-data",
           "status": "not-measured",
           "message": "Mobile parity not measured - run with --cwv --mobile to render desktop and mobile and compare them",
           "score": 50,
-          "weight": 0
+          "weight": 0,
+          "reason": "could-not-verify"
         },
         {
           "ruleId": "mobile-parity-links",
           "status": "not-measured",
           "message": "Mobile parity not measured - run with --cwv --mobile to render desktop and mobile and compare them",
           "score": 50,
-          "weight": 0
+          "weight": 0,
+          "reason": "could-not-verify"
         },
         {
           "ruleId": "mobile-separate-urls",
@@ -22691,9 +22792,14 @@
         },
         {
           "ruleId": "js-blocked-resources",
-          "status": "pass",
-          "message": "No robots.txt available to check for blocked JS resources",
-          "score": 100
+          "status": "not-measured",
+          "message": "No same-origin script URLs to check against robots.txt",
+          "score": 50,
+          "weight": 0,
+          "reason": "not-applicable",
+          "details": {
+            "scriptCount": 0
+          }
         },
         {
           "ruleId": "js-ssr-check",
@@ -22747,7 +22853,7 @@
         {
           "ruleId": "js-document-write",
           "status": "pass",
-          "message": "No document.write() calls in inline scripts",
+          "message": "No document.write() patterns in inline scripts",
           "score": 100,
           "details": {
             "url": "https://example.com/page",
@@ -23429,35 +23535,40 @@
           "status": "not-measured",
           "message": "Mobile parity not measured - run with --cwv --mobile to render desktop and mobile and compare them",
           "score": 50,
-          "weight": 0
+          "weight": 0,
+          "reason": "could-not-verify"
         },
         {
           "ruleId": "mobile-parity-title",
           "status": "not-measured",
           "message": "Mobile parity not measured - run with --cwv --mobile to render desktop and mobile and compare them",
           "score": 50,
-          "weight": 0
+          "weight": 0,
+          "reason": "could-not-verify"
         },
         {
           "ruleId": "mobile-parity-canonical",
           "status": "not-measured",
           "message": "Mobile parity not measured - run with --cwv --mobile to render desktop and mobile and compare them",
           "score": 50,
-          "weight": 0
+          "weight": 0,
+          "reason": "could-not-verify"
         },
         {
           "ruleId": "mobile-parity-structured-data",
           "status": "not-measured",
           "message": "Mobile parity not measured - run with --cwv --mobile to render desktop and mobile and compare them",
           "score": 50,
-          "weight": 0
+          "weight": 0,
+          "reason": "could-not-verify"
         },
         {
           "ruleId": "mobile-parity-links",
           "status": "not-measured",
           "message": "Mobile parity not measured - run with --cwv --mobile to render desktop and mobile and compare them",
           "score": 50,
-          "weight": 0
+          "weight": 0,
+          "reason": "could-not-verify"
         },
         {
           "ruleId": "mobile-separate-urls",
@@ -23680,9 +23791,14 @@
         },
         {
           "ruleId": "js-blocked-resources",
-          "status": "pass",
-          "message": "No robots.txt available to check for blocked JS resources",
-          "score": 100
+          "status": "not-measured",
+          "message": "No same-origin script URLs to check against robots.txt",
+          "score": 50,
+          "weight": 0,
+          "reason": "not-applicable",
+          "details": {
+            "scriptCount": 0
+          }
         },
         {
           "ruleId": "js-ssr-check",
@@ -23714,7 +23830,7 @@
         {
           "ruleId": "js-document-write",
           "status": "pass",
-          "message": "No document.write() calls in inline scripts",
+          "message": "No document.write() patterns in inline scripts",
           "score": 100,
           "details": {
             "url": "https://example.com/page",
@@ -24453,35 +24569,40 @@
           "status": "not-measured",
           "message": "Mobile parity not measured - run with --cwv --mobile to render desktop and mobile and compare them",
           "score": 50,
-          "weight": 0
+          "weight": 0,
+          "reason": "could-not-verify"
         },
         {
           "ruleId": "mobile-parity-title",
           "status": "not-measured",
           "message": "Mobile parity not measured - run with --cwv --mobile to render desktop and mobile and compare them",
           "score": 50,
-          "weight": 0
+          "weight": 0,
+          "reason": "could-not-verify"
         },
         {
           "ruleId": "mobile-parity-canonical",
           "status": "not-measured",
           "message": "Mobile parity not measured - run with --cwv --mobile to render desktop and mobile and compare them",
           "score": 50,
-          "weight": 0
+          "weight": 0,
+          "reason": "could-not-verify"
         },
         {
           "ruleId": "mobile-parity-structured-data",
           "status": "not-measured",
           "message": "Mobile parity not measured - run with --cwv --mobile to render desktop and mobile and compare them",
           "score": 50,
-          "weight": 0
+          "weight": 0,
+          "reason": "could-not-verify"
         },
         {
           "ruleId": "mobile-parity-links",
           "status": "not-measured",
           "message": "Mobile parity not measured - run with --cwv --mobile to render desktop and mobile and compare them",
           "score": 50,
-          "weight": 0
+          "weight": 0,
+          "reason": "could-not-verify"
         },
         {
           "ruleId": "mobile-separate-urls",
@@ -24704,9 +24825,14 @@
         },
         {
           "ruleId": "js-blocked-resources",
-          "status": "pass",
-          "message": "No robots.txt available to check for blocked JS resources",
-          "score": 100
+          "status": "not-measured",
+          "message": "No same-origin script URLs to check against robots.txt",
+          "score": 50,
+          "weight": 0,
+          "reason": "not-applicable",
+          "details": {
+            "scriptCount": 0
+          }
         },
         {
           "ruleId": "js-ssr-check",
@@ -24738,7 +24864,7 @@
         {
           "ruleId": "js-document-write",
           "status": "pass",
-          "message": "No document.write() calls in inline scripts",
+          "message": "No document.write() patterns in inline scripts",
           "score": 100,
           "details": {
             "url": "https://example.com/page",
@@ -25679,9 +25805,14 @@
         },
         {
           "ruleId": "js-blocked-resources",
-          "status": "pass",
-          "message": "No robots.txt available to check for blocked JS resources",
-          "score": 100
+          "status": "not-measured",
+          "message": "No same-origin script URLs to check against robots.txt",
+          "score": 50,
+          "weight": 0,
+          "reason": "not-applicable",
+          "details": {
+            "scriptCount": 0
+          }
         },
         {
           "ruleId": "js-ssr-check",
@@ -25713,7 +25844,7 @@
         {
           "ruleId": "js-document-write",
           "status": "pass",
-          "message": "No document.write() calls in inline scripts",
+          "message": "No document.write() patterns in inline scripts",
           "score": 100,
           "details": {
             "url": "https://example.com/page",
@@ -26658,9 +26789,14 @@
         },
         {
           "ruleId": "js-blocked-resources",
-          "status": "pass",
-          "message": "No robots.txt available to check for blocked JS resources",
-          "score": 100
+          "status": "not-measured",
+          "message": "No same-origin script URLs to check against robots.txt",
+          "score": 50,
+          "weight": 0,
+          "reason": "not-applicable",
+          "details": {
+            "scriptCount": 0
+          }
         },
         {
           "ruleId": "js-ssr-check",
@@ -26692,7 +26828,7 @@
         {
           "ruleId": "js-document-write",
           "status": "pass",
-          "message": "No document.write() calls in inline scripts",
+          "message": "No document.write() patterns in inline scripts",
           "score": 100,
           "details": {
             "url": "https://example.com/page",
@@ -27597,9 +27733,14 @@
         },
         {
           "ruleId": "js-blocked-resources",
-          "status": "pass",
-          "message": "No robots.txt available to check for blocked JS resources",
-          "score": 100
+          "status": "not-measured",
+          "message": "No same-origin script URLs to check against robots.txt",
+          "score": 50,
+          "weight": 0,
+          "reason": "not-applicable",
+          "details": {
+            "scriptCount": 0
+          }
         },
         {
           "ruleId": "js-ssr-check",
@@ -27631,7 +27772,7 @@
         {
           "ruleId": "js-document-write",
           "status": "pass",
-          "message": "No document.write() calls in inline scripts",
+          "message": "No document.write() patterns in inline scripts",
           "score": 100,
           "details": {
             "url": "https://example.com/page",
@@ -27773,10 +27914,10 @@
           "details": {
             "viewport": "width=device-width,initial-scale=1x,maximum-scale=1x",
             "issues": [
-              "maximum-scale=1 prevents zoom beyond 100%"
+              "maximum-scale=1 prevents zoom to 200%"
             ],
             "wcagReference": "WCAG 2.1 SC 1.4.4 Resize Text (Level AA)",
-            "recommendation": "Remove user-scalable=no and ensure maximum-scale > 1 (or remove it entirely)",
+            "recommendation": "Remove user-scalable=no and ensure maximum-scale is at least 2 (or remove it entirely)",
             "fixedViewport": "width=device-width, initial-scale=1"
           }
         },
@@ -28526,9 +28667,14 @@
         },
         {
           "ruleId": "js-blocked-resources",
-          "status": "pass",
-          "message": "No robots.txt available to check for blocked JS resources",
-          "score": 100
+          "status": "not-measured",
+          "message": "No same-origin script URLs to check against robots.txt",
+          "score": 50,
+          "weight": 0,
+          "reason": "not-applicable",
+          "details": {
+            "scriptCount": 0
+          }
         },
         {
           "ruleId": "js-ssr-check",
@@ -28560,7 +28706,7 @@
         {
           "ruleId": "js-document-write",
           "status": "pass",
-          "message": "No document.write() calls in inline scripts",
+          "message": "No document.write() patterns in inline scripts",
           "score": 100,
           "details": {
             "url": "https://example.com/page",

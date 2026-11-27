@@ -7,8 +7,10 @@ use std::time::{Duration, Instant};
 /// Attach the shared crawl inventory without copying its per-page HTML.
 fn attach_site_pages(pages: &mut [Context], site: Vec<Value>) {
     let shared = Arc::new(site);
+    let crawl_links = Arc::new(rules::group1::CrawlLinksCache::new(&shared));
     for page in pages {
         page.site_pages = Arc::clone(&shared);
+        page.crawl_links = Some(Arc::clone(&crawl_links));
     }
 }
 
@@ -61,6 +63,24 @@ fn configure_fetcher(
         .with_cancel(cancel)
         .with_options(options)
         .with_network_mode(mode, allow_hosts);
+    if let Some(origins) = network.get("allowedOrigins") {
+        let origins: Vec<String> = serde_json::from_value(origins.clone())?;
+        let origins = origins
+            .iter()
+            .map(|value| {
+                let url = validate_url(value)?;
+                let origin = url.origin();
+                if origin.ascii_serialization() != *value {
+                    bail!("Network origin must be an HTTP origin without a path");
+                }
+                Ok(origin)
+            })
+            .collect::<Result<Vec<_>>>()?;
+        fetcher = fetcher.restrict_origins(origins);
+    }
+    if let Some(root) = network.get("fixtureRootDer") {
+        fetcher = fetcher.with_fixture_root(serde_json::from_value(root.clone())?)?;
+    }
     if let Some(cache) = open_link_cache(config) {
         fetcher = fetcher.with_status_cache(cache);
     }
@@ -86,15 +106,6 @@ fn browser_options(opts: &AuditOptions, config: &Value) -> crate::browser::Brows
             .filter(|s| !s.trim().is_empty())
             .map(str::to_owned),
     }
-}
-fn apply_render(page: &mut Context, result: crate::browser::BrowserResult) {
-    page.rendered_html = Some(result.html);
-    page.mobile_html = result.mobile_html;
-    page.cwv = Some(result.cwv);
-    page.assets = Some(result.assets);
-    page.probes = Some(result.probes);
-    page.coverage = result.coverage;
-    page.render_diagnostics = Some(result.diagnostics);
 }
 pub fn collect_pages(
     opts: &AuditOptions,
@@ -211,6 +222,7 @@ pub fn collect_pages_with_journal(
         )?;
         for page in &mut outcome.pages {
             page.now = Some(started_at);
+            page.collect_tls = true;
         }
         let mut records = outcome.records;
         for record in &mut records {
@@ -257,11 +269,10 @@ pub fn collect_pages_with_journal(
     let mut context = Context::from_page(page, fetcher);
     validate_entry(&context)?;
     context.now = Some(started_at);
-    context.robots_txt = context
-        .fetch_url(url.join("/robots.txt")?.as_str())
-        .ok()
-        .filter(|p| p.status == 200)
-        .map(|p| p.html);
+    context.collect_tls = true;
+    let robots = context.fetch_url(url.join("/robots.txt")?.as_str()).ok();
+    context.robots_response_status = robots.as_ref().map(|page| page.status);
+    context.robots_txt = robots.filter(|p| p.status == 200).map(|p| p.html);
     aborted(&cancel)?;
     let sitemap = crate::sitemap::fetch_sitemap(
         &context.fetcher,
@@ -348,7 +359,7 @@ fn render_single(
     for page in &mut collected.pages {
         aborted(&cancel)?;
         match browser.render(page.url.as_str(), &page.fetcher, &options, cancel.clone()) {
-            Ok(result) => apply_render(page, result),
+            Ok(result) => page.apply_browser_result(result),
             Err(error) => {
                 aborted(&cancel)?;
                 page.render_diagnostics = Some(json!({"renderError":error.to_string()}));
@@ -488,7 +499,7 @@ pub fn analyze_contexts_configured(
         let record=page_records.iter().find(|r|r["url"]==page.url.as_str());let mut sources=record.and_then(|r|r["discoverySources"].as_array()).cloned().unwrap_or_else(||vec![json!(if page.url==url{"entry"}else{"link"})]);
         if pages.iter().any(|p|p.attr("link[rel=canonical]","href").and_then(|h|p.document_url().join(&h).ok()).is_some_and(|u|u==page.url))&&!sources.iter().any(|v|v=="canonical"){sources.push(json!("canonical"));}
         if pages.iter().any(|p|p.sitemap_urls.iter().any(|u|*u==page.url.as_str()))&&!sources.iter().any(|v|v=="sitemap"){sources.push(json!("sitemap"));}
-        json!({"url":page.url.as_str(),"title":page.text("title:not(svg title)"),"html":page.html,"statusCode":page.status,"headers":page.headers,"discoverySources":sources,"depth":record.and_then(|r|r["depth"].as_u64()).unwrap_or(0)})
+        json!({"url":page.url.as_str(),"title":page.document_title().unwrap_or_default(),"html":page.html,"statusCode":page.status,"headers":page.headers,"redirectChain":page.redirect_chain,"discoverySources":sources,"depth":record.and_then(|r|r["depth"].as_u64()).unwrap_or(0)})
     }).collect::<Vec<_>>();
     for record in &page_records {
         if !site.iter().any(|p| p["url"] == record["url"]) {
@@ -548,6 +559,27 @@ pub fn analyze_contexts_configured(
             json!({"phase":"auditing","pages":{"completed":i+1,"total":pages.len(),"currentUrl":page.url.as_str()},"categories":values,"recentRules":recent,"activity":null,"lastPageAt":now()}),
         );
     }
+    if let Some(rule) = metadata
+        .iter()
+        .find(|rule| rule["id"] == "redirect-loop" && active_ids.contains("redirect-loop"))
+    {
+        for record in page_records
+            .iter()
+            .filter(|row| row["redirectLoop"] == true)
+        {
+            if let (Some(url), Some(chain)) =
+                (record["url"].as_str(), record["redirectChain"].as_array())
+            {
+                let mut finding = rules::group1::redirect_loop_result(chain);
+                finding["details"]["pageUrl"] = json!(url);
+                finding["weight"] = rule["weight"].clone();
+                by_category
+                    .entry("redirect".into())
+                    .or_default()
+                    .push(finding);
+            }
+        }
+    }
     let results = cats
         .iter()
         .map(|cat| {
@@ -559,13 +591,10 @@ pub fn analyze_contexts_configured(
             )
         })
         .collect::<Vec<_>>();
-    let scored = cats.iter().zip(&results).filter(|(category, _)| {
-        metadata.iter().any(|rule| {
-            rule["category"] == category["id"]
-                && rule["advisory"] != true
-                && active_ids.contains(rule["id"].as_str().unwrap())
-        })
-    });
+    let scored = cats
+        .iter()
+        .zip(&results)
+        .filter(|(_, result)| category_has_scored_results(result));
     let (sum, weights) = scored.fold((0., 0.), |(sum, weights), (c, r)| {
         let weight = c["weight"].as_f64().unwrap();
         (

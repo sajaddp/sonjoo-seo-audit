@@ -7,7 +7,8 @@
   registered SEO rule using reproducible local fixtures and the production
   engine, correct verified defects, and enforce complete rule coverage in CI.
   Publish per-rule validation results and keep this milestone release-blocking
-  until all required cases pass.
+  until all required cases pass and blocking independent review findings
+  are resolved.
 
 ## P1 — Crawl performance and scalability
 

@@ -15,7 +15,9 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo fmt --all --check
       - run: cargo clippy --locked --all-targets -- -D warnings
-      - run: cargo test --locked --all-targets
+      - name: Run Rust tests, including fast rule validation
+        run: cargo test --locked --all-targets
+      - run: python3 scripts/test_verify_rule_validation.py
   browser:
     # Playwright 1.57 supports Ubuntu 24.04.
     runs-on: ubuntu-24.04
@@ -32,6 +34,7 @@ jobs:
       - run: npx playwright install --with-deps chromium
         working-directory: tests/browser
       - name: Select Chromium
+        id: chromium
         working-directory: tests/browser
         run: node --input-type=module -e 'import { chromium } from "playwright"; console.log("CHROMIUM_PATH=" + chromium.executablePath())' >> "$GITHUB_ENV"
       - run: cargo build --locked
@@ -44,3 +47,27 @@ jobs:
           export SONJOO_CHROMIUM="$CHROMIUM_PATH"
           cargo test --locked --test browser_live -- --ignored --test-threads=1
           cargo test --locked --lib browser::tests -- --ignored --skip hundred_page
+      - name: Run rule validation with Chromium
+        id: rule-validation
+        if: ${{ !cancelled() && steps.chromium.outcome == 'success' }}
+        env:
+          SONJOO_CHROMIUM_NO_SANDBOX: '1'
+        run: |
+          set -o pipefail
+          export SONJOO_CHROMIUM="$CHROMIUM_PATH"
+          mkdir -p target/rule-validation
+          export SONJOO_VALIDATION_OUTPUT="$(mktemp -d "$GITHUB_WORKSPACE/target/rule-validation/run.XXXXXX")"
+          printf 'SONJOO_VALIDATION_OUTPUT=%s\n' "$SONJOO_VALIDATION_OUTPUT" >> "$GITHUB_ENV"
+          cargo test --locked --test rule_validation -- --include-ignored 2>&1 | tee "$SONJOO_VALIDATION_OUTPUT/cargo.log"
+      - name: Summarize rule validation coverage
+        if: ${{ !cancelled() && steps.rule-validation.outcome != 'skipped' && env.SONJOO_VALIDATION_OUTPUT != '' }}
+        run: |
+          set -o pipefail
+          python3 scripts/verify_rule_validation.py --input "$SONJOO_VALIDATION_OUTPUT" --require-complete | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Publish rule validation evidence
+        if: ${{ !cancelled() && env.SONJOO_VALIDATION_OUTPUT != '' }}
+        uses: actions/upload-artifact@v7.0.1
+        with:
+          name: rule-validation
+          path: ${{ env.SONJOO_VALIDATION_OUTPUT }}
+          if-no-files-found: error

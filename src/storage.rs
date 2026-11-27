@@ -346,9 +346,13 @@ fn audit_data(mut raw: Value, meta: Value, aggregate: bool) -> Value {
         if let Some(index) = raw.pointer_mut("/extras/crawlIndex") {
             *index = json!({"available":true,"coverage":index["coverage"],"scope":{"mode":index["scope"]["mode"]}});
         }
+        let scoring_version = raw["run"]["scoringVersion"].as_u64().unwrap_or(0);
         let cats = raw["categoryResults"].as_array_mut().unwrap();
         let total_cat_weight = cats
             .iter()
+            .filter(|c| {
+                scoring_version < engine::SCORING_VERSION || engine::category_has_scored_results(c)
+            })
             .map(|c| {
                 cat_weights
                     .get(c["categoryId"].as_str().unwrap())
@@ -1187,6 +1191,46 @@ mod tests {
         assert_eq!(r["samplePages"].as_array().unwrap().len(), 4);
         assert_eq!(r["samplePages"][0]["pageUrl"], "https://example.com/b");
         assert_eq!(r["samplePages"][3]["status"], "not-measured");
+    }
+    #[test]
+    fn aggregate_uses_measured_category_weights_for_current_scoring() {
+        let url = "https://example.com/";
+        let mut raw = audit_for(vec![result_for("fail", "missing", url)]);
+        raw["overallScore"] = json!(0);
+        raw["categoryResults"].as_array_mut().unwrap().extend([
+            engine::category_result(
+                "js",
+                vec![
+                    json!({"ruleId":"js-rendered-canonical","status":"not-measured",
+                    "weight":0,"reason":"needs-render","details":{"pageUrl":url}}),
+                ],
+            ),
+            engine::category_result("technical", vec![]),
+        ]);
+        raw["run"]["scoringVersion"] = json!(engine::SCORING_VERSION);
+        let current = detail(raw.clone(), json!({}));
+        let points = "/result/categoryResults/0/results/0/points";
+        let fix = "/result/reportSummary/fixQueue/0/estimatedPoints";
+        assert_eq!(current.pointer(points), Some(&json!(100.)));
+        assert_eq!(current.pointer(points), current.pointer(fix));
+        assert_eq!(current["result"]["overallScore"], 0);
+        assert_eq!(
+            current["result"]["reportSummary"]["fixQueue"]
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
+
+        raw["run"]["scoringVersion"] = json!(engine::ADVISORY_SCORING_VERSION);
+        let previous = detail(raw.clone(), json!({}));
+        assert_eq!(previous.pointer(points), Some(&json!(100. * (11. / 23.))));
+        assert_eq!(previous.pointer(fix), Some(&json!(68.75)));
+
+        raw.as_object_mut().unwrap().remove("run");
+        let legacy = detail(raw, json!({}));
+        assert_eq!(legacy.pointer(points), previous.pointer(points));
+        assert_eq!(legacy.pointer(fix), Some(&json!(47.83)));
     }
     #[test]
     fn unmeasured_reading_is_added_instead_of_regressed() {

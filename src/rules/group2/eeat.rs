@@ -31,7 +31,7 @@ fn links_matching(ctx: &Context, file: &str, key: &str, about: bool) -> Vec<Valu
     for e in ctx.select("a[href]") {
         let href = e.value().attr("href").unwrap_or("");
         let t = text(e);
-        if about && href.starts_with("http") && !href.contains(ctx.url.as_str()) {
+        if about && !internal_about_destination(ctx, href) {
             continue;
         }
         let combined = if about {
@@ -55,13 +55,23 @@ fn links_matching(ctx: &Context, file: &str, key: &str, about: bool) -> Vec<Valu
     }
     found
 }
+fn internal_about_destination(ctx: &Context, href: &str) -> bool {
+    let url = ctx.document_url();
+    !href.is_empty()
+        && !href.starts_with('#')
+        && ctx
+            .resolve(href)
+            .is_some_and(|target| target.origin() == url.origin())
+}
 pub(super) fn run(ctx: &Context) -> Vec<Value> {
     let mut about = links_matching(ctx, "eeat/about-page.ts", "ABOUT_PATTERNS", true);
     if about.is_empty() {
         for e in ctx.select("nav a,header a,[role=navigation] a") {
             let href = e.value().attr("href").unwrap_or("");
             let t = text(e);
-            if t.to_lowercase().contains("about") || href.to_lowercase().contains("/about") {
+            if internal_about_destination(ctx, href)
+                && (t.to_lowercase().contains("about") || href.to_lowercase().contains("/about"))
+            {
                 about.push(json!({"href":href,"text":t,"location":"navigation"}))
             }
         }
@@ -271,7 +281,11 @@ fn contact(ctx: &Context) -> Value {
     }
 }
 fn shallow_walk(v: &Value, fun: &mut impl FnMut(&Value)) {
-    if v.is_object() {
+    if let Some(items) = v.as_array() {
+        for item in items {
+            shallow_walk(item, fun);
+        }
+    } else if v.is_object() {
         fun(v);
         if let Some(g) = v["@graph"].as_array() {
             for n in g {
@@ -866,7 +880,8 @@ fn physical(ctx: &Context) -> Value {
                     "addressCountry",
                 ]
                 .iter()
-                .filter_map(|k| v["address"][*k].as_str())
+                .filter_map(|k| v["address"][*k].as_str().map(str::trim))
+                .filter(|part| !part.is_empty())
                 .collect();
                 if parts.len() >= 2 {
                     addresses.push(
@@ -1173,7 +1188,7 @@ fn nap(ctx: &Context) -> Value {
             id,
             "No structured data on the crawled pages to compare",
             Value::Null,
-            "",
+            "not-applicable",
         );
     }
     let mut groups: Vec<(String, String, HashSet<String>, HashSet<String>)> = vec![];
@@ -1187,7 +1202,7 @@ fn nap(ctx: &Context) -> Value {
         let Some(name) = i.data["name"].as_str() else {
             continue;
         };
-        let key = re("[^a-z0-9]+")
+        let key = re(r"[^\p{L}\p{N}\p{M}\u{200c}\u{200d}]+")
             .replace_all(&name.to_lowercase(), " ")
             .trim()
             .to_owned();
@@ -1202,11 +1217,13 @@ fn nap(ctx: &Context) -> Value {
         };
         groups[idx].1 = name.to_owned();
         if let Some(phone) = i.data["telephone"].as_str() {
-            let p = re(r"\D").replace_all(phone, "").to_string();
-            if !p.is_empty() {
-                groups[idx]
-                    .2
-                    .insert(p[p.len().saturating_sub(10)..].to_owned());
+            let digits = re(r"\D").replace_all(phone, "");
+            if !digits.is_empty() {
+                let normalized = digits
+                    .strip_prefix('1')
+                    .filter(|suffix| suffix.chars().count() == 10)
+                    .unwrap_or(&digits);
+                groups[idx].2.insert(normalized.to_owned());
             }
         }
         let address = &i.data["address"];
@@ -1225,7 +1242,7 @@ fn nap(ctx: &Context) -> Value {
             .collect::<Vec<_>>()
             .join(", ")
         };
-        let a = re("[^a-z0-9]+")
+        let a = re(r"[^\p{L}\p{N}\p{M}\u{200c}\u{200d}]+")
             .replace_all(&address.to_lowercase(), " ")
             .trim()
             .to_owned();
@@ -1293,7 +1310,7 @@ fn cookie(ctx: &Context) -> Value {
     }
     for e in ctx.select("button,a,[role=button]") {
         let t = text(e);
-        if first_match(&pats["buttons"], &t).is_some() {
+        if re("(?i)\\bcookies?\\b").is_match(&t) && first_match(&pats["buttons"], &t).is_some() {
             detected.push(format!("Button: \"{}...\"", truncate(&t, 30)))
         }
     }

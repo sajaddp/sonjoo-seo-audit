@@ -1,0 +1,3064 @@
+{
+  "version": 1,
+  "category": "js",
+  "contracts": [
+    {
+      "rule_id": "js-rendered-title",
+      "behavior": "Require a non-blank title in the document after JavaScript runs.",
+      "page_types": "HTML pages",
+      "prerequisites": "Successful Chromium document collection for measured outcomes.",
+      "kinds": [
+        "objective",
+        "conditional"
+      ],
+      "sources": [
+        {
+          "url": "https://developers.google.com/search/docs/crawling-indexing/javascript/javascript-seo-basics",
+          "section": "Search renderer indexing and metadata",
+          "reviewed": "2026-11-26",
+          "basis": "recommendation"
+        }
+      ],
+      "evidence": "Rendered title value; null for missing or blank.",
+      "required_modes": [
+        "browser",
+        "context"
+      ],
+      "binary_defect_statuses": [
+        "fail"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "fail"
+          ]
+        },
+        "boundary": {
+          "outcomes": [
+            "fail",
+            "pass"
+          ]
+        },
+        "not-applicable": {
+          "exemption": "The document title is meaningful for any successfully rendered HTML document."
+        },
+        "unavailable": {
+          "outcomes": [
+            "not-measured"
+          ]
+        }
+      },
+      "review": {
+        "content_digest": "a963fc5cb4fbe6231d88d1e069e8d85e15a3066c804b0a09878b1018f3eab661",
+        "reviewer": "Technical contract reviewer",
+        "date": "2026-11-26",
+        "note": "The HTML Document.title definition matches the namespace, MathML and foreignObject controls. Actual Chromium execution covers title removal and restoration, and missing collection is explicit.",
+        "case_ids": [
+          "js-rendered-title.foreign-object-html-title",
+          "js-rendered-title.javascript-erases-field",
+          "js-rendered-title.mathml-title-is-not-document-title",
+          "js-rendered-title.render-disabled",
+          "js-rendered-title.rendered-field-present",
+          "js-rendered-title.title-control",
+          "js-rendered-title.title-removed",
+          "js-rendered-title.title-restored"
+        ]
+      }
+    },
+    {
+      "rule_id": "js-rendered-description",
+      "behavior": "Require a non-blank meta description in the document after JavaScript runs.",
+      "page_types": "HTML pages",
+      "prerequisites": "Successful Chromium document collection for measured outcomes.",
+      "kinds": [
+        "objective",
+        "conditional"
+      ],
+      "sources": [
+        {
+          "url": "https://developers.google.com/search/docs/crawling-indexing/javascript/javascript-seo-basics",
+          "section": "Search renderer indexing and metadata",
+          "reviewed": "2026-11-26",
+          "basis": "recommendation"
+        }
+      ],
+      "evidence": "Rendered meta description value; null for missing or blank.",
+      "required_modes": [
+        "browser",
+        "context"
+      ],
+      "binary_defect_statuses": [
+        "fail"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "fail"
+          ]
+        },
+        "boundary": {
+          "exemption": "This contract tests a discrete attribute, structure or signal; there is no numeric cutoff."
+        },
+        "not-applicable": {
+          "exemption": "An absent description is itself the metadata signal this policy evaluates on successfully rendered HTML."
+        },
+        "unavailable": {
+          "outcomes": [
+            "not-measured"
+          ]
+        }
+      },
+      "review": {
+        "content_digest": "a3ff697e53788592d7f461bab5ca3b8d033b7639faebd33cb6a20e34e17ffa1d",
+        "reviewer": "Technical contract reviewer",
+        "date": "2026-11-26",
+        "note": "The controlled DOM mutation only removes the description metadata. Its rendered content remains separately asserted and disabled collection remains unmeasured.",
+        "case_ids": [
+          "js-rendered-description.javascript-erases-field",
+          "js-rendered-description.render-disabled",
+          "js-rendered-description.rendered-field-present"
+        ]
+      }
+    },
+    {
+      "rule_id": "js-rendered-h1",
+      "behavior": "Require a non-blank H1 in the document after JavaScript runs.",
+      "page_types": "HTML pages",
+      "prerequisites": "Successful Chromium document collection for measured outcomes.",
+      "kinds": [
+        "objective",
+        "conditional"
+      ],
+      "sources": [
+        {
+          "url": "https://developers.google.com/search/docs/crawling-indexing/javascript/javascript-seo-basics",
+          "section": "Search renderer indexing and metadata",
+          "reviewed": "2026-11-26",
+          "basis": "recommendation"
+        }
+      ],
+      "evidence": "Rendered H1 value; null for missing or blank.",
+      "required_modes": [
+        "browser",
+        "context"
+      ],
+      "binary_defect_statuses": [
+        "fail"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "fail"
+          ]
+        },
+        "boundary": {
+          "exemption": "This contract tests a discrete attribute, structure or signal; there is no numeric cutoff."
+        },
+        "not-applicable": {
+          "exemption": "An absent primary heading is itself the signal on successfully rendered HTML."
+        },
+        "unavailable": {
+          "outcomes": [
+            "not-measured"
+          ]
+        }
+      },
+      "review": {
+        "content_digest": "c797e1cf7061d9db0671f2eb69a9fbf669ab35ea360730316c7dc722971988cf",
+        "reviewer": "Technical contract reviewer",
+        "date": "2026-11-26",
+        "note": "The static and JavaScript-mutated heading controls use an ordinary HTML heading. This is rendered DOM presence evidence without a claim about indexing or heading accessibility.",
+        "case_ids": [
+          "js-rendered-h1.javascript-erases-field",
+          "js-rendered-h1.render-disabled",
+          "js-rendered-h1.rendered-field-present"
+        ]
+      }
+    },
+    {
+      "rule_id": "js-rendered-canonical",
+      "behavior": "Require a non-blank canonical reference in the document after JavaScript runs.",
+      "page_types": "HTML pages",
+      "prerequisites": "Successful Chromium document collection for measured outcomes.",
+      "kinds": [
+        "objective",
+        "conditional"
+      ],
+      "sources": [
+        {
+          "url": "https://developers.google.com/search/docs/crawling-indexing/javascript/javascript-seo-basics",
+          "section": "Search renderer indexing and metadata",
+          "reviewed": "2026-11-26",
+          "basis": "recommendation"
+        }
+      ],
+      "evidence": "Rendered canonical reference value; null for missing or blank.",
+      "required_modes": [
+        "browser",
+        "context"
+      ],
+      "binary_defect_statuses": [
+        "fail"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "fail"
+          ]
+        },
+        "boundary": {
+          "exemption": "This contract tests a discrete attribute, structure or signal; there is no numeric cutoff."
+        },
+        "not-applicable": {
+          "exemption": "An absent canonical annotation is itself the signal on successfully rendered HTML."
+        },
+        "unavailable": {
+          "outcomes": [
+            "not-measured"
+          ]
+        }
+      },
+      "review": {
+        "content_digest": "6baf4d7b93748b4a0c3566ec319899328b948b5b13afba7cf94909c5b538a93a",
+        "reviewer": "Technical contract reviewer",
+        "date": "2026-11-26",
+        "note": "The HTML annotation must survive rendering under the cited JavaScript SEO guidance. The browser cases distinguish a missing declaration from an unavailable DOM.",
+        "case_ids": [
+          "js-rendered-canonical.javascript-erases-field",
+          "js-rendered-canonical.render-disabled",
+          "js-rendered-canonical.rendered-field-present"
+        ]
+      }
+    },
+    {
+      "rule_id": "js-canonical-mismatch",
+      "behavior": "Compare the document's canonical reference before and after JavaScript; report a change without making a claim about indexing.",
+      "page_types": "HTML pages",
+      "prerequisites": "Raw HTML and a successfully collected Chromium document.",
+      "kinds": [
+        "heuristic",
+        "conditional"
+      ],
+      "sources": [
+        {
+          "url": "https://developers.google.com/search/docs/crawling-indexing/javascript/javascript-seo-basics",
+          "section": "Use unique titles and descriptions; Inject canonical link tags",
+          "reviewed": "2026-11-26",
+          "basis": "recommendation"
+        }
+      ],
+      "evidence": "Before and after values for canonical reference.",
+      "required_modes": [
+        "browser",
+        "context"
+      ],
+      "policy": "Sonjoo reports changes to canonical reference as fail; equal fields pass.",
+      "binary_defect_statuses": [
+        "fail"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "fail"
+          ]
+        },
+        "boundary": {
+          "exemption": "This contract tests a discrete attribute, structure or signal; there is no numeric cutoff."
+        },
+        "not-applicable": {
+          "exemption": "Two successfully observed snapshots always have comparable annotation states, including absence."
+        },
+        "unavailable": {
+          "outcomes": [
+            "not-measured"
+          ]
+        }
+      },
+      "review": {
+        "content_digest": "24bb54ad9bc4d386a24cd2822c75c7adb22a318751949645ed1b845528c62a3a",
+        "reviewer": "Technical contract reviewer",
+        "date": "2026-11-26",
+        "note": "The control has the same source and rendered declaration, while changing only the canonical test path creates two distinct target URLs. The cases do not infer Google canonical selection.",
+        "case_ids": [
+          "js-canonical-mismatch.field-stable",
+          "js-canonical-mismatch.javascript-changes-field",
+          "js-canonical-mismatch.render-disabled"
+        ]
+      }
+    },
+    {
+      "rule_id": "js-title-modified",
+      "behavior": "Compare the document's title before and after JavaScript; report a change without making a claim about indexing.",
+      "page_types": "HTML pages",
+      "prerequisites": "Raw HTML and a successfully collected Chromium document.",
+      "kinds": [
+        "heuristic",
+        "conditional"
+      ],
+      "sources": [
+        {
+          "url": "https://developers.google.com/search/docs/crawling-indexing/javascript/javascript-seo-basics",
+          "section": "Use unique titles and descriptions; Inject canonical link tags",
+          "reviewed": "2026-11-26",
+          "basis": "recommendation"
+        }
+      ],
+      "evidence": "Before and after values for title.",
+      "required_modes": [
+        "browser",
+        "context"
+      ],
+      "policy": "Sonjoo reports changes to title as warn; equal fields pass.",
+      "binary_defect_statuses": [
+        "warn"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "warn"
+          ]
+        },
+        "boundary": {
+          "outcomes": [
+            "warn"
+          ]
+        },
+        "not-applicable": {
+          "exemption": "Mutual absence is a comparison state for two successfully observed HTML snapshots."
+        },
+        "unavailable": {
+          "outcomes": [
+            "not-measured"
+          ]
+        }
+      },
+      "review": {
+        "content_digest": "7d6f0182791bbd1ed24f986c71bdc9c5f18ea4747c4e5324d821abf8d1f3fe5e",
+        "reviewer": "Technical contract reviewer",
+        "date": "2026-11-26",
+        "note": "The source/rendered fixture changes its document title independently of other metadata. The namespace edge case establishes which title is an HTML document title.",
+        "case_ids": [
+          "js-title-modified.field-stable",
+          "js-title-modified.javascript-changes-field",
+          "js-title-modified.mathml-title-is-not-a-fallback",
+          "js-title-modified.render-disabled"
+        ]
+      }
+    },
+    {
+      "rule_id": "js-description-modified",
+      "behavior": "Compare the document's meta description before and after JavaScript; report a change without making a claim about indexing.",
+      "page_types": "HTML pages",
+      "prerequisites": "Raw HTML and a successfully collected Chromium document.",
+      "kinds": [
+        "heuristic",
+        "conditional"
+      ],
+      "sources": [
+        {
+          "url": "https://developers.google.com/search/docs/crawling-indexing/javascript/javascript-seo-basics",
+          "section": "Use unique titles and descriptions; Inject canonical link tags",
+          "reviewed": "2026-11-26",
+          "basis": "recommendation"
+        }
+      ],
+      "evidence": "Before and after values for meta description.",
+      "required_modes": [
+        "browser",
+        "context"
+      ],
+      "policy": "Sonjoo reports changes to meta description as warn; equal fields pass.",
+      "binary_defect_statuses": [
+        "warn"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "warn"
+          ]
+        },
+        "boundary": {
+          "exemption": "This contract tests a discrete attribute, structure or signal; there is no numeric cutoff."
+        },
+        "not-applicable": {
+          "exemption": "Mutual absence is a comparison state for two successfully observed HTML snapshots."
+        },
+        "unavailable": {
+          "outcomes": [
+            "not-measured"
+          ]
+        }
+      },
+      "review": {
+        "content_digest": "717e9b1b88449d6d852737a80b97b3ed7867f176f66bc852a8dfdb30f6103f0b",
+        "reviewer": "Technical contract reviewer",
+        "date": "2026-11-26",
+        "note": "Browser controls leave the description alone or substitute an explicit different string. Assertions preserve both source and rendered values.",
+        "case_ids": [
+          "js-description-modified.field-stable",
+          "js-description-modified.javascript-changes-field",
+          "js-description-modified.render-disabled"
+        ]
+      }
+    },
+    {
+      "rule_id": "js-h1-modified",
+      "behavior": "Compare the document's H1 before and after JavaScript; report a change without making a claim about indexing.",
+      "page_types": "HTML pages",
+      "prerequisites": "Raw HTML and a successfully collected Chromium document.",
+      "kinds": [
+        "heuristic",
+        "conditional"
+      ],
+      "sources": [
+        {
+          "url": "https://developers.google.com/search/docs/crawling-indexing/javascript/javascript-seo-basics",
+          "section": "Use unique titles and descriptions; Inject canonical link tags",
+          "reviewed": "2026-11-26",
+          "basis": "recommendation"
+        }
+      ],
+      "evidence": "Before and after values for H1.",
+      "required_modes": [
+        "browser",
+        "context"
+      ],
+      "policy": "Sonjoo reports changes to H1 as warn; equal fields pass.",
+      "binary_defect_statuses": [
+        "warn"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "warn"
+          ]
+        },
+        "boundary": {
+          "exemption": "This contract tests a discrete attribute, structure or signal; there is no numeric cutoff."
+        },
+        "not-applicable": {
+          "exemption": "Mutual absence is a comparison state for two successfully observed HTML snapshots."
+        },
+        "unavailable": {
+          "outcomes": [
+            "not-measured"
+          ]
+        }
+      },
+      "review": {
+        "content_digest": "67b8385d26fedb87f48c0a518a1b7880f329e895e27e366695d54992141a8a1b",
+        "reviewer": "Technical contract reviewer",
+        "date": "2026-11-26",
+        "note": "The control and mutation verify first-heading text in both snapshots, including an explicit different rendered heading and an unavailable-render branch.",
+        "case_ids": [
+          "js-h1-modified.field-stable",
+          "js-h1-modified.javascript-changes-field",
+          "js-h1-modified.render-disabled"
+        ]
+      }
+    },
+    {
+      "rule_id": "js-noindex-mismatch",
+      "behavior": "Detect a change in the effective Googlebot noindex or nofollow directive between the source HTML and rendered document.",
+      "page_types": "HTML pages",
+      "prerequisites": "Raw HTML and a successfully collected Chromium document.",
+      "kinds": [
+        "objective",
+        "conditional"
+      ],
+      "sources": [
+        {
+          "url": "https://developers.google.com/search/docs/crawling-indexing/robots-meta-tag",
+          "section": "Valid indexing and serving rules ('none' means noindex, nofollow)",
+          "reviewed": "2026-11-26",
+          "basis": "requirement"
+        }
+      ],
+      "evidence": "Both directive booleans for both documents.",
+      "required_modes": [
+        "browser",
+        "context"
+      ],
+      "binary_defect_statuses": [
+        "fail"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "fail"
+          ]
+        },
+        "boundary": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "not-applicable": {
+          "exemption": "A successfully rendered HTML pair with no directives establishes an unrestricted comparison state."
+        },
+        "unavailable": {
+          "outcomes": [
+            "not-measured"
+          ]
+        }
+      },
+      "review": {
+        "content_digest": "e91185dd876ba8efe3a61e5f4e53335e332e0a668fb97fd3a93551c3224c3453",
+        "reviewer": "Technical contract reviewer",
+        "date": "2026-11-26",
+        "note": "The Google robots documentation defines none as noindex plus nofollow. Browser cases distinguish exact directives, lookalike tokens and a directive argument of none.",
+        "case_ids": [
+          "js-noindex-mismatch.googlebot-none-injected",
+          "js-noindex-mismatch.image-preview-argument-is-not-none-directive",
+          "js-noindex-mismatch.render-disabled",
+          "js-noindex-mismatch.stable-index-directives",
+          "js-noindex-mismatch.unknown-token-is-not-a-directive"
+        ]
+      }
+    },
+    {
+      "rule_id": "js-rendered-content",
+      "behavior": "Flag material dependence on JavaScript to populate readable text.",
+      "page_types": "HTML pages",
+      "prerequisites": "Raw HTML and a successfully collected Chromium document.",
+      "kinds": [
+        "heuristic",
+        "conditional"
+      ],
+      "sources": [
+        {
+          "url": "https://developers.google.com/search/docs/crawling-indexing/javascript/javascript-seo-basics",
+          "section": "Understand how Google processes JavaScript",
+          "reviewed": "2026-11-26",
+          "basis": "observation"
+        }
+      ],
+      "evidence": "Source and rendered text lengths.",
+      "required_modes": [
+        "browser",
+        "context"
+      ],
+      "policy": "Use UTF-16 text lengths. Fail when source is under 100 and rendered text exceeds 500; otherwise warn when rendered text exceeds three times source text.",
+      "binary_defect_statuses": [
+        "warn",
+        "fail"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "fail"
+          ]
+        },
+        "boundary": {
+          "outcomes": [
+            "fail",
+            "pass",
+            "warn"
+          ]
+        },
+        "not-applicable": {
+          "exemption": "Any pair of successfully observed documents supplies raw and rendered text counts, including zero."
+        },
+        "unavailable": {
+          "outcomes": [
+            "not-measured"
+          ]
+        }
+      },
+      "review": {
+        "content_digest": "b298d58ac1bac4512727f8ef9d00e151c4bb7bf368e0ba5eca36afe0e393d45e",
+        "reviewer": "Technical contract reviewer",
+        "date": "2026-11-26",
+        "note": "The script constructs a known client-rendered shell case. Explicit length and ratio inputs bracket 100, 500 and three times the source, with browser collection independently asserted.",
+        "case_ids": [
+          "js-rendered-content.hydration-populates-empty-shell",
+          "js-rendered-content.render-disabled",
+          "js-rendered-content.source-100-rendered-299",
+          "js-rendered-content.source-100-rendered-300",
+          "js-rendered-content.source-100-rendered-301",
+          "js-rendered-content.source-100-rendered-501",
+          "js-rendered-content.source-101-rendered-501",
+          "js-rendered-content.source-99-rendered-500",
+          "js-rendered-content.source-99-rendered-501",
+          "js-rendered-content.source-has-page-copy"
+        ]
+      }
+    },
+    {
+      "rule_id": "js-rendered-links",
+      "behavior": "Flag a page whose JavaScript adds most of its anchor elements.",
+      "page_types": "HTML pages",
+      "prerequisites": "Raw HTML and a successfully collected Chromium document.",
+      "kinds": [
+        "heuristic",
+        "conditional"
+      ],
+      "sources": [
+        {
+          "url": "https://developers.google.com/search/docs/crawling-indexing/links-crawlable",
+          "section": "Use crawlable link markup",
+          "reviewed": "2026-11-26",
+          "basis": "recommendation"
+        }
+      ],
+      "evidence": "Source and rendered anchor counts and number added.",
+      "required_modes": [
+        "browser",
+        "context"
+      ],
+      "policy": "Warn only when more than ten anchors were added and the total more than doubles.",
+      "binary_defect_statuses": [
+        "warn"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "warn"
+          ]
+        },
+        "boundary": {
+          "outcomes": [
+            "pass",
+            "warn"
+          ]
+        },
+        "not-applicable": {
+          "exemption": "Any pair of successfully observed documents supplies counts of href-bearing anchors, including zero."
+        },
+        "unavailable": {
+          "outcomes": [
+            "not-measured"
+          ]
+        }
+      },
+      "review": {
+        "content_digest": "ea0675d6672fb792a67b6fb58fa8a82676f2b09053eaa3cde479aea55afbbb1b",
+        "reviewer": "Technical contract reviewer",
+        "date": "2026-11-26",
+        "note": "Observed source and rendered href-bearing anchor counts independently verify the editor-defined added-link and ratio thresholds. This observable count does not establish crawler discovery.",
+        "case_ids": [
+          "js-rendered-links.navigation-injected-by-javascript",
+          "js-rendered-links.render-disabled",
+          "js-rendered-links.source-0-rendered-10",
+          "js-rendered-links.source-0-rendered-11",
+          "js-rendered-links.source-0-rendered-9",
+          "js-rendered-links.source-12-rendered-23",
+          "js-rendered-links.source-12-rendered-24",
+          "js-rendered-links.source-12-rendered-25",
+          "js-rendered-links.source-has-navigation"
+        ]
+      }
+    },
+    {
+      "rule_id": "js-blocked-resources",
+      "behavior": "Detect same-origin script URLs disallowed by the effective Googlebot robots.txt rules.",
+      "page_types": "HTML pages",
+      "prerequisites": "The fetched robots.txt policy can be evaluated for local script URLs.",
+      "kinds": [
+        "objective",
+        "conditional"
+      ],
+      "sources": [
+        {
+          "url": "https://www.rfc-editor.org/rfc/rfc9309#section-2.2.2",
+          "section": "Allow and Disallow matching and precedence",
+          "reviewed": "2026-11-26",
+          "basis": "requirement"
+        }
+      ],
+      "evidence": "Blocked URLs or number of candidate scripts.",
+      "required_modes": [
+        "http",
+        "context"
+      ],
+      "binary_defect_statuses": [
+        "warn"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "warn"
+          ]
+        },
+        "boundary": {
+          "exemption": "This contract tests a discrete attribute, structure or signal; there is no numeric cutoff."
+        },
+        "not-applicable": {
+          "outcomes": [
+            "not-measured"
+          ]
+        },
+        "unavailable": {
+          "outcomes": [
+            "not-measured"
+          ]
+        }
+      },
+      "review": {
+        "content_digest": "c4af3ed349f6b65ea0cd64e3ea8113abaff78ffdeea2e7c2caab5b76cb87cc43",
+        "reviewer": "Technical contract reviewer",
+        "date": "2026-11-26",
+        "note": "The local HTTP cases exercise the actual Googlebot robots group and longer Allow precedence without downloading the blocked script. No applicable script and missing policy are separate.",
+        "case_ids": [
+          "js-blocked-resources.googlebot-group",
+          "js-blocked-resources.missing-robots-evidence",
+          "js-blocked-resources.script-is-absent",
+          "js-blocked-resources.specific-allow"
+        ]
+      }
+    },
+    {
+      "rule_id": "js-ssr-check",
+      "behavior": "Identify an effectively empty application shell in source HTML.",
+      "page_types": "HTML pages",
+      "prerequisites": "HTML must be available.",
+      "kinds": [
+        "heuristic"
+      ],
+      "sources": [
+        {
+          "url": "https://developers.google.com/search/docs/crawling-indexing/javascript/javascript-seo-basics",
+          "section": "Use server-side rendering or prerendering",
+          "reviewed": "2026-11-26",
+          "basis": "recommendation"
+        }
+      ],
+      "evidence": "Source text length and detected framework root selector.",
+      "required_modes": [
+        "context"
+      ],
+      "policy": "An application root with fewer than 50 UTF-16 units and at most two child elements is an empty-root signal. Fail below 200 source units; warn below 500 with an empty root or a noscript dependency message.",
+      "binary_defect_statuses": [
+        "warn",
+        "fail"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "fail"
+          ]
+        },
+        "boundary": {
+          "outcomes": [
+            "fail",
+            "pass",
+            "warn"
+          ]
+        },
+        "not-applicable": {
+          "exemption": "The absence of a known application root is an ordinary negative signal on any supplied HTML document."
+        },
+        "unavailable": {
+          "exemption": "The rule evaluates the supplied document or response directly and does not depend on a separate evidence collector."
+        }
+      },
+      "review": {
+        "content_digest": "0883124cd5f1943623a5d3bf1a8d88238a2c6b8e83b6347c074be66705bcf02a",
+        "reviewer": "Technical contract reviewer",
+        "date": "2026-11-26",
+        "note": "Source-only controls isolate known app roots, body and root text lengths, and child counts. They check editorial thresholds without attempting to infer which framework a site uses.",
+        "case_ids": [
+          "js-ssr-check.control",
+          "js-ssr-check.root-child-count-1",
+          "js-ssr-check.root-child-count-2",
+          "js-ssr-check.root-child-count-3",
+          "js-ssr-check.root-text-units-49",
+          "js-ssr-check.root-text-units-50",
+          "js-ssr-check.root-text-units-51",
+          "js-ssr-check.source-length-199",
+          "js-ssr-check.source-length-200",
+          "js-ssr-check.source-length-201",
+          "js-ssr-check.source-length-499",
+          "js-ssr-check.source-length-500",
+          "js-ssr-check.source-length-501",
+          "js-ssr-check.violation"
+        ]
+      }
+    },
+    {
+      "rule_id": "js-console-errors",
+      "behavior": "Distinguish an uncaught JavaScript exception from a console error diagnostic.",
+      "page_types": "HTML pages",
+      "prerequisites": "Successful Chromium diagnostic collection.",
+      "kinds": [
+        "heuristic",
+        "conditional"
+      ],
+      "sources": [
+        {
+          "url": "https://html.spec.whatwg.org/multipage/webappapis.html#runtime-script-errors",
+          "section": "Runtime script errors",
+          "reviewed": "2026-11-26",
+          "basis": "observation"
+        }
+      ],
+      "evidence": "Exception and error counts and text.",
+      "required_modes": [
+        "browser",
+        "context"
+      ],
+      "policy": "Sonjoo fails on uncaught exceptions, warns on explicit console errors, and ignores browser noise that is not an application error.",
+      "binary_defect_statuses": [
+        "warn",
+        "fail"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "fail",
+            "warn"
+          ]
+        },
+        "boundary": {
+          "exemption": "This contract tests a discrete attribute, structure or signal; there is no numeric cutoff."
+        },
+        "not-applicable": {
+          "exemption": "A successful runtime observation with no diagnostics is the ordinary healthy case."
+        },
+        "unavailable": {
+          "outcomes": [
+            "not-measured"
+          ]
+        }
+      },
+      "review": {
+        "content_digest": "0aa22bf73a8660aba9cf9cd6997ccde67cdb2311c9caaaad122e68186f4d5847",
+        "reviewer": "Technical contract reviewer",
+        "date": "2026-11-26",
+        "note": "Actual Chromium distinguishes an uncaught exception from a console message and a clean runtime. Evidence asserts the diagnostic count and text and disabled collection is unmeasured.",
+        "case_ids": [
+          "js-console-errors.clean-runtime",
+          "js-console-errors.console-error",
+          "js-console-errors.render-disabled",
+          "js-console-errors.uncaught-error"
+        ]
+      }
+    },
+    {
+      "rule_id": "js-failed-requests",
+      "behavior": "Report browser-observed failed requests and distinguish indexing-critical assets.",
+      "page_types": "HTML pages",
+      "prerequisites": "Successful Chromium network diagnostic collection.",
+      "kinds": [
+        "heuristic",
+        "conditional"
+      ],
+      "sources": [
+        {
+          "url": "https://developers.google.com/search/docs/crawling-indexing/javascript/javascript-seo-basics",
+          "section": "Understand how Google processes JavaScript",
+          "reviewed": "2026-11-26",
+          "basis": "observation"
+        }
+      ],
+      "evidence": "Failed and critical resource counts, grouped by observed type.",
+      "required_modes": [
+        "browser",
+        "context"
+      ],
+      "policy": "Document, script, stylesheet, fetch, or XHR failures make the finding fail. Non-critical asset failures warn.",
+      "binary_defect_statuses": [
+        "warn",
+        "fail"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "fail",
+            "warn"
+          ]
+        },
+        "boundary": {
+          "exemption": "This contract tests a discrete attribute, structure or signal; there is no numeric cutoff."
+        },
+        "not-applicable": {
+          "exemption": "A successful browser observation with no failed resources is the ordinary healthy case."
+        },
+        "unavailable": {
+          "outcomes": [
+            "not-measured"
+          ]
+        }
+      },
+      "review": {
+        "content_digest": "2057d1639926a9a4c2a096b1d82c4e88cb1cf48634cf39c18e9b646fd39722d9",
+        "reviewer": "Technical contract reviewer",
+        "date": "2026-11-26",
+        "note": "Actual browser requests distinguish an image error from an indexing-critical script error. The local server provides explicit responses and requested paths are confirmed.",
+        "case_ids": [
+          "js-failed-requests.image-request-404",
+          "js-failed-requests.render-disabled",
+          "js-failed-requests.script-request-404",
+          "js-failed-requests.unbroken-requests"
+        ]
+      }
+    },
+    {
+      "rule_id": "js-document-write",
+      "behavior": "Detect source patterns resembling inline calls to document.write or document.writeln in script code.",
+      "page_types": "HTML pages",
+      "prerequisites": "HTML must be available.",
+      "kinds": [
+        "heuristic"
+      ],
+      "sources": [
+        {
+          "url": "https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#document.write()",
+          "section": "Document write discouraged because of idiosyncratic behavior",
+          "reviewed": "2026-11-26",
+          "basis": "recommendation"
+        }
+      ],
+      "evidence": "Count and a short snippet from the script.",
+      "required_modes": [
+        "context"
+      ],
+      "policy": "Sonjoo warns on lexical matches in inline scripts without proving execution or parser blocking. JavaScript strings and comments can produce candidates for review. Declarative data blocks are excluded.",
+      "binary_defect_statuses": [
+        "warn"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "warn"
+          ]
+        },
+        "boundary": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "not-applicable": {
+          "exemption": "The absence of inline scripts is a negative finding in an otherwise inspectable HTML source."
+        },
+        "unavailable": {
+          "exemption": "The rule evaluates the supplied document or response directly and does not depend on a separate evidence collector."
+        }
+      },
+      "review": {
+        "content_digest": "a3e84fed60c81e7b52c63d8604e573f01446e6f9ff08f8ecbadd368169b87c06",
+        "reviewer": "Technical contract reviewer",
+        "date": "2026-11-26",
+        "note": "The source-level controls distinguish legacy parser-blocking calls from benign DOM construction and inert quoted text. The warning describes possible impact without requiring runtime execution.",
+        "case_ids": [
+          "js-document-write.append-instead-of-write",
+          "js-document-write.both-legacy-methods",
+          "js-document-write.json-ld-is-not-executable-script"
+        ]
+      }
+    },
+    {
+      "rule_id": "js-ajax-crawling-scheme",
+      "behavior": "Report legacy hashbang URLs or the AJAX crawling fragment directive as an advisory.",
+      "page_types": "HTML pages",
+      "prerequisites": "HTML must be available.",
+      "kinds": [
+        "objective",
+        "advisory"
+      ],
+      "sources": [
+        {
+          "url": "https://developers.google.com/search/blog/2015/10/deprecating-our-ajax-crawling-scheme",
+          "section": "Deprecation of the AJAX crawling scheme",
+          "reviewed": "2026-11-26",
+          "basis": "observation"
+        }
+      ],
+      "evidence": "Observable fragment directive or affected local hashbang link.",
+      "required_modes": [
+        "context"
+      ],
+      "intents": {
+        "healthy": {
+          "exemption": "An observed deprecated signal or a missing prerequisite is the only meaningful state for this check."
+        },
+        "defect": {
+          "outcomes": [
+            "fail"
+          ]
+        },
+        "boundary": {
+          "exemption": "This contract tests a discrete attribute, structure or signal; there is no numeric cutoff."
+        },
+        "not-applicable": {
+          "outcomes": [
+            "not-measured"
+          ]
+        },
+        "unavailable": {
+          "exemption": "The rule evaluates the supplied document or response directly and does not depend on a separate evidence collector."
+        }
+      },
+      "review": {
+        "content_digest": "0a57f360c39e0db0d370457fa82fee0e3ac13ceb5c1695fdcd546f99591c3a02",
+        "reviewer": "Technical contract reviewer",
+        "date": "2026-11-26",
+        "note": "Google deprecation guidance supports the fragment and internal hashbang signals. Modern navigation is explicitly outside applicability and the deprecated finding is advisory.",
+        "case_ids": [
+          "js-ajax-crawling-scheme.legacy-fragment-meta",
+          "js-ajax-crawling-scheme.legacy-hashbang-link",
+          "js-ajax-crawling-scheme.modern-navigation"
+        ]
+      }
+    }
+  ],
+  "fixtures": {
+    "shipping-control": {
+      "route": "/",
+      "routes": {
+        "/": {
+          "body": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Shipping guide</title><meta name=\"description\" content=\"Parcel collection and delivery\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><link rel=\"canonical\" href=\"/guide\"><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"WebPage\",\"name\":\"Shipping guide\"}</script><style>nav a,body>a { display:inline-block; min-width:32px; min-height:26px; margin:4px; }</style></head><body><a href=\"#content\">Skip to content</a><header><nav aria-label=\"Primary\"><a href=\"/delivery\">Delivery times</a></nav></header><main id=\"content\"><h1>Shipping guide</h1><p id=\"copy\">parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel</p><nav id=\"links\" aria-label=\"Topics\"><a href=\"/topic/0\">Topic 0</a><a href=\"/topic/1\">Topic 1</a><a href=\"/topic/2\">Topic 2</a><a href=\"/topic/3\">Topic 3</a><a href=\"/topic/4\">Topic 4</a><a href=\"/topic/5\">Topic 5</a><a href=\"/topic/6\">Topic 6</a><a href=\"/topic/7\">Topic 7</a><a href=\"/topic/8\">Topic 8</a><a href=\"/topic/9\">Topic 9</a></nav><button type=\"button\" style=\"width:60px;height:44px\">Check delivery</button></main><footer>Shipping assistance</footer></body></html>",
+          "headers": [
+            [
+              "Content-Type",
+              "text/html; charset=utf-8"
+            ]
+          ]
+        },
+        "/favicon.ico": {
+          "status": 204
+        }
+      }
+    },
+    "removed-metadata": {
+      "route": "/",
+      "routes": {
+        "/": {
+          "body": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Shipping guide</title><meta name=\"description\" content=\"Parcel collection and delivery\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><link rel=\"canonical\" href=\"/guide\"><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"WebPage\",\"name\":\"Shipping guide\"}</script><style>nav a,body>a { display:inline-block; min-width:32px; min-height:26px; margin:4px; }</style></head><body><a href=\"#content\">Skip to content</a><header><nav aria-label=\"Primary\"><a href=\"/delivery\">Delivery times</a></nav></header><main id=\"content\"><h1>Shipping guide</h1><p id=\"copy\">parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel</p><nav id=\"links\" aria-label=\"Topics\"><a href=\"/topic/0\">Topic 0</a><a href=\"/topic/1\">Topic 1</a><a href=\"/topic/2\">Topic 2</a><a href=\"/topic/3\">Topic 3</a><a href=\"/topic/4\">Topic 4</a><a href=\"/topic/5\">Topic 5</a><a href=\"/topic/6\">Topic 6</a><a href=\"/topic/7\">Topic 7</a><a href=\"/topic/8\">Topic 8</a><a href=\"/topic/9\">Topic 9</a></nav><button type=\"button\" style=\"width:60px;height:44px\">Check delivery</button></main><footer>Shipping assistance</footer><script>\ndocument.querySelector(\"title\").remove();\ndocument.querySelector('[name=\"description\"]').setAttribute('content', '   ');\ndocument.querySelector('h1').textContent='';\ndocument.querySelector('[rel=\"canonical\"]').remove();\n</script></body></html>",
+          "headers": [
+            [
+              "Content-Type",
+              "text/html; charset=utf-8"
+            ]
+          ]
+        },
+        "/favicon.ico": {
+          "status": 204
+        }
+      }
+    },
+    "modified-metadata": {
+      "route": "/",
+      "routes": {
+        "/": {
+          "body": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Shipping guide</title><meta name=\"description\" content=\"Parcel collection and delivery\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><link rel=\"canonical\" href=\"/guide\"><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"WebPage\",\"name\":\"Shipping guide\"}</script><style>nav a,body>a { display:inline-block; min-width:32px; min-height:26px; margin:4px; }</style></head><body><a href=\"#content\">Skip to content</a><header><nav aria-label=\"Primary\"><a href=\"/delivery\">Delivery times</a></nav></header><main id=\"content\"><h1>Shipping guide</h1><p id=\"copy\">parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel</p><nav id=\"links\" aria-label=\"Topics\"><a href=\"/topic/0\">Topic 0</a><a href=\"/topic/1\">Topic 1</a><a href=\"/topic/2\">Topic 2</a><a href=\"/topic/3\">Topic 3</a><a href=\"/topic/4\">Topic 4</a><a href=\"/topic/5\">Topic 5</a><a href=\"/topic/6\">Topic 6</a><a href=\"/topic/7\">Topic 7</a><a href=\"/topic/8\">Topic 8</a><a href=\"/topic/9\">Topic 9</a></nav><button type=\"button\" style=\"width:60px;height:44px\">Check delivery</button></main><footer>Shipping assistance</footer><script>\ndocument.title = 'Rendered guide';\ndocument.querySelector('[name=\"description\"]').content = 'Rendered description';\ndocument.querySelector('h1').textContent = 'Rendered heading';\ndocument.querySelector('[rel=\"canonical\"]').href='/wrong';\nconst robots = document.createElement('meta');\nrobots.name = 'googlebot';\nrobots.content = 'none';\ndocument.head.append(robots);\n</script></body></html>",
+          "headers": [
+            [
+              "Content-Type",
+              "text/html; charset=utf-8"
+            ]
+          ]
+        },
+        "/favicon.ico": {
+          "status": 204
+        }
+      }
+    },
+    "unexpected-directive-token": {
+      "route": "/",
+      "routes": {
+        "/": {
+          "body": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Shipping guide</title><meta name=\"description\" content=\"Parcel collection and delivery\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><link rel=\"canonical\" href=\"/guide\"><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"WebPage\",\"name\":\"Shipping guide\"}</script><style>nav a,body>a { display:inline-block; min-width:32px; min-height:26px; margin:4px; }</style><meta name=\"robots\" content=\"x-noindex\"></head><body><a href=\"#content\">Skip to content</a><header><nav aria-label=\"Primary\"><a href=\"/delivery\">Delivery times</a></nav></header><main id=\"content\"><h1>Shipping guide</h1><p id=\"copy\">parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel</p><nav id=\"links\" aria-label=\"Topics\"><a href=\"/topic/0\">Topic 0</a><a href=\"/topic/1\">Topic 1</a><a href=\"/topic/2\">Topic 2</a><a href=\"/topic/3\">Topic 3</a><a href=\"/topic/4\">Topic 4</a><a href=\"/topic/5\">Topic 5</a><a href=\"/topic/6\">Topic 6</a><a href=\"/topic/7\">Topic 7</a><a href=\"/topic/8\">Topic 8</a><a href=\"/topic/9\">Topic 9</a></nav><button type=\"button\" style=\"width:60px;height:44px\">Check delivery</button></main><footer>Shipping assistance</footer>\n<script>document.querySelector('[name=\"robots\"]').content='follow';</script></body></html>",
+          "headers": [
+            [
+              "Content-Type",
+              "text/html; charset=utf-8"
+            ]
+          ]
+        },
+        "/favicon.ico": {
+          "status": 204
+        }
+      }
+    },
+    "hydration-shell": {
+      "route": "/",
+      "routes": {
+        "/": {
+          "body": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Shipping guide</title><meta name=\"description\" content=\"Parcel collection and delivery\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><link rel=\"canonical\" href=\"/guide\"><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"WebPage\",\"name\":\"Shipping guide\"}</script><style>nav a,body>a { display:inline-block; min-width:32px; min-height:26px; margin:4px; }</style></head><body><main><div id=\"app\"></div></main><script>\nconst root = document.querySelector('#app');\nroot.textContent = 'parcel '.repeat(100).trim();\nfor (let i=0; i<11; i++) {\n  const link = document.createElement('a');\n  link.href = '/topic/' + i;\n  link.textContent = 'x';\n  root.append(link);\n}\n</script></body></html>",
+          "headers": [
+            [
+              "Content-Type",
+              "text/html; charset=utf-8"
+            ]
+          ]
+        },
+        "/favicon.ico": {
+          "status": 204
+        }
+      }
+    },
+    "diagnostics": {
+      "route": "/",
+      "routes": {
+        "/": {
+          "body": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Shipping guide</title><meta name=\"description\" content=\"Parcel collection and delivery\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><link rel=\"canonical\" href=\"/guide\"><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"WebPage\",\"name\":\"Shipping guide\"}</script><style>nav a,body>a { display:inline-block; min-width:32px; min-height:26px; margin:4px; }</style></head><body><a href=\"#content\">Skip to content</a><header><nav aria-label=\"Primary\"><a href=\"/delivery\">Delivery times</a></nav></header><main id=\"content\"><h1>Shipping guide</h1><p id=\"copy\">parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel</p><nav id=\"links\" aria-label=\"Topics\"><a href=\"/topic/0\">Topic 0</a><a href=\"/topic/1\">Topic 1</a><a href=\"/topic/2\">Topic 2</a><a href=\"/topic/3\">Topic 3</a><a href=\"/topic/4\">Topic 4</a><a href=\"/topic/5\">Topic 5</a><a href=\"/topic/6\">Topic 6</a><a href=\"/topic/7\">Topic 7</a><a href=\"/topic/8\">Topic 8</a><a href=\"/topic/9\">Topic 9</a></nav><button type=\"button\" style=\"width:60px;height:44px\">Check delivery</button></main><footer>Shipping assistance</footer><script>console.error('Shipping fixture message');\nthrow new Error('Shipping fixture exception');</script><script src=\"/absent.js\"></script></body></html>",
+          "headers": [
+            [
+              "Content-Type",
+              "text/html; charset=utf-8"
+            ]
+          ]
+        },
+        "/favicon.ico": {
+          "status": 204
+        },
+        "/absent.js": {
+          "status": 404,
+          "headers": [
+            [
+              "Content-Type",
+              "application/javascript"
+            ]
+          ],
+          "body": ""
+        }
+      }
+    },
+    "console-only": {
+      "route": "/",
+      "routes": {
+        "/": {
+          "body": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Shipping guide</title><meta name=\"description\" content=\"Parcel collection and delivery\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><link rel=\"canonical\" href=\"/guide\"><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"WebPage\",\"name\":\"Shipping guide\"}</script><style>nav a,body>a { display:inline-block; min-width:32px; min-height:26px; margin:4px; }</style></head><body><a href=\"#content\">Skip to content</a><header><nav aria-label=\"Primary\"><a href=\"/delivery\">Delivery times</a></nav></header><main id=\"content\"><h1>Shipping guide</h1><p id=\"copy\">parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel</p><nav id=\"links\" aria-label=\"Topics\"><a href=\"/topic/0\">Topic 0</a><a href=\"/topic/1\">Topic 1</a><a href=\"/topic/2\">Topic 2</a><a href=\"/topic/3\">Topic 3</a><a href=\"/topic/4\">Topic 4</a><a href=\"/topic/5\">Topic 5</a><a href=\"/topic/6\">Topic 6</a><a href=\"/topic/7\">Topic 7</a><a href=\"/topic/8\">Topic 8</a><a href=\"/topic/9\">Topic 9</a></nav><button type=\"button\" style=\"width:60px;height:44px\">Check delivery</button></main><footer>Shipping assistance</footer><script>console.error('Shipping fixture message')</script></body></html>",
+          "headers": [
+            [
+              "Content-Type",
+              "text/html; charset=utf-8"
+            ]
+          ]
+        },
+        "/favicon.ico": {
+          "status": 204
+        }
+      }
+    },
+    "non-critical-404": {
+      "route": "/",
+      "routes": {
+        "/": {
+          "body": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Shipping guide</title><meta name=\"description\" content=\"Parcel collection and delivery\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><link rel=\"canonical\" href=\"/guide\"><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"WebPage\",\"name\":\"Shipping guide\"}</script><style>nav a,body>a { display:inline-block; min-width:32px; min-height:26px; margin:4px; }</style></head><body><a href=\"#content\">Skip to content</a><header><nav aria-label=\"Primary\"><a href=\"/delivery\">Delivery times</a></nav></header><main id=\"content\"><h1>Shipping guide</h1><p id=\"copy\">parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel</p><nav id=\"links\" aria-label=\"Topics\"><a href=\"/topic/0\">Topic 0</a><a href=\"/topic/1\">Topic 1</a><a href=\"/topic/2\">Topic 2</a><a href=\"/topic/3\">Topic 3</a><a href=\"/topic/4\">Topic 4</a><a href=\"/topic/5\">Topic 5</a><a href=\"/topic/6\">Topic 6</a><a href=\"/topic/7\">Topic 7</a><a href=\"/topic/8\">Topic 8</a><a href=\"/topic/9\">Topic 9</a></nav><button type=\"button\" style=\"width:60px;height:44px\">Check delivery</button></main><footer>Shipping assistance</footer><img src=\"/absent.png\" alt=\"Package\"></body></html>",
+          "headers": [
+            [
+              "Content-Type",
+              "text/html; charset=utf-8"
+            ]
+          ]
+        },
+        "/favicon.ico": {
+          "status": 204
+        },
+        "/absent.png": {
+          "status": 404,
+          "headers": [
+            [
+              "Content-Type",
+              "image/png"
+            ]
+          ],
+          "body": ""
+        }
+      }
+    },
+    "title-only-mutation": {
+      "route": "/",
+      "routes": {
+        "/": {
+          "body": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Shipping guide</title><meta name=\"description\" content=\"Parcel collection and delivery\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><link rel=\"canonical\" href=\"/guide\"><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"WebPage\",\"name\":\"Shipping guide\"}</script><style>nav a,body>a { display:inline-block; min-width:32px; min-height:26px; margin:4px; }</style></head><body><a href=\"#content\">Skip to content</a><header><nav aria-label=\"Primary\"><a href=\"/delivery\">Delivery times</a></nav></header><main id=\"content\"><h1>Shipping guide</h1><p id=\"copy\">parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel parcel</p><nav id=\"links\" aria-label=\"Topics\"><a href=\"/topic/0\">Topic 0</a><a href=\"/topic/1\">Topic 1</a><a href=\"/topic/2\">Topic 2</a><a href=\"/topic/3\">Topic 3</a><a href=\"/topic/4\">Topic 4</a><a href=\"/topic/5\">Topic 5</a><a href=\"/topic/6\">Topic 6</a><a href=\"/topic/7\">Topic 7</a><a href=\"/topic/8\">Topic 8</a><a href=\"/topic/9\">Topic 9</a></nav><button type=\"button\" style=\"width:60px;height:44px\">Check delivery</button></main><footer>Shipping assistance</footer><script>document.querySelector('title').remove()</script></body></html>",
+          "headers": [
+            [
+              "Content-Type",
+              "text/html; charset=utf-8"
+            ]
+          ]
+        },
+        "/favicon.ico": {
+          "status": 204
+        }
+      }
+    },
+    "render-disabled-c303d2": {
+      "html": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Shipping guide</title><meta name=\"description\" content=\"Parcel collection and delivery\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><link rel=\"canonical\" href=\"/guide\"><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"WebPage\",\"name\":\"Shipping guide\"}</script><style>nav a,body>a { display:inline-block; min-width:32px; min-height:26px; margin:4px; }</style></head><body><main>Shipping guide</main></body></html>"
+    },
+    "only-mathml-title-remains": {
+      "routes": {
+        "/": {
+          "body": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Shipping</title></head><body><main><math><title>Formula name</title></math><h1>Shipping</h1><script>document.querySelector(\"head title\").remove();</script></main></body></html>"
+        },
+        "/favicon.ico": {
+          "status": 204
+        }
+      }
+    },
+    "html-title-under-foreign-object": {
+      "routes": {
+        "/": {
+          "body": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"></head><body><main><svg><foreignObject><title>Embedded HTML title</title></foreignObject></svg><h1>Shipping</h1></main></body></html>"
+        },
+        "/favicon.ico": {
+          "status": 204
+        }
+      }
+    },
+    "image-preview-argument-only": {
+      "routes": {
+        "/": {
+          "body": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Shipping</title><meta name=\"robots\" content=\"max-image-preview: none\"></head><body><main><h1>Shipping</h1><script>document.head.querySelector(\"[name=robots]\").content=\"max-image-preview: standard\";</script></main></body></html>"
+        },
+        "/favicon.ico": {
+          "status": 204
+        }
+      }
+    }
+  },
+  "cases": [
+    {
+      "case_id": "js-rendered-title.rendered-field-present",
+      "rule_id": "js-rendered-title",
+      "intent": "healthy",
+      "scenario": "Rendered field present.",
+      "mode": "browser",
+      "prerequisites": "Successful Chromium document collection for measured outcomes.",
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/renderedTitle": "Shipping guide"
+        }
+      },
+      "fixture": "shipping-control",
+      "options": {
+        "mobile": false,
+        "simulate_interaction": false
+      }
+    },
+    {
+      "case_id": "js-rendered-title.javascript-erases-field",
+      "rule_id": "js-rendered-title",
+      "intent": "defect",
+      "scenario": "Javascript erases field.",
+      "mode": "browser",
+      "prerequisites": "Successful Chromium document collection for measured outcomes.",
+      "expected": {
+        "status": "fail",
+        "advisory": false,
+        "evidence": {
+          "/details/renderedTitle": null
+        },
+        "message_contains": "rendered DOM"
+      },
+      "fixture": "removed-metadata",
+      "options": {
+        "mobile": false,
+        "simulate_interaction": false
+      }
+    },
+    {
+      "case_id": "js-rendered-title.render-disabled",
+      "rule_id": "js-rendered-title",
+      "intent": "unavailable",
+      "scenario": "Render disabled.",
+      "mode": "context",
+      "prerequisites": "Rendering is disabled.",
+      "expected": {
+        "status": "not-measured",
+        "advisory": false,
+        "evidence": {
+          "/details/pageUrl": "{{url}}"
+        },
+        "reason": "needs-render"
+      },
+      "fixture": "render-disabled-c303d2"
+    },
+    {
+      "case_id": "js-rendered-description.rendered-field-present",
+      "rule_id": "js-rendered-description",
+      "intent": "healthy",
+      "scenario": "Rendered field present.",
+      "mode": "browser",
+      "prerequisites": "Successful Chromium document collection for measured outcomes.",
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/renderedDescription": "Parcel collection and delivery"
+        }
+      },
+      "fixture": "shipping-control",
+      "options": {
+        "mobile": false,
+        "simulate_interaction": false
+      }
+    },
+    {
+      "case_id": "js-rendered-description.javascript-erases-field",
+      "rule_id": "js-rendered-description",
+      "intent": "defect",
+      "scenario": "Javascript erases field.",
+      "mode": "browser",
+      "prerequisites": "Successful Chromium document collection for measured outcomes.",
+      "expected": {
+        "status": "fail",
+        "advisory": false,
+        "evidence": {
+          "/details/renderedDescription": null
+        },
+        "message_contains": "rendered DOM"
+      },
+      "fixture": "removed-metadata",
+      "options": {
+        "mobile": false,
+        "simulate_interaction": false
+      }
+    },
+    {
+      "case_id": "js-rendered-description.render-disabled",
+      "rule_id": "js-rendered-description",
+      "intent": "unavailable",
+      "scenario": "Render disabled.",
+      "mode": "context",
+      "prerequisites": "Rendering is disabled.",
+      "expected": {
+        "status": "not-measured",
+        "advisory": false,
+        "evidence": {
+          "/details/pageUrl": "{{url}}"
+        },
+        "reason": "needs-render"
+      },
+      "fixture": "render-disabled-c303d2"
+    },
+    {
+      "case_id": "js-rendered-h1.rendered-field-present",
+      "rule_id": "js-rendered-h1",
+      "intent": "healthy",
+      "scenario": "Rendered field present.",
+      "mode": "browser",
+      "prerequisites": "Successful Chromium document collection for measured outcomes.",
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/renderedH1": "Shipping guide"
+        }
+      },
+      "fixture": "shipping-control",
+      "options": {
+        "mobile": false,
+        "simulate_interaction": false
+      }
+    },
+    {
+      "case_id": "js-rendered-h1.javascript-erases-field",
+      "rule_id": "js-rendered-h1",
+      "intent": "defect",
+      "scenario": "Javascript erases field.",
+      "mode": "browser",
+      "prerequisites": "Successful Chromium document collection for measured outcomes.",
+      "expected": {
+        "status": "fail",
+        "advisory": false,
+        "evidence": {
+          "/details/renderedH1": null
+        },
+        "message_contains": "rendered DOM"
+      },
+      "fixture": "removed-metadata",
+      "options": {
+        "mobile": false,
+        "simulate_interaction": false
+      }
+    },
+    {
+      "case_id": "js-rendered-h1.render-disabled",
+      "rule_id": "js-rendered-h1",
+      "intent": "unavailable",
+      "scenario": "Render disabled.",
+      "mode": "context",
+      "prerequisites": "Rendering is disabled.",
+      "expected": {
+        "status": "not-measured",
+        "advisory": false,
+        "evidence": {
+          "/details/pageUrl": "{{url}}"
+        },
+        "reason": "needs-render"
+      },
+      "fixture": "render-disabled-c303d2"
+    },
+    {
+      "case_id": "js-rendered-canonical.rendered-field-present",
+      "rule_id": "js-rendered-canonical",
+      "intent": "healthy",
+      "scenario": "Rendered field present.",
+      "mode": "browser",
+      "prerequisites": "Successful Chromium document collection for measured outcomes.",
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/renderedCanonical": "/guide"
+        }
+      },
+      "fixture": "shipping-control",
+      "options": {
+        "mobile": false,
+        "simulate_interaction": false
+      }
+    },
+    {
+      "case_id": "js-rendered-canonical.javascript-erases-field",
+      "rule_id": "js-rendered-canonical",
+      "intent": "defect",
+      "scenario": "Javascript erases field.",
+      "mode": "browser",
+      "prerequisites": "Successful Chromium document collection for measured outcomes.",
+      "expected": {
+        "status": "fail",
+        "advisory": false,
+        "evidence": {
+          "/details/renderedCanonical": null
+        },
+        "message_contains": "rendered DOM"
+      },
+      "fixture": "removed-metadata",
+      "options": {
+        "mobile": false,
+        "simulate_interaction": false
+      }
+    },
+    {
+      "case_id": "js-rendered-canonical.render-disabled",
+      "rule_id": "js-rendered-canonical",
+      "intent": "unavailable",
+      "scenario": "Render disabled.",
+      "mode": "context",
+      "prerequisites": "Rendering is disabled.",
+      "expected": {
+        "status": "not-measured",
+        "advisory": false,
+        "evidence": {
+          "/details/pageUrl": "{{url}}"
+        },
+        "reason": "needs-render"
+      },
+      "fixture": "render-disabled-c303d2"
+    },
+    {
+      "case_id": "js-canonical-mismatch.field-stable",
+      "rule_id": "js-canonical-mismatch",
+      "intent": "healthy",
+      "scenario": "Field stable.",
+      "mode": "browser",
+      "prerequisites": "Raw HTML and a successfully collected Chromium document.",
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/rawCanonical": "/guide",
+          "/details/renderedCanonical": "/guide"
+        }
+      },
+      "fixture": "shipping-control",
+      "options": {
+        "mobile": false,
+        "simulate_interaction": false
+      }
+    },
+    {
+      "case_id": "js-canonical-mismatch.javascript-changes-field",
+      "rule_id": "js-canonical-mismatch",
+      "intent": "defect",
+      "scenario": "Javascript changes field.",
+      "mode": "browser",
+      "prerequisites": "Raw HTML and a successfully collected Chromium document.",
+      "expected": {
+        "status": "fail",
+        "advisory": false,
+        "evidence": {
+          "/details/rawCanonical": "/guide",
+          "/details/renderedCanonical": "/wrong"
+        }
+      },
+      "fixture": "modified-metadata",
+      "options": {
+        "mobile": false,
+        "simulate_interaction": false
+      }
+    },
+    {
+      "case_id": "js-canonical-mismatch.render-disabled",
+      "rule_id": "js-canonical-mismatch",
+      "intent": "unavailable",
+      "scenario": "Render disabled.",
+      "mode": "context",
+      "prerequisites": "Rendering is disabled.",
+      "expected": {
+        "status": "not-measured",
+        "advisory": false,
+        "evidence": {
+          "/details/pageUrl": "{{url}}"
+        },
+        "reason": "needs-render"
+      },
+      "fixture": "render-disabled-c303d2"
+    },
+    {
+      "case_id": "js-title-modified.field-stable",
+      "rule_id": "js-title-modified",
+      "intent": "healthy",
+      "scenario": "Field stable.",
+      "mode": "browser",
+      "prerequisites": "Raw HTML and a successfully collected Chromium document.",
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/rawTitle": "Shipping guide",
+          "/details/renderedTitle": "Shipping guide"
+        }
+      },
+      "fixture": "shipping-control",
+      "options": {
+        "mobile": false,
+        "simulate_interaction": false
+      }
+    },
+    {
+      "case_id": "js-title-modified.javascript-changes-field",
+      "rule_id": "js-title-modified",
+      "intent": "defect",
+      "scenario": "Javascript changes field.",
+      "mode": "browser",
+      "prerequisites": "Raw HTML and a successfully collected Chromium document.",
+      "expected": {
+        "status": "warn",
+        "advisory": false,
+        "evidence": {
+          "/details/rawTitle": "Shipping guide",
+          "/details/renderedTitle": "Rendered guide"
+        }
+      },
+      "fixture": "modified-metadata",
+      "options": {
+        "mobile": false,
+        "simulate_interaction": false
+      }
+    },
+    {
+      "case_id": "js-title-modified.render-disabled",
+      "rule_id": "js-title-modified",
+      "intent": "unavailable",
+      "scenario": "Render disabled.",
+      "mode": "context",
+      "prerequisites": "Rendering is disabled.",
+      "expected": {
+        "status": "not-measured",
+        "advisory": false,
+        "evidence": {
+          "/details/pageUrl": "{{url}}"
+        },
+        "reason": "needs-render"
+      },
+      "fixture": "render-disabled-c303d2"
+    },
+    {
+      "case_id": "js-description-modified.field-stable",
+      "rule_id": "js-description-modified",
+      "intent": "healthy",
+      "scenario": "Field stable.",
+      "mode": "browser",
+      "prerequisites": "Raw HTML and a successfully collected Chromium document.",
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/rawDescription": "Parcel collection and delivery",
+          "/details/renderedDescription": "Parcel collection and delivery"
+        }
+      },
+      "fixture": "shipping-control",
+      "options": {
+        "mobile": false,
+        "simulate_interaction": false
+      }
+    },
+    {
+      "case_id": "js-description-modified.javascript-changes-field",
+      "rule_id": "js-description-modified",
+      "intent": "defect",
+      "scenario": "Javascript changes field.",
+      "mode": "browser",
+      "prerequisites": "Raw HTML and a successfully collected Chromium document.",
+      "expected": {
+        "status": "warn",
+        "advisory": false,
+        "evidence": {
+          "/details/rawDescription": "Parcel collection and delivery",
+          "/details/renderedDescription": "Rendered description"
+        }
+      },
+      "fixture": "modified-metadata",
+      "options": {
+        "mobile": false,
+        "simulate_interaction": false
+      }
+    },
+    {
+      "case_id": "js-description-modified.render-disabled",
+      "rule_id": "js-description-modified",
+      "intent": "unavailable",
+      "scenario": "Render disabled.",
+      "mode": "context",
+      "prerequisites": "Rendering is disabled.",
+      "expected": {
+        "status": "not-measured",
+        "advisory": false,
+        "evidence": {
+          "/details/pageUrl": "{{url}}"
+        },
+        "reason": "needs-render"
+      },
+      "fixture": "render-disabled-c303d2"
+    },
+    {
+      "case_id": "js-h1-modified.field-stable",
+      "rule_id": "js-h1-modified",
+      "intent": "healthy",
+      "scenario": "Field stable.",
+      "mode": "browser",
+      "prerequisites": "Raw HTML and a successfully collected Chromium document.",
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/rawH1": "Shipping guide",
+          "/details/renderedH1": "Shipping guide"
+        }
+      },
+      "fixture": "shipping-control",
+      "options": {
+        "mobile": false,
+        "simulate_interaction": false
+      }
+    },
+    {
+      "case_id": "js-h1-modified.javascript-changes-field",
+      "rule_id": "js-h1-modified",
+      "intent": "defect",
+      "scenario": "Javascript changes field.",
+      "mode": "browser",
+      "prerequisites": "Raw HTML and a successfully collected Chromium document.",
+      "expected": {
+        "status": "warn",
+        "advisory": false,
+        "evidence": {
+          "/details/rawH1": "Shipping guide",
+          "/details/renderedH1": "Rendered heading"
+        }
+      },
+      "fixture": "modified-metadata",
+      "options": {
+        "mobile": false,
+        "simulate_interaction": false
+      }
+    },
+    {
+      "case_id": "js-h1-modified.render-disabled",
+      "rule_id": "js-h1-modified",
+      "intent": "unavailable",
+      "scenario": "Render disabled.",
+      "mode": "context",
+      "prerequisites": "Rendering is disabled.",
+      "expected": {
+        "status": "not-measured",
+        "advisory": false,
+        "evidence": {
+          "/details/pageUrl": "{{url}}"
+        },
+        "reason": "needs-render"
+      },
+      "fixture": "render-disabled-c303d2"
+    },
+    {
+      "case_id": "js-noindex-mismatch.stable-index-directives",
+      "rule_id": "js-noindex-mismatch",
+      "intent": "healthy",
+      "scenario": "Stable index directives.",
+      "mode": "browser",
+      "prerequisites": "Raw HTML and a successfully collected Chromium document.",
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/rawHasNoindex": false,
+          "/details/renderedHasNoindex": false,
+          "/details/rawHasNofollow": false,
+          "/details/renderedHasNofollow": false
+        }
+      },
+      "fixture": "shipping-control",
+      "options": {
+        "mobile": false,
+        "simulate_interaction": false
+      }
+    },
+    {
+      "case_id": "js-noindex-mismatch.googlebot-none-injected",
+      "rule_id": "js-noindex-mismatch",
+      "intent": "defect",
+      "scenario": "Googlebot none injected.",
+      "mode": "browser",
+      "prerequisites": "Raw HTML and a successfully collected Chromium document.",
+      "expected": {
+        "status": "fail",
+        "advisory": false,
+        "evidence": {
+          "/details/rawHasNoindex": false,
+          "/details/renderedHasNoindex": true,
+          "/details/rawHasNofollow": false,
+          "/details/renderedHasNofollow": true
+        }
+      },
+      "fixture": "modified-metadata",
+      "options": {
+        "mobile": false,
+        "simulate_interaction": false
+      }
+    },
+    {
+      "case_id": "js-noindex-mismatch.unknown-token-is-not-a-directive",
+      "rule_id": "js-noindex-mismatch",
+      "intent": "boundary",
+      "scenario": "Unknown token is not a directive.",
+      "mode": "browser",
+      "prerequisites": "Raw HTML and a successfully collected Chromium document.",
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/rawHasNoindex": false,
+          "/details/renderedHasNoindex": false
+        }
+      },
+      "fixture": "unexpected-directive-token",
+      "options": {
+        "mobile": false,
+        "simulate_interaction": false
+      }
+    },
+    {
+      "case_id": "js-noindex-mismatch.render-disabled",
+      "rule_id": "js-noindex-mismatch",
+      "intent": "unavailable",
+      "scenario": "Render disabled.",
+      "mode": "context",
+      "prerequisites": "Rendering is disabled.",
+      "expected": {
+        "status": "not-measured",
+        "advisory": false,
+        "evidence": {
+          "/details/pageUrl": "{{url}}"
+        },
+        "reason": "needs-render"
+      },
+      "fixture": "render-disabled-c303d2"
+    },
+    {
+      "case_id": "js-rendered-content.source-has-page-copy",
+      "rule_id": "js-rendered-content",
+      "intent": "healthy",
+      "scenario": "Source has page copy.",
+      "mode": "browser",
+      "prerequisites": "Raw HTML and a successfully collected Chromium document.",
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/pageUrl": "{{url}}"
+        },
+        "numeric_evidence": {
+          "/details/rawContentLength": {
+            "min": 700
+          }
+        }
+      },
+      "fixture": "shipping-control",
+      "options": {
+        "mobile": false,
+        "simulate_interaction": false
+      }
+    },
+    {
+      "case_id": "js-rendered-content.hydration-populates-empty-shell",
+      "rule_id": "js-rendered-content",
+      "intent": "defect",
+      "scenario": "Hydration populates empty shell.",
+      "mode": "browser",
+      "prerequisites": "Raw HTML and a successfully collected Chromium document.",
+      "expected": {
+        "status": "fail",
+        "advisory": false,
+        "evidence": {
+          "/details/rawContentLength": 0,
+          "/details/ratio": "N/A"
+        },
+        "numeric_evidence": {
+          "/details/renderedContentLength": {
+            "min": 500
+          }
+        }
+      },
+      "fixture": "hydration-shell",
+      "options": {
+        "mobile": false,
+        "simulate_interaction": false
+      }
+    },
+    {
+      "case_id": "js-rendered-content.source-99-rendered-500",
+      "rule_id": "js-rendered-content",
+      "intent": "boundary",
+      "scenario": "Source 99 rendered 500.",
+      "mode": "context",
+      "prerequisites": "Raw HTML and a successfully collected Chromium document.",
+      "expected": {
+        "status": "warn",
+        "advisory": false,
+        "evidence": {
+          "/details/rawContentLength": 99,
+          "/details/renderedContentLength": 500
+        }
+      },
+      "input": {
+        "html": "<main>AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA</main>",
+        "rendered_html": "<main>AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA</main>"
+      }
+    },
+    {
+      "case_id": "js-rendered-content.source-99-rendered-501",
+      "rule_id": "js-rendered-content",
+      "intent": "boundary",
+      "scenario": "Source 99 rendered 501.",
+      "mode": "context",
+      "prerequisites": "Raw HTML and a successfully collected Chromium document.",
+      "expected": {
+        "status": "fail",
+        "advisory": false,
+        "evidence": {
+          "/details/rawContentLength": 99,
+          "/details/renderedContentLength": 501
+        }
+      },
+      "input": {
+        "html": "<main>AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA</main>",
+        "rendered_html": "<main>AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA</main>"
+      }
+    },
+    {
+      "case_id": "js-rendered-content.source-100-rendered-501",
+      "rule_id": "js-rendered-content",
+      "intent": "boundary",
+      "scenario": "Source 100 rendered 501.",
+      "mode": "context",
+      "prerequisites": "Raw HTML and a successfully collected Chromium document.",
+      "expected": {
+        "status": "warn",
+        "advisory": false,
+        "evidence": {
+          "/details/rawContentLength": 100,
+          "/details/renderedContentLength": 501
+        }
+      },
+      "input": {
+        "html": "<main>AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA</main>",
+        "rendered_html": "<main>AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA</main>"
+      }
+    },
+    {
+      "case_id": "js-rendered-content.source-101-rendered-501",
+      "rule_id": "js-rendered-content",
+      "intent": "boundary",
+      "scenario": "Source 101 rendered 501.",
+      "mode": "context",
+      "prerequisites": "Raw HTML and a successfully collected Chromium document.",
+      "expected": {
+        "status": "warn",
+        "advisory": false,
+        "evidence": {
+          "/details/rawContentLength": 101,
+          "/details/renderedContentLength": 501
+        }
+      },
+      "input": {
+        "html": "<main>AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA</main>",
+        "rendered_html": "<main>AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA</main>"
+      }
+    },
+    {
+      "case_id": "js-rendered-content.source-100-rendered-299",
+      "rule_id": "js-rendered-content",
+      "intent": "boundary",
+      "scenario": "Source 100 rendered 299.",
+      "mode": "context",
+      "prerequisites": "Raw HTML and a successfully collected Chromium document.",
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/rawContentLength": 100,
+          "/details/renderedContentLength": 299
+        }
+      },
+      "input": {
+        "html": "<main>AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA</main>",
+        "rendered_html": "<main>AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA</main>"
+      }
+    },
+    {
+      "case_id": "js-rendered-content.source-100-rendered-300",
+      "rule_id": "js-rendered-content",
+      "intent": "boundary",
+      "scenario": "Source 100 rendered 300.",
+      "mode": "context",
+      "prerequisites": "Raw HTML and a successfully collected Chromium document.",
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/rawContentLength": 100,
+          "/details/renderedContentLength": 300
+        }
+      },
+      "input": {
+        "html": "<main>AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA</main>",
+        "rendered_html": "<main>AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA</main>"
+      }
+    },
+    {
+      "case_id": "js-rendered-content.source-100-rendered-301",
+      "rule_id": "js-rendered-content",
+      "intent": "boundary",
+      "scenario": "Source 100 rendered 301.",
+      "mode": "context",
+      "prerequisites": "Raw HTML and a successfully collected Chromium document.",
+      "expected": {
+        "status": "warn",
+        "advisory": false,
+        "evidence": {
+          "/details/rawContentLength": 100,
+          "/details/renderedContentLength": 301
+        }
+      },
+      "input": {
+        "html": "<main>AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA</main>",
+        "rendered_html": "<main>AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA</main>"
+      }
+    },
+    {
+      "case_id": "js-rendered-content.render-disabled",
+      "rule_id": "js-rendered-content",
+      "intent": "unavailable",
+      "scenario": "Render disabled.",
+      "mode": "context",
+      "prerequisites": "Rendering is disabled.",
+      "expected": {
+        "status": "not-measured",
+        "advisory": false,
+        "evidence": {
+          "/details/pageUrl": "{{url}}"
+        },
+        "reason": "needs-render"
+      },
+      "fixture": "render-disabled-c303d2"
+    },
+    {
+      "case_id": "js-rendered-links.source-has-navigation",
+      "rule_id": "js-rendered-links",
+      "intent": "healthy",
+      "scenario": "Source has navigation.",
+      "mode": "browser",
+      "prerequisites": "Raw HTML and a successfully collected Chromium document.",
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/rawLinkCount": 12,
+          "/details/renderedLinkCount": 12,
+          "/details/addedByJs": 0
+        }
+      },
+      "fixture": "shipping-control",
+      "options": {
+        "mobile": false,
+        "simulate_interaction": false
+      }
+    },
+    {
+      "case_id": "js-rendered-links.navigation-injected-by-javascript",
+      "rule_id": "js-rendered-links",
+      "intent": "defect",
+      "scenario": "Navigation injected by javascript.",
+      "mode": "browser",
+      "prerequisites": "Raw HTML and a successfully collected Chromium document.",
+      "expected": {
+        "status": "warn",
+        "advisory": false,
+        "evidence": {
+          "/details/rawLinkCount": 0,
+          "/details/renderedLinkCount": 11,
+          "/details/addedByJs": 11
+        }
+      },
+      "fixture": "hydration-shell",
+      "options": {
+        "mobile": false,
+        "simulate_interaction": false
+      }
+    },
+    {
+      "case_id": "js-rendered-links.source-0-rendered-9",
+      "rule_id": "js-rendered-links",
+      "intent": "boundary",
+      "scenario": "Source 0 rendered 9.",
+      "mode": "context",
+      "prerequisites": "Raw HTML and a successfully collected Chromium document.",
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/rawLinkCount": 0,
+          "/details/renderedLinkCount": 9,
+          "/details/addedByJs": 9
+        }
+      },
+      "input": {
+        "html": "<main></main>",
+        "rendered_html": "<main><a href=\"/guide\">Guide</a><a href=\"/guide\">Guide</a><a href=\"/guide\">Guide</a><a href=\"/guide\">Guide</a><a href=\"/guide\">Guide</a><a href=\"/guide\">Guide</a><a href=\"/guide\">Guide</a><a href=\"/guide\">Guide</a><a href=\"/guide\">Guide</a></main>"
+      }
+    },
+    {
+      "case_id": "js-rendered-links.source-0-rendered-10",
+      "rule_id": "js-rendered-links",
+      "intent": "boundary",
+      "scenario": "Source 0 rendered 10.",
+      "mode": "context",
+      "prerequisites": "Raw HTML and a successfully collected Chromium document.",
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/rawLinkCount": 0,
+          "/details/renderedLinkCount": 10,
+          "/details/addedByJs": 10
+        }
+      },
+      "input": {
+        "html": "<main></main>",
+        "rendered_html": "<main><a href=\"/guide\">Guide</a><a href=\"/guide\">Guide</a><a href=\"/guide\">Guide</a><a href=\"/guide\">Guide</a><a href=\"/guide\">Guide</a><a href=\"/guide\">Guide</a><a href=\"/guide\">Guide</a><a href=\"/guide\">Guide</a><a href=\"/guide\">Guide</a><a href=\"/guide\">Guide</a></main>"
+      }
+    },
+    {
+      "case_id": "js-rendered-links.source-0-rendered-11",
+      "rule_id": "js-rendered-links",
+      "intent": "boundary",
+      "scenario": "Source 0 rendered 11.",
+      "mode": "context",
+      "prerequisites": "Raw HTML and a successfully collected Chromium document.",
+      "expected": {
+        "status": "warn",
+        "advisory": false,
+        "evidence": {
+          "/details/rawLinkCount": 0,
+          "/details/renderedLinkCount": 11,
+          "/details/addedByJs": 11
+        }
+      },
+      "input": {
+        "html": "<main></main>",
+        "rendered_html": "<main><a href=\"/guide\">Guide</a><a href=\"/guide\">Guide</a><a href=\"/guide\">Guide</a><a href=\"/guide\">Guide</a><a href=\"/guide\">Guide</a><a href=\"/guide\">Guide</a><a href=\"/guide\">Guide</a><a href=\"/guide\">Guide</a><a href=\"/guide\">Guide</a><a href=\"/guide\">Guide</a><a href=\"/guide\">Guide</a></main>"
+      }
+    },
+    {
+      "case_id": "js-rendered-links.source-12-rendered-23",
+      "rule_id": "js-rendered-links",
+      "intent": "boundary",
+      "scenario": "Source 12 rendered 23.",
+      "mode": "context",
+      "prerequisites": "Raw HTML and a successfully collected Chromium document.",
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/rawLinkCount": 12,
+          "/details/renderedLinkCount": 23,
+          "/details/addedByJs": 11
+        }
+      },
+      "input": {
+        "html": "<main><a href=\"/guide\">Guide</a><a href=\"/guide\">Guide</a><a href=\"/guide\">Guide</a><a href=\"/guide\">Guide</a><a href=\"/guide\">Guide</a><a href=\"/guide\">Guide</a><a href=\"/guide\">Guide</a><a href=\"/guide\">Guide</a><a href=\"/guide\">Guide</a><a href=\"/guide\">Guide</a><a href=\"/guide\">Guide</a><a href=\"/guide\">Guide</a></main>",
+        "rendered_html": "<main><a href=\"/guide\">Guide</a><a href=\"/guide\">Guide</a><a href=\"/guide\">Guide</a><a href=\"/guide\">Guide</a><a href=\"/guide\">Guide</a><a href=\"/guide\">Guide</a><a href=\"/guide\">Guide</a><a href=\"/guide\">Guide</a><a href=\"/guide\">Guide</a><a href=\"/guide\">Guide</a><a href=\"/guide\">Guide</a><a href=\"/guide\">Guide</a><a href=\"/guide\">Guide</a><a href=\"/guide\">Guide</a><a href=\"/guide\">Guide</a><a href=\"/guide\">Guide</a><a href=\"/guide\">Guide</a><a href=\"/guide\">Guide</a><a href=\"/guide\">Guide</a><a href=\"/guide\">Guide</a><a href=\"/guide\">Guide</a><a href=\"/guide\">Guide</a><a href=\"/guide\">Guide</a></main>"
+      }
+    },
+    {
+      "case_id": "js-rendered-links.source-12-rendered-24",
+      "rule_id": "js-rendered-links",
+      "intent": "boundary",
+      "scenario": "Source 12 rendered 24.",
+      "mode": "context",
+      "prerequisites": "Raw HTML and a successfully collected Chromium document.",
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/rawLinkCount": 12,
+          "/details/renderedLinkCount": 24,
+          "/details/addedByJs": 12
+        }
+      },
+      "input": {
+        "html": "<main><a href=\"/guide\">Guide</a><a href=\"/guide\">Guide</a><a href=\"/guide\">Guide</a><a href=\"/guide\">Guide</a><a href=\"/guide\">Guide</a><a href=\"/guide\">Guide</a><a href=\"/guide\">Guide</a><a href=\"/guide\">Guide</a><a href=\"/guide\">Guide</a><a href=\"/guide\">Guide</a><a href=\"/guide\">Guide</a><a href=\"/guide\">Guide</a></main>",
+        "rendered_html": "<main><a href=\"/guide\">Guide</a><a href=\"/guide\">Guide</a><a href=\"/guide\">Guide</a><a href=\"/guide\">Guide</a><a href=\"/guide\">Guide</a><a href=\"/guide\">Guide</a><a href=\"/guide\">Guide</a><a href=\"/guide\">Guide</a><a href=\"/guide\">Guide</a><a href=\"/guide\">Guide</a><a href=\"/guide\">Guide</a><a href=\"/guide\">Guide</a><a href=\"/guide\">Guide</a><a href=\"/guide\">Guide</a><a href=\"/guide\">Guide</a><a href=\"/guide\">Guide</a><a href=\"/guide\">Guide</a><a href=\"/guide\">Guide</a><a href=\"/guide\">Guide</a><a href=\"/guide\">Guide</a><a href=\"/guide\">Guide</a><a href=\"/guide\">Guide</a><a href=\"/guide\">Guide</a><a href=\"/guide\">Guide</a></main>"
+      }
+    },
+    {
+      "case_id": "js-rendered-links.source-12-rendered-25",
+      "rule_id": "js-rendered-links",
+      "intent": "boundary",
+      "scenario": "Source 12 rendered 25.",
+      "mode": "context",
+      "prerequisites": "Raw HTML and a successfully collected Chromium document.",
+      "expected": {
+        "status": "warn",
+        "advisory": false,
+        "evidence": {
+          "/details/rawLinkCount": 12,
+          "/details/renderedLinkCount": 25,
+          "/details/addedByJs": 13
+        }
+      },
+      "input": {
+        "html": "<main><a href=\"/guide\">Guide</a><a href=\"/guide\">Guide</a><a href=\"/guide\">Guide</a><a href=\"/guide\">Guide</a><a href=\"/guide\">Guide</a><a href=\"/guide\">Guide</a><a href=\"/guide\">Guide</a><a href=\"/guide\">Guide</a><a href=\"/guide\">Guide</a><a href=\"/guide\">Guide</a><a href=\"/guide\">Guide</a><a href=\"/guide\">Guide</a></main>",
+        "rendered_html": "<main><a href=\"/guide\">Guide</a><a href=\"/guide\">Guide</a><a href=\"/guide\">Guide</a><a href=\"/guide\">Guide</a><a href=\"/guide\">Guide</a><a href=\"/guide\">Guide</a><a href=\"/guide\">Guide</a><a href=\"/guide\">Guide</a><a href=\"/guide\">Guide</a><a href=\"/guide\">Guide</a><a href=\"/guide\">Guide</a><a href=\"/guide\">Guide</a><a href=\"/guide\">Guide</a><a href=\"/guide\">Guide</a><a href=\"/guide\">Guide</a><a href=\"/guide\">Guide</a><a href=\"/guide\">Guide</a><a href=\"/guide\">Guide</a><a href=\"/guide\">Guide</a><a href=\"/guide\">Guide</a><a href=\"/guide\">Guide</a><a href=\"/guide\">Guide</a><a href=\"/guide\">Guide</a><a href=\"/guide\">Guide</a><a href=\"/guide\">Guide</a></main>"
+      }
+    },
+    {
+      "case_id": "js-rendered-links.render-disabled",
+      "rule_id": "js-rendered-links",
+      "intent": "unavailable",
+      "scenario": "Render disabled.",
+      "mode": "context",
+      "prerequisites": "Rendering is disabled.",
+      "expected": {
+        "status": "not-measured",
+        "advisory": false,
+        "evidence": {
+          "/details/pageUrl": "{{url}}"
+        },
+        "reason": "needs-render"
+      },
+      "fixture": "render-disabled-c303d2"
+    },
+    {
+      "case_id": "js-blocked-resources.specific-allow",
+      "rule_id": "js-blocked-resources",
+      "intent": "healthy",
+      "scenario": "Specific allow.",
+      "mode": "http",
+      "prerequisites": "The fetched robots.txt policy can be evaluated for local script URLs.",
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/totalScripts": 1
+        },
+        "requests": {
+          "/robots.txt": {
+            "min": 1,
+            "max": 1
+          }
+        }
+      },
+      "input": {
+        "route": "/",
+        "routes": {
+          "/": {
+            "body": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Shipping guide</title><meta name=\"description\" content=\"Parcel collection and delivery\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><link rel=\"canonical\" href=\"/guide\"><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"WebPage\",\"name\":\"Shipping guide\"}</script><style>nav a,body>a { display:inline-block; min-width:32px; min-height:26px; margin:4px; }</style></head><body><main><script src=\"/assets/app.js\"></script></main></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html; charset=utf-8"
+              ]
+            ]
+          },
+          "/favicon.ico": {
+            "status": 204
+          },
+          "/robots.txt": {
+            "body": "User-agent: *\nDisallow: /assets/\nAllow: /assets/app.js\n",
+            "headers": [
+              [
+                "Content-Type",
+                "text/plain"
+              ]
+            ]
+          }
+        }
+      }
+    },
+    {
+      "case_id": "js-blocked-resources.googlebot-group",
+      "rule_id": "js-blocked-resources",
+      "intent": "defect",
+      "scenario": "Googlebot group.",
+      "mode": "http",
+      "prerequisites": "The fetched robots.txt policy can be evaluated for local script URLs.",
+      "expected": {
+        "status": "warn",
+        "advisory": false,
+        "evidence": {
+          "/details/blockedScripts": [
+            "/assets/app.js"
+          ]
+        },
+        "requests": {
+          "/robots.txt": {
+            "min": 1,
+            "max": 1
+          }
+        }
+      },
+      "input": {
+        "route": "/",
+        "routes": {
+          "/": {
+            "body": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Shipping guide</title><meta name=\"description\" content=\"Parcel collection and delivery\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><link rel=\"canonical\" href=\"/guide\"><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"WebPage\",\"name\":\"Shipping guide\"}</script><style>nav a,body>a { display:inline-block; min-width:32px; min-height:26px; margin:4px; }</style></head><body><main><script src=\"/assets/app.js\"></script></main></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html; charset=utf-8"
+              ]
+            ]
+          },
+          "/favicon.ico": {
+            "status": 204
+          },
+          "/robots.txt": {
+            "body": "User-agent: *\nAllow: /\n\nUser-agent: Googlebot\nDisallow: /assets/\n",
+            "headers": [
+              [
+                "Content-Type",
+                "text/plain"
+              ]
+            ]
+          }
+        }
+      }
+    },
+    {
+      "case_id": "js-blocked-resources.missing-robots-evidence",
+      "rule_id": "js-blocked-resources",
+      "intent": "unavailable",
+      "scenario": "Missing robots evidence.",
+      "mode": "context",
+      "prerequisites": "The robots policy was not collected.",
+      "expected": {
+        "status": "not-measured",
+        "advisory": false,
+        "evidence": {
+          "/details/pageUrl": "{{url}}"
+        },
+        "reason": "could-not-verify"
+      },
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Shipping guide</title><meta name=\"description\" content=\"Parcel collection and delivery\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><link rel=\"canonical\" href=\"/guide\"><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"WebPage\",\"name\":\"Shipping guide\"}</script><style>nav a,body>a { display:inline-block; min-width:32px; min-height:26px; margin:4px; }</style></head><body><main><script src=\"/assets/app.js\"></script></main></body></html>"
+      }
+    },
+    {
+      "case_id": "js-blocked-resources.script-is-absent",
+      "rule_id": "js-blocked-resources",
+      "intent": "not-applicable",
+      "scenario": "Script is absent.",
+      "mode": "context",
+      "prerequisites": "The fetched robots.txt policy can be evaluated for local script URLs.",
+      "expected": {
+        "status": "not-measured",
+        "advisory": false,
+        "evidence": {
+          "/details/pageUrl": "{{url}}"
+        },
+        "reason": "not-applicable"
+      },
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Shipping guide</title><meta name=\"description\" content=\"Parcel collection and delivery\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><link rel=\"canonical\" href=\"/guide\"><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"WebPage\",\"name\":\"Shipping guide\"}</script><style>nav a,body>a { display:inline-block; min-width:32px; min-height:26px; margin:4px; }</style></head><body><main>Guide</main></body></html>",
+        "robots_txt": "User-agent: *\nDisallow: /\n"
+      }
+    },
+    {
+      "case_id": "js-ssr-check.control",
+      "rule_id": "js-ssr-check",
+      "intent": "healthy",
+      "scenario": "Control.",
+      "mode": "context",
+      "prerequisites": "HTML must be available.",
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/hasEmptyRoot": false
+        }
+      },
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Shipping guide</title><meta name=\"description\" content=\"Parcel collection and delivery\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><link rel=\"canonical\" href=\"/guide\"><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"WebPage\",\"name\":\"Shipping guide\"}</script><style>nav a,body>a { display:inline-block; min-width:32px; min-height:26px; margin:4px; }</style></head><body><main><div id=\"app\"><p>Standalone editorial copy does not need hydration to become visible.</p></div></main></body></html>"
+      }
+    },
+    {
+      "case_id": "js-ssr-check.violation",
+      "rule_id": "js-ssr-check",
+      "intent": "defect",
+      "scenario": "Violation.",
+      "mode": "context",
+      "prerequisites": "HTML must be available.",
+      "expected": {
+        "status": "fail",
+        "advisory": false,
+        "evidence": {
+          "/details/rootSelector": "#app",
+          "/details/bodyTextLength": 0
+        }
+      },
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Shipping guide</title><meta name=\"description\" content=\"Parcel collection and delivery\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><link rel=\"canonical\" href=\"/guide\"><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"WebPage\",\"name\":\"Shipping guide\"}</script><style>nav a,body>a { display:inline-block; min-width:32px; min-height:26px; margin:4px; }</style></head><body><main><div id=\"app\"></div></main></body></html>"
+      }
+    },
+    {
+      "case_id": "js-ssr-check.source-length-199",
+      "rule_id": "js-ssr-check",
+      "intent": "boundary",
+      "scenario": "Source length 199.",
+      "mode": "context",
+      "prerequisites": "HTML must be available.",
+      "expected": {
+        "status": "fail",
+        "advisory": false,
+        "evidence": {
+          "/details/bodyTextLength": 199,
+          "/details/hasEmptyRoot": true
+        }
+      },
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Shipping guide</title><meta name=\"description\" content=\"Parcel collection and delivery\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><link rel=\"canonical\" href=\"/guide\"><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"WebPage\",\"name\":\"Shipping guide\"}</script><style>nav a,body>a { display:inline-block; min-width:32px; min-height:26px; margin:4px; }</style></head><body><main><div id=\"app\"></div>AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA</main></body></html>"
+      }
+    },
+    {
+      "case_id": "js-ssr-check.source-length-200",
+      "rule_id": "js-ssr-check",
+      "intent": "boundary",
+      "scenario": "Source length 200.",
+      "mode": "context",
+      "prerequisites": "HTML must be available.",
+      "expected": {
+        "status": "warn",
+        "advisory": false,
+        "evidence": {
+          "/details/bodyTextLength": 200,
+          "/details/hasEmptyRoot": true
+        }
+      },
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Shipping guide</title><meta name=\"description\" content=\"Parcel collection and delivery\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><link rel=\"canonical\" href=\"/guide\"><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"WebPage\",\"name\":\"Shipping guide\"}</script><style>nav a,body>a { display:inline-block; min-width:32px; min-height:26px; margin:4px; }</style></head><body><main><div id=\"app\"></div>AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA</main></body></html>"
+      }
+    },
+    {
+      "case_id": "js-ssr-check.source-length-201",
+      "rule_id": "js-ssr-check",
+      "intent": "boundary",
+      "scenario": "Source length 201.",
+      "mode": "context",
+      "prerequisites": "HTML must be available.",
+      "expected": {
+        "status": "warn",
+        "advisory": false,
+        "evidence": {
+          "/details/bodyTextLength": 201,
+          "/details/hasEmptyRoot": true
+        }
+      },
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Shipping guide</title><meta name=\"description\" content=\"Parcel collection and delivery\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><link rel=\"canonical\" href=\"/guide\"><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"WebPage\",\"name\":\"Shipping guide\"}</script><style>nav a,body>a { display:inline-block; min-width:32px; min-height:26px; margin:4px; }</style></head><body><main><div id=\"app\"></div>AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA</main></body></html>"
+      }
+    },
+    {
+      "case_id": "js-ssr-check.source-length-499",
+      "rule_id": "js-ssr-check",
+      "intent": "boundary",
+      "scenario": "Source length 499.",
+      "mode": "context",
+      "prerequisites": "HTML must be available.",
+      "expected": {
+        "status": "warn",
+        "advisory": false,
+        "evidence": {
+          "/details/bodyTextLength": 499,
+          "/details/hasEmptyRoot": true
+        }
+      },
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Shipping guide</title><meta name=\"description\" content=\"Parcel collection and delivery\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><link rel=\"canonical\" href=\"/guide\"><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"WebPage\",\"name\":\"Shipping guide\"}</script><style>nav a,body>a { display:inline-block; min-width:32px; min-height:26px; margin:4px; }</style></head><body><main><div id=\"app\"></div>AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA</main></body></html>"
+      }
+    },
+    {
+      "case_id": "js-ssr-check.source-length-500",
+      "rule_id": "js-ssr-check",
+      "intent": "boundary",
+      "scenario": "Source length 500.",
+      "mode": "context",
+      "prerequisites": "HTML must be available.",
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/bodyTextLength": 500,
+          "/details/hasEmptyRoot": true
+        }
+      },
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Shipping guide</title><meta name=\"description\" content=\"Parcel collection and delivery\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><link rel=\"canonical\" href=\"/guide\"><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"WebPage\",\"name\":\"Shipping guide\"}</script><style>nav a,body>a { display:inline-block; min-width:32px; min-height:26px; margin:4px; }</style></head><body><main><div id=\"app\"></div>AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA</main></body></html>"
+      }
+    },
+    {
+      "case_id": "js-ssr-check.source-length-501",
+      "rule_id": "js-ssr-check",
+      "intent": "boundary",
+      "scenario": "Source length 501.",
+      "mode": "context",
+      "prerequisites": "HTML must be available.",
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/bodyTextLength": 501,
+          "/details/hasEmptyRoot": true
+        }
+      },
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Shipping guide</title><meta name=\"description\" content=\"Parcel collection and delivery\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><link rel=\"canonical\" href=\"/guide\"><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"WebPage\",\"name\":\"Shipping guide\"}</script><style>nav a,body>a { display:inline-block; min-width:32px; min-height:26px; margin:4px; }</style></head><body><main><div id=\"app\"></div>AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA</main></body></html>"
+      }
+    },
+    {
+      "case_id": "js-console-errors.clean-runtime",
+      "rule_id": "js-console-errors",
+      "intent": "healthy",
+      "scenario": "Clean runtime.",
+      "mode": "browser",
+      "prerequisites": "Successful Chromium diagnostic collection.",
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/pageErrorCount": 0,
+          "/details/consoleErrorCount": 0
+        }
+      },
+      "fixture": "shipping-control",
+      "options": {
+        "mobile": false,
+        "simulate_interaction": false
+      }
+    },
+    {
+      "case_id": "js-console-errors.console-error",
+      "rule_id": "js-console-errors",
+      "intent": "defect",
+      "scenario": "Console error.",
+      "mode": "browser",
+      "prerequisites": "Successful Chromium diagnostic collection.",
+      "expected": {
+        "status": "warn",
+        "advisory": false,
+        "evidence": {
+          "/details/pageErrorCount": 0,
+          "/details/consoleErrorCount": 1,
+          "/details/consoleErrors/0": "Shipping fixture message"
+        }
+      },
+      "fixture": "console-only",
+      "options": {
+        "mobile": false,
+        "simulate_interaction": false
+      }
+    },
+    {
+      "case_id": "js-console-errors.uncaught-error",
+      "rule_id": "js-console-errors",
+      "intent": "defect",
+      "scenario": "Uncaught error.",
+      "mode": "browser",
+      "prerequisites": "Successful Chromium diagnostic collection.",
+      "expected": {
+        "status": "fail",
+        "advisory": false,
+        "evidence": {
+          "/details/pageErrorCount": 1,
+          "/details/pageErrors/0": "Shipping fixture exception"
+        }
+      },
+      "fixture": "diagnostics",
+      "options": {
+        "mobile": false,
+        "simulate_interaction": false
+      }
+    },
+    {
+      "case_id": "js-console-errors.render-disabled",
+      "rule_id": "js-console-errors",
+      "intent": "unavailable",
+      "scenario": "Render disabled.",
+      "mode": "context",
+      "prerequisites": "Rendering is disabled.",
+      "expected": {
+        "status": "not-measured",
+        "advisory": false,
+        "evidence": {
+          "/details/pageUrl": "{{url}}"
+        },
+        "reason": "needs-render"
+      },
+      "fixture": "render-disabled-c303d2"
+    },
+    {
+      "case_id": "js-failed-requests.unbroken-requests",
+      "rule_id": "js-failed-requests",
+      "intent": "healthy",
+      "scenario": "Unbroken requests.",
+      "mode": "browser",
+      "prerequisites": "Successful Chromium network diagnostic collection.",
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/failedCount": 0,
+          "/details/indexingCriticalCount": 0
+        }
+      },
+      "fixture": "shipping-control",
+      "options": {
+        "mobile": false,
+        "simulate_interaction": false
+      }
+    },
+    {
+      "case_id": "js-failed-requests.image-request-404",
+      "rule_id": "js-failed-requests",
+      "intent": "defect",
+      "scenario": "Image request 404.",
+      "mode": "browser",
+      "prerequisites": "Successful Chromium network diagnostic collection.",
+      "expected": {
+        "status": "warn",
+        "advisory": false,
+        "evidence": {
+          "/details/failedCount": 1,
+          "/details/indexingCriticalCount": 0,
+          "/details/byResourceType/image": 1
+        },
+        "requests": {
+          "/absent.png": {
+            "min": 1
+          }
+        }
+      },
+      "fixture": "non-critical-404",
+      "options": {
+        "mobile": false,
+        "simulate_interaction": false
+      }
+    },
+    {
+      "case_id": "js-failed-requests.script-request-404",
+      "rule_id": "js-failed-requests",
+      "intent": "defect",
+      "scenario": "Script request 404.",
+      "mode": "browser",
+      "prerequisites": "Successful Chromium network diagnostic collection.",
+      "expected": {
+        "status": "fail",
+        "advisory": false,
+        "evidence": {
+          "/details/failedCount": 1,
+          "/details/indexingCriticalCount": 1,
+          "/details/byResourceType/script": 1
+        },
+        "requests": {
+          "/absent.js": {
+            "min": 1
+          }
+        }
+      },
+      "fixture": "diagnostics",
+      "options": {
+        "mobile": false,
+        "simulate_interaction": false
+      }
+    },
+    {
+      "case_id": "js-failed-requests.render-disabled",
+      "rule_id": "js-failed-requests",
+      "intent": "unavailable",
+      "scenario": "Render disabled.",
+      "mode": "context",
+      "prerequisites": "Rendering is disabled.",
+      "expected": {
+        "status": "not-measured",
+        "advisory": false,
+        "evidence": {
+          "/details/pageUrl": "{{url}}"
+        },
+        "reason": "needs-render"
+      },
+      "fixture": "render-disabled-c303d2"
+    },
+    {
+      "case_id": "js-document-write.append-instead-of-write",
+      "rule_id": "js-document-write",
+      "intent": "healthy",
+      "scenario": "Append instead of write.",
+      "mode": "context",
+      "prerequisites": "HTML must be available.",
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/total": 0
+        }
+      },
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Shipping guide</title><meta name=\"description\" content=\"Parcel collection and delivery\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><link rel=\"canonical\" href=\"/guide\"><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"WebPage\",\"name\":\"Shipping guide\"}</script><style>nav a,body>a { display:inline-block; min-width:32px; min-height:26px; margin:4px; }</style></head><body><main><script>document.body.append(\"parcel\");</script></main></body></html>"
+      }
+    },
+    {
+      "case_id": "js-document-write.both-legacy-methods",
+      "rule_id": "js-document-write",
+      "intent": "defect",
+      "scenario": "Both legacy methods.",
+      "mode": "context",
+      "prerequisites": "HTML must be available.",
+      "expected": {
+        "status": "warn",
+        "advisory": false,
+        "evidence": {
+          "/details/total": 2,
+          "/details/occurrences/0/count": 2
+        }
+      },
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Shipping guide</title><meta name=\"description\" content=\"Parcel collection and delivery\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><link rel=\"canonical\" href=\"/guide\"><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"WebPage\",\"name\":\"Shipping guide\"}</script><style>nav a,body>a { display:inline-block; min-width:32px; min-height:26px; margin:4px; }</style></head><body><main><script>document.write(\"parcel\");document.writeln(\"shipping\");</script></main></body></html>"
+      }
+    },
+    {
+      "case_id": "js-ajax-crawling-scheme.modern-navigation",
+      "rule_id": "js-ajax-crawling-scheme",
+      "intent": "not-applicable",
+      "scenario": "Modern navigation.",
+      "mode": "context",
+      "prerequisites": "HTML must be available.",
+      "expected": {
+        "status": "not-measured",
+        "advisory": true,
+        "evidence": {
+          "/details/pageUrl": "{{url}}"
+        },
+        "reason": "not-applicable"
+      },
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Shipping guide</title><meta name=\"description\" content=\"Parcel collection and delivery\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><link rel=\"canonical\" href=\"/guide\"><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"WebPage\",\"name\":\"Shipping guide\"}</script><style>nav a,body>a { display:inline-block; min-width:32px; min-height:26px; margin:4px; }</style></head><body><main><a href=\"/shipping#guide\">Guide</a></main></body></html>"
+      }
+    },
+    {
+      "case_id": "js-ajax-crawling-scheme.legacy-fragment-meta",
+      "rule_id": "js-ajax-crawling-scheme",
+      "intent": "defect",
+      "scenario": "Legacy fragment meta.",
+      "mode": "context",
+      "prerequisites": "HTML must be available.",
+      "expected": {
+        "status": "fail",
+        "advisory": true,
+        "evidence": {
+          "/details/fragmentMeta": true
+        },
+        "message_contains": "no longer supports"
+      },
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Shipping guide</title><meta name=\"description\" content=\"Parcel collection and delivery\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><link rel=\"canonical\" href=\"/guide\"><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"WebPage\",\"name\":\"Shipping guide\"}</script><style>nav a,body>a { display:inline-block; min-width:32px; min-height:26px; margin:4px; }</style><meta name=\"fragment\" content=\"!\"></head><body><main>Guide</main></body></html>"
+      }
+    },
+    {
+      "case_id": "js-ajax-crawling-scheme.legacy-hashbang-link",
+      "rule_id": "js-ajax-crawling-scheme",
+      "intent": "defect",
+      "scenario": "Legacy hashbang link.",
+      "mode": "context",
+      "prerequisites": "HTML must be available.",
+      "expected": {
+        "status": "fail",
+        "advisory": true,
+        "evidence": {
+          "/details/fragmentMeta": false,
+          "/details/hashBangLinkCount": 1
+        }
+      },
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Shipping guide</title><meta name=\"description\" content=\"Parcel collection and delivery\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><link rel=\"canonical\" href=\"/guide\"><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"WebPage\",\"name\":\"Shipping guide\"}</script><style>nav a,body>a { display:inline-block; min-width:32px; min-height:26px; margin:4px; }</style></head><body><main><a href=\"/shipping#!guide\">Guide</a></main></body></html>"
+      }
+    },
+    {
+      "case_id": "js-rendered-title.title-control",
+      "rule_id": "js-rendered-title",
+      "intent": "healthy",
+      "scenario": "Title control.",
+      "mode": "browser",
+      "prerequisites": "Successful Chromium document collection for measured outcomes.",
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/renderedTitle": "Shipping guide"
+        }
+      },
+      "fixture": "shipping-control",
+      "options": {
+        "mobile": false,
+        "simulate_interaction": false
+      },
+      "control": {
+        "group": "rendered-title-removal",
+        "variant": "baseline"
+      }
+    },
+    {
+      "case_id": "js-rendered-title.title-removed",
+      "rule_id": "js-rendered-title",
+      "intent": "defect",
+      "scenario": "Title removed.",
+      "mode": "browser",
+      "prerequisites": "Successful Chromium document collection for measured outcomes.",
+      "expected": {
+        "status": "fail",
+        "advisory": false,
+        "evidence": {
+          "/details/renderedTitle": null
+        }
+      },
+      "fixture": "title-only-mutation",
+      "options": {
+        "mobile": false,
+        "simulate_interaction": false
+      },
+      "control": {
+        "group": "rendered-title-removal",
+        "variant": "mutated"
+      }
+    },
+    {
+      "case_id": "js-rendered-title.title-restored",
+      "rule_id": "js-rendered-title",
+      "intent": "healthy",
+      "scenario": "Title restored.",
+      "mode": "browser",
+      "prerequisites": "Successful Chromium document collection for measured outcomes.",
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/renderedTitle": "Shipping guide"
+        }
+      },
+      "fixture": "shipping-control",
+      "options": {
+        "mobile": false,
+        "simulate_interaction": false
+      },
+      "control": {
+        "group": "rendered-title-removal",
+        "variant": "restored"
+      }
+    },
+    {
+      "case_id": "js-rendered-title.mathml-title-is-not-document-title",
+      "rule_id": "js-rendered-title",
+      "intent": "boundary",
+      "scenario": "The script removes the document title, leaving a title in MathML.",
+      "mode": "browser",
+      "prerequisites": "Successful Chromium document collection for measured outcomes.",
+      "expected": {
+        "status": "fail",
+        "advisory": false,
+        "evidence": {
+          "/details/renderedTitle": null
+        }
+      },
+      "fixture": "only-mathml-title-remains"
+    },
+    {
+      "case_id": "js-title-modified.mathml-title-is-not-a-fallback",
+      "rule_id": "js-title-modified",
+      "intent": "boundary",
+      "scenario": "The script removes the source document title. A MathML annotation remains.",
+      "mode": "browser",
+      "prerequisites": "Raw HTML and a successfully collected Chromium document.",
+      "expected": {
+        "status": "warn",
+        "advisory": false,
+        "evidence": {
+          "/details/rawTitle": "Shipping",
+          "/details/renderedTitle": null
+        }
+      },
+      "fixture": "only-mathml-title-remains"
+    },
+    {
+      "case_id": "js-rendered-title.foreign-object-html-title",
+      "rule_id": "js-rendered-title",
+      "intent": "boundary",
+      "scenario": "The only title is an HTML element within SVG foreignObject.",
+      "mode": "browser",
+      "prerequisites": "Successful Chromium document collection for measured outcomes.",
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/renderedTitle": "Embedded HTML title"
+        }
+      },
+      "fixture": "html-title-under-foreign-object"
+    },
+    {
+      "case_id": "js-noindex-mismatch.image-preview-argument-is-not-none-directive",
+      "rule_id": "js-noindex-mismatch",
+      "intent": "boundary",
+      "scenario": "Changing the image preview policy must not imply a change to index/follow directives.",
+      "mode": "browser",
+      "prerequisites": "Raw HTML and a successfully collected Chromium document.",
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/rawHasNoindex": false,
+          "/details/renderedHasNoindex": false,
+          "/details/rawHasNofollow": false,
+          "/details/renderedHasNofollow": false
+        }
+      },
+      "fixture": "image-preview-argument-only"
+    },
+    {
+      "case_id": "js-ssr-check.root-text-units-49",
+      "rule_id": "js-ssr-check",
+      "intent": "boundary",
+      "scenario": "The root contains a controlled count of UTF-16 units, including one non-BMP character.",
+      "mode": "context",
+      "prerequisites": "HTML must be available.",
+      "expected": {
+        "status": "fail",
+        "advisory": false,
+        "evidence": {
+          "/details/bodyTextLength": 49,
+          "/details/hasEmptyRoot": true
+        }
+      },
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"></head><body><main><div id=\"app\">AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA🍐</div></main></body></html>"
+      }
+    },
+    {
+      "case_id": "js-ssr-check.root-text-units-50",
+      "rule_id": "js-ssr-check",
+      "intent": "boundary",
+      "scenario": "The root contains a controlled count of UTF-16 units, including one non-BMP character.",
+      "mode": "context",
+      "prerequisites": "HTML must be available.",
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/bodyTextLength": 50,
+          "/details/hasEmptyRoot": false
+        }
+      },
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"></head><body><main><div id=\"app\">AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA🍐</div></main></body></html>"
+      }
+    },
+    {
+      "case_id": "js-ssr-check.root-text-units-51",
+      "rule_id": "js-ssr-check",
+      "intent": "boundary",
+      "scenario": "The root contains a controlled count of UTF-16 units, including one non-BMP character.",
+      "mode": "context",
+      "prerequisites": "HTML must be available.",
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/bodyTextLength": 51,
+          "/details/hasEmptyRoot": false
+        }
+      },
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"></head><body><main><div id=\"app\">AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA🍐</div></main></body></html>"
+      }
+    },
+    {
+      "case_id": "js-ssr-check.root-child-count-1",
+      "rule_id": "js-ssr-check",
+      "intent": "boundary",
+      "scenario": "The short root contains a controlled number of child elements.",
+      "mode": "context",
+      "prerequisites": "HTML must be available.",
+      "expected": {
+        "status": "fail",
+        "advisory": false,
+        "evidence": {
+          "/details/hasEmptyRoot": true
+        }
+      },
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"></head><body><main><div id=\"app\"><i></i></div></main></body></html>"
+      }
+    },
+    {
+      "case_id": "js-ssr-check.root-child-count-2",
+      "rule_id": "js-ssr-check",
+      "intent": "boundary",
+      "scenario": "The short root contains a controlled number of child elements.",
+      "mode": "context",
+      "prerequisites": "HTML must be available.",
+      "expected": {
+        "status": "fail",
+        "advisory": false,
+        "evidence": {
+          "/details/hasEmptyRoot": true
+        }
+      },
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"></head><body><main><div id=\"app\"><i></i><i></i></div></main></body></html>"
+      }
+    },
+    {
+      "case_id": "js-ssr-check.root-child-count-3",
+      "rule_id": "js-ssr-check",
+      "intent": "boundary",
+      "scenario": "The short root contains a controlled number of child elements.",
+      "mode": "context",
+      "prerequisites": "HTML must be available.",
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/hasEmptyRoot": false
+        }
+      },
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"></head><body><main><div id=\"app\"><i></i><i></i><i></i></div></main></body></html>"
+      }
+    },
+    {
+      "case_id": "js-document-write.json-ld-is-not-executable-script",
+      "rule_id": "js-document-write",
+      "intent": "boundary",
+      "scenario": "A JSON-LD data value includes the source text document.write().",
+      "mode": "context",
+      "prerequisites": "HTML must be available.",
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/total": 0
+        }
+      },
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"></head><body><main><script type=\"application/ld+json\">{\"name\":\"document.write()\"}</script></main></body></html>"
+      }
+    }
+  ]
+}

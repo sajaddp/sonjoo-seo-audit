@@ -420,7 +420,7 @@
         "mobile": false,
         "simulateInteraction": false,
         "categories": [],
-        "scoringVersion": 7,
+        "scoringVersion": 8,
         "enableRules": [
           "core-title-present"
         ],
@@ -535,7 +535,7 @@
         "mobile": false,
         "simulateInteraction": false,
         "categories": [],
-        "scoringVersion": 7,
+        "scoringVersion": 8,
         "enableRules": [
           "core-title-present"
         ],
@@ -678,7 +678,7 @@
         "mobile": false,
         "simulateInteraction": false,
         "categories": [],
-        "scoringVersion": 7,
+        "scoringVersion": 8,
         "enableRules": [
           "core-title-present"
         ],
@@ -793,7 +793,7 @@
         "mobile": false,
         "simulateInteraction": false,
         "categories": [],
-        "scoringVersion": 7,
+        "scoringVersion": 8,
         "enableRules": [
           "core-title-present"
         ],
@@ -908,7 +908,7 @@
         "mobile": false,
         "simulateInteraction": false,
         "categories": [],
-        "scoringVersion": 7,
+        "scoringVersion": 8,
         "enableRules": [
           "core-title-present"
         ],
@@ -1023,7 +1023,7 @@
         "mobile": false,
         "simulateInteraction": false,
         "categories": [],
-        "scoringVersion": 7,
+        "scoringVersion": 8,
         "enableRules": [
           "core-title-present"
         ],
@@ -1138,7 +1138,7 @@
         "mobile": false,
         "simulateInteraction": false,
         "categories": [],
-        "scoringVersion": 7,
+        "scoringVersion": 8,
         "enableRules": [
           "core-title-present"
         ],
@@ -1327,7 +1327,7 @@
         "mobile": false,
         "simulateInteraction": false,
         "categories": [],
-        "scoringVersion": 7,
+        "scoringVersion": 8,
         "enableRules": [
           "core-title-present"
         ],
