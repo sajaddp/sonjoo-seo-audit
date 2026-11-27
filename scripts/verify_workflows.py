@@ -18,11 +18,17 @@ def verify_donation_instructions(cli, request, target):
     terminal = cli(['donate']).stdout
     page = request('/donate')[0].decode('utf-8')
     guide = (ROOT / 'SUPPORT.md').read_text(encoding='utf-8')
+    readme = (ROOT / 'README.md').read_text(encoding='utf-8')
+    assert '(SUPPORT.md)' in readme
+    assert recipient not in readme and 'sonjoo donate' not in readme
     for instructions in (terminal, page, guide):
-        assert recipient in instructions and token_contract in instructions
+        assert recipient in instructions
         assert 'Ethereum Mainnet' in instructions and 'ERC-20' in instructions
-        assert 'Even 1 USDT matters' in instructions
-    assert '{{donation_wallet}}' not in page and '{{usdt_contract}}' not in page
+        assert '5 USDT' in instructions and 'Even 1 USDT matters' in instructions
+    assert token_contract in page
+    assert token_contract not in guide and token_contract not in terminal
+    for placeholder in ('donation_wallet', 'usdt_contract', 'suggested_usdt'):
+        assert '{{' + placeholder + '}}' not in page
     assert 'Donations are optional' in terminal
     assert 'Ethereum network fees are paid in ETH' in terminal
     assert request('/license?format=text')[0] == (ROOT / 'LICENSE').read_bytes()
@@ -104,6 +110,21 @@ def main():
                 assert completed.returncode==code,(arguments,completed.returncode,completed.stdout[-400:],completed.stderr[-400:])
                 return completed
             assert 'Sonjoo' in cli(['--help']).stdout;cli(['audit','file:///etc/passwd','--no-save'],2);cli(['audit',target,'--categories','invalid','--no-save'],2)
+            console_path = pathlib.Path(tmp) / 'exports' / 'audit.txt'
+            cli(['audit', target, '--categories', 'core', '--no-save', '--fail-under', '0',
+                 '--format', 'console', '--output', str(console_path)])
+            console_report = console_path.read_text(encoding='utf-8')
+            assert 'SONJOO SEO AUDIT REPORT' in console_report
+            assert '127.0.0.1' in console_report and 'sonjoo donate' not in console_report
+            checks.append('CLI console audit writes the requested report file')
+            explicit_config = pathlib.Path(tmp) / 'explicit.toml'
+            explicit_config.write_text('[project]\nname = "CLI workflow test"\n', encoding='utf-8')
+            for mode in ('--list', 'show'):
+                effective = json.loads(cli(['config', mode, '--json', '--config', str(explicit_config)]).stdout)
+                assert effective['project']['name'] == 'CLI workflow test'
+            invalid = cli(['config', '--list', '--json', '--config', str(explicit_config.with_suffix('.missing'))], 2)
+            assert json.loads(invalid.stdout)['error'] is True
+            checks.append('CLI config listing honors the requested config file and emits machine-readable JSON')
             gated=cli(['audit',target,'--no-save','--timeout','1000','--fail-under','100','--format','json'],1)
             assert json.loads(gated.stdout)['gate']['exitCode']==1
             explained=json.loads(cli(['explain','core-title-present','--json']).stdout);assert explained['id']=='core-title-present'

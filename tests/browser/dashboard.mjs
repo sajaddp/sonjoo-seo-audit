@@ -610,12 +610,12 @@ try {
   const preset = (value) => page.getByRole('radio', { name: `${value} USDT`, exact: true });
   const custom = page.getByRole('radio', { name: 'Custom', exact: true });
   assert.equal(await page.getByRole('radio').count(), 6);
-  assert(await preset(10).isChecked());
-  assert.equal(await amount.inputValue(), '10');
+  assert(await preset(5).isChecked());
+  assert.equal(await amount.inputValue(), '5');
   assert.equal(await amount.getAttribute('inputmode'), 'decimal');
   assert.equal(await amount.getAttribute('maxlength'), null);
-  await preset(10).press('ArrowRight');
-  assert(await preset(25).isChecked());
+  await preset(5).press('ArrowRight');
+  assert(await preset(10).isChecked());
   for (const value of [5, 10, 25, 50, 100]) {
     await preset(value).check();
     assert.equal(await amount.inputValue(), String(value));
@@ -666,8 +666,8 @@ try {
     assert.equal(new URL(page.url()).pathname, '/donate');
     assert(await page.getByRole('heading', { name: 'Send from your wallet' }).isVisible());
   }
-  await preset(10).check();
-  await checkWalletHandoff('10000000');
+  await preset(5).check();
+  await checkWalletHandoff('5000000');
   await amount.fill('1');
   assert(await custom.isChecked());
   await checkWalletHandoff('1000000');
