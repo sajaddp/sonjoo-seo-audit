@@ -421,26 +421,36 @@ pub(crate) fn robots_directive_tokens(content: &str) -> Vec<String> {
     tokens
 }
 
-pub(crate) fn google_header_directives(header: &str) -> Vec<String> {
-    let mut tokens = Vec::new();
-    let mut agent = None;
-    for segment in header.split(',') {
-        let mut directive = segment;
-        if let Some((name, body)) = segment.trim().split_once(':') {
-            let name = name.trim().to_ascii_lowercase();
-            if !name.is_empty()
-                && !ROBOTS_ARGUMENTS.contains(&name.as_str())
-                && !name.contains(char::is_whitespace)
-            {
-                agent = Some(name);
-                directive = body;
+// A crawler prefix scopes the remaining directives in the same HTTP field.
+pub(crate) fn robots_header_values(header: &str) -> impl Iterator<Item = (Option<&str>, &str)> {
+    header.lines().flat_map(|field| {
+        let mut agent = None;
+        field.split(',').map(move |segment| {
+            let segment = segment.trim();
+            if let Some((name, directive)) = segment.split_once(':') {
+                let name = name.trim();
+                if !name.is_empty()
+                    && name
+                        .bytes()
+                        .all(|byte| byte.is_ascii_alphanumeric() || b"_-*".contains(&byte))
+                    && !ROBOTS_ARGUMENTS
+                        .iter()
+                        .any(|known| name.eq_ignore_ascii_case(known))
+                {
+                    agent = Some(name);
+                    return (agent, directive.trim());
+                }
             }
-        }
-        if agent.as_deref().is_none_or(|a| a == "googlebot") {
-            tokens.extend(robots_directive_tokens(directive));
-        }
-    }
-    tokens
+            (agent, segment)
+        })
+    })
+}
+
+pub(crate) fn google_header_directives(header: &str) -> Vec<String> {
+    robots_header_values(header)
+        .filter(|(agent, _)| agent.is_none_or(|name| name.eq_ignore_ascii_case("googlebot")))
+        .flat_map(|(_, directive)| robots_directive_tokens(directive))
+        .collect()
 }
 
 /// Only unscoped and Google-scoped X-Robots-Tag directives govern indexability.

@@ -821,9 +821,10 @@ fn internationalization(c: &Context, out: &mut Vec<Value>) {
             })
         })
         .or_else(|| {
-            let header = c.header("x-robots-tag")?;
-            disallows_indexing(crate::engine::google_header_directives(header))
-                .then(|| format!("X-Robots-Tag: {header}"))
+            c.header("x-robots-tag")?
+                .lines()
+                .find(|field| disallows_indexing(crate::engine::google_header_directives(field)))
+                .map(|field| format!("X-Robots-Tag: {field}"))
         });
     out.push(if count==0{pass("i18n-hreflang-to-noindex","No hreflang tags found, no conflict possible",json!({"hasHreflang":false,"hasNoindex":source.is_some()}))}else if let Some(source)=source{fail("i18n-hreflang-to-noindex","Page has both hreflang annotations and noindex directive (conflicting signals)",json!({"hasHreflang":true,"hreflangCount":count,"hasNoindex":true,"noindexSource":source,"recommendation":"Remove noindex to allow search engines to index this language version, or remove hreflang if the page should not be indexed"}))}else{pass("i18n-hreflang-to-noindex","No conflict between hreflang and indexing directives",json!({"hasHreflang":true,"hasNoindex":false}))});
     let id = "i18n-hreflang-to-non-canonical";

@@ -723,11 +723,8 @@ impl<'a> Cdp<'a> {
                     {
                         continue;
                     }
-                    for value in if name == "set-cookie" {
-                        value.lines().collect::<Vec<_>>()
-                    } else {
-                        vec![value.as_str()]
-                    } {
+                    // The transport stores independent header fields on separate lines.
+                    for value in value.split('\n') {
                         response_headers.push(json!({"name":name,"value":value}));
                     }
                 }

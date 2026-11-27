@@ -1065,10 +1065,10 @@ impl Fetcher {
                         if k.as_str() == "strict-transport-security" {
                             return;
                         }
-                        s.push_str(if k.as_str() == "set-cookie" {
-                            "\n"
-                        } else {
-                            ", "
+                        s.push_str(match k.as_str() {
+                            // Each X-Robots-Tag field starts a new crawler scope.
+                            "set-cookie" | "x-robots-tag" => "\n",
+                            _ => ", ",
                         });
                         s.push_str(v.to_str().unwrap_or(""));
                     })

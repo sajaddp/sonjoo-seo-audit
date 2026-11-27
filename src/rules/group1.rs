@@ -1,9 +1,11 @@
 //! Native ports of upstream core, technical, crawl, redirect and URL checks.
 use crate::context::Context;
+use crate::engine::robots_header_values;
 use crate::rules::{fail, not_measured, pass, warn};
 use regex::Regex;
 use serde_json::{json, Value};
 use std::{
+    borrow::Cow,
     collections::{HashMap, HashSet},
     sync::{Arc, OnceLock, Weak},
 };
@@ -61,14 +63,91 @@ fn noindex(c: &Context) -> bool {
         .iter()
         .any(|directive| matches!(directive.as_str(), "noindex" | "none"))
 }
-fn canonical_from_link_header(value: &str) -> Option<String> {
-    re(r#"(?i)<([^>]+)>;\s*rel=["']?canonical["']?(?:\s*;|\s*,|\s*$)"#)
-        .captures(value)
-        .map(|m| m[1].trim().to_string())
+// Commas and semicolons can occur inside a link target or quoted parameter.
+fn split_link_header(value: &str, delimiter: char) -> impl Iterator<Item = &str> {
+    let mut in_target = false;
+    let mut in_quotes = false;
+    let mut escaped = false;
+    value.split(move |character| {
+        if in_target {
+            in_target = character != '>';
+            return false;
+        }
+        if in_quotes {
+            if escaped {
+                escaped = false;
+            } else if character == '\\' {
+                escaped = true;
+            } else if character == '"' {
+                in_quotes = false;
+            }
+            return false;
+        }
+        match character {
+            '<' => in_target = true,
+            '"' => in_quotes = true,
+            _ => return character == delimiter,
+        }
+        false
+    })
 }
-fn header_canonical(c: &Context) -> Option<String> {
+
+fn canonical_from_link_header(value: &str) -> Option<&str> {
+    split_link_header(value, ',').find_map(|link| {
+        let (target, parameters) = link.trim().strip_prefix('<')?.split_once('>')?;
+        let parameters = parameters.trim_start().strip_prefix(';')?;
+        let relation = split_link_header(parameters, ';')
+            .filter_map(|parameter| parameter.split_once('='))
+            .find(|(name, _)| name.trim().eq_ignore_ascii_case("rel"))?
+            .1
+            .trim();
+        let is_canonical = if let Some(quoted) = relation.strip_prefix('"') {
+            let quoted = quoted.strip_suffix('"')?;
+            re(r"\\([ \t!-~])")
+                .replace_all(quoted, "$1")
+                .split_ascii_whitespace()
+                .any(|token| token.eq_ignore_ascii_case("canonical"))
+        } else {
+            // Retain support for the legacy single-quoted token.
+            relation
+                .strip_prefix('\'')
+                .and_then(|value| value.strip_suffix('\''))
+                .unwrap_or(relation)
+                .eq_ignore_ascii_case("canonical")
+        };
+        let target = target.trim();
+        (is_canonical && !target.is_empty()).then_some(target)
+    })
+}
+
+fn header_canonical(c: &Context) -> Option<&str> {
     canonical_from_link_header(c.header("link")?)
 }
+
+fn html_canonical_base<'a>(document: &scraper::Html, fallback: Cow<'a, Url>) -> Cow<'a, Url> {
+    static BASE: OnceLock<scraper::Selector> = OnceLock::new();
+    let selector = BASE.get_or_init(|| scraper::Selector::parse("base[href]").unwrap());
+    document
+        .select(selector)
+        .find(|base| base.value().name.ns.as_ref() == "http://www.w3.org/1999/xhtml")
+        .and_then(|base| base.value().attr("href"))
+        .and_then(|href| fallback.join(href).ok())
+        .filter(|url| !matches!(url.scheme(), "data" | "javascript"))
+        .map_or(fallback, Cow::Owned)
+}
+
+fn preferred_canonical(c: &Context) -> Option<(Cow<'_, Url>, Cow<'_, str>)> {
+    let response_url = c.document_url();
+    if let Some(href) = canonical(c) {
+        Some((
+            html_canonical_base(&c.document, response_url),
+            Cow::Owned(href),
+        ))
+    } else {
+        Some((response_url, Cow::Borrowed(header_canonical(c)?)))
+    }
+}
+
 fn http_target(base: &Url, href: &str) -> Option<Url> {
     let href = href.trim();
     if href.is_empty() {
@@ -81,9 +160,8 @@ fn http_target(base: &Url, href: &str) -> Option<Url> {
 fn same_page(a: &Url, b: &Url) -> bool {
     a.as_str().split('#').next() == b.as_str().split('#').next()
 }
-fn declared_canonical_target(c: &Context, href: &str) -> String {
-    c.document_url()
-        .join(href)
+fn declared_canonical_target(base: &Url, href: &str) -> String {
+    base.join(href)
         .map(|url| url.to_string())
         .unwrap_or_else(|_| href.to_owned())
 }
@@ -313,7 +391,10 @@ fn core(c: &Context, o: &mut Vec<Value>) {
     let can = canonical(c);
     let hc = header_canonical(c);
     let page_url = c.document_url();
-    let resolved = can.as_deref().and_then(|href| http_target(&page_url, href));
+    let html_base = html_canonical_base(&c.document, Cow::Borrowed(&page_url));
+    let resolved = can
+        .as_deref()
+        .and_then(|href| http_target(&html_base, href));
     o.push(match &can {
         None if c.count("link[rel=canonical]") == 0 => warn(
             "core-canonical-valid",
@@ -342,8 +423,44 @@ fn core(c: &Context, o: &mut Vec<Value>) {
         }
     });
     for id in ["core-canonical-header", "core-canonical-conflicting"] {
-        let d = json!({"htmlCanonical":can,"headerCanonical":hc});
-        o.push(match (&can,&hc){(None,None) if id.ends_with("header")=>pass(id,"No conflicting canonical signals (neither HTML tag nor Link header present)",d),(Some(_),None)|(None,Some(_)) if id.ends_with("header")=>{let mut d=d;d["source"]=json!(if can.is_some(){"html"}else{"header"});pass(id,"Single canonical signal present (no conflict)",d)},(Some(a),Some(b))=>{let mut d=d;let eq=declared_canonical_target(c,a)==declared_canonical_target(c,b);d["match"]=json!(eq);if eq{pass(id,if id.ends_with("header"){"HTML canonical and Link header match"}else{"HTML canonical and Link header canonical point to the same URL"},d)}else if id.ends_with("header"){d["recommendation"]=json!("Use HTML canonical tag exclusively; reserve Link header for non-HTML resources like PDFs");warn(id,format!("Canonical mismatch: HTML tag \"{a}\" differs from Link header \"{b}\""),d)}else{d["recommendation"]=json!("Remove one canonical source to avoid conflicting signals; prefer the HTML <link rel=\"canonical\"> tag");fail(id,format!("Conflicting canonical URLs: HTML tag specifies \"{a}\" but Link header specifies \"{b}\""),d)}},_=>pass(id,"No conflicting canonical URLs detected (at most one canonical source present)",d)});
+        let mut details = json!({"htmlCanonical":can,"headerCanonical":hc});
+        let header_check = id == "core-canonical-header";
+        o.push(match (&can, hc) {
+            (Some(html), Some(header)) => {
+                let html_url = declared_canonical_target(&html_base, html);
+                let header_url = declared_canonical_target(&page_url, header);
+                let matches = html_url == header_url;
+                details["match"] = json!(matches);
+                // Identical relative references can resolve to different URLs.
+                let (html, header) = if html == header {
+                    (html_url.as_str(), header_url.as_str())
+                } else {
+                    (html.as_str(), header)
+                };
+                if matches {
+                    let message = if header_check {
+                        "HTML canonical and Link header match"
+                    } else {
+                        "HTML canonical and Link header canonical point to the same URL"
+                    };
+                    pass(id, message, details)
+                } else if header_check {
+                    details["recommendation"] = json!("Use HTML canonical tag exclusively; reserve Link header for non-HTML resources like PDFs");
+                    warn(id, format!("Canonical mismatch: HTML tag \"{html}\" differs from Link header \"{header}\""), details)
+                } else {
+                    details["recommendation"] = json!("Remove one canonical source to avoid conflicting signals; prefer the HTML <link rel=\"canonical\"> tag");
+                    fail(id, format!("Conflicting canonical URLs: HTML tag specifies \"{html}\" but Link header specifies \"{header}\""), details)
+                }
+            }
+            (None, None) if header_check => pass(
+                id, "No conflicting canonical signals (neither HTML tag nor Link header present)", details,
+            ),
+            _ if header_check => {
+                details["source"] = json!(if can.is_some() { "html" } else { "header" });
+                pass(id, "Single canonical signal present (no conflict)", details)
+            }
+            _ => pass(id, "No conflicting canonical URLs detected (at most one canonical source present)", details),
+        });
     }
     let hrefs: Vec<_> = c
         .select("link[rel=canonical]")
@@ -353,7 +470,7 @@ fn core(c: &Context, o: &mut Vec<Value>) {
     let distinct = unique(
         hrefs
             .iter()
-            .map(|href| declared_canonical_target(c, href))
+            .map(|href| declared_canonical_target(&html_base, href))
             .collect(),
     );
     let n = hrefs.len();
@@ -549,8 +666,8 @@ fn core(c: &Context, o: &mut Vec<Value>) {
     if let Some(e) = c.attr("link[rel=canonical]", "href") {
         declared.push(json!({"source":"element","href":e.trim()}));
     }
-    if let Some(h) = &hc {
-        declared.push(json!({"source":"header","href":c.resolve(h).map(|u|u.to_string()).unwrap_or(h.clone())}));
+    if let Some(href) = hc {
+        declared.push(json!({"source":"header","href":declared_canonical_target(&page_url, href)}));
     }
     let fragments: Vec<_> = declared
         .iter()
@@ -713,37 +830,6 @@ fn collect_snippet_restrictions(content: &str, label: &str, snippets: &mut Vec<S
             ));
         }
     }
-}
-
-// A crawler prefix applies to the remaining comma-separated directives
-// until another crawler prefix appears. Colons in directive arguments are
-// part of the directive, not a new scope.
-fn robots_header_values(header: &str) -> impl Iterator<Item = (Option<&str>, &str)> {
-    let mut agent = None;
-    header.split(',').map(move |segment| {
-        let segment = segment.trim();
-        let mut directive = segment;
-        if let Some((name, value)) = segment.split_once(':') {
-            let name = name.trim();
-            if !name.is_empty()
-                && name
-                    .bytes()
-                    .all(|byte| byte.is_ascii_alphanumeric() || b"_-*".contains(&byte))
-                && ![
-                    "max-snippet",
-                    "max-image-preview",
-                    "max-video-preview",
-                    "unavailable_after",
-                ]
-                .iter()
-                .any(|known| name.eq_ignore_ascii_case(known))
-            {
-                agent = Some(name);
-                directive = value.trim();
-            }
-        }
-        (agent, directive)
-    })
 }
 
 fn google_sources(c: &Context) -> Vec<(String, String)> {
@@ -2656,9 +2742,7 @@ fn crawl(c: &Context, o: &mut Vec<Value>) {
     let label = pagination_label(c);
     o.push(if has{pass("crawl-pagination-orphaned","Paginated page has rel=\"next\" and/or rel=\"prev\" links",json!({"hasNext":next.is_some(),"hasPrev":prev.is_some(),"nextHref":next,"prevHref":prev}))}else if let Some(label)=&label{warn("crawl-pagination-orphaned",format!("URL appears paginated ({label}) but is missing rel=\"next\"/\"prev\" link tags"),json!({"url":url,"matchedPattern":label,"hasPaginationLinks":false,"impact":"Search engines may not understand the pagination series without rel=\"next\"/\"prev\"","recommendation":"Add <link rel=\"next\"> and/or <link rel=\"prev\"> to declare the pagination relationship"}))}else{pass("crawl-pagination-orphaned","Page does not appear to be paginated",json!({"isPaginated":false,"hasPaginationLinks":false}))});
     let pi = pagination_info(&c.url);
-    let can = canonical(c)
-        .or_else(|| header_canonical(c))
-        .map(|href| declared_canonical_target(c, &href));
+    let can = preferred_canonical(c).map(|(base, href)| declared_canonical_target(&base, &href));
     o.push(if pi.is_none()&&!has{pass("crawl-pagination-canonical","Page does not appear to be paginated",json!({"isPaginated":false,"hasPaginationLinks":false}))}else{let mut d=json!({"isPaginated":pi.is_some(),"hasPrevLink":prev.is_some(),"hasNextLink":next.is_some(),"canonical":can,"currentUrl":url});if let Some((n,p))=&pi{d["pageNumber"]=json!(n);d["paginationMethod"]=json!(p);}
 if let Some(can)=&can{if same_resource(can,url){pass("crawl-pagination-canonical","Paginated page has self-referencing canonical (correct)",d)}else{let cp=Url::parse(can).ok().and_then(|u|pagination_info(&u));if pi.as_ref().is_some_and(|p|p.0>1)&&cp.as_ref().is_none_or(|p|p.0==1){d["issue"]=json!("Page 2 and later canonicalize to page 1, so search engines may drop them and miss the items they list");d["recommendation"]=json!("Each paginated page should have a self-referencing canonical");fail("crawl-pagination-canonical",format!("Paginated page {} canonicalizes to page 1 (incorrect)",pi.as_ref().unwrap().0),d)}else{d["recommendation"]=json!("Verify this is intentional; typically each paginated page should self-reference");warn("crawl-pagination-canonical","Paginated page canonical does not match current URL",d)}}}else{d["recommendation"]=json!("Add a self-referencing canonical tag to this paginated page");warn("crawl-pagination-canonical","Paginated page is missing canonical tag",d)}});
     crawl_robots(c, o);
@@ -2902,20 +2986,21 @@ fn page_doc(p: &Value) -> scraper::Html {
     scraper::Html::parse_document(p["html"].as_str().unwrap_or(""))
 }
 fn page_can(p: &Value) -> Option<String> {
-    let base = Url::parse(p["url"].as_str()?).ok()?;
+    let page_url = Url::parse(p["url"].as_str()?).ok()?;
+    let chain = p["redirectChain"].as_array().map_or(&[][..], Vec::as_slice);
+    let response_url = crate::context::final_response_url(&page_url, chain);
     let doc = page_doc(p);
     let html = doc
         .select(&scraper::Selector::parse("head link[rel~=canonical i][href]").unwrap())
         .next()
         .and_then(|element| element.value().attr("href"));
-    p["canonical"]
-        .as_str()
-        .or(html)
-        .map(str::to_owned)
-        .or_else(|| canonical_from_link_header(p["headers"]["link"].as_str()?))
-        .and_then(|href| base.join(&href).ok())
-        .filter(|url| matches!(url.scheme(), "http" | "https"))
-        .map(|url| url.to_string())
+    let target = if let Some(href) = p["canonical"].as_str().or(html) {
+        http_target(&html_canonical_base(&doc, response_url), href)
+    } else {
+        let href = canonical_from_link_header(p["headers"]["link"].as_str()?)?;
+        http_target(&response_url, href)
+    };
+    target.map(|url| url.to_string())
 }
 fn page_ni(p: &Value) -> bool {
     page_restricts_indexing(p, "noindex")
@@ -3536,11 +3621,10 @@ fn page_hreflang(p: &Value) -> Vec<(String, String)> {
     pairs
 }
 fn crawl_cross(c: &Context, links: &CrawlLinks, o: &mut Vec<Value>) {
-    let authored_canonical = canonical(c).or_else(|| header_canonical(c));
+    let authored_canonical = preferred_canonical(c);
     let can = authored_canonical
         .as_ref()
-        .and_then(|h| c.document_url().join(h).ok())
-        .filter(|url| matches!(url.scheme(), "http" | "https"))
+        .and_then(|(base, href)| http_target(base, href))
         .map(|u| u.to_string());
     let url = c.url.as_str();
     for id in [
@@ -4039,14 +4123,16 @@ fn canonical_redirect(c: &Context) -> Value {
     let Some(href) = canonical(c) else {
         return warn(ID, "No canonical tag found", json!({"hasCanonical":false}));
     };
-    let Ok(target) = c.document_url().join(&href) else {
+    let response_url = c.document_url();
+    let html_base = html_canonical_base(&c.document, Cow::Borrowed(&response_url));
+    let Ok(target) = html_base.join(&href) else {
         return fail(
             ID,
             "Canonical URL is malformed",
             json!({"canonical":href,"error":"Could not parse URL"}),
         );
     };
-    let same = norm(target.as_str()) == norm(c.document_url().as_str());
+    let same = norm(target.as_str()) == norm(response_url.as_str());
     let mut details =
         json!({"canonical":target.as_str(),"currentUrl":c.url.as_str(),"isSelfReferencing":same});
     let Ok(page) = c.fetch_url(target.as_str()) else {
@@ -4142,6 +4228,90 @@ mod tests {
             assert_eq!(get(&o, id)["status"], "fail", "{id}");
         }
     }
+    #[test]
+    fn canonical_uses_html_base_only_for_the_html_declaration() {
+        for (base, expected) in [
+            ("<base href='/manual/'><base href='/catalog/'>", false),
+            (
+                "<base href='javascript:void(0)'><base href='/manual/'>",
+                true,
+            ),
+            ("", true),
+        ] {
+            let mut c = Context::from_html(
+                "https://example.com/start",
+                &format!("<head>{base}<link rel=canonical href=record></head>"),
+            );
+            c.redirect_chain = vec![json!({"url":"https://example.com/catalog/source"})];
+            c.headers
+                .insert("link".into(), "<record>; rel=canonical".into());
+
+            let mut rules = vec![];
+            core(&c, &mut rules);
+            let header = get(&rules, "core-canonical-header");
+            let conflicting = get(&rules, "core-canonical-conflicting");
+            assert_eq!(header["details"]["match"], expected, "{base}");
+            assert_eq!(header["status"], if expected { "pass" } else { "warn" });
+            assert_eq!(
+                conflicting["status"],
+                if expected { "pass" } else { "fail" }
+            );
+            if !expected {
+                assert!(header["message"]
+                    .as_str()
+                    .unwrap()
+                    .contains("/manual/record"));
+                assert!(header["message"]
+                    .as_str()
+                    .unwrap()
+                    .contains("/catalog/record"));
+            }
+        }
+    }
+
+    #[test]
+    fn canonical_link_header_recognizes_relation_lists_and_parameters() {
+        for (value, expected) in [
+            (r#"</wrong>; rel="canonical index""#, Some("/wrong")),
+            (
+                r#"</asset,a>; rel=preload, </wrong>; title="a "quoted"; title, rel=preload"; ReL = "index CANONICAL""#,
+                Some("/wrong"),
+            ),
+            (
+                r#"</matching>; title="title"; rel=canonical"#,
+                Some("/matching"),
+            ),
+            (r#"</wrong>; rel="canonicalized index""#, None),
+            (
+                r#"</wrong>; title="; rel=canonical, </fake>"; rel=preload"#,
+                None,
+            ),
+            (r#"</wrong>; rel=alternate; rel=canonical"#, None),
+        ] {
+            let mut c = Context::from_html(
+                "https://example.com/source",
+                "<head><link rel=canonical href='/matching'></head>",
+            );
+            c.headers.insert("link".into(), value.into());
+
+            let mut rules = vec![];
+            core(&c, &mut rules);
+            let header = get(&rules, "core-canonical-header");
+            let conflicting = get(&rules, "core-canonical-conflicting");
+            assert_eq!(
+                header["details"]["headerCanonical"],
+                json!(expected),
+                "{value}"
+            );
+            let disagrees = expected == Some("/wrong");
+            assert_eq!(header["status"], if disagrees { "warn" } else { "pass" });
+            assert_eq!(
+                conflicting["status"],
+                if disagrees { "fail" } else { "pass" }
+            );
+        }
+    }
+
     #[test]
     fn title_length_counts_utf16() {
         let title = "🦀".repeat(20);

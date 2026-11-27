@@ -508,6 +508,96 @@ fn canonical_checks_use_observed_http_evidence_without_an_html_body() {
 }
 
 #[test]
+fn noindex_scope_resets_between_http_header_fields_and_survives_replay() {
+    use serde_json::json;
+    use sonjoo::{config, crawl_store, engine};
+
+    let site = Server::new(|request| {
+        let html = concat!(
+            "<title>Localized article</title><link rel='alternate' hreflang='en' href='/'>",
+            "<main><p>The community library publishes its opening hours, contact information, ",
+            "membership details, and a guide to borrowing books in several languages for readers.</p></main>"
+        );
+        match request.path.as_str() {
+            "/" => Response::html(html)
+                .header("X-Robots-Tag", "otherbot: nofollow")
+                .header("X-Robots-Tag", "noindex"),
+            "/scoped" => Response::html(html).header("X-Robots-Tag", "otherbot: nofollow, noindex"),
+            "/global" => Response::html(html).header("X-Robots-Tag", "nofollow, noindex"),
+            "/google" => Response::html(html)
+                .header("X-Robots-Tag", "otherbot: nofollow")
+                .header("X-Robots-Tag", "Googlebot: noindex"),
+            _ => Response::new(404, ""),
+        }
+    });
+    let config = config::merge_configs(
+        &config::default_config(),
+        &json!({
+            "rules": {"enable": ["core-title-present", "i18n-hreflang-to-noindex"]},
+            "crawler": {"delay_ms": 0, "per_host_delay_ms": 0},
+        }),
+    );
+    let check = |report: &serde_json::Value, source: Option<&str>, label: &str| {
+        let finding = report["categoryResults"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|category| category["results"].as_array().unwrap())
+            .find(|row| row["ruleId"] == "i18n-hreflang-to-noindex")
+            .unwrap();
+        assert_eq!(
+            finding["status"],
+            if source.is_some() { "fail" } else { "pass" },
+            "{label}"
+        );
+        assert_eq!(
+            finding["details"]["noindexSource"],
+            json!(source),
+            "{label}"
+        );
+        if source.is_some() {
+            assert_eq!(report["scoreCap"]["caps"][0]["id"], "noindex", "{label}");
+            assert_eq!(report["overallScore"], 20, "{label}");
+        } else {
+            assert!(report["scoreCap"].is_null(), "{label}");
+            assert_eq!(report["overallScore"], 100, "{label}");
+        }
+    };
+
+    for (route, source) in [
+        ("/", Some("X-Robots-Tag: noindex")),
+        ("/scoped", None),
+        ("/global", Some("X-Robots-Tag: nofollow, noindex")),
+        ("/google", Some("X-Robots-Tag: Googlebot: noindex")),
+    ] {
+        let options = engine::AuditOptions {
+            url: site.url(route),
+            save: false,
+            ..Default::default()
+        };
+        let report = engine::audit_configured(&options, &config, Arc::default(), |_| {}).unwrap();
+        check(&report, source, route);
+    }
+
+    let options = engine::AuditOptions {
+        url: site.url("/"),
+        crawl: true,
+        max_pages: 1,
+        save: false,
+        ..Default::default()
+    };
+    let collected =
+        engine::collect_pages_configured(&options, &config, Arc::default(), |_| {}).unwrap();
+    let snapshot = serde_json::to_vec(collected.crawl_snapshot.as_ref().unwrap()).unwrap();
+    let (_, replayed) =
+        crawl_store::load_value(&serde_json::from_slice(&snapshot).unwrap()).unwrap();
+    let report =
+        engine::analyze_contexts_configured(&options, &config, replayed, Arc::default(), |_| {})
+            .unwrap();
+    check(&report, Some("X-Robots-Tag: noindex"), "snapshot replay");
+}
+
+#[test]
 fn audit_reports_live_crawl_counts_and_retry_events_separately() {
     use sonjoo::engine::{self, AuditOptions};
 

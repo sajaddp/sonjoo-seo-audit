@@ -239,6 +239,16 @@ pub fn normalize_whitespace(value: &str) -> String {
     });
     SPACE.replace_all(value, " ").trim_matches(' ').to_owned()
 }
+pub(crate) fn final_response_url<'a>(url: &'a Url, chain: &[Value]) -> std::borrow::Cow<'a, Url> {
+    use std::borrow::Cow;
+    chain
+        .last()
+        .and_then(|hop| hop["url"].as_str())
+        .filter(|last| *last != url.as_str())
+        .and_then(|last| Url::parse(last).ok())
+        .map_or(Cow::Borrowed(url), Cow::Owned)
+}
+
 pub struct Context {
     pub url: Url,
     pub html: String,
@@ -401,13 +411,7 @@ impl Context {
         })
     }
     pub fn document_url(&self) -> std::borrow::Cow<'_, Url> {
-        use std::borrow::Cow;
-        self.redirect_chain
-            .last()
-            .and_then(|hop| hop["url"].as_str())
-            .filter(|url| *url != self.url.as_str())
-            .and_then(|url| Url::parse(url).ok())
-            .map_or(Cow::Borrowed(&self.url), Cow::Owned)
+        final_response_url(&self.url, &self.redirect_chain)
     }
     pub fn rule_enabled(&self, id: &str) -> bool {
         self.active_rule_ids
