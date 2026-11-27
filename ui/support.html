@@ -26,57 +26,24 @@
       <div>
         <h1>Support <span>Sonjoo</span></h1>
         <p>Sonjoo is free for everyone and open source under the MIT License. Donations are always optional.</p>
-        <a class="button" href="/run">Run an audit</a>
       </div>
       <img class="sheet-art" src="/images/support-whiteboard.webp" width="300" height="160" alt="">
     </header>
-    <div class="donation-desk">
-      <section class="donation-intro" aria-labelledby="donation-intro-title">
-        <h2 id="donation-intro-title">Even 1 USDT matters</h2>
-        <p>Did Sonjoo save you time on your last audit? Would you be open to giving {{suggested_usdt}} USDT toward the next improvement?</p>
-      </section>
-      <section class="transfer-panel" aria-labelledby="donation-title">
-        <h2 id="donation-title">Donate in USDT</h2>
-        <p>Ethereum Mainnet · ERC-20 · Chain ID {{ethereum_chain_id}}</p>
-        <form id="wallet-donation" hidden data-token-contract="{{usdt_contract}}" data-chain-id="{{ethereum_chain_id}}">
-          <fieldset class="settings donation-presets">
-            <legend>Donation amount</legend>
-            <div class="donation-options">
-              <label><input type="radio" name="donation-preset" value="{{suggested_usdt}}" checked> <span>{{suggested_usdt}} USDT</span></label>
-              <label><input type="radio" name="donation-preset" value="10"> <span>10 USDT</span></label>
-              <label><input type="radio" name="donation-preset" value="25"> <span>25 USDT</span></label>
-              <label><input type="radio" name="donation-preset" value="50"> <span>50 USDT</span></label>
-              <label><input type="radio" name="donation-preset" value="100"> <span>100 USDT</span></label>
-              <label><input type="radio" name="donation-preset" value="custom" id="donation-custom"> <span>Custom</span></label>
-            </div>
-          </fieldset>
-          <label class="field-label" for="donation-amount">Amount in USDT</label>
-          <p id="donation-precision" class="muted">Enter a positive amount with up to six decimal places.</p>
-          <div class="actions donation-entry">
-            <input type="text" id="donation-amount" inputmode="decimal" value="{{suggested_usdt}}" required aria-describedby="donation-precision amount-error">
-            <button type="submit" class="primary" aria-describedby="wallet-help">Open wallet</button>
-            <button id="copy-amount" type="button">Copy amount</button>
-          </div>
-          <p id="amount-error" class="donation-status" role="status"></p>
-          <p id="wallet-help" class="muted">Review and confirm the transfer in your wallet.</p>
-          <p id="wallet-status" class="donation-status" role="status"></p>
-        </form>
-        <section class="donation-manual" aria-labelledby="manual-transfer-title">
-          <h3 id="manual-transfer-title">Send from your wallet</h3>
-          <p>Choose USDT on Ethereum Mainnet (ERC-20). Paste the recipient address, enter an amount, and confirm the details in your wallet. The network fee is paid separately in ETH.</p>
-          <div class="donation-address">
-            <span class="field-label">Recipient wallet</span>
-            <div class="actions"><code id="recipient">{{donation_wallet}}</code><button id="copy-wallet" type="button" hidden>Copy address</button></div>
-            <p id="copy-status" class="donation-status" role="status"></p>
-          </div>
-          <details class="donation-token">
-            <summary>USDT token contract</summary>
-            <p>Verify the token in your wallet using its Ethereum Mainnet contract.</p>
-            <code>{{usdt_contract}}</code>
-          </details>
-        </section>
-      </section>
-    </div>
+    <section class="transfer-panel" aria-labelledby="manual-transfer-title">
+      <h2 id="manual-transfer-title">Send from your wallet</h2>
+      <p>Choose <strong>USDT on Ethereum Mainnet (ERC-20)</strong> in your wallet. Paste the recipient address, enter your amount, and confirm the transfer. The network fee is paid separately in ETH.</p>
+      <p>If Sonjoo saved you time, consider giving <strong>{{suggested_usdt}} USDT</strong> toward the next improvement. Even 1 USDT matters.</p>
+      <div class="donation-address">
+        <span class="field-label">Recipient wallet</span>
+        <div class="actions"><code id="recipient">{{donation_wallet}}</code><button id="copy-wallet" type="button" hidden>Copy address</button></div>
+        <p id="copy-status" class="donation-status" role="status"></p>
+      </div>
+      <details class="donation-token">
+        <summary>USDT token contract</summary>
+        <p>Verify the token in your wallet using its Ethereum Mainnet contract.</p>
+        <code>{{usdt_contract}}</code>
+      </details>
+    </section>
   </main>
   <footer class="shell">
     <a href="/license">MIT License</a>
