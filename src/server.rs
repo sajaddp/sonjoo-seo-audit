@@ -1403,6 +1403,11 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
             "text/css; charset=utf-8",
             false,
         ),
+        "/theme.js" => (
+            include_bytes!("../ui/theme.js"),
+            "text/javascript; charset=utf-8",
+            false,
+        ),
         "/ui.js" => (
             include_bytes!("../ui/ui.js"),
             "text/javascript; charset=utf-8",

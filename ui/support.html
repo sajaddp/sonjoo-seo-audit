@@ -3,17 +3,25 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#f3f6fa">
   <title>Support Sonjoo</title>
   <link rel="icon" href="/images/sonjoo-mark.png" type="image/png" sizes="160x160">
+  <script src="/theme.js"></script>
   <link rel="stylesheet" href="/ui.css">
   <script src="/support.js" defer></script>
 </head>
 <body class="reading-space">
   <a class="skip-link" href="#main">Skip to content</a>
   <header class="topbar bg-surface">
-    <div class="shell bar flex items-center justify-between">
+    <div class="shell bar">
       <a class="brand" href="/"><img class="mark" src="/images/sonjoo-mark.png" alt="" width="40" height="40"><span class="brand-label">Sonjoo <small>Free SEO Audit</small></span></a>
+      <label class="theme-control" hidden>
+        Theme
+        <select id="theme-preference">
+          <option value="system">System</option>
+          <option value="light">Light</option>
+          <option value="dark">Dark</option>
+        </select>
+      </label>
       <nav aria-label="Main navigation">
         <a href="/run">New audit</a>
         <a href="/history">Reports</a>
