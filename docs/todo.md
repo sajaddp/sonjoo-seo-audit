@@ -1,16 +1,11 @@
 # Sonjoo TODO
 
-## P2 — Opportunities for the local edition
-
-- [x] Support resumable crawls with a disk-backed frontier within the
-  10,000-page maximum crawl budget. Verify a 10,000-page local crawl can stop
-  and resume without losing durably completed URLs or duplicating their page
-  collection requests.
-- [x] Add light and dark dashboard themes with a system preference default and
-  a manual override. Check contrast and keyboard focus in both themes.
-
 ## P2 — Distribution, documentation, and integrations
 
+- [ ] After the repository becomes public, add a root `SECURITY.md` documenting
+  supported versions and how to report vulnerabilities. Enable GitHub private
+  vulnerability reporting and verify that **Report a vulnerability** appears
+  in the repository's Security tab.
 - [ ] Publish prebuilt Sonjoo binaries for supported operating systems. Provide
   versioned downloads, checksums, and installation instructions. Verify that
   each binary can start the dashboard on a clean system without a Rust toolchain.
