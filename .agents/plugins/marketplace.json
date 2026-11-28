@@ -1,0 +1,20 @@
+{
+  "name": "sonjoo",
+  "interface": {
+    "displayName": "Sonjoo"
+  },
+  "plugins": [
+    {
+      "name": "sonjoo",
+      "source": {
+        "source": "local",
+        "path": "./plugins/sonjoo"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Developer Tools"
+    }
+  ]
+}
