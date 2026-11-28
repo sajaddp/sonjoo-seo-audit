@@ -235,6 +235,8 @@ jobs:
   verify:
     name: Smoke-test package (${{ matrix.name }})
     needs: assemble
+    # A Windows build branch always skips. Gate on the assembled package set.
+    if: ${{ !cancelled() && needs.assemble.result == 'success' }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 15
     strategy:
@@ -334,8 +336,12 @@ jobs:
 
   publish:
     name: Publish verified release
-    if: github.event_name == 'push' && github.ref_type == 'tag'
     needs: [assemble, verify]
+    if: >-
+      ${{
+        !cancelled() && github.event_name == 'push' && github.ref_type == 'tag' &&
+        needs.assemble.result == 'success' && needs.verify.result == 'success'
+      }}
     runs-on: ubuntu-24.04
     permissions:
       contents: write
