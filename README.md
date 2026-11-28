@@ -101,52 +101,39 @@ to run Sonjoo and report findings with rule IDs, affected URLs, and evidence.
 Open this repository in your local agent client and start a new session to use
 the included skill. To use it in another project, follow the steps below.
 
-### Install the skill manually
+### Install with npx
 
-Get a Sonjoo source checkout that includes the skill. If you need a checkout,
-run `git clone https://github.com/sajaddp/sonjoo-seo-audit.git`.
-
-Copy the entire `.agents/skills/sonjoo-audit/` folder from that checkout into
-one of the destinations below. Use the project folder to install in one
-project, or the folder in your home directory to install for your local account.
-
-| Client | Install in one project | Install for your local account | Invoke in chat |
-| --- | --- | --- | --- |
-| Codex | `.agents/skills/` | `~/.agents/skills/` | `$sonjoo-audit` |
-| Claude Code | `.claude/skills/` | `~/.claude/skills/` | `/sonjoo-audit` |
-| Google Antigravity | `.agents/skills/` | `~/.gemini/config/skills/` | `/sonjoo-audit` in the App or CLI |
-
-Run the commands from the project where you want to use the skill. Replace
-the checkout path and choose the destination from the table.
-
-**macOS and Linux**
+With Node.js 22.20 or later, run this from the project where you want to use
+the skill. Choose one installation method for each client.
 
 ```sh
-sonjoo_source='/path/to/sonjoo-seo-audit'
-destination='.agents/skills'
-mkdir -p "$destination"
-cp -R "$sonjoo_source/.agents/skills/sonjoo-audit" "$destination/"
+npx --yes skills@1.9.1 add sajaddp/sonjoo-seo-audit --skill sonjoo-audit --agent codex claude-code antigravity --copy --yes
 ```
 
-For a personal install, set `destination` to the corresponding path under
-`$HOME`, for example `destination="$HOME/.agents/skills"` for Codex.
+Keep only the agent names you use after `--agent`. Add `-g` for a personal
+install across projects. To update a project install, run
+`npx --yes skills@1.9.1 update sonjoo-audit` in that project. For a private
+checkout on GitHub, use an account with repository access and configure Git
+authentication.
 
-**Windows PowerShell**
+### Install from the Sonjoo marketplace
 
-```powershell
-$sonjooSource = 'C:\path\to\sonjoo-seo-audit'
-$destination = '.agents/skills'
-New-Item -ItemType Directory -Path $destination -Force | Out-Null
-$skillSource = Join-Path $sonjooSource '.agents/skills/sonjoo-audit'
-Copy-Item -LiteralPath $skillSource -Destination $destination -Recurse -Force
+In a **Claude Code** session, add the marketplace, then install the plugin.
+
+```text
+/plugin marketplace add sajaddp/sonjoo-seo-audit
+/plugin install sonjoo@sonjoo
 ```
 
-For a personal install, set `$destination` to a path under `$HOME`, for
-example `$destination = Join-Path $HOME '.claude/skills'` for Claude Code.
+In a terminal with the **Codex CLI**, run:
 
-Check that `sonjoo-audit/SKILL.md` is directly inside the chosen destination.
-Start a new agent session in your project. To update the skill, copy the
-folder from a newer Sonjoo checkout to the same destination.
+```sh
+codex plugin marketplace add sajaddp/sonjoo-seo-audit
+codex plugin add sonjoo@sonjoo
+```
+
+Start a new session after installing. If GitHub access is unavailable, see
+[installation from a local checkout](docs/AGENT_SKILLS.md#install-from-a-local-checkout).
 
 ### Run your first audit
 
@@ -159,21 +146,16 @@ directory to `PATH` if needed (`$HOME/.cargo/bin` on macOS or Linux,
 Start a chat in your project and enter one of these prompts. Replace the
 example URL with the page you want to audit.
 
-**Codex**
+| Client | Invoke the skill |
+| --- | --- |
+| Codex | Select `sonjoo-audit` from the `$` skill picker. |
+| Claude Code from the marketplace | `/sonjoo:sonjoo-audit` |
+| Claude Code from npx or Google Antigravity App/CLI | `/sonjoo-audit` |
 
-```text
-$sonjoo-audit Audit https://example.com/ and show the rule IDs, affected URLs, and evidence.
-```
-
-**Claude Code or Google Antigravity**
-
-```text
-/sonjoo-audit Audit https://example.com/ and show the rule IDs, affected URLs, and evidence.
-```
-
-You can also ask in plain language, such as “Use Sonjoo to audit this site
-with a limit of ten pages.” By default, the skill audits the supplied page
-and keeps the report out of Sonjoo's saved history.
+Ask “Audit https://example.com/ and show the rule IDs, affected URLs, and
+evidence.” You can also ask in plain language, such as “Use Sonjoo to audit
+this site with a limit of ten pages.” By default, the skill audits the
+supplied page and keeps the report out of Sonjoo's saved history.
 
 ### Review an existing report
 

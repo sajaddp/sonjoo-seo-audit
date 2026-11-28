@@ -45,15 +45,21 @@ To relocate an existing data directory, stop Sonjoo before copying it.
 
 ## Sonjoo agent skill
 
-Edit `.agents/skills/sonjoo-audit/` as the source for all supported clients.
-After a change, sync the Claude Code project copy and verify that both
-folders match. CI checks the match so users can open this checkout directly
-in Claude Code.
+Edit `plugins/sonjoo/skills/sonjoo-audit/`. Both marketplaces use this
+package. Sync the project copies so the skill is also available when opening
+this checkout directly in a supported client. CI compares each copy with the
+package.
 
 ```sh
-cp -R .agents/skills/sonjoo-audit .claude/skills/
-diff -ru .agents/skills/sonjoo-audit .claude/skills/sonjoo-audit
+skill=plugins/sonjoo/skills/sonjoo-audit
+cp -R "$skill" .agents/skills/
+cp -R "$skill" .claude/skills/
+diff -ru "$skill" .agents/skills/sonjoo-audit
+diff -ru "$skill" .claude/skills/sonjoo-audit
 ```
 
+Remove any deleted package files from both copies. When releasing an updated
+plugin, bump the version in both manifests under `plugins/sonjoo/`.
+
 Run the [client verification steps](AGENT_SKILLS.md#verify-the-package-in-a-client)
-after changing the skill's audit workflow or invocation description.
+after changing the package, installation steps, or audit workflow.

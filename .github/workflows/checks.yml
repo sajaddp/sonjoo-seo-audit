@@ -9,8 +9,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7.0.1
-      - name: Check that both agent skill folders match
-        run: diff -ru .agents/skills/sonjoo-audit .claude/skills/sonjoo-audit
+      - name: Check the project copies of the Sonjoo skill
+        run: |
+          diff -ru plugins/sonjoo/skills/sonjoo-audit .agents/skills/sonjoo-audit
+          diff -ru plugins/sonjoo/skills/sonjoo-audit .claude/skills/sonjoo-audit
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
