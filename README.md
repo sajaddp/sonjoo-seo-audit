@@ -32,6 +32,14 @@ cargo run --locked -- serve --port 7360 --no-open
 2. Enter a website URL and set a **Page limit**. Clear **Crawl linked pages** to audit a single page. For a fixed set of pages, choose **URL list**, then paste URLs or import a CSV.
 3. Select **Run audit**. To inspect JavaScript-rendered pages and collect lab measurements, install Chromium and enable **Render with Chromium** before starting the audit. If Sonjoo cannot find Chromium, set `SONJOO_CHROMIUM` to the executable path before starting the dashboard.
 
+## Open Sonjoo from the desktop
+
+After installing the CLI, run `sonjoo desktop` to open the dashboard in your browser. The launcher reuses an active dashboard for the same Sonjoo home or starts one in the background. Run `sonjoo desktop status` to find its URL and `sonjoo desktop stop` to shut down a dashboard started by the launcher. A dashboard started with `sonjoo serve` remains controlled by its original terminal.
+
+On macOS, double-click `scripts/Sonjoo.command` in Finder for the same controls. Type `q` in the launcher window to stop its dashboard. Closing the launcher window leaves the background dashboard available.
+
+The launcher and CLI share the audit history in Sonjoo home. Use the same `SONJOO_HOME` value in both environments when you customize the location.
+
 ## Read, compare, and export reports
 
 Start with the **Fix queue**. It prioritizes findings by severity, affected URL count, and estimated effect on the Sonjoo score. Open a finding to see the evidence and suggested fix, or copy a developer brief to share with your team. Check **Rule coverage** to see what was measured and why some checks did not run.

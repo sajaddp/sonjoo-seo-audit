@@ -1,5 +1,6 @@
 //! Loopback-only audit dashboard and HTTP API.
 use crate::{
+    desktop::{self, DESKTOP_CONNECTION_FILE, DESKTOP_STOP_PATH},
     engine::{self, AuditOptions},
     reports, schedule,
     storage::{self, Store},
@@ -102,6 +103,7 @@ struct App {
     streams: Arc<std::sync::atomic::AtomicUsize>,
     stream_shutdown: watch::Sender<bool>,
     verbose: bool,
+    desktop: bool,
 }
 struct Session {
     state: Value,
@@ -967,6 +969,21 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
     let query = url::form_urlencoded::parse(req.uri().query().unwrap_or("").as_bytes())
         .map(|(k, v)| (k.into_owned(), v.into_owned()))
         .collect::<Vec<_>>();
+    if app.desktop && path == DESKTOP_STOP_PATH && method == "POST" {
+        let token = req
+            .headers()
+            .get("x-sonjoo-token")
+            .and_then(|value| value.to_str().ok());
+        if !token.is_some_and(|token| constant_token(token, &app.token)) {
+            return fail(
+                StatusCode::UNAUTHORIZED,
+                "unauthorized",
+                "A desktop token is required.",
+            );
+        }
+        app.stream_shutdown.send_replace(true);
+        return StatusCode::NO_CONTENT.into_response();
+    }
     if path == "/api" || path.starts_with("/api/") {
         if !authenticated(&app, req.headers()) {
             return api_error(StatusCode::UNAUTHORIZED,"unauthorized","This request carried no valid dashboard token.",Some("Read the token from Sonjoo's serve.json and send it as the X-Sonjoo-Token header."),None);
@@ -1644,6 +1661,20 @@ pub async fn serve_with(
     verbose: bool,
     initial: Option<AuditOptions>,
 ) -> Result<()> {
+    serve_dashboard(port, no_open, verbose, initial, false).await
+}
+
+pub async fn serve_desktop() -> Result<()> {
+    serve_dashboard(0, true, false, None, true).await
+}
+
+async fn serve_dashboard(
+    port: u16,
+    no_open: bool,
+    verbose: bool,
+    initial: Option<AuditOptions>,
+    desktop: bool,
+) -> Result<()> {
     let store = Store::open()?;
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", port)).await?;
     let port = listener.local_addr()?.port();
@@ -1665,12 +1696,17 @@ pub async fn serve_with(
         streams: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
         stream_shutdown: watch::channel(false).0,
         verbose,
+        desktop,
     };
     if let Some(opts) = initial {
         start_run(app.clone(), opts)
             .map_err(|_| anyhow::anyhow!("The initial audit options are not valid"))?;
     }
-    let file = storage::home().join("serve.json");
+    let file = storage::home().join(if desktop {
+        DESKTOP_CONNECTION_FILE
+    } else {
+        "serve.json"
+    });
     let content = serde_json::to_vec_pretty(
         &json!({"port":port,"token":token,"pid":std::process::id(),"startedAt":engine::now()}),
     )?;
@@ -1692,22 +1728,12 @@ pub async fn serve_with(
         handle.write_all(&content)?;
     }
     println!("{} — http://127.0.0.1:{port}", crate::PRODUCT_NAME);
-    if !no_open && std::env::var("BROWSER").unwrap_or_default() != "none" {
-        let url = format!("http://127.0.0.1:{port}");
-        #[cfg(target_os = "macos")]
-        let _ = std::process::Command::new("open").arg(&url).spawn();
-        #[cfg(target_os = "linux")]
-        let _ = std::process::Command::new("xdg-open")
-            .arg(&url)
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .spawn();
-        #[cfg(target_os = "windows")]
-        let _ = std::process::Command::new("cmd")
-            .args(["/C", "start", "", &url])
-            .spawn();
+    if !no_open {
+        let _ = desktop::open_browser(port);
     }
     let shutdown_app = app.clone();
+    let active = app.active.clone();
+    let mut desktop_stop = app.stream_shutdown.subscribe();
     let shutdown_file = file.clone();
     let schedule_app = app.clone();
     let schedule_worker = tokio::spawn(async move {
@@ -1733,7 +1759,10 @@ pub async fn serve_with(
         Router::new().fallback(any(dispatch)).with_state(app),
     )
     .with_graceful_shutdown(async move {
-        termination_signal().await;
+        tokio::select! {
+            _ = termination_signal(), if !desktop || cfg!(unix) => {},
+            _ = desktop_stop.wait_for(|stop| *stop), if desktop => {},
+        }
         shutdown_app.stream_shutdown.send_replace(true);
         shutdown_app
             .inner
@@ -1741,15 +1770,22 @@ pub async fn serve_with(
             .unwrap()
             .cancel
             .store(true, Ordering::Relaxed);
-        let _ = std::fs::remove_file(&shutdown_file);
-        tokio::spawn(async move {
-            termination_signal().await;
-            let _ = std::fs::remove_file(shutdown_file);
-            std::process::exit(130);
-        });
+        if !desktop {
+            let _ = std::fs::remove_file(&shutdown_file);
+        }
+        if !desktop || cfg!(unix) {
+            tokio::spawn(async move {
+                termination_signal().await;
+                let _ = std::fs::remove_file(shutdown_file);
+                std::process::exit(130);
+            });
+        }
     })
     .await;
     schedule_worker.abort();
+    while desktop && active.load(Ordering::SeqCst) {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
     let _ = std::fs::remove_file(file);
     outcome?;
     Ok(())
@@ -1790,6 +1826,7 @@ mod interface_tests {
             streams: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
             stream_shutdown: watch::channel(false).0,
             verbose: false,
+            desktop: false,
         }
     }
     fn request(path: &str) -> Request {
