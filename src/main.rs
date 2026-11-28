@@ -2,7 +2,7 @@ use anyhow::{bail, Result};
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use serde_json::{json, Value};
 use sonjoo::{
-    config, crawl_store, donation,
+    config, crawl_store, desktop, donation,
     engine::{self, AuditOptions},
     reports, server,
     storage::{self, Store},
@@ -30,6 +30,18 @@ enum Format {
     Html,
     Markdown,
     Llm,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum DesktopAction {
+    /// Open the dashboard in the default browser.
+    Open,
+    /// Show whether the dashboard is running.
+    Status,
+    /// Stop the dashboard started by the launcher.
+    Stop,
+    #[value(hide = true)]
+    Run,
 }
 impl Format {
     fn name(self) -> &'static str {
@@ -136,6 +148,11 @@ enum Commands {
     Audit(AuditArgs),
     /// Show how to make an optional donation to Sonjoo
     Donate,
+    /// Open and manage the Sonjoo desktop dashboard
+    Desktop {
+        #[arg(value_enum, default_value = "open")]
+        action: DesktopAction,
+    },
     /// Run the loopback web dashboard
     Serve {
         #[arg(short = 'p', long, default_value_t = 7360)]
@@ -802,6 +819,17 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
                 println!("{}", reports::render_crawl_analysis(result, "console")?);
             }
             Ok(code)
+        }
+        Commands::Desktop { action } => {
+            match action {
+                DesktopAction::Open => desktop::open()?,
+                DesktopAction::Status => desktop::status()?,
+                DesktopAction::Stop => desktop::stop()?,
+                DesktopAction::Run => {
+                    tokio::runtime::Runtime::new()?.block_on(server::serve_desktop())?
+                }
+            }
+            Ok(0)
         }
         Commands::Serve {
             port,
