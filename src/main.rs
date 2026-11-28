@@ -406,6 +406,24 @@ fn write_json_stdout(write_json: impl FnOnce(&mut dyn Write) -> Result<()>) -> R
     Ok(())
 }
 fn persist(result: &Value, config: &Value, no_save: bool, explicit_save: bool, console: bool) {
+    persist_audit(
+        result,
+        config,
+        no_save,
+        explicit_save,
+        console,
+        |store, project| store.save_with(result, "cli", Some(project), Some(config)),
+    );
+}
+
+fn persist_audit(
+    header: &Value,
+    config: &Value,
+    no_save: bool,
+    explicit_save: bool,
+    console: bool,
+    save: impl FnOnce(Store, &str) -> Result<String>,
+) {
     if no_save || (!explicit_save && config["output"]["save"] == false) {
         return;
     }
@@ -413,9 +431,9 @@ fn persist(result: &Value, config: &Value, no_save: bool, explicit_save: bool, c
         .as_str()
         .filter(|s| !s.is_empty())
         .unwrap_or("default");
-    match Store::open().and_then(|s| s.save_with(result, "cli", Some(project), Some(config))) {
+    match Store::open().and_then(|store| save(store, project)) {
         Ok(id) if console => {
-            let domain = url::Url::parse(result["url"].as_str().unwrap_or(""))
+            let domain = url::Url::parse(header["url"].as_str().unwrap_or(""))
                 .ok()
                 .and_then(|u| u.host_str().map(str::to_owned))
                 .unwrap_or_default();
@@ -431,6 +449,24 @@ fn persist(result: &Value, config: &Value, no_save: bool, explicit_save: bool, c
         }
     }
 }
+fn write_audit_json_output(
+    output: Option<&Path>,
+    write: impl FnOnce(&mut dyn Write) -> Result<()>,
+) -> Result<()> {
+    if let Some(path) = output {
+        if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
+            std::fs::create_dir_all(parent)?;
+        }
+        let mut file = io::BufWriter::new(std::fs::File::create(path)?);
+        write(&mut file)?;
+        file.flush()?;
+        eprintln!("Report saved to: {}", path.display());
+        Ok(())
+    } else {
+        write_json_stdout(write)
+    }
+}
+
 fn text(v: &Value) -> String {
     v.as_str()
         .map(str::to_owned)
@@ -588,6 +624,38 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
                     eprintln!("{message}")
                 }
             }
+            if opts.crawl && format == "json" {
+                let mut report = engine::audit_spooled(&opts, &config, cancel.clone(), |state| {
+                    cli_progress(&state, format, a.verbose, opts.crawl)
+                })?;
+                let gate = report.gate(
+                    &config,
+                    a.fail_under.map(f64::from),
+                    a.min_coverage.map(f64::from),
+                );
+                let code = gate["exitCode"].as_u64().unwrap_or(0) as u8;
+                report.header["gate"] = gate;
+                persist_audit(
+                    &report.header,
+                    &config,
+                    a.no_save,
+                    a.save,
+                    false,
+                    |store, project| {
+                        store.save_spooled_with(&report, "cli", Some(project), Some(&config))
+                    },
+                );
+                write_audit_json_output(output.as_deref(), |writer| {
+                    reports::write_spooled_audit(&report, writer)
+                })?;
+                if let Some(reason) = report.header["gate"]["reason"]
+                    .as_str()
+                    .filter(|s| !s.is_empty())
+                {
+                    eprintln!("Exit 1: {reason}");
+                }
+                return Ok(code);
+            }
             let started = std::time::Instant::now();
             let mut result = engine::audit_configured(&opts, &config, cancel.clone(), |state| {
                 cli_progress(&state, format, a.verbose, opts.crawl)
@@ -621,16 +689,10 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
                 .as_str()
                 .filter(|s| !s.is_empty())
                 .map(str::to_owned);
-            if let Some(path) = output.as_ref().filter(|_| format == "json") {
-                if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
-                    std::fs::create_dir_all(parent)?;
-                }
-                let mut file = io::BufWriter::new(std::fs::File::create(path)?);
-                reports::write_audit_json(&mut result, &mut file)?;
-                file.flush()?;
-                eprintln!("Report saved to: {}", path.display());
-            } else if format == "json" {
-                write_json_stdout(|writer| reports::write_audit_json(&mut result, writer))?;
+            if format == "json" {
+                write_audit_json_output(output.as_deref(), |writer| {
+                    reports::write_audit_json(&mut result, writer)
+                })?;
             } else {
                 emit(result, format, output, true)?;
             }

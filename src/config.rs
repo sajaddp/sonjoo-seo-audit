@@ -5,8 +5,10 @@ use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
+    collections::{BTreeMap, HashSet},
     fs,
     path::{Path, PathBuf},
+    sync::Arc,
 };
 pub const PRESETS: &[&str] = &["default", "blog", "ecommerce", "ci"];
 pub const CONFIG_FILE: &str = "sonjoo.toml";
@@ -936,25 +938,27 @@ pub fn apply_rule_overrides(result: &mut Value, overrides: &Value) {
         for category in categories {
             if let Some(rows) = category["results"].as_array_mut() {
                 for row in rows {
-                    let Some(id) = row["ruleId"].as_str() else {
-                        continue;
-                    };
-                    let entry = &overrides[id];
-                    let mut mark = json!({});
-                    if let Some(priority) =
-                        entry["priority"].as_str().filter(|value| !value.is_empty())
-                    {
-                        mark["priority"] = json!(priority);
-                    }
-                    if entry["fail_ci"] == true {
-                        mark["failCi"] = json!(true);
-                    }
-                    if !mark.as_object().unwrap().is_empty() {
-                        row["overridden"] = mark;
-                    }
+                    apply_rule_override(row, overrides);
                 }
             }
         }
+    }
+}
+pub(crate) fn apply_rule_override(row: &mut Value, overrides: &Value) {
+    let Some(entry) = row["ruleId"].as_str().and_then(|id| overrides.get(id)) else {
+        return;
+    };
+    let priority = entry["priority"].as_str().filter(|value| !value.is_empty());
+    let fail_ci = entry["fail_ci"] == true;
+    if priority.is_some() || fail_ci {
+        let mut mark = serde_json::Map::new();
+        if let Some(priority) = priority {
+            mark.insert("priority".into(), json!(priority));
+        }
+        if fail_ci {
+            mark.insert("failCi".into(), json!(true));
+        }
+        row["overridden"] = Value::Object(mark);
     }
 }
 fn js_number(value: f64) -> Value {
@@ -970,69 +974,121 @@ pub fn result_gate(
     fail_under: Option<f64>,
     min_coverage: Option<f64>,
 ) -> Value {
+    let mut findings = GateFindings::new(config);
+    if !findings.rules.is_empty() {
+        let rows = result["categoryResults"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .flat_map(|category| category["results"].as_array().into_iter().flatten());
+        for row in rows {
+            findings.record(row);
+        }
+    }
+    findings.finish(result, config, fail_under, min_coverage)
+}
+
+#[derive(Default)]
+struct GatedRule {
+    first_message: Option<Value>,
+    blind_message: Option<Value>,
+    has_measured_or_reason: bool,
+    has_failure: bool,
+    failed_pages: Vec<Arc<str>>,
+    seen_failed_pages: HashSet<Arc<str>>,
+}
+
+pub(crate) struct GateFindings {
+    rules: BTreeMap<String, GatedRule>,
+}
+
+impl GateFindings {
+    pub(crate) fn new(config: &Value) -> Self {
+        Self {
+            rules: gated_rule_ids(&config["rules"]["override"])
+                .into_iter()
+                .map(|id| (id, GatedRule::default()))
+                .collect(),
+        }
+    }
+
+    pub(crate) fn record(&mut self, row: &Value) {
+        if self.rules.is_empty() {
+            return;
+        }
+        let Some(rule) = row["ruleId"].as_str().and_then(|id| self.rules.get_mut(id)) else {
+            return;
+        };
+        rule.first_message
+            .get_or_insert_with(|| row["message"].clone());
+        let unmeasured = row["status"] == "not-measured" || row["weight"].as_f64() == Some(0.);
+        let reason = row.get("reason");
+        rule.has_measured_or_reason |= !unmeasured || reason.is_some();
+        if unmeasured
+            && rule.blind_message.is_none()
+            && reason.is_some_and(|reason| reason != "not-applicable" && reason != "not-compared")
+        {
+            rule.blind_message = Some(row["message"].clone());
+        }
+        if !unmeasured && row["status"] == "fail" {
+            rule.has_failure = true;
+            let page = row["details"]
+                .get("pageUrl")
+                .filter(|value| !value.is_null())
+                .or_else(|| row["details"].get("url"))
+                .and_then(Value::as_str);
+            if let Some(page) = page.filter(|page| !rule.seen_failed_pages.contains(*page)) {
+                let page = Arc::<str>::from(page);
+                rule.seen_failed_pages.insert(Arc::clone(&page));
+                rule.failed_pages.push(page);
+            }
+        }
+    }
+
+    pub(crate) fn finish(
+        &self,
+        result: &Value,
+        config: &Value,
+        fail_under: Option<f64>,
+        min_coverage: Option<f64>,
+    ) -> Value {
+        let mut failed = Vec::new();
+        let mut unevaluated = Vec::new();
+        for (id, rule) in &self.rules {
+            if rule.has_failure {
+                failed.push(json!({"ruleId":id,"pages":rule.failed_pages}));
+            } else if let Some(message) = &rule.blind_message {
+                unevaluated.push(json!({"ruleId":id,"reason":message}));
+            } else if rule.first_message.is_none() {
+                unevaluated.push(json!({"ruleId":id,"reason":"the rule did not run"}));
+            } else if !rule.has_measured_or_reason {
+                unevaluated.push(json!({"ruleId":id,"reason":rule.first_message}));
+            }
+        }
+        finish_result_gate(
+            result,
+            config,
+            fail_under,
+            min_coverage,
+            failed,
+            unevaluated,
+        )
+    }
+}
+
+fn finish_result_gate(
+    result: &Value,
+    config: &Value,
+    fail_under: Option<f64>,
+    min_coverage: Option<f64>,
+    failed: Vec<Value>,
+    unevaluated: Vec<Value>,
+) -> Value {
     let score = result["overallScore"].as_f64().unwrap_or(0.);
     let fail_under =
         fail_under.unwrap_or_else(|| config["ci"]["fail_under"].as_f64().unwrap_or(70.));
     let min_coverage =
         min_coverage.unwrap_or_else(|| config["ci"]["min_coverage"].as_f64().unwrap_or(0.));
-    let rows: Vec<_> = result["categoryResults"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .flat_map(|category| category["results"].as_array().into_iter().flatten())
-        .collect();
-    let unmeasured =
-        |row: &Value| row["status"] == "not-measured" || row["weight"].as_f64() == Some(0.);
-    let mut failed = vec![];
-    let mut unevaluated = vec![];
-    for id in gated_rule_ids(&config["rules"]["override"]) {
-        let found: Vec<_> = rows
-            .iter()
-            .copied()
-            .filter(|row| row["ruleId"] == id)
-            .collect();
-        let failing: Vec<_> = found
-            .iter()
-            .copied()
-            .filter(|row| row["status"] == "fail" && !unmeasured(row))
-            .collect();
-        if !failing.is_empty() {
-            let mut pages = vec![];
-            for row in failing {
-                let page = row["details"]
-                    .get("pageUrl")
-                    .filter(|value| !value.is_null())
-                    .or_else(|| row["details"].get("url"))
-                    .and_then(Value::as_str);
-                if let Some(page) = page {
-                    if !pages.contains(&page.to_owned()) {
-                        pages.push(page.to_owned());
-                    }
-                }
-            }
-            failed.push(json!({"ruleId":id,"pages":pages}));
-            continue;
-        }
-        if found.is_empty() {
-            unevaluated.push(json!({"ruleId":id,"reason":"the rule did not run"}));
-            continue;
-        }
-        if let Some(blind) = found.iter().find(|row| {
-            unmeasured(row)
-                && row
-                    .get("reason")
-                    .is_some_and(|reason| reason != "not-applicable" && reason != "not-compared")
-        }) {
-            unevaluated.push(json!({"ruleId":id,"reason":blind["message"]}));
-            continue;
-        }
-        if found
-            .iter()
-            .all(|row| unmeasured(row) && row.get("reason").is_none())
-        {
-            unevaluated.push(json!({"ruleId":id,"reason":found[0]["message"]}));
-        }
-    }
     let mut coverage_gate = None;
     let attempted = result["coverage"]["attempted"].as_u64().unwrap_or(0);
     if min_coverage > 0. && attempted > 0 {

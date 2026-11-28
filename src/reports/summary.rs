@@ -1,38 +1,222 @@
 use super::{array, category_name, category_weight, n, s, severity};
 use serde_json::{json, Value};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 pub(crate) fn rule_coverage(result: &Value, catalog: usize, selected: Option<usize>) -> Value {
-    let mut ids = BTreeSet::new();
-    let mut reasons = BTreeMap::new();
-    let (mut measured, mut advisory) = (0, 0);
+    let mut coverage = RuleCoverage::new(catalog, selected);
     for row in array(result, "categoryResults")
         .iter()
         .flat_map(|c| array(c, "results"))
     {
-        ids.insert(s(row, "ruleId"));
-        if row["status"] == "not-measured" || row["weight"] == 0 {
-            *reasons
-                .entry(row["reason"].as_str().unwrap_or("unspecified"))
-                .or_insert(0) += 1;
-        } else if row["advisory"] == true {
-            advisory += 1;
-        } else {
-            measured += 1;
+        coverage.record(row);
+    }
+    coverage.finish()
+}
+
+pub(crate) struct RuleCoverage {
+    catalog: usize,
+    selected: Option<usize>,
+    ids: BTreeSet<String>,
+    reasons: BTreeMap<String, u64>,
+    measured: u64,
+    advisory: u64,
+}
+
+impl RuleCoverage {
+    pub(crate) fn new(catalog: usize, selected: Option<usize>) -> Self {
+        Self {
+            catalog,
+            selected,
+            ids: BTreeSet::new(),
+            reasons: BTreeMap::new(),
+            measured: 0,
+            advisory: 0,
         }
     }
-    json!({"catalogSize":catalog,"selectedRules":selected.unwrap_or(ids.len()),
-        "measuredResults":measured,"advisoryResults":advisory,
-        "notMeasuredResults":reasons.values().sum::<u64>(),"unmeasuredReasons":reasons,
-        "inferred":selected.is_none()})
+
+    pub(crate) fn record(&mut self, row: &Value) {
+        if self.selected.is_none() {
+            let id = s(row, "ruleId");
+            if !self.ids.contains(id) {
+                self.ids.insert(id.to_owned());
+            }
+        }
+        if row["status"] == "not-measured" || row["weight"] == 0 {
+            let reason = row["reason"].as_str().unwrap_or("unspecified");
+            if let Some(count) = self.reasons.get_mut(reason) {
+                *count += 1;
+            } else {
+                self.reasons.insert(reason.to_owned(), 1);
+            }
+        } else if row["advisory"] == true {
+            self.advisory += 1;
+        } else {
+            self.measured += 1;
+        }
+    }
+
+    pub(crate) fn finish(&self) -> Value {
+        json!({"catalogSize":self.catalog,"selectedRules":self.selected.unwrap_or(self.ids.len()),
+            "measuredResults":self.measured,"advisoryResults":self.advisory,
+            "notMeasuredResults":self.reasons.values().sum::<u64>(),"unmeasuredReasons":self.reasons,
+            "inferred":self.selected.is_none()})
+    }
 }
 
 #[derive(Default)]
-struct Fix<'a> {
+struct Fix {
     severity: u8,
     loss: f64,
-    urls: BTreeSet<&'a str>,
-    example: Option<&'a Value>,
+    urls: HashSet<usize>,
+    example: Option<Value>,
+}
+
+#[derive(Default)]
+struct CategorySummary {
+    has_non_advisory: bool,
+    weight: f64,
+    loss: f64,
+    fixes: BTreeMap<String, Fix>,
+}
+
+#[derive(Default)]
+pub(crate) struct ReportSummary {
+    categories: Vec<CategorySummary>,
+    urls: HashMap<String, usize>,
+}
+
+impl ReportSummary {
+    pub(crate) fn record(&mut self, category_index: usize, row: &Value, report_url: &str) {
+        self.record_optional_url(category_index, row, Some(report_url));
+    }
+
+    fn record_optional_url(
+        &mut self,
+        category_index: usize,
+        row: &Value,
+        report_url: Option<&str>,
+    ) {
+        if category_index >= self.categories.len() {
+            self.categories
+                .resize_with(category_index + 1, Default::default);
+        }
+        let category = &mut self.categories[category_index];
+        let advisory = row["advisory"] == true;
+        category.has_non_advisory |= !advisory;
+        if advisory || row["status"] == "not-measured" || row["weight"] == 0 {
+            return;
+        }
+        let weight = row["weight"].as_f64().unwrap_or(1.);
+        category.weight += weight;
+        let status = s(row, "status");
+        let points = match status {
+            "pass" => return,
+            "warn" => 50. * weight,
+            _ => 100. * weight,
+        };
+        category.loss += points;
+        if row["overridden"]["priority"] == "ignore" {
+            return;
+        }
+        let rule = s(row, "ruleId");
+        let fix = match category.fixes.get_mut(rule) {
+            Some(fix) => fix,
+            None => category.fixes.entry(rule.to_owned()).or_default(),
+        };
+        let rank = severity(status);
+        if fix.example.is_none() || rank < fix.severity {
+            fix.example = Some(row.clone());
+            fix.severity = rank;
+        }
+        fix.loss += points;
+        if let Some(url) = row["details"]["pageUrl"].as_str().or(report_url) {
+            let id = match self.urls.get(url) {
+                Some(&id) => id,
+                None => {
+                    let id = self.urls.len();
+                    self.urls.insert(url.to_owned(), id);
+                    id
+                }
+            };
+            fix.urls.insert(id);
+        }
+    }
+
+    pub(crate) fn finish(self, result: &Value, row_count: impl Fn(usize) -> usize) -> Value {
+        let categories = array(result, "categoryResults");
+        let scoring_version = n(&result["run"], "scoringVersion");
+        let weights = categories
+            .iter()
+            .enumerate()
+            .filter(|&(index, category)| {
+                if scoring_version >= crate::engine::SCORING_VERSION {
+                    return crate::engine::category_has_scored_results(category);
+                }
+                (row_count(index) == 0 && scoring_version < crate::engine::ADVISORY_SCORING_VERSION)
+                    || self
+                        .categories
+                        .get(index)
+                        .is_some_and(|c| c.has_non_advisory)
+            })
+            .map(|(_, category)| category_weight(s(category, "categoryId")))
+            .sum::<f64>();
+        let mut queue = Vec::new();
+        let mut losses = Vec::new();
+        for (category, summary) in categories.iter().zip(self.categories) {
+            let id = s(category, "categoryId");
+            let scale = if summary.weight > 0. && weights > 0. {
+                category_weight(id) / weights / summary.weight
+            } else {
+                0.
+            };
+            if summary.loss > 0. {
+                losses.push(json!({"categoryId":id,"categoryName":category_name(id),"estimatedPoints":round(summary.loss*scale)}));
+            }
+            for (rule, fix) in summary.fixes {
+                let row = fix.example.as_ref().expect("fix retains an example");
+                let rule_name = super::rule_metadata(&rule, "name");
+                let recommendation = [s(&row["details"], "recommendation"), s(&row["details"], "suggestion"), super::fix(&rule)]
+                    .into_iter()
+                    .find(|instruction| !instruction.trim().is_empty())
+                    .map(str::to_owned)
+                    .unwrap_or_else(|| format!("Resolve the condition described in the evidence and rerun the {rule_name} check."));
+                queue.push((
+                    fix.severity,
+                    fix.urls.len(),
+                    fix.loss * scale,
+                    json!({"ruleId":rule,"categoryId":id,"categoryName":category_name(id),
+                        "ruleName":rule_name,"status":row["status"],
+                        "affectedUrls":fix.urls.len(),"estimatedPoints":round(fix.loss*scale),
+                        "evidence":row["message"],"recommendation":recommendation}),
+                ));
+            }
+        }
+        queue.sort_by(|a, b| {
+            a.0.cmp(&b.0)
+                .then_with(|| b.1.cmp(&a.1))
+                .then_with(|| b.2.total_cmp(&a.2))
+                .then_with(|| s(&a.3, "ruleId").cmp(s(&b.3, "ruleId")))
+        });
+        losses.sort_by(|a, b| {
+            b["estimatedPoints"]
+                .as_f64()
+                .unwrap_or(0.)
+                .total_cmp(&a["estimatedPoints"].as_f64().unwrap_or(0.))
+        });
+        let focus: Vec<_> = ["eeat", "geo"].into_iter().map(|id| {
+            let selected = categories.iter().enumerate().find(|(_, c)| s(c, "categoryId") == id);
+            json!({"categoryId":id,"name":category_name(id),
+                "score":selected.map(|(_, c)| c).filter(|c| n(c,"passCount")+n(c,"warnCount")+n(c,"failCount")>0).map(|c| n(c,"score")),
+                "state":match selected {
+                    Some((_, c)) if n(c,"passCount")+n(c,"warnCount")+n(c,"failCount")>0 => "measured",
+                    Some((index, _)) if row_count(index) > 0 => "not-measured",
+                    _ => "not-selected",
+                }})
+        }).collect();
+        json!({"focusAreas":focus,
+            "fixQueue":queue.into_iter().map(|(_,_,_,row)|row).collect::<Vec<_>>(),
+            "lostPointsByCategory":losses,"scoreCapped":result["scoreCap"].is_object()})
+    }
 }
 
 fn round(points: f64) -> f64 {
@@ -50,106 +234,14 @@ pub(crate) fn prepare(result: &mut Value) {
         return;
     }
     let categories = array(result, "categoryResults");
-    let scoring_version = n(&result["run"], "scoringVersion");
-    let mut queue = Vec::new();
-    let mut losses = Vec::new();
-    let weights = categories
-        .iter()
-        .filter(|c| {
-            if scoring_version >= crate::engine::SCORING_VERSION {
-                return crate::engine::category_has_scored_results(c);
-            }
-            let rows = array(c, "results");
-            (rows.is_empty() && scoring_version < crate::engine::ADVISORY_SCORING_VERSION)
-                || rows.iter().any(|r| r["advisory"] != true)
-        })
-        .map(|c| category_weight(s(c, "categoryId")))
-        .sum::<f64>();
-    for category in categories {
-        let id = s(category, "categoryId");
-        let mut fixes = BTreeMap::<&str, Fix>::new();
-        let (mut weight, mut loss) = (0., 0.);
+    let mut summary = ReportSummary::default();
+    for (index, category) in categories.iter().enumerate() {
         for row in array(category, "results") {
-            if row["advisory"] == true || row["status"] == "not-measured" || row["weight"] == 0 {
-                continue;
-            }
-            let w = row["weight"].as_f64().unwrap_or(1.);
-            weight += w;
-            let rank = severity(s(row, "status"));
-            let points = match s(row, "status") {
-                "pass" => continue,
-                "warn" => 50. * w,
-                _ => 100. * w,
-            };
-            loss += points;
-            if row["overridden"]["priority"] == "ignore" {
-                continue;
-            }
-            let fix = fixes.entry(s(row, "ruleId")).or_default();
-            if fix.example.is_none() || rank < fix.severity {
-                fix.example = Some(row);
-                fix.severity = rank;
-            }
-            fix.loss += points;
-            if let Some(url) = row["details"]["pageUrl"]
-                .as_str()
-                .or_else(|| result["url"].as_str())
-            {
-                fix.urls.insert(url);
-            }
-        }
-        let scale = if weight > 0. && weights > 0. {
-            category_weight(id) / weights / weight
-        } else {
-            0.
-        };
-        if loss > 0. {
-            losses.push(json!({"categoryId":id,"categoryName":category_name(id),"estimatedPoints":round(loss*scale)}));
-        }
-        for (rule, fix) in fixes {
-            let row = fix.example.unwrap();
-            let rule_name = super::rule_metadata(rule, "name");
-            let recommendation = [s(&row["details"], "recommendation"), s(&row["details"], "suggestion"), super::fix(rule)]
-                .into_iter()
-                .find(|instruction| !instruction.trim().is_empty())
-                .map(str::to_owned)
-                .unwrap_or_else(|| format!("Resolve the condition described in the evidence and rerun the {rule_name} check."));
-            queue.push((
-                fix.severity,
-                fix.urls.len(),
-                fix.loss * scale,
-                json!({"ruleId":rule,"categoryId":id,"categoryName":category_name(id),
-                    "ruleName":rule_name,"status":row["status"],
-                    "affectedUrls":fix.urls.len(),"estimatedPoints":round(fix.loss*scale),
-                    "evidence":row["message"],"recommendation":recommendation}),
-            ));
+            summary.record_optional_url(index, row, result["url"].as_str());
         }
     }
-    queue.sort_by(|a, b| {
-        a.0.cmp(&b.0)
-            .then_with(|| b.1.cmp(&a.1))
-            .then_with(|| b.2.total_cmp(&a.2))
-            .then_with(|| s(&a.3, "ruleId").cmp(s(&b.3, "ruleId")))
-    });
-    losses.sort_by(|a, b| {
-        b["estimatedPoints"]
-            .as_f64()
-            .unwrap_or(0.)
-            .total_cmp(&a["estimatedPoints"].as_f64().unwrap_or(0.))
-    });
-    let focus: Vec<_> = ["eeat", "geo"].into_iter().map(|id| {
-        let selected = categories.iter().find(|c| c["categoryId"] == id);
-        json!({"categoryId":id,"name":category_name(id),
-            "score":selected.filter(|c| n(c,"passCount")+n(c,"warnCount")+n(c,"failCount")>0).map(|c| n(c,"score")),
-            "state":match selected {
-                Some(c) if n(c,"passCount")+n(c,"warnCount")+n(c,"failCount")>0 => "measured",
-                Some(c) if !array(c,"results").is_empty() => "not-measured",
-                _ => "not-selected",
-            }})
-    }).collect();
-    result["reportSummary"] = json!({"focusAreas":focus,
-        "fixQueue":queue.into_iter().map(|(_,_,_,row)|row).collect::<Vec<_>>(),
-        "lostPointsByCategory":losses,"scoreCapped":result["scoreCap"].is_object()});
+    result["reportSummary"] =
+        summary.finish(result, |index| array(&categories[index], "results").len());
 }
 
 pub(super) fn coverage_lines(result: &Value) -> Vec<String> {

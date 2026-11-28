@@ -1,7 +1,9 @@
+use super::spooled::DiskRows;
 use super::*;
 #[path = "aeo.rs"]
 mod aeo;
 use crate::context::TransportOptions;
+use crate::reports::summary::RuleCoverage;
 use std::time::{Duration, Instant};
 
 /// Attach the shared crawl inventory without copying its per-page HTML.
@@ -382,7 +384,31 @@ pub fn audit_configured(
     cancel: Arc<AtomicBool>,
     mut progress: impl FnMut(Value),
 ) -> Result<Value> {
-    let mut collected = collect_pages_configured(opts, config, cancel.clone(), &mut progress)?;
+    let collected = collect_audit(opts, config, cancel.clone(), &mut progress)?;
+    analyze_contexts_configured(opts, config, collected, cancel, progress)
+}
+
+/// Audit using a bounded per-category staging area for report rows.
+pub fn audit_spooled(
+    opts: &AuditOptions,
+    config: &Value,
+    cancel: Arc<AtomicBool>,
+    mut progress: impl FnMut(Value),
+) -> Result<SpooledAudit> {
+    let collected = collect_audit(opts, config, cancel.clone(), &mut progress)?;
+    let mut rows = DiskRows::new(config);
+    let header =
+        analyze_contexts_with_rows(opts, config, collected, cancel, progress, Some(&mut rows))?;
+    rows.finish(header)
+}
+
+fn collect_audit(
+    opts: &AuditOptions,
+    config: &Value,
+    cancel: Arc<AtomicBool>,
+    progress: &mut impl FnMut(Value),
+) -> Result<Collected> {
+    let mut collected = collect_pages_configured(opts, config, cancel.clone(), &mut *progress)?;
     if opts.crawl && opts.seed_urls.is_empty() {
         if let Some(entry) = collected
             .pages
@@ -392,8 +418,8 @@ pub fn audit_configured(
             validate_entry(entry)?;
         }
     }
-    render_single(opts, config, &mut collected, cancel.clone(), &mut progress)?;
-    analyze_contexts_configured(opts, config, collected, cancel, progress)
+    render_single(opts, config, &mut collected, cancel, progress)?;
+    Ok(collected)
 }
 pub fn analyze_contexts(
     opts: &AuditOptions,
@@ -414,7 +440,18 @@ pub fn analyze_contexts_configured(
     config: &Value,
     collected: Collected,
     cancel: Arc<AtomicBool>,
+    progress: impl FnMut(Value),
+) -> Result<Value> {
+    analyze_contexts_with_rows(opts, config, collected, cancel, progress, None)
+}
+
+fn analyze_contexts_with_rows(
+    opts: &AuditOptions,
+    config: &Value,
+    collected: Collected,
+    cancel: Arc<AtomicBool>,
     mut progress: impl FnMut(Value),
+    mut disk: Option<&mut DiskRows>,
 ) -> Result<Value> {
     let warnings = crate::config::assert_runnable_config(config, None, &opts.categories)?;
     let Collected {
@@ -554,9 +591,16 @@ pub fn analyze_contexts_configured(
         .filter(|cat| opts.categories.is_empty() || opts.categories.iter().any(|id| id == cat.id))
         .filter(|cat| opts.crawl || active_rules.iter().any(|rule| rule.category == cat.id))
         .collect::<Vec<_>>();
+    if let Some(disk) = disk.as_deref_mut() {
+        for cat in &cats {
+            disk.register(cat.id);
+        }
+    }
     let cli_progress = config["_runtime"]["cliProgress"] == true;
     let mut by_category = HashMap::<&str, Vec<Value>>::new();
     let mut scores = HashMap::<&str, CategoryScore>::new();
+    let rules_override = &config["rules"]["override"];
+    let mut rule_coverage = RuleCoverage::new(definitions.len(), Some(active_ids.len()));
     let mut custom = crate::custom::CustomRunner::new(&config["custom"])?;
     for (i, page) in pages.iter().enumerate() {
         aborted(&cancel)?;
@@ -576,7 +620,12 @@ pub fn analyze_contexts_configured(
             .collect::<Vec<_>>();
         for (rule, row) in rows {
             scores.entry(rule.category).or_default().record(&row);
-            by_category.entry(rule.category).or_default().push(row);
+            rule_coverage.record(&row);
+            if let Some(disk) = disk.as_deref_mut() {
+                disk.record(rule.category, row, rules_override, &opts.url)?;
+            } else {
+                by_category.entry(rule.category).or_default().push(row);
+            }
         }
         let values = cats
             .iter()
@@ -604,7 +653,12 @@ pub fn analyze_contexts_configured(
                 finding["details"]["pageUrl"] = json!(url);
                 finding["weight"] = json!(rule.weight);
                 scores.entry(rule.category).or_default().record(&finding);
-                by_category.entry(rule.category).or_default().push(finding);
+                rule_coverage.record(&finding);
+                if let Some(disk) = disk.as_deref_mut() {
+                    disk.record(rule.category, finding, rules_override, &opts.url)?;
+                } else {
+                    by_category.entry(rule.category).or_default().push(finding);
+                }
             }
         }
     }
@@ -726,15 +780,16 @@ pub fn analyze_contexts_configured(
     if !warnings.is_empty() {
         result["warnings"] = json!(warnings);
     }
-    crate::config::apply_rule_overrides(&mut result, &config["rules"]["override"]);
+    if disk.is_none() {
+        crate::config::apply_rule_overrides(&mut result, rules_override);
+    }
     if let Some(start) = pages
         .iter()
         .find(|p| !opts.crawl || p.url.as_str() == p.normalize_site_url(&opts.url))
     {
         apply_caps(&mut result, start, opts);
     }
-    result["ruleCoverage"] =
-        crate::reports::summary::rule_coverage(&result, definitions.len(), Some(active_ids.len()));
+    result["ruleCoverage"] = rule_coverage.finish();
     Ok(result)
 }
 

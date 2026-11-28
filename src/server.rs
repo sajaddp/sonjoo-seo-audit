@@ -31,6 +31,7 @@ use std::{
 };
 use tokio::sync::{mpsc, watch};
 use tokio_stream::{wrappers::ReceiverStream, Stream};
+use tokio_util::io::ReaderStream;
 struct StreamLease {
     count: Arc<std::sync::atomic::AtomicUsize>,
     released: AtomicBool,
@@ -577,35 +578,63 @@ fn valid_id(id: &str) -> bool {
         .unwrap()
         .is_match(id)
 }
-fn export(result: Value, format: &str, id: &str) -> Response {
-    if !["html", "markdown", "json", "llm"].contains(&format) {
-        return api_error(
-            StatusCode::BAD_REQUEST,
-            "invalid-option",
-            format!("\"{format}\" is not an export format."),
-            None,
-            Some(json!({"option":"format","allowed":["html","markdown","json","llm"]})),
-        );
-    }
-    match reports::render_owned(result, format, false) {
-        Ok(text) => {
-            let (ext, mime) = match format {
-                "json" => ("json", "application/json; charset=utf-8"),
-                "html" => ("html", "text/html; charset=utf-8"),
-                "markdown" => ("md", "text/markdown; charset=utf-8"),
-                "llm" => ("txt", "text/plain; charset=utf-8"),
-                _ => return option_error("format must be html, markdown, json or llm"),
-            };
-            let mut r = ([(header::CONTENT_TYPE, mime)], text).into_response();
-            r.headers_mut().insert(
-                header::CONTENT_DISPOSITION,
-                HeaderValue::from_str(&format!("attachment; filename=\"seo-report-{id}.{ext}\""))
-                    .unwrap(),
-            );
-            r
+fn json_report_body(mut result: Value) -> Result<(Body, Option<u64>)> {
+    // Finish serialization before sending headers so downloads retain their Content-Length.
+    let spool = (|| -> Result<(File, u64)> {
+        let mut file = tempfile::tempfile()?;
+        {
+            let mut writer = BufWriter::new(&mut file);
+            reports::write_audit_json(&mut result, &mut writer)?;
+            writer.flush()?;
         }
-        Err(e) => option_error(e),
+        let length = file.stream_position()?;
+        file.rewind()?;
+        Ok((file, length))
+    })();
+    let Ok((file, length)) = spool else {
+        let text = reports::render_owned(result, "json", false)?;
+        return Ok((Body::from(text), None));
+    };
+    let chunks = ReaderStream::with_capacity(tokio::fs::File::from_std(file), 64 * 1024);
+    Ok((Body::from_stream(chunks), Some(length)))
+}
+
+fn export(result: Value, format: &str, id: &str) -> Response {
+    let (ext, mime) = match format {
+        "json" => ("json", "application/json; charset=utf-8"),
+        "html" => ("html", "text/html; charset=utf-8"),
+        "markdown" => ("md", "text/markdown; charset=utf-8"),
+        "llm" => ("txt", "text/plain; charset=utf-8"),
+        _ => {
+            return api_error(
+                StatusCode::BAD_REQUEST,
+                "invalid-option",
+                format!("\"{format}\" is not an export format."),
+                None,
+                Some(json!({"option":"format","allowed":["html","markdown","json","llm"]})),
+            );
+        }
+    };
+    let download = if format == "json" {
+        json_report_body(result)
+    } else {
+        reports::render_owned(result, format, false).map(|text| (Body::from(text), None))
+    };
+    let (body, length) = match download {
+        Ok(download) => download,
+        Err(error) => return option_error(error),
+    };
+    let mut response = ([(header::CONTENT_TYPE, mime)], body).into_response();
+    response.headers_mut().insert(
+        header::CONTENT_DISPOSITION,
+        HeaderValue::from_str(&format!("attachment; filename=\"seo-report-{id}.{ext}\"")).unwrap(),
+    );
+    if let Some(length) = length {
+        response
+            .headers_mut()
+            .insert(header::CONTENT_LENGTH, HeaderValue::from(length));
     }
+    response
 }
 fn notify(app: &App, state: Value) {
     app.sender.send_replace(state);
@@ -648,7 +677,8 @@ fn saved_rule_pages(
         if let Some(pages) = store.indexed_rule_pages(
             id,
             rule,
-            paging.issues_only,
+            paging.issues_only.then_some("issues"),
+            None,
             paging.limit as i64,
             paging.offset as i64,
         )? {

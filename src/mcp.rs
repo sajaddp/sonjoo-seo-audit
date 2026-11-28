@@ -41,6 +41,10 @@ struct Service {
     shutdown: Arc<AtomicBool>,
     store: Store,
 }
+enum ReportSource {
+    Stored(String),
+    Retained(Arc<Value>),
+}
 fn string<'a>(v: &'a Value, key: &str) -> &'a str {
     v[key].as_str().unwrap_or("")
 }
@@ -289,7 +293,7 @@ fn audit_limits(args: &Value, config: &Value) -> (usize, u64, Option<String>) {
     (pages as usize, duration, warning)
 }
 impl Service {
-    fn read_report(&self, args: &Value, with_report_summary: bool) -> Result<Arc<Value>, Value> {
+    fn report_source(&self, args: &Value) -> Result<ReportSource, Value> {
         let id = if let Some(run_id) = args["runId"].as_str() {
             let runs = self.runs.lock().unwrap();
             let run = runs.get(run_id).ok_or_else(|| {
@@ -300,7 +304,7 @@ impl Service {
                 )
             })?;
             if let Some(report) = &run.retained_result {
-                return Ok(report.clone());
+                return Ok(ReportSource::Retained(Arc::clone(report)));
             }
             let summary = run.summary.as_ref().ok_or_else(|| {
                 fail(
@@ -321,6 +325,18 @@ impl Service {
                 })?
         } else {
             string(args, "id").to_owned()
+        };
+        Ok(ReportSource::Stored(id))
+    }
+
+    fn read_report(
+        &self,
+        source: ReportSource,
+        with_report_summary: bool,
+    ) -> Result<Arc<Value>, Value> {
+        let id = match source {
+            ReportSource::Stored(id) => id,
+            ReportSource::Retained(report) => return Ok(report),
         };
         let report = if with_report_summary {
             self.store
@@ -343,6 +359,28 @@ impl Service {
                 unexpected(&error)
             }
         })
+    }
+
+    fn get_rule_pages(&self, args: &Value) -> Result<Value, Value> {
+        let source = self.report_source(args)?;
+        let rule = string(args, "ruleId");
+        let status = args["status"].as_str();
+        let url = args["url"].as_str();
+        let limit = args["limit"].as_f64().unwrap_or(100.) as usize;
+        let offset = args["offset"].as_f64().unwrap_or(0.) as usize;
+        if let ReportSource::Stored(id) = &source {
+            // Older reports and unavailable derived rows can still be read from the payload.
+            if let Ok(Some(pages)) =
+                self.store
+                    .indexed_rule_pages(id, rule, status, url, limit as i64, offset as i64)
+            {
+                return Ok(pages);
+            }
+        }
+        let report = self.read_report(source, false)?;
+        Ok(reports::rule_pages_json(
+            &report, rule, status, url, offset, limit,
+        ))
     }
 
     fn status(&self, id: &str, warnings: Vec<String>) -> Value {
@@ -714,8 +752,18 @@ impl Service {
                 args["limit"].as_u64().unwrap_or(20) as usize,
                 0
             )?))),
-            "get_audit" | "get_findings" | "get_rule_pages" => {
-                let result = match self.read_report(args, name == "get_audit") {
+            "get_rule_pages" => Ok(match self.get_rule_pages(args) {
+                Ok(mut payload) => {
+                    payload["note"] = json!(UNTRUSTED);
+                    ok(payload)
+                }
+                Err(error) => error,
+            }),
+            "get_audit" | "get_findings" => {
+                let report = self
+                    .report_source(args)
+                    .and_then(|source| self.read_report(source, name == "get_audit"));
+                let result = match report {
                     Ok(result) => result,
                     Err(error) => return Ok(error),
                 };
@@ -727,18 +775,6 @@ impl Service {
                     return Ok(
                         json!({"content":[{"type":"text","text":report}],"structuredContent":{"report":report,"note":UNTRUSTED}}),
                     );
-                }
-                if name == "get_rule_pages" {
-                    let mut payload = reports::rule_pages_json(
-                        &result,
-                        string(args, "ruleId"),
-                        args["status"].as_str(),
-                        args["url"].as_str(),
-                        args["offset"].as_f64().unwrap_or(0.) as usize,
-                        args["limit"].as_f64().unwrap_or(100.) as usize,
-                    );
-                    payload["note"] = json!(UNTRUSTED);
-                    return Ok(ok(payload));
                 }
                 let page_filter = args["url"].as_str();
                 let findings = reports::findings_json(&result)

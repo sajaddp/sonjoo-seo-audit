@@ -1,13 +1,20 @@
 //! Persistence for audit measurements, history and comparisons.
 use crate::engine::{self, registry};
-use anyhow::{anyhow, Result};
+use anyhow::{anyhow, ensure, Result};
 use flate2::{read::GzDecoder, write::GzEncoder, Compression};
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{blob::ZeroBlob, params, Connection, OptionalExtension, MAIN_DB};
+use serde::Serialize;
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
-use std::{collections::HashMap, io::BufReader, path::PathBuf};
+use std::{
+    collections::HashMap,
+    fs::File,
+    io::{self, BufReader, BufWriter, Seek, Write},
+    path::PathBuf,
+};
 
 const LARGE_CRAWL_PAGES: u64 = 1_000;
+const NATIVE_TEXT_LIMIT: usize = 8 * 1024 * 1024;
 #[derive(Clone)]
 pub struct Store {
     pub path: PathBuf,
@@ -71,6 +78,27 @@ impl Store {
         self.save_record(&id, result, source, project, config)?;
         Ok(id)
     }
+    pub fn save_spooled_with(
+        &self,
+        result: &engine::SpooledAudit,
+        source: &str,
+        project: Option<&str>,
+        config: Option<&Value>,
+    ) -> Result<String> {
+        let id = id();
+        let mut connection = self.connection()?;
+        let transaction = connection.transaction()?;
+        insert_saved_audit(
+            &transaction,
+            &id,
+            AuditSource::Spooled(result),
+            source,
+            project,
+            config,
+        )?;
+        transaction.commit()?;
+        Ok(id)
+    }
     fn save_record(
         &self,
         id: &str,
@@ -105,7 +133,8 @@ impl Store {
         &self,
         audit_id: &str,
         rule_id: &str,
-        issues_only: bool,
+        status: Option<&str>,
+        url: Option<&str>,
         limit: i64,
         offset: i64,
     ) -> Result<Option<Value>> {
@@ -123,17 +152,20 @@ impl Store {
             return Ok(None);
         };
         let filter = "FROM audit_results WHERE audit_id=?1 AND rule_id=?2
-                      AND (NOT ?3 OR (status IN ('fail','warn') AND advisory IS NULL))";
+                      AND (?3 IS NULL
+                           OR (?3='issues' AND status IN ('fail','warn') AND advisory IS NULL)
+                           OR (?3!='issues' AND status=?3))
+                      AND (?4 IS NULL OR page_url=?4)";
         let total: i64 = tx.query_row(
             &format!("SELECT COUNT(*) {filter}"),
-            params![id, rule_id, issues_only],
+            params![id, rule_id, status, url],
             |row| row.get(0),
         )?;
         let mut statement = tx.prepare(&format!(
             "SELECT page_url,status,score,message,details_json,advisory {filter}
-             ORDER BY id LIMIT ?4 OFFSET ?5"
+             ORDER BY id LIMIT ?5 OFFSET ?6"
         ))?;
-        let mut rows = statement.query(params![id, rule_id, issues_only, limit, offset])?;
+        let mut rows = statement.query(params![id, rule_id, status, url, limit, offset])?;
         let mut pages = Vec::new();
         while let Some(row) = rows.next()? {
             let status: String = row.get(1)?;
@@ -722,16 +754,136 @@ pub(crate) fn insert_record(
     project: Option<&str>,
     config: Option<&Value>,
 ) -> Result<()> {
-    insert_audit_rows(c, id, result, source, project, config)?;
-    let large = result["crawledPages"].as_u64().unwrap_or(0) > LARGE_CRAWL_PAGES;
-    let raw = if large {
-        // Keep the fields read by SQLite JSON queries available in the native row.
-        serde_json::to_string(
-            &json!({"run":result["run"], "completionState":result["completionState"],
-            "extras":{"crawlIndex":result["extras"]["crawlIndex"]}}),
-        )?
+    insert_saved_audit(c, id, AuditSource::Memory(result), source, project, config)
+}
+
+enum AuditSource<'a> {
+    Memory(&'a Value),
+    Spooled(&'a engine::SpooledAudit),
+}
+
+impl AuditSource<'_> {
+    fn header(&self) -> &Value {
+        match self {
+            Self::Memory(report) => report,
+            Self::Spooled(report) => &report.header,
+        }
+    }
+
+    fn category_row_count(&self, index: usize, category: &Value) -> usize {
+        match self {
+            Self::Memory(_) => category["results"].as_array().map_or(0, Vec::len),
+            Self::Spooled(report) => report.row_count(index),
+        }
+    }
+
+    fn visit_category_rows(
+        &self,
+        index: usize,
+        category: &Value,
+        mut visit: impl FnMut(&Value) -> Result<()>,
+    ) -> Result<()> {
+        match self {
+            Self::Memory(_) => category["results"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .try_for_each(visit),
+            Self::Spooled(report) => {
+                for row in report.rows(index)? {
+                    visit(&row?)?;
+                }
+                Ok(())
+            }
+        }
+    }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct NativeSummary<'a> {
+    run: &'a Value,
+    completion_state: &'a Value,
+    extras: NativeSummaryExtras<'a>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct NativeSummaryExtras<'a> {
+    crawl_index: &'a Value,
+}
+
+enum NativePayload {
+    Text(Vec<u8>),
+    Gzip(GzEncoder<BufWriter<File>>),
+}
+
+impl NativePayload {
+    fn encoder() -> io::Result<GzEncoder<BufWriter<File>>> {
+        Ok(GzEncoder::new(
+            BufWriter::new(tempfile::tempfile()?),
+            Compression::fast(),
+        ))
+    }
+}
+
+impl Write for NativePayload {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        match self {
+            Self::Text(text) if bytes.len() <= NATIVE_TEXT_LIMIT - text.len() => text.write(bytes),
+            Self::Text(text) => {
+                let mut compressed = Self::encoder()?;
+                compressed.write_all(text)?;
+                let written = compressed.write(bytes)?;
+                *self = Self::Gzip(compressed);
+                Ok(written)
+            }
+            Self::Gzip(compressed) => compressed.write(bytes),
+        }
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        match self {
+            Self::Text(_) => Ok(()),
+            Self::Gzip(compressed) => compressed.flush(),
+        }
+    }
+}
+
+fn insert_saved_audit(
+    c: &Connection,
+    id: &str,
+    audit: AuditSource<'_>,
+    source: &str,
+    project: Option<&str>,
+    config: Option<&Value>,
+) -> Result<()> {
+    insert_audit_rows(c, id, &audit, source, project, config)?;
+    let result = audit.header();
+    let mut payload = if result["crawledPages"].as_u64().unwrap_or(0) > LARGE_CRAWL_PAGES {
+        NativePayload::Gzip(NativePayload::encoder()?)
     } else {
-        serde_json::to_string(result)?
+        NativePayload::Text(Vec::new())
+    };
+    match audit {
+        AuditSource::Memory(report) => serde_json::to_writer(&mut payload, report)?,
+        AuditSource::Spooled(report) => {
+            crate::reports::write_spooled_audit_raw(report, &mut payload)?
+        }
+    }
+    let (raw, compressed) = match payload {
+        NativePayload::Text(text) => (String::from_utf8(text)?, None),
+        NativePayload::Gzip(encoder) => {
+            // Keep fields read by SQLite JSON queries in the native row.
+            let raw = serde_json::to_string(&NativeSummary {
+                run: &result["run"],
+                completion_state: &result["completionState"],
+                extras: NativeSummaryExtras {
+                    crawl_index: &result["extras"]["crawlIndex"],
+                },
+            })?;
+            (raw, Some(encoder.finish()?.into_inner()?))
+        }
     };
     c.execute(
         "INSERT INTO native_audits(audit_id,domain,source,result)VALUES(?1,?2,?3,?4)",
@@ -742,13 +894,25 @@ pub(crate) fn insert_record(
             raw
         ],
     )?;
-    if large {
-        let mut encoder = GzEncoder::new(Vec::new(), Compression::fast());
-        serde_json::to_writer(&mut encoder, result)?;
+    if let Some(mut compressed) = compressed {
+        let length = i32::try_from(compressed.metadata()?.len())?;
+        compressed.rewind()?;
         c.execute(
             "INSERT INTO native_audit_payloads(audit_id,result) VALUES(?1,?2)",
-            params![id, encoder.finish()?],
+            params![id, ZeroBlob(length)],
         )?;
+        let mut blob = c.blob_open(
+            MAIN_DB,
+            "native_audit_payloads",
+            "result",
+            c.last_insert_rowid(),
+            false,
+        )?;
+        ensure!(
+            io::copy(&mut compressed, &mut blob)? == length as u64,
+            "Audit payload length changed while saving"
+        );
+        blob.close()?;
     }
     Ok(())
 }
@@ -765,11 +929,12 @@ pub(crate) fn scrub_url(raw: &str) -> String {
 fn insert_audit_rows(
     c: &Connection,
     id: &str,
-    result: &Value,
+    audit: &AuditSource<'_>,
     source: &str,
     project: Option<&str>,
     config: Option<&Value>,
 ) -> Result<()> {
+    let result = audit.header();
     let url = scrub_url(
         result["url"]
             .as_str()
@@ -787,7 +952,8 @@ fn insert_audit_rows(
     };
     let count = categories
         .iter()
-        .map(|c| c["results"].as_array().map(Vec::len).unwrap_or(0))
+        .enumerate()
+        .map(|(index, category)| audit.category_row_count(index, category))
         .sum::<usize>();
     let timestamp = result["timestamp"]
         .as_str()
@@ -805,16 +971,31 @@ fn insert_audit_rows(
     let row = c.last_insert_rowid();
     let defs = engine::categories();
     let rules = engine::registry();
+    let rule_names: HashMap<_, _> = rules
+        .iter()
+        .filter_map(|rule| Some((rule["id"].as_str()?, rule["name"].as_str()?)))
+        .collect();
+    let mut insert_result = c.prepare(
+        "INSERT INTO audit_results(audit_id,category_id,rule_id,rule_name,page_url,page_url_hash,status,score,message,details_json,weight,reason,advisory)
+         VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)",
+    )?;
     let mut exact_rule_pages = true;
-    for category in categories {
+    // Rule rows for the same crawled page are usually consecutive within a category.
+    let (mut cached_url, mut page, mut hash) = (None::<String>, String::new(), String::new());
+    for (index, category) in categories.iter().enumerate() {
         let cid = category["categoryId"].as_str().unwrap_or("");
         let def = defs.iter().find(|d| d["id"] == cid);
         c.execute("INSERT INTO audit_categories(audit_id,category_id,category_name,score,weight,pass_count,warn_count,fail_count)VALUES(?1,?2,?3,?4,?5,?6,?7,?8)",params![row,cid,def.and_then(|d|d["name"].as_str()).unwrap_or(cid),category["score"].as_i64().unwrap_or(0),def.and_then(|d|d["weight"].as_i64()).unwrap_or(0),category["passCount"].as_i64().unwrap_or(0),category["warnCount"].as_i64().unwrap_or(0),category["failCount"].as_i64().unwrap_or(0)])?;
-        for r in category["results"].as_array().into_iter().flatten() {
+        audit.visit_category_rows(index, category, |r| {
             let rid = r["ruleId"].as_str().unwrap_or("");
-            let page = scrub_url(r["details"]["pageUrl"].as_str().unwrap_or(&url));
-            let hash = hex::encode(Sha256::digest(page.as_bytes()));
-            let same_page = r["details"]["pageUrl"].as_str() == Some(page.as_str());
+            let page_url = r["details"]["pageUrl"].as_str();
+            let raw_url = page_url.unwrap_or(&url);
+            if cached_url.as_deref() != Some(raw_url) {
+                cached_url = Some(raw_url.to_owned());
+                page = scrub_url(raw_url);
+                hash = hex::encode(Sha256::digest(page.as_bytes()));
+            }
+            let same_page = page_url == Some(page.as_str());
             // Only use indexed rows when their storage normalization preserves the raw API fields.
             exact_rule_pages &= same_page
                 && r["ruleId"].is_string()
@@ -832,8 +1013,23 @@ fn insert_audit_rows(
                     serde_json::to_string(&details)
                 })
                 .transpose()?;
-            c.execute("INSERT INTO audit_results(audit_id,category_id,rule_id,rule_name,page_url,page_url_hash,status,score,message,details_json,weight,reason,advisory)VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)",params![row,cid,rid,rules.iter().find(|m|m["id"]==rid).and_then(|m|m["name"].as_str()).unwrap_or(rid),page,&hash[..16],r["status"].as_str().unwrap_or("not-measured"),r["score"].as_i64().unwrap_or(50),r["message"].as_str().unwrap_or(""),details,r["weight"].as_i64(),r["reason"].as_str(),if r["advisory"]==true{Some(1)}else{None}])?;
-        }
+            insert_result.execute(params![
+                row,
+                cid,
+                rid,
+                rule_names.get(rid).copied().unwrap_or(rid),
+                page,
+                &hash[..16],
+                r["status"].as_str().unwrap_or("not-measured"),
+                r["score"].as_i64().unwrap_or(50),
+                r["message"].as_str().unwrap_or(""),
+                details,
+                r["weight"].as_i64(),
+                r["reason"].as_str(),
+                (r["advisory"] == true).then_some(1),
+            ])?;
+            Ok(())
+        })?;
     }
     if exact_rule_pages {
         c.execute(

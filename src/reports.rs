@@ -4,7 +4,11 @@ use anyhow::{bail, Result};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
+mod spooled;
 pub(crate) mod summary;
+
+pub use spooled::write_spooled_audit;
+pub(crate) use spooled::write_spooled_audit_raw;
 
 fn s<'a>(v: &'a Value, key: &str) -> &'a str {
     v.get(key).and_then(Value::as_str).unwrap_or("")

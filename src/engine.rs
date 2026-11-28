@@ -635,10 +635,12 @@ fn apply_caps(r: &mut Value, c: &Context, opts: &AuditOptions) {
     }
 }
 mod runtime;
+mod spooled;
 pub use runtime::{
-    analyze_contexts, analyze_contexts_configured, audit, audit_configured, collect_pages,
-    collect_pages_configured, collect_pages_with_journal, Collected,
+    analyze_contexts, analyze_contexts_configured, audit, audit_configured, audit_spooled,
+    collect_pages, collect_pages_configured, collect_pages_with_journal, Collected,
 };
+pub use spooled::{SpooledAudit, SpooledRows};
 #[cfg(test)]
 mod tests {
     use super::*;
