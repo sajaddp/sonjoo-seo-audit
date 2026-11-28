@@ -20,6 +20,14 @@ The audit catalog contains 398 rules across 20 categories. Results depend on the
 
 ## Quick start with the dashboard
 
+Download the desktop installer for your platform from [GitHub Releases](https://github.com/sajaddp/sonjoo-seo-audit/releases) when available. [Verify the download and follow the platform's installation steps](docs/RELEASING.md#download-and-run). Sonjoo opens the local dashboard in your default browser and shares audit history with the CLI.
+
+- **macOS on Apple silicon.** Open the DMG and drag Sonjoo to Applications. You can also [build the Mac app and DMG from source](docs/RELEASING.md#build-the-macos-app-and-dmg-from-source).
+- **Windows x64.** Run the MSI and open **Sonjoo** from Start.
+- **Ubuntu and Debian x64.** Install the DEB and open **Sonjoo** from the application menu.
+
+### Build from source
+
 Install Git, a stable Rust toolchain, and a C compiler. [Rust installation guide](https://rustup.rs/)
 
 ```sh
@@ -36,7 +44,7 @@ cargo run --locked -- serve --port 7360 --no-open
 
 After installing the CLI, run `sonjoo desktop` to open the dashboard in your browser. The launcher reuses an active dashboard for the same Sonjoo home or starts one in the background. Run `sonjoo desktop status` to find its URL and `sonjoo desktop stop` to shut down a dashboard started by the launcher. A dashboard started with `sonjoo serve` remains controlled by its original terminal.
 
-On macOS, double-click `scripts/Sonjoo.command` in Finder for the same controls. Type `q` in the launcher window to stop its dashboard. Closing the launcher window leaves the background dashboard available.
+On macOS, a source checkout also provides `scripts/Sonjoo.command`. Double-click it in Finder to open the dashboard from a Terminal window. Type `q` in that window to stop its dashboard. Closing the window leaves the background dashboard available.
 
 The launcher and CLI share the audit history in Sonjoo home. Use the same `SONJOO_HOME` value in both environments when you customize the location.
 
@@ -196,6 +204,8 @@ Antigravity setup, protocol versions, and a worked audit. Use `save: false`
 to keep a run out of history and use its `runId` to read the retained findings.
 
 ## Troubleshooting and development
+
+See [Release Sonjoo](docs/RELEASING.md) for the version tag, build matrix, and clean-environment checks.
 
 - **The dashboard does not open.** Leave Sonjoo running in the terminal and open the local URL manually. If port 7360 is in use, choose another port with `--port`.
 - **A check says it was not measured.** Open the finding or **Rule coverage** for the reason. Some checks require rendered pages or a crawl with multiple pages.
