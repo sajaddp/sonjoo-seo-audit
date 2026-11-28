@@ -2,21 +2,18 @@
 
 ## P2 — Distribution, documentation, and integrations
 
-- [ ] After the repository becomes public, add a root `SECURITY.md` documenting
-  supported versions and how to report vulnerabilities. Enable GitHub private
-  vulnerability reporting and verify that **Report a vulnerability** appears
-  in the repository's Security tab.
-- [ ] Verify the Windows x64 MSI on a native runner. Configure Windows signing
-  and check downloaded installers before publishing the versioned packages
-  and checksums.
-- [ ] Publish the Sonjoo documentation site on GitHub Pages after the repository
-  becomes public. Verify live URLs, indexing signals, and the documentation
-  discovery files.
-- [ ] Package and test the Sonjoo audit skill for **Claude Code**.
-  The package passes Claude Code validation. A signed-in run is still needed.
-- [ ] Package and test the Sonjoo audit skill for **Google Antigravity**.
-  Antigravity's validator found the skill in a temporary plugin bundle. A
-  live workspace run with an eligible account is still needed.
+- [ ] Add a root `SECURITY.md` documenting supported versions and how to
+  report vulnerabilities. Enable GitHub private vulnerability reporting
+  and verify that **Report a vulnerability** appears in the repository's
+  Security tab.
+- [ ] Configure Windows signing and check downloaded installers before
+  publishing the versioned packages and checksums.
+- [ ] Publish the Sonjoo documentation site on GitHub Pages. Verify live URLs,
+  indexing signals, and the documentation discovery files.
+- [ ] Verify that the Sonjoo audit skill runs an audit in a signed-in
+  **Claude Code** session.
+- [ ] Verify that the Sonjoo audit skill runs an audit in a live
+  **Google Antigravity** workspace with an eligible account.
 
 ## Last priority — Integrations requiring third-party API credentials
 
