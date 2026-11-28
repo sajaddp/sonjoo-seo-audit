@@ -554,3 +554,38 @@ python3 scripts/compare_crawl_benchmarks.py \
   --candidate target/crawl-benchmark/<run-id>/results.json \
   --case 1000-healthy-phases-local-throughput-10
 ```
+
+## Apple M4 before-and-after audit memory comparison
+
+The comparison ran on 2026-11-28 with Apple M4 and Rust 1.100.1. Both
+`d6d0dd9` (before) and `b94cda4` (after) were built with
+`--release --locked` and the same lockfile. Each workload ran once per
+revision on the `healthy` fixture (version 1, seed 719777) with all 398
+default rules. Concurrency was 10 for 1,000 pages and 20 for 10,000,
+with per-host concurrency of 5, zero crawl delays, and external link
+checks disabled. The reference table above reports three-run medians.
+
+| CLI workload | Peak RSS before → after | Wall time before → after |
+| --- | ---: | ---: |
+| 1,000 pages, SQLite and JSON | 1,196 → 157 MiB (−86.9%) | 17.37 → 16.03 s (−7.7%) |
+| 10,000 pages, SQLite and JSON | 6.17 → 1.12 GiB (−81.8%) | 317.06 → 237.77 s (−25.0%) |
+| 10,000 pages, JSON with `--no-save` | 6.25 → 1.14 GiB (−81.8%) | 215.43 → 209.63 s (−2.7%) |
+
+The saved runs passed the benchmark's SQLite and JSON round-trip checks
+with identical rule coverage across revisions. The `--no-save` runs
+exported completed 10,000-page reports. The optimized CLI path uses
+temporary disk space for per-category result rows.
+
+The read-path comparison used the same saved 1,000-page audit for both
+revisions. Each row measures a fresh process for that request workload.
+
+| Read workload | Peak RSS before → after | Request time before → after |
+| --- | ---: | ---: |
+| MCP, one rule-page request | 874 → 10.6 MiB (−98.8%) | 443.7 → 0.6 ms |
+| MCP, two concurrent rule-page requests | 1,738 → 10.9 MiB (−99.4%) | 829.9 → 0.7 ms |
+| Dashboard JSON download | 1,053 → 881 MiB (−16.4%) | 757 → 892 ms (+17.7%) |
+
+Download time covers the request, response body delivery, and checksum
+calculation. The download matched the previous report payload and headers,
+with metadata object key order ignored. MCP response checks covered
+filtering, pagination, and fallback for older reports without indexed rows.
