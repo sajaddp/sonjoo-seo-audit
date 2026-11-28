@@ -20,10 +20,6 @@
   findings from JavaScript or TypeScript through the local API.
 - [ ] Prepare the GitHub Pages documentation site and verify it locally before
   the repository becomes public. Publish the site once the repository is public.
-- [x] Write a shared Sonjoo audit workflow for agent skills. Cover starting an
-  audit with the CLI or MCP, interpreting coverage, and citing findings with
-  affected URLs and evidence.
-- [x] Package and test the Sonjoo audit skill for **Codex**.
 - [ ] Package and test the Sonjoo audit skill for **Claude Code**.
   The package passes Claude Code validation. A signed-in run is still needed.
 - [ ] Package and test the Sonjoo audit skill for **Google Antigravity**.
