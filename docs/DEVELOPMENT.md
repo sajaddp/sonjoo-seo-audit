@@ -42,3 +42,18 @@ local API clients, the token in `serve.json` can be sent as
 `X-Sonjoo-Token`. Sonjoo stores application data in `~/.sonjoo` by default.
 Set `SONJOO_HOME` to use a different directory or to isolate application state.
 To relocate an existing data directory, stop Sonjoo before copying it.
+
+## Sonjoo agent skill
+
+Edit `.agents/skills/sonjoo-audit/` as the source for all supported clients.
+After a change, sync the Claude Code project copy and verify that both
+folders match. CI checks the match so users can open this checkout directly
+in Claude Code.
+
+```sh
+cp -R .agents/skills/sonjoo-audit .claude/skills/
+diff -ru .agents/skills/sonjoo-audit .claude/skills/sonjoo-audit
+```
+
+Run the [client verification steps](AGENT_SKILLS.md#verify-the-package-in-a-client)
+after changing the skill's audit workflow or invocation description.
