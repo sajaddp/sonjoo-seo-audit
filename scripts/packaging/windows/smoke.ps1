@@ -61,8 +61,14 @@ try {
     }
 
     $shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut($shortcutPath)
-    if ($shortcut.TargetPath -ne $launcher -or $shortcut.Arguments -or $shortcut.WorkingDirectory -ne $installRoot) {
-        throw "The Start Menu shortcut does not start the installed Sonjoo launcher."
+    $target = if ($shortcut.TargetPath) { [IO.Path]::GetFullPath($shortcut.TargetPath) }
+    # Windows Installer directory properties can include a trailing backslash.
+    $workingDirectory = if ($shortcut.WorkingDirectory) {
+        [IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($shortcut.WorkingDirectory))
+    }
+    if ($target -ne [IO.Path]::GetFullPath($launcher) -or $shortcut.Arguments -or
+        ($workingDirectory -and $workingDirectory -ne $installRoot)) {
+        throw "Unexpected Start Menu shortcut. Target: '$($shortcut.TargetPath)', arguments: '$($shortcut.Arguments)', working directory: '$($shortcut.WorkingDirectory)'. Expected '$launcher'."
     }
 
     if ($RequireSignature) {
@@ -102,7 +108,7 @@ try {
         throw "The installed CLI did not report Sonjoo $Version."
     }
 
-    $process = Start-Process -FilePath $shortcut.TargetPath -WorkingDirectory $installRoot -PassThru
+    $process = Start-Process -FilePath $target -WorkingDirectory $installRoot -PassThru
     if (-not $process.WaitForExit(30000)) {
         $process.Kill()
         throw 'The Sonjoo launcher did not exit after starting the dashboard.'
