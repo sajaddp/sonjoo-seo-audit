@@ -1,0 +1,1530 @@
+//! Native Chromium DevTools capture. Remote HTTP responses are fulfilled by the
+//! DNS-pinned Rust transport; a rejecting local proxy fences browser networking.
+use crate::context::{validate_url, Fetcher, RequestOptions};
+use anyhow::{anyhow, bail, Context as _, Result};
+use base64::{engine::general_purpose::STANDARD, Engine as _};
+use serde_json::{json, Value};
+use std::{
+    collections::{HashMap, HashSet},
+    fs,
+    io::{ErrorKind, Write},
+    net::{IpAddr, SocketAddr, TcpListener, TcpStream},
+    path::PathBuf,
+    process::{Child, Command, Stdio},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    },
+    thread,
+    time::{Duration, Instant},
+};
+use tungstenite::{protocol::Message, stream::MaybeTlsStream, WebSocket};
+const DEFAULT_UA: &str = crate::AUDIT_USER_AGENT;
+const MOBILE_UA: &str = concat!("Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 Chrome/120.0.0.0 Mobile Safari/537.36 Sonjoo/", env!("CARGO_PKG_VERSION"));
+#[derive(Clone, Debug)]
+pub struct BrowserOptions {
+    pub timeout_ms: u64,
+    pub mobile: bool,
+    pub simulate_interaction: bool,
+    pub executable: Option<PathBuf>,
+    pub user_agent: Option<String>,
+}
+impl Default for BrowserOptions {
+    fn default() -> Self {
+        Self {
+            timeout_ms: 30000,
+            mobile: false,
+            simulate_interaction: false,
+            executable: None,
+            user_agent: None,
+        }
+    }
+}
+#[derive(Clone, Debug)]
+pub struct BrowserResult {
+    pub html: String,
+    pub status_code: u16,
+    pub response_time_ms: f64,
+    pub cwv: Value,
+    pub diagnostics: Value,
+    pub assets: Vec<Value>,
+    pub probes: Value,
+    pub coverage: Option<Value>,
+    pub mobile_html: Option<String>,
+}
+pub fn discover_executable() -> Result<PathBuf> {
+    if let Some(p) = std::env::var_os("SONJOO_CHROMIUM") {
+        let p = PathBuf::from(p);
+        if p.is_file() {
+            return Ok(p);
+        }
+        bail!("The configured Chromium executable does not exist")
+    }
+    for p in [
+        "/usr/bin/chromium-headless-shell",
+        "/usr/bin/chromium",
+        "/usr/bin/chromium-browser",
+        "/usr/bin/google-chrome",
+        "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+    ] {
+        let p = PathBuf::from(p);
+        if p.is_file() {
+            return Ok(p);
+        }
+    }
+    if let Some(path) = std::env::var_os("PATH") {
+        for dir in std::env::split_paths(&path) {
+            for name in [
+                "chromium-headless-shell",
+                "chromium",
+                "google-chrome",
+                "chrome",
+                "msedge",
+            ] {
+                let p = dir.join(name);
+                if p.is_file() {
+                    return Ok(p);
+                }
+            }
+        }
+    }
+    bail!("playwright-missing: Chromium is required for --render; install Chromium or set SONJOO_CHROMIUM")
+}
+pub fn available() -> bool {
+    discover_executable().is_ok()
+}
+fn cancelled(cancel: &AtomicBool) -> Result<()> {
+    if cancel.load(Ordering::Relaxed) {
+        bail!("aborted: Browser render cancelled")
+    }
+    Ok(())
+}
+fn connect_cdp(endpoint: &str, timeout: Duration) -> Result<WebSocket<MaybeTlsStream<TcpStream>>> {
+    let u = url::Url::parse(endpoint)?;
+    let ip: IpAddr = u
+        .host_str()
+        .ok_or_else(|| anyhow!("CDP endpoint has no host"))?
+        .parse()?;
+    if u.scheme() != "ws" || !ip.is_loopback() {
+        bail!("CDP endpoint must use a loopback WebSocket")
+    }
+    let port = u
+        .port()
+        .ok_or_else(|| anyhow!("CDP endpoint has no port"))?;
+    let stream = TcpStream::connect_timeout(&SocketAddr::new(ip, port), timeout)?;
+    stream.set_read_timeout(Some(timeout))?;
+    stream.set_write_timeout(Some(timeout))?;
+    let (socket, _) = tungstenite::client(endpoint, MaybeTlsStream::Plain(stream))?;
+    Ok(socket)
+}
+struct ProfileCleanup(PathBuf);
+impl Drop for ProfileCleanup {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+struct ProxyCleanup {
+    stop: Arc<AtomicBool>,
+    thread: Option<thread::JoinHandle<()>>,
+}
+impl Drop for ProxyCleanup {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+        if let Some(t) = self.thread.take() {
+            let _ = t.join();
+        }
+    }
+}
+struct Chrome {
+    child: Child,
+    endpoint: Option<String>,
+    profile: PathBuf,
+    _profile: ProfileCleanup,
+    _proxy: ProxyCleanup,
+}
+impl Drop for Chrome {
+    fn drop(&mut self) {
+        if self.child.try_wait().ok().flatten().is_none() {
+            if let Some(endpoint) = &self.endpoint {
+                if let Ok(mut socket) = connect_cdp(endpoint, Duration::from_millis(250)) {
+                    let _ = socket.send(Message::Text(
+                        json!({"id":1,"method":"Browser.close"}).to_string().into(),
+                    ));
+                }
+            }
+            let start = Instant::now();
+            while start.elapsed() < Duration::from_millis(750) {
+                if self.child.try_wait().ok().flatten().is_some() {
+                    break;
+                }
+                thread::sleep(Duration::from_millis(10));
+            }
+            let _ = self.child.kill();
+        }
+        let _ = self.child.wait();
+    }
+}
+impl Chrome {
+    fn launch(options: &BrowserOptions, cancel: &AtomicBool) -> Result<(Self, String)> {
+        cancelled(cancel)?;
+        let executable = options
+            .executable
+            .clone()
+            .map(Ok)
+            .unwrap_or_else(discover_executable)?;
+        let profile = std::env::temp_dir().join(format!(
+            "sonjoo-browser-{}-{:016x}",
+            std::process::id(),
+            rand::random::<u64>()
+        ));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::DirBuilderExt;
+            fs::DirBuilder::new().mode(0o700).create(&profile)?;
+        }
+        #[cfg(not(unix))]
+        fs::create_dir(&profile)?;
+        let profile_cleanup = ProfileCleanup(profile.clone());
+        let proxy = TcpListener::bind("127.0.0.1:0")?;
+        let proxy_address = proxy.local_addr()?;
+        proxy.set_nonblocking(true)?;
+        let proxy_stop = Arc::new(AtomicBool::new(false));
+        let stop = proxy_stop.clone();
+        let stderr = fs::File::create(profile.join("chromium.log"))?;
+        let proxy_thread = thread::spawn(move || {
+            while !stop.load(Ordering::Relaxed) {
+                match proxy.accept() {
+                    Ok((mut stream, _)) => {
+                        let _ = stream.set_write_timeout(Some(Duration::from_millis(100)));
+                        let _=stream.write_all(b"HTTP/1.1 502 Browser network blocked\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                    }
+                    Err(e) if e.kind() == ErrorKind::WouldBlock => {
+                        thread::sleep(Duration::from_millis(10))
+                    }
+                    Err(_) => break,
+                }
+            }
+        });
+        let child = Command::new(&executable)
+            .args([
+                "--headless",
+                "--disable-dev-shm-usage",
+                "--disable-gpu",
+                "--disable-accelerated-2d-canvas",
+                "--no-first-run",
+                "--no-default-browser-check",
+                "--disable-background-networking",
+                "--disable-component-update",
+                "--disable-sync",
+                "--disable-extensions",
+                "--disable-default-apps",
+                "--disable-quic",
+                "--no-pings",
+                "--metrics-recording-only",
+                "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
+                "--proxy-bypass-list=<-loopback>",
+                "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1",
+                "--remote-debugging-address=127.0.0.1",
+                "--remote-debugging-port=0",
+                "--log-level=3",
+            ])
+            .arg(format!("--user-data-dir={}", profile.display()))
+            .arg(format!("--proxy-server=http://{proxy_address}"))
+            .args(
+                if std::env::var("SONJOO_CHROMIUM_NO_SANDBOX").as_deref() == Ok("1") {
+                    vec!["--no-sandbox", "--disable-setuid-sandbox"]
+                } else {
+                    vec![]
+                },
+            )
+            .arg("about:blank")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(stderr)
+            .spawn();
+        let proxy_cleanup = ProxyCleanup {
+            stop: proxy_stop,
+            thread: Some(proxy_thread),
+        };
+        let child = child.context("Could not launch Chromium")?;
+        let mut guard = Self {
+            child,
+            endpoint: None,
+            profile,
+            _profile: profile_cleanup,
+            _proxy: proxy_cleanup,
+        };
+        let start = Instant::now();
+        loop {
+            cancelled(cancel)?;
+            if let Ok(port) = fs::read_to_string(guard.profile.join("DevToolsActivePort")) {
+                let mut lines = port.lines();
+                if let (Some(port), Some(path)) = (lines.next(), lines.next()) {
+                    if port.parse::<u16>().is_ok() && path.starts_with("/devtools/browser/") {
+                        let endpoint = format!("ws://127.0.0.1:{port}{path}");
+                        guard.endpoint = Some(endpoint.clone());
+                        return Ok((guard, endpoint));
+                    }
+                }
+            }
+            if let Some(status) = guard.child.try_wait()? {
+                let log =
+                    fs::read_to_string(guard.profile.join("chromium.log")).unwrap_or_default();
+                bail!(
+                    "Chromium exited ({status}): {}",
+                    log.chars().take(2000).collect::<String>()
+                )
+            }
+            if start.elapsed() > Duration::from_secs(10) {
+                bail!("Chromium did not expose its debugging endpoint within 10 seconds")
+            }
+            thread::sleep(Duration::from_millis(20));
+        }
+    }
+}
+struct Cdp<'a> {
+    socket: WebSocket<MaybeTlsStream<TcpStream>>,
+    next_id: u64,
+    responses: HashMap<u64, Value>,
+    waiting: HashSet<u64>,
+    session: String,
+    sessions: HashSet<String>,
+    fetcher: &'a Fetcher,
+    cancel: Arc<AtomicBool>,
+    deadline: Instant,
+    requests: HashMap<String, Value>,
+    network_assets: HashMap<String, Vec<usize>>,
+    assets: Vec<Value>,
+    diagnostics: Value,
+    styles: HashMap<String, String>,
+    loaded: bool,
+    last_network: Instant,
+    status: u16,
+    main_frame: Option<String>,
+    user_agent: String,
+    private_origin: Option<url::Url>,
+}
+impl<'a> Cdp<'a> {
+    fn new(
+        endpoint: &str,
+        fetcher: &'a Fetcher,
+        cancel: Arc<AtomicBool>,
+        timeout_ms: u64,
+    ) -> Result<Self> {
+        let mut socket = connect_cdp(endpoint, Duration::from_millis(timeout_ms.clamp(1, 2000)))?;
+        if let MaybeTlsStream::Plain(s) = socket.get_mut() {
+            s.set_read_timeout(Some(Duration::from_millis(50)))?;
+            s.set_write_timeout(Some(Duration::from_secs(2)))?;
+        }
+        Ok(Self {
+            socket,
+            next_id: 1,
+            responses: HashMap::new(),
+            waiting: HashSet::new(),
+            session: String::new(),
+            sessions: HashSet::new(),
+            fetcher,
+            cancel,
+            deadline: Instant::now() + Duration::from_millis(timeout_ms),
+            requests: HashMap::new(),
+            network_assets: HashMap::new(),
+            assets: vec![],
+            diagnostics: json!({"pageErrors":[],"consoleMessages":[],"failedRequests":[]}),
+            styles: HashMap::new(),
+            loaded: false,
+            last_network: Instant::now(),
+            status: 0,
+            main_frame: None,
+            user_agent: DEFAULT_UA.into(),
+            private_origin: None,
+        })
+    }
+    fn check(&self) -> Result<()> {
+        cancelled(&self.cancel)?;
+        if Instant::now() >= self.deadline {
+            bail!("timeout: Browser render exceeded its time budget")
+        }
+        Ok(())
+    }
+    fn send(&mut self, method: &str, params: Value, session: Option<&str>) -> Result<u64> {
+        self.check()?;
+        let id = self.next_id;
+        self.next_id += 1;
+        let mut m = json!({"id":id,"method":method,"params":params});
+        if let Some(s) = session.filter(|s| !s.is_empty()) {
+            m["sessionId"] = json!(s)
+        }
+        self.socket.send(Message::Text(m.to_string().into()))?;
+        Ok(id)
+    }
+    fn notify(&mut self, method: &str, params: Value, session: &str) -> Result<()> {
+        self.send(method, params, Some(session))?;
+        Ok(())
+    }
+    fn call(&mut self, method: &str, params: Value, session: Option<&str>) -> Result<Value> {
+        let id = self.send(method, params, session)?;
+        self.waiting.insert(id);
+        let result = (|| loop {
+            self.check()?;
+            if let Some(response) = self.responses.remove(&id) {
+                if let Some(error) = response.get("error") {
+                    bail!("CDP {method}: {error}")
+                }
+                return Ok(response["result"].clone());
+            }
+            self.pump()?;
+        })();
+        self.waiting.remove(&id);
+        result
+    }
+    fn page(&mut self, method: &str, params: Value) -> Result<Value> {
+        let s = self.session.clone();
+        self.call(method, params, Some(&s))
+    }
+    fn eval(&mut self, expression: &str, await_promise: bool) -> Result<Value> {
+        let r=self.page("Runtime.evaluate",json!({"expression":expression,"awaitPromise":await_promise,"returnByValue":true,"userGesture":true,"timeout":15000}))?;
+        if let Some(e) = r.get("exceptionDetails") {
+            bail!("Browser evaluation failed: {e}")
+        }
+        Ok(r["result"]["value"].clone())
+    }
+    fn pump(&mut self) -> Result<()> {
+        self.check()?;
+        match self.socket.read() {
+            Ok(Message::Text(text)) => {
+                let m: Value = serde_json::from_str(&text)?;
+                if let Some(id) = m["id"].as_u64() {
+                    if self.waiting.contains(&id) {
+                        self.responses.insert(id, m);
+                    }
+                    return Ok(());
+                }
+                self.event(m)
+            }
+            Ok(Message::Ping(data)) => {
+                self.socket.send(Message::Pong(data))?;
+                Ok(())
+            }
+            Ok(Message::Close(_)) => bail!("Chromium closed the debugging connection"),
+            Ok(_) => Ok(()),
+            Err(tungstenite::Error::Io(e))
+                if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) =>
+            {
+                Ok(())
+            }
+            Err(e) => Err(e.into()),
+        }
+    }
+    fn wait(&mut self, millis: u64) -> Result<()> {
+        let until = Instant::now() + Duration::from_millis(millis);
+        while Instant::now() < until {
+            self.pump()?
+        }
+        Ok(())
+    }
+    fn event(&mut self, event: Value) -> Result<()> {
+        let method = event["method"].as_str().unwrap_or("");
+        let p = &event["params"];
+        let session = event["sessionId"].as_str().unwrap_or("").to_string();
+        match method {
+            "Fetch.requestPaused" => self.fulfill(p, &session)?,
+            "Target.attachedToTarget" => {
+                let child = p["sessionId"].as_str().unwrap_or("").to_string();
+                self.sessions.insert(child.clone());
+                self.notify(
+                    "Fetch.enable",
+                    json!({"patterns":[{"urlPattern":"*","requestStage":"Request"}]}),
+                    &child,
+                )?;
+                self.notify("Network.enable", json!({}), &child)?;
+                self.notify(
+                    "Network.setBlockedURLs",
+                    json!({"urls":["ws://*","wss://*"]}),
+                    &child,
+                )?;
+                self.notify(
+                    "Target.setAutoAttach",
+                    json!({"autoAttach":true,"waitForDebuggerOnStart":true,"flatten":true}),
+                    &child,
+                )?;
+                self.notify("Runtime.runIfWaitingForDebugger", json!({}), &child)?;
+            }
+            "Page.loadEventFired" if session == self.session => self.loaded = true,
+            "Runtime.exceptionThrown" => {
+                let e = &p["exceptionDetails"];
+                let text = e["exception"]["description"]
+                    .as_str()
+                    .or_else(|| e["text"].as_str())
+                    .unwrap_or("JavaScript error");
+                let text = text.lines().next().unwrap_or(text);
+                let text = text
+                    .split_once(": ")
+                    .filter(|(name, _)| name.ends_with("Error"))
+                    .map(|(_, text)| text)
+                    .unwrap_or(text);
+                let list = self.diagnostics["pageErrors"].as_array_mut().unwrap();
+                if list.len() < 25 {
+                    list.push(json!(text.chars().take(2000).collect::<String>()));
+                }
+            }
+            "Runtime.consoleAPICalled" => {
+                let kind = p["type"].as_str().unwrap_or("");
+                if matches!(kind, "error" | "warning" | "warn") {
+                    let list = self.diagnostics["consoleMessages"].as_array_mut().unwrap();
+                    if list.len() < 50 {
+                        let text = p["args"]
+                            .as_array()
+                            .map(|a| a.iter().map(console_preview).collect::<Vec<_>>().join(" "))
+                            .unwrap_or_default();
+                        let mut v = json!({"level":if kind=="error"{"error"}else{"warning"},"text":text.chars().take(500).collect::<String>()});
+                        if let Some(frame) = p["stackTrace"]["callFrames"]
+                            .as_array()
+                            .and_then(|a| a.first())
+                        {
+                            if let Some(url) = frame["url"].as_str().filter(|s| !s.is_empty()) {
+                                v["sourceUrl"] = json!(url)
+                            }
+                            if let Some(line) = frame["lineNumber"].as_u64() {
+                                v["line"] = json!(line)
+                            }
+                        }
+                        list.push(v);
+                    }
+                }
+            }
+            "Network.requestWillBeSent" => {
+                if let Some(id) = p["requestId"].as_str() {
+                    let r = &p["request"];
+                    let resource_type = p["type"].as_str().unwrap_or("Other").to_ascii_lowercase();
+                    if let Some(indices) = self.network_assets.get(id) {
+                        for i in indices {
+                            if resource_type != "other" {
+                                self.assets[*i]["resourceType"] = json!(resource_type)
+                            }
+                        }
+                    }
+                    for f in self.diagnostics["failedRequests"].as_array_mut().unwrap() {
+                        if f["url"] == r["url"] {
+                            f["resourceType"] = json!(resource_type)
+                        }
+                    }
+                    self.requests.insert(
+                        format!("network:{id}"),
+                        json!({"url":r["url"],"method":r["method"],"type":resource_type}),
+                    );
+                }
+            }
+            "Network.loadingFailed" => {
+                if let Some(id) = p["requestId"].as_str() {
+                    if let Some(r) = self.requests.get(&format!("network:{id}")).cloned() {
+                        if let Some(url) = r["url"].as_str() {
+                            self.failed(
+                                url,
+                                r["type"].as_str().unwrap_or("other"),
+                                r["method"].as_str().unwrap_or("GET"),
+                                p["errorText"].as_str().unwrap_or("Request failed"),
+                                None,
+                            )
+                        }
+                    }
+                }
+            }
+            "Log.entryAdded" => {
+                let e = &p["entry"];
+                let level = e["level"].as_str().unwrap_or("");
+                if matches!(level, "error" | "warning") {
+                    let text = e["text"].as_str().unwrap_or("");
+                    let mut m =
+                        json!({"level":level,"text":text.chars().take(500).collect::<String>()});
+                    if let Some(u) = e["url"].as_str().filter(|s| !s.is_empty()) {
+                        m["sourceUrl"] = json!(u)
+                    }
+                    m["line"] = json!(e["lineNumber"].as_u64().unwrap_or(0));
+                    let list = self.diagnostics["consoleMessages"].as_array_mut().unwrap();
+                    if list.len() < 50 && !list.contains(&m) {
+                        list.push(m)
+                    }
+                }
+            }
+            "CSS.styleSheetAdded" => {
+                let h = &p["header"];
+                if let (Some(id), Some(url)) = (h["styleSheetId"].as_str(), h["sourceURL"].as_str())
+                {
+                    self.styles.insert(id.into(), url.into());
+                }
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+    fn failed(
+        &mut self,
+        url: &str,
+        resource_type: &str,
+        method: &str,
+        failure: &str,
+        status: Option<u16>,
+    ) {
+        let list = self.diagnostics["failedRequests"].as_array_mut().unwrap();
+        let mut v =
+            json!({"url":url,"resourceType":resource_type,"method":method,"failure":failure});
+        if let Some(s) = status {
+            v["statusCode"] = json!(s)
+        }
+        if let Some(existing) = list.iter_mut().find(|r| r["url"] == url) {
+            if status.is_some() {
+                *existing = v
+            }
+        } else if list.len() < 50 {
+            list.push(v)
+        }
+    }
+    fn fulfill(&mut self, p: &Value, session: &str) -> Result<()> {
+        self.last_network = Instant::now();
+        let id = p["requestId"]
+            .as_str()
+            .ok_or_else(|| anyhow!("Paused request has no ID"))?;
+        let request = &p["request"];
+        let url = request["url"].as_str().unwrap_or("");
+        let method = request["method"].as_str().unwrap_or("GET");
+        let mut resource_type = p["networkId"]
+            .as_str()
+            .and_then(|id| self.requests.get(&format!("network:{id}")))
+            .and_then(|r| r["type"].as_str())
+            .unwrap_or_else(|| p["resourceType"].as_str().unwrap_or("Other"))
+            .to_ascii_lowercase();
+        if ["data:", "blob:", "about:"]
+            .iter()
+            .any(|scheme| url.starts_with(scheme))
+        {
+            self.notify("Fetch.continueRequest", json!({"requestId":id}), session)?;
+            return Ok(());
+        }
+        if !(url.starts_with("http://") || url.starts_with("https://")) {
+            self.notify(
+                "Fetch.failRequest",
+                json!({"requestId":id,"errorReason":"BlockedByClient"}),
+                session,
+            )?;
+            return Ok(());
+        }
+        let mut body = if let Some(body) = request["postData"].as_str() {
+            Some(body.as_bytes().to_vec())
+        } else if let Some(parts) = request["postDataEntries"].as_array() {
+            let mut b = Vec::new();
+            for p in parts {
+                if let Some(bytes) = p["bytes"].as_str() {
+                    b.extend(STANDARD.decode(bytes)?);
+                }
+            }
+            Some(b)
+        } else {
+            None
+        };
+        if request["hasPostData"] == true && body.is_none() {
+            if let Some(network_id) = p["networkId"].as_str() {
+                if let Ok(data) = self.call(
+                    "Network.getRequestPostData",
+                    json!({"requestId":network_id}),
+                    Some(session),
+                ) {
+                    body = data["postData"].as_str().map(|s| s.as_bytes().to_vec());
+                }
+            }
+            if body.is_none() {
+                self.failed(
+                    url,
+                    &resource_type,
+                    method,
+                    "Browser request body is unavailable",
+                    None,
+                );
+                self.notify(
+                    "Fetch.failRequest",
+                    json!({"requestId":id,"errorReason":"BlockedByClient"}),
+                    session,
+                )?;
+                return Ok(());
+            }
+        }
+        if body.as_ref().is_some_and(|b| b.len() > 1024 * 1024) {
+            self.failed(
+                url,
+                &resource_type,
+                method,
+                "Browser request body exceeds 1 MiB limit",
+                None,
+            );
+            self.notify(
+                "Fetch.failRequest",
+                json!({"requestId":id,"errorReason":"BlockedByClient"}),
+                session,
+            )?;
+            return Ok(());
+        }
+        let mut headers = vec![("user-agent".to_string(), self.user_agent.clone())];
+        if let Some(h) = request["headers"].as_object() {
+            for (k, v) in h {
+                if ![
+                    "host",
+                    "content-length",
+                    "accept-encoding",
+                    "connection",
+                    "proxy-connection",
+                    "user-agent",
+                ]
+                .contains(&k.to_ascii_lowercase().as_str())
+                {
+                    if let Some(v) = v.as_str() {
+                        headers.push((k.clone(), v.into()));
+                    }
+                }
+            }
+        }
+        let opts = RequestOptions {
+            method: method.to_string(),
+            headers,
+            body,
+            follow_redirects: false,
+            read_body: method != "HEAD",
+            max_bytes: 10 * 1024 * 1024,
+            timeout_ms: Some(
+                self.deadline
+                    .saturating_duration_since(Instant::now())
+                    .as_millis()
+                    .min(self.fetcher.timeout_ms as u128) as u64,
+            ),
+            retry_rate_limits: false,
+            private_origin: self.private_origin.clone(),
+            scheduled: true,
+            memoize: false,
+            ..RequestOptions::default()
+        };
+        match self.fetcher.request(url, opts) {
+            Ok(response) => {
+                let status = response.status;
+                if resource_type == "other"
+                    && response
+                        .header("content-type")
+                        .is_some_and(|s| s.contains("javascript"))
+                {
+                    resource_type = "script".into()
+                }
+                let mut response_headers = Vec::new();
+                for (name, value) in &response.headers {
+                    if [
+                        "content-encoding",
+                        "content-length",
+                        "transfer-encoding",
+                        "connection",
+                        "proxy-connection",
+                    ]
+                    .contains(&name.as_str())
+                    {
+                        continue;
+                    }
+                    // The transport stores independent header fields on separate lines.
+                    for value in value.split('\n') {
+                        response_headers.push(json!({"name":name,"value":value}));
+                    }
+                }
+                self.notify("Fetch.fulfillRequest",json!({"requestId":id,"responseCode":status,"responseHeaders":response_headers,"body":STANDARD.encode(&response.bytes)}),session)?;
+                if resource_type == "document" && session == self.session {
+                    let frame = p["frameId"].as_str().unwrap_or("");
+                    if self.main_frame.is_none() {
+                        self.main_frame = Some(frame.to_string())
+                    }
+                    if self.main_frame.as_deref() == Some(frame) {
+                        self.status = status
+                    }
+                }
+                if resource_type != "document" && self.assets.len() < 500 {
+                    let kept = response
+                        .headers
+                        .iter()
+                        .filter(|(k, _)| {
+                            [
+                                "cache-control",
+                                "content-encoding",
+                                "content-length",
+                                "content-type",
+                                "expires",
+                                "age",
+                                "etag",
+                            ]
+                            .contains(&k.as_str())
+                        })
+                        .collect::<HashMap<_, _>>();
+                    let mut chain = Vec::new();
+                    if let Some(previous) = p["redirectedRequestId"].as_str() {
+                        if let Some(prev) = self.requests.get(previous) {
+                            chain = prev["chain"].as_array().cloned().unwrap_or_default();
+                            chain.push(json!({"url":prev["url"],"statusCode":prev["status"]}));
+                        }
+                    }
+                    let (chain, looped) = asset_redirect_chain(url, chain);
+                    if let Some(network_id) = p["networkId"].as_str() {
+                        self.network_assets
+                            .entry(network_id.to_string())
+                            .or_default()
+                            .push(self.assets.len());
+                    }
+                    self.assets.push(json!({"url":url,"resourceType":resource_type,"statusCode":status,"headers":kept,"redirectChain":chain,"redirectLoop":looped}));
+                }
+                let mut chain = Vec::new();
+                if let Some(previous) = p["redirectedRequestId"].as_str() {
+                    if let Some(prev) = self.requests.get(previous) {
+                        chain = prev["chain"].as_array().cloned().unwrap_or_default();
+                        chain.push(json!({"url":prev["url"],"statusCode":prev["status"]}));
+                    }
+                }
+                self.requests
+                    .insert(id.into(), json!({"url":url,"status":status,"chain":chain}));
+                if status >= 400 && resource_type != "document" {
+                    self.failed(
+                        url,
+                        &resource_type,
+                        method,
+                        &format!("HTTP {status}"),
+                        Some(status),
+                    );
+                }
+            }
+            Err(error) => {
+                self.failed(url, &resource_type, method, &error.to_string(), None);
+                self.notify(
+                    "Fetch.failRequest",
+                    json!({"requestId":id,"errorReason":"BlockedByClient"}),
+                    session,
+                )?;
+                if resource_type == "document"
+                    && session == self.session
+                    && self
+                        .main_frame
+                        .as_deref()
+                        .is_none_or(|f| p["frameId"].as_str() == Some(f))
+                {
+                    bail!("Browser navigation failed: {error}")
+                }
+            }
+        }
+        self.last_network = Instant::now();
+        Ok(())
+    }
+}
+/// A shared browser with independent disposable contexts and CDP connections.
+pub struct BrowserSession {
+    _chrome: Chrome,
+    endpoint: String,
+}
+impl BrowserSession {
+    pub fn new(options: &BrowserOptions, cancel: Arc<AtomicBool>) -> Result<Self> {
+        let (chrome, endpoint) = Chrome::launch(options, &cancel)?;
+        Ok(Self {
+            _chrome: chrome,
+            endpoint,
+        })
+    }
+    pub fn render(
+        &self,
+        url: &str,
+        fetcher: &Fetcher,
+        options: &BrowserOptions,
+        cancel: Arc<AtomicBool>,
+    ) -> Result<BrowserResult> {
+        validate_url(url)?;
+        cancelled(&cancel)?;
+        let mut result = capture(&self.endpoint, url, fetcher, options, cancel.clone(), false)?;
+        if options.mobile {
+            match capture(&self.endpoint, url, fetcher, options, cancel.clone(), true) {
+                Ok(m) => result.mobile_html = Some(m.html),
+                Err(e) => {
+                    cancelled(&cancel)?;
+                    result.diagnostics["mobileRenderError"] =
+                        json!(e.to_string().chars().take(500).collect::<String>());
+                }
+            }
+        }
+        Ok(result)
+    }
+}
+pub fn render(
+    url: &str,
+    fetcher: &Fetcher,
+    options: &BrowserOptions,
+    cancel: Arc<AtomicBool>,
+) -> Result<BrowserResult> {
+    let browser = BrowserSession::new(options, cancel.clone())?;
+    browser.render(url, fetcher, options, cancel)
+}
+pub fn probe() -> Result<()> {
+    let cancel = Arc::new(AtomicBool::new(false));
+    let options = BrowserOptions::default();
+    let browser = BrowserSession::new(&options, cancel.clone())?;
+    let url = validate_url("http://127.0.0.1/")?;
+    let fetcher = Fetcher::new(&url, 1000);
+    let mut c = Cdp::new(&browser.endpoint, &fetcher, cancel, 2000)?;
+    c.call("Browser.getVersion", json!({}), None)?;
+    Ok(())
+}
+fn capture(
+    endpoint: &str,
+    url: &str,
+    fetcher: &Fetcher,
+    options: &BrowserOptions,
+    cancel: Arc<AtomicBool>,
+    mobile: bool,
+) -> Result<BrowserResult> {
+    let mut c = Cdp::new(
+        endpoint,
+        fetcher,
+        cancel,
+        options.timeout_ms.saturating_add(22000),
+    )?;
+    c.private_origin = Some(validate_url(url)?);
+    c.user_agent = if mobile {
+        MOBILE_UA.into()
+    } else {
+        options
+            .user_agent
+            .clone()
+            .unwrap_or_else(|| DEFAULT_UA.into())
+    };
+    let context = c.call(
+        "Target.createBrowserContext",
+        json!({"disposeOnDetach":true}),
+        None,
+    )?;
+    let context = context["browserContextId"]
+        .as_str()
+        .ok_or_else(|| anyhow!("Chromium returned no browser context"))?
+        .to_string();
+    let result = (|| {
+        let target = c.call(
+            "Target.createTarget",
+            json!({"url":"about:blank","browserContextId":context,"background":false}),
+            None,
+        )?;
+        let target = target["targetId"]
+            .as_str()
+            .ok_or_else(|| anyhow!("Chromium returned no page target"))?;
+        let attached = c.call(
+            "Target.attachToTarget",
+            json!({"targetId":target,"flatten":true}),
+            None,
+        )?;
+        c.session = attached["sessionId"]
+            .as_str()
+            .ok_or_else(|| anyhow!("Chromium returned no target session"))?
+            .to_string();
+        c.page("Page.enable", json!({}))?;
+        c.page("Runtime.enable", json!({}))?;
+        c.page("Log.enable", json!({}))?;
+        c.page(
+            "Network.enable",
+            json!({"maxTotalBufferSize":10485760,"maxResourceBufferSize":10485760}),
+        )?;
+        c.page("Network.setCacheDisabled", json!({"cacheDisabled":true}))?;
+        c.page("Network.setBypassServiceWorker", json!({"bypass":true}))?;
+        c.page(
+            "Network.setBlockedURLs",
+            json!({"urls":["ws://*","wss://*"]}),
+        )?;
+        c.page(
+            "Network.setUserAgentOverride",
+            json!({"userAgent":c.user_agent}),
+        )?;
+        c.page(
+            "Fetch.enable",
+            json!({"patterns":[{"urlPattern":"*","requestStage":"Request"}]}),
+        )?;
+        c.page(
+            "Target.setAutoAttach",
+            json!({"autoAttach":true,"waitForDebuggerOnStart":true,"flatten":true}),
+        )?;
+        c.page("Emulation.setDeviceMetricsOverride",json!({"width":if mobile{393}else{1280},"height":if mobile{852}else{720},"deviceScaleFactor":if mobile{3}else{1},"mobile":mobile,"screenWidth":if mobile{393}else{1280},"screenHeight":if mobile{852}else{720}}))?;
+        if mobile {
+            c.page(
+                "Emulation.setTouchEmulationEnabled",
+                json!({"enabled":true,"maxTouchPoints":1}),
+            )?;
+        }
+        let init = format!(
+            "{}\n{}",
+            include_str!("../assets/browser/web-vitals.attribution.iife.js"),
+            include_str!("../assets/browser/collect.js")
+        );
+        c.page(
+            "Page.addScriptToEvaluateOnNewDocument",
+            json!({"source":init}),
+        )?;
+        if !mobile {
+            c.page("DOM.enable", json!({}))?;
+            c.page("CSS.enable", json!({}))?;
+            c.page("Profiler.enable", json!({}))?;
+            c.page("Debugger.enable", json!({}))?;
+            c.page(
+                "Profiler.startPreciseCoverage",
+                json!({"callCount":true,"detailed":true}),
+            )?;
+            c.page("CSS.startRuleUsageTracking", json!({}))?;
+        }
+        c.loaded = false;
+        let navigation = Instant::now();
+        let navigate = c.page("Page.navigate", json!({"url":url}))?;
+        if let Some(e) = navigate["errorText"].as_str() {
+            bail!("Browser navigation failed: {e}")
+        }
+        while !c.loaded {
+            if navigation.elapsed() >= Duration::from_millis(options.timeout_ms) {
+                bail!(
+                    "timeout: Chromium did not finish navigation within {} ms",
+                    options.timeout_ms
+                )
+            }
+            c.pump()?;
+        }
+        let response_time_ms = navigation.elapsed().as_millis() as f64;
+        let settle = Instant::now();
+        while settle.elapsed() < Duration::from_millis(1000) {
+            c.pump()?;
+            if c.last_network.elapsed() >= Duration::from_millis(500) {
+                break;
+            }
+        }
+        let html=c.eval("(document.doctype ? new XMLSerializer().serializeToString(document.doctype) : '') + document.documentElement.outerHTML",false)?.as_str().ok_or_else(||anyhow!("Chromium did not return the rendered HTML"))?.to_string();
+        if options.simulate_interaction && !mobile {
+            synthetic_interaction(&mut c)?;
+        }
+        let mut cwv = c.eval(include_str!("../assets/browser/summary.js"), false)?;
+        if let Some(source) = cwv
+            .as_object_mut()
+            .and_then(|metrics| metrics.remove("inpSource"))
+        {
+            c.diagnostics["metricSources"] = json!({"inp":source});
+        }
+        if options.simulate_interaction && cwv.get("inp").is_some() {
+            cwv["inpSynthetic"] = json!(true)
+        }
+        let mut probes = json!({});
+        if !mobile {
+            if let Ok(images) = c.eval(include_str!("../assets/browser/images.js"), false) {
+                probes["imageSizing"] = images
+            }
+            let axe = format!(
+                "{}\n{}",
+                include_str!("../assets/browser/axe.min.js"),
+                include_str!("../assets/browser/accessibility.js")
+            );
+            match c.eval(&axe, true) {
+                Ok(axe) => probes["axe"] = axe,
+                Err(e) => {
+                    c.check()?;
+                    c.diagnostics["probeErrors"] =
+                        json!({"axe":e.to_string().chars().take(500).collect::<String>()});
+                }
+            }
+        }
+        let coverage = if mobile {
+            None
+        } else {
+            let final_url = c
+                .eval("location.href", false)?
+                .as_str()
+                .unwrap_or(url)
+                .to_string();
+            match collect_coverage(&mut c, &final_url) {
+                Ok(v) => Some(v),
+                Err(e) => {
+                    c.check()?;
+                    c.diagnostics["coverageError"] =
+                        json!(e.to_string().chars().take(500).collect::<String>());
+                    None
+                }
+            }
+        };
+        Ok(BrowserResult {
+            html,
+            status_code: c.status,
+            response_time_ms,
+            cwv,
+            diagnostics: c.diagnostics.clone(),
+            assets: c.assets.clone(),
+            probes,
+            coverage,
+            mobile_html: None,
+        })
+    })();
+    let disposed = c.call(
+        "Target.disposeBrowserContext",
+        json!({"browserContextId":context}),
+        None,
+    );
+    if disposed.is_err() {
+        if let Ok(mut cleanup) = Cdp::new(endpoint, fetcher, Arc::new(AtomicBool::new(false)), 1000)
+        {
+            let _ = cleanup.call(
+                "Target.disposeBrowserContext",
+                json!({"browserContextId":context}),
+                None,
+            );
+        }
+    }
+    result
+}
+fn synthetic_interaction(c: &mut Cdp<'_>) -> Result<()> {
+    let point=c.eval(r#"(() => { document.addEventListener('click',event=>event.preventDefault(),true);document.addEventListener('submit',event=>event.preventDefault(),true);window.scrollBy(0,600);const target=document.querySelector('a[href],button,[role="button"],input:not([type="hidden"]),select,textarea');if(!target)return null;target.scrollIntoView({block:'center'});const box=target.getBoundingClientRect();return {x:box.x+box.width/2,y:box.y+box.height/2};})()"#,false)?;
+    if let (Some(x), Some(y)) = (point["x"].as_f64(), point["y"].as_f64()) {
+        c.page(
+            "Input.dispatchMouseEvent",
+            json!({"type":"mouseMoved","x":x,"y":y}),
+        )?;
+        c.page(
+            "Input.dispatchMouseEvent",
+            json!({"type":"mousePressed","x":x,"y":y,"button":"left","clickCount":1}),
+        )?;
+        c.page(
+            "Input.dispatchMouseEvent",
+            json!({"type":"mouseReleased","x":x,"y":y,"button":"left","clickCount":1}),
+        )?;
+    }
+    c.page("Input.dispatchKeyEvent",json!({"type":"keyDown","key":"Tab","code":"Tab","windowsVirtualKeyCode":9,"nativeVirtualKeyCode":9}))?;
+    c.page("Input.dispatchKeyEvent",json!({"type":"keyUp","key":"Tab","code":"Tab","windowsVirtualKeyCode":9,"nativeVirtualKeyCode":9}))?;
+    c.wait(500)?;
+    Ok(())
+}
+fn collect_coverage(c: &mut Cdp<'_>, page_url: &str) -> Result<Value> {
+    let measured = c.page("Profiler.takePreciseCoverage", json!({}))?;
+    c.page("Profiler.stopPreciseCoverage", json!({}))?;
+    let mut js = Vec::new();
+    for script in measured["result"].as_array().into_iter().flatten() {
+        let url = script["url"].as_str().unwrap_or("");
+        if url.is_empty() || url == page_url {
+            continue;
+        }
+        let Some(id) = script["scriptId"].as_str() else {
+            continue;
+        };
+        if let Ok(source) = c.page("Debugger.getScriptSource", json!({"scriptId":id})) {
+            if let Some(s) = source["scriptSource"].as_str() {
+                js.push(json!({"url":url,"totalBytes":s.encode_utf16().count(),"unusedBytes":unused_js(&script["functions"])}));
+            }
+        }
+    }
+    let measured = c.page("CSS.stopRuleUsageTracking", json!({}))?;
+    let mut groups: HashMap<String, Vec<(usize, usize)>> = HashMap::new();
+    for rule in measured["ruleUsage"].as_array().into_iter().flatten() {
+        if rule["used"] != true {
+            continue;
+        }
+        if let (Some(id), Some(start), Some(end)) = (
+            rule["styleSheetId"].as_str(),
+            rule["startOffset"].as_u64(),
+            rule["endOffset"].as_u64(),
+        ) {
+            groups
+                .entry(id.into())
+                .or_default()
+                .push((start as usize, end as usize));
+        }
+    }
+    let styles = c.styles.clone();
+    let mut css = Vec::new();
+    for (id, url) in styles {
+        if url.is_empty() || url == page_url {
+            continue;
+        }
+        if let Ok(text) = c.page("CSS.getStyleSheetText", json!({"styleSheetId":id})) {
+            if let Some(text) = text["text"].as_str() {
+                let total = text.encode_utf16().count();
+                let ranges = groups.remove(&id).unwrap_or_default();
+                css.push(
+                    json!({"url":url,"totalBytes":total,"unusedBytes":unused_css(total,ranges)}),
+                );
+            }
+        }
+    }
+    Ok(json!({"js":js,"css":css}))
+}
+fn asset_redirect_chain(current: &str, history: Vec<Value>) -> (Vec<Value>, bool) {
+    let mut seen = HashSet::from([current.to_string()]);
+    let mut reverse = Vec::new();
+    let mut looped = false;
+    for hop in history.into_iter().rev() {
+        let url = hop["url"].as_str().unwrap_or("").to_string();
+        if !seen.insert(url) {
+            looped = true;
+            break;
+        }
+        reverse.push(hop)
+    }
+    reverse.reverse();
+    (reverse, looped)
+}
+fn unused_js(functions: &Value) -> usize {
+    let mut ranges = functions
+        .as_array()
+        .into_iter()
+        .flatten()
+        .flat_map(|f| f["ranges"].as_array().into_iter().flatten())
+        .filter_map(|r| {
+            Some((
+                r["startOffset"].as_u64()? as usize,
+                r["endOffset"].as_u64()? as usize,
+                r["count"].as_u64()?,
+            ))
+        })
+        .collect::<Vec<_>>();
+    ranges.sort_by_key(|(start, end, _)| (*start, std::cmp::Reverse(*end)));
+    let mut open: Vec<(usize, usize, u64)> = Vec::new();
+    let mut unused = 0;
+    let mut position = 0;
+    for range in ranges {
+        while open.last().is_some_and(|r| r.1 <= range.0) {
+            let done = open.pop().unwrap();
+            if done.2 == 0 {
+                unused += done.1.saturating_sub(position)
+            }
+            position = position.max(done.1);
+        }
+        if let Some(last) = open.last() {
+            if last.2 == 0 {
+                unused += range.0.saturating_sub(position)
+            }
+        }
+        position = position.max(range.0);
+        open.push(range);
+    }
+    while let Some(done) = open.pop() {
+        if done.2 == 0 {
+            unused += done.1.saturating_sub(position)
+        }
+        position = position.max(done.1);
+    }
+    unused
+}
+/// Match Playwright's CDP console preview, including primitive values that
+/// deliberately have no `description` field in the protocol.
+fn console_preview(remote: &Value) -> String {
+    if remote["type"] == "undefined" {
+        return "undefined".into();
+    }
+    if let Some(value) = remote.get("value") {
+        return match value {
+            Value::String(value) => value.clone(),
+            Value::Number(value) => {
+                let number = value.as_f64().unwrap_or(0.);
+                if number == 0. {
+                    "0".into()
+                } else if number.abs() >= 1e21 || number.abs() < 1e-6 {
+                    let text = format!("{number:e}");
+                    if let Some((mantissa, exponent)) = text.split_once('e') {
+                        format!(
+                            "{mantissa}e{}{exponent}",
+                            if exponent.starts_with('-') { "" } else { "+" }
+                        )
+                    } else {
+                        text
+                    }
+                } else {
+                    number.to_string()
+                }
+            }
+            _ => value.to_string(),
+        };
+    }
+    if let Some(value) = remote["unserializableValue"].as_str() {
+        if value == "-0" {
+            return "0".into();
+        }
+        if remote["type"] == "bigint" {
+            // The pinned Playwright primitive parser handles only NaN,
+            // infinities and -0; BigInt previews therefore read undefined.
+            return "undefined".into();
+        }
+        return value.into();
+    }
+    let properties = remote["preview"]["properties"].as_array();
+    if remote["description"] == "Object" {
+        if let Some(properties) = properties {
+            return format!(
+                "{{{}}}",
+                properties
+                    .iter()
+                    .map(|p| format!(
+                        "{}: {}",
+                        p["name"].as_str().unwrap_or(""),
+                        p["value"].as_str().unwrap_or("undefined")
+                    ))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            );
+        }
+    }
+    if remote["subtype"] == "array" {
+        if let Some(properties) = properties {
+            let mut entries = properties
+                .iter()
+                .filter_map(|p| {
+                    Some((
+                        p["name"].as_str()?.parse::<usize>().ok()?,
+                        p["value"].as_str().unwrap_or("undefined"),
+                    ))
+                })
+                .collect::<Vec<_>>();
+            entries.sort_by_key(|(index, _)| *index);
+            let mut next = 0;
+            let mut tokens = Vec::new();
+            for (index, value) in entries {
+                let missing = index.saturating_sub(next);
+                if missing == 1 {
+                    tokens.push("empty".into());
+                } else if missing > 1 {
+                    tokens.push(format!("empty x {missing}"));
+                }
+                tokens.push(value.to_string());
+                next = index.saturating_add(1);
+            }
+            return format!("[{}]", tokens.join(", "));
+        }
+    }
+    remote["description"].as_str().unwrap_or("").to_string()
+}
+fn unused_css(total: usize, mut ranges: Vec<(usize, usize)>) -> usize {
+    ranges.sort_by_key(|r| r.0);
+    let (mut used, mut reached) = (0, 0);
+    for (start, end) in ranges {
+        let start = start.max(reached);
+        if end > start {
+            used += end - start
+        }
+        reached = reached.max(end)
+    }
+    total.saturating_sub(used)
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn coverage_nested_ranges_match_reference() {
+        let f = json!([{"ranges":[{"startOffset":0,"endOffset":100,"count":1},{"startOffset":20,"endOffset":80,"count":0},{"startOffset":40,"endOffset":50,"count":1}]}]);
+        assert_eq!(unused_js(&f), 50);
+        assert_eq!(unused_css(100, vec![(0, 20), (10, 40)]), 60);
+    }
+    #[test]
+    fn cancelled_render_never_starts_browser() {
+        let c = Arc::new(AtomicBool::new(true));
+        let u = validate_url("http://127.0.0.1/").unwrap();
+        let f = Fetcher::new(&u, 1000);
+        assert!(render(u.as_str(), &f, &BrowserOptions::default(), c)
+            .unwrap_err()
+            .to_string()
+            .contains("aborted"));
+    }
+    #[test]
+    fn redirect_history_cuts_at_repeat_like_reference() {
+        let (h, l) = asset_redirect_chain(
+            "https://example.com/a",
+            vec![
+                json!({"url":"https://example.com/a","statusCode":302}),
+                json!({"url":"https://example.com/b","statusCode":302}),
+            ],
+        );
+        assert!(l);
+        assert_eq!(
+            h,
+            vec![json!({"url":"https://example.com/b","statusCode":302})]
+        );
+    }
+    #[test]
+    fn stalled_debugging_handshake_has_a_deadline() {
+        let l = TcpListener::bind("127.0.0.1:0").unwrap();
+        let endpoint = format!("ws://{}/devtools/browser/stalled", l.local_addr().unwrap());
+        let (release, hold) = std::sync::mpsc::channel();
+        let server = thread::spawn(move || {
+            let (_socket, _) = l.accept().unwrap();
+            let _ = hold.recv_timeout(Duration::from_secs(2));
+        });
+        let start = Instant::now();
+        assert!(connect_cdp(&endpoint, Duration::from_millis(50)).is_err());
+        assert!(start.elapsed() < Duration::from_secs(1));
+        let _ = release.send(());
+        server.join().unwrap();
+    }
+    #[test]
+    #[ignore = "requires a Chromium executable"]
+    fn cancelled_page_disposes_its_context_in_a_shared_browser() {
+        use std::io::Read;
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let url =
+            validate_url(&format!("http://{}/cancel", listener.local_addr().unwrap())).unwrap();
+        let cancel = Arc::new(AtomicBool::new(false));
+        let request_cancel = cancel.clone();
+        let server = thread::spawn(move || {
+            let until = Instant::now() + Duration::from_secs(5);
+            while Instant::now() < until {
+                match listener.accept() {
+                    Ok((mut s, _)) => {
+                        s.set_read_timeout(Some(Duration::from_secs(1))).unwrap();
+                        let mut r = [0u8; 4096];
+                        let _ = s.read(&mut r);
+                        request_cancel.store(true, Ordering::Relaxed);
+                        let _ = s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n");
+                        return;
+                    }
+                    Err(e) if e.kind() == ErrorKind::WouldBlock => {
+                        thread::sleep(Duration::from_millis(5))
+                    }
+                    Err(e) => panic!("fixture accept: {e}"),
+                }
+            }
+            panic!("Chromium never requested cancellation fixture")
+        });
+        let o = BrowserOptions::default();
+        let browser = BrowserSession::new(&o, cancel.clone()).unwrap();
+        let f = Fetcher::new(&url, 2000).with_cancel(cancel.clone());
+        assert!(browser
+            .render(url.as_str(), &f, &o, cancel)
+            .unwrap_err()
+            .to_string()
+            .contains("aborted"));
+        server.join().unwrap();
+        let mut inspector = Cdp::new(
+            &browser.endpoint,
+            &f,
+            Arc::new(AtomicBool::new(false)),
+            2000,
+        )
+        .unwrap();
+        let contexts = inspector
+            .call("Target.getBrowserContexts", json!({}), None)
+            .unwrap();
+        assert_eq!(contexts["browserContextIds"], json!([]));
+    }
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore = "requires a Chromium executable"]
+    fn actual_chromium_process_tree_exits_and_profile_is_removed() {
+        let (chrome, _) =
+            Chrome::launch(&BrowserOptions::default(), &AtomicBool::new(false)).unwrap();
+        let pid = chrome.child.id();
+        let profile = chrome.profile.clone();
+        fn descendants(pid: u32, out: &mut Vec<u32>) {
+            if out.len() > 100 {
+                return;
+            }
+            let children =
+                fs::read_to_string(format!("/proc/{pid}/task/{pid}/children")).unwrap_or_default();
+            for child in children
+                .split_whitespace()
+                .filter_map(|s| s.parse::<u32>().ok())
+            {
+                if !out.contains(&child) {
+                    out.push(child);
+                    descendants(child, out);
+                }
+            }
+        }
+        thread::sleep(Duration::from_millis(100));
+        let mut processes = vec![pid];
+        descendants(pid, &mut processes);
+        drop(chrome);
+        let start = Instant::now();
+        while processes
+            .iter()
+            .any(|p| std::path::Path::new(&format!("/proc/{p}")).exists())
+            && start.elapsed() < Duration::from_secs(2)
+        {
+            thread::sleep(Duration::from_millis(20));
+        }
+        let alive = processes
+            .into_iter()
+            .filter(|p| std::path::Path::new(&format!("/proc/{p}")).exists())
+            .collect::<Vec<_>>();
+        assert!(
+            alive.is_empty(),
+            "Chromium subprocesses remain after cleanup: {alive:?}"
+        );
+        assert!(!profile.exists());
+    }
+    #[test]
+    #[ignore = "100-page Chromium stress test"]
+    fn hundred_page_browser_contexts_and_process_are_cleaned() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let address = listener.local_addr().unwrap();
+        let (stop, stopped) = tokio::sync::oneshot::channel();
+        let server = thread::spawn(move || {
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .unwrap()
+                .block_on(async {
+                    let listener = tokio::net::TcpListener::from_std(listener).unwrap();
+                    let site = axum::Router::new().fallback(|| async {
+                        axum::response::Html("<!doctype html><html lang=en><head><title>Browser lifecycle fixture</title></head><body><main><h1>Stable content</h1><p>A small complete document for repeated real browser capture.</p></main></body></html>")
+                    });
+                    axum::serve(listener, site)
+                        .with_graceful_shutdown(async { let _ = stopped.await; })
+                        .await
+                        .unwrap();
+                });
+        });
+        let url = validate_url(&format!("http://{address}/")).unwrap();
+        let cancel = Arc::new(AtomicBool::new(false));
+        let f = Fetcher::new(&url, 3000).with_cancel(cancel.clone());
+        let o = BrowserOptions {
+            timeout_ms: 5000,
+            ..BrowserOptions::default()
+        };
+        let session = BrowserSession::new(&o, cancel.clone()).unwrap();
+        let pid = session._chrome.child.id();
+        let start = Instant::now();
+        let rss = |pid: u32| {
+            fs::read_to_string(format!("/proc/{pid}/status"))
+                .ok()
+                .and_then(|s| {
+                    s.lines()
+                        .find(|line| line.starts_with("VmRSS:"))
+                        .and_then(|s| s.split_whitespace().nth(1))
+                        .and_then(|s| s.parse::<u64>().ok())
+                })
+        };
+        let initial = rss(pid);
+        for index in 0..100 {
+            let r = session
+                .render(url.as_str(), &f, &o, cancel.clone())
+                .unwrap();
+            assert_eq!(r.status_code, 200);
+            assert!(r.probes["axe"]["violations"].is_array());
+            let mut inspector = Cdp::new(&session.endpoint, &f, cancel.clone(), 2000).unwrap();
+            let contexts = inspector
+                .call("Target.getBrowserContexts", json!({}), None)
+                .unwrap();
+            assert_eq!(
+                contexts["browserContextIds"],
+                json!([]),
+                "retained context after page {}",
+                index + 1
+            );
+            if (index + 1) % 10 == 0 {
+                eprintln!(
+                    "lifecycle: {} pages, {}ms, browser VmRSS {:?} KiB",
+                    index + 1,
+                    start.elapsed().as_millis(),
+                    rss(pid)
+                );
+            }
+        }
+        let final_rss = rss(pid);
+        eprintln!(
+            "browser lifecycle benchmark {}",
+            json!({"pages":100,"elapsedMs":start.elapsed().as_millis(),"initialBrowserRssKiB":initial,"finalBrowserRssKiB":final_rss,"leakedContexts":0})
+        );
+        drop(session);
+        assert!(!std::path::Path::new(&format!("/proc/{pid}")).exists());
+        stop.send(()).unwrap();
+        server.join().unwrap();
+    }
+}

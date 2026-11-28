@@ -1,0 +1,633 @@
+[
+  {
+    "name": "audit_url",
+    "title": "Start audit",
+    "description": "Queue a page audit or crawl. Use its ID to read progress.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "url": {
+          "type": "string"
+        },
+        "crawl": {
+          "type": "boolean"
+        },
+        "maxPages": {
+          "type": "integer",
+          "description": "Crawl page limit. Defaults to the configured crawler.max_pages and is clamped to 1\u20131,000."
+        },
+        "render": {
+          "type": "boolean",
+          "description": "Render with Chromium when the server permits private destinations."
+        },
+        "categories": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "respectCrawlDelay": {
+          "type": "boolean"
+        },
+        "maxDurationS": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 86400,
+          "description": "Crawl collection budget in seconds. Defaults to a positive crawler.max_duration_s or 3,600."
+        },
+        "waitS": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 25
+        },
+        "save": {
+          "type": "boolean",
+          "description": "Save the report to local history. Defaults to the project's output.save setting."
+        }
+      },
+      "required": [
+        "url"
+      ],
+      "additionalProperties": false,
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "runId": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "running",
+            "completed",
+            "failed",
+            "cancelled"
+          ]
+        },
+        "url": {
+          "type": "string"
+        },
+        "progress": {
+          "type": "object"
+        },
+        "summary": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "runId",
+        "state",
+        "url",
+        "progress"
+      ]
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "audit_status",
+    "title": "Audit progress",
+    "description": "Read the state and result of an audit run.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "runId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "runId"
+      ],
+      "additionalProperties": false,
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "runId": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "running",
+            "completed",
+            "failed",
+            "cancelled"
+          ]
+        },
+        "url": {
+          "type": "string"
+        },
+        "progress": {
+          "type": "object"
+        },
+        "summary": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "runId",
+        "state",
+        "url",
+        "progress"
+      ]
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "cancel_run",
+    "title": "Cancel audit",
+    "description": "Request cancellation for the selected run.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "runId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "runId"
+      ],
+      "additionalProperties": false,
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "runId": {
+          "type": "string"
+        },
+        "cancelled": {
+          "type": "boolean"
+        },
+        "state": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "runId",
+        "cancelled",
+        "state"
+      ]
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "list_audits",
+    "title": "Audit history",
+    "description": "List saved audits with optional filters.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "domain": {
+          "type": "string"
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        }
+      },
+      "additionalProperties": false,
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        }
+      },
+      "required": [
+        "items"
+      ]
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "get_audit",
+    "title": "Saved audit",
+    "description": "Read the AI-readable report for a saved audit or a retained run.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Saved audit ID from summary.auditId or list_audits."
+        },
+        "maxFindings": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 500
+        },
+        "runId": {
+          "type": "string",
+          "description": "Run ID from audit_url. The latest unsaved report is retained until a new run starts or the server exits."
+        }
+      },
+      "additionalProperties": false,
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "oneOf": [
+        {
+          "type": "object",
+          "required": [
+            "id"
+          ]
+        },
+        {
+          "type": "object",
+          "required": [
+            "runId"
+          ]
+        }
+      ]
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "report": {
+          "type": "string"
+        },
+        "note": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "report",
+        "note"
+      ]
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "get_findings",
+    "title": "Audit findings",
+    "description": "Read paginated, grouped findings with URL samples from a saved audit or a retained run. Use get_rule_pages for individual page evidence.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Saved audit ID from summary.auditId or list_audits."
+        },
+        "ruleId": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "fail",
+            "warn",
+            "not-measured"
+          ]
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 200
+        },
+        "cursor": {
+          "type": "string"
+        },
+        "runId": {
+          "type": "string",
+          "description": "Run ID from audit_url. The latest unsaved report is retained until a new run starts or the server exits."
+        }
+      },
+      "additionalProperties": false,
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "oneOf": [
+        {
+          "type": "object",
+          "required": [
+            "id"
+          ]
+        },
+        {
+          "type": "object",
+          "required": [
+            "runId"
+          ]
+        }
+      ]
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "total": {
+          "type": "integer"
+        },
+        "findings": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "ruleId": {
+                "type": "string"
+              },
+              "category": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              },
+              "pageCount": {
+                "type": "integer"
+              },
+              "pages": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "priority": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "ruleId",
+              "category",
+              "status",
+              "message",
+              "pageCount",
+              "pages",
+              "priority"
+            ]
+          }
+        },
+        "truncated": {
+          "type": "boolean"
+        },
+        "note": {
+          "type": "string"
+        },
+        "cursor": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "total",
+        "findings",
+        "truncated",
+        "note"
+      ]
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "get_rule_pages",
+    "title": "Rule evidence by page",
+    "description": "Read paginated page-level evidence for one rule in a saved audit or a retained run.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "ruleId": {
+          "type": "string",
+          "description": "Stable Sonjoo rule ID."
+        },
+        "url": {
+          "type": "string",
+          "description": "Filter to the exact page URL."
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "pass",
+            "warn",
+            "fail",
+            "not-measured",
+            "issues"
+          ]
+        },
+        "offset": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 200
+        },
+        "id": {
+          "type": "string",
+          "description": "Saved audit ID from summary.auditId or list_audits."
+        },
+        "runId": {
+          "type": "string",
+          "description": "Run ID from audit_url. The latest unsaved report is retained until a new run starts or the server exits."
+        }
+      },
+      "additionalProperties": false,
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "required": [
+        "ruleId"
+      ],
+      "oneOf": [
+        {
+          "type": "object",
+          "required": [
+            "id"
+          ]
+        },
+        {
+          "type": "object",
+          "required": [
+            "runId"
+          ]
+        }
+      ]
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "total": {
+          "type": "integer"
+        },
+        "pages": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "pageUrl": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "status": {
+                "type": "string"
+              },
+              "score": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "message": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "details": {},
+              "advisory": {
+                "type": "boolean"
+              },
+              "notMeasured": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "pageUrl",
+              "status",
+              "score",
+              "message",
+              "details",
+              "advisory",
+              "notMeasured"
+            ]
+          }
+        },
+        "note": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "total",
+        "pages",
+        "note"
+      ]
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "compare_audits",
+    "title": "Compare audit results",
+    "description": "Compare the selected audit with an earlier snapshot.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "a": {
+          "type": "string"
+        },
+        "b": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "a",
+        "b"
+      ],
+      "additionalProperties": false,
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "outputSchema": {
+      "type": "object"
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "list_rules",
+    "title": "Audit checks",
+    "description": "List the check catalog by category or search term.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "category": {
+          "type": "string"
+        },
+        "query": {
+          "type": "string",
+          "description": "Case-insensitive text to find in rule IDs and names."
+        }
+      },
+      "additionalProperties": false,
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "category": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "category"
+            ]
+          }
+        }
+      },
+      "required": [
+        "items"
+      ]
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "explain_rule",
+    "title": "Check details",
+    "description": "Describe an audit check and its configuration.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "ruleId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "ruleId"
+      ],
+      "additionalProperties": false,
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "outputSchema": {
+      "type": "object"
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  }
+]

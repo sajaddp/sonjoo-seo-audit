@@ -1,0 +1,813 @@
+//! Parsed page and a per-audit, bounded HTTP cache. Requests pin DNS and validate every redirect.
+use anyhow::{bail, Context as _, Result};
+use scraper::{ElementRef, Html, Selector};
+use serde_json::{json, Value};
+use std::{
+    collections::{HashMap, HashSet},
+    net::IpAddr,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc, Mutex,
+    },
+};
+use url::Url;
+
+#[derive(Clone, Debug)]
+pub struct LinkInfo {
+    pub href: String,
+    pub text: String,
+    pub is_internal: bool,
+    pub is_no_follow: bool,
+    pub in_chrome: bool,
+}
+
+pub(crate) fn anchor_text(link: ElementRef<'_>) -> String {
+    static IMAGES: std::sync::LazyLock<Selector> =
+        std::sync::LazyLock::new(|| Selector::parse("img[alt]").unwrap());
+    let label = link.text().collect::<String>();
+    if !label.trim().is_empty() {
+        return label.trim().to_owned();
+    }
+    let alternatives = link
+        .select(&IMAGES)
+        .filter_map(|image| image.value().attr("alt"))
+        .map(str::trim)
+        .filter(|alt| !alt.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ");
+    if !alternatives.is_empty() {
+        return alternatives;
+    }
+    link.value().attr("title").unwrap_or("").to_owned()
+}
+
+pub(crate) fn has_link_rel(link: ElementRef<'_>, token: &str) -> bool {
+    link.value().attr("rel").is_some_and(|rel| {
+        rel.split_ascii_whitespace()
+            .any(|part| part.eq_ignore_ascii_case(token))
+    })
+}
+
+pub(crate) fn image_source(image: ElementRef<'_>, document_url: &Url) -> Option<String> {
+    let source = image
+        .value()
+        .attr("src")
+        .filter(|source| !source.is_empty())
+        .or_else(|| image.value().attr("data-src"))?;
+    if source.is_empty() || source.starts_with("data:") {
+        return None;
+    }
+    Some(
+        document_url
+            .join(source)
+            .map(|url| url.to_string())
+            .unwrap_or_else(|_| source.to_owned()),
+    )
+}
+
+#[derive(Clone, Debug)]
+pub struct ImageInfo {
+    pub src: String,
+    pub alt: String,
+    pub has_alt: bool,
+    pub width: Option<String>,
+    pub height: Option<String>,
+    pub is_lazy_loaded: bool,
+}
+#[derive(Clone, Debug)]
+pub struct FetchedPage {
+    pub url: Url,
+    pub html: String,
+    pub bytes: Vec<u8>,
+    pub headers: HashMap<String, String>,
+    pub status: u16,
+    pub response_time_ms: f64,
+    pub redirect_chain: Vec<Value>,
+}
+impl FetchedPage {
+    pub fn content_length(&self) -> Option<u64> {
+        self.header("content-range")
+            .and_then(|v| v.rsplit_once('/'))
+            .and_then(|(_, n)| n.parse().ok())
+            .or_else(|| self.header("content-length").and_then(|n| n.parse().ok()))
+    }
+    pub fn header(&self, name: &str) -> Option<&str> {
+        self.headers
+            .get(&name.to_ascii_lowercase())
+            .map(String::as_str)
+    }
+}
+#[path = "context_transport.rs"]
+mod transport;
+
+pub(crate) use transport::BodyLimitExceeded;
+pub(crate) use transport::RedirectLoop;
+pub use transport::{
+    parse_retry_after, Fetcher, RequestOptions, StatusCache, TlsObservation, TransportOptions,
+};
+pub fn is_blocked_address(ip: IpAddr) -> bool {
+    private_ip(ip)
+}
+fn private_ip(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v) => {
+            v.is_private()
+                || v.is_loopback()
+                || v.is_link_local()
+                || v.is_unspecified()
+                || v.is_broadcast()
+                || v.is_documentation()
+                || v.is_multicast()
+                || v.octets()[0] == 0
+                || v.octets()[0] >= 240
+                || v.octets()[0] == 127
+                || (v.octets()[0] == 100 && (64..128).contains(&v.octets()[1]))
+                || (v.octets()[0] == 192 && v.octets()[1] == 0 && v.octets()[2] == 0)
+                || (v.octets()[0] == 198 && (18..=19).contains(&v.octets()[1]))
+        }
+        IpAddr::V6(v) => {
+            v.is_loopback()
+                || v.is_unspecified()
+                || v.is_multicast()
+                || (v.segments()[0] & 0xfe00) == 0xfc00
+                || (v.segments()[0] & 0xffc0) == 0xfe80
+                || (v.segments()[0] == 0x64 && v.segments()[1] == 0xff9b && v.segments()[2] == 1)
+                || embedded_ipv4(v).is_some_and(|a| private_ip(IpAddr::V4(a)))
+        }
+    }
+}
+/// Decode IPv4 transition forms before applying the same address policy.
+fn embedded_ipv4(v: std::net::Ipv6Addr) -> Option<std::net::Ipv4Addr> {
+    let g = v.segments();
+    let compatible = g[..6].iter().all(|n| *n == 0);
+    let nat64 = g[0] == 0x64 && g[1] == 0xff9b && g[2..6].iter().all(|n| *n == 0);
+    let translated = g[..4].iter().all(|n| *n == 0) && g[4] == 0xffff && g[5] == 0;
+    if v.to_ipv4_mapped().is_some() || compatible || nat64 || translated {
+        return Some(std::net::Ipv4Addr::new(
+            (g[6] >> 8) as u8,
+            g[6] as u8,
+            (g[7] >> 8) as u8,
+            g[7] as u8,
+        ));
+    }
+    if g[0] == 0x2002 {
+        return Some(std::net::Ipv4Addr::new(
+            (g[1] >> 8) as u8,
+            g[1] as u8,
+            (g[2] >> 8) as u8,
+            g[2] as u8,
+        ));
+    }
+    None
+}
+const MAX_BODY_BYTES: usize = 10 * 1024 * 1024;
+fn check_cancellation(cancel: Option<&AtomicBool>) -> Result<()> {
+    if cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
+        bail!("aborted: Audit cancelled");
+    }
+    Ok(())
+}
+#[cfg(test)]
+fn decode_body(bytes: Vec<u8>, encoding: &str) -> Result<Vec<u8>> {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?
+        .block_on(transport::decode_reader(
+            Box::new(std::io::Cursor::new(bytes)),
+            encoding,
+            MAX_BODY_BYTES,
+            None,
+        ))
+}
+pub fn validate_url(input: &str) -> Result<Url> {
+    let u = Url::parse(input).context("Invalid URL; use an absolute http:// or https:// URL")?;
+    if !matches!(u.scheme(), "http" | "https") || u.host_str().is_none() {
+        bail!("URL must use http or https");
+    }
+    if !u.username().is_empty() || u.password().is_some() {
+        bail!("Credentials in URLs are not supported");
+    }
+    if input.len() > 2048 {
+        bail!("URL exceeds 2048 characters");
+    }
+    Ok(u)
+}
+fn parse_cookie(header: &str) -> Option<Value> {
+    let mut segments = header.split(';');
+    let pair = segments.next()?;
+    let (name, value) = pair.split_once('=')?;
+    let name = name.trim();
+    if name.is_empty() {
+        return None;
+    }
+    let mut c = json!({"name":name,"valueLength":value.trim().encode_utf16().count(),"secure":false,"httpOnly":false});
+    for segment in segments {
+        let (k, v) = segment
+            .trim()
+            .split_once('=')
+            .unwrap_or((segment.trim(), ""));
+        match k.to_ascii_lowercase().as_str() {
+            "secure" => c["secure"] = json!(true),
+            "httponly" => c["httpOnly"] = json!(true),
+            "samesite" => {
+                let v = match v.trim().to_ascii_lowercase().as_str() {
+                    "strict" => "Strict",
+                    "lax" => "Lax",
+                    "none" => "None",
+                    _ => continue,
+                };
+                c["sameSite"] = json!(v);
+            }
+            "max-age" => {
+                if let Ok(n) = v.trim().parse::<i64>() {
+                    c["maxAge"] = json!(n);
+                }
+            }
+            "expires" => c["expires"] = json!(v.trim()),
+            "path" => c["path"] = json!(v.trim()),
+            "domain" => c["domain"] = json!(v.trim()),
+            _ => {}
+        }
+    }
+    Some(c)
+}
+
+/// Match JavaScript whitespace used by the pinned visible-text normalizer.
+pub fn normalize_whitespace(value: &str) -> String {
+    static SPACE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(r"[\t\n\r\x0B\x0C \x{00A0}\x{1680}\x{2000}-\x{200A}\x{2028}\x{2029}\x{202F}\x{205F}\x{3000}\x{FEFF}]+").unwrap()
+    });
+    SPACE.replace_all(value, " ").trim_matches(' ').to_owned()
+}
+pub(crate) fn final_response_url<'a>(url: &'a Url, chain: &[Value]) -> std::borrow::Cow<'a, Url> {
+    use std::borrow::Cow;
+    chain
+        .last()
+        .and_then(|hop| hop["url"].as_str())
+        .filter(|last| *last != url.as_str())
+        .and_then(|last| Url::parse(last).ok())
+        .map_or(Cow::Borrowed(url), Cow::Owned)
+}
+
+pub struct Context {
+    pub url: Url,
+    pub html: String,
+    pub document: Html,
+    pub headers: HashMap<String, String>,
+    pub status: u16,
+    pub response_time_ms: f64,
+    pub links: Vec<LinkInfo>,
+    pub images: Vec<ImageInfo>,
+    pub robots_txt: Option<String>,
+    pub(crate) robots_response_status: Option<u16>,
+    pub sitemap_content: Option<Arc<str>>,
+    pub sitemap_urls: Arc<Vec<String>>,
+    pub redirect_chain: Vec<Value>,
+    /// Shared immutable crawl records; all pages in a run reference one allocation.
+    pub site_pages: Arc<Vec<Value>>,
+    pub(crate) crawl_links: Option<Arc<crate::rules::group1::CrawlLinksCache>>,
+    pub rendered_html: Option<String>,
+    pub mobile_html: Option<String>,
+    pub cwv: Option<Value>,
+    pub tls_observation: Option<TlsObservation>,
+    pub(crate) collect_tls: bool,
+    pub coverage: Option<Value>,
+    pub assets: Option<Vec<Value>>,
+    pub probes: Option<Value>,
+    pub cookies: Option<Vec<Value>>,
+    pub render_diagnostics: Option<Value>,
+    pub sitemap_entries: Arc<Vec<Value>>,
+    pub sitemap_documents: Arc<Vec<Value>>,
+    pub fetcher: Fetcher,
+    pub rule_options: Value,
+    pub active_rule_ids: Option<HashSet<String>>,
+    pub now: Option<i64>,
+    pub url_filter_options: crate::url_filter::UrlFilterOptions,
+    pub site_analysis_cache: Arc<Mutex<HashMap<String, Value>>>,
+    pub external_link_check: Arc<Value>,
+    pub sitemap_inventory: Option<Arc<Value>>,
+}
+impl Context {
+    /// Memoize a crawl-wide result shared by the page contexts in this audit.
+    pub(crate) fn crawl_result(&self, key: &str, compute: impl FnOnce() -> Value) -> Value {
+        if !self
+            .crawl_links
+            .as_ref()
+            .is_some_and(|cache| cache.matches(self))
+        {
+            return compute();
+        }
+        self.site_analysis_cache
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .entry(key.into())
+            .or_insert_with(compute)
+            .clone()
+    }
+
+    /// Attach measurements and DOM snapshots from the production renderer.
+    pub fn apply_browser_result(&mut self, result: crate::browser::BrowserResult) {
+        self.rendered_html = (!result.html.is_empty()).then_some(result.html);
+        self.mobile_html = result.mobile_html;
+        self.cwv = Some(result.cwv);
+        self.assets = Some(result.assets);
+        self.probes = Some(result.probes);
+        self.coverage = result.coverage;
+        self.render_diagnostics = Some(result.diagnostics);
+    }
+
+    pub fn from_html(url: &str, html: &str) -> Self {
+        let url = Url::parse(url).expect("test URL must parse");
+        let fetcher = Fetcher::offline(&url, 30000);
+        Self::from_page(
+            FetchedPage {
+                url,
+                html: html.into(),
+                bytes: html.as_bytes().into(),
+                headers: HashMap::new(),
+                status: 200,
+                response_time_ms: 0.,
+                redirect_chain: vec![],
+            },
+            fetcher,
+        )
+    }
+    pub fn from_page(p: FetchedPage, fetcher: Fetcher) -> Self {
+        let mut ctx = Self {
+            url: p.url,
+            document: Html::parse_document(&p.html),
+            html: p.html,
+            headers: p.headers,
+            status: p.status,
+            response_time_ms: p.response_time_ms,
+            links: vec![],
+            images: vec![],
+            robots_txt: None,
+            robots_response_status: None,
+            sitemap_content: None,
+            sitemap_urls: Arc::new(vec![]),
+            redirect_chain: p.redirect_chain,
+            site_pages: Arc::new(vec![]),
+            crawl_links: None,
+            rendered_html: None,
+            mobile_html: None,
+            cwv: None,
+            tls_observation: None,
+            collect_tls: false,
+            coverage: None,
+            assets: None,
+            probes: None,
+            cookies: Some(vec![]),
+            render_diagnostics: None,
+            sitemap_entries: Arc::new(vec![]),
+            sitemap_documents: Arc::new(vec![]),
+            fetcher,
+            rule_options: json!({}),
+            active_rule_ids: None,
+            now: None,
+            url_filter_options: Default::default(),
+            site_analysis_cache: Arc::new(Mutex::new(HashMap::new())),
+            external_link_check: Arc::new(Value::Null),
+            sitemap_inventory: None,
+        };
+        ctx.links = ctx.links_with_elements().map(|(link, _)| link).collect();
+        ctx.cookies = Some(
+            ctx.headers
+                .get("set-cookie")
+                .map(|s| s.lines().filter_map(parse_cookie).collect())
+                .unwrap_or_default(),
+        );
+        let document_url = ctx.document_url().into_owned();
+        ctx.images = ctx
+            .select("img")
+            .into_iter()
+            .filter_map(|e| {
+                Some(ImageInfo {
+                    src: image_source(e, &document_url)?,
+                    alt: e.value().attr("alt").unwrap_or("").into(),
+                    has_alt: e.value().attr("alt").is_some(),
+                    width: e.value().attr("width").map(str::to_owned),
+                    height: e.value().attr("height").map(str::to_owned),
+                    is_lazy_loaded: e.value().attr("loading") == Some("lazy")
+                        || e.value().attr("data-src").is_some(),
+                })
+            })
+            .collect();
+        ctx
+    }
+    pub(crate) fn links_with_elements(
+        &self,
+    ) -> impl Iterator<Item = (LinkInfo, ElementRef<'_>)> + '_ {
+        let document_url = self.document_url();
+        self.select("a[href]").into_iter().filter_map(move |link| {
+            let href = link.value().attr("href")?;
+            if href.is_empty() || href == "#" {
+                return None;
+            }
+            let url = document_url.join(href).ok()?;
+            if ["javascript", "mailto", "tel", "data"].contains(&url.scheme()) {
+                return None;
+            }
+            let info = LinkInfo {
+                is_internal: url.host_str() == document_url.host_str(),
+                href: url.to_string(),
+                text: anchor_text(link).chars().take(200).collect(),
+                is_no_follow: has_link_rel(link, "nofollow"),
+                in_chrome: link
+                    .ancestors()
+                    .filter_map(ElementRef::wrap)
+                    .any(|element| {
+                        matches!(element.value().name(), "nav" | "header" | "footer")
+                            || matches!(
+                                element.value().attr("role"),
+                                Some("navigation" | "banner" | "contentinfo")
+                            )
+                    }),
+            };
+            Some((info, link))
+        })
+    }
+    pub fn document_url(&self) -> std::borrow::Cow<'_, Url> {
+        final_response_url(&self.url, &self.redirect_chain)
+    }
+    pub fn rule_enabled(&self, id: &str) -> bool {
+        self.active_rule_ids
+            .as_ref()
+            .is_none_or(|ids| ids.contains(id))
+    }
+    pub fn any_rule_enabled(&self, ids: &[&str]) -> bool {
+        ids.iter().any(|id| self.rule_enabled(id))
+    }
+    pub fn category_enabled(&self, category: &str) -> bool {
+        self.active_rule_ids.as_ref().is_none_or(|ids| {
+            ids.iter().any(|id| {
+                id.starts_with(&format!("{category}-"))
+                    || category == "perf" && id.starts_with("cwv-")
+            })
+        })
+    }
+    pub fn normalize_site_url(&self, url: &str) -> String {
+        crate::url_filter::UrlFilter::normalize_with_options(url, &self.url_filter_options)
+    }
+
+    pub(crate) fn tls_peer(&self) -> Option<TlsObservation> {
+        let url = self.document_url();
+        if url.scheme() != "https" {
+            return None;
+        }
+        self.tls_observation.clone().or_else(|| {
+            self.collect_tls
+                .then(|| self.fetcher.observe_tls(&url).ok())
+                .flatten()
+        })
+    }
+    pub fn select(&self, s: &str) -> Vec<ElementRef<'_>> {
+        Selector::parse(s)
+            .map(|s| self.document.select(&s).collect())
+            .unwrap_or_default()
+    }
+    pub fn text(&self, s: &str) -> String {
+        self.select(s)
+            .first()
+            .map(|e| e.text().collect::<String>().trim().into())
+            .unwrap_or_default()
+    }
+    pub(crate) fn html_title_elements(&self) -> impl Iterator<Item = ElementRef<'_>> {
+        const HTML_NAMESPACE: &str = "http://www.w3.org/1999/xhtml";
+        self.select("title").into_iter().filter(|title| {
+            title.value().name.ns.as_ref() == HTML_NAMESPACE
+                && !title
+                    .ancestors()
+                    .filter_map(ElementRef::wrap)
+                    .any(|ancestor| {
+                        ancestor.value().name.ns.as_ref() == HTML_NAMESPACE
+                            && ancestor.value().name() == "template"
+                    })
+        })
+    }
+    pub fn document_title(&self) -> Option<String> {
+        self.html_title_elements()
+            .next()
+            .map(|title| title.text().collect::<String>().trim().to_owned())
+    }
+    pub fn attr(&self, s: &str, n: &str) -> Option<String> {
+        self.select(s)
+            .first()
+            .and_then(|e| e.value().attr(n))
+            .map(str::to_owned)
+    }
+    pub fn count(&self, s: &str) -> usize {
+        self.select(s).len()
+    }
+    pub fn header(&self, n: &str) -> Option<&str> {
+        self.headers
+            .get(&n.to_ascii_lowercase())
+            .map(String::as_str)
+    }
+    pub fn resolve(&self, h: &str) -> Option<Url> {
+        self.url.join(h).ok()
+    }
+    pub fn body_text(&self) -> String {
+        let selector =
+            Selector::parse("script,style,noscript,template:not([shadowrootmode])").unwrap();
+        normalize_whitespace(&self.visible_text(&selector, false))
+    }
+    pub fn main_text(&self) -> String {
+        static EXCLUDED: std::sync::LazyLock<Selector> = std::sync::LazyLock::new(|| {
+            Selector::parse(
+            "script,style,noscript,nav,footer,header,aside,[role=navigation],[role=banner],[role=contentinfo],[aria-hidden=true],.nav,.navigation,.footer,.header,.sidebar"
+        ).unwrap()
+        });
+        self.visible_text(&EXCLUDED, false)
+    }
+    pub(crate) fn main_text_with_block_boundaries(&self) -> String {
+        static EXCLUDED: std::sync::LazyLock<Selector> = std::sync::LazyLock::new(|| {
+            Selector::parse(
+            "script,style,noscript,template,nav,footer,header,aside,[hidden],[role=navigation],[role=banner],[role=contentinfo],[aria-hidden=true],.nav,.navigation,.footer,.header,.sidebar"
+        ).unwrap()
+        });
+        self.text_with_block_boundaries(&EXCLUDED)
+    }
+    pub(crate) fn text_with_block_boundaries(&self, excluded: &Selector) -> String {
+        self.visible_text(excluded, true)
+    }
+    fn visible_text(&self, excluded: &Selector, break_blocks: bool) -> String {
+        static BLOCKS: std::sync::LazyLock<Selector> = std::sync::LazyLock::new(|| {
+            Selector::parse(
+            "address,article,aside,blockquote,caption,dd,details,div,dt,figcaption,figure,footer,form,h1,h2,h3,h4,h5,h6,header,li,main,nav,p,pre,section,summary,td,th"
+        ).unwrap()
+        });
+        let mut out = String::new();
+        for body in self.select("body") {
+            if break_blocks
+                && (body.value().attr("hidden").is_some()
+                    || body.value().attr("aria-hidden") == Some("true"))
+            {
+                continue;
+            }
+            let mut previous = body.id();
+            for node in body.descendants() {
+                let text = node.value().as_text();
+                let line_break = break_blocks
+                    && ElementRef::wrap(node).is_some_and(|e| e.value().name() == "br");
+                if text.is_none() && !line_break {
+                    continue;
+                }
+                let mut ancestors = node.ancestors().filter_map(ElementRef::wrap);
+                let mut block = None;
+                if ancestors.any(|e| {
+                    if break_blocks && block.is_none() && BLOCKS.matches(&e) {
+                        block = Some(e.id());
+                    }
+                    e.id() != body.id() && excluded.matches(&e)
+                }) {
+                    continue;
+                }
+                let block = block.unwrap_or(body.id());
+                if line_break || block != previous {
+                    out.push(' ');
+                }
+                if let Some(text) = text {
+                    out.push_str(text);
+                }
+                previous = block;
+            }
+        }
+        out.trim().to_owned()
+    }
+    pub fn fetch_raw_head(&self, u: &str) -> Result<FetchedPage> {
+        self.fetcher.fetch_raw_head(u)
+    }
+    pub fn fetch_status(&self, u: &str) -> Result<FetchedPage> {
+        self.fetcher.fetch_status(u)
+    }
+    pub fn fetch_url(&self, u: &str) -> Result<FetchedPage> {
+        self.fetcher.fetch_rule_body(u)
+    }
+    pub fn fetch_url_with_headers(&self, u: &str, h: &[(&str, &str)]) -> Result<FetchedPage> {
+        self.fetcher.fetch_headers(u, h)
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn content_excludes_chrome() {
+        let c=Context::from_html("https://example.com","<body><header>Ignored</header><main>Hello <b>world</b></main><script>ignored</script></body>");
+        assert_eq!(c.main_text(), "Hello world");
+    }
+    #[test]
+    fn reject_unsafe_urls() {
+        assert!(validate_url("file:///etc/passwd").is_err());
+        assert!(validate_url("https://user:pass@example.com").is_err());
+    }
+    #[test]
+    fn private_ranges() {
+        for s in [
+            "127.0.0.1",
+            "169.254.169.254",
+            "10.0.0.1",
+            "::1",
+            "::ffff:127.0.0.1",
+        ] {
+            assert!(private_ip(s.parse().unwrap()));
+        }
+        assert!(!private_ip("8.8.8.8".parse().unwrap()));
+    }
+}
+
+#[cfg(test)]
+mod transport_audit_tests {
+    use super::*;
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+
+    #[test]
+    fn embedded_private_addresses_cannot_escape_policy() {
+        for s in [
+            "64:ff9b::a00:1",
+            "64:ff9b:1::1",
+            "::a00:1",
+            "::ffff:0:a00:1",
+            "2002:0a00:0001::",
+            "198.18.0.1",
+            "192.0.0.192",
+        ] {
+            assert!(private_ip(s.parse().unwrap()), "{s}");
+        }
+        assert!(!private_ip("64:ff9b::808:808".parse().unwrap()));
+    }
+    #[test]
+    fn decoding_is_bounded_and_keeps_supported_codings() {
+        let original = b"<p>compressed content</p>";
+        let mut gzip = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+        gzip.write_all(original).unwrap();
+        assert_eq!(
+            decode_body(gzip.finish().unwrap(), "gzip").unwrap(),
+            original
+        );
+        let mut zlib = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::default());
+        zlib.write_all(original).unwrap();
+        assert_eq!(
+            decode_body(zlib.finish().unwrap(), "deflate").unwrap(),
+            original
+        );
+        let mut raw =
+            flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::default());
+        raw.write_all(original).unwrap();
+        assert_eq!(
+            decode_body(raw.finish().unwrap(), "deflate").unwrap(),
+            original
+        );
+        let mut br = Vec::new();
+        {
+            let mut writer = brotli::CompressorWriter::new(&mut br, 4096, 5, 22);
+            writer.write_all(original).unwrap();
+        }
+        assert_eq!(decode_body(br, "br").unwrap(), original);
+        let mut bomb = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+        bomb.write_all(&vec![b'a'; MAX_BODY_BYTES + 1]).unwrap();
+        assert!(decode_body(bomb.finish().unwrap(), "gzip")
+            .unwrap_err()
+            .to_string()
+            .contains("10485760 byte"));
+        assert!(decode_body(b"bad stream".to_vec(), "gzip").is_err());
+    }
+    #[test]
+    fn compressed_fetch_preserves_wire_evidence_and_cache_ignores_fragments() {
+        let html = b"<html><body><p>Compressed response fixture</p></body></html>";
+        let mut gzip = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+        gzip.write_all(html).unwrap();
+        let body = gzip.finish().unwrap();
+        let wire_len = body.len();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let target = format!("http://{}/fixture", listener.local_addr().unwrap());
+        let worker = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut request = [0; 8192];
+            assert!(stream.read(&mut request).unwrap() > 0);
+            write!(stream,"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Encoding: gzip\r\nContent-Length: {}\r\nSet-Cookie: sid=PRIVATE_VALUE; HttpOnly; SameSite=Lax\r\nSet-Cookie: pref=another; Expires=Wed, 09 Jun 2027 10:18:14 GMT\r\nConnection: close\r\n\r\n",body.len()).unwrap();
+            stream.write_all(&body).unwrap();
+        });
+        let url = Url::parse(&target).unwrap();
+        let fetcher = Fetcher::new(&url, 1000);
+        let page = fetcher.fetch(&target).unwrap();
+        worker.join().unwrap();
+        assert_eq!(page.bytes, html);
+        assert_eq!(page.header("Content-Encoding"), Some("gzip"));
+        assert_eq!(
+            page.header("content-length")
+                .unwrap()
+                .parse::<usize>()
+                .unwrap(),
+            wire_len
+        );
+        assert_eq!(
+            fetcher.fetch(&format!("{target}#section")).unwrap().bytes,
+            html
+        );
+        let c = Context::from_page(page, fetcher);
+        let cookies = c.cookies.as_ref().unwrap();
+        assert_eq!(cookies.len(), 2);
+        assert_eq!(cookies[0]["name"], "sid");
+        assert_eq!(cookies[1]["expires"], "Wed, 09 Jun 2027 10:18:14 GMT");
+        assert!(!serde_json::to_string(cookies)
+            .unwrap()
+            .contains("PRIVATE_VALUE"));
+    }
+    #[test]
+    fn redirect_hops_reject_credentials_and_non_http_targets() {
+        for location in [
+            "http://user:password@127.0.0.1/secret",
+            "file:///etc/passwd",
+        ] {
+            let location = location.to_string();
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let target = format!("http://{}/redirect", listener.local_addr().unwrap());
+            let worker = std::thread::spawn(move || {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut request = [0; 8192];
+                assert!(stream.read(&mut request).unwrap() > 0);
+                write!(stream,"HTTP/1.1 302 Found\r\nLocation: {location}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").unwrap();
+            });
+            assert!(Fetcher::new(&Url::parse(&target).unwrap(), 1000)
+                .fetch(&target)
+                .is_err());
+            worker.join().unwrap();
+        }
+    }
+    #[test]
+    fn parsed_links_preserve_schemes_and_match_nofollow_tokens() {
+        let c=Context::from_html("https://example.com/","<body class='nav'><div role='navigation'><a href='ftp://files.example.com/pub' rel='nofollowed'>Download</a><a href='/guide' rel='ugc NOFOLLOW'>Guide</a></div><a href='mailto:person@example.com'>Email</a><a href='javascript:alert(1)'>Action</a><main>Article</main></body>");
+        assert_eq!(c.links.len(), 2);
+        assert_eq!(c.links[0].href, "ftp://files.example.com/pub");
+        assert!(!c.links[0].is_no_follow);
+        assert!(c.links[0].in_chrome);
+        assert_eq!(c.links[1].href, "https://example.com/guide");
+        assert!(c.links[1].is_no_follow);
+        assert!(c.links[1].in_chrome);
+        assert_eq!(c.main_text(), "EmailActionArticle");
+        assert_eq!(c.main_text_with_block_boundaries(), "EmailAction Article");
+    }
+}
+
+#[cfg(test)]
+mod status_probe_tests {
+    use super::*;
+    use std::{
+        io::{Read, Write},
+        net::TcpListener,
+    };
+    #[test]
+    fn head_failure_is_confirmed_without_downloading_and_page_cache_is_separate() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let target = format!("http://{}/asset", listener.local_addr().unwrap());
+        let worker = std::thread::spawn(move || {
+            for (index, expected) in ["HEAD", "GET", "GET"].into_iter().enumerate() {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut request = [0; 8192];
+                let n = stream.read(&mut request).unwrap();
+                let request = String::from_utf8_lossy(&request[..n]);
+                assert!(request.starts_with(expected));
+                if expected == "HEAD" {
+                    stream.write_all(b"HTTP/1.1 405 Method Not Allowed\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").unwrap();
+                } else if index == 1 {
+                    // Status probes must not download this deliberately incomplete body.
+                    stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: image/png\r\nContent-Length: 1000000000\r\nConnection: close\r\n\r\n").unwrap();
+                } else {
+                    stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 7\r\nConnection: close\r\n\r\nfixture").unwrap();
+                }
+            }
+        });
+        let f = Fetcher::new(&Url::parse(&target).unwrap(), 1000);
+        let status = f.fetch_status(&target).unwrap();
+        assert_eq!(status.status, 200);
+        assert!(status.bytes.is_empty());
+        assert_eq!(f.fetch(&target).unwrap().bytes, b"fixture");
+        worker.join().unwrap();
+    }
+    #[test]
+    fn cancellation_stops_cache_and_reader_work() {
+        let cancel = Arc::new(AtomicBool::new(true));
+        let f = Fetcher::new(&Url::parse("http://127.0.0.1:1/").unwrap(), 1000)
+            .with_cancel(cancel.clone());
+        assert!(f
+            .fetch("http://127.0.0.1:1/")
+            .unwrap_err()
+            .to_string()
+            .contains("aborted"));
+    }
+}
+
+#[cfg(test)]
+mod whitespace_regressions {
+    use super::*;
+    #[test]
+    fn whitespace_matches_javascript_including_bom_but_not_next_line() {
+        assert_eq!(
+            normalize_whitespace("\u{0085}alpha\u{FEFF}beta\u{00A0} gamma\u{2028}"),
+            "\u{0085}alpha beta gamma"
+        );
+        assert_eq!(normalize_whitespace("\u{FEFF}\t  "), "");
+    }
+}

@@ -1,0 +1,402 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sonjoo — Free SEO Audit</title>
+  <link rel="icon" href="/images/sonjoo-mark.png" type="image/png" sizes="160x160">
+  <script src="/theme.js"></script>
+  <link rel="stylesheet" href="/ui.css">
+  <link rel="stylesheet" href="/workspace.css">
+  <link rel="stylesheet" href="/report.css">
+  <script src="/explorer.js" defer></script>
+  <script src="/ui.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="topbar bg-surface">
+    <div class="shell bar">
+      <a class="brand" href="/"><img class="mark" src="/images/sonjoo-mark.png" alt="" width="40" height="40"><span class="brand-label">Sonjoo <small>Free SEO Audit</small></span></a>
+      <nav aria-label="Main navigation">
+        <a href="/run" data-tab="run">New audit</a>
+        <a href="/history" data-tab="history">Reports</a>
+        <a href="/donate">Donate</a>
+      </nav>
+      <div class="header-tools">
+        <details class="theme-control" hidden>
+          <summary class="theme-trigger" aria-label="Color theme: System">
+            <svg width="18" height="18" aria-hidden="true"><use href="/images/theme-icons.svg#system"></use></svg>
+          </summary>
+          <fieldset class="theme-options" id="theme-preference" aria-label="Color theme">
+            <label class="theme-option">
+              <input type="radio" name="color-theme" value="system" aria-label="System theme" checked>
+              <svg width="18" height="18" aria-hidden="true"><use href="/images/theme-icons.svg#system"></use></svg>
+              System
+            </label>
+            <label class="theme-option">
+              <input type="radio" name="color-theme" value="light" aria-label="Light theme">
+              <svg width="18" height="18" aria-hidden="true"><use href="/images/theme-icons.svg#light"></use></svg>
+              Light
+            </label>
+            <label class="theme-option">
+              <input type="radio" name="color-theme" value="dark" aria-label="Dark theme">
+              <svg width="18" height="18" aria-hidden="true"><use href="/images/theme-icons.svg#dark"></use></svg>
+              Dark
+            </label>
+          </fieldset>
+        </details>
+        <a class="github-link" href="https://github.com/sajaddp/sonjoo-seo-audit" aria-label="Sonjoo on GitHub" title="Sonjoo on GitHub">
+          <img src="/images/github-mark.svg" alt="" width="20" height="20">
+        </a>
+      </div>
+    </div>
+  </header>
+  <main class="shell" id="main" tabindex="-1">
+    <p id="error" class="panel error" role="alert" hidden></p>
+    <p id="route-status" class="route-status" role="status" hidden></p>
+    <section id="start" aria-labelledby="start-title" hidden>
+      <header class="audit-intro">
+        <div>
+          <h1 id="start-title">Audit your <span>website.</span></h1>
+          <p>Find what to fix for search results and AI answers.</p>
+        </div>
+        <img class="audit-illustration" src="/images/crawl-whiteboard.webp" width="879" height="600" alt="" decoding="async">
+      </header>
+      <form id="audit-form">
+        <div class="audit-launch">
+          <fieldset class="settings audit-input">
+            <legend>Audit input</legend>
+            <div class="audit-modes">
+              <label><input type="radio" name="audit-mode" id="website-mode" checked><span>Website</span></label>
+              <label><input type="radio" name="audit-mode" id="url-list-mode"><span>URL list</span></label>
+            </div>
+          </fieldset>
+          <div class="launch-row">
+            <div id="website-target" class="filter-control audit-target">
+              <label for="address">Website URL</label>
+              <input type="text" id="address" name="url" inputmode="url" autocomplete="url" autocapitalize="none" spellcheck="false" placeholder="example.com" required>
+            </div>
+            <div id="list-target" class="audit-target" hidden>
+              <label class="filter-control">URLs, one per line
+                <textarea id="url-list" rows="4" placeholder="https://example.com/page"></textarea>
+              </label>
+              <label class="filter-control">Or import a CSV
+                <input id="url-file" type="file" accept=".csv,text/csv">
+              </label>
+              <p class="muted">CSV files can use a URL header. Sonjoo follows redirects for each submitted URL.</p>
+            </div>
+            <button type="submit" class="primary audit-submit" id="run-audit">Run audit <span aria-hidden="true">→</span></button>
+          </div>
+          <p id="audit-feedback" class="audit-feedback" role="alert" tabindex="-1" hidden></p>
+          <div id="activity" class="activity" hidden>
+            <p id="progress" role="status" tabindex="-1"></p>
+            <button type="button" id="stop">Cancel audit</button>
+          </div>
+        </div>
+        <aside class="scope-strip" aria-label="Crawl plan">
+          <strong id="scope-mode">Linked pages</strong>
+          <span class="scope-quantity"><span id="scope-prefix">Up to </span><strong id="scope-limit">10</strong> <span id="scope-unit">pages</span></span>
+          <span id="scope-save">Saved to history.</span>
+        </aside>
+        <div class="audit-options">
+          <fieldset class="settings audit-settings">
+            <legend>Audit settings</legend>
+            <div class="setting-grid">
+              <label class="setting-choice" id="crawl-choice"><input id="crawl" type="checkbox" checked> <span>Crawl linked pages</span></label>
+              <div class="limit-setting" id="page-limit">
+                <label for="max-pages">Page limit</label>
+                <div class="limit-stepper">
+                  <button type="button" id="decrease-page-limit" aria-label="Decrease page limit"></button>
+                  <input id="max-pages" type="number" inputmode="numeric" min="1" max="1000" value="10" required>
+                  <button type="button" id="increase-page-limit" aria-label="Increase page limit"></button>
+                </div>
+              </div>
+              <label class="setting-choice" id="render-option" hidden><input id="render" type="checkbox"> <span>Render with Chromium</span></label>
+              <label class="setting-choice"><input id="save" type="checkbox" checked> <span>Save to history</span></label>
+            </div>
+          </fieldset>
+          <section aria-labelledby="more-options-title" class="optional-checks">
+            <h2 id="more-options-title">Additional options</h2>
+            <details id="answer-check" class="settings audit-disclosure">
+              <summary>Local answer check (AEO)</summary>
+              <label class="filter-control" for="question">Visitor question (optional)</label>
+              <input type="text" id="question" maxlength="500" placeholder="What is the return window?" aria-describedby="question-help">
+              <p id="question-help" class="muted">Sonjoo looks for a matching passage on the starting page using local text matching. No AI account or API key is needed.</p>
+            </details>
+            <details id="advanced" class="settings audit-disclosure">
+              <summary>Advanced settings</summary>
+              <div class="setting-grid">
+                <label class="filter-control" id="concurrency-option">Crawl concurrency<input id="concurrency" type="number" min="1" max="20" value="3"></label>
+                <label class="filter-control">Request timeout (ms)<input id="request-timeout" type="number" min="1000" max="120000" value="30000"></label>
+                <label class="filter-control" id="duration-option">Crawl time limit (seconds)<input id="max-duration" type="number" min="10" max="3600" placeholder="No limit"></label>
+                <label class="setting-choice" id="mobile-option" hidden><input id="mobile" type="checkbox"> <span>Mobile parity</span></label>
+                <label class="setting-choice" id="interaction-option" hidden><input id="interaction" type="checkbox"> <span>Simulate interaction</span></label>
+              </div>
+            </details>
+          </section>
+        </div>
+      </form>
+      <a id="latest-report" href="/history" hidden>Open latest report</a>
+    </section>
+    <section id="report" aria-labelledby="report-title" hidden>
+      <header class="report-masthead">
+        <div class="report-identity">
+          <a class="report-back" href="/history">Audit history</a>
+          <h1 id="report-title" tabindex="-1">Audit <span>report</span></h1>
+          <p id="report-url" class="site-url"></p>
+          <p id="report-state" class="report-state"></p>
+        </div>
+        <div class="actions report-actions">
+          <button type="button" id="save-result" class="primary" hidden>Save report</button>
+          <a id="repeat" class="button" href="/run">Audit again</a>
+          <details id="exports" class="exports">
+            <summary>Export report</summary>
+            <div class="panel export-items" id="export-links"></div>
+          </details>
+        </div>
+      </header>
+      <p id="report-save-error" class="report-notice" role="alert" hidden></p>
+      <div class="report-dashboard">
+        <section class="report-instrument" aria-labelledby="score-label">
+          <h2 id="score-label">Audit score</h2>
+          <strong id="score"></strong>
+          <div id="measurement" class="measurement" hidden>
+            <div id="measurement-strip" class="measurement-strip" aria-hidden="true"></div>
+            <ul id="measurement-legend" class="measurement-legend" aria-label="Rule results across all checked pages"></ul>
+          </div>
+        </section>
+        <div class="result-totals">
+          <dl class="report-stats">
+            <div><dt>Pages checked</dt><dd id="pages"></dd></div>
+            <div><dt>Failed rules</dt><dd id="failures"></dd></div>
+            <div><dt>Rules with warnings</dt><dd id="warnings"></dd></div>
+          </dl>
+          <p id="coverage" class="coverage" hidden></p>
+        </div>
+      </div>
+      <aside id="report-support" class="report-support" aria-label="Voluntary support" hidden>
+        <p>If this audit saved you time or helped you prioritize SEO fixes for your site or a client, you can <a href="/donate">make a voluntary donation</a> to support Sonjoo’s development.</p>
+      </aside>
+      <details id="report-schedule" class="schedule-tools report-schedule" hidden>
+        <summary>Schedule this crawl</summary>
+        <div>
+          <p id="report-schedule-hint">Sonjoo saves a new report after each scheduled crawl. It must be running at the scheduled time.</p>
+          <form id="schedule-form" aria-describedby="report-schedule-hint">
+            <div class="filter-control">
+              <label for="schedule-interval">Repeat</label>
+              <select id="schedule-interval" name="intervalHours">
+                <option value="24">Daily</option>
+                <option value="168">Weekly</option>
+              </select>
+            </div>
+            <button class="primary" type="submit">Create schedule</button>
+            <a href="/history#crawl-schedules">Manage schedules</a>
+          </form>
+          <p id="report-schedule-status" class="schedule-feedback" role="status"></p>
+        </div>
+      </details>
+      <div class="report-workspace">
+        <nav class="report-rail" id="report-rail" aria-label="Report sections">
+          <a href="#report" aria-current="location">Overview</a>
+          <a href="#fix-queue">Fixes</a>
+          <a href="#report-findings">Findings</a>
+          <a href="#crawl-explorer" hidden>Crawl</a>
+          <a href="#audit-comparison" hidden>Compare</a>
+        </nav>
+        <div class="report-body">
+          <section class="report-overview" id="report-overview" aria-label="Overview" tabindex="-1">
+            <div class="report-context">
+              <section class="report-focus" aria-labelledby="audit-focus-title">
+                <h2 id="audit-focus-title">Audit focus</h2>
+                <ul id="focus-areas"></ul>
+              </section>
+              <details class="report-disclosure" id="measurement-details">
+                <summary>Rule coverage</summary>
+                <p id="rule-coverage"></p>
+                <p>These totals count rule results across all checked pages. A rule may run on more than one page.</p>
+                <p id="coverage-inferred" class="muted" hidden>Rule selection is inferred from the recorded results.</p>
+                <ul id="unmeasured-reasons" hidden></ul>
+              </details>
+            </div>
+            <section class="report-answer" id="aeo-report" aria-labelledby="aeo-title" hidden>
+              <h2 id="aeo-title">Local answer check (AEO)</h2>
+              <div id="aeo-result"></div>
+            </section>
+          </section>
+          <section class="report-section" id="fix-queue" aria-labelledby="fix-title" tabindex="-1">
+            <header class="report-section-heading">
+              <div>
+                <h2 id="fix-title" tabindex="-1">Fix queue <span id="fix-count" class="section-count"></span></h2>
+                <p>Ordered by severity, affected URLs, then estimated score impact.</p>
+              </div>
+            </header>
+            <p id="fix-cap" class="report-notice" hidden>A score cap is active. These estimates apply to the uncapped score.</p>
+            <p id="fix-empty" class="report-notice" hidden>No prioritized fixes in this audit. Check rule coverage for unmeasured results.</p>
+            <ol id="fix-items" class="fix-items"></ol>
+            <nav id="fix-navigation" class="fix-navigation actions" aria-label="Fix queue pages" hidden>
+              <span id="fix-range" role="status"></span>
+              <button type="button" id="fix-previous">Previous fixes</button>
+              <button type="button" id="fix-next">Next fixes</button>
+            </nav>
+            <details class="report-disclosure" id="fix-losses" hidden>
+              <summary>Estimated points lost by category</summary>
+              <ul id="fix-loss-items"></ul>
+            </details>
+          </section>
+          <section class="report-section" id="report-findings" aria-labelledby="findings-title" tabindex="-1">
+            <header class="report-section-heading findings-head">
+              <h2 id="findings-title" tabindex="-1">Findings</h2>
+              <p id="findings-count" role="status"></p>
+            </header>
+            <div class="findings-filters" role="group" aria-label="Filter findings">
+              <div class="filter-control">
+                <label for="finding-search">Search findings</label>
+                <input id="finding-search" type="search" placeholder="Rule name, ID, or issue">
+              </div>
+              <div class="filter-control">
+                <label for="category-filter">Category</label>
+                <select id="category-filter">
+                  <option value="">All categories</option>
+                </select>
+              </div>
+              <div class="filter-control">
+                <label for="status-filter">Status</label>
+                <select id="status-filter">
+                  <option value="issues">Issues only</option>
+                  <option value="all">All rules</option>
+                  <option value="fail">Failures</option>
+                  <option value="warn">Warnings</option>
+                  <option value="pass">Passed</option>
+                  <option value="not-measured">Not measured</option>
+                  <option value="advisory">Advisory</option>
+                </select>
+              </div>
+            </div>
+            <div id="findings"></div>
+          </section>
+          <details class="report-section report-module" id="crawl-explorer" tabindex="-1" hidden>
+            <summary>Crawl Explorer</summary>
+            <p id="crawl-notice" class="muted" role="status"></p>
+            <div id="crawl-list-view">
+              <details class="report-disclosure crawl-filter-panel" id="crawl-filter-panel">
+                <summary>Filter URLs <span id="crawl-filter-count" class="muted" hidden></span></summary>
+                <form class="explorer-filters" id="crawl-filters">
+                  <label class="filter-control">HTTP status<input name="status" inputmode="numeric" pattern="[1-5][0-9]{2}" placeholder="All"></label>
+                  <div class="filter-control">
+                    <label for="crawl-indexability">Indexability</label>
+                    <select name="indexability" id="crawl-indexability">
+                      <option value="">All</option><option value="indexable">Indexable</option>
+                      <option value="noindex">Noindex</option><option value="robots-blocked">Blocked by robots.txt</option>
+                      <option value="canonical-elsewhere">Canonical elsewhere</option><option value="redirect">Redirect</option>
+                      <option value="http-status">HTTP status</option><option value="non-html">Non-HTML or empty</option>
+                      <option value="not-fetched">Not fetched</option>
+                    </select>
+                  </div>
+                  <label class="filter-control">Canonical target<input name="canonical" type="search" placeholder="Any canonical"></label>
+                  <label class="filter-control">URL path<input name="path" type="search" placeholder="Any path"></label>
+                  <div class="filter-control"><label for="crawl-source">Discovery source</label><select name="source" id="crawl-source"><option value="">All</option></select></div>
+                  <label class="setting-choice"><input name="orphans" type="checkbox" value="true"> <span>Orphan candidates</span></label>
+                  <div class="actions"><button type="submit">Apply filters</button><button type="reset">Clear</button></div>
+                </form>
+              </details>
+              <div class="actions" id="crawl-exports" hidden>
+                <a class="button" id="crawl-urls-csv">URL rows CSV</a>
+                <a class="button" id="crawl-broken-csv">Broken-link inlinks CSV</a>
+              </div>
+              <div class="table-scroll" tabindex="0" role="region" aria-label="Crawl URLs">
+                <table id="crawl-table">
+                  <thead><tr><th scope="col">URL</th><th scope="col">HTTP</th><th scope="col">Final URL</th><th scope="col">Canonical</th><th scope="col">Indexability</th><th scope="col">Discovery</th><th scope="col">Depth</th></tr></thead>
+                  <tbody></tbody>
+                </table>
+              </div>
+              <nav class="actions" aria-label="Crawl pages">
+                <button type="button" id="crawl-previous" disabled>Previous URLs</button>
+                <button type="button" id="crawl-next" disabled>Next URLs</button>
+              </nav>
+              <details id="crawl-invalid" hidden><summary>Invalid input rows</summary><ul></ul></details>
+              <details id="crawl-comparison" hidden>
+                <summary>Compare crawls</summary>
+                <div class="filter-control"><label for="crawl-against">Baseline crawl</label><select id="crawl-against"><option value="">Choose a saved crawl</option></select></div>
+                <div id="crawl-changes" aria-live="polite"></div>
+              </details>
+            </div>
+            <div id="crawl-url-view" hidden>
+              <button type="button" id="crawl-return">Back to URL list</button>
+              <h3 id="crawl-url-title" tabindex="-1"></h3>
+              <dl id="crawl-url-facts"></dl>
+              <div id="crawl-url-links"></div>
+            </div>
+          </details>
+          <details class="report-section report-module" id="audit-comparison" tabindex="-1" hidden>
+            <summary>Compare audits</summary>
+            <div class="filter-control"><label for="audit-against">Baseline audit</label><select id="audit-against"><option value="">Choose a saved audit</option></select></div>
+            <div id="audit-changes" aria-live="polite"></div>
+          </details>
+        </div>
+      </div>
+    </section>
+    <section id="history" aria-labelledby="history-title" hidden>
+      <header class="sheet-heading">
+        <div>
+          <h1 id="history-title">Audit <span>history</span></h1>
+          <p>Review saved reports and track how a domain’s score changes.</p>
+        </div>
+        <img src="/images/history-whiteboard.webp" class="sheet-art" width="300" height="160" alt="">
+      </header>
+      <div class="history-desk">
+        <section class="history" aria-labelledby="saved-audits-title">
+          <header class="library-heading"><h2 id="saved-audits-title">Saved audits</h2><a id="history-start" href="/run" hidden>Start an audit</a></header>
+          <p id="history-loading" class="route-status" role="status" hidden>Loading saved reports…</p>
+          <div id="history-head" class="history-head" hidden><span>Website</span><span class="history-pages">Pages</span><span>Audit score</span></div>
+          <div id="history-items"></div>
+          <button id="more-history" type="button" hidden>Load more</button>
+        </section>
+        <section class="score-history" id="score-history" aria-labelledby="trend-title" hidden>
+          <div class="trend-context">
+            <h2 id="trend-title">Domain score history</h2>
+            <div class="filter-control"><label for="history-domain">Domain</label><select id="history-domain"></select></div>
+            <div class="trend-score" id="trend-score" hidden>
+              <p>Latest score</p>
+              <strong id="trend-value"></strong>
+              <p id="trend-change"></p>
+            </div>
+          </div>
+          <div class="trend-visual">
+            <p id="trend-status" role="status"></p>
+            <div id="trend-plot" class="trend-plot" hidden>
+              <div class="trend-axis" aria-hidden="true"><span>100</span><span>50</span><span>0</span></div>
+              <ol id="trend-points" class="trend-points" role="list" aria-label="Recent audit scores"></ol>
+              <div class="trend-dates" aria-hidden="true"><span id="trend-start"></span><span id="trend-end"></span></div>
+            </div>
+            <details id="trend-details" hidden>
+              <summary>View all scores</summary>
+              <div id="history-chart"></div>
+            </details>
+          </div>
+        </section>
+      </div>
+      <section class="schedule-tools history-schedules" id="crawl-schedules" aria-labelledby="crawl-schedules-title">
+        <h2 id="crawl-schedules-title" tabindex="-1">Scheduled crawls</h2>
+        <p>Runs start while Sonjoo is open. Runs delayed by five minutes or more are recorded as missed.</p>
+        <p id="schedule-history-status" class="schedule-feedback" role="status">Loading schedules…</p>
+        <div id="schedule-items"></div>
+      </section>
+    </section>
+    <section id="report-unavailable" class="missing-report" aria-labelledby="unavailable-title" hidden>
+      <img src="/images/history-whiteboard.webp" width="220" height="128" class="missing-art" alt="">
+      <h1 id="unavailable-title">Report <span>unavailable</span></h1>
+      <p id="unavailable-message"></p>
+      <div class="actions">
+        <a class="button primary" href="/history">Open saved reports</a>
+        <a class="button" href="/run">New audit</a>
+      </div>
+    </section>
+    <noscript><p>The dashboard needs JavaScript. You can also run an audit from the terminal.</p></noscript>
+  </main>
+  <footer class="shell">
+    <a href="https://sajaddehshiri.ir/">Created by Sajad Dehshiri</a>
+    <a href="/license">MIT License</a>
+    <a href="/donate">Support Sonjoo</a>
+  </footer>
+</body>
+</html>

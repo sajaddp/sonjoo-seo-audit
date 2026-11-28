@@ -1,0 +1,26 @@
+[
+  {
+    "input": "non-html: http://127.0.0.1:38691/empty-200 returned an empty response body, so there is nothing to audit",
+    "expected": {
+      "code": "non-html",
+      "message": "http://127.0.0.1:38691/empty-200 returned an empty response body, so there is nothing to audit",
+      "hint": "Point the audit at an HTML page rather than a file, API or feed."
+    }
+  },
+  {
+    "input": "rate-limited: 127.0.0.1:38691 is limiting how fast the auditor can request pages (HTTP 429 to all 4 requests). Nothing was saved.",
+    "expected": {
+      "code": "rate-limited",
+      "message": "127.0.0.1:38691 is limiting how fast the auditor can request pages (HTTP 429 to all 4 requests). Nothing was saved.",
+      "hint": "Try again later, lower --concurrency to 1, or set crawler.per_host_delay_ms (for example 2000) to space requests out."
+    }
+  },
+  {
+    "input": "rate-limited: 127.0.0.1:38691 is limiting how fast the auditor can request pages (HTTP 503 to all 4 requests). Nothing was saved.",
+    "expected": {
+      "code": "rate-limited",
+      "message": "127.0.0.1:38691 is limiting how fast the auditor can request pages (HTTP 503 to all 4 requests). Nothing was saved.",
+      "hint": "Try again later, lower --concurrency to 1, or set crawler.per_host_delay_ms (for example 2000) to space requests out."
+    }
+  }
+]

@@ -1,0 +1,458 @@
+{
+  "referenceCommit": "f43ba12d65898cea8f043ec2d87fc413c4ca9e0c",
+  "cases": [
+    {
+      "html": "",
+      "url": "https://example.com/",
+      "expected": {
+        "og": {},
+        "headings": [],
+        "metrics": {
+          "wordCount": 0,
+          "internalLinks": 0,
+          "externalLinks": 0,
+          "images": 0,
+          "textRatio": 0
+        }
+      }
+    },
+    {
+      "html": "<title>  A\n title  </title><meta name=\"description\" content=\"  description\t content  \"><link rel=\"canonical\" href=\"  /page  \">",
+      "url": "https://example.com/",
+      "expected": {
+        "title": "A title",
+        "description": "description content",
+        "canonical": "/page",
+        "og": {},
+        "headings": [],
+        "metrics": {
+          "wordCount": 0,
+          "internalLinks": 0,
+          "externalLinks": 0,
+          "images": 0,
+          "textRatio": 0
+        }
+      }
+    },
+    {
+      "html": "<title>aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa</title><meta name=\"description\" content=\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\">",
+      "url": "https://example.com/",
+      "expected": {
+        "title": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa…",
+        "description": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb…",
+        "og": {},
+        "headings": [],
+        "metrics": {
+          "wordCount": 0,
+          "internalLinks": 0,
+          "externalLinks": 0,
+          "images": 0,
+          "textRatio": 0
+        }
+      }
+    },
+    {
+      "html": "<h1> </h1><h2>word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word </h2>",
+      "url": "https://example.com/",
+      "expected": {
+        "og": {},
+        "headings": [
+          {
+            "level": 1,
+            "text": "(empty)"
+          },
+          {
+            "level": 2,
+            "text": "word word word word word word word word word word word word word word word word word word word word word word word word…"
+          }
+        ],
+        "metrics": {
+          "wordCount": 80,
+          "internalLinks": 0,
+          "externalLinks": 0,
+          "images": 0,
+          "textRatio": 95.2
+        }
+      }
+    },
+    {
+      "html": "<main><h2>Heading 0</h2><h2>Heading 1</h2><h2>Heading 2</h2><h2>Heading 3</h2><h2>Heading 4</h2><h2>Heading 5</h2><h2>Heading 6</h2><h2>Heading 7</h2><h2>Heading 8</h2><h2>Heading 9</h2><h2>Heading 10</h2><h2>Heading 11</h2><h2>Heading 12</h2><h2>Heading 13</h2><h2>Heading 14</h2><h2>Heading 15</h2><h2>Heading 16</h2><h2>Heading 17</h2><h2>Heading 18</h2><h2>Heading 19</h2><h2>Heading 20</h2><h2>Heading 21</h2><h2>Heading 22</h2><h2>Heading 23</h2><h2>Heading 24</h2><h2>Heading 25</h2><h2>Heading 26</h2><h2>Heading 27</h2><h2>Heading 28</h2><h2>Heading 29</h2><h2>Heading 30</h2><h2>Heading 31</h2><h2>Heading 32</h2><h2>Heading 33</h2><h2>Heading 34</h2><h2>Heading 35</h2><h2>Heading 36</h2><h2>Heading 37</h2><h2>Heading 38</h2><h2>Heading 39</h2><h2>Heading 40</h2><h2>Heading 41</h2><h2>Heading 42</h2><h2>Heading 43</h2><h2>Heading 44</h2><h2>Heading 45</h2><h2>Heading 46</h2><h2>Heading 47</h2><h2>Heading 48</h2><h2>Heading 49</h2><h2>Heading 50</h2><h2>Heading 51</h2><h2>Heading 52</h2><h2>Heading 53</h2><h2>Heading 54</h2><h2>Heading 55</h2><h2>Heading 56</h2><h2>Heading 57</h2><h2>Heading 58</h2><h2>Heading 59</h2><h2>Heading 60</h2><h2>Heading 61</h2><h2>Heading 62</h2><h2>Heading 63</h2><h2>Heading 64</h2></main>",
+      "url": "https://example.com/",
+      "expected": {
+        "og": {},
+        "headings": [
+          {
+            "level": 2,
+            "text": "Heading 0"
+          },
+          {
+            "level": 2,
+            "text": "Heading 1"
+          },
+          {
+            "level": 2,
+            "text": "Heading 2"
+          },
+          {
+            "level": 2,
+            "text": "Heading 3"
+          },
+          {
+            "level": 2,
+            "text": "Heading 4"
+          },
+          {
+            "level": 2,
+            "text": "Heading 5"
+          },
+          {
+            "level": 2,
+            "text": "Heading 6"
+          },
+          {
+            "level": 2,
+            "text": "Heading 7"
+          },
+          {
+            "level": 2,
+            "text": "Heading 8"
+          },
+          {
+            "level": 2,
+            "text": "Heading 9"
+          },
+          {
+            "level": 2,
+            "text": "Heading 10"
+          },
+          {
+            "level": 2,
+            "text": "Heading 11"
+          },
+          {
+            "level": 2,
+            "text": "Heading 12"
+          },
+          {
+            "level": 2,
+            "text": "Heading 13"
+          },
+          {
+            "level": 2,
+            "text": "Heading 14"
+          },
+          {
+            "level": 2,
+            "text": "Heading 15"
+          },
+          {
+            "level": 2,
+            "text": "Heading 16"
+          },
+          {
+            "level": 2,
+            "text": "Heading 17"
+          },
+          {
+            "level": 2,
+            "text": "Heading 18"
+          },
+          {
+            "level": 2,
+            "text": "Heading 19"
+          },
+          {
+            "level": 2,
+            "text": "Heading 20"
+          },
+          {
+            "level": 2,
+            "text": "Heading 21"
+          },
+          {
+            "level": 2,
+            "text": "Heading 22"
+          },
+          {
+            "level": 2,
+            "text": "Heading 23"
+          },
+          {
+            "level": 2,
+            "text": "Heading 24"
+          },
+          {
+            "level": 2,
+            "text": "Heading 25"
+          },
+          {
+            "level": 2,
+            "text": "Heading 26"
+          },
+          {
+            "level": 2,
+            "text": "Heading 27"
+          },
+          {
+            "level": 2,
+            "text": "Heading 28"
+          },
+          {
+            "level": 2,
+            "text": "Heading 29"
+          },
+          {
+            "level": 2,
+            "text": "Heading 30"
+          },
+          {
+            "level": 2,
+            "text": "Heading 31"
+          },
+          {
+            "level": 2,
+            "text": "Heading 32"
+          },
+          {
+            "level": 2,
+            "text": "Heading 33"
+          },
+          {
+            "level": 2,
+            "text": "Heading 34"
+          },
+          {
+            "level": 2,
+            "text": "Heading 35"
+          },
+          {
+            "level": 2,
+            "text": "Heading 36"
+          },
+          {
+            "level": 2,
+            "text": "Heading 37"
+          },
+          {
+            "level": 2,
+            "text": "Heading 38"
+          },
+          {
+            "level": 2,
+            "text": "Heading 39"
+          },
+          {
+            "level": 2,
+            "text": "Heading 40"
+          },
+          {
+            "level": 2,
+            "text": "Heading 41"
+          },
+          {
+            "level": 2,
+            "text": "Heading 42"
+          },
+          {
+            "level": 2,
+            "text": "Heading 43"
+          },
+          {
+            "level": 2,
+            "text": "Heading 44"
+          },
+          {
+            "level": 2,
+            "text": "Heading 45"
+          },
+          {
+            "level": 2,
+            "text": "Heading 46"
+          },
+          {
+            "level": 2,
+            "text": "Heading 47"
+          },
+          {
+            "level": 2,
+            "text": "Heading 48"
+          },
+          {
+            "level": 2,
+            "text": "Heading 49"
+          },
+          {
+            "level": 2,
+            "text": "Heading 50"
+          },
+          {
+            "level": 2,
+            "text": "Heading 51"
+          },
+          {
+            "level": 2,
+            "text": "Heading 52"
+          },
+          {
+            "level": 2,
+            "text": "Heading 53"
+          },
+          {
+            "level": 2,
+            "text": "Heading 54"
+          },
+          {
+            "level": 2,
+            "text": "Heading 55"
+          },
+          {
+            "level": 2,
+            "text": "Heading 56"
+          },
+          {
+            "level": 2,
+            "text": "Heading 57"
+          },
+          {
+            "level": 2,
+            "text": "Heading 58"
+          },
+          {
+            "level": 2,
+            "text": "Heading 59"
+          }
+        ],
+        "metrics": {
+          "wordCount": 66,
+          "internalLinks": 0,
+          "externalLinks": 0,
+          "images": 0,
+          "textRatio": 51.7
+        }
+      }
+    },
+    {
+      "html": "<meta name=\"og:title\" content=\"name first\"><meta property=\"og:title\" content=\" property wins \"><meta name=\"twitter:card\" content=\" summary \">",
+      "url": "https://example.com/",
+      "expected": {
+        "og": {
+          "title": "property wins"
+        },
+        "twitterCard": "summary",
+        "headings": [],
+        "metrics": {
+          "wordCount": 0,
+          "internalLinks": 0,
+          "externalLinks": 0,
+          "images": 0,
+          "textRatio": 0
+        }
+      }
+    },
+    {
+      "html": "<meta property=\"og:title\"><meta name=\"og:title\" content=\"not fallback\">",
+      "url": "https://example.com/",
+      "expected": {
+        "og": {},
+        "headings": [],
+        "metrics": {
+          "wordCount": 0,
+          "internalLinks": 0,
+          "externalLinks": 0,
+          "images": 0,
+          "textRatio": 0
+        }
+      }
+    },
+    {
+      "html": "<title>﻿ FirstSecond﻿ </title><p>﻿bodytext﻿ </p>",
+      "url": "https://example.com/",
+      "expected": {
+        "title": "FirstSecond",
+        "og": {},
+        "headings": [],
+        "metrics": {
+          "wordCount": 1,
+          "internalLinks": 0,
+          "externalLinks": 0,
+          "images": 0,
+          "textRatio": 18
+        }
+      }
+    },
+    {
+      "html": "<main> hello <template>hidden</template><script>hidden</script><style>hidden</style><noscript>hidden</noscript> world </main>",
+      "url": "https://example.com/",
+      "expected": {
+        "og": {},
+        "headings": [],
+        "metrics": {
+          "wordCount": 2,
+          "internalLinks": 0,
+          "externalLinks": 0,
+          "images": 0,
+          "textRatio": 8.8
+        }
+      }
+    },
+    {
+      "html": "<title>x🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍</title><h1>x🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍</h1>",
+      "url": "https://example.com/",
+      "expected": {
+        "title": "x🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍…",
+        "og": {},
+        "headings": [
+          {
+            "level": 1,
+            "text": "x🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍🌍…"
+          }
+        ],
+        "metrics": {
+          "wordCount": 1,
+          "internalLinks": 0,
+          "externalLinks": 0,
+          "images": 0,
+          "textRatio": 32.1
+        }
+      }
+    },
+    {
+      "html": "<meta property=\"og:description\" content=\"  a  b\n c  \"><meta name=\"og:site_name\" content=\" Site \">",
+      "url": "https://example.com/",
+      "expected": {
+        "og": {
+          "description": "a b c",
+          "siteName": "Site"
+        },
+        "headings": [],
+        "metrics": {
+          "wordCount": 0,
+          "internalLinks": 0,
+          "externalLinks": 0,
+          "images": 0,
+          "textRatio": 0
+        }
+      }
+    },
+    {
+      "html": "<meta name=\"description\" content=\"   \"><h1><span>A</span><em>B</em></h1>",
+      "url": "https://example.com/",
+      "expected": {
+        "og": {},
+        "headings": [
+          {
+            "level": 1,
+            "text": "AB"
+          }
+        ],
+        "metrics": {
+          "wordCount": 1,
+          "internalLinks": 0,
+          "externalLinks": 0,
+          "images": 0,
+          "textRatio": 2.8
+        }
+      }
+    }
+  ]
+}

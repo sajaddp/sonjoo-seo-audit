@@ -1,0 +1,55 @@
+name: Crawl Benchmark Lab
+on:
+  workflow_dispatch:
+    inputs:
+      profile:
+        description: Local fixture workload profile
+        type: choice
+        required: true
+        options:
+          - baseline
+          - scale
+          - rendered
+          - recovery
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      SONJOO_BENCH_PROFILE: ${{ inputs.profile }}
+      SONJOO_BENCH_OUTPUT: ${{ github.workspace }}/target/crawl-benchmark/${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v7.1.0
+        if: inputs.profile == 'rendered'
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: tests/browser/package-lock.json
+      - name: Install local Chromium for the rendered profile
+        if: inputs.profile == 'rendered'
+        working-directory: tests/browser
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+          node --input-type=module -e 'import { chromium } from "playwright"; console.log("SONJOO_CHROMIUM=" + chromium.executablePath())' >> "$GITHUB_ENV"
+          printf 'SONJOO_CHROMIUM_NO_SANDBOX=1\n' >> "$GITHUB_ENV"
+      - name: Validate profile and run production benchmarks
+        run: |
+          case "$SONJOO_BENCH_PROFILE" in
+            baseline|scale|rendered|recovery) ;;
+            *) echo 'Invalid crawl benchmark profile' >&2; exit 2 ;;
+          esac
+          cargo test --release --locked --test crawl_benchmark -- --ignored --nocapture --test-threads=1
+      - name: Publish benchmark evidence
+        if: always()
+        uses: actions/upload-artifact@v7.0.0
+        with:
+          name: crawl-benchmark-${{ inputs.profile }}
+          path: ${{ env.SONJOO_BENCH_OUTPUT }}
+          if-no-files-found: warn
+          retention-days: 14

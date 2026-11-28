@@ -1,0 +1,14 @@
+/target/
+/node_modules/
+.sonjoo/
+*.db
+*.db-shm
+*.db-wal
+/test-results/
+/parity-artifacts/
+
+__pycache__/
+*.pyc
+
+/tests/browser/node_modules/
+.DS_Store

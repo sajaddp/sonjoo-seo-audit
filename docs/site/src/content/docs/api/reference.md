@@ -1,0 +1,90 @@
+---
+title: Local HTTP API reference
+description: Look up the Sonjoo HTTP API routes, run options, limits, status codes, and error responses.
+---
+
+The local HTTP API serves `/api` on the Sonjoo dashboard's loopback listener. Send [the local token header](../authentication/) with each API request. `GET /api` lists the routes in the running build. `GET /api/info` reports the version, category IDs, and capabilities available on that machine.
+
+## Routes
+
+Path parameters begin with `:`. Substitute a URL-encoded value when making a request.
+
+| Method | Path | Use |
+| --- | --- | --- |
+| `GET` | `/api` | List API methods and paths. |
+| `GET` | `/api/info` | Read version, categories, and runtime capabilities. |
+| `POST` | `/api/runs` | Start an audit. Returns `202` with `runId` and the initial `run` state. |
+| `GET` | `/api/runs/current` | Get the active run, or `{ "run": null }` when idle. |
+| `DELETE` | `/api/runs/current` | Request cancellation. Returns `202` if active or `204` if idle. |
+| `GET` | `/api/runs/:runId` | Read the state of the current or most recent run. |
+| `GET` | `/api/runs/:runId/result` | Read the retained run's `result` and audit metadata. |
+| `GET` | `/api/runs/:runId/rules/:ruleId/pages` | Page through per-URL evidence for one rule on a retained run. |
+| `GET` | `/api/runs/:runId/export` | Download the retained report. Accepts `format=html\|markdown\|json\|llm`. |
+| `GET` | `/api/runs/:runId/crawl` | Browse a retained crawl's URLs or export CSV. |
+| `POST` | `/api/runs/:runId/save` | Save a retained result that is still unsaved and return its `auditId`. |
+| `GET` | `/api/events` | Stream progress via server-sent events. |
+| `GET` | `/api/audits` | List saved audits, newest first. Supports `domain`, `status`, `limit`, and `offset`. |
+| `GET` | `/api/audits/:id` | Read a saved audit by `auditId`. Findings are aggregated per rule. |
+| `DELETE` | `/api/audits/:id` | Delete a saved audit and its stored report. Returns `204`. |
+| `GET` | `/api/audits/:id/rules/:ruleId/pages` | Page through per-URL evidence for one rule on a saved audit. |
+| `GET` | `/api/audits/:id/export` | Download the saved report. Accepts `format=html\|markdown\|json\|llm`. |
+| `GET` | `/api/audits/:id/crawl` | Browse a saved crawl's URLs, export CSV, or compare saved crawls. |
+| `GET` | `/api/audits/:id/compare` | Compare reports. Use `against=<auditId>` to choose the baseline. |
+| `GET` | `/api/domains` | List audited domains with current scores and recent movement. |
+| `GET` | `/api/domains/:domain/trend` | Read the domain's score history in chronological order. |
+| `GET` | `/api/schedules` | List local crawl schedules and recent outcomes. |
+| `POST` | `/api/schedules` | Schedule from a saved website report. Send `auditId` and `intervalHours` of `24` or `168`. |
+| `PATCH` | `/api/schedules/:scheduleId` | Send `enabled`, `intervalHours` of `24` or `168`, or both. |
+
+The rule-pages routes return `total` and `pages`. Their pagination defaults to `limit=100` and `offset=0`. Use `status=issues` for failing or warning evidence excluding advisory rows. Crawl inventory routes default to `limit=25` and `offset=0`. Use `url` for a single URL or set `export` to `urls` or `broken-inlinks` to download CSV. Both pagination limits accept `1–200`. For per-URL evidence and retained results, see [runs and findings](../runs-and-findings/).
+
+## Start request options
+
+Send a JSON object using `Content-Type: application/json`. The simplest body is `{ "url": "https://example.com", "save": false }`. For single URLs, run options can sit alongside `url` or under an `options` object.
+
+| JSON field | Meaning and default |
+| --- | --- |
+| `url` | Website URL. HTTP or HTTPS. Required unless using `urlList`. |
+| `urlList`, `listFormat` | URL list text with `listFormat: "text"` by default or `"csv"`. List mode enables crawl and uses the valid seeds as its page budget. |
+| `crawl` | Browse linked pages. Defaults to `false`. |
+| `maxPages` | Crawl page budget. Integer `1–1000`, default `10`. |
+| `concurrency` | Parallel crawl fetch limit. Integer `1–20`, default `3`. |
+| `timeout` | Request timeout in milliseconds. Integer `1000–120000`, default `30000`. |
+| `maxDuration` | Optional total crawl budget in seconds. Integer `10–3600`. |
+| `categories` | Array of category IDs. Omitting it or supplying an empty array selects all categories. |
+| `question` | Optional question of 1–500 characters for matching a passage on the entry page. |
+| `measureCwv` | Enable supported browser rendering and lab measurements. Defaults to `false` unless `mobile` or `simulateInteraction` is enabled. |
+| `mobile`, `simulateInteraction` | Mobile emulation and simulated interaction for rendered single-page audits. Each defaults to `false`. |
+| `save` | Save the report in history. Defaults to `true`. |
+| `staging` | Mark the run as a staging audit. Defaults to `false`. |
+| `refresh` | Request refresh where supported. Defaults to `false`. |
+| `ignoreCrawlDelay` | Ignore a declared crawl delay. Defaults to `false`. |
+
+The HTTP server uses the engine's default project configuration and the options sent in the request. The limits here apply to HTTP and can differ from the CLI limits. See [the API quickstart](../quickstart/) for runnable examples.
+
+## Errors
+
+An API error response has an `error` object with `code` and `message`. It may also contain `hint` or `details`. Check both the HTTP status and the error code before handling a failure.
+
+```json
+{
+  "error": {
+    "code": "invalid-option",
+    "message": "A \"url\" is required.",
+    "details": { "option": "url" }
+  }
+}
+```
+
+| HTTP status | Typical cause |
+| --- | --- |
+| `400` | Request JSON, ID, query, or an option is invalid. |
+| `401` | Token missing or invalid. |
+| `403` | Request fails the local host or origin check. |
+| `404` | Route, report, run, or crawl data unavailable. A newer run can replace the retained result. |
+| `405` | Method does not match the route. Inspect the `Allow` header. |
+| `409` | Audit already running or a schedule for that domain already exists. |
+| `413` | Start request body exceeds 2 MiB. |
+| `415` | Start request content type is not JSON. |
+| `429` | Too many open progress streams. |
+| `500` | Internal processing, persistence, or export failed. |

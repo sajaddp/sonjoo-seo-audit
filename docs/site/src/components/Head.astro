@@ -1,0 +1,28 @@
+---
+import StarlightHead from '@astrojs/starlight/components/Head.astro';
+import { pageUrl, trailFor } from '../../site.config.mjs';
+
+const { head, id, isFallback } = Astro.locals.starlightRoute;
+const slug = id.replace(/(?:^|\/)index$/, '');
+const trail = trailFor(slug);
+const breadcrumbs = trail.length && !isFallback
+  ? {
+      '@context': 'https://schema.org',
+      '@type': 'BreadcrumbList',
+      itemListElement: trail.map(({ label, slug }, index) => ({
+        '@type': 'ListItem',
+        position: index + 1,
+        name: label,
+        item: pageUrl(slug).href,
+      })),
+    }
+  : null;
+---
+
+{id === '404' ? head
+  .filter(({ attrs }) => attrs?.rel !== 'canonical' && attrs?.property !== 'og:url')
+  .map(({ tag: Tag, attrs, content }) => <Tag {...attrs} set:html={content} />)
+  : <StarlightHead {...Astro.props} />}
+{breadcrumbs && (
+  <script type="application/ld+json" set:html={JSON.stringify(breadcrumbs).replace(/</g, '\\u003c')} />
+)}

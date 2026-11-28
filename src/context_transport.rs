@@ -1,0 +1,1706 @@
+//! Per-run guarded HTTP requests, source-compatible memoization, scheduling and retries.
+use super::{check_cancellation, private_ip, validate_url, FetchedPage, MAX_BODY_BYTES};
+use anyhow::{anyhow, bail, Context as _, Result};
+use futures_util::{StreamExt, TryStreamExt};
+use hickory_resolver::{
+    config::LookupIpStrategy,
+    net::{runtime::TokioRuntimeProvider, DnsError, NetError},
+    proto::op::ResponseCode,
+    ResolverBuilder, TokioResolver,
+};
+use reqwest::{Client, Method};
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+use std::{
+    collections::{HashMap, HashSet, VecDeque},
+    future::Future,
+    net::{IpAddr, SocketAddr},
+    sync::{
+        atomic::{AtomicBool, AtomicU64, Ordering},
+        Arc, Condvar, Mutex,
+    },
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+};
+use tokio::io::{AsyncRead, AsyncReadExt, BufReader};
+use url::Url;
+
+#[path = "context_transport/tls.rs"]
+mod tls;
+pub use tls::TlsObservation;
+#[derive(Clone, Debug)]
+pub struct TransportOptions {
+    pub concurrency: usize,
+    pub per_host_concurrency: usize,
+    pub timeout_ms: u64,
+    pub max_retry_after_ms: u64,
+    pub backoff_base_ms: u64,
+    pub refresh: bool,
+    pub user_agent: String,
+}
+impl Default for TransportOptions {
+    fn default() -> Self {
+        Self {
+            concurrency: 5,
+            per_host_concurrency: 2,
+            timeout_ms: 10000,
+            max_retry_after_ms: 120000,
+            backoff_base_ms: 5000,
+            refresh: false,
+            user_agent: crate::AUDIT_USER_AGENT.into(),
+        }
+    }
+}
+#[derive(Clone, Debug)]
+pub struct RequestOptions {
+    pub method: String,
+    pub headers: Vec<(String, String)>,
+    pub body: Option<Vec<u8>>,
+    pub follow_redirects: bool,
+    pub read_body: bool,
+    pub max_bytes: usize,
+    pub prefix_bytes: Option<usize>,
+    pub timeout_ms: Option<u64>,
+    pub retry_rate_limits: bool,
+    pub scheduled: bool,
+    pub memoize: bool,
+    pub abandon_deadline: Option<Instant>,
+    pub private_origin: Option<Url>,
+}
+
+impl Default for RequestOptions {
+    fn default() -> Self {
+        Self {
+            method: "GET".into(),
+            headers: vec![],
+            body: None,
+            follow_redirects: true,
+            read_body: true,
+            max_bytes: MAX_BODY_BYTES,
+            prefix_bytes: None,
+            timeout_ms: None,
+            retry_rate_limits: true,
+            scheduled: true,
+            memoize: true,
+            abandon_deadline: None,
+            private_origin: None,
+        }
+    }
+}
+
+/// A traversal error with enough evidence to diagnose a loop in a crawl.
+#[derive(Clone, Debug)]
+pub(crate) struct RedirectLoop(pub Vec<Value>);
+
+impl std::fmt::Display for RedirectLoop {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("Redirect loop")
+    }
+}
+
+impl std::error::Error for RedirectLoop {}
+
+#[derive(Clone)]
+enum MemoError {
+    RedirectLoop(RedirectLoop),
+    BodyLimitExceeded(BodyLimitExceeded),
+    Message(String),
+}
+
+impl From<&anyhow::Error> for MemoError {
+    fn from(error: &anyhow::Error) -> Self {
+        if let Some(loop_error) = error.downcast_ref::<RedirectLoop>() {
+            Self::RedirectLoop(loop_error.clone())
+        } else if let Some(limit) = BodyLimitExceeded::from_error(error) {
+            Self::BodyLimitExceeded(limit.clone())
+        } else {
+            Self::Message(error.to_string())
+        }
+    }
+}
+
+impl From<MemoError> for anyhow::Error {
+    fn from(error: MemoError) -> Self {
+        match error {
+            MemoError::RedirectLoop(error) => Self::new(error),
+            MemoError::BodyLimitExceeded(error) => Self::new(error),
+            MemoError::Message(message) => Self::msg(message),
+        }
+    }
+}
+
+pub trait StatusCache: Send + Sync {
+    fn get(&self, url: &str) -> Option<u16>;
+    fn set(&self, url: &str, status: u16);
+}
+struct MemoEntry<T> {
+    value: Mutex<Option<std::result::Result<T, MemoError>>>,
+    ready: Condvar,
+}
+type Memo<T> = Mutex<HashMap<String, Arc<MemoEntry<T>>>>;
+#[derive(Default)]
+struct HostState {
+    active: usize,
+    paused_until: Option<Instant>,
+    waiting: VecDeque<u64>,
+}
+#[derive(Default)]
+struct Scheduler {
+    active: usize,
+    next_ticket: u64,
+    hosts: HashMap<String, HostState>,
+    global_waiting: VecDeque<u64>,
+}
+#[derive(Clone)]
+struct DnsEntry {
+    result: std::result::Result<Vec<IpAddr>, String>,
+    valid_until: Instant,
+}
+#[derive(Default)]
+struct Shared {
+    memo: Memo<FetchedPage>,
+    tls_memo: Memo<TlsObservation>,
+    scheduler: Mutex<Scheduler>,
+    changed: Condvar,
+    request_count: AtomicU64,
+    pins: Mutex<HashMap<String, Vec<IpAddr>>>,
+    entry_origins: Mutex<HashSet<String>>,
+    dns: Mutex<HashMap<String, DnsEntry>>,
+    entry_pin_decided: AtomicBool,
+}
+#[derive(Clone)]
+pub struct Fetcher {
+    pub timeout_ms: u64,
+    options: TransportOptions,
+    cancel: Arc<AtomicBool>,
+    shared: Arc<Shared>,
+    status_cache: Option<Arc<dyn StatusCache>>,
+    strict: bool,
+    open: bool,
+    allow_hosts: Vec<String>,
+    allowed_origins: Option<Vec<url::Origin>>,
+    fixture_root: Option<Arc<FixtureAuthority>>,
+    entry_host: String,
+    entry_origin: Url,
+}
+struct FixtureAuthority {
+    der: Vec<u8>,
+    certificate: reqwest::Certificate,
+    fingerprint: [u8; 32],
+}
+fn canonical(input: &str) -> Result<Url> {
+    let mut url = validate_url(input)?;
+    url.set_fragment(None);
+    Ok(url)
+}
+fn host(url: &Url) -> String {
+    url.authority().to_owned()
+}
+fn pin_key(url: &Url) -> String {
+    url.host_str()
+        .unwrap_or("")
+        .trim_matches(['[', ']'])
+        .to_ascii_lowercase()
+}
+fn epoch_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as u64
+}
+pub fn parse_retry_after(value: Option<&str>, now_ms: u64) -> Option<u64> {
+    let value = value?.trim();
+    if value.is_empty() {
+        return None;
+    }
+    if regex::Regex::new(r"^[0-9]+(?:\.[0-9]+)?$")
+        .unwrap()
+        .is_match(value)
+    {
+        return value
+            .parse::<f64>()
+            .ok()
+            .filter(|n| n.is_finite())
+            .map(|n| (n * 1000.).round().max(0.) as u64);
+    }
+    let timestamp = chrono::DateTime::parse_from_rfc2822(value)
+        .ok()
+        .map(|d| d.timestamp_millis())
+        .or_else(|| {
+            chrono::DateTime::parse_from_rfc3339(value)
+                .ok()
+                .map(|d| d.timestamp_millis())
+        })
+        .or_else(|| {
+            use chrono::Datelike;
+            for format in ["%A, %d-%b-%y %H:%M:%S GMT", "%a %b %e %H:%M:%S %Y"] {
+                if let Ok(mut date) = chrono::NaiveDateTime::parse_from_str(value, format) {
+                    if format.contains("%y") && date.year() >= 2050 {
+                        date = date.with_year(date.year() - 100)?
+                    }
+                    return Some(date.and_utc().timestamp_millis());
+                }
+            }
+            chrono::NaiveDate::parse_from_str(value, "%Y-%m-%d")
+                .ok()?
+                .and_hms_opt(0, 0, 0)
+                .map(|d| d.and_utc().timestamp_millis())
+        });
+    timestamp.map(|time| (time.max(0) as u64).saturating_sub(now_ms))
+}
+fn check_fetch_port(url: &Url) -> Result<()> {
+    const BAD_PORTS: &[u16] = &[
+        1, 7, 9, 11, 13, 15, 17, 19, 20, 21, 22, 23, 25, 37, 42, 43, 53, 69, 77, 79, 87, 95, 101,
+        102, 103, 104, 109, 110, 111, 113, 115, 117, 119, 123, 135, 137, 139, 143, 161, 179, 389,
+        427, 465, 512, 513, 514, 515, 526, 530, 531, 532, 540, 548, 554, 556, 563, 587, 601, 636,
+        989, 990, 993, 995, 1719, 1720, 1723, 2049, 3659, 4045, 4190, 5060, 5061, 6000, 6566, 6665,
+        6666, 6667, 6668, 6669, 6679, 6697, 10080,
+    ];
+    if url
+        .port_or_known_default()
+        .is_some_and(|port| BAD_PORTS.binary_search(&port).is_ok())
+    {
+        bail!("network: bad port")
+    }
+    Ok(())
+}
+impl Fetcher {
+    pub fn new(target: &Url, timeout_ms: u64) -> Self {
+        Self::offline(target, timeout_ms)
+    }
+    pub fn offline(target: &Url, timeout_ms: u64) -> Self {
+        let shared = Arc::new(Shared::default());
+        shared
+            .entry_origins
+            .lock()
+            .unwrap()
+            .insert(target.origin().ascii_serialization());
+        Self {
+            timeout_ms,
+            options: TransportOptions::default(),
+            cancel: Arc::new(AtomicBool::new(false)),
+            shared,
+            status_cache: None,
+            strict: false,
+            open: false,
+            allow_hosts: vec![],
+            allowed_origins: None,
+            fixture_root: None,
+            entry_host: pin_key(target),
+            entry_origin: target.clone(),
+        }
+    }
+    pub fn with_cancel(mut self, cancel: Arc<AtomicBool>) -> Self {
+        self.cancel = cancel;
+        self
+    }
+    pub fn with_options(mut self, options: TransportOptions) -> Self {
+        self.options = options;
+        self
+    }
+    pub fn with_status_cache(mut self, cache: Arc<dyn StatusCache>) -> Self {
+        self.status_cache = Some(cache);
+        self
+    }
+    pub fn with_network_mode(mut self, mode: &str, allow_hosts: Vec<String>) -> Self {
+        self.strict = mode == "strict";
+        self.open = mode == "open";
+        self.allow_hosts = allow_hosts;
+        self
+    }
+    /// Further restrict transport to an explicit set of origins, before DNS resolution.
+    pub(crate) fn restrict_origins(mut self, origins: Vec<url::Origin>) -> Self {
+        if self.allowed_origins.as_deref() != Some(origins.as_slice()) {
+            self.fixture_root = None;
+        }
+        self.allowed_origins = Some(origins);
+        self
+    }
+
+    /// Trust a fixture CA only for an exclusively loopback-bound transport.
+    pub(crate) fn with_fixture_root(mut self, root: Vec<u8>) -> Result<Self> {
+        let loopback_scope = self.allowed_origins.as_ref().is_some_and(|origins| {
+            !origins.is_empty()
+                && origins.iter().all(|origin| {
+                    Url::parse(&origin.ascii_serialization())
+                    .ok()
+                    .is_some_and(|url| {
+                        url.scheme() == "https"
+                            && matches!(url.host(), Some(url::Host::Ipv4(ip)) if ip.is_loopback())
+                    })
+                })
+        });
+        if !loopback_scope {
+            bail!("TLS fixture trust requires an exclusive HTTPS loopback origin scope");
+        }
+        let certificate = reqwest::Certificate::from_der(&root)?;
+        self.fixture_root = Some(Arc::new(FixtureAuthority {
+            fingerprint: Sha256::digest(&root).into(),
+            der: root,
+            certificate,
+        }));
+        Ok(self)
+    }
+
+    fn fixture_fingerprint(&self) -> Option<&[u8; 32]> {
+        self.fixture_root.as_ref().map(|root| &root.fingerprint)
+    }
+
+    pub(crate) fn observe_tls(&self, url: &Url) -> Result<TlsObservation> {
+        self.check_origin(url)?;
+        check_fetch_port(url)?;
+        let key = format!(
+            "{}:{:?}:{:?}:{:?}",
+            url.origin().ascii_serialization(),
+            self.allowed_origins,
+            (self.strict, self.open, &self.allow_hosts),
+            self.fixture_fingerprint()
+        );
+        let budget = Duration::from_millis(self.timeout_ms.min(5000));
+        let deadline = Some(Instant::now() + budget);
+        self.memoized(&self.shared.tls_memo, key, true, deadline, || {
+            let _slot = self.take_slot(&host(url), deadline)?;
+            self.run_io(budget, deadline, async {
+                let addresses = self.socket_addresses(url, None).await?;
+                tls::observe(
+                    url,
+                    &addresses,
+                    self.fixture_root.as_ref().map(|root| root.der.as_slice()),
+                )
+                .await
+            })
+        })
+    }
+
+    fn check_origin(&self, url: &Url) -> Result<()> {
+        if self
+            .allowed_origins
+            .as_ref()
+            .is_some_and(|allowed| !allowed.contains(&url.origin()))
+        {
+            bail!("network: destination is outside the allowed origins");
+        }
+        Ok(())
+    }
+
+    async fn resolve_scoped_addresses(&self, url: &Url) -> Result<Vec<SocketAddr>> {
+        self.check_origin(url)?;
+        // Exact loopback fixture origins are resolved locally, including the virtual host.
+        if self.allowed_origins.is_some()
+            && matches!(url.host_str(), Some("localhost" | "www.localhost"))
+        {
+            return Ok(vec![SocketAddr::new(
+                IpAddr::V4(std::net::Ipv4Addr::LOCALHOST),
+                url.port_or_known_default().unwrap_or(80),
+            )]);
+        }
+        resolve_addresses(url, &self.shared.dns).await
+    }
+    pub fn cancelled(&self) -> bool {
+        self.cancel.load(Ordering::Relaxed)
+    }
+    pub fn request_count(&self) -> u64 {
+        self.shared.request_count.load(Ordering::Relaxed)
+    }
+    pub fn resolve_destination(&self, input: &str, timeout_ms: u64) -> Result<Vec<IpAddr>> {
+        let url = canonical(input)?;
+        self.check_origin(&url)?;
+        self.run_io(Duration::from_millis(timeout_ms), None, async {
+            Ok(self
+                .resolve_scoped_addresses(&url)
+                .await?
+                .into_iter()
+                .map(|a| a.ip())
+                .collect())
+        })
+    }
+    pub fn fetch(&self, input: &str) -> Result<FetchedPage> {
+        self.request(
+            input,
+            RequestOptions {
+                headers: page_headers(),
+                timeout_ms: Some(self.timeout_ms),
+                ..Default::default()
+            },
+        )
+    }
+    pub fn fetch_rule_body(&self, input: &str) -> Result<FetchedPage> {
+        self.request(
+            input,
+            RequestOptions {
+                timeout_ms: Some(30000),
+                ..Default::default()
+            },
+        )
+    }
+    pub fn fetch_headers(&self, input: &str, extra: &[(&str, &str)]) -> Result<FetchedPage> {
+        self.request(
+            input,
+            RequestOptions {
+                headers: extra
+                    .iter()
+                    .map(|(k, v)| (k.to_string(), v.to_string()))
+                    .collect(),
+                timeout_ms: Some(30000),
+                ..Default::default()
+            },
+        )
+    }
+    pub fn fetch_raw_head(&self, input: &str) -> Result<FetchedPage> {
+        self.request(
+            input,
+            RequestOptions {
+                method: "HEAD".into(),
+                follow_redirects: false,
+                read_body: false,
+                ..Default::default()
+            },
+        )
+    }
+    pub fn fetch_page(&self, input: &str, timeout_ms: u64) -> Result<FetchedPage> {
+        self.request(
+            input,
+            RequestOptions {
+                headers: page_headers(),
+                timeout_ms: Some(timeout_ms),
+                retry_rate_limits: false,
+                scheduled: false,
+                memoize: false,
+                ..Default::default()
+            },
+        )
+    }
+    pub fn fetch_browser(
+        &self,
+        input: &str,
+        method: &str,
+        headers: &[(&str, &str)],
+    ) -> Result<FetchedPage> {
+        if !matches!(method, "GET" | "HEAD") {
+            bail!("Browser request method is not GET or HEAD")
+        }
+        self.request(
+            input,
+            RequestOptions {
+                method: method.into(),
+                headers: headers
+                    .iter()
+                    .filter(|(k, _)| {
+                        !matches!(
+                            k.to_ascii_lowercase().as_str(),
+                            "host"
+                                | "content-length"
+                                | "accept-encoding"
+                                | "connection"
+                                | "proxy-authorization"
+                        )
+                    })
+                    .map(|(k, v)| (k.to_string(), v.to_string()))
+                    .collect(),
+                follow_redirects: false,
+                read_body: method != "HEAD",
+                retry_rate_limits: false,
+                memoize: false,
+                private_origin: Some(self.entry_origin.clone()),
+                timeout_ms: Some(self.timeout_ms),
+                ..Default::default()
+            },
+        )
+    }
+    pub fn fetch_status(&self, input: &str) -> Result<FetchedPage> {
+        self.fetch_status_with_deadline(input, None)
+    }
+    pub fn fetch_status_with_deadline(
+        &self,
+        input: &str,
+        deadline: Option<Instant>,
+    ) -> Result<FetchedPage> {
+        let url = canonical(input)?;
+        self.check_origin(&url)?;
+        let key = format!(
+            "STATUS:{}:{}:{}:{:?}:{:?}:{:?}:{}",
+            url,
+            self.strict,
+            self.open,
+            self.allow_hosts,
+            self.allowed_origins,
+            self.fixture_fingerprint(),
+            self.options.refresh
+        );
+        self.memoized(&self.shared.memo, key, true, deadline, || {
+            let persists = self.fixture_root.is_none()
+                && self.status_cache.is_some()
+                && pin_key(&url) != self.entry_host;
+            if persists && !self.options.refresh {
+                if let Some(status) = self
+                    .status_cache
+                    .as_ref()
+                    .and_then(|c| c.get(url.as_str()))
+                    .filter(|s| *s < 400 || [404, 410].contains(s))
+                {
+                    return Ok(FetchedPage {
+                        url: url.clone(),
+                        html: String::new(),
+                        bytes: vec![],
+                        headers: HashMap::new(),
+                        status,
+                        response_time_ms: 0.,
+                        redirect_chain: vec![],
+                    });
+                }
+            }
+            let options = RequestOptions {
+                read_body: false,
+                retry_rate_limits: false,
+                memoize: false,
+                abandon_deadline: deadline,
+                ..Default::default()
+            };
+            let page = self.retry(&url, true, &options, || {
+                let head = self.send(
+                    &url,
+                    &RequestOptions {
+                        method: "HEAD".into(),
+                        ..options.clone()
+                    },
+                );
+                if head.as_ref().is_ok_and(|p| p.status > 0 && p.status < 400) {
+                    head
+                } else {
+                    if head.as_ref().is_err_and(interrupted) {
+                        return head;
+                    }
+                    let get = self.send(&url, &options);
+                    if get.as_ref().is_err_and(interrupted) {
+                        get
+                    } else {
+                        get.or(head)
+                    }
+                }
+            })?;
+            if persists && (page.status < 400 || [404, 410].contains(&page.status)) {
+                if let Some(cache) = &self.status_cache {
+                    cache.set(url.as_str(), page.status)
+                }
+            }
+            Ok(page)
+        })
+    }
+    pub fn request(&self, input: &str, mut options: RequestOptions) -> Result<FetchedPage> {
+        let url = canonical(input)?;
+        self.check_origin(&url)?;
+        if options.prefix_bytes.is_some() {
+            options.method = "GET".into()
+        }
+        let mut headers = options
+            .headers
+            .iter()
+            .map(|(k, v)| (k.to_ascii_lowercase(), v.clone()))
+            .collect::<Vec<_>>();
+        headers.sort_by(|(a, _), (b, _)| a.cmp(b));
+        let key = format!(
+            "{}:{:?}:{:?}:{}:{}:{}:{:?}:{:?}:{}:{}:{}:{:?}:{:?}:{:?}:{:?}",
+            url,
+            options.method,
+            headers,
+            options.follow_redirects,
+            options.read_body,
+            options.max_bytes,
+            options.prefix_bytes,
+            options.body,
+            options.retry_rate_limits,
+            self.strict,
+            self.open,
+            self.allow_hosts,
+            self.allowed_origins,
+            self.fixture_fingerprint(),
+            options.private_origin
+        );
+        self.memoized(
+            &self.shared.memo,
+            key,
+            options.memoize,
+            options.abandon_deadline,
+            || {
+                self.retry(&url, options.retry_rate_limits, &options, || {
+                    self.send(&url, &options)
+                })
+            },
+        )
+    }
+    fn check(&self, deadline: Option<Instant>) -> Result<()> {
+        check_cancellation(Some(&self.cancel))?;
+        if deadline.is_some_and(|d| Instant::now() >= d) {
+            bail!("abandoned: Request abandoned by its caller")
+        }
+        Ok(())
+    }
+    fn memoized<T: Clone>(
+        &self,
+        memo: &Memo<T>,
+        key: String,
+        memoize: bool,
+        deadline: Option<Instant>,
+        run: impl FnOnce() -> Result<T>,
+    ) -> Result<T> {
+        self.check(deadline)?;
+        if !memoize {
+            return run();
+        }
+        let (entry, owner) = {
+            let mut memo = memo.lock().map_err(|_| anyhow!("HTTP memo poisoned"))?;
+            if let Some(entry) = memo.get(&key) {
+                (entry.clone(), false)
+            } else {
+                let entry = Arc::new(MemoEntry {
+                    value: Mutex::new(None),
+                    ready: Condvar::new(),
+                });
+                memo.insert(key.clone(), entry.clone());
+                (entry, true)
+            }
+        };
+        if owner {
+            let result = run();
+            *entry
+                .value
+                .lock()
+                .map_err(|_| anyhow!("HTTP memo poisoned"))? =
+                Some(result.as_ref().cloned().map_err(MemoError::from));
+            entry.ready.notify_all();
+            if result.as_ref().is_err_and(|e| {
+                e.to_string().contains("aborted:") || e.to_string().contains("abandoned:")
+            }) {
+                memo.lock()
+                    .map_err(|_| anyhow!("HTTP memo poisoned"))?
+                    .remove(&key);
+            }
+            result
+        } else {
+            let mut value = entry
+                .value
+                .lock()
+                .map_err(|_| anyhow!("HTTP memo poisoned"))?;
+            loop {
+                self.check(deadline)?;
+                if let Some(value) = &*value {
+                    return value.clone().map_err(anyhow::Error::from);
+                }
+                value = entry
+                    .ready
+                    .wait_timeout(value, Duration::from_millis(25))
+                    .map_err(|_| anyhow!("HTTP memo poisoned"))?
+                    .0
+            }
+        }
+    }
+    fn retry(
+        &self,
+        url: &Url,
+        retry: bool,
+        options: &RequestOptions,
+        mut run: impl FnMut() -> Result<FetchedPage>,
+    ) -> Result<FetchedPage> {
+        for attempt in 0..=3 {
+            self.check(options.abandon_deadline)?;
+            let guard = if options.scheduled {
+                Some(self.take_slot(&host(url), options.abandon_deadline)?)
+            } else {
+                None
+            };
+            let result = run();
+            let wait = if retry && attempt < 3 {
+                result
+                    .as_ref()
+                    .ok()
+                    .filter(|p| matches!(p.status, 429 | 503))
+                    .map(|p| {
+                        parse_retry_after(p.header("retry-after"), epoch_ms())
+                            .unwrap_or_else(|| {
+                                self.options.backoff_base_ms.saturating_mul(1 << attempt)
+                            })
+                            .min(self.options.max_retry_after_ms)
+                    })
+            } else {
+                None
+            };
+            if let Some(wait) = wait {
+                let until = Instant::now() + Duration::from_millis(wait);
+                {
+                    let mut scheduler = self
+                        .shared
+                        .scheduler
+                        .lock()
+                        .map_err(|_| anyhow!("HTTP scheduler poisoned"))?;
+                    let state = scheduler.hosts.entry(host(url)).or_default();
+                    state.paused_until =
+                        Some(state.paused_until.map_or(until, |old| old.max(until)));
+                    self.shared.changed.notify_all();
+                }
+                drop(guard);
+                if !options.scheduled {
+                    while Instant::now() < until {
+                        self.check(options.abandon_deadline)?;
+                        std::thread::sleep(
+                            until
+                                .saturating_duration_since(Instant::now())
+                                .min(Duration::from_millis(20)),
+                        );
+                    }
+                }
+                continue;
+            }
+            drop(guard);
+            return result;
+        }
+        unreachable!("four bounded attempts return")
+    }
+    fn take_slot(&self, host: &str, deadline: Option<Instant>) -> Result<SlotGuard> {
+        let mut scheduler = self
+            .shared
+            .scheduler
+            .lock()
+            .map_err(|_| anyhow!("HTTP scheduler poisoned"))?;
+        let ticket = scheduler.next_ticket;
+        scheduler.next_ticket += 1;
+        scheduler
+            .hosts
+            .entry(host.into())
+            .or_default()
+            .waiting
+            .push_back(ticket);
+        loop {
+            if let Err(error) = self.check(deadline) {
+                scheduler
+                    .hosts
+                    .get_mut(host)
+                    .unwrap()
+                    .waiting
+                    .retain(|t| *t != ticket);
+                self.shared.changed.notify_all();
+                return Err(error);
+            }
+            let state = &scheduler.hosts[host];
+            if state.waiting.front() == Some(&ticket)
+                && state.active < self.options.per_host_concurrency.max(1)
+            {
+                let state = scheduler.hosts.get_mut(host).unwrap();
+                state.waiting.pop_front();
+                state.active += 1;
+                break;
+            }
+            scheduler = self
+                .shared
+                .changed
+                .wait_timeout(scheduler, Duration::from_millis(25))
+                .map_err(|_| anyhow!("HTTP scheduler poisoned"))?
+                .0;
+        }
+        let mut guard = SlotGuard {
+            shared: self.shared.clone(),
+            host: host.into(),
+            ticket,
+            global: false,
+        };
+        let mut queued = false;
+        loop {
+            if let Err(error) = self.check(deadline) {
+                drop(scheduler);
+                return Err(error);
+            }
+            let paused = scheduler.hosts[host]
+                .paused_until
+                .is_some_and(|until| until > Instant::now());
+            if paused && queued {
+                scheduler.global_waiting.retain(|t| *t != ticket);
+                queued = false;
+            }
+            if !paused && !queued {
+                scheduler.global_waiting.push_back(ticket);
+                queued = true;
+            }
+            if !paused
+                && scheduler.global_waiting.front() == Some(&ticket)
+                && scheduler.active < self.options.concurrency.max(1)
+            {
+                scheduler.global_waiting.pop_front();
+                scheduler.active += 1;
+                guard.global = true;
+                drop(scheduler);
+                return Ok(guard);
+            }
+            scheduler = self
+                .shared
+                .changed
+                .wait_timeout(scheduler, Duration::from_millis(25))
+                .map_err(|_| anyhow!("HTTP scheduler poisoned"))?
+                .0;
+        }
+    }
+    fn private_origin_allowed(
+        &self,
+        url: &Url,
+        private_origin: Option<&Url>,
+        addresses: &[SocketAddr],
+    ) -> Result<()> {
+        if self.open
+            || self.allow_hosts.contains(&host(url))
+            || private_origin.is_none()
+            || !addresses.iter().any(|a| private_ip(a.ip()))
+        {
+            return Ok(());
+        }
+        let initial = private_origin.unwrap().origin().ascii_serialization();
+        let target = url.origin().ascii_serialization();
+        if target != initial
+            && !self
+                .shared
+                .entry_origins
+                .lock()
+                .map_err(|_| anyhow!("HTTP policy poisoned"))?
+                .contains(&target)
+        {
+            bail!("private-address: browser subrequest origin was not authorized by the entry URL")
+        }
+        Ok(())
+    }
+    async fn socket_addresses(
+        &self,
+        url: &Url,
+        private_origin: Option<&Url>,
+    ) -> Result<Vec<SocketAddr>> {
+        self.check_origin(url)?;
+        let key = pin_key(url);
+        if !self.strict {
+            let pins = self
+                .shared
+                .pins
+                .lock()
+                .map_err(|_| anyhow!("HTTP policy poisoned"))?;
+            if let Some(ips) = pins.get(&key) {
+                let addresses = ips
+                    .iter()
+                    .map(|ip| SocketAddr::new(*ip, url.port_or_known_default().unwrap_or(80)))
+                    .collect::<Vec<_>>();
+                self.private_origin_allowed(url, private_origin, &addresses)?;
+                return Ok(addresses);
+            }
+        }
+        let addresses = self.resolve_scoped_addresses(url).await?;
+        if !self.strict && key == self.entry_host {
+            let mut pins = self
+                .shared
+                .pins
+                .lock()
+                .map_err(|_| anyhow!("HTTP policy poisoned"))?;
+            let first = !self.shared.entry_pin_decided.swap(true, Ordering::SeqCst);
+            if first && !addresses.is_empty() && addresses.iter().all(|a| private_ip(a.ip())) {
+                pins.insert(key.clone(), addresses.iter().map(|a| a.ip()).collect());
+            }
+            if let Some(ips) = pins.get(&key) {
+                let pinned = ips
+                    .iter()
+                    .map(|ip| SocketAddr::new(*ip, url.port_or_known_default().unwrap_or(80)))
+                    .collect::<Vec<_>>();
+                drop(pins);
+                self.private_origin_allowed(url, private_origin, &pinned)?;
+                return Ok(pinned);
+            }
+        }
+        if addresses.is_empty() {
+            bail!("DNS returned no addresses")
+        }
+        if self.open || self.allow_hosts.contains(&host(url)) {
+            return Ok(addresses);
+        }
+        if addresses.iter().any(|a| private_ip(a.ip())) {
+            bail!("private-address: destination resolves to a private, loopback or link-local address")
+        }
+        Ok(addresses)
+    }
+    fn run_io<T>(
+        &self,
+        budget: Duration,
+        deadline: Option<Instant>,
+        future: impl Future<Output = Result<T>>,
+    ) -> Result<T> {
+        self.check(deadline)?;
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()?;
+        runtime.block_on(async{tokio::pin!(future);let timeout=tokio::time::sleep(budget);tokio::pin!(timeout);loop{self.check(deadline)?;let poll=deadline.map(|d|d.saturating_duration_since(Instant::now()).min(Duration::from_millis(20))).unwrap_or(Duration::from_millis(20));tokio::select!{biased;_= &mut timeout=>{self.check(deadline)?;bail!("timeout: Request exceeded {} ms",budget.as_millis());},result=&mut future=>{self.check(deadline)?;return result;},_=tokio::time::sleep(poll)=>{}}}})
+    }
+    fn send(&self, input: &Url, options: &RequestOptions) -> Result<FetchedPage> {
+        self.run_io(
+            Duration::from_millis(options.timeout_ms.unwrap_or(self.options.timeout_ms)),
+            options.abandon_deadline,
+            self.send_async(input, options),
+        )
+    }
+    async fn send_async(&self, input: &Url, options: &RequestOptions) -> Result<FetchedPage> {
+        let mut url = input.clone();
+        let origin = input.origin();
+        let start = Instant::now();
+        let timeout = Duration::from_millis(options.timeout_ms.unwrap_or(self.options.timeout_ms));
+        let mut method =
+            Method::from_bytes(options.method.as_bytes()).context("Invalid HTTP method")?;
+        let mut chain = vec![];
+        for _ in 0..=20 {
+            self.check(options.abandon_deadline)?;
+            check_fetch_port(&url)?;
+            let addresses = self
+                .socket_addresses(&url, options.private_origin.as_ref())
+                .await?;
+            let remaining = timeout
+                .checked_sub(start.elapsed())
+                .filter(|d| !d.is_zero())
+                .ok_or_else(|| anyhow!("timeout: Request exceeded {} ms", timeout.as_millis()))?;
+            let remaining = options
+                .abandon_deadline
+                .map(|d| remaining.min(d.saturating_duration_since(Instant::now())))
+                .unwrap_or(remaining);
+            if remaining.is_zero() {
+                bail!("abandoned: Request abandoned by its caller")
+            }
+            let mut client = Client::builder()
+                .no_proxy()
+                .gzip(false)
+                .brotli(false)
+                .deflate(false)
+                .timeout(remaining)
+                .redirect(reqwest::redirect::Policy::none())
+                .resolve_to_addrs(url.host_str().unwrap(), &addresses)
+                .user_agent(&self.options.user_agent);
+            if let Some(root) = &self.fixture_root {
+                client = client.add_root_certificate(root.certificate.clone());
+            }
+            let client = client.build()?;
+            let mut headers = reqwest::header::HeaderMap::new();
+            headers.insert(
+                reqwest::header::ACCEPT,
+                reqwest::header::HeaderValue::from_static("*/*"),
+            );
+            headers.insert(
+                reqwest::header::ACCEPT_ENCODING,
+                reqwest::header::HeaderValue::from_static("gzip, deflate, br"),
+            );
+            for (k, v) in &options.headers {
+                if matches!(
+                    k.to_ascii_lowercase().as_str(),
+                    "host" | "content-length" | "connection" | "proxy-authorization"
+                ) {
+                    continue;
+                }
+                if url.origin() != origin
+                    && matches!(k.to_ascii_lowercase().as_str(), "authorization" | "cookie")
+                {
+                    continue;
+                }
+                headers.insert(
+                    reqwest::header::HeaderName::from_bytes(k.as_bytes())?,
+                    reqwest::header::HeaderValue::from_str(v)?,
+                );
+            }
+            if let Some(n) = options.prefix_bytes {
+                headers.insert(
+                    reqwest::header::RANGE,
+                    reqwest::header::HeaderValue::from_str(&format!(
+                        "bytes=0-{}",
+                        n.saturating_sub(1)
+                    ))?,
+                );
+            }
+            let mut request = client.request(method.clone(), url.clone()).headers(headers);
+            if let Some(body) = &options.body {
+                if method != Method::GET && method != Method::HEAD {
+                    request = request.body(body.clone());
+                }
+            }
+            self.shared.request_count.fetch_add(1, Ordering::Relaxed);
+            self.check(options.abandon_deadline)?;
+            let response = match request.send().await {
+                Ok(response) => response,
+                Err(error) => {
+                    self.check(options.abandon_deadline)?;
+                    let mut cause: Option<&(dyn std::error::Error + 'static)> = Some(&error);
+                    while let Some(current) = cause {
+                        if current
+                            .downcast_ref::<std::io::Error>()
+                            .is_some_and(|io| io.kind() == std::io::ErrorKind::ConnectionRefused)
+                        {
+                            bail!("refused: Connection refused")
+                        }
+                        cause = current.source();
+                    }
+                    if error.is_timeout() {
+                        bail!("timeout: Request timed out")
+                    }
+                    return Err(error.into());
+                }
+            };
+            self.check(options.abandon_deadline)?;
+            let status = response.status().as_u16();
+            chain.push(json!({"url":url.as_str(),"statusCode":status}));
+            if options.follow_redirects && (300..400).contains(&status) {
+                if let Some(location) = response.headers().get("location") {
+                    let next = canonical(url.join(location.to_str()?)?.as_str())?;
+                    if let Some(repeated) = chain.iter().find(|h| h["url"] == next.as_str()) {
+                        chain.push(repeated.clone());
+                        return Err(RedirectLoop(chain).into());
+                    }
+                    if status == 303 && method != Method::HEAD
+                        || matches!(status, 301 | 302) && method == Method::POST
+                    {
+                        method = Method::GET;
+                    }
+                    url = next;
+                    continue;
+                }
+            }
+            let mut headers = HashMap::new();
+            for (k, v) in response.headers() {
+                headers
+                    .entry(k.as_str().to_owned())
+                    .and_modify(|s: &mut String| {
+                        // RFC 6797 §8.1 requires processing the first HSTS field only.
+                        if k.as_str() == "strict-transport-security" {
+                            return;
+                        }
+                        s.push_str(match k.as_str() {
+                            // Each X-Robots-Tag field starts a new crawler scope.
+                            "set-cookie" | "x-robots-tag" => "\n",
+                            _ => ", ",
+                        });
+                        s.push_str(v.to_str().unwrap_or(""));
+                    })
+                    .or_insert_with(|| v.to_str().unwrap_or("").to_owned());
+            }
+            let response_time_ms = (start.elapsed().as_secs_f64() * 1000.).round();
+            let bytes = if options.read_body && method != Method::HEAD {
+                read_decoded_body(
+                    response,
+                    headers
+                        .get("content-encoding")
+                        .map(String::as_str)
+                        .unwrap_or(""),
+                    options.max_bytes,
+                    options.prefix_bytes,
+                )
+                .await?
+            } else {
+                vec![]
+            };
+            return Ok(FetchedPage {
+                url,
+                html: String::from_utf8_lossy(&bytes).into_owned(),
+                bytes,
+                headers,
+                status,
+                response_time_ms,
+                redirect_chain: chain,
+            });
+        }
+        bail!("Too many redirects")
+    }
+    pub fn pin_entry_redirects(&self, input: &str) -> Result<()> {
+        if self.strict || self.open {
+            return Ok(());
+        }
+        let mut current = canonical(input)?;
+        self.run_io(
+            Duration::from_millis(self.timeout_ms),
+            None,
+            self.socket_addresses(&current, None),
+        )?;
+        if self
+            .shared
+            .pins
+            .lock()
+            .map_err(|_| anyhow!("HTTP policy poisoned"))?
+            .is_empty()
+        {
+            return Ok(());
+        }
+        for _ in 0..5 {
+            self.check(None)?;
+            let response = match self.send(
+                &current,
+                &RequestOptions {
+                    follow_redirects: false,
+                    read_body: false,
+                    retry_rate_limits: false,
+                    scheduled: false,
+                    ..Default::default()
+                },
+            ) {
+                Ok(page) => page,
+                Err(_) => {
+                    self.check(None)?;
+                    break;
+                }
+            };
+            if !(300..400).contains(&response.status) {
+                break;
+            }
+            let Some(location) = response.header("location") else {
+                break;
+            };
+            let Some(next) = current
+                .join(location)
+                .ok()
+                .and_then(|url| canonical(url.as_str()).ok())
+            else {
+                break;
+            };
+            if self.check_origin(&next).is_err() {
+                break;
+            }
+            let key = pin_key(&next);
+            if !self
+                .shared
+                .pins
+                .lock()
+                .map_err(|_| anyhow!("HTTP policy poisoned"))?
+                .contains_key(&key)
+            {
+                let ips = self
+                    .run_io(
+                        Duration::from_millis(self.timeout_ms),
+                        None,
+                        self.resolve_scoped_addresses(&next),
+                    )
+                    .unwrap_or_default()
+                    .into_iter()
+                    .map(|a| a.ip())
+                    .collect::<Vec<_>>();
+                if ips.is_empty()
+                    || ips
+                        .iter()
+                        .any(|ip| !private_ip(*ip) || metadata_address(*ip))
+                {
+                    break;
+                }
+                self.shared
+                    .pins
+                    .lock()
+                    .map_err(|_| anyhow!("HTTP policy poisoned"))?
+                    .insert(key, ips);
+            }
+            self.shared
+                .entry_origins
+                .lock()
+                .map_err(|_| anyhow!("HTTP policy poisoned"))?
+                .insert(next.origin().ascii_serialization());
+            current = next;
+        }
+        Ok(())
+    }
+
+    /// Re-establish address pins for the entry's saved redirect chain without refetching it.
+    pub(crate) fn restore_entry_redirects(&self, input: &str, chain: &[Value]) -> Result<()> {
+        if self.strict || self.open {
+            return Ok(());
+        }
+        let entry = canonical(input)?;
+        self.run_io(
+            Duration::from_millis(self.timeout_ms),
+            None,
+            self.socket_addresses(&entry, None),
+        )?;
+        if self
+            .shared
+            .pins
+            .lock()
+            .map_err(|_| anyhow!("HTTP policy poisoned"))?
+            .is_empty()
+            || !chain
+                .first()
+                .and_then(|hop| hop["url"].as_str())
+                .and_then(|url| canonical(url).ok())
+                .is_some_and(|url| url.origin() == entry.origin())
+        {
+            return Ok(());
+        }
+        for hop in chain.iter().skip(1).take(5) {
+            let Some(url) = hop["url"].as_str().and_then(|url| canonical(url).ok()) else {
+                break;
+            };
+            if self.check_origin(&url).is_err() {
+                break;
+            }
+            let ips = self
+                .run_io(
+                    Duration::from_millis(self.timeout_ms),
+                    None,
+                    self.resolve_scoped_addresses(&url),
+                )?
+                .into_iter()
+                .map(|address| address.ip())
+                .collect::<Vec<_>>();
+            if ips.is_empty()
+                || ips
+                    .iter()
+                    .any(|ip| !private_ip(*ip) || metadata_address(*ip))
+            {
+                break;
+            }
+            self.shared
+                .pins
+                .lock()
+                .map_err(|_| anyhow!("HTTP policy poisoned"))?
+                .insert(pin_key(&url), ips);
+            self.shared
+                .entry_origins
+                .lock()
+                .map_err(|_| anyhow!("HTTP policy poisoned"))?
+                .insert(url.origin().ascii_serialization());
+        }
+        Ok(())
+    }
+}
+fn interrupted(error: &anyhow::Error) -> bool {
+    let message = error.to_string();
+    message.starts_with("aborted:") || message.starts_with("abandoned:")
+}
+struct SlotGuard {
+    shared: Arc<Shared>,
+    host: String,
+    ticket: u64,
+    global: bool,
+}
+impl Drop for SlotGuard {
+    fn drop(&mut self) {
+        if let Ok(mut scheduler) = self.shared.scheduler.lock() {
+            if self.global {
+                scheduler.active = scheduler.active.saturating_sub(1)
+            }
+            if let Some(state) = scheduler.hosts.get_mut(&self.host) {
+                state.active = state.active.saturating_sub(1);
+                state.waiting.retain(|t| *t != self.ticket);
+            }
+            scheduler.global_waiting.retain(|t| *t != self.ticket);
+            self.shared.changed.notify_all();
+        }
+    }
+}
+fn page_headers() -> Vec<(String, String)> {
+    vec![
+        (
+            "Accept".into(),
+            "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8".into(),
+        ),
+        ("Accept-Language".into(), "en-US,en;q=0.5".into()),
+    ]
+}
+fn all_address_families(
+    mut builder: ResolverBuilder<TokioRuntimeProvider>,
+) -> Result<TokioResolver, NetError> {
+    builder.options_mut().ip_strategy = LookupIpStrategy::Ipv4AndIpv6;
+    builder.build()
+}
+async fn resolve_addresses(
+    url: &Url,
+    cache: &Mutex<HashMap<String, DnsEntry>>,
+) -> Result<Vec<SocketAddr>> {
+    let hostname = url
+        .host_str()
+        .ok_or_else(|| anyhow!("URL has no host"))?
+        .trim_matches(['[', ']']);
+    let port = url.port_or_known_default().unwrap_or(80);
+    if let Ok(ip) = hostname.parse::<IpAddr>() {
+        return Ok(vec![SocketAddr::new(ip, port)]);
+    }
+    {
+        let mut cache = cache
+            .lock()
+            .map_err(|_| anyhow!("Name resolver cache poisoned"))?;
+        if let Some(entry) = cache
+            .get(hostname)
+            .filter(|entry| entry.valid_until > Instant::now())
+        {
+            return entry
+                .result
+                .clone()
+                .map(|ips| {
+                    ips.into_iter()
+                        .map(|ip| SocketAddr::new(ip, port))
+                        .collect()
+                })
+                .map_err(anyhow::Error::msg);
+        }
+        cache.remove(hostname);
+    }
+    let resolver = TokioResolver::builder_tokio()
+        .and_then(all_address_families)
+        .context("network: Name resolver initialization failed")?;
+    let ips = resolver
+        .lookup_ip(hostname)
+        .await
+        .map_err(|error| match error {
+            NetError::Dns(DnsError::NoRecordsFound(records))
+                if matches!(
+                    records.response_code,
+                    ResponseCode::NXDomain | ResponseCode::NoError
+                ) =>
+            {
+                let message = "dns: Domain does not resolve";
+                if let Some(ttl) = records.negative_ttl.filter(|ttl| *ttl > 0) {
+                    if let Ok(mut cache) = cache.lock() {
+                        cache.insert(
+                            hostname.into(),
+                            DnsEntry {
+                                result: Err(message.into()),
+                                valid_until: Instant::now() + Duration::from_secs(u64::from(ttl)),
+                            },
+                        );
+                    }
+                }
+                anyhow!(message)
+            }
+            _ => anyhow!("network: Name resolution did not return a usable answer"),
+        })?;
+    let addresses = ips.iter().collect::<Vec<_>>();
+    if let Ok(mut cache) = cache.lock() {
+        cache.insert(
+            hostname.into(),
+            DnsEntry {
+                result: Ok(addresses.clone()),
+                valid_until: ips.valid_until(),
+            },
+        );
+    }
+    Ok(addresses
+        .into_iter()
+        .map(|ip| SocketAddr::new(ip, port))
+        .collect())
+}
+#[derive(Clone, Debug)]
+pub(crate) struct BodyLimitExceeded {
+    pub limit: usize,
+    pub decoded: bool,
+}
+
+impl BodyLimitExceeded {
+    pub(crate) fn from_error(error: &anyhow::Error) -> Option<&Self> {
+        error.chain().find_map(|cause| {
+            cause.downcast_ref::<Self>().or_else(|| {
+                cause
+                    .downcast_ref::<std::io::Error>()?
+                    .get_ref()?
+                    .downcast_ref::<Self>()
+            })
+        })
+    }
+}
+
+impl std::fmt::Display for BodyLimitExceeded {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            formatter,
+            "Response exceeded {} byte safety limit",
+            self.limit
+        )
+    }
+}
+
+impl std::error::Error for BodyLimitExceeded {}
+
+async fn read_decoded_body(
+    response: reqwest::Response,
+    encoding: &str,
+    max_bytes: usize,
+    prefix: Option<usize>,
+) -> Result<Vec<u8>> {
+    let mut wire_bytes = 0usize;
+    let identity = encoding
+        .split(',')
+        .map(str::trim)
+        .all(|coding| coding.is_empty() || coding.eq_ignore_ascii_case("identity"));
+    let stream = response
+        .bytes_stream()
+        .map_err(std::io::Error::other)
+        .map(move |chunk| {
+            let chunk = chunk?;
+            wire_bytes = wire_bytes.saturating_add(chunk.len());
+            if wire_bytes > max_bytes {
+                return Err(std::io::Error::other(BodyLimitExceeded {
+                    limit: max_bytes,
+                    decoded: identity,
+                }));
+            }
+            Ok(chunk)
+        });
+    decode_reader(
+        Box::new(tokio_util::io::StreamReader::new(stream)),
+        encoding,
+        max_bytes,
+        prefix,
+    )
+    .await
+}
+pub(super) async fn decode_reader(
+    mut reader: Box<dyn AsyncRead + Unpin + Send>,
+    encoding: &str,
+    max_bytes: usize,
+    prefix: Option<usize>,
+) -> Result<Vec<u8>> {
+    for coding in encoding
+        .split(',')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .rev()
+    {
+        reader = match coding.to_ascii_lowercase().as_str() {
+            "identity" => reader,
+            "gzip" | "x-gzip" => {
+                let mut decoder =
+                    async_compression::tokio::bufread::GzipDecoder::new(BufReader::new(reader));
+                decoder.multiple_members(true);
+                Box::new(decoder)
+            }
+            "br" => Box::new(async_compression::tokio::bufread::BrotliDecoder::new(
+                BufReader::new(reader),
+            )),
+            "deflate" => {
+                let mut buffered = BufReader::new(reader);
+                let mut first = [0u8; 2];
+                buffered.read_exact(&mut first).await?;
+                let zlib = (first[0] & 0x0f) == 8
+                    && (first[0] as u16 * 256 + first[1] as u16).is_multiple_of(31);
+                let buffered = BufReader::new(std::io::Cursor::new(first).chain(buffered));
+                if zlib {
+                    Box::new(async_compression::tokio::bufread::ZlibDecoder::new(
+                        buffered,
+                    ))
+                } else {
+                    Box::new(async_compression::tokio::bufread::DeflateDecoder::new(
+                        buffered,
+                    ))
+                }
+            }
+            other => bail!("Unsupported content encoding: {other}"),
+        };
+    }
+    let limit = prefix.unwrap_or(max_bytes).min(max_bytes);
+    let mut bytes = Vec::with_capacity(limit.min(8192));
+    let mut chunk = [0; 8192];
+    loop {
+        if prefix.is_some() && bytes.len() == limit {
+            break;
+        }
+        let need = if prefix.is_some() {
+            chunk.len().min(limit - bytes.len())
+        } else {
+            chunk.len()
+        };
+        let n = reader.read(&mut chunk[..need]).await?;
+        if n == 0 {
+            break;
+        }
+        if bytes.len().saturating_add(n) > limit {
+            return Err(BodyLimitExceeded {
+                limit,
+                decoded: true,
+            }
+            .into());
+        }
+        bytes.extend_from_slice(&chunk[..n]);
+        tokio::task::yield_now().await;
+    }
+    Ok(bytes)
+}
+fn metadata_address(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v) => {
+            v.is_link_local()
+                || v.octets() == [100, 100, 100, 200]
+                || v.octets() == [192, 0, 0, 192]
+        }
+        IpAddr::V6(v) => {
+            let g = v.segments();
+            (g[0] & 0xffc0) == 0xfe80
+                || (g[0] == 0x64 && g[1] == 0xff9b && g[2] == 1)
+                || v == "fd00:ec2::254".parse::<std::net::Ipv6Addr>().unwrap()
+                || super::embedded_ipv4(v).is_some_and(|v| metadata_address(IpAddr::V4(v)))
+        }
+    }
+}
+
+#[cfg(test)]
+mod recovery_regressions {
+    use super::*;
+    use hickory_resolver::config::{NameServerConfig, ResolverConfig};
+
+    fn local_resolver(address: SocketAddr) -> ResolverBuilder<TokioRuntimeProvider> {
+        let mut nameserver = NameServerConfig::udp_and_tcp(address.ip());
+        nameserver.trust_negative_responses = false;
+        for connection in &mut nameserver.connections {
+            connection.port = address.port();
+        }
+        let config = ResolverConfig::from_name_servers(vec![nameserver]);
+        TokioResolver::builder_with_config(config, TokioRuntimeProvider::default())
+    }
+    #[test]
+    fn pending_async_dns_is_cancelled_without_a_blocking_resolver_worker() {
+        let socket = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        socket
+            .set_read_timeout(Some(Duration::from_secs(2)))
+            .unwrap();
+        let address = socket.local_addr().unwrap();
+        let cancel = Arc::new(AtomicBool::new(false));
+        let f = Fetcher::offline(
+            &Url::parse("https://pending.invalid.example/").unwrap(),
+            300000,
+        )
+        .with_cancel(cancel.clone());
+        let worker = std::thread::spawn(move || {
+            f.run_io(Duration::from_secs(300), None, async {
+                let resolver = local_resolver(address).build()?;
+                resolver.lookup_ip("pending.invalid.example.").await?;
+                Ok(())
+            })
+        });
+        let mut query = [0; 512];
+        assert!(socket.recv_from(&mut query).unwrap().0 > 0);
+        let start = Instant::now();
+        cancel.store(true, Ordering::Relaxed);
+        assert!(worker
+            .join()
+            .unwrap()
+            .unwrap_err()
+            .to_string()
+            .contains("aborted"));
+        assert!(start.elapsed() < Duration::from_millis(500));
+    }
+    #[test]
+    fn dns_cache_expiry_and_policy_checks_remain_independent() {
+        let f = Fetcher::offline(&Url::parse("https://audited.example/").unwrap(), 1000);
+        f.shared.dns.lock().unwrap().insert(
+            "cached.example".into(),
+            DnsEntry {
+                result: Ok(vec!["127.0.0.1".parse().unwrap()]),
+                valid_until: Instant::now() + Duration::from_secs(60),
+            },
+        );
+        let target = Url::parse("http://cached.example:8765/").unwrap();
+        for mode in ["auto", "strict"] {
+            let guarded = f.clone().with_network_mode(mode, vec![]);
+            assert!(guarded
+                .run_io(
+                    Duration::from_secs(1),
+                    None,
+                    guarded.socket_addresses(&target, None)
+                )
+                .unwrap_err()
+                .to_string()
+                .contains("private-address"));
+        }
+        let open = f.clone().with_network_mode("open", vec![]);
+        assert_eq!(
+            open.run_io(
+                Duration::from_secs(1),
+                None,
+                open.socket_addresses(&target, None)
+            )
+            .unwrap(),
+            vec!["127.0.0.1:8765".parse().unwrap()]
+        );
+        f.shared.dns.lock().unwrap().insert(
+            "localhost".into(),
+            DnsEntry {
+                result: Err("dns: stale negative".into()),
+                valid_until: Instant::now() - Duration::from_millis(1),
+            },
+        );
+        let ips = f
+            .resolve_destination("http://localhost:8765/", 1000)
+            .unwrap();
+        assert!(!ips.is_empty());
+        assert!(ips.iter().all(|ip| ip.is_loopback()));
+        assert!(f.shared.dns.lock().unwrap()["localhost"].result.is_ok());
+    }
+    #[test]
+    fn a_public_entry_cannot_gain_private_trust_after_a_later_dns_answer() {
+        let url = Url::parse("http://rebound.example:8765/").unwrap();
+        let f = Fetcher::offline(&url, 1000);
+        for (ip, expected_private) in [("8.8.8.8", false), ("127.0.0.1", true)] {
+            f.shared.dns.lock().unwrap().insert(
+                "rebound.example".into(),
+                DnsEntry {
+                    result: Ok(vec![ip.parse().unwrap()]),
+                    valid_until: Instant::now() + Duration::from_secs(60),
+                },
+            );
+            let result = f.run_io(Duration::from_secs(1), None, f.socket_addresses(&url, None));
+            if expected_private {
+                assert!(result.unwrap_err().to_string().contains("private-address"));
+            } else {
+                assert_eq!(result.unwrap()[0].ip(), ip.parse::<IpAddr>().unwrap());
+            }
+        }
+        assert!(f.shared.pins.lock().unwrap().is_empty());
+        assert_eq!(f.request_count(), 0);
+    }
+    #[test]
+    fn real_dns_collects_both_families_before_rejecting_a_mixed_private_answer() {
+        use hickory_resolver::proto::{
+            op::Message,
+            rr::{
+                rdata::{A, AAAA},
+                RData, Record, RecordType,
+            },
+        };
+        let socket = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        socket
+            .set_read_timeout(Some(Duration::from_secs(2)))
+            .unwrap();
+        let address = socket.local_addr().unwrap();
+        let server = std::thread::spawn(move || {
+            for _ in 0..2 {
+                let mut bytes = [0; 1024];
+                let (size, peer) = socket.recv_from(&mut bytes).unwrap();
+                let request = Message::from_vec(&bytes[..size]).unwrap();
+                let query = request.queries[0].clone();
+                let data = match query.query_type() {
+                    RecordType::A => RData::A(A("8.8.8.8".parse().unwrap())),
+                    RecordType::AAAA => RData::AAAA(AAAA("::1".parse().unwrap())),
+                    kind => panic!("Unexpected query {kind:?}"),
+                };
+                let mut response = Message::response(request.metadata.id, request.metadata.op_code);
+                response.metadata.authoritative = true;
+                response.metadata.recursion_available = true;
+                response
+                    .add_queries([query.clone()])
+                    .add_answer(Record::from_rdata(query.name().clone(), 60, data));
+                socket.send_to(&response.to_vec().unwrap(), peer).unwrap();
+            }
+        });
+        let url = Url::parse("http://mixed.example:8765/").unwrap();
+        let f = Fetcher::offline(&url, 1000);
+        let ips = f
+            .run_io(Duration::from_secs(1), None, async {
+                let resolver = all_address_families(local_resolver(address))?;
+                Ok(resolver
+                    .lookup_ip("mixed.example.")
+                    .await?
+                    .iter()
+                    .collect::<Vec<_>>())
+            })
+            .unwrap();
+        server.join().unwrap();
+        assert!(ips.contains(&"8.8.8.8".parse().unwrap()));
+        assert!(ips.contains(&"::1".parse().unwrap()));
+        f.shared.dns.lock().unwrap().insert(
+            "mixed.example".into(),
+            DnsEntry {
+                result: Ok(ips),
+                valid_until: Instant::now() + Duration::from_secs(60),
+            },
+        );
+        assert!(f
+            .run_io(Duration::from_secs(1), None, f.socket_addresses(&url, None))
+            .unwrap_err()
+            .to_string()
+            .contains("private-address"));
+        assert_eq!(f.request_count(), 0);
+    }
+}

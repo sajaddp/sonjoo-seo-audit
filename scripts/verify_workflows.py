@@ -1,0 +1,255 @@
+#!/usr/bin/env python3
+"""API/security and optional Playwright workflows. All servers share one process namespace."""
+import argparse,contextlib,json,os,pathlib,socket,subprocess,sys,tempfile,time,urllib.error,urllib.request
+ROOT=pathlib.Path(__file__).resolve().parents[1]
+def port():
+    with socket.socket() as s:s.bind(('127.0.0.1',0));return s.getsockname()[1]
+def wait(url,process):
+    for _ in range(200):
+        if process.poll() is not None:raise RuntimeError(f'Server exited {process.returncode}')
+        try:urllib.request.urlopen(url,timeout=1);return
+        except OSError:time.sleep(.05)
+    raise RuntimeError(f'Server did not start: {url}')
+
+
+def verify_rule_reporting(cli, workdir, target, catalog_size):
+    title = 'core-title-present'
+    unique = 'core-title-unique'
+    advisory = 'geo-llms-txt'
+    browser_only = 'js-rendered-canonical'
+    audited = target.replace('127.0.0.1', 'localhost', 1)
+    defect = f'{audited}?remove-title=1'
+    config = workdir / 'rule-reporting.toml'
+    counter = target.rsplit('/', 1)[0] + '/_fixture/llms-requests'
+
+    def requests():
+        with urllib.request.urlopen(counter, timeout=5) as response:
+            return int(response.read())
+
+    def run(url, enable, disable=(), fmt='json'):
+        config.write_text(
+            f'[rules]\nenable = {json.dumps(list(enable))}\n'
+            f'disable = {json.dumps(list(disable))}\n', encoding='utf-8',
+        )
+        output = cli([
+            'audit', url, '--config', str(config), '--no-save', '--timeout', '5000', '--fail-under', '0',
+            '--format', fmt,
+        ]).stdout
+        return json.loads(output) if fmt == 'json' else output
+
+    def findings(report):
+        rows = [row for category in report['categoryResults'] for row in category['results']]
+        by_id = {row['ruleId']: row for row in rows}
+        assert len(by_id) == len(rows)
+        return by_id
+
+    before = requests()
+    healthy = run(audited, [title, advisory], disable=[advisory])
+    assert requests() == before, 'Disabling geo-llms-txt must suppress its HTTP probe'
+    assert set(findings(healthy)) == {title}
+    assert healthy['overallScore'] == 100
+    assert findings(healthy)[title]['status'] == 'pass'
+
+    blocked = run(defect, [title, browser_only])
+    row = findings(blocked)[title]
+    assert blocked['overallScore'] == 0
+    assert blocked['coverage']['pages'] == [defect]
+    assert row['status'] == 'fail' and row['details']['found'] is False
+    assert row['details']['pageUrl'] == defect
+    fix, = blocked['reportSummary']['fixQueue']
+    assert fix['ruleId'] == title and fix['affectedUrls'] == 1
+    assert 'title' in fix['recommendation'].lower()
+    assert fix['estimatedPoints'] == 100
+
+    restored = run(audited, [title, unique, advisory, browser_only])
+    assert requests() > before, 'The enabled llms.txt rule must make its HTTP probe'
+    rows = findings(restored)
+    assert set(rows) == {title, unique, advisory, browser_only}
+    assert rows[title] == findings(healthy)[title]
+    assert rows[unique]['status'] == 'not-measured' and rows[unique]['reason'] == 'needs-crawl'
+    assert rows[browser_only]['status'] == 'not-measured'
+    assert rows[browser_only]['reason'] == 'needs-render'
+    assert rows[advisory]['status'] == 'warn' and rows[advisory]['advisory'] is True
+    assert rows[advisory]['details']['direct']['state'] == 'html-fallback'
+    assert restored['overallScore'] == healthy['overallScore']
+    assert restored['reportSummary']['fixQueue'] == []
+    assert restored['ruleCoverage'] == {
+        'catalogSize': catalog_size, 'selectedRules': 4, 'measuredResults': 1,
+        'advisoryResults': 1, 'notMeasuredResults': 2, 'inferred': False,
+        'unmeasuredReasons': {'needs-crawl': 1, 'needs-render': 1},
+    }
+
+    html = run(defect, [title, browser_only], fmt='html')
+    assert f'data-rule-id="{title}" data-page-url="{defect}"' in html
+    assert '<strong class="tag fail">Failed</strong>' in html
+    assert 'How to fix it' in html and fix['recommendation'] in html
+    assert f'{catalog_size} catalog rules · 2 selected · 1 measured results' in html
+
+    live = json.loads(cli([
+        'audit', defect, '--crawl', '--max-pages', '1', '--config', str(config),
+        '--no-save', '--fail-under', '0', '--format', 'json',
+    ]).stdout)
+    cli(['crawl', defect, '--max-pages', '1'])
+    replayed = json.loads(cli([
+        'analyze', '--latest', '--json', '--config', str(config), '--no-save', '--fail-under', '0',
+    ]).stdout)
+    assert 'run' not in replayed, 'Keep the stored analysis JSON shape'
+    assert replayed['overallScore'] == live['overallScore'] == 0
+    assert replayed['ruleCoverage'] == live['ruleCoverage']
+    assert findings(replayed) == findings(live)
+    assert replayed['reportSummary'] == live['reportSummary']
+    assert replayed['reportSummary']['fixQueue'][0]['estimatedPoints'] == 100
+
+
+def verify_donation_instructions(cli, request, target):
+    recipient = '0xe933564191F41129993582d52E932b4d14FD60E1'
+    token_contract = '0xdAC17F958D2ee523a2206206994597C13D831ec7'
+    terminal = cli(['donate']).stdout
+    page = request('/donate')[0].decode('utf-8')
+    guide = (ROOT / 'SUPPORT.md').read_text(encoding='utf-8')
+    readme = (ROOT / 'README.md').read_text(encoding='utf-8')
+    assert '(SUPPORT.md)' in readme
+    assert recipient not in readme and 'sonjoo donate' not in readme
+    for instructions in (terminal, page, guide):
+        assert recipient in instructions
+        assert 'Ethereum Mainnet' in instructions and 'ERC-20' in instructions
+        assert '5 USDT' in instructions and 'Even 1 USDT matters' in instructions
+    assert token_contract in page
+    assert token_contract not in guide and token_contract not in terminal
+    for placeholder in ('donation_wallet', 'usdt_contract', 'suggested_usdt'):
+        assert '{{' + placeholder + '}}' not in page
+    assert 'Donations are optional' in terminal
+    assert 'Ethereum network fees are paid in ETH' in terminal
+    assert request('/license?format=text')[0] == (ROOT / 'LICENSE').read_bytes()
+    license_page = request('/license', headers={'Accept': 'text/html'})[0].decode('utf-8')
+    assert '<h1>MIT License</h1>' in license_page
+    for html in (license_page, page, request('/run')[0].decode('utf-8')):
+        assert 'href="/third-party-notices"' not in html
+    request('/third-party-notices', status=404, headers={'Accept': 'text/html'})
+    request('/third-party-notices?format=text', status=404)
+    audit = ['audit', target, '--categories', 'core', '--no-save', '--fail-under', '0']
+    piped = cli(audit + ['--format', 'console'])
+    assert 'sonjoo donate' not in piped.stdout + piped.stderr
+    structured = cli(audit + ['--format', 'json'])
+    assert json.loads(structured.stdout)['url'] == target
+    assert 'sonjoo donate' not in structured.stdout + structured.stderr
+
+
+def main():
+    parser=argparse.ArgumentParser();parser.add_argument('--playwright',action='store_true');parser.add_argument('--output',type=pathlib.Path,default=ROOT/'parity-artifacts');args=parser.parse_args();args.output.mkdir(parents=True,exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix='seo-workflow-') as tmp:
+        target_port=port();api_port=port();base=f'http://127.0.0.1:{api_port}';target=f'http://127.0.0.1:{target_port}/healthy';env=dict(os.environ,SONJOO_HOME=tmp,BROWSER='none');processes=[];logs=[]
+        try:
+            for name,command,cwd in [('fixtures',[sys.executable,str(ROOT/'tests/fixtures/sites.py'),'--port',str(target_port)],ROOT),('rust',[str(ROOT/'target/debug/sonjoo'),'serve','--port',str(api_port),'--no-open'],ROOT)]:
+                log=open(args.output/f'{name}-server.log','w');logs.append(log);processes.append(subprocess.Popen(command,cwd=cwd,env=env,stdout=log,stderr=log))
+            wait(target,processes[0]);wait(base,processes[1]);token=json.loads((pathlib.Path(tmp)/'serve.json').read_text())['token'];checks=[]
+            def request(path,method='GET',body=None,status=200,headers=None,auth=True):
+                h={'X-Sonjoo-Token':token} if auth else {}
+                if body is not None:h['Content-Type']='application/json';body=json.dumps(body).encode()
+                h.update(headers or {});req=urllib.request.Request(base+path,data=body,headers=h,method=method)
+                try:r=urllib.request.urlopen(req,timeout=120);data=r.read();actual=r.status;rh=r.headers
+                except urllib.error.HTTPError as e:data=e.read();actual=e.code;rh=e.headers
+                assert actual==status,(path,actual,status,data[:500]);return (json.loads(data) if 'application/json' in rh.get('Content-Type','') else data),rh
+            request('/api/info',status=401,auth=False);checks.append('API rejects missing token')
+            request('/api/info',headers={'X-Sonjoo-Token':'wrong'},status=401);checks.append('API rejects wrong token')
+            request('/api/info',headers={'Origin':'https://attacker.example'},status=403);request('/api/info',headers={'Host':'attacker.example'},status=403);request('/',headers={'Sec-Fetch-Dest':'iframe'},status=403);checks.append('Origin, Host and frame guards reject cross-origin requests')
+            info,_=request('/api/info');assert info['name']=='Sonjoo' and info['ruleCount']==398 and info['categoryCount']==20;assert isinstance(info['capabilities']['browserRender'],bool);checks.append('Product name, 398-rule registry, 20 categories and honest capabilities')
+            request('/api/audits?limit=0',status=400);request('/api/runs','POST',{'url':'file:///etc/passwd'},status=400);request('/api/runs','POST',{'url':target,'maxpages':5},status=400);request('/api/runs','POST',{'url':target,'timeout':1},status=400);checks.append('Invalid URLs, unknown options and out-of-range limits reject')
+            for categories in [['unknown-category'], ['core', 'unknown-category']]:
+                error,_=request('/api/runs','POST',{'url':target,'categories':categories},status=400)
+                assert 'unknown-category' in error['error']['message']
+                assert request('/api/runs/current')[0]['run'] is None
+            checks.append('Unknown category IDs reject the request without starting an audit')
+            for path, expected in [('/missing-audit-entry', 'http-error'), ('/robots.txt', 'non-html')]:
+                started,_=request('/api/runs','POST',{'url':f'http://127.0.0.1:{target_port}{path}','crawl':True,'maxPages':1,'save':True,'timeout':1000},status=202)
+                deadline=time.monotonic()+20
+                while time.monotonic()<deadline:
+                    state,_=request(f'/api/runs/{started["runId"]}')
+                    if state['status']!='running':break
+                    time.sleep(.05)
+                assert state['status']=='error' and state['error']['code']==expected, state
+                assert state['auditId'] is None
+            checks.append('Crawl audits refuse HTTP error and non-HTML entry pages before scoring or saving')
+            ids=[]
+            for save in [True,True,False]:
+                started,_=request('/api/runs','POST',{'url':target,'save':save,'timeout':1000,**({'categories':['core']} if not save else {})},status=202);run_id=started['runId']
+                deadline=time.monotonic()+180
+                while time.monotonic()<deadline:
+                    state,_=request(f'/api/runs/{run_id}')
+                    if state['status']!='running':break
+                    time.sleep(.05)
+                assert state['status']=='complete',state
+                result,_=request(f'/api/runs/{run_id}/result')
+                categories=result['result']['categoryResults']
+                if save:assert sum(len(c['results']) for c in categories)==398
+                else:assert [c['categoryId'] for c in categories]==['core']
+                if save:ids.append(state['auditId'])
+                else:
+                    assert state['auditId'] is None
+                    saved,_=request(f'/api/runs/{run_id}/save','POST',{},status=200);ids.append(saved['auditId']);request(f'/api/runs/{run_id}/save','POST',{},status=404)
+            checks.append('Three URL-to-report audits, saved and unsaved/retry-save workflows')
+            detail,_=request(f'/api/audits/{ids[0]}');assert detail['audit']['auditId']==ids[0]
+            for fmt in ['html','markdown','json','llm']:
+                output,headers=request(f'/api/audits/{ids[0]}/export?format={fmt}');assert 'attachment;' in headers['Content-Disposition'];assert output
+            checks.append('HTML, Markdown, JSON, LLM downloads')
+            compare,_=request(f'/api/audits/{ids[1]}/compare?against={ids[0]}');assert compare['current']['auditId']==ids[1] and compare['previous']['auditId']==ids[0]
+            domains,_=request('/api/domains');assert domains[0]['auditCount']==3
+            pages,_=request(f'/api/audits/{ids[0]}/rules/core-title-present/pages');assert pages['total']==1
+            checks.append('Persistence, comparison, domain history and per-rule page evidence')
+            request(f'/api/audits/{ids[2]}','DELETE',status=204);request(f'/api/audits/{ids[2]}',status=404);checks.append('Delete removes the selected saved audit')
+            binary=str(ROOT/'target/debug/sonjoo')
+            def cli(arguments,code=0):
+                completed=subprocess.run([binary,*arguments],cwd=tmp,env=env,capture_output=True,text=True,timeout=120)
+                assert completed.returncode==code,(arguments,completed.returncode,completed.stdout[-400:],completed.stderr[-400:])
+                return completed
+            assert 'Sonjoo' in cli(['--help']).stdout;cli(['audit','file:///etc/passwd','--no-save'],2);cli(['audit',target,'--categories','invalid','--no-save'],2)
+            console_path = pathlib.Path(tmp) / 'exports' / 'audit.txt'
+            cli(['audit', target, '--categories', 'core', '--no-save', '--fail-under', '0',
+                 '--format', 'console', '--output', str(console_path)])
+            console_report = console_path.read_text(encoding='utf-8')
+            assert 'SONJOO SEO AUDIT REPORT' in console_report
+            assert '127.0.0.1' in console_report and 'sonjoo donate' not in console_report
+            checks.append('CLI console audit writes the requested report file')
+            explicit_config = pathlib.Path(tmp) / 'explicit.toml'
+            explicit_config.write_text('[project]\nname = "CLI workflow test"\n', encoding='utf-8')
+            for mode in ('--list', 'show'):
+                effective = json.loads(cli(['config', mode, '--json', '--config', str(explicit_config)]).stdout)
+                assert effective['project']['name'] == 'CLI workflow test'
+            invalid = cli(['config', '--list', '--json', '--config', str(explicit_config.with_suffix('.missing'))], 2)
+            assert json.loads(invalid.stdout)['error'] is True
+            checks.append('CLI config listing honors the requested config file and emits machine-readable JSON')
+            gated=cli(['audit',target,'--no-save','--timeout','1000','--fail-under','100','--format','json'],1)
+            assert json.loads(gated.stdout)['gate']['exitCode']==1
+            explained=json.loads(cli(['explain','core-title-present','--json']).stdout);assert explained['id']=='core-title-present'
+            crawled=cli(['crawl',target,'--max-pages','1']);assert '1' in crawled.stdout and 'crawl' in crawled.stdout.lower()
+            analyzed=json.loads(cli(['analyze','--latest','--json','--no-save']).stdout);assert analyzed['crawledPages']==1;assert sum(len(c['results']) for c in analyzed['categoryResults'])==398
+            assert any(row['url'] == target and row['status'] == 200
+                       for row in analyzed['extras']['crawlIndex']['rows'])
+            history=json.loads(cli(['report','--list','--format','json']).stdout);assert len(history)==2
+            saved_report = json.loads(cli(['report', ids[0], '--format', 'json']).stdout)['result']
+            assert saved_report['ruleCoverage'] == detail['result']['ruleCoverage']
+            assert saved_report['reportSummary'] == detail['result']['reportSummary']
+            coverage = saved_report['ruleCoverage']
+            counts = f"{coverage['catalogSize']} catalog rules · {coverage['selectedRules']} selected · {coverage['measuredResults']} measured results"
+            assert counts in cli(['report', ids[0]]).stdout
+            compared=json.loads(cli(['compare','127.0.0.1','--json']).stdout);assert compared['current'] and compared['previous']
+            checks.append('CLI help, invalid options/URLs, CI exit1, explain, stored crawl/analyze, report and compare')
+            verify_rule_reporting(cli, pathlib.Path(tmp), target, info['ruleCount'])
+            checks.append('Controlled title removal preserves findings, coverage and scoring across CLI JSON, HTML and stored crawl analysis. Disabled llms.txt checks suppress probes.')
+            verify_donation_instructions(cli, request, target)
+            checks.append('Donation instructions and recipient match across CLI, dashboard and docs. Piped and JSON audits stay clear of donation invitations.')
+            if args.playwright:
+                pw_env = dict(env, BASE_URL=base, TARGET_URL=target)
+                subprocess.run(
+                    ['node', 'tests/browser/dashboard.mjs'], cwd=ROOT,
+                    env=pw_env, check=True, timeout=180,
+                )
+                checks.append('Browser dashboard: P0 report parity and P1 Crawl Explorer, CSV, list mode, comparisons, settings and finding links')
+            report={'ok':True,'checks':checks};(args.output/'workflows.json').write_text(json.dumps(report,indent=2)+'\n');print(json.dumps(report),flush=True)
+        finally:
+            for p in reversed(processes):
+                p.terminate()
+                try:p.wait(timeout=5)
+                except subprocess.TimeoutExpired:p.kill();p.wait()
+            for log in logs:log.close()
+if __name__=='__main__':main()

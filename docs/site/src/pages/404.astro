@@ -1,0 +1,22 @@
+---
+import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro';
+import { base } from '../../site.config.mjs';
+---
+
+<StarlightPage
+  frontmatter={{
+    title: 'Page not found',
+    description: 'Find the Sonjoo documentation page you were looking for.',
+    tableOfContents: false,
+    head: [{ tag: 'meta', attrs: { name: 'robots', content: 'noindex' } }],
+  }}
+  hasSidebar={false}
+>
+  <p>This address does not match a Sonjoo documentation page. Search for the command, rule ID, or topic you were looking for.</p>
+  <p class="docs-primary-actions"><a href={base + '/'}>Sonjoo documentation home</a></p>
+  <ul>
+    <li><a href={base + '/start/first-audit/'}>Run your first audit</a></li>
+    <li><a href={base + '/cli/commands/'}>CLI command reference</a></li>
+    <li><a href={base + '/resources/troubleshooting/'}>Troubleshooting</a></li>
+  </ul>
+</StarlightPage>

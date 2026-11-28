@@ -1,0 +1,485 @@
+use super::{array, category_name, category_weight, n, s, severity};
+use serde_json::{json, Value};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+
+pub(crate) fn rule_coverage(result: &Value, catalog: usize, selected: Option<usize>) -> Value {
+    let mut coverage = RuleCoverage::new(catalog, selected);
+    for row in array(result, "categoryResults")
+        .iter()
+        .flat_map(|c| array(c, "results"))
+    {
+        coverage.record(row);
+    }
+    coverage.finish()
+}
+
+pub(crate) struct RuleCoverage {
+    catalog: usize,
+    selected: Option<usize>,
+    ids: BTreeSet<String>,
+    reasons: BTreeMap<String, u64>,
+    measured: u64,
+    advisory: u64,
+}
+
+impl RuleCoverage {
+    pub(crate) fn new(catalog: usize, selected: Option<usize>) -> Self {
+        Self {
+            catalog,
+            selected,
+            ids: BTreeSet::new(),
+            reasons: BTreeMap::new(),
+            measured: 0,
+            advisory: 0,
+        }
+    }
+
+    pub(crate) fn record(&mut self, row: &Value) {
+        if self.selected.is_none() {
+            let id = s(row, "ruleId");
+            if !self.ids.contains(id) {
+                self.ids.insert(id.to_owned());
+            }
+        }
+        if row["status"] == "not-measured" || row["weight"] == 0 {
+            let reason = row["reason"].as_str().unwrap_or("unspecified");
+            if let Some(count) = self.reasons.get_mut(reason) {
+                *count += 1;
+            } else {
+                self.reasons.insert(reason.to_owned(), 1);
+            }
+        } else if row["advisory"] == true {
+            self.advisory += 1;
+        } else {
+            self.measured += 1;
+        }
+    }
+
+    pub(crate) fn finish(&self) -> Value {
+        json!({"catalogSize":self.catalog,"selectedRules":self.selected.unwrap_or(self.ids.len()),
+            "measuredResults":self.measured,"advisoryResults":self.advisory,
+            "notMeasuredResults":self.reasons.values().sum::<u64>(),"unmeasuredReasons":self.reasons,
+            "inferred":self.selected.is_none()})
+    }
+}
+
+#[derive(Default)]
+struct Fix {
+    severity: u8,
+    loss: f64,
+    urls: HashSet<usize>,
+    example: Option<Value>,
+}
+
+#[derive(Default)]
+struct CategorySummary {
+    has_non_advisory: bool,
+    weight: f64,
+    loss: f64,
+    fixes: BTreeMap<String, Fix>,
+}
+
+#[derive(Default)]
+pub(crate) struct ReportSummary {
+    categories: Vec<CategorySummary>,
+    urls: HashMap<String, usize>,
+}
+
+impl ReportSummary {
+    pub(crate) fn record(&mut self, category_index: usize, row: &Value, report_url: &str) {
+        self.record_optional_url(category_index, row, Some(report_url));
+    }
+
+    fn record_optional_url(
+        &mut self,
+        category_index: usize,
+        row: &Value,
+        report_url: Option<&str>,
+    ) {
+        if category_index >= self.categories.len() {
+            self.categories
+                .resize_with(category_index + 1, Default::default);
+        }
+        let category = &mut self.categories[category_index];
+        let advisory = row["advisory"] == true;
+        category.has_non_advisory |= !advisory;
+        if advisory || row["status"] == "not-measured" || row["weight"] == 0 {
+            return;
+        }
+        let weight = row["weight"].as_f64().unwrap_or(1.);
+        category.weight += weight;
+        let status = s(row, "status");
+        let points = match status {
+            "pass" => return,
+            "warn" => 50. * weight,
+            _ => 100. * weight,
+        };
+        category.loss += points;
+        if row["overridden"]["priority"] == "ignore" {
+            return;
+        }
+        let rule = s(row, "ruleId");
+        let fix = match category.fixes.get_mut(rule) {
+            Some(fix) => fix,
+            None => category.fixes.entry(rule.to_owned()).or_default(),
+        };
+        let rank = severity(status);
+        if fix.example.is_none() || rank < fix.severity {
+            fix.example = Some(row.clone());
+            fix.severity = rank;
+        }
+        fix.loss += points;
+        if let Some(url) = row["details"]["pageUrl"].as_str().or(report_url) {
+            let id = match self.urls.get(url) {
+                Some(&id) => id,
+                None => {
+                    let id = self.urls.len();
+                    self.urls.insert(url.to_owned(), id);
+                    id
+                }
+            };
+            fix.urls.insert(id);
+        }
+    }
+
+    pub(crate) fn finish(self, result: &Value, row_count: impl Fn(usize) -> usize) -> Value {
+        let categories = array(result, "categoryResults");
+        let scoring_version = n(&result["run"], "scoringVersion");
+        let weights = categories
+            .iter()
+            .enumerate()
+            .filter(|&(index, category)| {
+                if scoring_version >= crate::engine::SCORING_VERSION {
+                    return crate::engine::category_has_scored_results(category);
+                }
+                (row_count(index) == 0 && scoring_version < crate::engine::ADVISORY_SCORING_VERSION)
+                    || self
+                        .categories
+                        .get(index)
+                        .is_some_and(|c| c.has_non_advisory)
+            })
+            .map(|(_, category)| category_weight(s(category, "categoryId")))
+            .sum::<f64>();
+        let mut queue = Vec::new();
+        let mut losses = Vec::new();
+        for (category, summary) in categories.iter().zip(self.categories) {
+            let id = s(category, "categoryId");
+            let scale = if summary.weight > 0. && weights > 0. {
+                category_weight(id) / weights / summary.weight
+            } else {
+                0.
+            };
+            if summary.loss > 0. {
+                losses.push(json!({"categoryId":id,"categoryName":category_name(id),"estimatedPoints":round(summary.loss*scale)}));
+            }
+            for (rule, fix) in summary.fixes {
+                let row = fix.example.as_ref().expect("fix retains an example");
+                let rule_name = super::rule_metadata(&rule, "name");
+                let recommendation = [s(&row["details"], "recommendation"), s(&row["details"], "suggestion"), super::fix(&rule)]
+                    .into_iter()
+                    .find(|instruction| !instruction.trim().is_empty())
+                    .map(str::to_owned)
+                    .unwrap_or_else(|| format!("Resolve the condition described in the evidence and rerun the {rule_name} check."));
+                queue.push((
+                    fix.severity,
+                    fix.urls.len(),
+                    fix.loss * scale,
+                    json!({"ruleId":rule,"categoryId":id,"categoryName":category_name(id),
+                        "ruleName":rule_name,"status":row["status"],
+                        "affectedUrls":fix.urls.len(),"estimatedPoints":round(fix.loss*scale),
+                        "evidence":row["message"],"recommendation":recommendation}),
+                ));
+            }
+        }
+        queue.sort_by(|a, b| {
+            a.0.cmp(&b.0)
+                .then_with(|| b.1.cmp(&a.1))
+                .then_with(|| b.2.total_cmp(&a.2))
+                .then_with(|| s(&a.3, "ruleId").cmp(s(&b.3, "ruleId")))
+        });
+        losses.sort_by(|a, b| {
+            b["estimatedPoints"]
+                .as_f64()
+                .unwrap_or(0.)
+                .total_cmp(&a["estimatedPoints"].as_f64().unwrap_or(0.))
+        });
+        let focus: Vec<_> = ["eeat", "geo"].into_iter().map(|id| {
+            let selected = categories.iter().enumerate().find(|(_, c)| s(c, "categoryId") == id);
+            json!({"categoryId":id,"name":category_name(id),
+                "score":selected.map(|(_, c)| c).filter(|c| n(c,"passCount")+n(c,"warnCount")+n(c,"failCount")>0).map(|c| n(c,"score")),
+                "state":match selected {
+                    Some((_, c)) if n(c,"passCount")+n(c,"warnCount")+n(c,"failCount")>0 => "measured",
+                    Some((index, _)) if row_count(index) > 0 => "not-measured",
+                    _ => "not-selected",
+                }})
+        }).collect();
+        json!({"focusAreas":focus,
+            "fixQueue":queue.into_iter().map(|(_,_,_,row)|row).collect::<Vec<_>>(),
+            "lostPointsByCategory":losses,"scoreCapped":result["scoreCap"].is_object()})
+    }
+}
+
+fn round(points: f64) -> f64 {
+    (points * 100.).round() / 100.
+}
+
+pub(crate) fn prepare(result: &mut Value) {
+    if !result["categoryResults"].is_array() {
+        return;
+    }
+    if !result["ruleCoverage"].is_object() {
+        result["ruleCoverage"] = rule_coverage(result, crate::engine::registry().len(), None);
+    }
+    if result["coverage"]["detail"] == "aggregated" && result["reportSummary"].is_object() {
+        return;
+    }
+    let categories = array(result, "categoryResults");
+    let mut summary = ReportSummary::default();
+    for (index, category) in categories.iter().enumerate() {
+        for row in array(category, "results") {
+            summary.record_optional_url(index, row, result["url"].as_str());
+        }
+    }
+    result["reportSummary"] =
+        summary.finish(result, |index| array(&categories[index], "results").len());
+}
+
+pub(super) fn coverage_lines(result: &Value) -> Vec<String> {
+    let coverage = &result["ruleCoverage"];
+    let mut lines = vec![format!(
+        "{} catalog rules · {} selected · {} measured results · {} advisory results · {} not measured",
+        n(coverage,"catalogSize"), n(coverage,"selectedRules"), n(coverage,"measuredResults"),
+        n(coverage,"advisoryResults"), n(coverage,"notMeasuredResults")
+    )];
+    if coverage["inferred"] == true {
+        lines.push("Recorded results are used to infer rule selection for this report.".into());
+    }
+    if let Some(reasons) = coverage["unmeasuredReasons"].as_object() {
+        lines.extend(
+            reasons
+                .iter()
+                .map(|(reason, count)| format!("{reason}: {count}")),
+        );
+    }
+    lines
+}
+
+pub(super) fn aeo_lines(result: &Value) -> Vec<String> {
+    let aeo = &result["extras"]["aeo"];
+    if !aeo.is_object() {
+        return vec![];
+    }
+    let mut lines = vec![
+        format!("Question: {}", s(aeo, "question")),
+        format!("Page: {}", s(aeo, "pageUrl")),
+    ];
+    lines.push(format!(
+        "Assessment: {}",
+        match s(aeo, "state") {
+            "answer-found" => "Answer passage found",
+            "unavailable" => "Unavailable",
+            _ => "Inconclusive",
+        }
+    ));
+    for (label, field) in [
+        ("Evidence URL", "evidenceUrl"),
+        ("Passage", "passage"),
+        ("Reason", "reason"),
+        ("Method", "method"),
+    ] {
+        if let Some(text) = aeo[field].as_str() {
+            lines.push(format!("{label}: {text}"));
+        }
+    }
+    let missing: Vec<_> = array(aeo, "missing")
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    if !missing.is_empty() {
+        lines.push(format!("Missing terms: {}", missing.join(", ")));
+    }
+    lines.extend(
+        array(aeo, "sources")
+            .iter()
+            .map(|row| format!("Supporting link: {} — {}", s(row, "label"), s(row, "url"))),
+    );
+    lines
+}
+
+pub(super) fn sections(result: &Value, limit: usize) -> Vec<(&'static str, Vec<String>)> {
+    let summary = &result["reportSummary"];
+    let focus = array(summary, "focusAreas")
+        .iter()
+        .map(|area| {
+            let state = match s(area, "state") {
+                "measured" => format!("{}/100", n(area, "score")),
+                "not-measured" => "Not measured".into(),
+                _ => "Not selected".into(),
+            };
+            format!("{} · {state}", s(area, "name"))
+        })
+        .collect();
+    let mut queue = vec!["Ordered by severity, affected URLs, then estimated score impact.".into()];
+    if summary["scoreCapped"] == true {
+        queue.push(format!(
+            "A score cap is active at {}/100. Other fixes may raise the uncapped score without changing the displayed score. {}",
+            n(result, "overallScore"), s(&result["scoreCap"]["caps"][0], "reason")
+        ));
+    }
+    let fixes = array(summary, "fixQueue");
+    for (index, row) in fixes.iter().take(limit).enumerate() {
+        queue.push(format!(
+            "{}. {} · {} · {} affected URLs · {} estimated points",
+            index + 1,
+            s(row, "ruleName"),
+            if row["status"] == "fail" {
+                "Failed"
+            } else {
+                "Warning"
+            },
+            n(row, "affectedUrls"),
+            row["estimatedPoints"]
+        ));
+    }
+    if fixes.len() > limit {
+        queue.push(format!(
+            "{} more fixes in the full report.",
+            fixes.len() - limit
+        ));
+    }
+    let mut result_sections = vec![
+        ("Rule coverage", coverage_lines(result)),
+        ("Audit focus", focus),
+    ];
+    let aeo = aeo_lines(result);
+    if !aeo.is_empty() {
+        result_sections.push(("Local answer check (AEO)", aeo));
+    }
+    result_sections.extend([
+        ("Fix queue", queue),
+        (
+            "Estimated points lost by category",
+            array(summary, "lostPointsByCategory")
+                .iter()
+                .map(|row| {
+                    format!(
+                        "{} · {} points",
+                        s(row, "categoryName"),
+                        row["estimatedPoints"]
+                    )
+                })
+                .collect(),
+        ),
+    ]);
+    result_sections
+}
+
+pub(super) fn evidence_lines(details: &Value) -> Vec<String> {
+    let mut lines = Vec::new();
+    if details["pageType"].is_null() && details["access"].is_null() && details["direct"].is_null() {
+        return lines;
+    }
+    if let Some(url) = details["pageUrl"].as_str() {
+        lines.push(format!("Page URL: {url}"));
+    }
+    for (key, label) in [
+        ("pageType", "Page type"),
+        ("manualReview", "Manual review"),
+        ("credentialEvidence", "Credentials"),
+        ("googleSearchAiControl", "Google Search AI control"),
+    ] {
+        if let Some(value) = details[key].as_str() {
+            lines.push(format!("{label}: {value}"));
+        }
+    }
+    for signal in array(details, "signals") {
+        if let Some(text) = signal.as_str() {
+            lines.push(text.into());
+        }
+        if let (Some(kind), Some(value)) = (signal["type"].as_str(), signal["value"].as_str()) {
+            lines.push(format!("{kind}: {value}"));
+        }
+    }
+    for source in array(details, "sources") {
+        lines.push(format!(
+            "Source: {} — {}",
+            s(source, "label"),
+            s(source, "url")
+        ));
+    }
+    for bot in array(details, "access") {
+        lines.push(format!(
+            "{} / {} ({}) · {} · {}",
+            s(bot, "provider"),
+            s(bot, "token"),
+            s(bot, "purpose"),
+            s(bot, "state"),
+            bot["directive"].as_str().unwrap_or("No matching directive")
+        ));
+    }
+    if let Some(state) = details["direct"]["state"].as_str() {
+        lines.push(format!("Direct /llms.txt · {state}"));
+        for reference in array(details, "references") {
+            lines.push(format!(
+                "{} · {}",
+                s(reference, "reference"),
+                s(reference, "state")
+            ));
+        }
+    }
+    lines
+}
+
+pub(super) fn focus_evidence(result: &Value, limit: usize) -> Vec<String> {
+    let mut evidence = Vec::new();
+    let mut shown = 0;
+    for category in array(result, "categoryResults") {
+        if !matches!(s(category, "categoryId"), "eeat" | "geo") {
+            continue;
+        }
+        for row in array(category, "results") {
+            let lines = evidence_lines(&row["details"]);
+            if !lines.is_empty() {
+                if shown == limit {
+                    return evidence;
+                }
+                shown += 1;
+                evidence.push(format!(
+                    "{} · {} · {}",
+                    s(row, "ruleId"),
+                    s(row, "status"),
+                    s(row, "message")
+                ));
+                evidence.extend(lines);
+            }
+        }
+    }
+    evidence
+}
+
+pub(super) fn brief_text(result: &Value, row: &Value, pages: &[&Value]) -> String {
+    let mut lines = vec![
+        format!("{} ({})", s(row, "ruleName"), s(row, "ruleId")),
+        format!(
+            "Finding: {} · {} affected URLs · {} estimated points",
+            s(row, "status"),
+            n(row, "affectedUrls"),
+            row["estimatedPoints"]
+        ),
+        format!("Evidence: {}", s(row, "evidence")),
+        format!("Suggested fix: {}", s(row, "recommendation")),
+        "Affected URLs and evidence".into(),
+    ];
+    for page in pages {
+        let url = page["details"]["pageUrl"]
+            .as_str()
+            .unwrap_or_else(|| s(result, "url"));
+        lines.push(format!("- {url} — {}", s(page, "message")));
+        lines.extend(
+            evidence_lines(&page["details"])
+                .into_iter()
+                .map(|line| format!("  {line}")),
+        );
+    }
+    lines.join("\n")
+}

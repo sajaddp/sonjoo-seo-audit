@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Support Sonjoo</title>
+  <link rel="icon" href="/images/sonjoo-mark.png" type="image/png" sizes="160x160">
+  <script src="/theme.js"></script>
+  <link rel="stylesheet" href="/ui.css">
+  <script src="/support.js" defer></script>
+</head>
+<body class="reading-space">
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="topbar bg-surface">
+    <div class="shell bar">
+      <a class="brand" href="/"><img class="mark" src="/images/sonjoo-mark.png" alt="" width="40" height="40"><span class="brand-label">Sonjoo <small>Free SEO Audit</small></span></a>
+      <nav aria-label="Main navigation">
+        <a href="/run">New audit</a>
+        <a href="/history">Reports</a>
+        <a href="/donate" aria-current="page">Donate</a>
+      </nav>
+      <div class="header-tools">
+        <details class="theme-control" hidden>
+          <summary class="theme-trigger" aria-label="Color theme: System">
+            <svg width="18" height="18" aria-hidden="true"><use href="/images/theme-icons.svg#system"></use></svg>
+          </summary>
+          <fieldset class="theme-options" id="theme-preference" aria-label="Color theme">
+            <label class="theme-option">
+              <input type="radio" name="color-theme" value="system" aria-label="System theme" checked>
+              <svg width="18" height="18" aria-hidden="true"><use href="/images/theme-icons.svg#system"></use></svg>
+              System
+            </label>
+            <label class="theme-option">
+              <input type="radio" name="color-theme" value="light" aria-label="Light theme">
+              <svg width="18" height="18" aria-hidden="true"><use href="/images/theme-icons.svg#light"></use></svg>
+              Light
+            </label>
+            <label class="theme-option">
+              <input type="radio" name="color-theme" value="dark" aria-label="Dark theme">
+              <svg width="18" height="18" aria-hidden="true"><use href="/images/theme-icons.svg#dark"></use></svg>
+              Dark
+            </label>
+          </fieldset>
+        </details>
+        <a class="github-link" href="https://github.com/sajaddp/sonjoo-seo-audit" aria-label="Sonjoo on GitHub" title="Sonjoo on GitHub">
+          <img src="/images/github-mark.svg" alt="" width="20" height="20">
+        </a>
+      </div>
+    </div>
+  </header>
+  <main class="shell" id="main" tabindex="-1">
+    <header class="sheet-heading donate-heading">
+      <div>
+        <h1>Support <span>Sonjoo</span></h1>
+        <p>Sonjoo is free for everyone and open source under the MIT License. Donations are always optional.</p>
+      </div>
+      <img class="sheet-art" src="/images/support-whiteboard.webp" width="300" height="160" alt="">
+    </header>
+    <section class="transfer-panel" aria-labelledby="manual-transfer-title">
+      <h2 id="manual-transfer-title">Send from your wallet</h2>
+      <p>Choose <strong>USDT on Ethereum Mainnet (ERC-20)</strong> in your wallet. Paste the recipient address, enter your amount, and confirm the transfer. The network fee is paid separately in ETH.</p>
+      <p>If Sonjoo saved you time, consider giving <strong>{{suggested_usdt}} USDT</strong> toward the next improvement. Even 1 USDT matters.</p>
+      <div class="donation-address">
+        <span class="field-label">Recipient wallet</span>
+        <div class="actions"><code id="recipient">{{donation_wallet}}</code><button id="copy-wallet" type="button" hidden>Copy address</button></div>
+        <p id="copy-status" class="donation-status" role="status"></p>
+      </div>
+      <details class="donation-token">
+        <summary>USDT token contract</summary>
+        <p>Verify the token in your wallet using its Ethereum Mainnet contract.</p>
+        <code>{{usdt_contract}}</code>
+      </details>
+    </section>
+  </main>
+  <footer class="shell">
+    <a href="/license">MIT License</a>
+    <a href="https://sajaddehshiri.ir/">Created by Sajad Dehshiri</a>
+  </footer>
+</body>
+</html>

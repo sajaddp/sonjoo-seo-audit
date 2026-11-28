@@ -1,0 +1,1666 @@
+mod network_support;
+use network_support::{Response, Server};
+use sonjoo::{
+    context::{parse_retry_after, Fetcher, RequestOptions, StatusCache, TransportOptions},
+    crawler::{self, CrawlOptions, RobotsMatcher},
+    sitemap,
+    url_filter::UrlFilterOptions,
+};
+use std::{
+    collections::HashMap,
+    io::Write,
+    sync::{
+        atomic::{AtomicBool, AtomicUsize, Ordering},
+        Arc, Mutex,
+    },
+    time::{Duration, Instant},
+};
+use url::Url;
+fn fetcher(server: &Server) -> Fetcher {
+    Fetcher::new(&Url::parse(&server.base).unwrap(), 1000).with_options(TransportOptions {
+        timeout_ms: 1000,
+        backoff_base_ms: 5,
+        max_retry_after_ms: 100,
+        ..Default::default()
+    })
+}
+fn crawl_options() -> CrawlOptions {
+    CrawlOptions {
+        max_pages: 30,
+        concurrency: 3,
+        timeout_ms: 1000,
+        backoff_base_ms: 5,
+        max_retry_after_ms: 100,
+        ..Default::default()
+    }
+}
+fn crawl(site: &Server, options: CrawlOptions) -> crawler::CrawlOutcome {
+    crawler::crawl(
+        &site.url("/"),
+        &options,
+        fetcher(site),
+        Arc::new(AtomicBool::new(false)),
+        |_| {},
+    )
+    .unwrap()
+}
+fn network_oracle() -> serde_json::Value {
+    let value: serde_json::Value =
+        serde_json::from_str(include_str!("fixtures/network-reference.json")).unwrap();
+    value
+}
+fn oracle_response(route: &serde_json::Value, request: &network_support::Request) -> Response {
+    let status = if request.method == "HEAD" {
+        route["headStatus"].as_u64()
+    } else {
+        None
+    }
+    .or_else(|| route["status"].as_u64())
+    .unwrap_or(200) as u16;
+    let mut response = Response::new(status, route["body"].as_str().unwrap_or(""));
+    for (k, v) in route["headers"].as_object().into_iter().flatten() {
+        response = response.header(k, v.as_str().unwrap());
+    }
+    response
+}
+fn normalize_oracle(value: &serde_json::Value, server: &Server) -> serde_json::Value {
+    serde_json::from_str(&value.to_string().replace(&server.base, "BASE").replace(
+        Url::parse(&server.base).unwrap().authority(),
+        "BASE_AUTHORITY",
+    ))
+    .unwrap()
+}
+fn request_sequence(server: &Server) -> serde_json::Value {
+    serde_json::json!(server
+        .requests
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|(r, _)| format!("{} {}", r.method, r.path))
+        .collect::<Vec<_>>())
+}
+#[test]
+fn retry_after_parses_seconds_dates_and_invalid_values() {
+    assert_eq!(parse_retry_after(Some("1.5"), 0), Some(1500));
+    assert_eq!(
+        parse_retry_after(Some("Wed, 21 Oct 2015 07:28:00 GMT"), 1445412479000),
+        Some(1000)
+    );
+    assert_eq!(parse_retry_after(Some("soon"), 0), None);
+    assert_eq!(parse_retry_after(None, 0), None);
+    for invalid in ["-1", "+1", "1."] {
+        assert_eq!(parse_retry_after(Some(invalid), 1445412479000), None);
+    }
+}
+#[test]
+fn status_retries_head_get_four_times_and_does_not_call_refusal_broken() {
+    let site = Server::new(|_| Response::new(429, "").header("Retry-After", "0"));
+    let f = fetcher(&site);
+    assert_eq!(f.fetch_status(&site.url("/busy")).unwrap().status, 429);
+    assert_eq!(site.count("/busy"), 8);
+    assert_eq!(f.request_count(), 8);
+    assert_eq!(f.fetch_status(&site.url("/busy#part")).unwrap().status, 429);
+    assert_eq!(site.count("/busy"), 8);
+}
+#[test]
+fn pending_request_memo_is_shared_by_concurrent_callers() {
+    let site = Server::new(|_| {
+        std::thread::sleep(Duration::from_millis(30));
+        Response::new(200, "OK")
+    });
+    let f = fetcher(&site);
+    std::thread::scope(|scope| {
+        let handles = (0..20)
+            .map(|_| {
+                let f = f.clone();
+                let url = site.url("/same");
+                scope.spawn(move || f.fetch_status(&url).unwrap().status)
+            })
+            .collect::<Vec<_>>();
+        for h in handles {
+            assert_eq!(h.join().unwrap(), 200)
+        }
+    });
+    assert_eq!(site.count("/same"), 1);
+}
+#[test]
+fn per_host_and_global_limits_apply_to_actual_http_connections() {
+    let active = Arc::new(AtomicUsize::new(0));
+    let peak = Arc::new(AtomicUsize::new(0));
+    let site = Server::new({
+        let active = active.clone();
+        let peak = peak.clone();
+        move |_| {
+            let count = active.fetch_add(1, Ordering::SeqCst) + 1;
+            peak.fetch_max(count, Ordering::SeqCst);
+            std::thread::sleep(Duration::from_millis(30));
+            active.fetch_sub(1, Ordering::SeqCst);
+            Response::new(200, "")
+        }
+    });
+    let f = fetcher(&site).with_options(TransportOptions {
+        concurrency: 10,
+        per_host_concurrency: 2,
+        ..Default::default()
+    });
+    std::thread::scope(|scope| {
+        for n in 0..8 {
+            let f = f.clone();
+            let url = site.url(&format!("/{n}"));
+            scope.spawn(move || f.fetch_status(&url).unwrap());
+        }
+    });
+    assert_eq!(peak.load(Ordering::SeqCst), 2);
+}
+#[test]
+fn global_limit_bounds_actual_requests_across_distinct_host_authorities() {
+    let active = Arc::new(AtomicUsize::new(0));
+    let peak = Arc::new(AtomicUsize::new(0));
+    let sites = (0..3)
+        .map(|_| {
+            let active = active.clone();
+            let peak = peak.clone();
+            Server::new(move |_| {
+                let count = active.fetch_add(1, Ordering::SeqCst) + 1;
+                peak.fetch_max(count, Ordering::SeqCst);
+                std::thread::sleep(Duration::from_millis(30));
+                active.fetch_sub(1, Ordering::SeqCst);
+                Response::new(200, "")
+            })
+        })
+        .collect::<Vec<_>>();
+    let f = fetcher(&sites[0]).with_options(TransportOptions {
+        concurrency: 2,
+        per_host_concurrency: 3,
+        ..Default::default()
+    });
+    std::thread::scope(|scope| {
+        for (host, site) in sites.iter().enumerate() {
+            for n in 0..3 {
+                let f = f.clone();
+                let url = site.url(&format!("/{host}-{n}"));
+                scope.spawn(move || f.fetch_status(&url).unwrap());
+            }
+        }
+    });
+    assert_eq!(peak.load(Ordering::SeqCst), 2);
+}
+#[test]
+fn long_paused_host_does_not_hold_global_slot_and_cancel_is_responsive() {
+    let busy = Server::new(|_| Response::new(429, "").header("Retry-After", "60"));
+    let okay = Server::new(|_| Response::new(200, "OK"));
+    let cancel = Arc::new(AtomicBool::new(false));
+    let f = fetcher(&busy)
+        .with_cancel(cancel.clone())
+        .with_options(TransportOptions {
+            concurrency: 1,
+            per_host_concurrency: 2,
+            ..Default::default()
+        });
+    std::thread::scope(|scope| {
+        let worker = {
+            let f = f.clone();
+            let url = busy.url("/busy");
+            scope.spawn(move || f.fetch_status(&url))
+        };
+        let until = Instant::now() + Duration::from_secs(2);
+        while busy.count("/busy") < 2 {
+            assert!(Instant::now() < until);
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        let start = Instant::now();
+        assert_eq!(f.fetch_status(&okay.url("/ok")).unwrap().status, 200);
+        assert!(start.elapsed() < Duration::from_secs(1));
+        cancel.store(true, Ordering::Relaxed);
+        let start = Instant::now();
+        assert!(worker
+            .join()
+            .unwrap()
+            .unwrap_err()
+            .to_string()
+            .contains("aborted"));
+        assert!(start.elapsed() < Duration::from_millis(250));
+    });
+}
+#[test]
+fn caller_budget_does_not_cancel_run_or_keep_abandoned_memo() {
+    let hits = Arc::new(AtomicUsize::new(0));
+    let site = Server::new({
+        let hits = hits.clone();
+        move |_| {
+            if hits.fetch_add(1, Ordering::SeqCst) == 0 {
+                std::thread::sleep(Duration::from_millis(150));
+            }
+            Response::new(200, "")
+        }
+    });
+    let f = fetcher(&site);
+    let error = f
+        .fetch_status_with_deadline(
+            &site.url("/slow"),
+            Some(Instant::now() + Duration::from_millis(30)),
+        )
+        .unwrap_err();
+    assert!(error.to_string().contains("abandoned"), "{error}");
+    assert!(!f.cancelled());
+    assert_eq!(f.fetch_status(&site.url("/slow")).unwrap().status, 200);
+    assert!(site.count("/slow") >= 2);
+}
+#[test]
+fn abandoned_get_confirmation_cannot_reuse_or_cache_the_head_error_status() {
+    let gets = Arc::new(AtomicUsize::new(0));
+    let site = Server::new({
+        let gets = gets.clone();
+        move |r| {
+            if r.method == "HEAD" {
+                Response::new(404, "")
+            } else {
+                if gets.fetch_add(1, Ordering::SeqCst) == 0 {
+                    std::thread::sleep(Duration::from_millis(250));
+                }
+                Response::new(200, "")
+            }
+        }
+    });
+    let f = fetcher(&site);
+    let error = f
+        .fetch_status_with_deadline(
+            &site.url("/target"),
+            Some(Instant::now() + Duration::from_millis(100)),
+        )
+        .unwrap_err();
+    assert!(error.to_string().starts_with("abandoned:"));
+    assert_eq!(gets.load(Ordering::SeqCst), 1);
+    assert_eq!(f.fetch_status(&site.url("/target")).unwrap().status, 200);
+    assert_eq!(gets.load(Ordering::SeqCst), 2);
+}
+#[test]
+fn browser_private_origins_and_strict_mode_block_before_request() {
+    let site = Server::new(|_| Response::html("site"));
+    let sentinel = Server::new(|_| Response::html("sentinel"));
+    let f = fetcher(&site);
+    assert!(f
+        .fetch_browser(&sentinel.url("/private"), "GET", &[])
+        .is_err());
+    let alias = sentinel.url("/alias").replace("127.0.0.1", "localhost");
+    assert!(f.fetch_browser(&alias, "GET", &[]).is_err());
+    assert_eq!(sentinel.requests.lock().unwrap().len(), 0);
+    assert_eq!(
+        f.fetch_browser(&site.url("/allowed"), "GET", &[])
+            .unwrap()
+            .status,
+        200
+    );
+    let strict = f.clone().with_network_mode("strict", vec![]);
+    assert!(strict
+        .fetch_browser(&site.url("/blocked"), "GET", &[])
+        .is_err());
+    assert_eq!(site.count("/blocked"), 0);
+    let allowed = Url::parse(&sentinel.base).unwrap().authority().to_owned();
+    assert_eq!(
+        f.clone()
+            .with_network_mode("strict", vec![allowed])
+            .fetch_browser(&sentinel.url("/explicit"), "GET", &[])
+            .unwrap()
+            .status,
+        200
+    );
+    assert_eq!(
+        f.with_network_mode("open", vec![])
+            .fetch_browser(&sentinel.url("/open"), "GET", &[])
+            .unwrap()
+            .status,
+        200
+    );
+}
+#[test]
+fn browser_post_body_stays_guarded_and_unmodified() {
+    let site = Server::new(|r| {
+        assert_eq!(r.method, "POST");
+        assert_eq!(r.body, b"{\"query\":\"real request\"}");
+        assert_eq!(
+            r.headers.get("cookie").map(String::as_str),
+            Some("session=actual")
+        );
+        assert!(!r.headers.contains_key("proxy-authorization"));
+        Response::new(201, "accepted")
+    });
+    let result = fetcher(&site)
+        .request(
+            &site.url("/api"),
+            RequestOptions {
+                method: "POST".into(),
+                headers: vec![
+                    ("Cookie".into(), "session=actual".into()),
+                    ("Proxy-Authorization".into(), "secret".into()),
+                ],
+                body: Some(b"{\"query\":\"real request\"}".to_vec()),
+                private_origin: Some(Url::parse(&site.base).unwrap()),
+                follow_redirects: false,
+                retry_rate_limits: false,
+                memoize: false,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    assert_eq!(result.status, 201);
+    assert_eq!(result.bytes, b"accepted");
+}
+#[test]
+fn robots_product_token_longest_path_and_delay_match_reference() {
+    let robots=RobotsMatcher::new("User-agent: *\nDisallow: /\nUser-agent: Sonjoo\nDisallow: /private\nAllow: /private/open$\nCrawl-delay: 0.25\nUser-agent: bot\nDisallow: /wrong\n","SonjooBot/3.0 (+https://example.com)");
+    assert!(robots.is_allowed("https://example.com/"));
+    assert!(!robots.is_allowed("https://example.com/private"));
+    assert!(robots.is_allowed("https://example.com/private/open"));
+    assert!(!robots.is_allowed("https://example.com/private/open?x=1"));
+    assert_eq!(robots.crawl_delay_seconds, Some(0.25));
+    assert_eq!(
+        robots.explain("https://example.com/private").1.as_deref(),
+        Some("/private")
+    );
+}
+#[test]
+fn crawl_normalizes_filters_nofollow_and_canonical_discovery() {
+    let site = Server::new(|r| {
+        match r.path.as_str(){"/robots.txt"=>Response::new(200,"User-agent: *\nDisallow: /blocked\n"),"/"=>Response::html("<link rel='canonical' href='/canonical'><a href='/a?z=2&utm_source=x&a=1'>A</a><a href='/blocked'>No</a><a href='/nofollow' rel='nofollow'>No</a><a href='/excluded/x'>No</a><a href='/file.pdf'>PDF</a>"),_=>Response::html("leaf")}
+    });
+    let outcome = crawl(
+        &site,
+        CrawlOptions {
+            concurrency: 1,
+            filter: UrlFilterOptions {
+                exclude: vec!["/excluded/**".into()],
+                ..Default::default()
+            },
+            ..crawl_options()
+        },
+    );
+    assert_eq!(outcome.pages.len(), 3);
+    assert_eq!(site.count("/a?a=1&z=2"), 1);
+    for path in ["/blocked", "/nofollow", "/excluded/x", "/file.pdf"] {
+        assert_eq!(site.count(path), 0);
+    }
+    assert_eq!(outcome.depth_by_url[&site.url("/canonical")], 0);
+    assert_eq!(outcome.depth_by_url[&site.url("/a?a=1&z=2")], 1);
+    assert_eq!(
+        outcome.discovery_sources[&site.url("/nofollow")],
+        vec!["link"]
+    );
+}
+#[test]
+fn crawl_uses_the_redirect_destination_for_links_and_keeps_it_on_resume() {
+    let destination = Server::new(|r| match r.path.as_str() {
+        "/robots.txt" => Response::new(200, "User-agent: *\nDisallow: /nested/blocked"),
+        "/nested/" => Response::html(
+            "<link rel='canonical' href='canonical'><a href='child/'>Child</a> \
+             <a href='blocked'>Blocked</a><img src='photo.png'>",
+        ),
+        "/nested/child/" | "/nested/canonical" => Response::html("<title>Leaf</title>"),
+        _ => Response::new(404, ""),
+    });
+    let target = destination
+        .url("/nested/")
+        .replace("127.0.0.1", "localhost");
+    let entry = Server::new({
+        let target = target.clone();
+        move |r| match r.path.as_str() {
+            "/go" => Response::new(302, "").header("Location", &target),
+            "/robots.txt" => Response::new(200, "User-agent: *\nDisallow: /nested/child"),
+            _ => Response::new(404, ""),
+        }
+    });
+    let entry_url = entry.url("/go");
+    let fetcher = fetcher(&entry);
+    fetcher.pin_entry_redirects(&entry_url).unwrap();
+    let run = |options: CrawlOptions| {
+        crawler::crawl(
+            &entry_url,
+            &options,
+            fetcher.clone(),
+            Arc::new(AtomicBool::new(false)),
+            |_| {},
+        )
+        .unwrap()
+    };
+    let first = run(CrawlOptions {
+        max_pages: 1,
+        ..crawl_options()
+    });
+    assert_eq!(first.pages[0].document_url().as_str(), target);
+    assert_eq!(first.pages[0].images[0].src, format!("{target}photo.png"));
+    let resumed = run(CrawlOptions {
+        resume: Some(first.snapshot),
+        ..crawl_options()
+    });
+    assert_eq!(resumed.pages.len(), 3);
+    assert_eq!(resumed.depth_by_url[&format!("{target}child/")], 1);
+    assert_eq!(resumed.depth_by_url[&format!("{target}canonical")], 0);
+    assert_eq!(destination.count("/nested/child/"), 1);
+    assert_eq!(destination.count("/nested/child"), 0);
+    assert_eq!(destination.count("/nested/canonical"), 1);
+    assert_eq!(destination.count("/nested/blocked"), 0);
+    assert_eq!(entry.count("/child"), 0);
+}
+
+#[test]
+fn canonical_checks_use_observed_http_evidence_without_an_html_body() {
+    use serde_json::json;
+    use sonjoo::{
+        config,
+        engine::{audit_configured, AuditOptions},
+    };
+
+    for (robots_status, expected_status) in [(404, "pass"), (503, "not-measured")] {
+        let site = Server::new(move |request| {
+            match request.path.as_str() {
+            "/" => Response::html(
+                "<title>Entry</title><link rel='canonical' href='/target'><a href='/target'>Target</a>",
+            ),
+            "/target" => Response::html("").header("X-Robots-Tag", "noindex"),
+            "/robots.txt" => Response::new(robots_status, ""),
+            _ => Response::new(404, ""),
+        }
+        });
+        let entry = site.url("/");
+        let target = site.url("/target");
+        let config = config::merge_configs(
+            &config::default_config(),
+            &json!({
+                "rules": {"enable": ["crawl-canonical-to-disallowed", "crawl-canonical-to-noindex"]},
+                "crawler": {"delay_ms": 0, "per_host_delay_ms": 0},
+            }),
+        );
+        let report = audit_configured(
+            &AuditOptions {
+                url: entry.clone(),
+                crawl: true,
+                max_pages: 2,
+                save: false,
+                ..Default::default()
+            },
+            &config,
+            Arc::new(AtomicBool::new(false)),
+            |_| {},
+        )
+        .unwrap();
+        let categories = report["categoryResults"].as_array().unwrap();
+        let finding = |id: &str| {
+            categories
+                .iter()
+                .flat_map(|category| category["results"].as_array().unwrap())
+                .find(|row| row["ruleId"] == id && row["details"]["pageUrl"] == entry)
+                .unwrap()
+        };
+        let robots = finding("crawl-canonical-to-disallowed");
+        assert_eq!(
+            robots["status"], expected_status,
+            "robots.txt HTTP {robots_status}"
+        );
+        assert_eq!(robots["details"]["canonical"], target);
+        if robots_status == 503 {
+            assert_eq!(robots["reason"], "could-not-verify");
+        }
+        let noindex = finding("crawl-canonical-to-noindex");
+        assert_eq!(noindex["status"], "fail");
+        assert_eq!(noindex["details"]["canonical"], target);
+        assert_eq!(site.count("/target"), 1);
+    }
+}
+
+#[test]
+fn noindex_scope_resets_between_http_header_fields_and_survives_replay() {
+    use serde_json::json;
+    use sonjoo::{config, crawl_store, engine};
+
+    let site = Server::new(|request| {
+        let html = concat!(
+            "<title>Localized article</title><link rel='alternate' hreflang='en' href='/'>",
+            "<main><p>The community library publishes its opening hours, contact information, ",
+            "membership details, and a guide to borrowing books in several languages for readers.</p></main>"
+        );
+        match request.path.as_str() {
+            "/" => Response::html(html)
+                .header("X-Robots-Tag", "otherbot: nofollow")
+                .header("X-Robots-Tag", "noindex"),
+            "/scoped" => Response::html(html).header("X-Robots-Tag", "otherbot: nofollow, noindex"),
+            "/global" => Response::html(html).header("X-Robots-Tag", "nofollow, noindex"),
+            "/google" => Response::html(html)
+                .header("X-Robots-Tag", "otherbot: nofollow")
+                .header("X-Robots-Tag", "Googlebot: noindex"),
+            _ => Response::new(404, ""),
+        }
+    });
+    let config = config::merge_configs(
+        &config::default_config(),
+        &json!({
+            "rules": {"enable": ["core-title-present", "i18n-hreflang-to-noindex"]},
+            "crawler": {"delay_ms": 0, "per_host_delay_ms": 0},
+        }),
+    );
+    let check = |report: &serde_json::Value, source: Option<&str>, label: &str| {
+        let finding = report["categoryResults"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|category| category["results"].as_array().unwrap())
+            .find(|row| row["ruleId"] == "i18n-hreflang-to-noindex")
+            .unwrap();
+        assert_eq!(
+            finding["status"],
+            if source.is_some() { "fail" } else { "pass" },
+            "{label}"
+        );
+        assert_eq!(
+            finding["details"]["noindexSource"],
+            json!(source),
+            "{label}"
+        );
+        if source.is_some() {
+            assert_eq!(report["scoreCap"]["caps"][0]["id"], "noindex", "{label}");
+            assert_eq!(report["overallScore"], 20, "{label}");
+        } else {
+            assert!(report["scoreCap"].is_null(), "{label}");
+            assert_eq!(report["overallScore"], 100, "{label}");
+        }
+    };
+
+    for (route, source) in [
+        ("/", Some("X-Robots-Tag: noindex")),
+        ("/scoped", None),
+        ("/global", Some("X-Robots-Tag: nofollow, noindex")),
+        ("/google", Some("X-Robots-Tag: Googlebot: noindex")),
+    ] {
+        let options = engine::AuditOptions {
+            url: site.url(route),
+            save: false,
+            ..Default::default()
+        };
+        let report = engine::audit_configured(&options, &config, Arc::default(), |_| {}).unwrap();
+        check(&report, source, route);
+    }
+
+    let options = engine::AuditOptions {
+        url: site.url("/"),
+        crawl: true,
+        max_pages: 1,
+        save: false,
+        ..Default::default()
+    };
+    let collected =
+        engine::collect_pages_configured(&options, &config, Arc::default(), |_| {}).unwrap();
+    let snapshot = serde_json::to_vec(collected.crawl_snapshot.as_ref().unwrap()).unwrap();
+    let (_, replayed) =
+        crawl_store::load_value(&serde_json::from_slice(&snapshot).unwrap()).unwrap();
+    let report =
+        engine::analyze_contexts_configured(&options, &config, replayed, Arc::default(), |_| {})
+            .unwrap();
+    check(&report, Some("X-Robots-Tag: noindex"), "snapshot replay");
+}
+
+#[test]
+fn audit_reports_live_crawl_counts_and_retry_events_separately() {
+    use sonjoo::engine::{self, AuditOptions};
+
+    let child_attempts = AtomicUsize::new(0);
+    let site = Server::new(move |request| match request.path.as_str() {
+        "/" => Response::html("<a href='/child'>Child</a>"),
+        "/child" if child_attempts.fetch_add(1, Ordering::SeqCst) == 0 => {
+            Response::new(429, "").header("Retry-After", "0")
+        }
+        "/child" => Response::html("<title>Child</title>"),
+        _ => Response::new(404, ""),
+    });
+    let mut updates = Vec::new();
+    engine::audit(
+        &AuditOptions {
+            url: site.url("/"),
+            crawl: true,
+            max_pages: 2,
+            categories: vec!["core".into()],
+            ..Default::default()
+        },
+        Arc::new(AtomicBool::new(false)),
+        |update| updates.push(update),
+    )
+    .unwrap();
+    let retry = updates
+        .iter()
+        .find(|update| update["crawlEvent"]["event"] == "waiting")
+        .unwrap();
+    assert_eq!(retry["crawlEvent"]["status"], 429);
+    assert!(retry.get("status").is_none());
+    assert!(updates.iter().any(|update| update["crawl"]["crawled"] == 2));
+    let auditing = updates
+        .iter()
+        .find(|update| update["phase"] == "auditing")
+        .unwrap();
+    assert_eq!(auditing["pages"]["completed"], 0);
+    assert_eq!(auditing["pages"]["total"], 2);
+}
+
+#[test]
+fn list_audits_measure_only_successful_html_and_keep_excluded_urls_in_the_inventory() {
+    use sonjoo::engine::{self, AuditOptions};
+
+    let site = Server::new(|request| match request.path.as_str() {
+        "/guide" => {
+            Response::html("<title>Guide</title><h1>Guide</h1><a href='/missing'>Missing</a>")
+        }
+        "/file" => Response::new(200, "<a href='/guide'>File link</a>")
+            .header("Content-Type", "text/plain"),
+        "/redirect" => Response::new(302, "Follow").header("Location", "/file"),
+        _ => Response::new(404, "<title>Missing</title><a href='/guide'>Error link</a>")
+            .header("Content-Type", "text/html"),
+    });
+    let audit = |seeds: Vec<String>| {
+        engine::audit(
+            &AuditOptions {
+                url: seeds[0].clone(),
+                crawl: true,
+                max_pages: seeds.len(),
+                seed_urls: seeds,
+                categories: vec!["core".into()],
+                ..Default::default()
+            },
+            Arc::new(AtomicBool::new(false)),
+            |_| {},
+        )
+    };
+    let report = audit(vec![
+        site.url("/missing"),
+        site.url("/guide"),
+        site.url("/redirect"),
+    ])
+    .unwrap();
+    assert_eq!(report["crawledPages"], 1);
+    assert_eq!(report["coverage"]["attempted"], 3);
+    assert_eq!(report["coverage"]["measured"], 1);
+    assert_eq!(report["coverage"]["failed"], 2);
+    assert_eq!(report["completionState"], "completed-with-gaps");
+
+    let inventory = &report["extras"]["crawlIndex"];
+    let row = |path: &str| {
+        inventory["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["url"] == site.url(path))
+            .unwrap()
+    };
+    assert_eq!(row("/missing")["indexability"], "http-status");
+    assert_eq!(row("/missing")["status"], 404);
+    assert_eq!(row("/missing")["error"], "The page returned HTTP 404.");
+    assert_eq!(row("/redirect")["indexability"], "redirect");
+    assert_eq!(row("/redirect")["status"], 302);
+    assert_eq!(row("/redirect")["finalUrl"], site.url("/file"));
+    assert_eq!(row("/redirect")["finalStatus"], 200);
+    assert!(row("/redirect")["error"]
+        .as_str()
+        .unwrap()
+        .contains("text/plain"));
+    assert_eq!(inventory["links"].as_array().unwrap().len(), 1);
+    assert_eq!(inventory["links"][0]["sourceUrl"], site.url("/guide"));
+    assert_eq!(inventory["links"][0]["targetUrl"], site.url("/missing"));
+    assert!(!report["categoryResults"][0]["results"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|rule| rule["details"]["pageUrl"] == site.url("/missing")));
+
+    let error = audit(vec![site.url("/missing"), site.url("/file")]).unwrap_err();
+    let error = sonjoo::errors::classify_message(&error.to_string());
+    assert_eq!(error["code"], "no-eligible-pages");
+    assert!(error["hint"]
+        .as_str()
+        .unwrap()
+        .contains("reachable HTML page"));
+}
+
+#[test]
+fn crawler_retries_pages_then_abandons_only_persistently_failing_host() {
+    let hit = Arc::new(AtomicUsize::new(0));
+    let retry = Server::new({
+        let hit = hit.clone();
+        move |_| {
+            if hit.fetch_add(1, Ordering::SeqCst) < 2 {
+                Response::new(429, "").header("Retry-After", "0")
+            } else {
+                Response::html("Recovered")
+            }
+        }
+    });
+    let recovered = crawl(
+        &retry,
+        CrawlOptions {
+            respect_robots: false,
+            concurrency: 1,
+            ..crawl_options()
+        },
+    );
+    assert_eq!(recovered.pages.len(), 1);
+    assert_eq!(retry.count("/"), 3);
+    let failure = Server::new(|r| {
+        if r.path == "/" {
+            Response::html(
+                (0..30)
+                    .map(|n| format!("<a href='/bad{n}'>Bad</a>"))
+                    .collect::<String>(),
+            )
+        } else {
+            Response::new(500, "")
+        }
+    });
+    let abandoned = crawl(
+        &failure,
+        CrawlOptions {
+            max_pages: 31,
+            concurrency: 1,
+            respect_robots: false,
+            ..crawl_options()
+        },
+    );
+    assert_eq!(abandoned.records.len(), 11);
+    assert_eq!(abandoned.pages.len(), 11);
+    assert_eq!(
+        abandoned.report["abandonedHosts"].as_array().unwrap().len(),
+        1
+    );
+    assert_eq!(abandoned.report["notFetched"].as_array().unwrap().len(), 20);
+}
+#[test]
+fn deadline_coverage_and_resume_frontier_keep_the_page_budget() {
+    let site = Server::new(|r| {
+        if r.path == "/" {
+            Response::html(
+                (0..10)
+                    .map(|n| format!("<a href='/p{n}'>Page</a>"))
+                    .collect::<String>(),
+            )
+        } else {
+            std::thread::sleep(Duration::from_millis(40));
+            Response::html("Leaf")
+        }
+    });
+    let options = CrawlOptions {
+        max_pages: 10,
+        concurrency: 1,
+        respect_robots: false,
+        deadline: Some(Instant::now() + Duration::from_millis(100)),
+        ..crawl_options()
+    };
+    let first = crawl(&site, options.clone());
+    assert!(!first.pages.is_empty() && first.pages.len() < 10);
+    assert_eq!(first.report["stoppedByDeadline"], true);
+    assert_eq!(
+        first.report["notFetched"].as_array().unwrap().len(),
+        10 - first.records.len()
+    );
+    let resumed = crawl(
+        &site,
+        CrawlOptions {
+            deadline: None,
+            resume: Some(first.snapshot),
+            ..options
+        },
+    );
+    assert_eq!(resumed.pages.len(), 10);
+    assert_eq!(site.count("/"), 1);
+}
+#[test]
+fn crawl_delay_is_not_bypassed_by_parallel_workers() {
+    let site = Server::new(|r| {
+        if r.path == "/robots.txt" {
+            Response::new(200, "User-agent: *\nCrawl-delay: 0.2\n")
+        } else {
+            Response::html(if r.path == "/" {
+                "<a href='/a'>A</a><a href='/b'>B</a><a href='/c'>C</a>"
+            } else {
+                "Leaf"
+            })
+        }
+    });
+    let started = Instant::now();
+    let outcome = crawl(
+        &site,
+        CrawlOptions {
+            max_pages: 4,
+            concurrency: 3,
+            ..crawl_options()
+        },
+    );
+    assert!(started.elapsed() >= Duration::from_millis(600));
+    let requests = site.requests.lock().unwrap();
+    assert_eq!(
+        requests
+            .iter()
+            .filter(|(r, _)| r.path != "/robots.txt")
+            .count(),
+        4
+    );
+    assert_eq!(outcome.report["crawlDelay"]["delayMs"], 200);
+    assert_eq!(outcome.report["crawlDelay"]["projectedMs"], 600);
+}
+#[test]
+fn sitemap_indexes_gzip_duplicates_and_unread_children_are_accounted() {
+    let site = Server::new(|r| {
+        let base = format!("http://{}", r.headers["host"]);
+        if r.path == "/sitemap.xml" {
+            Response::new(
+                200,
+                format!(
+                    "<sitemapindex>{}</sitemapindex>",
+                    (0..12)
+                        .map(|n| format!("<sitemap><loc>{base}/c{n}.xml.gz</loc></sitemap>"))
+                        .collect::<String>()
+                ),
+            )
+        } else {
+            let mut gzip =
+                flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+            write!(gzip,"<urlset><url><loc>{base}/shared</loc><lastmod>2026-11-23</lastmod><priority>0.5</priority></url><url><loc>{base}/shared</loc></url></urlset>").unwrap();
+            Response::new(200, gzip.finish().unwrap()).header("Content-Type", "application/gzip")
+        }
+    });
+    let result = sitemap::fetch_sitemap(&fetcher(&site), &site.url("/"), None).unwrap();
+    assert_eq!(result.urls.len(), 20);
+    assert_eq!(result.skipped_sitemaps, 2);
+    assert_eq!(result.documents.len(), 11);
+    assert_eq!(
+        result.url_sources.as_ref().unwrap()[&site.url("/shared")]
+            .as_array()
+            .unwrap()
+            .len(),
+        10
+    );
+    assert_eq!(
+        result.gaps.iter().filter(|g| g["kind"] == "unread").count(),
+        2
+    );
+    assert!(!result.complete);
+}
+#[test]
+fn sitemap_declarations_replace_default_and_report_fetch_failures() {
+    let site = Server::new(|_| Response::new(503, "").header("Retry-After", "0"));
+    let declarations = format!("Sitemap: {}\n", site.url("/declared.xml"));
+    let result =
+        sitemap::fetch_sitemap(&fetcher(&site), &site.url("/"), Some(&declarations)).unwrap();
+    assert_eq!(site.count("/declared.xml"), 1);
+    assert_eq!(site.count("/sitemap.xml"), 0);
+    assert_eq!(
+        result.gaps,
+        vec![
+            serde_json::json!({"kind":"fetch-failed","url":site.url("/declared.xml"),"status":503})
+        ]
+    );
+    assert!(!result.complete);
+}
+#[derive(Default)]
+struct MemoryCache(Mutex<HashMap<String, u16>>);
+impl StatusCache for MemoryCache {
+    fn get(&self, url: &str) -> Option<u16> {
+        self.0.lock().unwrap().get(url).copied()
+    }
+    fn set(&self, url: &str, status: u16) {
+        self.0.lock().unwrap().insert(url.into(), status);
+    }
+}
+#[test]
+fn persisted_external_statuses_refresh_but_outages_are_run_only() {
+    let site = Server::new(|r| match r.path.as_str() {
+        "/gone" => Response::new(404, ""),
+        "/busy" => Response::new(503, "").header("Retry-After", "0"),
+        _ => Response::new(200, ""),
+    });
+    let cache = Arc::new(MemoryCache::default());
+    let make = || {
+        Fetcher::offline(&Url::parse("https://audited.example/").unwrap(), 1000)
+            .with_network_mode("open", vec![])
+            .with_status_cache(cache.clone())
+            .with_options(TransportOptions {
+                backoff_base_ms: 1,
+                max_retry_after_ms: 1,
+                ..Default::default()
+            })
+    };
+    let f = make();
+    assert_eq!(f.fetch_status(&site.url("/good")).unwrap().status, 200);
+    assert_eq!(f.fetch_status(&site.url("/gone")).unwrap().status, 404);
+    assert_eq!(f.fetch_status(&site.url("/busy")).unwrap().status, 503);
+    assert!(!cache.0.lock().unwrap().contains_key(&site.url("/busy")));
+    let before = site.requests.lock().unwrap().len();
+    let next = make();
+    assert_eq!(next.fetch_status(&site.url("/good")).unwrap().status, 200);
+    assert_eq!(next.fetch_status(&site.url("/gone")).unwrap().status, 404);
+    assert_eq!(site.requests.lock().unwrap().len(), before);
+    let refresh = next.with_options(TransportOptions {
+        refresh: true,
+        ..Default::default()
+    });
+    assert_eq!(
+        refresh.fetch_status(&site.url("/gone")).unwrap().status,
+        404
+    );
+    assert_eq!(site.count("/gone"), 4);
+}
+#[test]
+fn status_head_fallback_retries_and_verdict_match_executed_reference() {
+    for case in network_oracle()["status"].as_array().unwrap() {
+        let route = case["route"].clone();
+        let site = Server::new(move |request| oracle_response(&route, request));
+        let result = fetcher(&site).fetch_status(&site.url("/target")).unwrap();
+        let mut actual = serde_json::json!({"status":result.status,"verdict":sonjoo::external::verdict(result.status,None)});
+        if matches!(result.status, 429 | 503) {
+            actual["rateLimited"] = serde_json::json!(true);
+        }
+        assert_eq!(actual, case["expected"], "{}", case["name"]);
+        assert_eq!(
+            request_sequence(&site),
+            case["requests"],
+            "{}",
+            case["name"]
+        );
+    }
+}
+#[test]
+fn forbidden_fetch_ports_match_executed_reference_before_dns_policy() {
+    for case in network_oracle()["forbiddenPorts"].as_array().unwrap() {
+        let url = format!("http://127.0.0.1:{}/", case["port"]);
+        let f = Fetcher::offline(&Url::parse(&url).unwrap(), 1000)
+            .with_network_mode(case["mode"].as_str().unwrap(), vec![]);
+        let error = f.fetch_status(&url).unwrap_err().to_string();
+        assert!(error.contains("bad port"), "{error}");
+        assert_eq!(f.request_count(), 0);
+        assert_eq!(
+            serde_json::json!({"status":0,"verdict":"unknown","failure":"network"}),
+            case["expected"]
+        );
+    }
+    let site = Server::new(|_| Response::new(302, "").header("Location", "http://127.0.0.1:25/"));
+    assert!(fetcher(&site)
+        .fetch_status(&site.url("/redirect"))
+        .unwrap_err()
+        .to_string()
+        .contains("bad port"));
+    assert_eq!(site.count("/redirect"), 2);
+}
+#[test]
+fn connection_refusal_keeps_reference_external_link_failure_classification() {
+    use sonjoo::{context::Context, external};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let target = format!("http://{}/", listener.local_addr().unwrap());
+    drop(listener);
+    let mut context = Context::from_html(
+        "https://audited.example/",
+        &format!("<a href='{target}'>Reference</a>"),
+    );
+    context.fetcher = context.fetcher.clone().with_network_mode("open", vec![]);
+    let results = external::prepare(
+        &[context],
+        &serde_json::json!({}),
+        false,
+        Arc::new(AtomicBool::new(false)),
+        None,
+        |_| {},
+    )
+    .unwrap();
+    let actual = &results["results"][&target];
+    assert_eq!(
+        serde_json::json!({"status":actual["status"],"verdict":actual["verdict"],"failure":actual["failure"]}),
+        network_oracle()["failures"][0]["expected"]
+    );
+}
+#[test]
+fn crawl_robots_filters_depth_http_errors_and_rate_limits_match_executed_reference() {
+    for case in network_oracle()["crawl"].as_array().unwrap() {
+        let routes = case["routes"].clone();
+        let site = Server::new(move |r| {
+            oracle_response(routes.get(&r.path).unwrap_or(&serde_json::Value::Null), r)
+        });
+        let options = CrawlOptions {
+            max_pages: 10,
+            concurrency: 1,
+            filter: serde_json::from_value(
+                case["options"]
+                    .get("urlFilter")
+                    .cloned()
+                    .unwrap_or(serde_json::json!({})),
+            )
+            .unwrap(),
+            ..crawl_options()
+        };
+        let outcome = crawl(&site, options);
+        let pages=outcome.records.iter().map(|p|serde_json::json!({"url":p["url"],"statusCode":p["statusCode"],"depth":p["depth"],"rateLimited":p["rateLimited"].as_bool().unwrap_or(false),"error":p.get("error").is_some()})).collect::<Vec<_>>();
+        let actual = normalize_oracle(
+            &serde_json::json!({"pages":pages,"report":outcome.report,"requests":request_sequence(&site)}),
+            &site,
+        );
+        assert_eq!(actual, case["expected"], "{}", case["name"]);
+    }
+}
+#[test]
+fn crawl_snapshot_removes_cookie_secrets_and_resume_keeps_attribute_evidence() {
+    let site = Server::new(|_| {
+        Response::html("<title>Local</title>").header(
+            "Set-Cookie",
+            "session=do-not-persist-this; Path=/; Secure; HttpOnly; SameSite=Lax",
+        )
+    });
+    let options = CrawlOptions {
+        max_pages: 1,
+        respect_robots: false,
+        ..crawl_options()
+    };
+    let first = crawl(&site, options.clone());
+    let expected = first.pages[0].cookies.clone();
+    assert!(!first.snapshot.to_string().contains("do-not-persist-this"));
+    assert!(first.snapshot["pages"][0]["headers"]
+        .get("set-cookie")
+        .is_none());
+    assert_eq!(
+        first.snapshot["pages"][0]["cookies"],
+        serde_json::json!(expected)
+    );
+    let resumed = crawl(
+        &site,
+        CrawlOptions {
+            resume: Some(first.snapshot),
+            ..options
+        },
+    );
+    assert_eq!(resumed.pages[0].cookies, expected);
+    assert_eq!(site.count("/"), 1);
+}
+#[test]
+fn compressed_prefix_reads_decoded_bytes_and_range_total_evidence() {
+    let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+    encoder
+        .write_all(b"Readable decoded prefix followed by the rest")
+        .unwrap();
+    let gzip = encoder.finish().unwrap();
+    let site = Server::new(move |_| {
+        Response::new(206, gzip.clone())
+            .header("Content-Encoding", "gzip")
+            .header("Content-Range", "bytes 0-6/9876")
+    });
+    let result = fetcher(&site)
+        .request(
+            &site.url("/asset"),
+            RequestOptions {
+                prefix_bytes: Some(8),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    assert_eq!(result.bytes, b"Readable");
+    assert_eq!(result.content_length(), Some(9876));
+    assert_eq!(result.header("content-encoding"), Some("gzip"));
+}
+fn stalled_connection(body_started: bool, cancel_request: bool) {
+    use std::io::Read;
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/stall", listener.local_addr().unwrap());
+    let (tx, rx) = std::sync::mpsc::channel();
+    let server = std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(2)))
+            .unwrap();
+        let mut bytes = vec![];
+        let mut buffer = [0; 1024];
+        while !bytes.windows(4).any(|w| w == b"\r\n\r\n") {
+            let n = stream.read(&mut buffer).unwrap();
+            assert!(n > 0);
+            bytes.extend_from_slice(&buffer[..n]);
+        }
+        if body_started {
+            stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 1000000\r\nConnection: close\r\n\r\none byte").unwrap();
+        }
+        tx.send(()).unwrap();
+        assert_eq!(stream.read(&mut buffer).unwrap(), 0);
+    });
+    let cancel = Arc::new(AtomicBool::new(false));
+    let f = Fetcher::new(&Url::parse(&url).unwrap(), 300000).with_cancel(cancel.clone());
+    let worker = std::thread::spawn(move || {
+        f.request(
+            &url,
+            RequestOptions {
+                timeout_ms: Some(if cancel_request { 300000 } else { 100 }),
+                retry_rate_limits: false,
+                memoize: false,
+                ..Default::default()
+            },
+        )
+    });
+    rx.recv_timeout(Duration::from_secs(2)).unwrap();
+    let start = Instant::now();
+    if cancel_request {
+        cancel.store(true, Ordering::Relaxed);
+    }
+    let error = worker.join().unwrap().unwrap_err().to_string();
+    assert!(
+        error.contains(if cancel_request { "aborted" } else { "timeout" }),
+        "{error}"
+    );
+    assert!(start.elapsed() < Duration::from_millis(500));
+    server.join().unwrap();
+}
+#[test]
+fn active_header_and_body_cancellation_closes_socket_without_waiting_for_timeout() {
+    stalled_connection(false, true);
+    stalled_connection(true, true);
+}
+#[test]
+fn header_and_body_deadlines_close_stalled_connections() {
+    stalled_connection(false, false);
+    stalled_connection(true, false);
+}
+#[test]
+fn sitemap_uses_fifty_megabyte_document_limit_instead_of_page_limit() {
+    let xml = format!(
+        "<urlset><url><loc>https://example.com/page</loc></url><!--{}--></urlset>",
+        "x".repeat(11 * 1024 * 1024)
+    );
+    let site = Server::new(move |_| {
+        Response::new(200, xml.clone()).header("Content-Type", "application/xml")
+    });
+    let result = sitemap::fetch_sitemap(&fetcher(&site), &site.url("/"), None).unwrap();
+    assert!(result.complete);
+    assert_eq!(result.urls, vec!["https://example.com/page"]);
+    assert!(result.documents[0]["bytes"].as_u64().unwrap() > 10 * 1024 * 1024);
+}
+#[test]
+fn repeated_sitemap_reads_preserve_the_decoded_size_limit_evidence() {
+    let sitemap_body = include_bytes!("fixtures/rule_validation/sites/sitemap-over-limit.xml.gz");
+    let site = Server::new(|_| {
+        Response::new(200, sitemap_body.to_vec())
+            .header("Content-Type", "application/xml")
+            .header("Content-Encoding", "gzip")
+    });
+    let client = fetcher(&site);
+    let expected = serde_json::json!({
+        "kind": "too-large",
+        "url": site.url("/sitemap.xml"),
+        "bytesAtLeast": sitemap::MAX_SITEMAP_BYTES + 1,
+    });
+    for read in 1..=2 {
+        let result = sitemap::fetch_sitemap(&client, &site.url("/"), None).unwrap();
+        assert!(!result.complete);
+        assert_eq!(result.gaps, vec![expected.clone()], "read {read}");
+    }
+    assert_eq!(site.count("/sitemap.xml"), 1);
+}
+#[test]
+fn sitemap_url_limit_preserves_duplicates_and_reports_unread_roots() {
+    let xml = format!(
+        "<urlset>{}</urlset>",
+        "<url><loc>https://example.com/repeated</loc></url>".repeat(50001)
+    );
+    let site = Server::new(move |_| Response::new(200, xml.clone()));
+    let declarations = format!(
+        "Sitemap: {}\nSitemap: {}\n",
+        site.url("/first.xml"),
+        site.url("/unread.xml")
+    );
+    let result =
+        sitemap::fetch_sitemap(&fetcher(&site), &site.url("/"), Some(&declarations)).unwrap();
+    assert_eq!(result.urls.len(), 50000);
+    assert_eq!(result.entries.len(), 50000);
+    assert_eq!(result.documents[0]["urlCount"], 50001);
+    assert_eq!(result.url_sources.as_ref().unwrap().len(), 1);
+    assert_eq!(
+        result
+            .gaps
+            .iter()
+            .filter(|g| g["kind"] == "truncated")
+            .count(),
+        1
+    );
+    assert!(result
+        .gaps
+        .iter()
+        .any(|g| g["kind"] == "unread" && g["url"] == site.url("/unread.xml")));
+    assert_eq!(site.count("/unread.xml"), 0);
+    assert!(!result.complete);
+}
+#[test]
+fn url_filters_robots_sitemap_metadata_and_retry_dates_match_executed_reference() {
+    use sonjoo::url_filter::UrlFilter;
+    let oracle = network_oracle();
+    for case in oracle["filters"].as_array().unwrap() {
+        let filter =
+            UrlFilter::new(serde_json::from_value(case["options"].clone()).unwrap()).unwrap();
+        assert_eq!(
+            filter.normalize_url(case["input"].as_str().unwrap()),
+            case.get("crawlExpected")
+                .unwrap_or(&case["expected"])
+                .as_str()
+                .unwrap(),
+            "{case}"
+        );
+    }
+    for case in oracle["robots"].as_array().unwrap() {
+        let matcher = RobotsMatcher::new(case["content"].as_str().unwrap(), "SonjooBot/3.0");
+        assert_eq!(
+            matcher.crawl_delay_seconds,
+            case["expected"]["delay"].as_f64(),
+            "{case}"
+        );
+        for decision in case["expected"]["decisions"].as_array().unwrap() {
+            let (allowed, pattern) = matcher.explain(&format!(
+                "https://example.com{}",
+                decision["path"].as_str().unwrap()
+            ));
+            assert_eq!(
+                serde_json::json!({"allowed":allowed,"pattern":pattern}),
+                serde_json::json!({"allowed":decision["allowed"],"pattern":decision["pattern"]})
+            );
+        }
+    }
+    for case in oracle["sitemapParsing"].as_array().unwrap() {
+        assert_eq!(
+            serde_json::json!(sitemap::parse_sitemap_entries(
+                case["xml"].as_str().unwrap()
+            )),
+            case["expected"],
+            "{case}"
+        );
+    }
+    for case in oracle["retryAfter"].as_array().unwrap() {
+        assert_eq!(
+            parse_retry_after(case["value"].as_str(), case["now"].as_u64().unwrap()),
+            case["expected"].as_u64(),
+            "{case}"
+        );
+    }
+}
+#[test]
+fn sitemap_documents_coverage_and_sources_match_executed_reference() {
+    for case in network_oracle()["sitemaps"].as_array().unwrap() {
+        let routes = case["routes"].clone();
+        let base = Arc::new(Mutex::new(String::new()));
+        let site = Server::new({
+            let base = base.clone();
+            move |r| {
+                let mut response =
+                    oracle_response(routes.get(&r.path).unwrap_or(&serde_json::Value::Null), r);
+                response.body = String::from_utf8(response.body)
+                    .unwrap()
+                    .replace("BASE", &base.lock().unwrap())
+                    .into_bytes();
+                response
+            }
+        });
+        *base.lock().unwrap() = site.base.clone();
+        let robots = case["robots"].as_str().unwrap().replace("BASE", &site.base);
+        let inventory =
+            sitemap::fetch_sitemap(&fetcher(&site), &site.url("/"), Some(&robots)).unwrap();
+        assert_eq!(
+            normalize_oracle(&serde_json::to_value(inventory).unwrap(), &site),
+            case["expected"],
+            "{}",
+            case["name"]
+        );
+        assert_eq!(
+            request_sequence(&site),
+            case["requests"],
+            "{}",
+            case["name"]
+        );
+    }
+}
+#[test]
+fn private_entry_preflight_stops_after_five_reference_hops() {
+    let site = Server::new(|r| {
+        let hop = r.path.trim_start_matches('/').parse::<usize>().unwrap_or(0);
+        Response::new(302, "").header("Location", &format!("/{}", hop + 1))
+    });
+    fetcher(&site).pin_entry_redirects(&site.url("/0")).unwrap();
+    let requests = site.requests.lock().unwrap();
+    assert_eq!(requests.len(), 5);
+    assert_eq!(
+        requests
+            .iter()
+            .map(|(r, _)| r.path.as_str())
+            .collect::<Vec<_>>(),
+        vec!["/0", "/1", "/2", "/3", "/4"]
+    );
+}
+#[test]
+fn selected_rules_do_not_issue_disabled_network_probes() {
+    use sonjoo::{
+        config,
+        engine::{audit_configured, AuditOptions},
+    };
+    for rule in [
+        "core-title-present",
+        "technical-soft-404",
+        "crawl-schema-noindex-conflict",
+        "social-og-title",
+        "geo-content-structure",
+    ] {
+        let server = Server::new(|request| {
+            match request.path.as_str(){"/"=>Response::html("<html><head><title>Real useful page</title><link rel='canonical' href='/canonical-target'><link rel='amphtml' href='/amp-target'><meta property='og:title' content='Useful page'><meta property='og:image' content='/og-image'></head><body><h1>Useful page</h1><p>Useful informative content for visitors and search engines.</p><a href='/document.pdf'>PDF</a><a href='https://external.invalid.example/'>External reference</a></body></html>"),"/robots.txt"=>Response::new(200,"User-agent: *\nAllow: /\n"),"/sitemap.xml"=>Response::new(404,"Not found"),_=>Response::new(500,"Unexpected disabled probe")}
+        });
+        let options = AuditOptions {
+            url: server.url("/"),
+            timeout: 1000,
+            save: false,
+            ..Default::default()
+        };
+        let cfg = config::merge_configs(
+            &config::default_config(),
+            &serde_json::json!({"rules":{"enable":[rule]},"crawler":{"backoff_base_ms":1}}),
+        );
+        let result =
+            audit_configured(&options, &cfg, Arc::new(AtomicBool::new(false)), |_| {}).unwrap();
+        let found: Vec<_> = result["categoryResults"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|category| category["results"].as_array().unwrap())
+            .map(|row| row["ruleId"].as_str().unwrap())
+            .collect();
+        assert_eq!(found, vec![rule]);
+        let requests = server.requests.lock().unwrap();
+        let paths: Vec<_> = requests
+            .iter()
+            .map(|(request, _)| request.path.as_str())
+            .collect();
+        assert_eq!(paths.len(), 4, "rule {rule}: {paths:?}");
+        assert_eq!(paths.iter().filter(|path| **path == "/").count(), 2);
+        assert_eq!(
+            paths.iter().filter(|path| **path == "/robots.txt").count(),
+            1
+        );
+        assert_eq!(
+            paths.iter().filter(|path| **path == "/sitemap.xml").count(),
+            1
+        );
+        assert!(
+            paths
+                .iter()
+                .all(|path| ["/", "/robots.txt", "/sitemap.xml"].contains(path)),
+            "rule {rule}: {paths:?}"
+        );
+    }
+}
+#[test]
+fn configured_custom_checks_preserve_score_and_filtered_gates_fail_before_requests() {
+    use sonjoo::{
+        config,
+        engine::{audit_configured, AuditOptions},
+    };
+    let server = Server::new(|request| {
+        match request.path.as_str(){"/"=>Response::html("<html><head><title>Useful page</title></head><body><h1>Shop</h1><span class='sku'>A1</span></body></html>"),"/robots.txt"=>Response::new(200,"User-agent: *\nAllow: /\n"),_=>Response::new(404,"Not found")}
+    });
+    let options = AuditOptions {
+        url: server.url("/"),
+        timeout: 1000,
+        save: false,
+        ..Default::default()
+    };
+    let plain_config = config::merge_configs(
+        &config::default_config(),
+        &serde_json::json!({"rules":{"enable":["core-title-present"]}}),
+    );
+    let custom_config = config::merge_configs(
+        &plain_config,
+        &serde_json::json!({"custom":{"search":[{"name":"Old brand","text":"Shop","expect":"absent","severity":"fail","fail_ci":true}],"extract":[{"name":"SKU","selector":".sku"}]}}),
+    );
+    let plain = audit_configured(
+        &options,
+        &plain_config,
+        Arc::new(AtomicBool::new(false)),
+        |_| {},
+    )
+    .unwrap();
+    let custom = audit_configured(
+        &options,
+        &custom_config,
+        Arc::new(AtomicBool::new(false)),
+        |_| {},
+    )
+    .unwrap();
+    assert_eq!(plain["overallScore"], custom["overallScore"]);
+    assert_eq!(plain["categoryResults"], custom["categoryResults"]);
+    assert_eq!(custom["extras"]["custom"]["searches"][0]["failing"], 1);
+    assert_eq!(
+        custom["extras"]["custom"]["extractions"][0]["pages"][0]["values"],
+        serde_json::json!(["A1"])
+    );
+    assert_eq!(
+        config::result_gate(&custom, &custom_config, Some(0.), None)["exitCode"],
+        1
+    );
+    let before = server.requests.lock().unwrap().len();
+    let impossible = config::merge_configs(
+        &plain_config,
+        &serde_json::json!({"rules":{"override":{"core-canonical-present":{"fail_ci":true}}}}),
+    );
+    let error = audit_configured(
+        &options,
+        &impossible,
+        Arc::new(AtomicBool::new(false)),
+        |_| {},
+    )
+    .unwrap_err();
+    assert!(error.to_string().contains("core-canonical-present"));
+    assert_eq!(server.requests.lock().unwrap().len(), before);
+}
+#[test]
+fn fractional_timeout_keeps_robots_protection_and_capacity_rounding() {
+    use sonjoo::{
+        config,
+        engine::{audit_configured, AuditOptions},
+    };
+    let server = Server::new(|request| {
+        match request.path.as_str(){"/"=>Response::html("<title>Root</title><a href='/blocked'>Blocked</a><a href='/allowed'>Allowed</a><a href='/third'>Third</a>"),"/robots.txt"=>Response::new(200,"User-agent: *\nDisallow: /blocked\n"),"/sitemap.xml"=>Response::new(404,"Not found"),_=>Response::html("<title>Allowed child</title>")}
+    });
+    let config = config::merge_configs(
+        &config::default_config(),
+        &serde_json::json!({"crawler":{"max_pages":1.5,"concurrency":1.5,"per_host_concurrency":1.5,"timeout_ms":1000.5,"delay_ms":0,"per_host_delay_ms":0},"rules":{"enable":["core-title-present"]}}),
+    );
+    let options = AuditOptions {
+        url: server.url("/"),
+        crawl: true,
+        max_pages: 2,
+        concurrency: 2,
+        timeout: 1000,
+        save: false,
+        ..Default::default()
+    };
+    let result =
+        audit_configured(&options, &config, Arc::new(AtomicBool::new(false)), |_| {}).unwrap();
+    assert_eq!(result["crawledPages"], 2);
+    assert_eq!(server.count("/blocked"), 0);
+    assert!(server.count("/robots.txt") > 0);
+    assert_eq!(server.count("/allowed"), 1);
+    assert_eq!(server.count("/third"), 0);
+}
+
+#[test]
+fn fallback_backoff_respects_the_configured_cap_without_retry_after() {
+    for cap in [0, 10] {
+        let site = Server::new(|_| Response::new(503, ""));
+        let f = fetcher(&site).with_options(TransportOptions {
+            max_retry_after_ms: cap,
+            backoff_base_ms: 30000,
+            ..Default::default()
+        });
+        let status = f
+            .fetch_status_with_deadline(
+                &site.url("/busy"),
+                Some(Instant::now() + Duration::from_millis(500)),
+            )
+            .unwrap()
+            .status;
+        assert_eq!(status, 503);
+        assert_eq!(
+            site.count("/busy"),
+            8,
+            "four HEAD/GET attempts with cap {cap}"
+        );
+    }
+}
+
+#[test]
+fn explicit_request_headers_replace_defaults_instead_of_duplicating_them() {
+    let server = Server::new(|r| {
+        for key in ["accept", "accept-encoding", "range"] {
+            assert_eq!(
+                r.header_values
+                    .iter()
+                    .filter(|(name, _)| name == key)
+                    .count(),
+                1,
+                "duplicate request header: {key}"
+            );
+        }
+        assert_eq!(
+            r.headers.get("accept").map(String::as_str),
+            Some("text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
+        );
+        assert_eq!(
+            r.headers.get("accept-encoding").map(String::as_str),
+            Some("identity")
+        );
+        assert_eq!(
+            r.headers.get("range").map(String::as_str),
+            Some("bytes=0-15")
+        );
+        Response::html("<html>ok</html>")
+    });
+    fetcher(&server)
+        .request(
+            &server.url("/"),
+            RequestOptions {
+                headers: vec![
+                    (
+                        "Accept".into(),
+                        "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8".into(),
+                    ),
+                    ("Accept-Encoding".into(), "identity".into()),
+                    ("Range".into(), "bytes=8-9".into()),
+                ],
+                prefix_bytes: Some(16),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    assert_eq!(server.requests.lock().unwrap().len(), 1);
+}
+
+#[test]
+fn interrupted_large_crawl_resumes_without_refetching_completed_pages() {
+    use serde_json::json;
+    use sonjoo::{
+        config, crawl_store,
+        engine::{self, AuditOptions},
+    };
+
+    const PAGE_COUNT: usize = 1105;
+    let links = (1..PAGE_COUNT)
+        .map(|i| format!("<a href='/page/{i}'>Page {i}</a>"))
+        .collect::<String>();
+    let site = Server::new(move |req| match req.path.as_str() {
+        "/" => Response::html(format!(
+            "<!doctype html><title>Site index</title><main>{links}</main>"
+        )),
+        "/robots.txt" => Response::new(200, "User-agent: *\n").header("Content-Type", "text/plain"),
+        path if path.starts_with("/page/") => Response::html(format!(
+            "<!doctype html><title>{path}</title><main>Completed document.</main>"
+        )),
+        _ => Response::new(404, ""),
+    });
+    let directory = std::env::temp_dir().join(format!("sonjoo-frontier-{}", sonjoo::storage::id()));
+    let opts = AuditOptions {
+        url: site.url("/"),
+        crawl: true,
+        max_pages: PAGE_COUNT,
+        concurrency: 3,
+        ..Default::default()
+    };
+    let settings = config::merge_configs(
+        &config::default_config(),
+        &json!({
+            "crawler":{"max_pages":PAGE_COUNT,"delay_ms":0,"per_host_delay_ms":0,"per_host_concurrency":3},
+        }),
+    );
+    let journal = crawl_store::CrawlJournal::create(Some(&directory), &opts, &settings).unwrap();
+    let id = journal.id().to_owned();
+    assert!(crawl_store::CrawlJournal::resume(Some(&directory), &id).is_err());
+    let cancel = Arc::new(AtomicBool::new(false));
+    let stopped = engine::collect_pages_with_journal(
+        &opts,
+        &settings,
+        cancel.clone(),
+        Some(&journal),
+        |update| {
+            if update["crawl"]["crawled"].as_u64().unwrap_or_default() >= 22 {
+                cancel.store(true, Ordering::Relaxed);
+            }
+        },
+    );
+    let error = stopped.err().expect("the first crawl should stop");
+    assert!(error.to_string().starts_with("aborted:"), "{error}");
+    drop(journal);
+
+    let database =
+        rusqlite::Connection::open(directory.join(format!(".sonjoo/crawls/{id}.sqlite"))).unwrap();
+    let mut query = database
+        .prepare("SELECT url FROM completed ORDER BY rowid")
+        .unwrap();
+    let completed = query
+        .query_map([], |r| r.get::<_, String>(0))
+        .unwrap()
+        .collect::<rusqlite::Result<Vec<_>>>()
+        .unwrap();
+    assert!((22..PAGE_COUNT).contains(&completed.len()));
+    let counts = completed
+        .iter()
+        .map(|url| {
+            let path = Url::parse(url).unwrap().path().to_owned();
+            let count = site.count(&path);
+            (path, count)
+        })
+        .collect::<Vec<_>>();
+    drop(query);
+    drop(database);
+
+    let journal = crawl_store::CrawlJournal::resume(Some(&directory), &id).unwrap();
+    let (saved_opts, saved_config) = journal.profile().unwrap();
+    let outcome = engine::collect_pages_with_journal(
+        &saved_opts,
+        &saved_config,
+        Arc::new(AtomicBool::new(false)),
+        Some(&journal),
+        |_| {},
+    )
+    .unwrap();
+    assert_eq!(outcome.pages.len(), PAGE_COUNT);
+    assert_eq!(outcome.attempted, PAGE_COUNT);
+    assert_eq!(outcome.failures, 0);
+    assert_eq!(
+        outcome
+            .pages
+            .iter()
+            .map(|page| page.url.as_str())
+            .collect::<std::collections::HashSet<_>>()
+            .len(),
+        PAGE_COUNT
+    );
+    for (path, count) in counts {
+        assert_eq!(site.count(&path), count, "refetched completed URL {path}");
+    }
+    let saved = crawl_store::save_journal_snapshot(
+        &journal,
+        &saved_opts,
+        &outcome,
+        &saved_config,
+        Some(&directory),
+    )
+    .unwrap();
+    assert_eq!(saved.file_stem().unwrap().to_str().unwrap(), id);
+    drop(journal);
+    let _ = std::fs::remove_dir_all(directory);
+}

@@ -1,0 +1,126 @@
+use crate::engine::SpooledAudit;
+use anyhow::Result;
+use serde::ser::{Error, SerializeMap, SerializeSeq};
+use serde::{Serialize, Serializer};
+use serde_json::{value::RawValue, Map, Value};
+use std::io::Write;
+
+pub fn write_spooled_audit(report: &SpooledAudit, writer: impl Write) -> Result<()> {
+    serde_json::to_writer_pretty(
+        writer,
+        &AuditJson {
+            report,
+            summary: true,
+        },
+    )?;
+    Ok(())
+}
+
+pub(crate) fn write_spooled_audit_raw(report: &SpooledAudit, writer: impl Write) -> Result<()> {
+    serde_json::to_writer(
+        writer,
+        &AuditJson {
+            report,
+            summary: false,
+        },
+    )?;
+    Ok(())
+}
+
+struct AuditJson<'a> {
+    report: &'a SpooledAudit,
+    summary: bool,
+}
+
+impl Serialize for AuditJson<'_> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let header = self
+            .report
+            .header
+            .as_object()
+            .ok_or_else(|| S::Error::custom("expected an audit object"))?;
+        let append_summary = self.summary && !header.contains_key("reportSummary");
+        let mut object =
+            serializer.serialize_map(Some(header.len() + usize::from(append_summary)))?;
+        for (key, value) in header {
+            match key.as_str() {
+                "categoryResults" => {
+                    object.serialize_entry(key, &Categories(self.report, value, self.summary))?
+                }
+                "reportSummary" if self.summary => {
+                    object.serialize_entry(key, &self.report.report_summary)?
+                }
+                _ => object.serialize_entry(key, value)?,
+            }
+        }
+        if append_summary {
+            object.serialize_entry("reportSummary", &self.report.report_summary)?;
+        }
+        object.end()
+    }
+}
+
+struct Categories<'a>(&'a SpooledAudit, &'a Value, bool);
+
+impl Serialize for Categories<'_> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let categories = self
+            .1
+            .as_array()
+            .ok_or_else(|| S::Error::custom("expected audit categories"))?;
+        let mut seq = serializer.serialize_seq(Some(categories.len()))?;
+        for (index, value) in categories.iter().enumerate() {
+            let category = value
+                .as_object()
+                .ok_or_else(|| S::Error::custom("expected an audit category"))?;
+            seq.serialize_element(&Category {
+                report: self.0,
+                index,
+                category,
+                pretty: self.2,
+            })?;
+        }
+        seq.end()
+    }
+}
+
+struct Category<'a> {
+    report: &'a SpooledAudit,
+    index: usize,
+    category: &'a Map<String, Value>,
+    pretty: bool,
+}
+
+impl Serialize for Category<'_> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut object = serializer.serialize_map(Some(self.category.len()))?;
+        for (key, value) in self.category {
+            if key == "results" {
+                object.serialize_entry(key, &Rows(self.report, self.index, self.pretty))?;
+            } else {
+                object.serialize_entry(key, value)?;
+            }
+        }
+        object.end()
+    }
+}
+
+struct Rows<'a>(&'a SpooledAudit, usize, bool);
+
+impl Serialize for Rows<'_> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut seq = serializer.serialize_seq(Some(self.0.row_count(self.1)))?;
+        let mut rows = self.0.rows(self.1).map_err(S::Error::custom)?;
+        if self.2 {
+            for row in rows {
+                seq.serialize_element(&row.map_err(S::Error::custom)?)?;
+            }
+        } else {
+            while let Some(line) = rows.raw_row().map_err(S::Error::custom)? {
+                let row: &RawValue = serde_json::from_slice(line).map_err(S::Error::custom)?;
+                seq.serialize_element(row)?;
+            }
+        }
+        seq.end()
+    }
+}

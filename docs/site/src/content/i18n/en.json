@@ -1,0 +1,5 @@
+{
+  "search.label": "Search docs",
+  "tableOfContents.overview": "Top of page",
+  "pagefind.zero_results": "No results for [SEARCH_TERM]. Try fewer words, a rule ID, or a command such as audit."
+}

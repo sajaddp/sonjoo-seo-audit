@@ -1,0 +1,25 @@
+import type { APIRoute } from 'astro';
+import { render } from 'astro:content';
+import { markdownPath, pageUrl, site } from '../../site.config.mjs';
+import { markdownResponse, publishedDocs } from '../lib/docs';
+
+export const GET: APIRoute = async () => {
+  const sections = await Promise.all((await publishedDocs()).map(async ({ slug, entry }) => {
+    const { headings } = await render(entry);
+    const canonical = pageUrl(slug);
+    const lines = [
+      '## [' + entry.data.title + '](' + canonical.href + ')',
+      '',
+      '[Markdown](' + new URL(markdownPath(slug), site).href + ')',
+      '',
+    ];
+    for (const heading of headings.filter(({ depth }) => depth === 2 || depth === 3)) {
+      const link = new URL(canonical);
+      link.hash = heading.slug;
+      const label = heading.text.replace(/[\\[\]]/g, '\\$&');
+      lines.push((heading.depth === 3 ? '  ' : '') + '- [' + label + '](' + link.href + ')');
+    }
+    return lines.join('\n').trimEnd();
+  }));
+  return markdownResponse('# Sonjoo documentation map\n\n' + sections.join('\n\n') + '\n');
+};

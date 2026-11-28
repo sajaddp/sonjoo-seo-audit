@@ -1,0 +1,171 @@
+{
+  "referenceCommit": "f43ba12d65898cea8f043ec2d87fc413c4ca9e0c",
+  "source": "src/commands/audit.ts:resolveOutputTarget",
+  "cases": [
+    {
+      "name": "defaults",
+      "cli": {},
+      "config": {
+        "format": "console",
+        "path": "",
+        "save": true
+      },
+      "expected": {
+        "format": "console"
+      }
+    },
+    {
+      "name": "config-format-path",
+      "cli": {},
+      "config": {
+        "format": "json",
+        "path": "reports/audit.json",
+        "save": false
+      },
+      "expected": {
+        "format": "json",
+        "path": "reports/audit.json"
+      }
+    },
+    {
+      "name": "empty-config-path",
+      "cli": {},
+      "config": {
+        "format": "json",
+        "path": "",
+        "save": false
+      },
+      "expected": {
+        "format": "json"
+      }
+    },
+    {
+      "name": "format-clears-path",
+      "cli": {
+        "format": "markdown"
+      },
+      "config": {
+        "format": "json",
+        "path": "reports/audit.json",
+        "save": false
+      },
+      "expected": {
+        "format": "markdown"
+      }
+    },
+    {
+      "name": "output-overrides-path",
+      "cli": {
+        "output": "mine.json"
+      },
+      "config": {
+        "format": "json",
+        "path": "reports/audit.json",
+        "save": false
+      },
+      "expected": {
+        "format": "json",
+        "path": "mine.json"
+      }
+    },
+    {
+      "name": "format-and-output",
+      "cli": {
+        "format": "markdown",
+        "output": "r.md"
+      },
+      "config": {
+        "format": "json",
+        "path": "reports/audit.json",
+        "save": false
+      },
+      "expected": {
+        "format": "markdown",
+        "path": "r.md"
+      }
+    },
+    {
+      "name": "json-clears-path",
+      "cli": {
+        "json": true
+      },
+      "config": {
+        "format": "json",
+        "path": "reports/audit.json",
+        "save": false
+      },
+      "expected": {
+        "format": "json"
+      }
+    },
+    {
+      "name": "format-beats-json",
+      "cli": {
+        "format": "llm",
+        "json": true
+      },
+      "config": {
+        "format": "json",
+        "path": "reports/audit.json",
+        "save": false
+      },
+      "expected": {
+        "format": "llm"
+      }
+    },
+    {
+      "name": "json-beats-config",
+      "cli": {
+        "json": true
+      },
+      "config": {
+        "format": "html",
+        "path": "reports/audit.json",
+        "save": false
+      },
+      "expected": {
+        "format": "json"
+      }
+    },
+    {
+      "name": "text-alias",
+      "cli": {},
+      "config": {
+        "format": "text",
+        "path": "",
+        "save": true
+      },
+      "expected": {
+        "format": "console"
+      }
+    },
+    {
+      "name": "text-alias-keeps-helper-path",
+      "cli": {},
+      "config": {
+        "format": "text",
+        "path": "reports/audit.json",
+        "save": false
+      },
+      "expected": {
+        "format": "console",
+        "path": "reports/audit.json"
+      }
+    },
+    {
+      "name": "false-json-keeps-config",
+      "cli": {
+        "json": false
+      },
+      "config": {
+        "format": "json",
+        "path": "reports/audit.json",
+        "save": false
+      },
+      "expected": {
+        "format": "json",
+        "path": "reports/audit.json"
+      }
+    }
+  ]
+}

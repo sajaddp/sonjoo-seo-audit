@@ -1,0 +1,14 @@
+{
+  "name": "sonjoo",
+  "description": "Agent skills for the Sonjoo SEO audit tool.",
+  "owner": {
+    "name": "Sonjoo"
+  },
+  "plugins": [
+    {
+      "name": "sonjoo",
+      "source": "./plugins/sonjoo",
+      "description": "Run Sonjoo SEO audits and explain findings with evidence."
+    }
+  ]
+}
