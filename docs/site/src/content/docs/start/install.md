@@ -1,13 +1,19 @@
 ---
-title: Install Sonjoo from source
-description: Build the Sonjoo CLI, local dashboard and MCP server from a checkout, verify your installation, and enable Chromium measurements.
+title: Install Sonjoo
+description: Install the Sonjoo dashboard on macOS, Windows, or Linux, or build the CLI and local MCP server from source.
 ---
 
-Install Sonjoo from a repository checkout with Cargo. The executable includes the CLI, local dashboard, and [stdio MCP server](../../ai/mcp/). You need Git, a stable Rust toolchain, and a C compiler for the build. Access to a private repository requires an authorized GitHub account and Git authentication. Install Chromium if you want to measure rendered pages or lab performance. [Rust installation guide](https://rustup.rs/)
+The Sonjoo dashboard runs locally and opens in your browser. When a [GitHub Release](https://github.com/sajaddp/sonjoo-seo-audit/releases) is available, choose the installer for your platform. Installed packages run without Rust or Cargo.
 
-On Windows, install Rust's MSVC toolchain prerequisites and use PowerShell to run the commands below. [MSVC prerequisites](https://rust-lang.github.io/rustup/installation/windows-msvc.html)
+- **macOS on Apple silicon.** Open the DMG, drag **Sonjoo** into **Applications**, and double-click it. The DMG is distributed without Apple notarization. If macOS blocks the download, [build the app from the release source](https://github.com/sajaddp/sonjoo-seo-audit/blob/main/docs/RELEASING.md#build-the-macos-app-and-dmg-from-source).
+- **Windows x64.** Open the MSI, finish the setup, and choose **Sonjoo** from the Start menu.
+- **Linux x64.** On Ubuntu 22.04, 24.04, or 26.04, or on Debian 12, open the DEB with your package installer. You can also run `sudo apt install ./sonjoo-vX.Y.Z-x86_64-unknown-linux-gnu.deb` with the downloaded filename. Open **Sonjoo** from the application menu.
+
+For a portable CLI package, check its SHA-256 using `SHA256SUMS` from the same release and extract the executable. You can also verify the checksum of any installer before opening it.
 
 ## Build and verify the CLI
+
+The executable includes the CLI, local dashboard, and [stdio MCP server](../../ai/mcp/). Building requires Git, Rust, and a C compiler. Access to a private checkout requires GitHub authentication. On Windows, install Rust's MSVC toolchain prerequisites and use PowerShell. [Rust installation guide](https://rustup.rs/) · [Windows MSVC prerequisites](https://rust-lang.github.io/rustup/installation/windows-msvc.html)
 
 ~~~sh
 git clone https://github.com/sajaddp/sonjoo-seo-audit.git

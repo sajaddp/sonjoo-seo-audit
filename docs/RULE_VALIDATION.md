@@ -1,8 +1,10 @@
 # Sonjoo SEO Test Lab — Independent Rule Validation Specification
 
-Status: Open for independent audit remediation (P0 release gate enabled)
-Scope: Built-in SEO audit rules and their observable results
-Baseline: 398 rule IDs across 20 categories
+**Status:** Complete on `main`. The P0 CI gate remains active.
+
+**Scope:** Built-in SEO audit rules and their observable results.
+
+**Baseline:** 398 rule IDs across 20 categories.
 
 ## 1. Objective
 
@@ -45,16 +47,17 @@ Use the current repository as the source of truth:
 - `tests/browser_live.rs`, `scripts/verify_workflows.py` and
   `tests/browser/dashboard.mjs`: extend current end-to-end verification
   where needed; do not duplicate the whole UI test suite.
-- `.github/workflows/checks.yml`: extend the existing Rust and browser jobs.
+- `.github/workflows/checks.yml`: the Rust job runs fast validation and the
+  browser job runs the complete gate.
 
-Read these files and the actual public engine APIs before implementing.
+Use these files and the public engine APIs when changing the lab.
 Use existing configuration and report contracts. Preserve backward
 compatibility unless a documented correctness fix requires a behavior change.
 
 ## 3. Deliverables and repository layout
 
-Use the following target layout; consolidate shared helpers with existing
-test support instead of creating parallel infrastructure.
+The lab uses the following layout and shares helpers with the existing
+test support.
 
 ```text
 tests/
@@ -64,13 +67,13 @@ tests/
       README.md                      # Fixture schema, conventions, source policy
       core.json                      # Named cases grouped by catalog category
       technical.json
-      ...                            # One case file for each applicable category
+      ...                            # One case file per catalog category
       geo.json
       sites/                         # Reusable HTML/assets/routes when needed
 scripts/
   verify_rule_validation.py          # Aggregate and enforce validation coverage
 docs/
-  RULE_VALIDATION.md                 # This specification; update run instructions
+  RULE_VALIDATION.md                 # This specification and run instructions
 target/
   rule-validation/                   # Generated reports only; never committed
 ```
@@ -130,31 +133,35 @@ case must specify:
   or message when needed to verify that the finding is actionable, without
   coupling every test to exact prose.
 
-Illustrative case for a missing title (field names are the proposed fixture
-contract, not a new production API):
+The missing-title case below comes from
+`tests/fixtures/rule_validation/core.json`. The rule's contract in that
+file records its sources and review.
 
 ```json
 {
-  "case_id": "core-title-present.missing-title",
+  "case_id": "core-title-present.missing",
   "rule_id": "core-title-present",
   "intent": "defect",
-  "contract": "Detect whether a non-empty page title is present.",
-  "source": "https://developers.google.com/search/docs/appearance/title-link",
+  "scenario": "Remove the title element while leaving the page unchanged.",
+  "prerequisites": "A parsed response body is available",
   "mode": "context",
   "input": {
-    "url": "https://example.test/article",
-    "html": "<html><head></head><body><h1>Example article</h1></body></html>"
+    "html": "<!doctype html><html lang=\"en\"><head></head><body></body></html>"
   },
   "expected": {
     "status": "fail",
-    "evidence": { "pageUrl": "https://example.test/article" }
+    "evidence": { "/details/found": false },
+    "advisory": false,
+    "message_contains": "title"
+  },
+  "control": {
+    "group": "title-element",
+    "variant": "mutated"
   }
 }
 ```
 
-Verify the example against the approved contract and actual production report
-shape before committing it as a fixture. A context-only fixture must not
-trigger live requests to the example domain.
+Context-only fixtures use the supplied inputs without live network requests.
 
 For each rule, define an explicit checklist of applicable case intents:
 
@@ -283,8 +290,7 @@ that more directly; it is not a dependency of this lab.
 
 ## 8. Commands and CI
 
-The following are the required developer interfaces after implementation,
-not commands that already exist in the current repository.
+Run the following commands from the repository root.
 
 Fast validation without Chromium:
 
@@ -310,16 +316,12 @@ records. Use a fresh output directory per full run. The script must return
 nonzero on invalid or incomplete coverage; it must not require any new
 Python package.
 
-Keep the existing Rust formatting, Clippy, all-target tests, workflow
-verification and browser tests. Run the fast suite as part of the existing
-Rust job and the complete validation + aggregation in the existing browser
-job using the installed Chromium. Publish the summary and JSON as CI
-artifacts, including useful diagnostics on failure. The CI gate must fail
-when a required rule or scenario is missing, not executed or incorrect.
-During incremental implementation, keep the release milestone open and
-explicitly report incomplete rules; never relax existing checks or claim
-the full gate passes until all rules qualify. Once the gate is enabled,
-new rules must supply independent validation cases in the same change.
+The Rust job runs formatting, Clippy, and all-target tests, including the
+fast suite. The browser job runs the full suite with Chromium, aggregates
+the JSON and text reports, and uploads the `rule-validation` artifact.
+The gate fails if a required rule or scenario is missing, skipped, or fails.
+Add independently reviewed validation cases in the same change as any new
+rule.
 
 Use bounded timeouts, deterministic fixtures, isolated temporary storage
 (`SONJOO_HOME` where appropriate), cleanup on failure, and safe concurrent
@@ -339,19 +341,20 @@ certificate expiry, negotiated TLS version, and selected ALPN protocol. The
 lab exercises these measurements with a scoped loopback CA. HSTS and
 `Alt-Svc` remain header observations with their own evidence.
 
-The initial gate reported 398 of 398 registered rules across 20 categories
-and 2,477 passing cases, including 140 Chromium cases. P0 completion also
-requires resolution of blocking independent review findings. The browser job
-requires complete coverage and publishes the per-rule JSON and text summary
-as the `rule-validation` artifact.
+The lab and its review fixes merged in [PR #9](https://github.com/sajaddp/sonjoo-seo-audit/pull/9).
+[PR #10](https://github.com/sajaddp/sonjoo-seo-audit/pull/10) removed the P0
+milestone from the backlog. The [main CI run at `0145788`](https://github.com/sajaddp/sonjoo-seo-audit/actions/runs/46144167662)
+validated all 398 rules across 20 categories and passed all 2,477 cases,
+including 140 Chromium cases, with zero skipped cases.
 
 ### Release-mode differential checks
 
-For PR #9 remediation, build `sonjoo` with `cargo build --release --locked`
-at `main`, at the original PR head (`7d09a27`), and on the remediation branch.
-Use detached worktrees for the historical revisions and separate Cargo target
-directories for each build. With builds and tests idle, compare the binaries
-on the same deterministic loopback website.
+The PR #9 remediation compared release builds from the historical `main`
+baseline (`0c370ac`), the original PR head (`7d09a27`), and the remediation
+branch. To repeat the comparison, build `sonjoo` with
+`cargo build --release --locked` in separate worktrees and Cargo target
+directories. Run the comparisons against the same loopback fixture with
+other builds and tests idle.
 
 ```sh
 python3 scripts/benchmark_audit_comparison.py \
@@ -369,28 +372,17 @@ counts. The rich profile exercises cross-page rules on a denser link graph.
 
 ## 9. Implementation milestones
 
-1. **Inventory and baseline.** Inventory all rules and existing test cases.
-   Map each rule to its independent contract, applicable intents and required
-   execution mode. Identify unimplemented rules, gaps and existing defects.
-   Publish the baseline matrix without claiming independent validation.
-2. **Harness and pilot.** Implement the minimal shared fixture loader,
-   production-engine runner, assertions and report aggregation. Validate
-   representative title, robots/noindex, redirect, cross-page links,
-   structured data, E-E-A-T/GEO and rendered/accessibility cases. Verify
-   the harness fails intentionally on wrong expectations, absent rule IDs,
-   unsupported results and missing mandatory scenarios.
-3. **Full catalog validation.** Work category by category, reusing reviewed
-   fixtures and writing missing cases. Start with crawlability, indexability,
-   canonicalization, redirects and other high-impact technical checks.
-   Correct confirmed production defects with regression tests. Explicitly
-   validate non-English content, advisory rules and cases that require
-   external facts but can only be assessed locally. Keep AEO passage matching
-   covered as a related feature without inflating the built-in rule count.
-4. **Independent review and CI gate.** Review contracts and fixture labels
-   separately from detector code, inspect failure classifications and sample
-   the negative controls. Run the full suite with Chromium and all existing
-   quality checks. Resolve findings, enable the mandatory gate, and document
-   commands, limitations and a measured validation report.
+- [x] **Inventory and baseline.** Mapped the initial catalog to independent
+  contracts, applicable intents, and required execution modes.
+- [x] **Harness and pilot.** Added the shared fixture loader, production
+  engine runner, assertions, and report aggregation. Added negative controls
+  for invalid expectations and incomplete coverage.
+- [x] **Full catalog validation.** Added reviewed cases for all 398 rules and
+  regression tests for verified production defects. AEO passage matching
+  has separate coverage.
+- [x] **Independent review and CI gate.** Recorded per-rule approvals,
+  resolved the blocking review findings, and enabled complete Chromium
+  validation and reporting in CI.
 
 ## 10. Definition of done
 
@@ -407,8 +399,7 @@ counts. The rich profile exercises cross-page rules on a denser link graph.
 - The suite, fixture schema, source provenance, review decisions and limits
   are documented. No generated artifacts or fixture infrastructure are
   shipped as part of the production executable unless already required.
-- Update `docs/todo.md` only after the milestone is actually complete.
-  A README statement such as "All 398 built-in rules have independently
+- A README statement such as "All 398 built-in rules have independently
   reviewed, reproducible validation scenarios" is permitted only when
   the report and passing gate substantiate it; update the count when the
   catalog changes. Do not claim universal real-world accuracy.

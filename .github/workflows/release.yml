@@ -1,0 +1,359 @@
+name: Sonjoo release packages
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/release.yml'
+      - 'scripts/package_*.py'
+      - 'scripts/macos_launcher.m'
+      - 'scripts/packaging/**'
+      - 'scripts/smoke_release.py'
+      - 'src/desktop.rs'
+      - 'ui/images/sonjoo-mark.png'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sonjoo-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build (${{ matrix.target }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            target: aarch64-apple-darwin
+            binary: sonjoo
+          - runner: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+            binary: sonjoo
+    env:
+      RUSTUP_TOOLCHAIN: '1.100.1'
+      CARGO_TARGET_DIR: target
+      TARGET: ${{ matrix.target }}
+      BINARY: ${{ matrix.binary }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: '3.13'
+      - id: version
+        name: Validate release version
+        shell: bash
+        run: |
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            version=$(python scripts/package_release.py version --tag "$GITHUB_REF_NAME")
+          else
+            version=$(python scripts/package_release.py version)
+          fi
+          echo "value=$version" >> "$GITHUB_OUTPUT"
+      - name: Build and package with locked dependencies
+        env:
+          VERSION: ${{ steps.version.outputs.value }}
+        shell: bash
+        run: |
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target "$TARGET"
+          cargo build --locked --release --target "$TARGET" --bin sonjoo
+          cargo metadata --locked --format-version 1 --filter-platform "$TARGET" > cargo-metadata.json
+          binary="target/$TARGET/release/$BINARY"
+          archive=$(python scripts/package_release.py package --target "$TARGET" \
+            --binary "$binary" --cargo-metadata cargo-metadata.json --output packages)
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            python scripts/package_macos.py --version "$VERSION" --binary "$binary" \
+              --cli-archive "$archive" --output-dir packages
+          else
+            python scripts/package_linux.py --version "$VERSION" --binary "$binary" \
+              --cli-archive "$archive" --output-dir packages
+          fi
+      - uses: actions/upload-artifact@v7
+        with:
+          name: sonjoo-build-${{ matrix.target }}
+          path: packages/*
+          compression-level: 0
+          if-no-files-found: error
+          overwrite: true
+
+  build-windows-preview:
+    name: Build Windows x64 preview packages
+    if: github.event_name != 'push' || github.ref_type != 'tag'
+    runs-on: windows-2022
+    timeout-minutes: 30
+    env: &windows-build-env
+      RUSTUP_TOOLCHAIN: '1.100.1'
+      CARGO_TARGET_DIR: target
+      CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: '-C target-feature=+crt-static'
+      TARGET: x86_64-pc-windows-msvc
+      BIN_DIR: target/x86_64-pc-windows-msvc/release
+    steps: &windows-build-steps
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: '3.13'
+      - id: version
+        name: Validate release version
+        shell: pwsh
+        run: |
+          if ($env:GITHUB_REF_TYPE -eq 'tag') {
+            $version = python scripts/package_release.py version --tag "$env:GITHUB_REF_NAME"
+          } else {
+            $version = python scripts/package_release.py version
+          }
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          "value=$version" >> $env:GITHUB_OUTPUT
+      - name: Build Windows CLI with locked dependencies
+        shell: bash
+        run: |
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target "$TARGET"
+          cargo build --locked --release --target "$TARGET" --bin sonjoo
+          cargo metadata --locked --format-version 1 --filter-platform "$TARGET" > cargo-metadata.json
+      - name: Build the Start Menu launcher with MSVC
+        shell: pwsh
+        run: |
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+          $vs = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (-not $vs) { throw 'Visual Studio C++ build tools were not found' }
+          & (Join-Path $vs 'Common7\Tools\Launch-VsDevShell.ps1') -Arch amd64 -HostArch amd64 -SkipAutomaticLocation
+          python scripts/package_windows.py launcher --output "$env:BIN_DIR/sonjoo-launcher.exe"
+      - id: msys
+        uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c # v2.34.0
+        with:
+          msystem: UCRT64
+          install: mingw-w64-ucrt-x86_64-msitools
+          path-type: minimal
+      - name: Add the MSI build tools to PATH
+        shell: pwsh
+        env:
+          MSYS2: ${{ steps.msys.outputs.msys2-location }}
+        run: (Join-Path $env:MSYS2 'ucrt64\bin') | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+      - name: Authenticate to Azure Artifact Signing
+        if: github.event_name == 'push' && github.ref_type == 'tag'
+        uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      - name: Sign and timestamp the Windows executables
+        if: github.event_name == 'push' && github.ref_type == 'tag'
+        uses: azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82 # v2.0.0
+        with:
+          endpoint: ${{ vars.ARTIFACT_SIGNING_ENDPOINT }}
+          signing-account-name: ${{ vars.ARTIFACT_SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ vars.ARTIFACT_SIGNING_PROFILE }}
+          files: |
+            ${{ github.workspace }}\target\x86_64-pc-windows-msvc\release\sonjoo.exe
+            ${{ github.workspace }}\target\x86_64-pc-windows-msvc\release\sonjoo-launcher.exe
+      - name: Package the Windows ZIP and MSI
+        shell: pwsh
+        env:
+          VERSION: ${{ steps.version.outputs.value }}
+        run: |
+          $binary = Join-Path $env:BIN_DIR 'sonjoo.exe'
+          $launcher = Join-Path $env:BIN_DIR 'sonjoo-launcher.exe'
+          $archive = python scripts/package_release.py package --target "$env:TARGET" --binary $binary --cargo-metadata cargo-metadata.json --output packages
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python scripts/package_windows.py package --version "$env:VERSION" --binary $binary --launcher $launcher --cli-archive $archive --output-dir packages
+      - name: Sign and timestamp the Windows installer
+        if: github.event_name == 'push' && github.ref_type == 'tag'
+        uses: azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82 # v2.0.0
+        with:
+          endpoint: ${{ vars.ARTIFACT_SIGNING_ENDPOINT }}
+          signing-account-name: ${{ vars.ARTIFACT_SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ vars.ARTIFACT_SIGNING_PROFILE }}
+          files: ${{ github.workspace }}\packages\sonjoo-v${{ steps.version.outputs.value }}-x86_64-pc-windows-msvc.msi
+      - uses: actions/upload-artifact@v7
+        with:
+          name: sonjoo-build-x86_64-pc-windows-msvc
+          path: packages/*
+          compression-level: 0
+          if-no-files-found: error
+          overwrite: true
+
+  build-windows-release:
+    name: Build and sign Windows x64 release packages
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: windows-2022
+    timeout-minutes: 30
+    environment: windows-release-signing
+    permissions:
+      contents: read
+      id-token: write
+    env: *windows-build-env
+    steps: *windows-build-steps
+
+  assemble:
+    name: Assemble packages and SHA256SUMS
+    needs: [build, build-windows-preview, build-windows-release]
+    if: >-
+      ${{
+        !cancelled() && needs.build.result == 'success' &&
+        (needs.build-windows-preview.result == 'success' || needs.build-windows-release.result == 'success')
+      }}
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: '3.13'
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: sonjoo-build-*
+          merge-multiple: true
+          path: release
+      - id: version
+        name: Record package version
+        run: |
+          version=$(python scripts/package_release.py version)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - run: python scripts/package_release.py checksums --directory release
+      - uses: actions/upload-artifact@v7
+        with:
+          name: sonjoo-release-bundle
+          path: release/*
+          compression-level: 0
+          if-no-files-found: error
+          overwrite: true
+
+  verify:
+    name: Smoke-test package (${{ matrix.name }})
+    needs: assemble
+    # A Windows build branch always skips. Gate on the assembled package set.
+    if: ${{ !cancelled() && needs.assemble.result == 'success' }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macOS arm64
+            runner: macos-15
+            target: aarch64-apple-darwin
+            extension: tar.gz
+            installer: dmg
+            image: ''
+          - name: Windows x64
+            runner: windows-2022
+            target: x86_64-pc-windows-msvc
+            extension: zip
+            installer: msi
+            image: ''
+          - name: Ubuntu 22.04 x64
+            runner: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+            extension: tar.gz
+            installer: deb
+            image: ubuntu:22.04
+          - name: Ubuntu 24.04 x64
+            runner: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+            extension: tar.gz
+            installer: deb
+            image: ubuntu:24.04
+          - name: Ubuntu 26.04 x64
+            runner: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+            extension: tar.gz
+            installer: deb
+            image: ubuntu:26.04
+          - name: Debian 12 x64
+            runner: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+            extension: tar.gz
+            installer: deb
+            image: debian:bookworm-slim
+    env:
+      ARCHIVE: release/sonjoo-v${{ needs.assemble.outputs.version }}-${{ matrix.target }}.${{ matrix.extension }}
+      INSTALLER: release/sonjoo-v${{ needs.assemble.outputs.version }}-${{ matrix.target }}.${{ matrix.installer }}
+      VERSION: ${{ needs.assemble.outputs.version }}
+      REQUIRE_WINDOWS_SIGNATURE: ${{ github.event_name == 'push' && github.ref_type == 'tag' }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: sonjoo-release-bundle
+          path: release
+      - uses: actions/setup-python@v7.1.0
+        if: matrix.image == ''
+        with:
+          python-version: '3.13'
+      - name: Run native package with an isolated home and PATH
+        if: matrix.image == ''
+        shell: bash
+        run: python scripts/smoke_release.py --archive "$ARCHIVE" --checksum-file release/SHA256SUMS
+      - name: Install and run the macOS app from the DMG
+        if: matrix.installer == 'dmg'
+        shell: bash
+        run: |
+          python scripts/smoke_release.py --archive "$INSTALLER" --checksum-file release/SHA256SUMS --checksum-only
+          python scripts/package_macos.py verify --dmg "$INSTALLER" --version "$VERSION"
+      - name: Install and run the Windows app from the MSI
+        if: matrix.installer == 'msi'
+        shell: pwsh
+        run: |
+          python scripts/smoke_release.py --archive "$env:INSTALLER" --checksum-file release/SHA256SUMS --checksum-only
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & ./scripts/packaging/windows/smoke.ps1 -Installer "$env:INSTALLER" -Version "$env:VERSION" -PortableArchive "$env:ARCHIVE" -RequireSignature:($env:REQUIRE_WINDOWS_SIGNATURE -eq 'true')
+      - name: Run the portable package and install the app in a stock Linux container
+        if: matrix.image != ''
+        env:
+          IMAGE: ${{ matrix.image }}
+        run: |
+          docker run --rm --platform linux/amd64 \
+            -v "$GITHUB_WORKSPACE/release:/release:ro" \
+            -v "$GITHUB_WORKSPACE/scripts/smoke_release.py:/smoke_release.py:ro" \
+            -w / -e ARCHIVE -e INSTALLER -e VERSION "$IMAGE" sh -ec '
+              apt-get update -qq
+              apt-get install -y -qq --no-install-recommends python3 desktop-file-utils >/dev/null
+              python3 /smoke_release.py --archive "$ARCHIVE" --checksum-file release/SHA256SUMS
+              python3 /smoke_release.py --archive "$INSTALLER" --checksum-file release/SHA256SUMS --checksum-only
+              apt-get install -y -qq --no-install-recommends "/$INSTALLER" >/dev/null
+              desktop-file-validate /usr/share/applications/io.github.sajaddp.sonjoo.desktop
+              python3 /smoke_release.py --installed-binary /usr/bin/sonjoo --version "$VERSION"
+              apt-get remove -y -qq sonjoo >/dev/null
+              test ! -e /usr/bin/sonjoo
+              test ! -e /usr/share/applications/io.github.sajaddp.sonjoo.desktop
+            '
+
+  publish:
+    name: Publish verified release
+    needs: [assemble, verify]
+    if: >-
+      ${{
+        !cancelled() && github.event_name == 'push' && github.ref_type == 'tag' &&
+        needs.assemble.result == 'success' && needs.verify.result == 'success'
+      }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: sonjoo-release-bundle
+          path: release
+      - name: Publish GitHub Release from the existing tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          (cd release && sha256sum --check SHA256SUMS)
+          gh release create "$GITHUB_REF_NAME" release/* \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes
