@@ -14,55 +14,62 @@
 
 :root {
   --sl-font: 'DM Sans', system-ui, sans-serif;
-  --sl-color-accent-low: #253e58;
-  --sl-color-accent: #94caff;
-  --sl-color-accent-high: #d0e8ff;
-  --sl-color-white: #eaf2fb;
-  --sl-color-gray-1: #d9e6f4;
-  --sl-color-gray-2: #afc1d4;
-  --sl-color-gray-3: #afc1d4;
-  --sl-color-gray-4: #687e97;
-  --sl-color-gray-5: #364c63;
-  --sl-color-gray-6: #203047;
-  --sl-color-black: #111c2a;
-  --sl-color-bg-nav: #162335;
-  --sl-color-bg-sidebar: #162335;
-  --sl-color-text-accent: #abd4fc;
-  --sl-color-bg-accent: #abd4fc;
+  --sl-color-accent-low: #21364e;
+  --sl-color-accent: #abd2ff;
+  --sl-color-accent-high: #d8eaff;
+  --sl-color-white: #edf3fb;
+  --sl-color-gray-1: #dbe7f4;
+  --sl-color-gray-2: #c3d2e4;
+  --sl-color-gray-3: #b5c8dd;
+  --sl-color-gray-4: #9bacbf;
+  --sl-color-gray-5: #40546c;
+  --sl-color-gray-6: #1b2c41;
+  --sl-color-black: #111b29;
+  --sl-color-bg-nav: #172538;
+  --sl-color-bg-sidebar: var(--sl-color-bg-nav);
+  --sl-color-text-accent: var(--sl-color-accent);
+  --sl-color-bg-accent: var(--sl-color-accent);
+  --sl-color-text-invert: #18283a;
   --sl-content-width: 46rem;
   --sl-sidebar-width: 16.5rem;
   --sl-menu-button-size: 2.75rem;
-  --docs-tint: #172a40;
-  --docs-line: #3b566f;
-  --docs-code-bg: #253a51;
-  --docs-code-ink: #d6e6f6;
-  --docs-cta-ink: #112338;
-  --docs-fail: #ffc1be;
+  --docs-tint: var(--sl-color-accent-low);
+  --docs-line: var(--sl-color-gray-5);
+  --docs-control-line: #7d93ae;
+  --docs-focus: #8fc1ff;
+  --docs-mark-bg: #e9dfcc;
+  --docs-search-surface: #19283b;
+  --docs-code-bg: #20334a;
+  --docs-code-ink: #e0ebf7;
+  --docs-evidence-bg: #322919;
+  --docs-evidence-line: #bd8c4a;
+  --docs-fail: #ffc4be;
 }
 
 :root[data-theme='light'] {
-  --sl-color-accent-low: #e0edfc;
-  --sl-color-accent: #16477b;
-  --sl-color-accent-high: #103e70;
-  --sl-color-white: #172d44;
-  --sl-color-gray-1: #213953;
-  --sl-color-gray-2: #39536b;
-  --sl-color-gray-3: #40546a;
-  --sl-color-gray-4: #677c92;
-  --sl-color-gray-5: #aebdcd;
-  --sl-color-gray-6: #d3dee9;
-  --sl-color-gray-7: #e9f0f8;
-  --sl-color-black: #fff;
-  --sl-color-bg-nav: #f4f7fb;
-  --sl-color-bg-sidebar: #f4f7fb;
-  --sl-color-text-accent: #16477b;
-  --sl-color-bg-accent: #16477b;
-  --docs-tint: #ecf3fb;
-  --docs-line: #a7bace;
-  --docs-code-bg: #e2ebf5;
-  --docs-code-ink: #233d59;
-  --docs-cta-ink: #fff;
-  --docs-fail: #862a31;
+  --sl-color-accent-low: #dfebf9;
+  --sl-color-accent: #133f76;
+  --sl-color-accent-high: #102e53;
+  --sl-color-white: #18263a;
+  --sl-color-gray-1: #223248;
+  --sl-color-gray-2: #2c3f55;
+  --sl-color-gray-3: #3c4e64;
+  --sl-color-gray-4: #43566d;
+  --sl-color-gray-5: #c6bfb1;
+  --sl-color-gray-6: #e9e3d8;
+  --sl-color-gray-7: #edf2f8;
+  --sl-color-black: #fffcf6;
+  --sl-color-bg-nav: #f4f0e7;
+  --sl-color-text-invert: var(--sl-color-black);
+  --docs-control-line: #6e7d91;
+  --docs-focus: #235b9c;
+  --docs-mark-bg: transparent;
+  --docs-search-surface: #faf6ee;
+  --docs-code-bg: #e7edf5;
+  --docs-code-ink: #243b55;
+  --docs-evidence-bg: #fff1d6;
+  --docs-evidence-line: #aa7736;
+  --docs-fail: #79252b;
 }
 
 .site-title {
@@ -76,6 +83,8 @@
   width: 2rem;
   height: 2rem;
   object-fit: contain;
+  border-radius: 0.5rem;
+  background-color: var(--docs-mark-bg);
 }
 
 /* Starlight exposes the shortcut through aria-keyshortcuts. Keep the button label
@@ -92,6 +101,22 @@ site-search button[data-open-modal] kbd {
 site-search button[data-open-modal],
 starlight-theme-select select {
   min-block-size: 2.75rem;
+}
+
+site-search button[data-open-modal] {
+  border-color: var(--docs-control-line);
+}
+
+site-search button[data-open-modal]:hover {
+  border-color: var(--sl-color-text-accent);
+}
+
+site-search dialog {
+  background-color: var(--docs-search-surface);
+}
+
+#starlight__search {
+  --pagefind-ui-border: var(--docs-control-line);
 }
 
 .social-icons a {
@@ -275,7 +300,7 @@ main:has([data-docs-home]) .sl-markdown-content > p:nth-child(2) a:first-child,
   padding-inline: 1rem;
   border-radius: 0.5rem;
   background: var(--sl-color-bg-accent);
-  color: var(--docs-cta-ink);
+  color: var(--sl-color-text-invert);
   text-decoration: none;
 }
 
@@ -285,9 +310,9 @@ main:has([data-docs-home]) .sl-markdown-content > p:nth-child(2) a:first-child:h
 }
 
 .sl-heading-wrapper:has(#what-a-finding-looks-like) + blockquote {
-  border: 1px solid var(--docs-line);
+  border: 1px solid var(--docs-evidence-line);
   border-radius: 0.75rem;
-  background: var(--docs-tint);
+  background: var(--docs-evidence-bg);
   padding: 0.9rem 1.1rem;
   color: var(--sl-color-gray-2);
 }
@@ -476,10 +501,11 @@ main:has([data-docs-home]) .sl-markdown-content > p:nth-child(2) a:first-child:h
 }
 
 :focus-visible {
+  outline-color: var(--docs-focus);
   outline-offset: 3px;
 }
 
 .sl-markdown-content :is(pre, table):focus-visible {
-  outline: 2px solid var(--sl-color-text-accent);
+  outline: 2px solid var(--docs-focus);
   outline-offset: -2px;
 }

@@ -239,6 +239,9 @@ test('representative pages pass automated accessibility checks in both color sch
           const content = lead.closest('.sl-markdown-content');
           return [
             lead, content.querySelector('p a'), content.querySelector('p code'),
+            document.querySelector('#starlight__sidebar a[aria-current="page"]'),
+            document.querySelector('site-search button[data-open-modal]'),
+            ...content.querySelectorAll('blockquote > p'),
             ...content.querySelectorAll('pre .code > span'),
           ]
             .filter(Boolean).map((element) => {

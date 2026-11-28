@@ -20,7 +20,8 @@ export default defineConfig({
       expressiveCode: {
         minSyntaxHighlightingColorContrast: 7.25,
         styleOverrides: {
-          codeBackground: ({ theme }) => theme.type === 'dark' ? '#203047' : '#e9f0f8',
+          // Match Starlight's code-frame colors in theme.css (dark gray-6, light gray-7).
+          codeBackground: ({ theme }) => theme.type === 'dark' ? '#1b2c41' : '#edf2f8',
         },
       },
       social: [{ icon: 'github', label: 'Sonjoo on GitHub', href: repo }],
