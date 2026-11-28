@@ -1,4 +1,5 @@
 /node_modules/
+/examples/mcp/node_modules/
 /.astro/
 /dist/
 /src/content/docs/contribute/development.md

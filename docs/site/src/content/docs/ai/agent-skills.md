@@ -62,8 +62,8 @@ Replace the example URL with a page you have permission to audit. The skill star
 
 ## Verify the package in a client
 
-Run `npx --yes skills@1.9.1 list`, `claude plugin list`, or `codex plugin list` for your installation method. From a Sonjoo checkout, start the same [local fixture used in the first audit guide](/sonjoo-seo-audit/start/first-audit/). In a fresh client session, ask for the title finding on `http://127.0.0.1:18765/healthy?remove-title=1`. The answer should cite `core-title-present`, the affected URL, and the missing title evidence.
+Run `npx --yes skills@1.9.1 list` for a project skill, `npx --yes skills@1.9.1 list -g` for a personal skill, `claude plugin list` for a Claude Code plugin, or `codex plugin list` for a Codex plugin. From a Sonjoo checkout, start the same [local fixture used in the first audit guide](/sonjoo-seo-audit/start/first-audit/). In a fresh client session, ask for the title finding on `http://127.0.0.1:18765/healthy?remove-title=1`. The answer should cite `core-title-present`, the affected URL, and the missing title evidence.
 
 For deeper checks, ask for a two-page crawl from `http://127.0.0.1:18765/crawl-branch/` and verify the client reports two of two attempted pages measured. Next, provide an existing JSON export and verify the client can summarize the evidence from the file alone.
 
-See the [versioned skill source](https://github.com/sajaddp/sonjoo-seo-audit/tree/main/plugins/sonjoo/skills/sonjoo-audit) and the [Agent Skills specification](https://agentskills.io/specification).
+See the [MCP setup guide](../mcp/) if you want the skill to use a configured local server. See the [versioned skill source](https://github.com/sajaddp/sonjoo-seo-audit/tree/main/plugins/sonjoo/skills/sonjoo-audit) and the [Agent Skills specification](https://agentskills.io/specification).

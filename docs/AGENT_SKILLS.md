@@ -62,8 +62,9 @@ python3 tests/fixtures/sites.py --port 18765
 
 In a separate temporary project for each installation method, install from
 GitHub or the local checkout. Run `npx --yes skills@1.9.1 list` for an npx
-install, `claude plugin list` for a Claude Code plugin, or `codex plugin list`
-for a Codex plugin. Make the built Sonjoo CLI available on `PATH`, start the
+project install, `npx --yes skills@1.9.1 list -g` for a personal install,
+`claude plugin list` for a Claude Code plugin, or `codex plugin list` for a
+Codex plugin. Make the built Sonjoo CLI available on `PATH`, start the
 client in that project, and confirm it recognizes `sonjoo-audit`. Try these
 requests in fresh sessions.
 
@@ -78,3 +79,4 @@ requests in fresh sessions.
 
 Use the configured client permissions to allow the fixture on loopback.
 Record the client version and observed tool calls when verifying a package.
+For a local MCP workflow, see the [MCP guide](site/src/content/docs/ai/mcp.md).

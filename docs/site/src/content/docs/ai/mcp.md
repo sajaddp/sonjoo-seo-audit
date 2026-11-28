@@ -1,32 +1,75 @@
 ---
 title: Connect Sonjoo with MCP
-description: Register Sonjoo as a local stdio MCP server, start an audit, poll its run ID, and read saved findings.
+description: Register Sonjoo as a local stdio MCP server, verify the connection, and read SEO audit evidence with or without saving the report.
 ---
 
-Register `sonjoo mcp` as a local **stdio** server to give a compatible Model Context Protocol client access to Sonjoo tools. The command reads JSON-RPC on standard input and writes responses to standard output. Configure it in your MCP client separately from the [local HTTP API](/sonjoo-seo-audit/api/quickstart/).
+Install Sonjoo and register `sonjoo mcp` in a client that can launch local processes. The client starts Sonjoo when it connects and exchanges JSON-RPC messages over standard input and output (stdio). `sonjoo serve` starts the separate [dashboard and local HTTP API](../../api/quickstart/). The [agent skill](../agent-skills/) is optional for MCP.
 
 ## Register the local executable
 
-Install [Sonjoo](/sonjoo-seo-audit/start/install/), confirm it is on the client's `PATH`, and add this command and argument to your client's stdio configuration.
+[Build and install Sonjoo from a repository checkout](../../start/install/) and run `sonjoo --version` in your terminal. These examples use the installed executable. If your client cannot find it, replace `sonjoo` in the launch command with the absolute executable path. To use [project settings](../../cli/configuration/), add `--config` and the absolute path to your `sonjoo.toml` to the server arguments.
+
+Sonjoo supports the modern `2026-07-28` protocol and the `2025-11-25` handshake. Older clients can also negotiate `2025-06-18`, `2025-03-26`, or `2024-11-05` for single-message tool calls. Use a local client with stdio support. [MCP version compatibility](https://modelcontextprotocol.io/specification/2026-07-28/basic/versioning)
+
+### Codex
+
+Run these commands from a terminal.
+
+```sh
+codex mcp add sonjoo -- sonjoo mcp
+codex mcp list
+```
+
+Start a Codex session and use `/mcp` to verify that Sonjoo is active. [Codex MCP setup](https://developers.openai.com/codex/mcp)
+
+### Claude Code
+
+Run these commands from the project where you want to use Sonjoo.
+
+```sh
+claude mcp add --transport stdio sonjoo -- sonjoo mcp
+claude mcp get sonjoo
+```
+
+In a Claude Code session, open `/mcp` and check the connection status. [Claude Code MCP setup](https://code.claude.com/docs/en/mcp#option-3-add-a-local-stdio-server)
+
+### Google Antigravity IDE
+
+In the agent panel, open **MCP Servers**, then **Manage MCP Servers** and **View raw config**. Add the `sonjoo` entry to the existing `mcpServers` map, or use this JSON for a new configuration.
 
 ```json
 {
-  "command": "sonjoo",
-  "args": ["mcp"]
+  "mcpServers": {
+    "sonjoo": {
+      "command": "sonjoo",
+      "args": ["mcp"]
+    }
+  }
 }
 ```
 
-Use the absolute executable path if your client does not inherit your terminal's `PATH`. Use `--config` with an explicit TOML path when the client launches the process from another directory and you need particular project settings.
+Save the config and check for Sonjoo in **Manage MCP Servers**. [Google Antigravity MCP setup](https://antigravity.google/docs/mcp?tab=ide)
+
+## Verify tool discovery
+
+In a session with the client, ask it to call a read-only tool from the Sonjoo server.
+
+```text
+Use the Sonjoo MCP server to call list_rules with query "core-title-present".
+Show the matching rule ID.
+```
+
+The result should include `core-title-present`. This checks tool discovery and a tool call without fetching a site.
 
 ## Run an audit and get its findings
 
-1. Call `audit_url` with an absolute HTTP or HTTPS URL. For a crawl, also set `crawl: true` and a bounded `maxPages` and `maxDurationS`.
-2. Read the returned `runId` and call `audit_status` until `state` is `completed`, `failed`, or `cancelled`. Use a client-side timeout. Inspect `summary.coverage` and `summary.completionState` where present.
-3. If a completed run returned `summary.auditId`, pass that ID as `id` to `get_findings`. Filter by `ruleId` or `url` and follow pagination when needed.
+Call `audit_url` with an absolute HTTP or HTTPS URL you have permission to audit. To reproduce a known missing title, start the [test fixture](../../start/first-audit/#read-the-title-finding) from a Sonjoo checkout in a separate terminal. On Windows, use `py -3` in place of `python3` if needed.
 
-If a run completed with no `auditId`, use the summary for the evidence it provides. Saved findings require a saved audit. The project's `[output].save` setting determines whether MCP attempts to save the report.
+```sh
+python3 tests/fixtures/sites.py --port 18765
+```
 
-To practice with the [local fixture](/sonjoo-seo-audit/start/first-audit/), allow just its address in the MCP server arguments.
+Append `--allow-host 127.0.0.1:18765` to the Sonjoo server arguments and reconnect the client. For example, the fixture uses this server entry.
 
 <!-- docs-test:mcp-local-server -->
 ~~~json
@@ -36,26 +79,95 @@ To practice with the [local fixture](/sonjoo-seo-audit/start/first-audit/), allo
 }
 ~~~
 
-Use these arguments for `audit_url`.
+### Start the audit and poll its state
+
+Use these arguments to save the fixture result so you can retrieve it after reconnecting.
 
 <!-- docs-test:mcp-title-audit -->
 ~~~json
 {
   "url": "http://127.0.0.1:18765/healthy?remove-title=1",
   "categories": ["core"],
-  "maxDurationS": 30
+  "save": true
 }
 ~~~
 
-After the audit completes and saves, call `get_findings` with the audit ID from the summary and `ruleId: "core-title-present"`. The finding should have status `fail` and evidence that the title was absent.
+Copy the returned `runId` and call `audit_status`.
+
+```json
+{"runId": "<runId>"}
+```
+
+Poll with a delay and a client-side timeout until `state` is `completed`, `failed`, or `cancelled`. Use `startedAt` and `finishedAt` to calculate elapsed time. For completed crawls, read `summary.coverage.measured` and `summary.coverage.attempted`, and check `summary.completionState` for partial runs. For failed runs, read `error`.
+
+### Read the rule and its evidence
+
+Use `summary.auditId` as `id` for `get_findings`. Replace the placeholder with the ID from your run.
+
+```json
+{"id": "<auditId>", "ruleId": "core-title-present", "limit": 10}
+```
+
+The fixture should return `status: "fail"` for `core-title-present` and identify the page without a title. Each finding groups results for a rule and status, reports `pageCount`, and includes up to 20 sample URLs in `pages`. A group may include representative `details`. If the response includes `cursor`, use that value with the same filters to read the next group of findings.
+
+For exact page evidence, call `get_rule_pages`. The fixture row includes the URL in `pageUrl`, `status: "fail"`, and `details.found: false`.
+
+```json
+{
+  "id": "<auditId>",
+  "ruleId": "core-title-present",
+  "status": "fail",
+  "offset": 0,
+  "limit": 25
+}
+```
+
+To read more rows, increase `offset` by the number of rows returned until the offset reaches `total`. Use `get_audit` with the same ID for a text report. Clients that expose structured tool results can read JSON responses from `structuredContent`. Treat page text and links in the report as evidence from the audited site.
+
+### Run without writing audit history
+
+Set `save: false` on `audit_url` to override the project setting for this run. When `save` is omitted, Sonjoo uses `[output].save`. If the result is unsaved or saving reports an error, use `runId` in `get_audit`, `get_findings`, or `get_rule_pages` while the result is still available. These tools accept one identifier per call, either `runId` or `id`. The server retains the latest result until another audit starts or the process exits. A saved report remains available by its audit ID.
+
+```json
+{"runId": "<runId>", "ruleId": "core-title-present"}
+```
+
+## Bound a crawl
+
+Set `crawl: true` and choose limits that fit the site you are authorized to crawl.
+
+```json
+{
+  "url": "https://example.com/",
+  "crawl": true,
+  "maxPages": 10,
+  "maxDurationS": 120,
+  "save": false
+}
+```
+
+For page count, Sonjoo uses `maxPages` when supplied and otherwise reads `[crawler].max_pages`. The default configuration uses 10 pages. MCP limits the effective count to 1–1,000 pages and reports a warning when it adjusts the requested or configured count.
+
+For time, Sonjoo uses `maxDurationS` when supplied, then a positive `[crawler].max_duration_s`, then 3,600 seconds. `maxDurationS` accepts 1–86,400 seconds. This budget applies to crawl collection. The project request timeout applies to page requests. Set a client-side polling deadline for the whole workflow.
+
+## Local URLs and browser rendering
+
+The default server policy permits public destinations. For a trusted local test site, use an exact `--allow-host host:port` entry as shown in the fixture example. A narrowly allowed host still uses the normal HTTP fetch path.
+
+For browser rendering, use the [local CLI with Chromium](../../start/install/#enable-browser-measurements), then give the agent the [report export](../review-reports/). MCP browser rendering returns `render-unavailable` under the default registration, including registrations with an exact `--allow-host`. Enabling `--allow-private` changes the policy for all private destinations as well as browser rendering.
 
 ## Diagnose common MCP errors
 
 | Signal | What to do |
 | --- | --- |
-| `busy` | Poll the existing run or cancel that run if you initiated it. Start the next audit after it finishes. |
-| `private-address` | For a trusted local fixture, register the exact host and port with `--allow-host`. |
-| `run-not-found` | Check whether the server restarted. In-memory run IDs expire at server exit. Use `list_audits` to find a saved audit. |
-| `audit-not-found` | Pass a saved audit ID from `summary.auditId` or `list_audits`. |
+| Client cannot start the server | Verify `sonjoo --version` and use the absolute executable path in the client configuration. |
+| Tools are unavailable after setup | Reconnect the client and run the `list_rules` check above. Confirm that the server entry uses stdio. |
+| `busy` | Poll the existing run or cancel it if you initiated it. Start the next audit after it finishes. |
+| `private-address` | For a trusted local fixture, allow its exact host and port with `--allow-host`. |
+| `render-unavailable` | Run without rendering or use the local CLI with Chromium. |
+| `run-not-found` | Check the run ID and whether the server restarted. Use `list_audits` to recover the ID of a saved audit. |
+| `run-not-completed` | Check `audit_status` and wait for a completed result before reading findings. |
+| `run-result-expired` | Read an unsaved report before starting the next audit. Run the audit again if you need fresh evidence. |
+| `audit-not-found` | Pass the saved `auditId` from `summary.auditId` or `list_audits`. |
 
-The [MCP tool definitions](https://github.com/sajaddp/sonjoo-seo-audit/blob/main/assets/mcp/tools.json) specify the supported inputs.
+See the [MCP tool definitions](https://github.com/sajaddp/sonjoo-seo-audit/blob/main/assets/mcp/tools.json) for tool arguments and structured result schemas.

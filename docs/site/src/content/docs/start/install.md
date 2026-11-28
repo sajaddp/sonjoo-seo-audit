@@ -1,9 +1,11 @@
 ---
 title: Install Sonjoo from source
-description: Build the Sonjoo CLI and local dashboard from a checkout, verify your installation, and enable Chromium measurements.
+description: Build the Sonjoo CLI, local dashboard and MCP server from a checkout, verify your installation, and enable Chromium measurements.
 ---
 
-Install Sonjoo from a repository checkout with Cargo. The executable includes the CLI and local dashboard. You need Git, a stable Rust toolchain, and a C compiler for the build. Install Chromium if you want to measure rendered pages or lab performance. [Rust installation guide](https://rustup.rs/)
+Install Sonjoo from a repository checkout with Cargo. The executable includes the CLI, local dashboard, and [stdio MCP server](../../ai/mcp/). You need Git, a stable Rust toolchain, and a C compiler for the build. Access to a private repository requires an authorized GitHub account and Git authentication. Install Chromium if you want to measure rendered pages or lab performance. [Rust installation guide](https://rustup.rs/)
+
+On Windows, install Rust's MSVC toolchain prerequisites and use PowerShell to run the commands below. [MSVC prerequisites](https://rust-lang.github.io/rustup/installation/windows-msvc.html)
 
 ## Build and verify the CLI
 

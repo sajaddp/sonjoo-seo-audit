@@ -29,7 +29,9 @@ Read the JSON even on exit `1`. A CI gate can fail while the audit produces a va
 
 ### Use a configured Sonjoo MCP server
 
-Use MCP when the user requests it or the CLI is unavailable and the server is already configured. Call `audit_url` with the same page or crawl scope. For crawls, set `maxPages` and `maxDurationS`. Poll `audit_status` with `runId` until the run reaches a terminal state. Inspect the summary for coverage and `completionState`. If the server saved the audit, use `summary.auditId` with `get_findings` for evidence and URLs. If there is no saved audit ID, state which evidence the summary provides and which details are unavailable. Respect the server's configured permissions and save behavior.
+Use MCP when the user requests it or the CLI is unavailable and the server is already configured. Call `audit_url` with the requested page or crawl scope. Set `save: false` by default and use `save: true` when the user asks to keep the report in history. For a legacy tool schema without `save`, use the CLI for an unsaved request unless the server is configured with `[output].save = false`. For crawls, set `maxPages` and `maxDurationS` to the requested bounds.
+
+Poll `audit_status` with `runId` until the run reaches a terminal state. Inspect the summary for coverage and `completionState`. Call `get_findings` with `id` for a saved audit or `runId` for the latest unsaved result. Use `get_rule_pages` for the exact per-URL evidence and report when a grouped finding contains only sample URLs. Read the unsaved report before starting another run. For a legacy server that accepts only a saved `id`, use the run summary for available evidence from an unsaved audit.
 
 ## Report findings
 

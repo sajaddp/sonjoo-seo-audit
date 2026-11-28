@@ -1708,6 +1708,42 @@ pub fn findings_json(result: &Value) -> Vec<Value> {
         .unwrap_or(result);
     findings(result,false).into_iter().map(|f|serde_json::json!({"ruleId":f.id(),"ruleName":s(&f.rule,"ruleName"),"categoryId":f.category,"categoryName":category_name(&f.category),"status":f.status,"message":f.message(),"pageCount":f.page_count,"pages":f.pages,"measuredPages":f.measured_pages,"priority":f.priority,"advisory":f.rule.get("advisory").and_then(Value::as_bool).unwrap_or(false),"details":f.rule.get("details")})).collect()
 }
+
+pub(crate) fn rule_pages_json(
+    result: &Value,
+    rule_id: &str,
+    status: Option<&str>,
+    url: Option<&str>,
+    offset: usize,
+    limit: usize,
+) -> Value {
+    let mut total = 0;
+    let mut pages = Vec::new();
+    for row in array(result, "categoryResults")
+        .iter()
+        .flat_map(|category| array(category, "results"))
+        .filter(|row| row["ruleId"] == rule_id)
+        .filter(|row| url.is_none_or(|url| row["details"]["pageUrl"] == url))
+        .filter(|row| match status {
+            Some("issues") => {
+                matches!(row["status"].as_str(), Some("fail" | "warn")) && row["advisory"] != true
+            }
+            Some(status) => row["status"] == status,
+            None => true,
+        })
+    {
+        if total >= offset && pages.len() < limit {
+            pages.push(serde_json::json!({
+                "pageUrl":row["details"]["pageUrl"],"status":row["status"],"score":row["score"],
+                "message":row["message"],"details":row["details"],"advisory":row["advisory"] == true,
+                "notMeasured":row["status"] == "not-measured"
+            }));
+        }
+        total += 1;
+    }
+    serde_json::json!({"total":total,"pages":pages})
+}
+
 pub fn render_llm_limited(result: &Value, max_findings: usize) -> Result<String> {
     let result = result
         .get("result")

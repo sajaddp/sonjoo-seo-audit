@@ -171,8 +171,21 @@ sonjoo audit https://example.com --question "What does this site show?" \
   --format llm --output audit.txt
 ```
 
-For clients that support the Model Context Protocol (MCP), you can register
-`sonjoo mcp` as a local stdio server and ask the skill to use that connection.
+### Connect a local MCP client
+
+The client launches the installed `sonjoo` executable with the `mcp`
+subcommand over stdio. With Codex CLI, run the following commands.
+
+```sh
+codex mcp add sonjoo -- sonjoo mcp
+codex mcp list
+```
+
+Start a session and ask the client to call `list_rules` with
+`query: "core-title-present"` to verify the connection. See the
+[MCP guide](docs/site/src/content/docs/ai/mcp.md) for Claude Code and Google
+Antigravity setup, protocol versions, and a worked audit. Use `save: false`
+to keep a run out of history and use its `runId` to read the retained findings.
 
 ## Troubleshooting and development
 

@@ -47,6 +47,20 @@ Python 3 for the verifiers, cURL for the API example, and jq for the API
 and AEO shell examples. They use a temporary
 `SONJOO_HOME` and read their token from a test server at runtime.
 
+The MCP interoperability tests run the real Sonjoo process against the
+local fixture with pinned TypeScript and Python SDKs. After building Sonjoo,
+install the fixture's Node dependencies and use an active virtual
+environment for the Python steps.
+
+```sh
+npm ci --prefix docs/site/examples/mcp --ignore-scripts
+python -m pip install -r docs/site/examples/mcp/requirements.txt
+python -B docs/site/examples/mcp/verify.py
+```
+
+The runner finds `target/debug/sonjoo` or `target/debug/sonjoo.exe`. Pass
+`--sonjoo` with the path to a different executable to test it instead.
+
 ## Release after the repository is public
 
 1. Confirm the GitHub repository is public and review the static build for

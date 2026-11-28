@@ -15,12 +15,12 @@ sonjoo audit https://example.com/ --categories core --no-save --format json
 
 | Option | Behavior |
 | --- | --- |
-| `--crawl`, `--max-pages N` | Follow internal links. The default configuration sets 10 pages. This command accepts 1–1,000. |
+| `--crawl`, `--max-pages N` | Follow internal links. The flag accepts 1–1,000 pages. With the flag omitted, `crawler.max_pages` can set up to 10,000 pages and defaults to 10. |
 | `--concurrency N`, `--timeout MS` | Set crawler concurrency (default 3, range 1–20) and request timeout (default 30,000 ms, range 1,000–120,000 ms). |
-| `--max-duration SECONDS` | Set a run budget of 1–86,400 seconds. The default configuration has no duration limit. |
+| `--max-duration SECONDS` | Set a crawl collection budget of 1–86,400 seconds. The default CLI configuration has no duration limit. |
 | `--categories ID,ID` | Select categories by comma-separated ID. If omitted, select all categories, subject to the effective rule configuration. |
 | `--render`, `--cwv` | Use Chromium for rendering and lab measurements. |
-| `--mobile`, `--simulate-interaction` | Enable rendering with a mobile profile or request simulated interactions. |
+| `--mobile`, `--simulate-interaction` | Enable rendering. The mobile profile and interaction simulation apply to single-page audits. |
 | `--question TEXT` | Look for an answer passage on the entry page with local text matching. |
 | `--format FORMAT`, `--json`, `--output FILE` | Select and write an [export](../exports/). |
 | `--no-save`, `--save` | Control whether a result is added to local history. The default configuration saves completed audits. |
@@ -71,7 +71,7 @@ The rule detail includes its stable ID, category, weight, description and fix gu
 | Command | Purpose |
 | --- | --- |
 | `sonjoo serve --no-open --port 7360` | Start the local dashboard and API on loopback. The default port is 7360. |
-| `sonjoo mcp` | Start the MCP server for an agent client over standard input and output. |
+| `sonjoo mcp` | Run the [MCP server](../../ai/mcp/) as a subprocess started by a local agent client over standard input and output. |
 | `sonjoo self doctor` | Check the engine, local history database, and Chromium availability. |
 | `sonjoo db stats --verbose` | Inspect local data location, database size, and available history counts. |
 | `sonjoo donate` | View optional project support instructions. |

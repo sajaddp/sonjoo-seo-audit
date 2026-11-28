@@ -9,7 +9,7 @@ use anyhow::{anyhow, bail, Result};
 use serde_json::{json, Value};
 use std::{
     collections::HashMap,
-    io::{self, BufRead, Write},
+    io::Write,
     path::PathBuf,
     sync::{
         atomic::{AtomicBool, Ordering},
@@ -29,6 +29,7 @@ struct Run {
     state: Value,
     summary: Option<Value>,
     failure: Option<Value>,
+    retained_result: Option<Arc<Value>>,
     config_path: Option<PathBuf>,
     cancel: Arc<AtomicBool>,
 }
@@ -44,12 +45,16 @@ fn string<'a>(v: &'a Value, key: &str) -> &'a str {
     v[key].as_str().unwrap_or("")
 }
 fn ok(v: Value) -> Value {
-    json!({"content":[{"type":"text","text":serde_json::to_string_pretty(&v).expect("tool JSON")} ]})
+    let text = serde_json::to_string_pretty(&v).expect("tool JSON");
+    let structured = match v {
+        Value::Object(_) => v,
+        Value::Array(_) => json!({"items":v}),
+        _ => json!({"value":v}),
+    };
+    json!({"content":[{"type":"text","text":text}],"structuredContent":structured})
 }
 fn failure(v: Value) -> Value {
-    let mut out = ok(v);
-    out["isError"] = json!(true);
-    out
+    json!({"content":[{"type":"text","text":serde_json::to_string_pretty(&v).expect("tool error JSON")}],"isError":true})
 }
 fn fail(code: &str, message: impl Into<String>, hint: Option<&str>) -> Value {
     let mut v = json!({"code":code,"message":message.into()});
@@ -124,6 +129,18 @@ fn validate_args(name: &str, args: &Value) -> Result<()> {
                 for (k, v) in o {
                     if let Some(s) = schema["properties"].get(k) {
                         check(s, v, &format!("{path}.{k}"))?;
+                    } else if schema["additionalProperties"] == false {
+                        bail!("Invalid {path}: unknown property {k}");
+                    }
+                }
+                if let Some(alternatives) = schema["oneOf"].as_array() {
+                    if alternatives
+                        .iter()
+                        .filter(|alternative| check(alternative, v, path).is_ok())
+                        .count()
+                        != 1
+                    {
+                        bail!("Invalid {path}: pass exactly one of id or runId");
                     }
                 }
             }
@@ -250,7 +267,84 @@ fn slice_index(value: f64, len: usize) -> usize {
         value.min(len as f64) as usize
     }
 }
+
+fn audit_limits(args: &Value, config: &Value) -> (usize, u64, Option<String>) {
+    let crawler = &config["crawler"];
+    let requested = args["maxPages"]
+        .as_f64()
+        .or_else(|| crawler["max_pages"].as_f64().map(f64::ceil))
+        .unwrap_or(10.);
+    let pages = requested.clamp(1., 1000.);
+    let warning =
+        (requested != pages).then(|| format!("maxPages {requested} was clamped to {pages}"));
+    let duration = args["maxDurationS"]
+        .as_f64()
+        .or_else(|| {
+            crawler["max_duration_s"]
+                .as_f64()
+                .filter(|duration| *duration > 0.)
+        })
+        .unwrap_or(3600.)
+        .ceil() as u64;
+    (pages as usize, duration, warning)
+}
 impl Service {
+    fn read_report(&self, args: &Value, with_report_summary: bool) -> Result<Arc<Value>, Value> {
+        let id = if let Some(run_id) = args["runId"].as_str() {
+            let runs = self.runs.lock().unwrap();
+            let run = runs.get(run_id).ok_or_else(|| {
+                fail(
+                    "run-not-found",
+                    format!("No run with id {run_id}."),
+                    Some("Call list_audits to recover a saved audit after a server restart."),
+                )
+            })?;
+            if let Some(report) = &run.retained_result {
+                return Ok(report.clone());
+            }
+            let summary = run.summary.as_ref().ok_or_else(|| {
+                fail(
+                    "run-not-completed",
+                    format!("Run {run_id} has no completed report."),
+                    Some("Use audit_status to check the state of the run."),
+                )
+            })?;
+            summary["auditId"]
+                .as_str()
+                .map(str::to_owned)
+                .ok_or_else(|| {
+                    fail(
+                        "run-result-expired",
+                        format!("The unsaved report for run {run_id} has expired."),
+                        Some("Read unsaved reports before starting another run."),
+                    )
+                })?
+        } else {
+            string(args, "id").to_owned()
+        };
+        let report = if with_report_summary {
+            self.store
+                .detail(&id)
+                .map(|mut detail| detail["result"].take())
+        } else {
+            self.store.raw(&id)
+        };
+        report.map(Arc::new).map_err(|error| {
+            if matches!(
+                error.downcast_ref::<rusqlite::Error>(),
+                Some(rusqlite::Error::QueryReturnedNoRows)
+            ) {
+                fail(
+                    "audit-not-found",
+                    format!("No stored audit with id {id}."),
+                    Some("Call list_audits for the IDs."),
+                )
+            } else {
+                unexpected(&error)
+            }
+        })
+    }
+
     fn status(&self, id: &str, warnings: Vec<String>) -> Value {
         let runs = self.runs.lock().unwrap();
         let Some(run) = runs.get(id) else {
@@ -368,11 +462,11 @@ impl Service {
                     loaded.config_path.as_deref(),
                     &cats,
                 )?;
-                let requested = args["maxPages"].as_i64().unwrap_or(10);
-                if requested > 1000 {
-                    warnings.push(format!("maxPages {requested} was clamped to 1000"));
+                let (max_pages, duration, limit_warning) = audit_limits(args, &loaded.config);
+                warnings.extend(limit_warning);
+                if args["crawl"] != true && args.get("maxDurationS").is_some() {
+                    warnings.push("maxDurationS applies to crawl collection only.".into());
                 }
-                let max_pages = requested.clamp(1, 1000) as usize;
                 let mode = if self.options.allow_private {
                     "open"
                 } else {
@@ -394,14 +488,17 @@ impl Service {
                                 .into_iter()
                                 .find(|ip| crate::context::is_blocked_address(*ip))
                                 .map(|ip| ip.to_string()),
-                            Err(_) => Some(host.trim_matches(['[', ']']).to_owned()),
+                            Err(error) => {
+                                return Ok(failure(crate::errors::classify_message(
+                                    &error.to_string(),
+                                )))
+                            }
                         };
                         if let Some(address) = refused {
                             return Ok(fail("private-address",format!("{host} resolves to {address}, a private, loopback or link-local address, which this server may not reach."),Some(&format!("To allow only this host, register the local executable with `sonjoo mcp --allow-host {host}:{port}`."))));
                         }
                     }
                 }
-                let duration = args["maxDurationS"].as_u64().unwrap_or(3600);
                 if args["crawl"] == true
                     && args["respectCrawlDelay"] != false
                     && loaded.config["crawler"]["respect_crawl_delay"] != false
@@ -456,6 +553,10 @@ impl Service {
                         .unwrap_or_else(|| fail("busy", "An audit is already running.", None)));
                 }
                 let mut config = loaded.config;
+                let save = args["save"]
+                    .as_bool()
+                    .unwrap_or(config["output"]["save"] != false);
+                config["output"]["save"] = json!(save);
                 config["_runtime"]["network"] =
                     json!({"mode":mode,"allowHosts":self.options.allow_hosts});
                 let opts = AuditOptions {
@@ -469,24 +570,31 @@ impl Service {
                         .unwrap_or(3.)
                         .ceil() as usize,
                     timeout: config["crawler"]["timeout_ms"].as_f64().unwrap_or(30000.) as u64,
-                    max_duration: Some(duration),
+                    max_duration: (args["crawl"] == true).then_some(duration),
                     ignore_crawl_delay: args["respectCrawlDelay"] == false,
-                    save: config["output"]["save"] != false,
+                    save,
                     ..Default::default()
                 };
                 let id = storage::id();
                 let cancel = Arc::new(AtomicBool::new(false));
                 let state = json!({"status":"running","phase":if opts.crawl{"crawling"}else{"auditing"},"url":url,"startedAt":engine::now(),"finishedAt":null,"pages":{"completed":0,"total":if opts.crawl{0}else{1}},"auditId":null});
-                self.runs.lock().unwrap().insert(
-                    id.clone(),
-                    Run {
-                        state,
-                        summary: None,
-                        failure: None,
-                        config_path: loaded.config_path,
-                        cancel: cancel.clone(),
-                    },
-                );
+                {
+                    let mut runs = self.runs.lock().unwrap();
+                    for run in runs.values_mut() {
+                        run.retained_result = None;
+                    }
+                    runs.insert(
+                        id.clone(),
+                        Run {
+                            state,
+                            summary: None,
+                            failure: None,
+                            retained_result: None,
+                            config_path: loaded.config_path,
+                            cancel: cancel.clone(),
+                        },
+                    );
+                }
                 if self.shutdown.load(Ordering::SeqCst) {
                     cancel.store(true, Ordering::SeqCst);
                 }
@@ -535,6 +643,9 @@ impl Service {
                                 }
                                 run.state["status"] = json!("complete");
                                 run.summary = Some(summary(&result, &run.state["auditId"]));
+                                if run.state["auditId"].is_null() {
+                                    run.retained_result = Some(Arc::new(result));
+                                }
                             }
                             Ok(Err(error)) => {
                                 run.state["status"] = json!("error");
@@ -583,15 +694,19 @@ impl Service {
                     }
                 };
                 if cancelled {
-                    while self.active.load(Ordering::SeqCst) {
+                    while self
+                        .runs
+                        .lock()
+                        .unwrap()
+                        .get(id)
+                        .is_some_and(|run| run.state["status"] == "running")
+                    {
                         thread::sleep(Duration::from_millis(20));
                     }
                 }
                 let status = self.status(id, Vec::new());
-                let payload: Value =
-                    serde_json::from_str(status["content"][0]["text"].as_str().unwrap())?;
                 Ok(ok(
-                    json!({"runId":id,"cancelled":cancelled,"state":payload["state"]}),
+                    json!({"runId":id,"cancelled":cancelled,"state":status["structuredContent"]["state"]}),
                 ))
             }
             "list_audits" => Ok(ok(json!(self.store.list(
@@ -599,29 +714,31 @@ impl Service {
                 args["limit"].as_u64().unwrap_or(20) as usize,
                 0
             )?))),
-            "get_audit" | "get_findings" => {
-                let id = string(args, "id");
-                let saved = if name == "get_audit" {
-                    self.store
-                        .detail(id)
-                        .map(|mut detail| detail["result"].take())
-                } else {
-                    self.store.raw(id)
-                };
-                let result = match saved {
+            "get_audit" | "get_findings" | "get_rule_pages" => {
+                let result = match self.read_report(args, name == "get_audit") {
                     Ok(result) => result,
-                    Err(_) => {
-                        return Ok(fail(
-                            "audit-not-found",
-                            format!("No stored audit with id {id}."),
-                            Some("Call list_audits for the ids."),
-                        ))
-                    }
+                    Err(error) => return Ok(error),
                 };
                 if name == "get_audit" {
+                    let report = reports::render_llm_limited(
+                        &result,
+                        args["maxFindings"].as_f64().unwrap_or(50.) as usize,
+                    )?;
                     return Ok(
-                        json!({"content":[{"type":"text","text":reports::render_llm_limited(&result,args["maxFindings"].as_u64().unwrap_or(50)as usize)?}]}),
+                        json!({"content":[{"type":"text","text":report}],"structuredContent":{"report":report,"note":UNTRUSTED}}),
                     );
+                }
+                if name == "get_rule_pages" {
+                    let mut payload = reports::rule_pages_json(
+                        &result,
+                        string(args, "ruleId"),
+                        args["status"].as_str(),
+                        args["url"].as_str(),
+                        args["offset"].as_f64().unwrap_or(0.) as usize,
+                        args["limit"].as_f64().unwrap_or(100.) as usize,
+                    );
+                    payload["note"] = json!(UNTRUSTED);
+                    return Ok(ok(payload));
                 }
                 let page_filter = args["url"].as_str();
                 let findings = reports::findings_json(&result)
@@ -637,7 +754,7 @@ impl Service {
                     })
                     .collect::<Vec<_>>();
                 let offset = cursor_offset(string(args, "cursor"));
-                let size = args["limit"].as_u64().unwrap_or(50) as usize;
+                let size = args["limit"].as_f64().unwrap_or(50.) as usize;
                 let next = offset + size as f64;
                 let start = slice_index(offset, findings.len());
                 let end = slice_index(next, findings.len()).max(start);
@@ -651,11 +768,20 @@ impl Service {
                             .filter(|page| page_filter.is_none_or(|url| *page == url))
                             .take(20)
                             .collect::<Vec<_>>();
-                        json!({
+                        let mut finding = json!({
                             "ruleId":f["ruleId"],"category":f["categoryId"],"status":f["status"],
                             "message":f["message"],"pageCount":f["pageCount"],"pages":pages,
                             "priority":(f["priority"].as_f64().unwrap_or(0.)*100.).round()/100.
-                        })
+                        });
+                        if let Some(details) = f.get("details").filter(|details| {
+                            !details.is_null()
+                                && page_filter.is_none_or(|url| {
+                                    details["pageUrl"] == url || details["url"] == url
+                                })
+                        }) {
+                            finding["details"] = details.clone();
+                        }
+                        finding
                     })
                     .collect::<Vec<_>>();
                 let mut payload = json!({"total":findings.len(),"truncated":next<(findings.len()as f64),"findings":selected,"note":UNTRUSTED});
@@ -681,10 +807,21 @@ impl Service {
                     ),
                 },
             ),
-            "list_rules" => Ok(ok(json!(storage::list_rule_ids(args["category"].as_str())))),
+            "list_rules" => {
+                let mut rules = storage::list_rule_ids(args["category"].as_str());
+                if let Some(query) = args["query"].as_str() {
+                    let query = query.trim().to_lowercase();
+                    rules.retain(|rule| {
+                        ["id", "name"]
+                            .iter()
+                            .any(|key| string(rule, key).to_lowercase().contains(&query))
+                    });
+                }
+                Ok(ok(json!(rules)))
+            }
             "explain_rule" => Ok(match storage::explain_rule(string(args, "ruleId")) {
                 Ok(v) => {
-                    json!({"content":[{"type":"text","text":storage::format_explanation(&v)}]})
+                    json!({"content":[{"type":"text","text":storage::format_explanation(&v)}],"structuredContent":v})
                 }
                 Err(e) => fail("unknown-rule", e.to_string(), None),
             }),
@@ -692,139 +829,56 @@ impl Service {
         }
     }
 }
+mod protocol;
+
 pub fn serve(options: Options) -> Result<()> {
-    let service = Service {
+    protocol::serve(Service {
         options,
         runs: Arc::new(Mutex::new(HashMap::new())),
         active: Arc::new(AtomicBool::new(false)),
         shutdown: Arc::new(AtomicBool::new(false)),
         store: Store::open()?,
-    };
-    let mut signals = signal_hook::iterator::Signals::new([
-        signal_hook::consts::SIGINT,
-        signal_hook::consts::SIGTERM,
-    ])?;
-    let signal_handle = signals.handle();
-    let on_signal = service.clone();
-    let worker = thread::spawn(move || {
-        if signals.forever().next().is_some() {
-            on_signal.shutdown.store(true, Ordering::SeqCst);
-            for run in on_signal.runs.lock().unwrap().values() {
-                run.cancel.store(true, Ordering::SeqCst);
-            }
-            while on_signal.active.load(Ordering::SeqCst) {
-                thread::sleep(Duration::from_millis(20));
-            }
-            std::process::exit(130);
-        }
-    });
-    struct Guard(
-        signal_hook::iterator::Handle,
-        Option<thread::JoinHandle<()>>,
-    );
-    impl Drop for Guard {
-        fn drop(&mut self) {
-            self.0.close();
-            if let Some(worker) = self.1.take() {
-                let _ = worker.join();
-            }
-        }
-    }
-    let _guard = Guard(signal_handle, Some(worker));
-    eprintln!(
-        "sonjoo MCP server ready (network: {})",
-        if service.options.allow_private {
-            "private destinations allowed"
-        } else {
-            "public destinations only"
-        }
-    );
-    let output = Arc::new(Mutex::new(io::stdout()));
-    let stdin = io::stdin();
-    let mut input = stdin.lock();
-    loop {
-        let mut line = String::new();
-        let bytes = std::io::Read::take(&mut input, 1024 * 1024 + 1).read_line(&mut line)?;
-        if bytes == 0 {
-            break;
-        }
-        if bytes > 1024 * 1024 {
-            bail!("MCP message exceeds1MiB")
-        }
-        let request: Value = match serde_json::from_str(&line) {
-            Ok(v) => v,
-            Err(_) => {
-                let mut out = output.lock().unwrap();
-                writeln!(
-                    out,
-                    "{}",
-                    json!({"jsonrpc":"2.0","id":null,"error":{"code":-32700,"message":"Parse error"}})
-                )?;
-                out.flush()?;
-                continue;
-            }
-        };
-        let Some(id) = request.get("id").cloned() else {
-            continue;
-        };
-        let method = string(&request, "method");
-        if method == "tools/call" {
-            let service = service.clone();
-            let output = output.clone();
-            thread::spawn(move || {
-                let name = string(&request["params"], "name");
-                let args = request["params"]
-                    .get("arguments")
-                    .cloned()
-                    .unwrap_or_else(|| json!({}));
-                let mut response = match validate_args(name, &args) {
-                    Err(e) => json!({"error":{"code":-32602,"message":e.to_string()}}),
-                    Ok(()) => match service.call(name, &args) {
-                        Ok(v) => json!({"result":v}),
-                        Err(e) => json!({"result":tool_error(&e)}),
-                    },
-                };
-                response["jsonrpc"] = json!("2.0");
-                response["id"] = id;
-                if let Ok(mut out) = output.lock() {
-                    let _ = writeln!(out, "{response}");
-                    let _ = out.flush();
-                }
-            });
-            continue;
-        }
-        let mut response = match method {
-            "initialize" => {
-                json!({"result":{"protocolVersion":request["params"]["protocolVersion"].as_str().filter(|v|["2024-11-05","2025-03-26","2025-06-18"].contains(v)).unwrap_or("2025-06-18"),"capabilities":{"tools":{"listChanged":true}},"serverInfo":{"name":env!("CARGO_PKG_NAME"),"version":env!("CARGO_PKG_VERSION")}}})
-            }
-            "ping" => json!({"result":{}}),
-            "tools/list" => json!({"result":{"tools":tools()}}),
-            _ => json!({"error":{"code":-32601,"message":"Method not found"}}),
-        };
-        response["jsonrpc"] = json!("2.0");
-        response["id"] = id;
-        let mut out = output.lock().unwrap();
-        writeln!(out, "{response}")?;
-        out.flush()?;
-    }
-    service.shutdown.store(true, Ordering::SeqCst);
-    for run in service.runs.lock().unwrap().values() {
-        run.cancel.store(true, Ordering::SeqCst);
-    }
-    while service.active.load(Ordering::SeqCst) {
-        thread::sleep(Duration::from_millis(20));
-    }
-    Ok(())
+    })
 }
 #[cfg(test)]
 mod tests {
     use super::*;
     #[test]
     fn descriptors_and_validation() {
-        assert_eq!(tools().as_array().unwrap().len(), 9);
+        assert_eq!(tools().as_array().unwrap().len(), 10);
         assert!(validate_args("audit_url", &json!({"url":"https://example.com"})).is_ok());
         assert!(validate_args("audit_url", &json!({"url":2})).is_err());
+        assert!(validate_args(
+            "audit_url",
+            &json!({"url":"https://example.com","maxpages":1})
+        )
+        .is_err());
         assert!(validate_args("get_findings", &json!({"id":"x","limit":201})).is_err());
+        assert!(validate_args("get_findings", &json!({"runId":"x"})).is_ok());
+        assert!(validate_args("get_findings", &json!({"id":"x","runId":"y"})).is_err());
+        assert!(validate_args(
+            "get_rule_pages",
+            &json!({"runId":"x","ruleId":"core-title-present"})
+        )
+        .is_ok());
+        assert!(validate_args("get_rule_pages", &json!({"ruleId":"core-title-present"})).is_err());
+    }
+
+    #[test]
+    fn explicit_crawl_limits_override_config_with_mcp_bounds() {
+        let config = json!({"crawler":{"max_pages":2,"max_duration_s":12}});
+        assert_eq!(audit_limits(&json!({}), &config), (2, 12, None));
+        assert_eq!(
+            audit_limits(&json!({"maxPages":5,"maxDurationS":3}), &config),
+            (5, 3, None)
+        );
+        assert_eq!(
+            audit_limits(&json!({}), &config::default_config()),
+            (10, 3600, None)
+        );
+        let (pages, duration, warning) = audit_limits(&json!({"maxPages":1001}), &config);
+        assert_eq!((pages, duration), (1000, 12));
+        assert!(warning.is_some());
     }
 
     #[test]
@@ -856,10 +910,25 @@ mod tests {
         let target = "https://example.com/page-24";
         let findings = |args| {
             let response = service.call("get_findings", &args).unwrap();
-            serde_json::from_str::<Value>(response["content"][0]["text"].as_str().unwrap()).unwrap()
+            let structured = &response["structuredContent"];
+            assert_eq!(
+                structured,
+                &serde_json::from_str::<Value>(response["content"][0]["text"].as_str().unwrap())
+                    .unwrap()
+            );
+            structured.clone()
         };
         let unfiltered = findings(json!({"id":id,"status":"fail"}));
         let filtered = findings(json!({"id":id,"status":"fail","url":target}));
+        let evidence = service
+            .call(
+                "get_rule_pages",
+                &json!({
+                    "id":id,"ruleId":"core-title-present","status":"fail","limit":1,"offset":24,
+                }),
+            )
+            .unwrap();
+        let evidence = &evidence["structuredContent"];
         std::fs::remove_dir_all(dir).unwrap();
 
         assert_eq!(
@@ -868,6 +937,8 @@ mod tests {
         );
         assert_eq!(filtered["findings"][0]["pages"], json!([target]));
         assert_eq!(filtered["findings"][0]["pageCount"], 25);
+        assert_eq!(evidence["total"], 25);
+        assert_eq!(evidence["pages"][0]["details"]["pageUrl"], target);
     }
 
     #[test]

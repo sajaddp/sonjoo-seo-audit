@@ -19,7 +19,7 @@ Use `SONJOO_HOME` to isolate user settings, saved audit history, cache, and dash
 
 ## Create and validate a project configuration
 
-Run `sonjoo init --yes` in a new project or write a configuration in an empty directory. This example limits a crawl to paths under `/docs/` and requires the title rule in CI.
+Run `sonjoo init --yes` in a new project or write a configuration in an empty directory. This example limits newly discovered crawl URLs to paths under `/docs/` and requires the title rule in CI. Start the crawl at `/docs/` to include only that section from the first page.
 
 <!-- docs-test:configuration -->
 ~~~sh
