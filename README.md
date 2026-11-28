@@ -24,7 +24,7 @@ Download the desktop installer for your platform from [GitHub Releases](https://
 
 - **macOS on Apple silicon.** Open the DMG and drag Sonjoo to Applications. You can also [build the Mac app and DMG from source](docs/RELEASING.md#build-the-macos-app-and-dmg-from-source).
 - **Windows x64.** Run the MSI and open **Sonjoo** from Start.
-- **Ubuntu and Debian x64.** Install the DEB and open **Sonjoo** from the application menu.
+- **Linux x64.** Install the DEB on Ubuntu 22.04, 24.04, or 26.04, or on Debian 12. Open **Sonjoo** from the application menu.
 
 ### Build from source
 

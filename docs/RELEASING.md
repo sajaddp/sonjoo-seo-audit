@@ -47,7 +47,7 @@ Download the platform installer and `SHA256SUMS` from the same [GitHub Release](
 
 - **macOS.** Open the DMG, drag **Sonjoo** into **Applications**, and double-click it there. The bundled app uses an ad hoc signature. Apple notarization is unavailable for this release configuration, so Gatekeeper may block an internet download. You can [build the app from source](#build-the-macos-app-and-dmg-from-source) and use your local DMG.
 - **Windows.** Open the MSI and choose **Sonjoo** from the Start menu after setup. Remove it from **Settings → Apps → Installed apps**.
-- **Ubuntu or Debian.** Open the DEB with your package installer or run `sudo apt install ./sonjoo-vX.Y.Z-x86_64-unknown-linux-gnu.deb` with the downloaded filename. Open **Sonjoo** from the application menu. To uninstall, run `sudo apt remove sonjoo`.
+- **Linux.** On Ubuntu 22.04, 24.04, or 26.04, or on Debian 12, open the DEB with your package installer or run `sudo apt install ./sonjoo-vX.Y.Z-x86_64-unknown-linux-gnu.deb` with the downloaded filename. Open **Sonjoo** from the application menu. To uninstall, run `sudo apt remove sonjoo`.
 
 The launcher opens the local dashboard in your default browser. The dashboard process uses the CLI's audit history.
 
