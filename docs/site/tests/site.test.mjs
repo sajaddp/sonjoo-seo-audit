@@ -1,0 +1,156 @@
+import assert from 'node:assert/strict';
+import { readFileSync, readdirSync } from 'node:fs';
+import { relative, resolve } from 'node:path';
+import { test } from 'node:test';
+import { load } from 'cheerio';
+import { unified } from 'unified';
+import remarkParse from 'remark-parse';
+import remarkGfm from 'remark-gfm';
+import { visit } from 'unist-util-visit';
+import { base, markdownPath, pageUrl, site, slugs } from '../site.config.mjs';
+import { builtFile, dist } from './artifacts.mjs';
+
+const parseMarkdown = unified().use(remarkParse).use(remarkGfm);
+const pages = new Map();
+
+function page(slug) {
+  const url = pageUrl(slug);
+  if (!pages.has(slug)) {
+    const file = builtFile(url.pathname);
+    assert.ok(file, 'Missing built page ' + url.pathname);
+    pages.set(slug, load(readFileSync(file, 'utf8')));
+  }
+  return pages.get(slug);
+}
+
+function readBuilt(pathname) {
+  const file = builtFile(pathname);
+  assert.ok(file, 'Missing built file ' + pathname);
+  return readFileSync(file, 'utf8');
+}
+
+function checkLink(href, from) {
+  const url = new URL(href, from);
+  if (url.origin !== site) return;
+  const label = from.pathname + ' → ' + href;
+  const file = builtFile(url.pathname);
+  assert.ok(file, label);
+  if (!url.hash || !file.endsWith('.html')) return;
+  const target = load(readFileSync(file, 'utf8'));
+  const id = decodeURIComponent(url.hash.slice(1));
+  assert.ok(target('[id]').toArray().some((node) => node.attribs.id === id), label);
+}
+
+function checkMarkdownLinks(body, from) {
+  visit(parseMarkdown.parse(body), ['link', 'image', 'definition'], ({ url }) => checkLink(url, from));
+}
+
+test('every public page has unique metadata, working resources and real HTML navigation', () => {
+  const titles = new Set();
+  const descriptions = new Set();
+  for (const slug of slugs) {
+    const url = pageUrl(slug);
+    const $ = page(slug);
+    const title = $('title').text().trim();
+    const description = $('meta[name=description]').attr('content');
+    assert.ok(title && !titles.has(title), 'Duplicate or empty title for ' + slug);
+    assert.ok(description && !descriptions.has(description), 'Duplicate or empty description for ' + slug);
+    titles.add(title);
+    descriptions.add(description);
+    assert.equal($('html').attr('lang'), 'en', slug);
+    assert.equal($('main h1').length, 1, slug);
+    assert.equal($('head link[rel=canonical]').length, 1, slug);
+    assert.equal($('head link[rel=canonical]').attr('href'), url.href, slug);
+    assert.doesNotMatch($('meta[name=robots]').attr('content') ?? '', /noindex/i, slug);
+    assert.equal($('docs-markdown-actions a').attr('href'), markdownPath(slug), slug);
+    assert.ok($('nav a[href="' + base + '/ai/"]').length, 'Missing Build with AI link');
+    assert.ok($('link[rel~=icon]').length, 'Missing favicon on ' + url.pathname);
+
+    for (const node of $('a[href], link[href], script[src], img[src]').toArray()) {
+      checkLink(node.attribs.href ?? node.attribs.src, url);
+    }
+    if (slug) {
+      const breadcrumbs = JSON.parse($('script[type="application/ld+json"]').text());
+      assert.equal(breadcrumbs['@type'], 'BreadcrumbList');
+      assert.deepEqual(breadcrumbs.itemListElement.map(({ name }) => name),
+        $('nav[aria-label=Breadcrumb] li').toArray().map((item) => $(item).text().trim()));
+      assert.equal(breadcrumbs.itemListElement.at(-1).item, url.href);
+    }
+  }
+});
+
+test('the sitemap and output contain exactly the intended indexable HTML pages', () => {
+  const index = load(readBuilt(base + '/sitemap-index.xml'), { xml: true });
+  const urls = index('loc').toArray().flatMap((node) => {
+    const location = new URL(index(node).text());
+    assert.equal(location.origin, site);
+    const sitemap = load(readBuilt(location.pathname), { xml: true });
+    return sitemap('url > loc').toArray().map((item) => sitemap(item).text());
+  });
+  assert.deepEqual(urls.sort(), slugs.map((slug) => pageUrl(slug).href).sort());
+  const html = readdirSync(dist, { recursive: true, withFileTypes: true })
+    .filter((dirent) => dirent.isFile() && dirent.name.endsWith('.html'))
+    .map((dirent) => relative(dist, resolve(dirent.parentPath, dirent.name)).replaceAll('\\', '/'));
+  assert.deepEqual(html.sort(), [
+    '404.html', ...slugs.map((slug) => (slug ? slug + '/' : '') + 'index.html'),
+  ].sort());
+  assert.equal(builtFile(base + '/todo.md'), undefined);
+  assert.equal(builtFile(base + '/robots.txt'), undefined);
+  const notFound = load(readBuilt(base + '/404.html'));
+  assert.equal(notFound('meta[name=robots]').attr('content'), 'noindex');
+  assert.equal(notFound('link[rel=canonical], meta[property="og:url"]').length, 0);
+});
+
+test('AI discovery files cover all public Markdown copies and resolve to rendered headings', () => {
+  const llms = readBuilt(base + '/llms.txt');
+  const map = readBuilt(base + '/docs_map.md');
+  assert.match(llms, /^# Sonjoo documentation\n\n> /);
+  assert.match(llms, /## Build with AI/);
+  assert.match(map, /^# Sonjoo documentation map/);
+  checkMarkdownLinks(llms, pageUrl());
+  checkMarkdownLinks(map, pageUrl());
+  for (const slug of slugs) {
+    const url = pageUrl(slug);
+    const markdownUrl = new URL(markdownPath(slug), site);
+    const markdown = readBuilt(markdownUrl.pathname);
+    const $ = page(slug);
+    assert.ok(markdown.startsWith('# ' + $('main h1').text().trim() + '\n'), slug);
+    assert.ok(markdown.includes('Canonical documentation: <' + url.href + '>'), slug);
+    assert.ok(llms.includes(markdownUrl.href), slug);
+    assert.ok(map.includes(markdownUrl.href), slug);
+    assert.ok(map.includes(url.href), slug);
+    assert.doesNotMatch(markdown, /docs-test:/, slug);
+    checkMarkdownLinks(markdown, markdownUrl);
+  }
+});
+
+const answers = [
+  ['Can a failed CI gate still produce a report?', 'cli/exit-codes', 'what-does-exit-code-1-mean', /report|output/i],
+  ['Where does the local API token come from?', 'api/authentication', 'where-to-find-the-port-and-token', /serve\.json/i],
+  ['How do I continue an interrupted crawl?', 'guides/audit-and-crawl', 'resume-a-crawl', /crawl --resume/i],
+  ['How are attempted and measured pages reported?', 'guides/reports-and-coverage', 'what-does-coverage-mean', /measured.*attempted/i],
+  ['Does an unmeasured rule count as a pass?', 'resources/faq', 'does-an-unmeasured-check-count-as-a-pass', /lacks the evidence/i],
+  ['What does a local answer check actually find?', 'ai/review-reports', 'check-a-potential-answer-passage', /extras\.aeo/i],
+  ['What crawler access evidence can Sonjoo show?', 'resources/best-practices', 'interpret-aeo-and-geo-results', /geo-ai-bot-access/i],
+  ['Where can I get plain Markdown for my assistant?', 'ai/ai-friendly-documentation', 'choose-a-machine-readable-source', /llms\.txt/i],
+  ['Which MCP tool starts the audit?', 'ai/mcp', 'run-an-audit-and-get-its-findings', /audit_url/i],
+  ['How do I install the Sonjoo agent skill?', 'ai/agent-skills', 'install-with-npx', /npx.*sonjoo-audit/i],
+  ['How should a script follow an HTTP audit run?', 'api/runs-and-findings', 'follow-a-run-to-completion', /runId/i],
+  ['Can Rust run Sonjoo in the current process?', 'rust/embedding', 'run-an-audit-and-read-a-finding', /AuditOptions/i],
+];
+
+test('twelve common reader and agent questions have a linkable answer in HTML and Markdown', () => {
+  for (const [question, slug, anchor, expected] of answers) {
+    const $ = page(slug);
+    const heading = $('#' + anchor);
+    assert.equal(heading.length, 1, question);
+    const text = heading.parent().nextUntil('.sl-heading-wrapper').text().replace(/\s+/g, ' ');
+    assert.match(text, expected, question);
+    const markdown = readBuilt(markdownPath(slug));
+    const sections = markdown.split(/^## /m);
+    const headingText = heading.text().trim();
+    const answer = sections.find((section) => section.startsWith(headingText + '\n'));
+    assert.ok(answer, question + ' (Markdown heading)');
+    assert.match(answer.replace(/\s+/g, ' '), expected, question + ' (Markdown answer)');
+  }
+});

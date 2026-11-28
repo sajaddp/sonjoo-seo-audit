@@ -1,0 +1,68 @@
+# Sonjoo documentation site
+
+The site uses Astro Starlight and serves static files under
+`/sonjoo-seo-audit/` to match the GitHub Pages project URL. The English guides,
+CLI and API references, and AI resources live in `src/content/docs/`.
+
+## Run locally
+
+Use Node.js 24 or later. From the repository root:
+
+```sh
+npm ci --prefix docs/site
+npm run build --prefix docs/site
+npm run preview --prefix docs/site -- --host 127.0.0.1
+```
+
+Open [http://127.0.0.1:4321/sonjoo-seo-audit/](http://127.0.0.1:4321/sonjoo-seo-audit/).
+Use `npm run dev --prefix docs/site` for editing. Use a fresh build and
+preview to check Pagefind search, the sitemap and the static output.
+
+## Edit and verify
+
+- Add public pages to the sidebar in `site.config.mjs`. The sidebar is
+  also the inventory for the sitemap, Markdown downloads, `llms.txt` and
+  `docs_map.md`. Keep stable slugs and use descriptive heading links.
+- Edit the contributor development, rule validation and crawl benchmark
+  guides in [the repository docs directory](../). The content preparation
+  step imports those three files and updates their links for Pages.
+- Use runnable snippets and real fixture evidence. Describe product and API
+  capabilities with the version that was verified. Keep credentials and
+  private reports out of examples and public content.
+
+```sh
+npm exec --prefix docs/site -- playwright install --no-shell chromium
+npm run test --prefix docs/site
+cargo build --locked --bin sonjoo
+python3 -B docs/site/examples/cli/verify.py
+python3 -B docs/site/examples/api/verify.py
+python3 -B docs/site/examples/ai/verify.py
+```
+
+Run the build before the site tests. The browser suite serves `dist/` on
+loopback under the production path. Set `CHROMIUM_PATH` to use a local
+Chromium or Chrome executable. The example verifiers run fenced
+snippets from the Markdown against the repository's local fixture. Use
+Python 3 for the verifiers, cURL for the API example, and jq for the API
+and AEO shell examples. They use a temporary
+`SONJOO_HOME` and read their token from a test server at runtime.
+
+## Release after the repository is public
+
+1. Confirm the GitHub repository is public and review the static build for
+   public release. Check the site URL and base path against the planned Pages
+   address.
+2. Enable GitHub Pages with **GitHub Actions** as the source. Add a dedicated
+   release workflow that builds this same directory and publishes only
+   `docs/site/dist/` from `main`, initially using a manual dispatch.
+3. Check the live home page, CLI/API guides, the 404 response, Pagefind,
+   canonical URLs, sitemap, Markdown, `llms.txt`, and `docs_map.md`. Review
+   crawler policy at the origin root, where `robots.txt` takes effect.
+4. Verify the site in Google Search Console, submit `sitemap-index.xml`,
+   inspect representative URLs, and record baselines for index coverage
+   and generative search impressions once data is available.
+
+[GitHub Pages publishing guide](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site) · [Astro Pages deployment guide](https://docs.astro.build/en/guides/deploy/github/)
+
+The site uses Sonjoo's existing logo and local font assets. The build includes
+the [font licenses](../../ui/fonts/) as `font-licenses.txt`.

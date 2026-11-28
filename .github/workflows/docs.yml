@@ -1,0 +1,44 @@
+name: Documentation checks
+on:
+  push:
+    paths:
+      - 'docs/**'
+      - '.github/workflows/docs.yml'
+      - 'src/**'
+      - 'Cargo.*'
+      - 'ui/fonts/**'
+      - 'ui/images/sonjoo-mark.png'
+      - 'tests/fixtures/sites.py'
+  pull_request:
+    paths:
+      - 'docs/**'
+      - '.github/workflows/docs.yml'
+      - 'src/**'
+      - 'Cargo.*'
+      - 'ui/fonts/**'
+      - 'ui/images/sonjoo-mark.png'
+      - 'tests/fixtures/sites.py'
+permissions:
+  contents: read
+jobs:
+  docs:
+    runs-on: ubuntu-24.04
+    env:
+      ASTRO_TELEMETRY_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: docs/site/package-lock.json
+      - run: npm ci --prefix docs/site
+      - run: npm run build --prefix docs/site
+      - run: npm exec --prefix docs/site -- playwright install --with-deps --no-shell chromium
+      - run: npm run test --prefix docs/site
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --locked --bin sonjoo
+      - run: python3 -B docs/site/examples/cli/verify.py
+      - run: python3 -B docs/site/examples/api/verify.py
+      - run: python3 -B docs/site/examples/ai/verify.py

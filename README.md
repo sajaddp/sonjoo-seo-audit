@@ -4,6 +4,8 @@ Sonjoo is a local website crawler and technical SEO audit tool. It shows which U
 
 Run Sonjoo from a browser dashboard or the command line. Audits run on your machine and require no Sonjoo account or third-party API key. Every feature is free for individuals, freelancers, agencies, and businesses.
 
+The [documentation site source](docs/site/README.md) includes a local preview and complete guides for the CLI, local HTTP API, Rust library, and AI-assisted workflows.
+
 ## What Sonjoo checks
 
 The audit catalog contains 398 rules across 20 categories. Results depend on the URLs crawled, the rules selected, and whether browser rendering is available.

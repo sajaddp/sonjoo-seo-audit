@@ -14,12 +14,12 @@
   each binary can start the dashboard on a clean system without a Rust toolchain.
 - [ ] Add a desktop launcher that opens the local dashboard and manages the
   Sonjoo process. Keep audit history shared with the CLI.
-- [ ] Complete the CLI and local HTTP API documentation with runnable examples
-  for configuration, exports, CI gates, and troubleshooting. Identify
-  supported Rust library entry points and show how to run an audit and read
-  findings from JavaScript or TypeScript through the local API.
-- [ ] Prepare the GitHub Pages documentation site and verify it locally before
-  the repository becomes public. Publish the site once the repository is public.
+- [ ] Prepare and publish the Sonjoo documentation site on GitHub Pages.
+  - [x] Complete the CLI, local HTTP API, Rust library, and Build with AI
+    documentation. Build and verify the static site and its runnable
+    examples locally while the repository is private.
+  - [ ] Publish the site after the repository becomes public. Verify live
+    URLs, indexing signals, and the documentation discovery files.
 - [ ] Package and test the Sonjoo audit skill for **Claude Code**.
   The package passes Claude Code validation. A signed-in run is still needed.
 - [ ] Package and test the Sonjoo audit skill for **Google Antigravity**.

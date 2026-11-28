@@ -1,0 +1,69 @@
+---
+import StarlightPageTitle from '@astrojs/starlight/components/PageTitle.astro';
+import { base, markdownPath } from '../../site.config.mjs';
+
+const { entry, id } = Astro.locals.starlightRoute;
+const slug = id.replace(/(?:^|\/)index$/, '');
+const showTools = id !== '404';
+---
+
+{showTools && slug && (
+  <nav class="docs-breadcrumb" aria-label="Breadcrumb">
+    <ol>
+      <li><a href={base + '/'}>Docs</a></li>
+      <li aria-current="page">{entry.data.title}</li>
+    </ol>
+  </nav>
+)}
+
+<StarlightPageTitle {...Astro.props} />
+
+{showTools && (
+  <docs-markdown-actions class="markdown-actions">
+    <a href={markdownPath(slug)}>View as Markdown</a>
+    <button type="button" hidden>Copy as Markdown</button>
+    <span role="status"></span>
+  </docs-markdown-actions>
+)}
+
+<script>
+  for (const example of document.querySelectorAll('main .sl-markdown-content :is(pre, table)')) {
+    example.setAttribute('tabindex', '0');
+  }
+
+  class DocsMarkdownActions extends HTMLElement {
+    connectedCallback() {
+      const button = this.querySelector('button');
+      const link = this.querySelector('a');
+      const status = this.querySelector('[role="status"]');
+      if (!button || !link || !status || !navigator.clipboard) return;
+
+      button.hidden = false;
+      button.addEventListener('click', async () => {
+        if (button.getAttribute('aria-busy') === 'true') return;
+        button.setAttribute('aria-busy', 'true');
+        status.textContent = '';
+        try {
+          const markdown = fetch(link.href).then((response) => {
+            if (!response.ok) throw new Error('Markdown could not be loaded.');
+            return response.text();
+          });
+          if (typeof ClipboardItem === 'function' && navigator.clipboard.write) {
+            const text = markdown.then((value) => new Blob([value], { type: 'text/plain' }));
+            const write = navigator.clipboard.write([new ClipboardItem({ 'text/plain': text })]);
+            await Promise.all([write, text]);
+          } else {
+            await navigator.clipboard.writeText(await markdown);
+          }
+          status.textContent = 'Copied Markdown.';
+        } catch {
+          status.textContent = 'Open the Markdown link to copy the page.';
+        } finally {
+          button.removeAttribute('aria-busy');
+        }
+      });
+    }
+  }
+
+  customElements.define('docs-markdown-actions', DocsMarkdownActions);
+</script>

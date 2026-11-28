@@ -1,0 +1,15 @@
+---
+import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro';
+import { base } from '../../site.config.mjs';
+---
+
+<StarlightPage
+  frontmatter={{
+    title: 'Page not found',
+    description: 'Find the Sonjoo documentation page you were looking for.',
+    head: [{ tag: 'meta', attrs: { name: 'robots', content: 'noindex' } }],
+  }}
+  hasSidebar={false}
+>
+  <p>This address does not match a documentation page. Use search or return to the <a href={base + '/'}>Sonjoo documentation home</a>.</p>
+</StarlightPage>
