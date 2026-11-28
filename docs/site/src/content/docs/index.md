@@ -1,21 +1,37 @@
 ---
 title: Sonjoo documentation
 description: Run your first Sonjoo SEO audit, automate audits from the CLI or local HTTP API, and work with reports using MCP and agent skills.
+tableOfContents: false
 ---
 
-Sonjoo is a local website crawler and technical SEO auditor. It shows which URLs are affected, the evidence behind each finding, and what to fix first.
+Run a technical SEO audit on your machine. Sonjoo shows which URLs are affected, the evidence behind each finding, and what to fix first.
+
+[Run your first audit](start/first-audit/)
+[Install Sonjoo](start/install/)
+
+## What a finding looks like
+
+> **Missing page title**
+>
+> `core-title-present` · Fail
+>
+> The local test page returned no `<title>` element. The finding includes the affected URL and the evidence used to check it.
+
+[See the finding in a real audit](start/first-audit/#read-the-title-finding)
 
 ## Choose what to do
 
-- **[Run an audit](start/first-audit/)** · Check one page in the dashboard or CLI, then find the affected URL and evidence in the report.
-- **[Automate with CLI or API](guides/ci-gates/)** · Gate a build on audit results, or [start an audit from a local script](api/quickstart/).
-- **[Build with AI](ai/)** · Install the agent skill, connect over MCP, or share a report with an assistant.
+- **[Automate with the CLI](guides/ci-gates/)**
+  Run audits in CI and keep reports when a gate fails.
+- **[Use the local HTTP API](api/quickstart/)**
+  Start an audit from a script and read its findings.
+- **[Build with AI](ai/)**
+  Install the agent skill, connect over MCP, or review an existing report.
 
 ## Find the right reference
 
 | If you need to… | Go to |
 | --- | --- |
-| Install Sonjoo and check your setup | [Install Sonjoo](start/install/) |
 | Crawl a site and continue an interrupted run | [Audit and crawl](guides/audit-and-crawl/) |
 | Understand scores, coverage and findings | [Reports and coverage](guides/reports-and-coverage/) |
 | Look up a command or endpoint | [CLI commands](cli/commands/) · [Local HTTP API reference](api/reference/) |

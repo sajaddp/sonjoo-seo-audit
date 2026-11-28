@@ -17,11 +17,19 @@ export default defineConfig({
       logo: { src: '../../ui/images/sonjoo-mark.png', alt: '' },
       favicon: '/favicon.png',
       disable404Route: true,
+      expressiveCode: {
+        minSyntaxHighlightingColorContrast: 7.25,
+        styleOverrides: {
+          codeBackground: ({ theme }) => theme.type === 'dark' ? '#203047' : '#e9f0f8',
+        },
+      },
       social: [{ icon: 'github', label: 'Sonjoo on GitHub', href: repo }],
       sidebar,
       components: {
         Head: './src/components/Head.astro',
         PageTitle: './src/components/PageTitle.astro',
+        Pagination: './src/components/Pagination.astro',
+        Search: './src/components/Search.astro',
       },
       customCss: ['./src/styles/theme.css'],
     }),

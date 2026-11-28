@@ -19,12 +19,12 @@ export const GET: APIRoute = async () => {
 
   for (const group of sidebar.filter(({ label }) => !optionalGroups.has(label))) {
     lines.push('## ' + group.label, '');
-    for (const item of group.items) addLink(typeof item === 'string' ? item : item.slug);
+    for (const { slug } of group.items) addLink(slug);
     lines.push('');
   }
   lines.push('## Optional', '');
   for (const group of sidebar.filter(({ label }) => optionalGroups.has(label))) {
-    for (const item of group.items) addLink(typeof item === 'string' ? item : item.slug);
+    for (const { slug } of group.items) addLink(slug);
   }
 
   function addLink(slug: string) {

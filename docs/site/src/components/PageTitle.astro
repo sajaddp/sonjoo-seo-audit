@@ -1,35 +1,65 @@
 ---
 import StarlightPageTitle from '@astrojs/starlight/components/PageTitle.astro';
-import { base, markdownPath } from '../../site.config.mjs';
+import { markdownPath, pageUrl, trailFor } from '../../site.config.mjs';
 
-const { entry, id } = Astro.locals.starlightRoute;
+const { id } = Astro.locals.starlightRoute;
 const slug = id.replace(/(?:^|\/)index$/, '');
 const showTools = id !== '404';
+const trail = trailFor(slug);
+const kind = !showTools ? 'recovery' : slug === '' || slug === 'ai' ? 'landing' : 'article';
 ---
 
-{showTools && slug && (
-  <nav class="docs-breadcrumb" aria-label="Breadcrumb">
-    <ol>
-      <li><a href={base + '/'}>Docs</a></li>
-      <li aria-current="page">{entry.data.title}</li>
-    </ol>
-  </nav>
-)}
+<div class="docs-title" data-docs-kind={kind} data-docs-home={slug === '' || undefined}>
+  {trail.length > 0 && (
+    <nav class="docs-breadcrumb" aria-label="Breadcrumb" data-pagefind-ignore>
+      <ol>
+        {trail.map(({ label, slug: crumb }, index) => index === trail.length - 1
+          ? <li aria-current="page">{label}</li>
+          : <li><a href={pageUrl(crumb).pathname}>{label}</a></li>)}
+      </ol>
+    </nav>
+  )}
 
-<StarlightPageTitle {...Astro.props} />
+  <StarlightPageTitle {...Astro.props} />
 
-{showTools && (
-  <docs-markdown-actions class="markdown-actions">
-    <a href={markdownPath(slug)}>View as Markdown</a>
-    <button type="button" hidden>Copy as Markdown</button>
-    <span role="status"></span>
-  </docs-markdown-actions>
-)}
+  {showTools && (
+    <docs-markdown-actions class="markdown-actions" data-pagefind-ignore>
+      <a href={markdownPath(slug)}>View as Markdown</a>
+      <button type="button" hidden>Copy as Markdown</button>
+      <span class="sr-only" role="status"></span>
+    </docs-markdown-actions>
+  )}
+</div>
 
 <script>
-  for (const example of document.querySelectorAll('main .sl-markdown-content :is(pre, table)')) {
-    example.setAttribute('tabindex', '0');
+  const apiRoutes = document.querySelector('.sl-heading-wrapper:has(#routes) + p + table');
+  for (const code of apiRoutes?.querySelectorAll('tbody td:nth-child(2) code') ?? []) {
+    const path = code.textContent ?? '';
+    const segments = path.match(/[^/]*\/|[^/]+$/g) ?? [];
+    if (segments.length < 2) continue;
+    code.replaceChildren();
+    for (const [index, segment] of segments.entries()) {
+      if (index > 1) code.append(document.createElement('wbr'));
+      code.append(segment);
+    }
   }
+
+  const examples = document.querySelectorAll('main .sl-markdown-content :is(pre, table)');
+  const updateFocus = (example: Element) => {
+    if (example.scrollWidth > example.clientWidth + 1) {
+      example.setAttribute('tabindex', '0');
+    } else {
+      example.removeAttribute('tabindex');
+    }
+  };
+  const observer = new ResizeObserver((entries) => {
+    for (const { target } of entries) updateFocus(target);
+  });
+  for (const example of examples) {
+    updateFocus(example);
+    observer.observe(example);
+  }
+  void document.fonts.ready.then(() => examples.forEach(updateFocus));
 
   class DocsMarkdownActions extends HTMLElement {
     connectedCallback() {
@@ -38,11 +68,13 @@ const showTools = id !== '404';
       const status = this.querySelector('[role="status"]');
       if (!button || !link || !status || !navigator.clipboard) return;
 
+      const label = button.textContent ?? 'Copy as Markdown';
       button.hidden = false;
       button.addEventListener('click', async () => {
         if (button.getAttribute('aria-busy') === 'true') return;
         button.setAttribute('aria-busy', 'true');
-        status.textContent = '';
+        button.textContent = 'Copying…';
+        status.textContent = 'Copying Markdown.';
         try {
           const markdown = fetch(link.href).then((response) => {
             if (!response.ok) throw new Error('Markdown could not be loaded.');
@@ -55,12 +87,17 @@ const showTools = id !== '404';
           } else {
             await navigator.clipboard.writeText(await markdown);
           }
+          button.textContent = 'Copied';
           status.textContent = 'Copied Markdown.';
         } catch {
+          button.textContent = 'Retry copy';
           status.textContent = 'Open the Markdown link to copy the page.';
         } finally {
           button.removeAttribute('aria-busy');
         }
+      });
+      button.addEventListener('blur', () => {
+        if (button.getAttribute('aria-busy') !== 'true') button.textContent = label;
       });
     }
   }
