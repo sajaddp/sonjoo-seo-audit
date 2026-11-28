@@ -1,0 +1,17 @@
+---
+import StarlightSearch from '@astrojs/starlight/components/Search.astro';
+---
+
+<div class="docs-search">
+  <StarlightSearch {...Astro.props} />
+  <kbd class="docs-search-shortcut" aria-hidden="true" hidden></kbd>
+</div>
+
+<script>
+  const shortcut = document.querySelector<HTMLElement>('.docs-search-shortcut');
+  const key = document.querySelector('[data-open-modal]')?.getAttribute('aria-keyshortcuts');
+  if (shortcut && key) {
+    shortcut.textContent = key.startsWith('Meta') ? '⌘ K' : 'Ctrl K';
+    shortcut.hidden = false;
+  }
+</script>

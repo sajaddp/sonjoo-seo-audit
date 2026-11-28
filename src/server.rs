@@ -625,34 +625,14 @@ impl RulePageQuery {
 }
 
 fn rule_pages(result: &Value, id: &str, query: RulePageQuery) -> Response {
-    let mut total = 0;
-    let mut pages = Vec::new();
-    for row in result["categoryResults"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .flat_map(|category| category["results"].as_array().into_iter().flatten())
-        .filter(|row| row["ruleId"] == id)
-        .filter(|row| {
-            !query.issues_only
-                || matches!(row["status"].as_str(), Some("fail" | "warn"))
-                    && row["advisory"] != true
-        })
-    {
-        if total >= query.offset && pages.len() < query.limit {
-            pages.push(json!({
-                "pageUrl": row["details"]["pageUrl"],
-                "status": row["status"],
-                "score": row["score"],
-                "message": row["message"],
-                "details": row["details"],
-                "advisory": row["advisory"] == true,
-                "notMeasured": row["status"] == "not-measured"
-            }));
-        }
-        total += 1;
-    }
-    good(json!({"total":total,"pages":pages}))
+    good(reports::rule_pages_json(
+        result,
+        id,
+        query.issues_only.then_some("issues"),
+        None,
+        query.offset,
+        query.limit,
+    ))
 }
 
 fn saved_rule_pages(
