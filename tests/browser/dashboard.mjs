@@ -698,7 +698,8 @@ try {
       await trigger.click();
       assert(await theme.isVisible());
       await theme.locator(`label:has(input[value="${value}"])`).click();
-      assert(await theme.isHidden());
+      assert(await theme.isHidden(), `Selecting ${value} closes the theme menu`);
+      assert(await trigger.evaluate((element) => element === document.activeElement));
       assert.match(await activeIcon(), new RegExp(`#${value}$`));
     };
     const surface = () => appearance.locator('body').evaluate((body) => getComputedStyle(body).backgroundColor);
@@ -781,10 +782,12 @@ try {
       }
     }
 
+    await chooseTheme('dark');
     await trigger.press('Enter');
     await appearance.keyboard.press('Tab');
     assert(await theme.getByRole('radio', { name: 'Dark theme' }).evaluate((radio) => radio === document.activeElement));
     await appearance.keyboard.press('ArrowRight');
+    assert(await theme.isVisible(), 'Arrow-key navigation keeps the theme menu open');
     assert(await theme.getByRole('radio', { name: 'System theme' }).isChecked());
     assert.match(await activeIcon(), /#system$/);
     await appearance.keyboard.press('Escape');

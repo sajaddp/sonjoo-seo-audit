@@ -46,7 +46,15 @@
       trigger.focus();
     };
     control.addEventListener('click', (event) => {
-      if (event.detail && event.target.matches('input')) closeMenu();
+      if (!event.detail) return;
+      const option = event.target.closest('.theme-option')?.control;
+      if (!option) return;
+      if (event.target !== option) {
+        // Some browsers forward label clicks to radios without the pointer click count.
+        event.preventDefault();
+        option.click();
+      }
+      closeMenu();
     });
     menu.addEventListener('keydown', (event) => {
       if (menu.open && event.key === 'Escape') {

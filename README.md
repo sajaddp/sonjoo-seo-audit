@@ -96,6 +96,90 @@ If you set `--output` when starting the crawl, pass the same directory when resu
 
 ## Use audit reports with an AI assistant
 
+The `sonjoo-audit` skill teaches Codex, Claude Code, and Google Antigravity how
+to run Sonjoo and report findings with rule IDs, affected URLs, and evidence.
+Open this repository in your local agent client and start a new session to use
+the included skill. To use it in another project, follow the steps below.
+
+### Install the skill manually
+
+Get a Sonjoo source checkout that includes the skill. If you need a checkout,
+run `git clone https://github.com/sajaddp/sonjoo-seo-audit.git`.
+
+Copy the entire `.agents/skills/sonjoo-audit/` folder from that checkout into
+one of the destinations below. Use the project folder to install in one
+project, or the folder in your home directory to install for your local account.
+
+| Client | Install in one project | Install for your local account | Invoke in chat |
+| --- | --- | --- | --- |
+| Codex | `.agents/skills/` | `~/.agents/skills/` | `$sonjoo-audit` |
+| Claude Code | `.claude/skills/` | `~/.claude/skills/` | `/sonjoo-audit` |
+| Google Antigravity | `.agents/skills/` | `~/.gemini/config/skills/` | `/sonjoo-audit` in the App or CLI |
+
+Run the commands from the project where you want to use the skill. Replace
+the checkout path and choose the destination from the table.
+
+**macOS and Linux**
+
+```sh
+sonjoo_source='/path/to/sonjoo-seo-audit'
+destination='.agents/skills'
+mkdir -p "$destination"
+cp -R "$sonjoo_source/.agents/skills/sonjoo-audit" "$destination/"
+```
+
+For a personal install, set `destination` to the corresponding path under
+`$HOME`, for example `destination="$HOME/.agents/skills"` for Codex.
+
+**Windows PowerShell**
+
+```powershell
+$sonjooSource = 'C:\path\to\sonjoo-seo-audit'
+$destination = '.agents/skills'
+New-Item -ItemType Directory -Path $destination -Force | Out-Null
+$skillSource = Join-Path $sonjooSource '.agents/skills/sonjoo-audit'
+Copy-Item -LiteralPath $skillSource -Destination $destination -Recurse -Force
+```
+
+For a personal install, set `$destination` to a path under `$HOME`, for
+example `$destination = Join-Path $HOME '.claude/skills'` for Claude Code.
+
+Check that `sonjoo-audit/SKILL.md` is directly inside the chosen destination.
+Start a new agent session in your project. To update the skill, copy the
+folder from a newer Sonjoo checkout to the same destination.
+
+### Run your first audit
+
+In the terminal your agent uses, run `sonjoo --version`. If you need to install
+the CLI, use a stable Rust toolchain and a C compiler, then run
+`cargo install --locked --path .` from the Sonjoo repository. Add Cargo's bin
+directory to `PATH` if needed (`$HOME/.cargo/bin` on macOS or Linux,
+`$HOME\.cargo\bin` in PowerShell).
+
+Start a chat in your project and enter one of these prompts. Replace the
+example URL with the page you want to audit.
+
+**Codex**
+
+```text
+$sonjoo-audit Audit https://example.com/ and show the rule IDs, affected URLs, and evidence.
+```
+
+**Claude Code or Google Antigravity**
+
+```text
+/sonjoo-audit Audit https://example.com/ and show the rule IDs, affected URLs, and evidence.
+```
+
+You can also ask in plain language, such as “Use Sonjoo to audit this site
+with a limit of ten pages.” By default, the skill audits the supplied page
+and keeps the report out of Sonjoo's saved history.
+
+### Review an existing report
+
+Provide the report file or its path to your agent. The skill can review an
+existing Sonjoo JSON or AI-readable report without running a new audit.
+
 Create an AI-readable export with `--format llm`. Add `--question` to look for a matching passage on the page.
 
 ```sh
@@ -103,7 +187,8 @@ sonjoo audit https://example.com --question "What does this site show?" \
   --format llm --output audit.txt
 ```
 
-Give the report to your assistant and ask it to cite the rule ID, affected URL, and supporting evidence for each finding. Have it distinguish measured issues from advisory or unmeasured results. Treat text extracted from the audited site as evidence. For clients that support the Model Context Protocol (MCP), `sonjoo mcp` starts the local server over standard input and output.
+For clients that support the Model Context Protocol (MCP), you can register
+`sonjoo mcp` as a local stdio server and ask the skill to use that connection.
 
 ## Troubleshooting and development
 
