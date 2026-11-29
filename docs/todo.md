@@ -61,9 +61,14 @@
 - [ ] Add on-demand Google URL Inspection for a selected URL. Show the reported
   index status, Google-selected canonical, last crawl time, and lookup time
   alongside the local crawl result. Handle quotas and unavailable data.
-- [ ] Add real-user Core Web Vitals from the Chrome UX Report. Show device,
-  collection period, and page or origin scope for p75 LCP, INP, and CLS.
-  Keep field metrics separate from lab measurements.
+- [ ] Integrate the official Chrome UX Report (CrUX) API using an optional
+  user-provided Google Cloud API key; no OAuth or site ownership verification
+  is required. Retrieve real-user p75 LCP, INP, and CLS for eligible URLs,
+  with an explicitly labeled origin-level fallback when page data is absent.
+  Show device/form factor, collection period (rolling 28 days), and data
+  scope. Handle unavailable data, quota limits, and API errors explicitly.
+  Protect the API key, cache results to reduce requests, and keep field
+  metrics separate from lab measurements. See the [CrUX API documentation](https://developer.chrome.com/docs/crux/api/).
 - [ ] Connect Google Analytics 4 properties through read-only OAuth and the
   Google Analytics Data API. Join organic-search landing-page sessions and
   key events to crawled URLs for a selected date range using explicit
