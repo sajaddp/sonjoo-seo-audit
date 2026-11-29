@@ -2,10 +2,11 @@
 
 ## Supported versions
 
-Sonjoo has no published releases yet. Security fixes target the current
-[`main` branch](https://github.com/sajaddp/sonjoo-seo-audit/tree/main). For an
-older checkout or CI preview, include the exact commit and, if practical,
-check whether the issue still affects `main`.
+Security fixes target the latest stable release and the current
+[`main` branch](https://github.com/sajaddp/sonjoo-seo-audit/tree/main). See
+[GitHub Releases](https://github.com/sajaddp/sonjoo-seo-audit/releases)
+for the current release. For an older checkout or CI preview, include the
+exact commit and, if practical, check whether the issue still affects `main`.
 
 ## Reporting a vulnerability
 

@@ -7,7 +7,7 @@ Use the Sonjoo library when your Rust process should run the audit directly. Pas
 
 ## Add a Cargo path dependency
 
-These entry points describe Sonjoo 0.1.0. Build against a specific checkout or release and test your integration when upgrading. Place your example project beside a `sonjoo-seo-audit` checkout, or adjust the path below.
+Build against a specific Sonjoo checkout or release and test your integration when upgrading. Place your example project beside a `sonjoo-seo-audit` checkout, or adjust the path below.
 
 ```toml title="Cargo.toml"
 [package]

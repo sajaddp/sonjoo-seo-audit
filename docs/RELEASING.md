@@ -13,7 +13,7 @@ The workflow checks `SHA256SUMS` against the final files. The portable checks ex
 ## Prepare a release
 
 1. Update the package version in `Cargo.toml`, run `cargo check` to refresh the workspace entry in `Cargo.lock`, and review both files.
-2. Open a PR and verify **Sonjoo release packages**. After the workflow reaches `main`, you can run it manually from Actions to download the `sonjoo-release-bundle` artifact for a trial run.
+2. Check the **Release package checks** jobs in the development workflow. From `main`, run **Sonjoo release packages** manually to test and download the `sonjoo-release-bundle` candidate.
 3. After the release commit reaches `main`, create and push its version tag from that commit.
 
 ```sh

@@ -7,7 +7,7 @@ Install Sonjoo and register `sonjoo mcp` in a client that can launch local proce
 
 ## Register the local executable
 
-[Build and install Sonjoo from a repository checkout](../../start/install/) and run `sonjoo --version` in your terminal. These examples use the installed executable. If your client cannot find it, replace `sonjoo` in the launch command with the absolute executable path. To use [project settings](../../cli/configuration/), add `--config` and the absolute path to your `sonjoo.toml` to the server arguments.
+[Install Sonjoo](../../start/install/) and run `sonjoo --version` in your terminal. Every desktop installer includes the executable used below. If your client cannot find it, replace `sonjoo` in the launch command with the absolute executable path. To use [project settings](../../cli/configuration/), add `--config` and the absolute path to your `sonjoo.toml` to the server arguments.
 
 Sonjoo supports the modern `2026-07-28` protocol and the `2025-11-25` handshake. Older clients can also negotiate `2025-06-18`, `2025-03-26`, or `2024-11-05` for single-message tool calls. Use a local client with stdio support. [MCP version compatibility](https://modelcontextprotocol.io/specification/2026-07-28/basic/versioning)
 

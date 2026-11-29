@@ -3,7 +3,7 @@ title: Install Sonjoo
 description: Install the Sonjoo dashboard on macOS, Windows, or Linux, or build the CLI and local MCP server from source.
 ---
 
-The Sonjoo dashboard runs locally in your browser. Start with the source installation below. Use the platform packages once they are available from GitHub Releases.
+The Sonjoo dashboard runs locally in your browser. Download the package for your platform from [GitHub Releases](https://github.com/sajaddp/sonjoo-seo-audit/releases). Desktop installers include the Sonjoo CLI and the local MCP server.
 
 ## Build and verify the CLI
 
@@ -34,7 +34,7 @@ If your shell cannot find `sonjoo`, add Cargo's binary directory to `PATH`. The 
 
 ## Desktop installers and portable CLI packages
 
-Use [GitHub Releases](https://github.com/sajaddp/sonjoo-seo-audit/releases) to check whether packages are available. The release workflow also builds preview artifacts in Actions for maintainers to test. Installed release packages run without Rust or Cargo.
+Download the installer or portable CLI for your platform from [GitHub Releases](https://github.com/sajaddp/sonjoo-seo-audit/releases). Release packages run without Rust or Cargo.
 
 - **macOS on Apple silicon.** Open the DMG, drag **Sonjoo** into **Applications**, and double-click it. The DMG is distributed without Apple notarization. If macOS blocks the download, [build the app from the release source](https://github.com/sajaddp/sonjoo-seo-audit/blob/main/docs/RELEASING.md#build-the-macos-app-and-dmg-from-source).
 - **Windows x64.** Open the unsigned MSI, finish the setup, and choose **Sonjoo** from the Start menu. The MSI also installs the CLI at `%LOCALAPPDATA%\Programs\Sonjoo\sonjoo.exe`.
