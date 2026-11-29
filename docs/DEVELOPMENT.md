@@ -67,9 +67,9 @@ and Cargo target directory. The standalone documentation build uses Node.js
 `python3 -B scripts/test_ci_changes.py` from the repository root. The
 classifier lives in `scripts/ci_changes.py`.
 
-The manual crawl benchmark and Pages deployment have their own workflows.
-The release workflow can also be run manually to build and smoke-test the
-package bundle for QA.
+The Pages workflow publishes documentation changes from `main`. The crawl
+benchmark has a manual workflow, and the release workflow can be run manually
+to build and smoke-test the package bundle for QA.
 
 The dashboard binds to loopback. It uses a per-launch session cookie. For
 local API clients, the token in `serve.json` can be sent as
