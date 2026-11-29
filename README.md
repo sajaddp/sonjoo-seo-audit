@@ -25,7 +25,7 @@ Sonjoo opens the local dashboard in your browser. Enter a URL you have permissio
 
 </details>
 
-Open **Fix queue** for prioritized findings, **Rule coverage** to see what ran, or **Crawl Explorer** to inspect HTTP status, indexability, and the pages that link to a broken URL. [Dashboard first-audit guide](https://sajaddehshiri.ir/sonjoo-seo-audit/start/first-audit/#audit-a-page-in-the-dashboard) · [Crawl Explorer screenshot](docs/images/sonjoo-crawl-explorer.webp)
+Open **Fix queue** for prioritized findings, **Rule coverage** to see what ran, or **Crawl Explorer** to inspect HTTP status, indexability, and the pages that link to a broken URL. [Dashboard first-audit guide](https://sajaddehshiri.ir/sonjoo-seo-audit/start/first-audit/#audit-a-page-in-the-dashboard) · [Crawl Explorer screenshot](docs/images/sonjoo-crawl-explorer.webp) · [Finding details showing the broken URL and HTTP 404 evidence](docs/images/sonjoo-broken-link-evidence.webp)
 
 ## CLI, API, and CI
 
