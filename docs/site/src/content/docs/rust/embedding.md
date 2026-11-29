@@ -9,6 +9,8 @@ Use the Sonjoo library when your Rust process should run the audit directly. Pas
 
 Build against a specific Sonjoo checkout or release and test your integration when upgrading. Place your example project beside a `sonjoo-seo-audit` checkout, or adjust the path below.
 
+The example needs the same Rust and platform build tools as [building the CLI from source](../../start/install/#build-and-verify-the-cli).
+
 ```toml title="Cargo.toml"
 [package]
 name = "sonjoo-embed-example"
@@ -79,6 +81,6 @@ The finding contains `ruleId: "core-title-present"`, `status: "fail"`, and the a
 | `reports::findings_json` | Extract the fix-oriented finding list from a report. |
 | `reports::render` | Render a report into a format such as `json`, `html`, `markdown`, or `llm`. |
 
-The audit call blocks until it returns a report or an error. In an async application, run it on a worker that can block. Pass a callback to receive progress values. To request cancellation, keep a clone of the `Arc<AtomicBool>` and set it to `true` from the controlling thread. Your application decides whether and where to store the returned report.
+The audit call blocks until it returns a report or an error. In an async application, run it on a worker that can block. Pass a callback to receive progress values. To request cancellation, keep a clone of the `Arc<AtomicBool>` and set it to `true` from the controlling thread. The library call returns the report to your application. It does not add an entry to audit history or apply the CLI exit-code gates. Configured external-link checks can still use the local link cache.
 
 For a separate local Sonjoo process, use the [HTTP API](../../api/quickstart/).

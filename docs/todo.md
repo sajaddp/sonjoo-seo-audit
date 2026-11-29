@@ -26,8 +26,9 @@
 
 ## P2 — Distribution, documentation, and integrations
 
-- [ ] Download the candidate Windows x64 MSI from Actions and verify its
-  checksum and installation on Windows 11 before publishing the first release.
+- [ ] Download the published Windows x64 MSI and verify its checksum,
+  installation, launch, and removal on Windows 11. Release CI verifies the
+  installer on Windows Server 2022.
 - [ ] Verify that the Sonjoo audit skill runs an audit in a signed-in
   **Claude Code** session.
 - [ ] Verify that the Sonjoo audit skill runs an audit in a live

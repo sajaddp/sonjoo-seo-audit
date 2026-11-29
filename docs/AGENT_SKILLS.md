@@ -10,7 +10,7 @@ documentation when changing the folder layout or invocation instructions.
 
 With a Sonjoo checkout on disk, use its path as the source for `npx` or
 the marketplace. Run the installer from the project where you want to use
-the skill.
+the skill. The pinned `skills` installer requires Node.js 22.20 or later.
 
 ```sh
 npx --yes skills@1.9.1 add /path/to/sonjoo-seo-audit/plugins/sonjoo --skill sonjoo-audit --agent codex claude-code antigravity --copy --yes

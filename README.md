@@ -21,7 +21,7 @@ Sonjoo opens the local dashboard in your browser. Enter a URL you have permissio
 <details>
 <summary>See the New audit screen</summary>
 
-![The Sonjoo dashboard has a website URL field, a URL list tab, and settings for crawl scope, page limit, browser rendering, and audit history.](docs/images/sonjoo-new-audit.webp)
+![The New audit screen shows Website and URL list tabs, a URL field, the Run audit button, and a summary of crawl scope and history settings.](docs/images/sonjoo-new-audit.webp)
 
 </details>
 
@@ -78,7 +78,7 @@ See the [installation guide](https://sajaddehshiri.ir/sonjoo-seo-audit/start/ins
 
 ## Sample reports
 
-These exports come from one Sonjoo crawl of a synthetic four-page site on loopback. The run selected the Core and Links categories and measured all four attempted pages. Look for `links-broken-internal` to see the broken target, the page that links to it, and the reported fix.
+These exports are a saved Sonjoo 0.1.0 crawl of a synthetic four-page site on loopback. The run selected the Core and Links categories and measured all four attempted pages. Look for `links-broken-internal` to see the broken target, the page that links to it, and the reported fix. The reproduction guide runs the same scenario with the current CLI.
 
 [HTML](docs/examples/crawl-report.html) (download and open in a browser) · [JSON](docs/examples/crawl-report.json) · [Markdown](docs/examples/crawl-report.md) · [AI-readable text](docs/examples/crawl-report.txt) · [Reproduce the crawl](docs/examples/README.md)
 
@@ -89,7 +89,7 @@ These exports come from one Sonjoo crawl of a synthetic four-page site on loopba
 - **Accessibility and page experience.** Inspect available page evidence. Install Chromium to add rendered-page checks and lab performance measurements.
 - **Observable AI search signals.** Inspect crawler access by provider and purpose, page-level E-E-A-T signals, and local answer passage matching (AEO). Verify actual indexing, rankings, and AI citations separately.
 
-The catalog contains 398 rules across 20 categories. Read [findings and coverage](https://sajaddehshiri.ir/sonjoo-seo-audit/guides/reports-and-coverage/) to see which checks ran and why others were unmeasured. For reproducible evidence, see [rule validation](https://sajaddehshiri.ir/sonjoo-seo-audit/contribute/rule-validation/) and the [crawl benchmark](https://sajaddehshiri.ir/sonjoo-seo-audit/contribute/crawl-benchmark/).
+Browse [Sonjoo features](https://sajaddehshiri.ir/sonjoo-seo-audit/features/) for supported workflows and their prerequisites. The [audit rule catalog](https://sajaddehshiri.ir/sonjoo-seo-audit/features/rules/) describes 398 rules across 20 categories. Run `sonjoo explain --list` to check the installed version's catalog. Read [findings and coverage](https://sajaddehshiri.ir/sonjoo-seo-audit/guides/reports-and-coverage/) to see why a rule was unmeasured, and see [rule validation](https://sajaddehshiri.ir/sonjoo-seo-audit/contribute/rule-validation/) and the [crawl benchmark](https://sajaddehshiri.ir/sonjoo-seo-audit/contribute/crawl-benchmark/) for reproducible evidence.
 
 ## Project links
 

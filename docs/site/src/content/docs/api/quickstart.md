@@ -30,7 +30,9 @@ Save this as `audit-api.sh`. It uses a POSIX shell, cURL and jq. The token is pa
 set -eu
 
 target=${1:?Pass the URL to audit}
-connection="${SONJOO_HOME:-$HOME/.sonjoo}/serve.json"
+user_home=${HOME-${USERPROFILE-.}}
+data_home=${SONJOO_HOME-"${user_home:-.}/.sonjoo"}
+connection="${data_home:-.}/serve.json"
 port=$(jq -er '.port | select(type == "number" and . >= 1 and . <= 65535 and floor == .)' "$connection")
 token=$(jq -er '.token | select(type == "string" and test("^[A-Za-z0-9_-]+$"))' "$connection")
 base="http://127.0.0.1:$port"
@@ -76,7 +78,6 @@ Save this as `audit.mjs` and use Node.js 22 or later. It exports the audit funct
 
 ```js title="audit.mjs"
 import { readFile } from 'node:fs/promises';
-import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
@@ -84,7 +85,7 @@ import { pathToFileURL } from 'node:url';
 export async function audit(url) {
   if (!url) throw new Error('Pass the URL to audit.');
 
-  const home = process.env.SONJOO_HOME || join(homedir(), '.sonjoo');
+  const home = process.env.SONJOO_HOME ?? join(process.env.HOME ?? process.env.USERPROFILE ?? '.', '.sonjoo');
   const { port, token } = JSON.parse(await readFile(join(home, 'serve.json'), 'utf8'));
   if (!Number.isInteger(port) || port < 1 || port > 65535 || typeof token !== 'string' || !token) {
     throw new Error('Invalid Sonjoo connection file.');

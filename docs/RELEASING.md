@@ -60,7 +60,7 @@ The MSI installs the CLI at `%LOCALAPPDATA%\Programs\Sonjoo\sonjoo.exe`. In Powe
 
 ### Build the macOS app and DMG from source
 
-Use an Apple-silicon Mac running macOS 14 or later to build the disk image. Install Git, [Rustup](https://rustup.rs/), Python 3.11 or newer, and the Xcode command-line tools. Run the commands from the repository root at the release tag you want to build.
+Use an Apple-silicon Mac to build the disk image. The release workflow builds and verifies the package on macOS 15. Install Git, [Rustup](https://rustup.rs/), Python 3.11 or newer, and the Xcode command-line tools. Run the commands from the repository root at the release tag you want to build.
 
 ```sh
 toolchain=1.100.1

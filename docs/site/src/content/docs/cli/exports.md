@@ -21,11 +21,12 @@ CSV is available for Crawl Explorer data in the dashboard and local API. For a f
 sonjoo audit https://example.com/ --no-save --format html --output reports/audit.html
 ~~~
 
-Specify the output file whenever you set an explicit format and want a file. `--format` or `--json` without `--output` takes precedence over the configured output path. With neither format flag, `[output]` in `sonjoo.toml` can supply both the format and the path.
+Specify the output file whenever you set an explicit format and want a file. `--output` overrides the configured path. `--format` or `--json` without `--output` writes to stdout instead of using the configured path. When both format flags appear, `--format` takes precedence over `--json`. With neither format flag, `[output]` in `sonjoo.toml` can supply both the format and the path. Its `text` alias selects `console` and is available only in configuration.
 
 ## Read live and saved JSON
 
-- `sonjoo audit <url> --format json` returns the live report directly. Read `categoryResults`, `coverage`, `ruleCoverage`, `reportSummary`, and `gate` at the top level.
+- `sonjoo audit <url> --format json` returns the live report directly. Read `categoryResults`, `ruleCoverage`, `reportSummary`, and `gate` at the top level. Crawl reports also contain page `coverage`.
+- `sonjoo analyze <crawl-id> --json` returns an analysis of stored pages. Its direct export leaves out the live run profile and live completion state. Use the detailed saved report if you need the persisted audit metadata.
 - `sonjoo report <audit-id> --format json` returns saved-audit metadata and an inner `result` object. Look for findings under `result.categoryResults`.
 - `sonjoo report --list --format json` returns audit summaries. Use their `auditId` to load a detailed report.
 
