@@ -114,21 +114,73 @@ impl Store {
         Ok(())
     }
     pub fn raw(&self, id: &str) -> Result<Value> {
-        let c = self.connection()?;
-        let mut statement = c.prepare(
+        self.with_audit_payload(id, |raw, compressed| match compressed {
+            Some(compressed) => Ok(serde_json::from_reader(BufReader::new(GzDecoder::new(
+                compressed,
+            )))?),
+            None => Ok(serde_json::from_str(raw)?),
+        })
+    }
+
+    /// Read a saved report without materializing all of its evidence.
+    pub fn agent_summary(&self, id: &str) -> Result<Value> {
+        self.read_agent_report(id, |reader| crate::reports::agent::read_summary(reader))
+    }
+
+    /// Read evidence for one rule in a saved report.
+    pub fn agent_evidence(
+        &self,
+        id: &str,
+        filter: crate::reports::agent::EvidenceFilter<'_>,
+    ) -> Result<Value> {
+        if let Ok(Some(rows)) = self.indexed_rule_pages(
+            id,
+            filter.rule,
+            filter.status,
+            filter.url,
+            filter.limit as i64,
+            0,
+        ) {
+            return Ok(crate::reports::agent::limit_evidence(
+                rows,
+                crate::reports::agent::EVIDENCE_BYTES,
+                0,
+            ));
+        }
+        self.read_agent_report(id, |reader| {
+            crate::reports::agent::read_evidence(reader, filter)
+        })
+    }
+
+    fn read_agent_report(
+        &self,
+        id: &str,
+        read: impl FnOnce(&mut dyn std::io::Read) -> Result<Value>,
+    ) -> Result<Value> {
+        self.with_audit_payload(id, |raw, compressed| match compressed {
+            Some(compressed) => read(&mut BufReader::new(GzDecoder::new(compressed))),
+            None => read(&mut raw.as_bytes()),
+        })
+    }
+
+    fn with_audit_payload<T>(
+        &self,
+        id: &str,
+        read: impl FnOnce(&str, Option<&[u8]>) -> Result<T>,
+    ) -> Result<T> {
+        let connection = self.connection()?;
+        let mut statement = connection.prepare(
             "SELECT n.result, p.result FROM native_audits n
              LEFT JOIN native_audit_payloads p USING(audit_id) WHERE n.audit_id=?1",
         )?;
         let mut rows = statement.query([id])?;
         let row = rows.next()?.ok_or(rusqlite::Error::QueryReturnedNoRows)?;
-        let raw = row.get_ref(0)?.as_str()?;
-        if let Some(compressed) = row.get_ref(1)?.as_blob_or_null()? {
-            return Ok(serde_json::from_reader(BufReader::new(GzDecoder::new(
-                compressed,
-            )))?);
-        }
-        Ok(serde_json::from_str(raw)?)
+        read(
+            row.get_ref(0)?.as_str()?,
+            row.get_ref(1)?.as_blob_or_null()?,
+        )
     }
+
     pub(crate) fn indexed_rule_pages(
         &self,
         audit_id: &str,

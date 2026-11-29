@@ -90,7 +90,7 @@ impl ReportSummary {
         self.record_optional_url(category_index, row, Some(report_url));
     }
 
-    fn record_optional_url(
+    pub(super) fn record_optional_url(
         &mut self,
         category_index: usize,
         row: &Value,

@@ -17,6 +17,40 @@ pub fn hint(code: &str) -> Option<&'static str> {
 "no-eligible-pages"=>"Check the URLs, HTTP statuses, robots.txt and Content-Type. Include at least one reachable HTML page, then run the audit again.",
 _=>return None})
 }
+/// A diagnostic that can be returned without forwarding arbitrary error text.
+pub fn agent_error(code: &str) -> Value {
+    let (code, message) = match code {
+        "aborted" => ("aborted", "Audit cancelled."),
+        "audit-not-found" => ("audit-not-found", "The saved audit was not found."),
+        "busy" => ("busy", "Another audit is running."),
+        "cancelled" => ("cancelled", "The server is shutting down."),
+        "config" => ("config", "The audit configuration could not be loaded."),
+        "crawl-too-slow" => (
+            "crawl-too-slow",
+            "The crawl delay exceeds the available budget.",
+        ),
+        "dns" => ("dns", "The audit target could not be resolved."),
+        "http-error" => ("http-error", "The target returned an HTTP error."),
+        "invalid-arguments" => ("invalid-arguments", "The tool arguments are invalid."),
+        "no-eligible-pages" | "no-pages" => ("no-pages", "No eligible pages could be audited."),
+        "non-html" => ("non-html", "The audit target did not return HTML."),
+        "private-address" => ("private-address", "The network policy blocked the target."),
+        "rate-limited" => ("rate-limited", "The audit target limited requests."),
+        "render-unavailable" | "playwright-missing" => {
+            ("render-unavailable", "Browser rendering is unavailable.")
+        }
+        "run-not-completed" => ("run-not-completed", "The run has no completed report."),
+        "run-not-found" => ("run-not-found", "The run was not found."),
+        "run-result-expired" => ("run-result-expired", "The unsaved report has expired."),
+        "timeout" => ("timeout", "The audit timed out."),
+        "tls" => ("tls", "The TLS connection failed."),
+        "unreachable" => ("unreachable", "The audit target could not be reached."),
+        "usage" => ("usage", "The audit or report arguments are invalid."),
+        _ => ("unknown", "Sonjoo could not complete the request."),
+    };
+    json!({"code": code, "message": message})
+}
+
 pub fn typed(code: &str, message: &str, explicit_hint: Option<&str>) -> Value {
     let message = message
         .strip_prefix(code)

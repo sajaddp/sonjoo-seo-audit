@@ -1,0 +1,519 @@
+//! Restricted report fields for agent workflows. Full exports retain the original evidence.
+use super::{array, registry, s, summary};
+use anyhow::{bail, Result};
+use serde::de::{DeserializeSeed, Error, IgnoredAny, MapAccess, SeqAccess, Visitor};
+use serde::Deserializer;
+use serde_json::{json, Value};
+use std::{fmt, io::Read};
+
+const FINDING_LIMIT: usize = 20;
+
+const PAGE_COVERAGE: &[&str] = &[
+    "measured",
+    "attempted",
+    "failed",
+    "notFetched",
+    "rateLimited",
+];
+const RULE_COVERAGE: &[&str] = &[
+    "catalogSize",
+    "selectedRules",
+    "measuredResults",
+    "advisoryResults",
+    "notMeasuredResults",
+];
+
+pub(crate) fn output_schema() -> Value {
+    let properties = |names: &[&str]| {
+        Value::Object(
+            names
+                .iter()
+                .map(|&name| (name.to_owned(), json!({"type":"integer","minimum":0})))
+                .collect(),
+        )
+    };
+    let mut rules = properties(RULE_COVERAGE);
+    rules["inferred"] = json!({"type": "boolean"});
+    json!({
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["schemaVersion","score","pages","completionState","coverage","ruleCoverage",
+            "scoreCapped","gateExitCode","findings","omittedFindings"],
+        "properties": {
+            "schemaVersion":{"enum":[1]},
+            "score":{"type":["number","null"]},
+            "pages":{"type":["integer","null"],"minimum":0},
+            "completionState":{"enum":["completed","completed-with-gaps",null]},
+            "coverage":{"type":"object","properties":properties(PAGE_COVERAGE),"additionalProperties":false},
+            "ruleCoverage":{"type":"object","properties":rules,"additionalProperties":false},
+            "scoreCapped":{"type":"boolean"},
+            "gateExitCode":{"enum":[0,1,null]},
+            "findings":{
+                "type":"array",
+                "maxItems":FINDING_LIMIT,
+                "items":{
+                    "type":"object",
+                    "additionalProperties":false,
+                    "required":["ruleId","status","affectedPages"],
+                    "properties":{
+                        "ruleId":{"type":"string"},
+                        "status":{"enum":["fail","warn"]},
+                        "affectedPages":{"type":["integer","null"],"minimum":0}
+                    }
+                }
+            },
+            "omittedFindings":{"type":"integer","minimum":0}
+        }
+    })
+}
+
+pub fn summarize(result: &Value, prepared_summary: Option<&Value>) -> Value {
+    if let Some(summary) = prepared_summary.or_else(|| {
+        result
+            .get("reportSummary")
+            .filter(|summary| summary["fixQueue"].is_array())
+    }) {
+        return project(result, summary);
+    }
+    let mut computed = summary::ReportSummary::default();
+    for (index, category) in array(result, "categoryResults").iter().enumerate() {
+        for row in array(category, "results") {
+            computed.record_optional_url(index, row, result["url"].as_str());
+        }
+    }
+    let fixes = computed.finish(result, |index| {
+        array(&result["categoryResults"][index], "results").len()
+    });
+    project(result, &fixes)
+}
+
+fn number_fields(source: &Value, names: &[&str]) -> Value {
+    Value::Object(
+        names
+            .iter()
+            .filter_map(|&name| Some((name.to_owned(), json!(source[name].as_u64()?))))
+            .collect(),
+    )
+}
+
+fn project(result: &Value, report_summary: &Value) -> Value {
+    let mut findings = Vec::new();
+    let mut omitted = 0;
+    for row in array(report_summary, "fixQueue") {
+        let rule = s(row, "ruleId");
+        let status = s(row, "status");
+        if !matches!(status, "fail" | "warn") || !registry().iter().any(|known| known["id"] == rule)
+        {
+            omitted += 1;
+            continue;
+        }
+        if findings.len() == FINDING_LIMIT {
+            omitted += 1;
+            continue;
+        }
+        findings.push(json!({
+            "ruleId": rule,
+            "status": status,
+            "affectedPages": row["affectedUrls"].as_u64(),
+        }));
+    }
+
+    let coverage = number_fields(&result["coverage"], PAGE_COVERAGE);
+    let computed_coverage;
+    let rules = if let Some(coverage) = result.get("ruleCoverage").filter(|value| value.is_object())
+    {
+        coverage
+    } else {
+        computed_coverage = summary::rule_coverage(result, registry().len(), None);
+        &computed_coverage
+    };
+    let mut rule_coverage = number_fields(rules, RULE_COVERAGE);
+    if let Some(inferred) = rules["inferred"].as_bool() {
+        rule_coverage["inferred"] = json!(inferred);
+    }
+    let completion = match result["completionState"].as_str() {
+        Some("completed") => Some("completed"),
+        Some("completed-with-gaps") => Some("completed-with-gaps"),
+        _ => None,
+    };
+    json!({
+        "schemaVersion": 1,
+        "score": result["overallScore"].as_f64(),
+        "pages": result["crawledPages"].as_u64(),
+        "completionState": completion,
+        "coverage": coverage,
+        "ruleCoverage": rule_coverage,
+        "scoreCapped": result["scoreCap"].is_object(),
+        "gateExitCode": result["gate"]["exitCode"].as_u64().filter(|&code| code <= 1),
+        "findings": findings,
+        "omittedFindings": omitted,
+    })
+}
+
+pub fn read_summary(reader: impl Read) -> Result<Value> {
+    let (mut header, scan) = read_report(reader, None)?;
+    if !header["ruleCoverage"].is_object() {
+        header["ruleCoverage"] = scan.coverage.finish();
+    }
+    let computed;
+    let fixes = if header["reportSummary"]["fixQueue"].is_array() {
+        &header["reportSummary"]
+    } else {
+        computed = scan.summary.finish(&header, |index| scan.counts[index]);
+        &computed
+    };
+    Ok(project(&header, fixes))
+}
+
+pub struct EvidenceFilter<'a> {
+    pub rule: &'a str,
+    pub url: Option<&'a str>,
+    pub status: Option<&'a str>,
+    pub limit: usize,
+}
+
+pub const EVIDENCE_BYTES: usize = 12_000;
+
+pub fn read_evidence(reader: impl Read, filter: EvidenceFilter<'_>) -> Result<Value> {
+    let mut evidence = Evidence {
+        filter,
+        total: 0,
+        pages: Vec::new(),
+        remaining: EVIDENCE_BYTES - 256,
+    };
+    read_report(reader, Some(&mut evidence))?;
+    Ok(json!({
+        "total": evidence.total,
+        "truncated": evidence.total > evidence.pages.len(),
+        "pages": evidence.pages,
+    }))
+}
+
+/// Keep a contiguous page of complete evidence rows within the byte budget.
+pub(crate) fn limit_evidence(mut result: Value, bytes: usize, offset: usize) -> Value {
+    let mut remaining = bytes.saturating_sub(256);
+    if let Some(pages) = result["pages"].as_array_mut() {
+        let returned = pages
+            .iter()
+            .take_while(|row| fits(row, &mut remaining))
+            .count();
+        pages.truncate(returned);
+    }
+    let returned = array(&result, "pages").len();
+    result["truncated"] = json!(result["total"]
+        .as_u64()
+        .is_some_and(|total| total > (offset + returned) as u64));
+    result
+}
+
+fn fits(row: &Value, remaining: &mut usize) -> bool {
+    if *remaining == 0 {
+        return false;
+    }
+    let size = serde_json::to_vec(row).map_or(usize::MAX, |row| row.len() + 1);
+    if let Some(left) = remaining.checked_sub(size) {
+        *remaining = left;
+        true
+    } else {
+        *remaining = 0;
+        false
+    }
+}
+
+struct Evidence<'a> {
+    filter: EvidenceFilter<'a>,
+    total: usize,
+    pages: Vec<Value>,
+    remaining: usize,
+}
+
+impl Evidence<'_> {
+    fn record(&mut self, row: Value) {
+        if row["ruleId"] == self.filter.rule
+            && self
+                .filter
+                .url
+                .is_none_or(|url| row["details"]["pageUrl"] == url)
+            && super::rule_page_matches_status(&row, self.filter.status)
+        {
+            self.total += 1;
+            if self.pages.len() < self.filter.limit && self.remaining > 0 {
+                let row = super::rule_page_row(&row);
+                if fits(&row, &mut self.remaining) {
+                    self.pages.push(row);
+                }
+            }
+        }
+    }
+}
+
+struct SummaryScan {
+    summary: summary::ReportSummary,
+    coverage: summary::RuleCoverage,
+    counts: Vec<usize>,
+}
+
+fn read_report(
+    reader: impl Read,
+    evidence: Option<&mut Evidence<'_>>,
+) -> Result<(Value, SummaryScan)> {
+    let mut scan = SummaryScan {
+        summary: summary::ReportSummary::default(),
+        coverage: summary::RuleCoverage::new(registry().len(), None),
+        counts: Vec::new(),
+    };
+    let mut parser = serde_json::Deserializer::from_reader(reader);
+    let header = ReportReader {
+        scan: &mut scan,
+        evidence,
+        allow_wrapper: true,
+    }
+    .deserialize(&mut parser)?;
+    parser.end()?;
+    if !header["categoryResults"].is_array() {
+        bail!("Expected a Sonjoo JSON audit report");
+    }
+    Ok((header, scan))
+}
+
+struct ReportReader<'a, 'b> {
+    scan: &'a mut SummaryScan,
+    evidence: Option<&'a mut Evidence<'b>>,
+    allow_wrapper: bool,
+}
+
+impl<'de> DeserializeSeed<'de> for ReportReader<'_, '_> {
+    type Value = Value;
+
+    fn deserialize<D: Deserializer<'de>>(self, input: D) -> Result<Value, D::Error> {
+        input.deserialize_map(self)
+    }
+}
+
+impl<'de> Visitor<'de> for ReportReader<'_, '_> {
+    type Value = Value;
+
+    fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("a Sonjoo audit report")
+    }
+
+    fn visit_map<M: MapAccess<'de>>(mut self, mut map: M) -> Result<Value, M::Error> {
+        let mut header = json!({});
+        let mut wrapped = None;
+        while let Some(key) = map.next_key::<String>()? {
+            match key.as_str() {
+                "result" if self.allow_wrapper => {
+                    if wrapped.is_some() || header["categoryResults"].is_array() {
+                        return Err(M::Error::custom("Ambiguous audit report"));
+                    }
+                    // A saved report wraps the actual audit inside result.
+                    wrapped = Some(map.next_value_seed(ReportReader {
+                        scan: self.scan,
+                        evidence: self.evidence.as_deref_mut(),
+                        allow_wrapper: false,
+                    })?);
+                }
+                "categoryResults" => {
+                    if wrapped.is_some() || header["categoryResults"].is_array() {
+                        return Err(M::Error::custom("Ambiguous audit report"));
+                    }
+                    header[&key] = json!(map.next_value_seed(CategoryReader {
+                        scan: self.scan,
+                        evidence: self.evidence.as_deref_mut(),
+                    })?);
+                }
+                "overallScore" | "crawledPages" | "completionState" | "coverage"
+                | "ruleCoverage" | "scoreCap" | "gate" | "run" | "reportSummary"
+                    if self.evidence.is_none() =>
+                {
+                    header[&key] = map.next_value()?;
+                }
+                _ => {
+                    map.next_value::<IgnoredAny>()?;
+                }
+            }
+        }
+        Ok(wrapped.unwrap_or(header))
+    }
+}
+
+struct CategoryReader<'a, 'b> {
+    scan: &'a mut SummaryScan,
+    evidence: Option<&'a mut Evidence<'b>>,
+}
+
+impl<'de> DeserializeSeed<'de> for CategoryReader<'_, '_> {
+    type Value = Vec<Value>;
+
+    fn deserialize<D: Deserializer<'de>>(self, input: D) -> Result<Self::Value, D::Error> {
+        input.deserialize_seq(self)
+    }
+}
+
+impl<'de> Visitor<'de> for CategoryReader<'_, '_> {
+    type Value = Vec<Value>;
+
+    fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("audit categories")
+    }
+
+    fn visit_seq<S: SeqAccess<'de>>(mut self, mut input: S) -> Result<Self::Value, S::Error> {
+        let mut categories = Vec::new();
+        while let Some(category) = input.next_element_seed(Category {
+            index: categories.len(),
+            scan: self.scan,
+            evidence: self.evidence.as_deref_mut(),
+        })? {
+            categories.push(category);
+        }
+        Ok(categories)
+    }
+}
+
+struct Category<'a, 'b> {
+    index: usize,
+    scan: &'a mut SummaryScan,
+    evidence: Option<&'a mut Evidence<'b>>,
+}
+
+impl<'de> DeserializeSeed<'de> for Category<'_, '_> {
+    type Value = Value;
+
+    fn deserialize<D: Deserializer<'de>>(self, input: D) -> Result<Value, D::Error> {
+        input.deserialize_map(self)
+    }
+}
+
+impl<'de> Visitor<'de> for Category<'_, '_> {
+    type Value = Value;
+
+    fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("an audit category")
+    }
+
+    fn visit_map<M: MapAccess<'de>>(mut self, mut map: M) -> Result<Value, M::Error> {
+        let mut category = json!({});
+        let mut count = 0;
+        while let Some(key) = map.next_key::<String>()? {
+            match key.as_str() {
+                "results" => {
+                    count = map.next_value_seed(Rows {
+                        index: self.index,
+                        scan: self.scan,
+                        evidence: self.evidence.as_deref_mut(),
+                    })?;
+                }
+                "categoryId" | "passCount" | "warnCount" | "failCount" => {
+                    category[&key] = map.next_value()?;
+                }
+                _ => {
+                    map.next_value::<IgnoredAny>()?;
+                }
+            }
+        }
+        self.scan.counts.push(count);
+        Ok(category)
+    }
+}
+
+struct Rows<'a, 'b> {
+    index: usize,
+    scan: &'a mut SummaryScan,
+    evidence: Option<&'a mut Evidence<'b>>,
+}
+
+impl<'de> DeserializeSeed<'de> for Rows<'_, '_> {
+    type Value = usize;
+
+    fn deserialize<D: Deserializer<'de>>(self, input: D) -> Result<usize, D::Error> {
+        input.deserialize_seq(self)
+    }
+}
+
+impl<'de> Visitor<'de> for Rows<'_, '_> {
+    type Value = usize;
+
+    fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("audit rule results")
+    }
+
+    fn visit_seq<S: SeqAccess<'de>>(mut self, mut input: S) -> Result<usize, S::Error> {
+        let mut count = 0;
+        while let Some(row) = input.next_element::<Value>()? {
+            count += 1;
+            if let Some(evidence) = self.evidence.as_deref_mut() {
+                evidence.record(row);
+            } else {
+                // Older single-page reports can omit pageUrl.
+                self.scan.summary.record(self.index, &row, "");
+                self.scan.coverage.record(&row);
+            }
+        }
+        Ok(count)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn streamed_summary_matches_memory_and_excludes_evidence() {
+        const MARKER: &str = "external-marker";
+        let result = json!({
+            "url": format!("https://example.test/{MARKER}"),
+            "overallScore": 70,
+            "crawledPages": 1,
+            "completionState": "completed-with-gaps",
+            "coverage": {"attempted": 2, "measured": 1, "failed": 1, "pages": [MARKER]},
+            "gate": {"exitCode": 1, "reason": MARKER},
+            "categoryResults": [{
+                "categoryId": "core",
+                "results": [{
+                    "ruleId": "core-title-length", "status": "warn", "weight": 1,
+                    "message": MARKER, "details": {"title": MARKER, "pageUrl": "https://example.test/"}
+                }, {
+                    "ruleId": "core-title-present", "status": "not-measured", "reason": MARKER
+                }]
+            }]
+        });
+        let wrapped = serde_json::to_vec(&json!({"result": result})).unwrap();
+        let summary = read_summary(wrapped.as_slice()).unwrap();
+        assert_eq!(summary, summarize(&result, None));
+        assert!(!summary.to_string().contains(MARKER));
+        assert_eq!(summary["coverage"]["attempted"], 2);
+        assert_eq!(summary["ruleCoverage"]["notMeasuredResults"], 1);
+        assert_eq!(summary["gateExitCode"], 1);
+        assert_eq!(
+            summary["findings"],
+            json!([{
+                "ruleId": "core-title-length", "status": "warn", "affectedPages": 1
+            }])
+        );
+
+        let evidence = read_evidence(
+            wrapped.as_slice(),
+            EvidenceFilter {
+                rule: "core-title-length",
+                url: Some("https://example.test/"),
+                status: Some("warn"),
+                limit: 3,
+            },
+        )
+        .unwrap();
+        assert_eq!(evidence["pages"][0]["details"]["title"], MARKER);
+        assert_eq!(evidence["truncated"], false);
+    }
+
+    #[test]
+    fn large_evidence_is_omitted_without_losing_the_match_count() {
+        let payload = json!({
+            "total": 2,
+            "pages": [{"details": "x".repeat(2000)}, {"details": "small"}]
+        });
+        let bounded = limit_evidence(payload, 1024, 0);
+        assert_eq!(bounded, json!({"total": 2, "truncated": true, "pages": []}));
+        let end = json!({"total": 2, "pages": [{"details":"small"}]});
+        assert_eq!(limit_evidence(end, 1024, 1)["truncated"], false);
+    }
+}

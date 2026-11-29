@@ -69,6 +69,9 @@ struct AuditArgs {
     /// Write the report to this file.
     #[arg(short = 'o', long)]
     output: Option<PathBuf>,
+    /// Write full JSON to a new --output file and print only a structured summary.
+    #[arg(long, requires = "output", conflicts_with = "verbose")]
+    summary: bool,
     #[arg(long)]
     crawl: bool,
     #[arg(short='m',long,value_parser=clap::value_parser!(u16).range(1..=1000))]
@@ -106,6 +109,36 @@ struct AuditArgs {
     #[arg(long)]
     config: Option<PathBuf>,
 }
+#[derive(Args)]
+struct ReportArgs {
+    query: Option<String>,
+    #[arg(long)]
+    list: bool,
+    #[arg(long)]
+    project: Option<String>,
+    #[arg(long)]
+    since: Option<String>,
+    /// Read an exported JSON audit file.
+    #[arg(long, conflicts_with_all = ["query", "list", "project", "since"])]
+    input: Option<PathBuf>,
+    #[arg(long, default_value = "table", value_parser = ["table", "json", "summary-json", "evidence-json"])]
+    format: String,
+    #[arg(long)]
+    rule_id: Option<String>,
+    #[arg(long, requires = "rule_id")]
+    url: Option<String>,
+    #[arg(long, requires = "rule_id", value_parser = ["pass", "warn", "fail", "not-measured", "issues"])]
+    status: Option<String>,
+    #[arg(long, requires = "rule_id", value_parser = clap::value_parser!(u16).range(1..=200))]
+    limit: Option<u16>,
+}
+
+impl ReportArgs {
+    fn agent_view(&self) -> bool {
+        matches!(self.format.as_str(), "summary-json" | "evidence-json")
+    }
+}
+
 #[derive(Subcommand)]
 enum Commands {
     /// Fetch and store crawl pages without running audit rules
@@ -207,18 +240,8 @@ enum Commands {
         #[arg(long)]
         config: Option<PathBuf>,
     },
-    /// View saved reports (or list them)
-    Report {
-        query: Option<String>,
-        #[arg(long)]
-        list: bool,
-        #[arg(long)]
-        project: Option<String>,
-        #[arg(long)]
-        since: Option<String>,
-        #[arg(long,default_value="table",value_parser=["table","json"])]
-        format: String,
-    },
+    /// View saved or exported audit reports.
+    Report(ReportArgs),
     /// Compare saved audits of a domain
     Compare {
         domain: Option<String>,
@@ -451,13 +474,23 @@ fn persist_audit(
 }
 fn write_audit_json_output(
     output: Option<&Path>,
+    new_file: bool,
     write: impl FnOnce(&mut dyn Write) -> Result<()>,
 ) -> Result<()> {
     if let Some(path) = output {
         if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
             std::fs::create_dir_all(parent)?;
         }
-        let mut file = io::BufWriter::new(std::fs::File::create(path)?);
+        // Summary mode keeps page evidence out of stdout, including through symlinks.
+        let output = if new_file {
+            std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(path)?
+        } else {
+            std::fs::File::create(path)?
+        };
+        let mut file = io::BufWriter::new(output);
         write(&mut file)?;
         file.flush()?;
         eprintln!("Report saved to: {}", path.display());
@@ -584,8 +617,14 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
                     .as_u64()
                     .filter(|n| *n > 0)
             });
+            if a.summary
+                && a.format
+                    .is_some_and(|format| !matches!(format, Format::Json))
+            {
+                return Err(failure("usage", "--summary requires JSON output", None));
+            }
             let (format, output) =
-                resolve_output_target(a.format, a.json, a.output, &config["output"]);
+                resolve_output_target(a.format, a.json || a.summary, a.output, &config["output"]);
             let format = format.as_str();
             if format == "console" {
                 println!(
@@ -645,10 +684,14 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
                         store.save_spooled_with(&report, "cli", Some(project), Some(&config))
                     },
                 );
-                write_audit_json_output(output.as_deref(), |writer| {
+                write_audit_json_output(output.as_deref(), a.summary, |writer| {
                     reports::write_spooled_audit(&report, writer)
                 })?;
-                if let Some(reason) = report.header["gate"]["reason"]
+                if a.summary {
+                    let summary =
+                        reports::agent::summarize(&report.header, Some(&report.report_summary));
+                    write_json_stdout(|writer| Ok(serde_json::to_writer(writer, &summary)?))?;
+                } else if let Some(reason) = report.header["gate"]["reason"]
                     .as_str()
                     .filter(|s| !s.is_empty())
                 {
@@ -690,9 +733,13 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
                 .filter(|s| !s.is_empty())
                 .map(str::to_owned);
             if format == "json" {
-                write_audit_json_output(output.as_deref(), |writer| {
+                write_audit_json_output(output.as_deref(), a.summary, |writer| {
                     reports::write_audit_json(&mut result, writer)
                 })?;
+                if a.summary {
+                    let summary = reports::agent::summarize(&result, None);
+                    write_json_stdout(|writer| Ok(serde_json::to_writer(writer, &summary)?))?;
+                }
             } else {
                 emit(result, format, output, true)?;
             }
@@ -707,7 +754,7 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
                     donation::SUGGESTED_USDT
                 );
             }
-            if let Some(reason) = gate_reason {
+            if let Some(reason) = gate_reason.filter(|_| !a.summary) {
                 eprintln!("Exit 1: {reason}");
             }
             Ok(code)
@@ -993,13 +1040,7 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
             })?;
             Ok(0)
         }
-        Commands::Report {
-            query,
-            list,
-            project,
-            since,
-            format,
-        } => report_command(query, list, project, since, format),
+        Commands::Report(args) => report_command(args),
         Commands::Compare {
             domain,
             against,
@@ -1471,13 +1512,27 @@ fn comparison_table(result: &Value) {
         println!("  No rules changed status.\n");
     }
 }
-fn report_command(
-    query: Option<String>,
-    list: bool,
-    project: Option<String>,
-    since: Option<String>,
-    format: String,
-) -> Result<u8> {
+fn report_command(args: ReportArgs) -> Result<u8> {
+    if args.agent_view() {
+        return agent_report_command(args);
+    }
+    let ReportArgs {
+        query,
+        list,
+        project,
+        since,
+        format,
+        input,
+        rule_id,
+        ..
+    } = args;
+    if input.is_some() || rule_id.is_some() {
+        return Err(failure(
+            "usage",
+            "Use summary-json or evidence-json for report input and evidence filters",
+            None,
+        ));
+    }
     let store = Store::open()?;
     if let Some(s) = &since {
         chrono::DateTime::parse_from_rfc3339(s)
@@ -1541,6 +1596,45 @@ fn report_command(
     }
     Ok(0)
 }
+fn agent_report_command(args: ReportArgs) -> Result<u8> {
+    use reports::agent::{self, EvidenceFilter};
+
+    let evidence = match (args.format.as_str(), args.rule_id.as_deref()) {
+        ("summary-json", None) => None,
+        ("evidence-json", Some(rule)) => Some(EvidenceFilter {
+            rule,
+            url: args.url.as_deref(),
+            status: args.status.as_deref(),
+            limit: usize::from(args.limit.unwrap_or(3)),
+        }),
+        _ => return Err(failure("usage", "evidence-json requires --rule-id", None)),
+    };
+    let result = if let Some(path) = args.input {
+        let reader = io::BufReader::new(std::fs::File::open(path)?);
+        match evidence {
+            Some(filter) => agent::read_evidence(reader, filter)?,
+            None => agent::read_summary(reader)?,
+        }
+    } else if let Some(id) = args
+        .query
+        .filter(|_| !args.list && args.project.is_none() && args.since.is_none())
+    {
+        let store = Store::open()?;
+        match evidence {
+            Some(filter) => store.agent_evidence(&id, filter)?,
+            None => store.agent_summary(&id)?,
+        }
+    } else {
+        return Err(failure(
+            "usage",
+            "Specify an audit ID or --input REPORT.json",
+            None,
+        ));
+    };
+    write_json_stdout(|writer| Ok(serde_json::to_writer(writer, &result)?))?;
+    Ok(0)
+}
+
 fn compare_command(
     target: Option<String>,
     against: Option<String>,
@@ -1721,18 +1815,24 @@ impl Drop for CliSignals {
 }
 fn main() {
     let cli = Cli::parse();
-    let machine = match &cli.command {
-        Commands::Audit(a) => a
-            .format
-            .map(|f| matches!(f, Format::Json))
-            .unwrap_or(a.json),
-        Commands::Analyze { json, .. }
-        | Commands::Compare { json, .. }
-        | Commands::Config { json, .. }
-        | Commands::Explain { json, .. } => *json,
-        Commands::Report { format, .. } => format == "json",
+    let agent_view = match &cli.command {
+        Commands::Audit(args) => args.summary,
+        Commands::Report(args) => args.agent_view(),
         _ => false,
     };
+    let machine = agent_view
+        || match &cli.command {
+            Commands::Audit(a) => a
+                .format
+                .map(|f| matches!(f, Format::Json))
+                .unwrap_or(a.json),
+            Commands::Analyze { json, .. }
+            | Commands::Compare { json, .. }
+            | Commands::Config { json, .. }
+            | Commands::Explain { json, .. } => *json,
+            Commands::Report(args) => args.format == "json",
+            _ => false,
+        };
     let serve = matches!(&cli.command, Commands::Serve { .. });
     let cancel = Arc::new(AtomicBool::new(false));
     let signals = if matches!(
@@ -1776,6 +1876,10 @@ fn main() {
                 sonjoo::errors::classify_message(&error.to_string())
             };
             if machine {
+                if agent_view {
+                    envelope =
+                        sonjoo::errors::agent_error(envelope["code"].as_str().unwrap_or("unknown"));
+                }
                 envelope["error"] = json!(true);
                 envelope["timestamp"] = json!(engine::now());
                 println!("{}", serde_json::to_string_pretty(&envelope).unwrap());

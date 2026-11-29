@@ -4,6 +4,7 @@ use anyhow::{bail, Result};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
+pub mod agent;
 mod spooled;
 pub(crate) mod summary;
 
@@ -1728,24 +1729,32 @@ pub(crate) fn rule_pages_json(
         .flat_map(|category| array(category, "results"))
         .filter(|row| row["ruleId"] == rule_id)
         .filter(|row| url.is_none_or(|url| row["details"]["pageUrl"] == url))
-        .filter(|row| match status {
-            Some("issues") => {
-                matches!(row["status"].as_str(), Some("fail" | "warn")) && row["advisory"] != true
-            }
-            Some(status) => row["status"] == status,
-            None => true,
-        })
+        .filter(|row| rule_page_matches_status(row, status))
     {
         if total >= offset && pages.len() < limit {
-            pages.push(serde_json::json!({
-                "pageUrl":row["details"]["pageUrl"],"status":row["status"],"score":row["score"],
-                "message":row["message"],"details":row["details"],"advisory":row["advisory"] == true,
-                "notMeasured":row["status"] == "not-measured"
-            }));
+            pages.push(rule_page_row(row));
         }
         total += 1;
     }
     serde_json::json!({"total":total,"pages":pages})
+}
+
+fn rule_page_matches_status(row: &Value, status: Option<&str>) -> bool {
+    match status {
+        Some("issues") => {
+            matches!(row["status"].as_str(), Some("fail" | "warn")) && row["advisory"] != true
+        }
+        Some(status) => row["status"] == status,
+        None => true,
+    }
+}
+
+fn rule_page_row(row: &Value) -> Value {
+    serde_json::json!({
+        "pageUrl":row["details"]["pageUrl"],"status":row["status"],"score":row["score"],
+        "message":row["message"],"details":row["details"],"advisory":row["advisory"] == true,
+        "notMeasured":row["status"] == "not-measured"
+    })
 }
 
 pub fn render_llm_limited(result: &Value, max_findings: usize) -> Result<String> {
