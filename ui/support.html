@@ -58,18 +58,37 @@
     </header>
     <section class="transfer-panel" aria-labelledby="manual-transfer-title">
       <h2 id="manual-transfer-title">Send from your wallet</h2>
-      <p>Choose <strong>USDT on Ethereum Mainnet (ERC-20)</strong> in your wallet. Paste the recipient address, enter your amount, and confirm the transfer. The network fee is paid separately in ETH.</p>
-      <p>If Sonjoo saved you time, consider giving <strong>{{suggested_usdt}} USDT</strong> toward the next improvement. Even 1 USDT matters.</p>
-      <div class="donation-address">
-        <span class="field-label">Recipient wallet</span>
-        <div class="actions"><code id="recipient">{{donation_wallet}}</code><button id="copy-wallet" type="button" hidden>Copy address</button></div>
-        <p id="copy-status" class="donation-status" role="status"></p>
+      <p>Use the network listed for each address.</p>
+      <div class="donation-methods">
+        <section class="donation-method" aria-labelledby="donate-usdt">
+          <h3 id="donate-usdt">Tether (USDT)</h3>
+          <p class="donation-network">Ethereum Mainnet (ERC-20)</p>
+          <div class="donation-address" data-donation-wallet="USDT">
+            <span class="field-label">Recipient address</span>
+            <code id="recipient">{{donation_wallet}}</code>
+            <button type="button" hidden>Copy USDT address</button>
+            <p class="donation-status" role="status"></p>
+          </div>
+          <p class="donation-fee">The network fee is paid in ETH.</p>
+        </section>
+        <section class="donation-method" aria-labelledby="donate-btc">
+          <h3 id="donate-btc">Bitcoin (BTC)</h3>
+          <p class="donation-network">Bitcoin Mainnet</p>
+          <div class="donation-address" data-donation-wallet="BTC">
+            <span class="field-label">Recipient address</span>
+            <code>{{bitcoin_wallet}}</code>
+            <button type="button" hidden>Copy BTC address</button>
+            <p class="donation-status" role="status"></p>
+          </div>
+          <p class="donation-fee">The network fee is paid in BTC.</p>
+        </section>
       </div>
       <details class="donation-token">
         <summary>USDT token contract</summary>
         <p>Verify the token in your wallet using its Ethereum Mainnet contract.</p>
         <code>{{usdt_contract}}</code>
       </details>
+      <p class="donation-note">If Sonjoo saved you time, consider giving <strong>{{suggested_usdt}} USDT</strong> toward the next improvement. <strong>Even 1 USDT matters.</strong></p>
     </section>
   </main>
   <footer class="shell">

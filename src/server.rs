@@ -1646,6 +1646,7 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
             std::str::from_utf8(content)
                 .expect("embedded donation page is UTF-8")
                 .replace("{{donation_wallet}}", crate::donation::RECIPIENT)
+                .replace("{{bitcoin_wallet}}", crate::donation::BITCOIN_RECIPIENT)
                 .replace("{{usdt_contract}}", crate::donation::USDT_CONTRACT)
                 .replace("{{suggested_usdt}}", crate::donation::SUGGESTED_USDT),
         )

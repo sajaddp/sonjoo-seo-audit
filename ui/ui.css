@@ -326,22 +326,28 @@ body.reading-space, body:has(:is(#history, #report, #report-unavailable):not([hi
 .sheet-heading p { max-width: 46ch; margin: 14px 0 0; color: var(--color-muted); font-size: 1.07rem; }
 .sheet-art { width: 100%; height: clamp(110px, 12vw, 170px); object-fit: contain; }
 .donate-heading h1 { font-size: clamp(2.15rem, 5vw, 4.2rem); text-wrap: balance; }
+.donate-heading p { text-wrap: pretty; }
 .transfer-panel { padding: clamp(18px, 3vw, 36px); border-radius: 16px; background: var(--color-night); color: var(--color-night-text); }
 .transfer-panel h2 { font: 680 1.6rem / 1.15 var(--display); }
 .transfer-panel > p { max-width: 68ch; margin: 8px 0 14px; color: var(--color-night-muted); }
 .transfer-panel > p strong { color: var(--color-night-text); }
 .transfer-panel :focus-visible { outline-color: var(--color-highlight); }
-.donation-status { margin: 0; font-size: .88rem; color: var(--color-highlight); }
+.donation-methods { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 23rem), 1fr)); gap: clamp(18px, 3vw, 32px); }
+.donation-method { min-width: 0; padding-block-start: 14px; border-block-start: 1px solid var(--color-night-line); }
+.donation-method h3 { margin: 0; font: 680 1.25rem / 1.2 var(--display); }
+.donation-network { margin: 4px 0 12px; color: var(--color-night-muted); }
+.donation-fee { margin: 8px 0 0; font-size: .88rem; color: var(--color-night-muted); }
+.transfer-panel > .donation-note { margin: 14px 0 0; font-size: .9rem; text-wrap: pretty; }
+.donation-status { margin: 6px 0 0; font-size: .88rem; color: var(--color-highlight); }
 .donation-status:empty { position: absolute; }
-.donation-address { padding: 12px; background: var(--color-night-panel); border: 1px solid var(--color-night-line); border-radius: 8px; }
-.donation-address .actions { justify-content: space-between; margin-block-start: 7px; }
+.donation-address .field-label { font-size: .88rem; color: var(--color-night-muted); }
+.donation-address code { display: block; margin: 4px 0 8px; }
+.donation-address button { min-height: 44px; color: var(--color-ink); }
 .transfer-panel code { min-width: 0; font: .94rem/1.6 var(--mono); overflow-wrap: anywhere; }
 .donation-token { margin-block-start: 6px; font-size: .88rem; color: var(--color-night-muted); }
 .donation-token summary { display: list-item; width: fit-content; min-height: 44px; padding-block: 11px; }
 .donation-token p { margin: 0 0 5px; }
 .donation-token code { color: var(--color-night-text); }
-#copy-wallet { color: var(--color-ink); }
-#copy-status:not(:empty) { margin-block-start: 6px; }
 .missing-report { max-width: 48rem; margin: 3vh auto; }
 .missing-art { object-fit: contain; margin-bottom: 18px; }
 .missing-report p { margin: 16px 0 24px; color: var(--color-muted); }
@@ -357,4 +363,9 @@ body.reading-space, body:has(:is(#history, #report, #report-unavailable):not([hi
   .donate-heading h1 { font-size: clamp(2.05rem, 6.8vw, 3.3rem); }
   .sheet-heading p { font-size: .95rem; }
   .sheet-art { height: auto; }
+}
+@media (max-width: 540px) {
+  .donate-heading { grid-template-columns: minmax(0, 1fr); }
+  .donate-heading .sheet-art { display: none; }
+  .transfer-panel h2 { font-size: 1.4rem; }
 }
