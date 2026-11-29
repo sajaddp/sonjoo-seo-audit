@@ -36,7 +36,7 @@ Download the platform installer and `SHA256SUMS` from the same [GitHub Release](
 
 ### Install the dashboard
 
-- **macOS.** Open the DMG, drag **Sonjoo** into **Applications**, and double-click it there. The bundled app uses an ad hoc signature. Apple notarization is unavailable for this release configuration, so Gatekeeper may block an internet download. You can [build the app from source](#build-the-macos-app-and-dmg-from-source) and use your local DMG.
+- **macOS.** Open the DMG, drag **Sonjoo** into **Applications**, and double-click it there. The DMG includes **Installation Help** for first-launch warnings and the portable CLI. See the [macOS installation guide](https://sajaddehshiri.ir/sonjoo-seo-audit/start/install/#if-macos-blocks-the-first-launch) if Gatekeeper blocks the app.
 - **Windows.** Open the unsigned MSI and choose **Sonjoo** from the Start menu after setup. Windows may display an unknown publisher warning. Remove Sonjoo from **Settings → Apps → Installed apps**. [Microsoft SmartScreen guidance](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/smartscreen-reputation)
 - **Linux.** On Ubuntu 22.04, 24.04, or 26.04, or on Debian 12, open the DEB with your package installer or run `sudo apt install ./sonjoo-vX.Y.Z-x86_64-unknown-linux-gnu.deb` with the downloaded filename. Open **Sonjoo** from the application menu. To uninstall, run `sudo apt remove sonjoo`.
 
@@ -60,7 +60,7 @@ The MSI installs the CLI at `%LOCALAPPDATA%\Programs\Sonjoo\sonjoo.exe`. In Powe
 
 ### Build the macOS app and DMG from source
 
-On Apple silicon, install Git, [Rustup](https://rustup.rs/), Python 3.11 or newer, and the Xcode command-line tools. Run the commands from the repository root at the release tag you want to build.
+Use an Apple-silicon Mac running macOS 14 or later to build the disk image. Install Git, [Rustup](https://rustup.rs/), Python 3.11 or newer, and the Xcode command-line tools. Run the commands from the repository root at the release tag you want to build.
 
 ```sh
 toolchain=1.100.1
@@ -70,12 +70,15 @@ export CARGO_TARGET_DIR=target
 version=$(python3 scripts/package_release.py version)
 binary="target/$target/release/sonjoo"
 output=target/release-packages
+python3 -m venv target/dmg-tooling
+target/dmg-tooling/bin/python -m pip install --require-hashes --only-binary=:all: \
+  -r scripts/packaging/macos/requirements.txt
 
 rustup run "$toolchain" cargo build --locked --release --target "$target" --bin sonjoo
 rustup run "$toolchain" cargo metadata --locked --format-version 1 --filter-platform "$target" > target/cargo-metadata-macos.json
 archive=$(python3 scripts/package_release.py package --target "$target" \
   --binary "$binary" --cargo-metadata target/cargo-metadata-macos.json --output "$output")
-python3 scripts/package_macos.py build --version "$version" \
+target/dmg-tooling/bin/python scripts/package_macos.py build --version "$version" \
   --binary "$binary" --cli-archive "$archive" --output-dir "$output"
 python3 scripts/package_macos.py verify \
   --dmg "$output/sonjoo-v$version-$target.dmg" --version "$version"

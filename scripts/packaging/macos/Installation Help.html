@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Install Sonjoo on your Mac</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --background: #f3f6fa;
+      --surface: #fff;
+      --text: #172d44;
+      --link: #10467e;
+      --border: #d3dee9;
+      --warning: #fff0d6;
+      --warning-border: #947649;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --background: #111c2a;
+        --surface: #162335;
+        --text: #eaf2fb;
+        --link: #b6dcff;
+        --border: #364c63;
+        --warning: #473623;
+        --warning-border: #af8b5c;
+      }
+    }
+
+    body {
+      margin: 0;
+      padding: clamp(0.75rem, 4vw, 3rem);
+      background: var(--background);
+      color: var(--text);
+      font: 1rem/1.6 system-ui, sans-serif;
+    }
+
+    main {
+      max-width: 40rem;
+      margin: 0 auto;
+      padding: clamp(1rem, 5vw, 2rem);
+      border: 1px solid var(--border);
+      border-radius: 0.75rem;
+      background: var(--surface);
+    }
+
+    h1, h2 { line-height: 1.25; }
+    h1 { margin: 0 0 0.5rem; }
+    h2 { margin: 0 0 0.5rem; font-size: 1.25rem; }
+    section, aside { margin-top: 1.5rem; }
+    p, ol { margin: 0.5rem 0; }
+    ol { padding-inline-start: 1.5rem; }
+    li + li { margin-top: 0.35rem; }
+    a { color: var(--link); text-underline-offset: 0.2em; }
+    a:focus-visible { outline: 3px solid var(--link); outline-offset: 3px; }
+    code { font-family: ui-monospace, monospace; overflow-wrap: anywhere; }
+
+    aside {
+      padding: 0.9rem 1rem;
+      border-inline-start: 0.25rem solid var(--warning-border);
+      border-radius: 0.25rem;
+      background: var(--warning);
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Install Sonjoo on your Mac</h1>
+    <p>This installer is for Macs with Apple silicon.</p>
+
+    <section aria-labelledby="install">
+      <h2 id="install">Verify and install</h2>
+      <ol>
+        <li>Get the DMG and <code>SHA256SUMS</code> from the same official <a href="https://github.com/sajaddp/sonjoo-seo-audit/releases">Sonjoo release on GitHub</a>. In Terminal, run <code>shasum -a 256 "/path/to/download.dmg"</code> with your DMG's path. Match the hash to the entry for its exact filename in <code>SHA256SUMS</code>. <a href="https://github.com/sajaddp/sonjoo-seo-audit/blob/main/docs/RELEASING.md#download-and-run">Release verification guide</a></li>
+        <li>Open the DMG and drag <strong>Sonjoo</strong> into <strong>Applications</strong>.</li>
+        <li>Open <strong>Applications</strong> in Finder and double-click <strong>Sonjoo</strong> there. The dashboard opens in your browser.</li>
+      </ol>
+    </section>
+
+    <section aria-labelledby="if-macos-blocks-the-first-launch">
+      <h2 id="if-macos-blocks-the-first-launch">If macOS blocks the first launch</h2>
+      <p>Apple has not notarized Sonjoo. Continue only if the notice is about an unverified developer or Apple being unable to check the app for malicious software, and you verified the DMG from the official release.</p>
+      <ol>
+        <li>After trying to open Sonjoo from <strong>Applications</strong>, go to <strong>System Settings → Privacy &amp; Security → Security</strong>. On macOS 11 or 12, go to <strong>System Preferences → Security &amp; Privacy → General</strong>.</li>
+        <li>Find the notice for Sonjoo and choose <strong>Open Anyway</strong> if offered. If the notice shows <strong>Open</strong>, select it to reveal <strong>Open Anyway</strong>. Confirm the choice and authenticate if prompted.</li>
+      </ol>
+      <p><a href="https://support.apple.com/en-us/102445">Apple Support on first-launch alerts</a></p>
+    </section>
+
+    <aside aria-labelledby="when-to-stop">
+      <h2 id="when-to-stop">If macOS reports damage or malware</h2>
+      <p>For a damaged-app alert, leave that copy closed and verify a fresh download. If macOS reports malware or says Sonjoo will damage your computer, stop and leave it blocked. Follow the <a href="https://github.com/sajaddp/sonjoo-seo-audit/security/policy">private reporting instructions</a> if a verified release file triggers either warning.</p>
+    </aside>
+
+    <section aria-labelledby="alternatives">
+      <h2 id="alternatives">Other ways to run Sonjoo</h2>
+      <p>Download and verify the Apple-silicon <code>.tar.gz</code> from <a href="https://github.com/sajaddp/sonjoo-seo-audit/releases">GitHub Releases</a>. Extract it, then run <code>./sonjoo audit https://example.com/ --no-save</code> from the extracted folder if macOS allows the executable to run. Replace the example URL with a site you have permission to audit. To open the dashboard from Terminal, run <code>./sonjoo desktop</code>.</p>
+      <p>You can also <a href="https://github.com/sajaddp/sonjoo-seo-audit/blob/main/docs/RELEASING.md#build-the-macos-app-and-dmg-from-source">build the Mac app and DMG from source</a>.</p>
+    </section>
+  </main>
+</body>
+</html>
