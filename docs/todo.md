@@ -2,8 +2,8 @@
 
 ## P2 — Distribution, documentation, and integrations
 
-- [ ] Configure Windows signing and check downloaded installers before
-  publishing the versioned packages and checksums.
+- [ ] Download the candidate Windows x64 MSI from Actions and verify its
+  checksum and installation on Windows 11 before publishing the first release.
 - [ ] Verify that the Sonjoo audit skill runs an audit in a signed-in
   **Claude Code** session.
 - [ ] Verify that the Sonjoo audit skill runs an audit in a live

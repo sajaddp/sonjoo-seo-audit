@@ -37,12 +37,12 @@ If your shell cannot find `sonjoo`, add Cargo's binary directory to `PATH`. The 
 Use [GitHub Releases](https://github.com/sajaddp/sonjoo-seo-audit/releases) to check whether packages are available. The release workflow also builds preview artifacts in Actions for maintainers to test. Installed release packages run without Rust or Cargo.
 
 - **macOS on Apple silicon.** Open the DMG, drag **Sonjoo** into **Applications**, and double-click it. The DMG is distributed without Apple notarization. If macOS blocks the download, [build the app from the release source](https://github.com/sajaddp/sonjoo-seo-audit/blob/main/docs/RELEASING.md#build-the-macos-app-and-dmg-from-source).
-- **Windows x64.** Open the MSI, finish the setup, and choose **Sonjoo** from the Start menu.
+- **Windows x64.** Open the unsigned MSI, finish the setup, and choose **Sonjoo** from the Start menu. The MSI also installs the CLI at `%LOCALAPPDATA%\Programs\Sonjoo\sonjoo.exe`.
 - **Linux x64.** On Ubuntu 22.04, 24.04, or 26.04, or on Debian 12, open the DEB with your package installer. You can also run `sudo apt install ./sonjoo-vX.Y.Z-x86_64-unknown-linux-gnu.deb` with the downloaded filename. Open **Sonjoo** from the application menu.
 
-For a portable CLI package, check its SHA-256 using `SHA256SUMS` from the same release and extract the executable. You can also verify the checksum of any installer before opening it.
+Check the SHA-256 of your installer or portable archive against `SHA256SUMS` from the same release.
 
-Extract the verified portable archive and run the executable with `--version`. Add the directory containing the executable to `PATH` for shell use. [Platform checksum commands and release packaging](https://github.com/sajaddp/sonjoo-seo-audit/blob/main/docs/RELEASING.md#download-and-run)
+On macOS and Linux, extract the verified portable archive and run the executable with `--version`. Add the directory containing the executable to `PATH` for shell use. [Platform checksum commands and release packaging](https://github.com/sajaddp/sonjoo-seo-audit/blob/main/docs/RELEASING.md#download-and-run)
 
 ## Enable browser measurements
 

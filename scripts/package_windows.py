@@ -1,18 +1,15 @@
 """Build the Sonjoo x64 Windows launcher and per-user MSI."""
 
 import argparse
-import hashlib
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 import re
 import shutil
-import stat
 import struct
 import subprocess
 import tempfile
 import uuid
-import zipfile
 
-from package_release import ROOT, atomic_output
+from package_release import ROOT, atomic_output, release_notices, write_zip
 
 
 SOURCE = ROOT / "scripts" / "packaging" / "windows"
@@ -51,33 +48,6 @@ def build_launcher(output):
     return output
 
 
-def extract_notices(portable, binary, output):
-    with binary.open("rb") as stream:
-        cli_digest = hashlib.file_digest(stream, "sha256").digest()
-    with zipfile.ZipFile(portable) as archive:
-        seen = set()
-        with zipfile.ZipFile(output, "w", compression=zipfile.ZIP_DEFLATED) as notices:
-            for member in archive.infolist():
-                name = member.filename
-                key = name.casefold()
-                if (
-                    key in seen or member.is_dir() or stat.S_ISLNK(member.external_attr >> 16)
-                    or "\\" in name or ":" in name or name.startswith("/")
-                    or ".." in PurePosixPath(name).parts
-                ):
-                    raise ValueError(f"Unexpected entry in {portable.name}: {name}")
-                seen.add(key)
-                with archive.open(member) as source:
-                    if key == "sonjoo.exe":
-                        if hashlib.file_digest(source, "sha256").digest() != cli_digest:
-                            raise ValueError("Portable archive and installer must use the same sonjoo.exe")
-                    else:
-                        with notices.open(name, "w") as destination:
-                            shutil.copyfileobj(source, destination)
-    if not {"sonjoo.exe", "license", "third_party_notices.md"} <= seen:
-        raise ValueError(f"{portable.name} must contain sonjoo.exe and its license notices")
-
-
 def create_icon(output):
     icon = (ROOT / "ui" / "images" / "sonjoo-mark.png").read_bytes()
     width, height = struct.unpack_from(">II", icon, 16)
@@ -87,7 +57,7 @@ def create_icon(output):
     output.write_bytes(header + icon)
 
 
-def build_installer(version, binary, launcher, portable, directory):
+def build_installer(version, binary, launcher, metadata, directory):
     if not re.fullmatch(r"(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){2}", version):
         raise ValueError("Windows installer version must be X.Y.Z")
     if any(int(value) > maximum for value, maximum in zip(version.split("."), (255, 255, 65535))):
@@ -101,7 +71,7 @@ def build_installer(version, binary, launcher, portable, directory):
         staging = Path(scratch)
         shutil.copyfile(binary, staging / "sonjoo.exe")
         shutil.copyfile(launcher, staging / "sonjoo-launcher.exe")
-        extract_notices(portable, binary, staging / NOTICES)
+        write_zip(staging / NOTICES, release_notices(metadata, staging))
         create_icon(staging / "sonjoo.ico")
         installer = staging / f"{name}.msi"
         subprocess.run(
@@ -134,15 +104,15 @@ def main():
     package.add_argument("--version", required=True)
     package.add_argument("--binary", type=Path, required=True)
     package.add_argument("--launcher", type=Path, required=True)
-    package.add_argument("--cli-archive", type=Path, required=True)
+    package.add_argument("--cargo-metadata", type=Path, required=True)
     package.add_argument("--output-dir", type=Path, required=True)
     args = parser.parse_args()
     try:
         if args.command == "launcher":
             result = build_launcher(args.output)
         else:
-            result = build_installer(args.version, args.binary, args.launcher, args.cli_archive, args.output_dir)
-    except (OSError, ValueError, zipfile.BadZipFile, subprocess.CalledProcessError) as error:
+            result = build_installer(args.version, args.binary, args.launcher, args.cargo_metadata, args.output_dir)
+    except (OSError, ValueError, subprocess.CalledProcessError) as error:
         parser.error(str(error))
     print(result)
 

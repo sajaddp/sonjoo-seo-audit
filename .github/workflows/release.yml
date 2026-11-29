@@ -86,18 +86,17 @@ jobs:
           if-no-files-found: error
           overwrite: true
 
-  build-windows-preview:
-    name: Build Windows x64 preview packages
-    if: github.event_name != 'push' || github.ref_type != 'tag'
+  build-windows:
+    name: Build Windows x64 MSI
     runs-on: windows-2022
     timeout-minutes: 30
-    env: &windows-build-env
+    env:
       RUSTUP_TOOLCHAIN: '1.100.1'
       CARGO_TARGET_DIR: target
       CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: '-C target-feature=+crt-static'
       TARGET: x86_64-pc-windows-msvc
       BIN_DIR: target/x86_64-pc-windows-msvc/release
-    steps: &windows-build-steps
+    steps:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
@@ -140,69 +139,25 @@ jobs:
         env:
           MSYS2: ${{ steps.msys.outputs.msys2-location }}
         run: (Join-Path $env:MSYS2 'ucrt64\bin') | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
-      - name: Authenticate to Azure Artifact Signing
-        if: github.event_name == 'push' && github.ref_type == 'tag'
-        uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
-        with:
-          client-id: ${{ secrets.AZURE_CLIENT_ID }}
-          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
-          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
-      - name: Sign and timestamp the Windows executables
-        if: github.event_name == 'push' && github.ref_type == 'tag'
-        uses: azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82 # v2.0.0
-        with:
-          endpoint: ${{ vars.ARTIFACT_SIGNING_ENDPOINT }}
-          signing-account-name: ${{ vars.ARTIFACT_SIGNING_ACCOUNT }}
-          certificate-profile-name: ${{ vars.ARTIFACT_SIGNING_PROFILE }}
-          files: |
-            ${{ github.workspace }}\target\x86_64-pc-windows-msvc\release\sonjoo.exe
-            ${{ github.workspace }}\target\x86_64-pc-windows-msvc\release\sonjoo-launcher.exe
-      - name: Package the Windows ZIP and MSI
+      - name: Package the Windows MSI
         shell: pwsh
         env:
           VERSION: ${{ steps.version.outputs.value }}
         run: |
           $binary = Join-Path $env:BIN_DIR 'sonjoo.exe'
           $launcher = Join-Path $env:BIN_DIR 'sonjoo-launcher.exe'
-          $archive = python scripts/package_release.py package --target "$env:TARGET" --binary $binary --cargo-metadata cargo-metadata.json --output packages
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          python scripts/package_windows.py package --version "$env:VERSION" --binary $binary --launcher $launcher --cli-archive $archive --output-dir packages
-      - name: Sign and timestamp the Windows installer
-        if: github.event_name == 'push' && github.ref_type == 'tag'
-        uses: azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82 # v2.0.0
-        with:
-          endpoint: ${{ vars.ARTIFACT_SIGNING_ENDPOINT }}
-          signing-account-name: ${{ vars.ARTIFACT_SIGNING_ACCOUNT }}
-          certificate-profile-name: ${{ vars.ARTIFACT_SIGNING_PROFILE }}
-          files: ${{ github.workspace }}\packages\sonjoo-v${{ steps.version.outputs.value }}-x86_64-pc-windows-msvc.msi
+          python scripts/package_windows.py package --version "$env:VERSION" --binary $binary --launcher $launcher --cargo-metadata cargo-metadata.json --output-dir packages
       - uses: actions/upload-artifact@v7
         with:
           name: sonjoo-build-x86_64-pc-windows-msvc
-          path: packages/*
+          path: packages/sonjoo-v${{ steps.version.outputs.value }}-x86_64-pc-windows-msvc.msi
           compression-level: 0
           if-no-files-found: error
           overwrite: true
 
-  build-windows-release:
-    name: Build and sign Windows x64 release packages
-    if: github.event_name == 'push' && github.ref_type == 'tag'
-    runs-on: windows-2022
-    timeout-minutes: 30
-    environment: windows-release-signing
-    permissions:
-      contents: read
-      id-token: write
-    env: *windows-build-env
-    steps: *windows-build-steps
-
   assemble:
     name: Assemble packages and SHA256SUMS
-    needs: [build, build-windows-preview, build-windows-release]
-    if: >-
-      ${{
-        !cancelled() && needs.build.result == 'success' &&
-        (needs.build-windows-preview.result == 'success' || needs.build-windows-release.result == 'success')
-      }}
+    needs: [build, build-windows]
     runs-on: ubuntu-24.04
     outputs:
       version: ${{ steps.version.outputs.version }}
@@ -235,8 +190,6 @@ jobs:
   verify:
     name: Smoke-test package (${{ matrix.name }})
     needs: assemble
-    # A Windows build branch always skips. Gate on the assembled package set.
-    if: ${{ !cancelled() && needs.assemble.result == 'success' }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 15
     strategy:
@@ -252,7 +205,6 @@ jobs:
           - name: Windows x64
             runner: windows-2022
             target: x86_64-pc-windows-msvc
-            extension: zip
             installer: msi
             image: ''
           - name: Ubuntu 22.04 x64
@@ -283,7 +235,6 @@ jobs:
       ARCHIVE: release/sonjoo-v${{ needs.assemble.outputs.version }}-${{ matrix.target }}.${{ matrix.extension }}
       INSTALLER: release/sonjoo-v${{ needs.assemble.outputs.version }}-${{ matrix.target }}.${{ matrix.installer }}
       VERSION: ${{ needs.assemble.outputs.version }}
-      REQUIRE_WINDOWS_SIGNATURE: ${{ github.event_name == 'push' && github.ref_type == 'tag' }}
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -297,7 +248,7 @@ jobs:
         with:
           python-version: '3.13'
       - name: Run native package with an isolated home and PATH
-        if: matrix.image == ''
+        if: matrix.installer == 'dmg'
         shell: bash
         run: python scripts/smoke_release.py --archive "$ARCHIVE" --checksum-file release/SHA256SUMS
       - name: Install and run the macOS app from the DMG
@@ -312,7 +263,7 @@ jobs:
         run: |
           python scripts/smoke_release.py --archive "$env:INSTALLER" --checksum-file release/SHA256SUMS --checksum-only
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          & ./scripts/packaging/windows/smoke.ps1 -Installer "$env:INSTALLER" -Version "$env:VERSION" -PortableArchive "$env:ARCHIVE" -RequireSignature:($env:REQUIRE_WINDOWS_SIGNATURE -eq 'true')
+          & ./scripts/packaging/windows/smoke.ps1 -Installer "$env:INSTALLER" -Version "$env:VERSION"
       - name: Run the portable package and install the app in a stock Linux container
         if: matrix.image != ''
         env:

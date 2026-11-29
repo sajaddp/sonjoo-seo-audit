@@ -4,7 +4,7 @@
 
 Sonjoo helps SEO professionals, site owners, and developers find technical SEO issues, see which URLs are affected, and decide what to fix first. Audit one page, crawl internal links, or check a list of URLs. Sonjoo runs locally and is free under the [MIT License](LICENSE). Audits require no Sonjoo account or third-party API key.
 
-**[Get Sonjoo on GitHub Releases](https://github.com/sajaddp/sonjoo-seo-audit/releases)** · [Dashboard](#dashboard) · [CLI, API, and CI](#cli-api-and-ci) · [Agent Skills and MCP](#use-audit-reports-with-an-ai-assistant) · [Sample reports](#sample-reports) · [Documentation](https://sajaddehshiri.ir/sonjoo-seo-audit/)
+**[Check GitHub Releases](https://github.com/sajaddp/sonjoo-seo-audit/releases)** · [Dashboard](#dashboard) · [CLI, API, and CI](#cli-api-and-ci) · [Agent Skills and MCP](#use-audit-reports-with-an-ai-assistant) · [Sample reports](#sample-reports) · [Documentation](https://sajaddehshiri.ir/sonjoo-seo-audit/)
 
 ![Sonjoo Fix queue from a four-page test crawl, with the broken internal link finding expanded to show its evidence and suggested fix.](docs/images/sonjoo-fix-queue.webp)
 
@@ -59,7 +59,7 @@ In a new session, call `list_rules` with `query: "core-title-present"` to verify
 
 ## Install
 
-Visit [GitHub Releases](https://github.com/sajaddp/sonjoo-seo-audit/releases) for desktop installers and portable CLI packages. See the [platform installation and checksum instructions](docs/RELEASING.md#download-and-run).
+Check [GitHub Releases](https://github.com/sajaddp/sonjoo-seo-audit/releases) for published packages. The Windows x64 package is an unsigned MSI that installs the dashboard and CLI. The release workflow also builds installers and portable CLI archives for macOS on Apple silicon and supported Ubuntu and Debian x64 releases. See the [platform installation and checksum instructions](docs/RELEASING.md#download-and-run).
 
 If a package is unavailable for your platform, you can build from source. You’ll need Git, stable Rust, and a C compiler.
 
@@ -72,7 +72,7 @@ sonjoo --version
 
 If your shell cannot find `sonjoo`, add Cargo's bin directory to `PATH`. By default it is `$HOME/.cargo/bin` on macOS and Linux, or `%USERPROFILE%\.cargo\bin` on Windows. Run `sonjoo self doctor` to check your installation and Chromium detection.
 
-The release workflow checks installers and portable archives for macOS on Apple silicon, Windows x64, and supported Ubuntu and Debian x64 releases. See the [installation guide](https://sajaddehshiri.ir/sonjoo-seo-audit/start/install/) for build prerequisites, platform details, checksums, and what to do if macOS blocks an unnotarized installer. [Installation troubleshooting](https://sajaddehshiri.ir/sonjoo-seo-audit/resources/troubleshooting/)
+See the [installation guide](https://sajaddehshiri.ir/sonjoo-seo-audit/start/install/) for build prerequisites, platform details, and what to do if macOS blocks an unnotarized installer. [Installation troubleshooting](https://sajaddehshiri.ir/sonjoo-seo-audit/resources/troubleshooting/)
 
 ## Sample reports
 
