@@ -47,8 +47,8 @@ On macOS and Linux, extract the verified portable archive and run the executable
 Apple has not notarized Sonjoo. Use the steps below only if the alert is about an unverified developer or Apple being unable to check the app for malicious software. Confirm that you downloaded the DMG from the [official Sonjoo release on GitHub](https://github.com/sajaddp/sonjoo-seo-audit/releases) and that its SHA-256 matches the entry for the exact filename in `SHA256SUMS` from that release.
 
 1. Drag **Sonjoo** from the DMG into **Applications**. Open **Applications** in Finder and double-click **Sonjoo** there before opening System Settings.
-2. Go to **System Settings → Privacy & Security** and scroll to **Security**.
-3. Select **Open Anyway** for Sonjoo if macOS offers it, then select **Open** in the confirmation prompt. [Apple's guide to first-launch alerts](https://support.apple.com/en-us/102445)
+2. Go to **System Settings → Privacy & Security → Security**. On macOS 11 or 12, go to **System Preferences → Security & Privacy → General**.
+3. Find the notice for Sonjoo and choose **Open Anyway** if offered. If the notice shows **Open**, select it to reveal **Open Anyway**. Confirm the choice and authenticate if prompted. [Apple's guide to first-launch alerts](https://support.apple.com/en-us/102445)
 
 For a damaged-app alert, leave that copy closed. Download a fresh DMG from the official release and verify its checksum. If macOS reports malware or says Sonjoo will damage your computer, stop and leave it blocked. Follow the [private reporting instructions](https://github.com/sajaddp/sonjoo-seo-audit/security/policy) if a verified release file triggers either warning.
 
