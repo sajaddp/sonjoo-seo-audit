@@ -1,5 +1,5 @@
 import type { APIRoute } from 'astro';
-import { base, markdownPath, pageUrl, sidebar, site } from '../../site.config.mjs';
+import { base, markdownPath, pageItems, pageUrl, sidebar, site } from '../../site.config.mjs';
 import { publishedDocs } from '../lib/docs';
 
 const optionalGroups = new Set(['Contribute', 'Resources']);
@@ -19,12 +19,12 @@ export const GET: APIRoute = async () => {
 
   for (const group of sidebar.filter(({ label }) => !optionalGroups.has(label))) {
     lines.push('## ' + group.label, '');
-    for (const { slug } of group.items) addLink(slug);
+    for (const { slug } of pageItems(group.items)) addLink(slug);
     lines.push('');
   }
   lines.push('## Optional', '');
   for (const group of sidebar.filter(({ label }) => optionalGroups.has(label))) {
-    for (const { slug } of group.items) addLink(slug);
+    for (const { slug } of pageItems(group.items)) addLink(slug);
   }
 
   function addLink(slug: string) {

@@ -26,10 +26,11 @@ Check `result.completionState`, `result.coverage`, and `result.ruleCoverage` bef
 
 API audits save by default. Use `save: false` for a temporary result. The current or most recent result can be retrieved for up to 15 minutes or until another run starts. Use the saved audit ID when an integration needs a durable result.
 
-- Export with `GET /api/audits/:id/export?format=json` or `GET /api/runs/:runId/export?format=json` for the retained result. The export also accepts `html`, `markdown`, and `llm`.
+- Export with `GET /api/audits/:id/export?format=json` for a saved report envelope, or `GET /api/runs/:runId/export?format=json` for the retained report itself. The retained download uses `application/octet-stream` even when its body is JSON. Both export routes default to HTML and also accept `markdown` and `llm`.
 - Use `POST /api/runs/:runId/save` to save an available unsaved result. Capture the returned `auditId`.
 - Use `GET /api/audits/:id/compare?against=<id>` for a saved report comparison. Omit `against` to use the prior audit chosen by Sonjoo.
 - Use the `crawl` routes for a crawl's URL inventory, filters, link views, and CSV output. The [route reference](../reference/#routes) lists both forms.
+- `DELETE /api/audits/:id` removes the saved history item. If its run is still retained, the report can remain available temporarily through that run ID.
 
 ## Stream progress
 

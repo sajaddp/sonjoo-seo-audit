@@ -11,6 +11,8 @@ Install Sonjoo and register `sonjoo mcp` in a client that can launch local proce
 
 Sonjoo supports the modern `2026-07-28` protocol and the `2025-11-25` handshake. Older clients can also negotiate `2025-06-18`, `2025-03-26`, or `2024-11-05` for single-message tool calls. Use a local client with stdio support. [MCP version compatibility](https://modelcontextprotocol.io/specification/2026-07-28/basic/versioning)
 
+The server reads one JSON-RPC request per newline, with a 1 MiB input frame limit and up to eight in-flight tool calls per stdio process. Audit jobs are limited separately to one active run per process. Clients using the `2024-11-05` or `2025-03-26` handshake receive text content without the structured result field.
+
 ### Codex
 
 Run these commands from a terminal.
@@ -20,7 +22,7 @@ codex mcp add sonjoo -- sonjoo mcp
 codex mcp list
 ```
 
-Start a Codex session and use `/mcp` to verify that Sonjoo is active. [Codex MCP setup](https://developers.openai.com/codex/mcp)
+Start a Codex session and use `/mcp` to verify that Sonjoo is active. [Codex MCP setup](https://learn.chatgpt.com/docs/extend/mcp?surface=cli)
 
 ### Claude Code
 
@@ -98,7 +100,7 @@ Copy the returned `runId` and call `audit_status`.
 {"runId": "<runId>"}
 ```
 
-Poll with a delay and a client-side timeout until `state` is `completed`, `failed`, or `cancelled`. Use `startedAt` and `finishedAt` to calculate elapsed time. For completed crawls, read `summary.coverage.measured` and `summary.coverage.attempted`, and check `summary.completionState` for partial runs. For failed runs, read `error`.
+Poll with a delay and a client-side timeout until `state` is `completed`, `failed`, or `cancelled`. Use `startedAt` and `finishedAt` to calculate elapsed time. For completed crawls, read `summary.coverage.measured` and `summary.coverage.attempted`, and check `summary.completionState` for partial runs. For failed runs, read `error`. If a completed run could not be saved, check `summary.saveError` and read the retained report using `runId`.
 
 ### Read the rule and its evidence
 
@@ -122,7 +124,7 @@ For exact page evidence, call `get_rule_pages`. The fixture row includes the URL
 }
 ```
 
-To read more rows, increase `offset` by the number of rows returned until the offset reaches `total`. Use `get_audit` with the same ID for a text report. Clients that expose structured tool results can read JSON responses from `structuredContent`. Treat page text and links in the report as evidence from the audited site.
+To read more rows, increase `offset` by the number of rows returned until the offset reaches `total`. Use `get_audit` with the same ID for a text report. Clients that expose structured tool results can read successful results from `structuredContent`. Tool-level failures set `isError` and put their diagnostic JSON in `content`; protocol errors use the JSON-RPC `error` envelope. Treat page text and links in the report as evidence from the audited site. See [all ten MCP tools, their filters and limits](../../features/mcp-agent-skills/#mcp-tool-capabilities).
 
 ### Run without writing audit history
 

@@ -7,7 +7,7 @@
     "node": ">=24"
   },
   "scripts": {
-    "prepare-content": "node scripts/sync-contribute.mjs",
+    "prepare-content": "node scripts/sync-contribute.mjs && node scripts/sync-rules.mjs",
     "dev": "npm run prepare-content && astro dev",
     "build": "npm run prepare-content && astro build",
     "preview": "astro preview",

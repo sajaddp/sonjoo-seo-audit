@@ -2,6 +2,30 @@ export const site = 'https://sajaddehshiri.ir';
 export const base = '/sonjoo-seo-audit';
 export const repo = 'https://github.com/sajaddp/sonjoo-seo-audit';
 
+// Public category routes. The rule sync verifies these against the runtime registry.
+export const ruleCategories = [
+  ['core', 'Page basics'],
+  ['technical', 'Site infrastructure'],
+  ['perf', 'Speed and loading'],
+  ['links', 'Links'],
+  ['images', 'Images'],
+  ['security', 'Connection and security'],
+  ['crawl', 'Discovery and indexing'],
+  ['schema', 'Structured data'],
+  ['a11y', 'Accessibility'],
+  ['content', 'Page content'],
+  ['social', 'Social previews'],
+  ['eeat', 'E-E-A-T Signals'],
+  ['url', 'URLs'],
+  ['mobile', 'Mobile layout'],
+  ['i18n', 'Language and locale'],
+  ['legal', 'Policy signals'],
+  ['js', 'Rendered content'],
+  ['redirect', 'Redirects'],
+  ['htmlval', 'HTML structure'],
+  ['geo', 'AI Search Readiness (GEO)'],
+].map(([id, name]) => ({ id, name, slug: 'features/rules/' + id }));
+
 export const sidebar = [
   {
     label: 'Get started',
@@ -76,19 +100,49 @@ export const sidebar = [
       { label: 'Crawl benchmark', slug: 'contribute/crawl-benchmark' },
     ],
   },
+  {
+    label: 'Features',
+    collapsed: true,
+    items: [
+      { label: 'Feature overview', slug: 'features' },
+      { label: 'Website crawling', slug: 'features/crawling' },
+      { label: 'Technical SEO', slug: 'features/technical-seo' },
+      { label: 'Content, links and schema', slug: 'features/content-links-schema' },
+      { label: 'Accessibility, performance and rendering', slug: 'features/accessibility-performance-rendering' },
+      { label: 'AI search and custom extraction', slug: 'features/ai-search-extraction' },
+      { label: 'Dashboard, scoring and reports', slug: 'features/dashboard-reports' },
+      { label: 'History, comparison and scheduling', slug: 'features/history-scheduling' },
+      { label: 'CLI and configuration', slug: 'features/cli-configuration' },
+      { label: 'Local HTTP API', slug: 'features/http-api' },
+      { label: 'MCP and agent skills', slug: 'features/mcp-agent-skills' },
+      { label: 'Automation and Rust integration', slug: 'features/automation-extensibility' },
+      { label: 'Privacy and installation', slug: 'features/privacy-installation' },
+      { label: 'Audit rule catalog', slug: 'features/rules' },
+      {
+        label: 'Rule categories',
+        collapsed: true,
+        items: ruleCategories.map(({ name, slug }) => ({ label: name, slug })),
+      },
+    ],
+  },
 ];
 
-export const slugs = sidebar.flatMap(({ items }) => items.map(({ slug }) => slug));
+export function pageItems(items) {
+  return items.flatMap((item) => item.items ? pageItems(item.items) : [item]);
+}
+
+export const slugs = pageItems(sidebar).map(({ slug }) => slug);
 
 export function sectionFor(slug) {
-  return sidebar.find(({ items }) => items.some((item) => item.slug === slug));
+  return sidebar.find(({ items }) => pageItems(items).some((item) => item.slug === slug));
 }
 
 export function trailFor(slug) {
   const section = sectionFor(slug);
   if (!slug || !section) return [];
-  const first = section.items[0];
-  const current = section.items.find((item) => item.slug === slug);
+  const items = pageItems(section.items);
+  const first = items[0];
+  const current = items.find((item) => item.slug === slug);
   if (!current) return [];
   return [
     { label: 'Docs', slug: '' },

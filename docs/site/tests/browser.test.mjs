@@ -115,6 +115,8 @@ test('Pagefind finds relevant docs in the first three results', { timeout: 45_00
     ['X-Sonjoo-Token', ['api/authentication/', 'api/quickstart/']],
     ['resume crawl', ['guides/audit-and-crawl/', 'resources/faq/']],
     ['core-title-present', ['start/first-audit/', 'guides/reports-and-coverage/', 'guides/ci-gates/', 'api/quickstart/']],
+    ['a11y-axe-frames', ['features/rules/a11y/']],
+    ['crawl-sitemap-cross-duplicates', ['features/rules/crawl/']],
   ];
   try {
     for (const [query, targets] of queries) {
@@ -163,6 +165,14 @@ test('mobile sidebar and table of contents work without viewport overflow', { ti
     const code = page.locator('pre[data-language="js"]').first();
     await code.focus();
     assert.ok(await code.evaluate((pre) => pre === document.activeElement && pre.tabIndex === 0));
+
+    await menu.click();
+    await sidebar.getByText('Features', { exact: true }).click();
+    await sidebar.getByText('Rule categories', { exact: true }).click();
+    await sidebar.getByRole('link', { name: 'Accessibility', exact: true }).click();
+    await page.waitForURL(docs('features/rules/a11y/'));
+    await page.getByRole('heading', { name: 'a11y-axe-frames', exact: true }).waitFor();
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
   } finally {
     await page.close();
   }

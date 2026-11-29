@@ -45,4 +45,4 @@ Open `crawl-report.json` and check `crawledPages`. The fixture has three linked 
 
 ## Rerun rules on the latest snapshot
 
-Use `sonjoo analyze --latest --no-save --json` from the directory containing the crawls. This reevaluates the saved page snapshots. Use a fresh audit when you need new page content or browser rendering.
+Use `sonjoo analyze --latest --no-save --json` from the directory containing the crawls. This reevaluates the saved HTML using the current analysis configuration. Selected rules can still probe URLs for auxiliary evidence. Use a fresh audit when you need new page content, a new crawl graph or Chromium rendering. See [stored crawl behavior](../../features/crawling/#resume-collection-or-reevaluate-a-snapshot).

@@ -36,7 +36,7 @@ If your shell cannot find `sonjoo`, add Cargo's binary directory to `PATH`. The 
 
 Download the installer or portable CLI for your platform from [GitHub Releases](https://github.com/sajaddp/sonjoo-seo-audit/releases). Release packages run without Rust or Cargo. Check the SHA-256 of your download against `SHA256SUMS` from the same release before installing or running it.
 
-- **macOS on Apple silicon.** Open the DMG and drag **Sonjoo** into **Applications**. Open **Applications** in Finder and double-click **Sonjoo** there. See [what to do if macOS blocks the first launch](#if-macos-blocks-the-first-launch).
+- **macOS on Apple silicon.** Open the DMG and drag **Sonjoo** into **Applications**. Open **Applications** in Finder and double-click **Sonjoo** there. Use `/Applications/Sonjoo.app/Contents/Helpers/sonjoo --version` to check the CLI inside the installed app. See [what to do if macOS blocks the first launch](#if-macos-blocks-the-first-launch).
 - **Windows x64.** Open the unsigned MSI, finish the setup, and choose **Sonjoo** from the Start menu. The MSI also installs the CLI at `%LOCALAPPDATA%\Programs\Sonjoo\sonjoo.exe`.
 - **Linux x64.** On Ubuntu 22.04, 24.04, or 26.04, or on Debian 12, open the DEB with your package installer. You can also run `sudo apt install ./sonjoo-vX.Y.Z-x86_64-unknown-linux-gnu.deb` with the downloaded filename. Open **Sonjoo** from the application menu.
 
@@ -48,7 +48,7 @@ Apple has not notarized Sonjoo. Use the steps below only if the alert is about a
 
 1. Drag **Sonjoo** from the DMG into **Applications**. Open **Applications** in Finder and double-click **Sonjoo** there before opening System Settings.
 2. Go to **System Settings → Privacy & Security → Security**. On macOS 11 or 12, go to **System Preferences → Security & Privacy → General**.
-3. Find the notice for Sonjoo and choose **Open Anyway** if offered. If the notice shows **Open**, select it to reveal **Open Anyway**. Confirm the choice and authenticate if prompted. [Apple's guide to first-launch alerts](https://support.apple.com/en-us/102445)
+3. Find the notice for Sonjoo and choose **Open Anyway** if offered. Select **Open** in the confirmation prompt and authenticate if prompted. [Apple's guide to first-launch alerts](https://support.apple.com/en-us/102445)
 
 For a damaged-app alert, leave that copy closed. Download a fresh DMG from the official release and verify its checksum. If macOS reports malware or says Sonjoo will damage your computer, stop and leave it blocked. Follow the [private reporting instructions](https://github.com/sajaddp/sonjoo-seo-audit/security/policy) if a verified release file triggers either warning.
 

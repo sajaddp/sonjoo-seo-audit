@@ -7,7 +7,7 @@ import { unified } from 'unified';
 import remarkParse from 'remark-parse';
 import remarkGfm from 'remark-gfm';
 import { visit } from 'unist-util-visit';
-import { base, markdownPath, pageUrl, site, slugs } from '../site.config.mjs';
+import { base, markdownPath, pageUrl, ruleCategories, sidebar, site, slugs } from '../site.config.mjs';
 import { builtFile, dist } from './artifacts.mjs';
 
 const parseMarkdown = unified().use(remarkParse).use(remarkGfm);
@@ -122,6 +122,33 @@ test('AI discovery files cover all public Markdown copies and resolve to rendere
     assert.doesNotMatch(markdown, /docs-test:/, slug);
     checkMarkdownLinks(markdown, markdownUrl);
   }
+});
+
+test('the final Features section publishes every runtime rule with a stable heading', () => {
+  assert.equal(sidebar.at(-1).label, 'Features');
+  const registry = readFileSync(new URL('../../../assets/audit/checks.tsv', import.meta.url), 'utf8')
+    .trimEnd().split(/\r?\n/).map((row) => row.split('\t'));
+  const map = readBuilt(base + '/docs_map.md');
+  const catalogPage = page('features/rules');
+  const found = new Set();
+  for (const { id, slug } of ruleCategories) {
+    const url = pageUrl(slug);
+    const expected = registry.filter(([, category]) => category === id).map(([ruleId]) => ruleId);
+    const markdown = readBuilt(markdownPath(slug));
+    const $ = page(slug);
+    const headings = $('.sl-markdown-content h2[id]').toArray().map((heading) => heading.attribs.id);
+    assert.ok(catalogPage(`.sl-markdown-content a[href="./${id}/"]`).length, slug);
+    assert.deepEqual(headings, expected);
+    assert.deepEqual([...markdown.matchAll(/^## (.+)$/gm)].map((match) => match[1]), expected);
+    for (const ruleId of headings) {
+      assert.ok(!found.has(ruleId), ruleId);
+      found.add(ruleId);
+      assert.ok(map.includes(url.href + '#' + ruleId + ')'), ruleId);
+      const details = $('#' + ruleId).parent().nextUntil('.sl-heading-wrapper').text();
+      assert.match(details, /Inputs\.[\s\S]+Evidence\./, ruleId);
+    }
+  }
+  assert.equal(found.size, registry.length);
 });
 
 const answers = [

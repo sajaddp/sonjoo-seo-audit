@@ -18,6 +18,7 @@ npm run preview --prefix docs/site -- --host 127.0.0.1
 Open [http://127.0.0.1:4321/sonjoo-seo-audit/](http://127.0.0.1:4321/sonjoo-seo-audit/).
 Use `npm run dev --prefix docs/site` for editing. Use a fresh build and
 preview to check Pagefind search, the sitemap and the static output.
+Stop the preview with `npm run preview --prefix docs/site -- stop`.
 
 ## Edit and verify
 
@@ -27,6 +28,12 @@ preview to check Pagefind search, the sitemap and the static output.
 - Edit the contributor development, rule validation and crawl benchmark
   guides in [the repository docs directory](../). The content preparation
   step imports those three files and updates their links for Pages.
+- Edit capability pages in `src/content/docs/features/`. The rule reference
+  in its generated `rules/` directory combines the runtime IDs and categories
+  in [the audit registry](../../assets/audit/) with behavior and evidence from
+  [the rule validation contracts](../../tests/fixtures/rule_validation/). The
+  docs build checks that every rule has exactly one contract in its category.
+  Rule headings use their stable IDs so links can cite the exact check.
 - Use runnable snippets and real fixture evidence. Describe product and API
   capabilities with the version that was verified. Keep credentials and
   private reports out of examples and public content.
@@ -62,12 +69,11 @@ python -B docs/site/examples/mcp/verify.py
 The runner finds `target/debug/sonjoo` or `target/debug/sonjoo.exe`. Pass
 `--sonjoo` with the path to a different executable to test it instead.
 
-## Release after the repository is public
+## Deploy and verify GitHub Pages
 
-1. Confirm the GitHub repository is public and review the static build for
-   public release. Check the site URL and base path against the planned Pages
-   address.
-2. Set the GitHub Pages source to **GitHub Actions**. Each push to `main`
+1. Review the static build and check the site URL and base path in
+   `site.config.mjs` against the public Pages address.
+2. Keep the GitHub Pages source set to **GitHub Actions**. Each push to `main`
    triggers **Publish documentation to GitHub Pages**, which builds with
    Node.js 24 and publishes only `docs/site/dist/`. To redeploy, run the same
    workflow manually on `main` from the Actions tab.
@@ -75,9 +81,10 @@ The runner finds `target/debug/sonjoo` or `target/debug/sonjoo.exe`. Pass
    from the repository root after installing the site dependencies, run
    `node docs/site/scripts/verify-pages.mjs`. Review crawler policy at the
    origin root, where `robots.txt` takes effect.
-4. Verify the site in Google Search Console, submit `sitemap-index.xml`,
-   inspect representative URLs, and record baselines for index coverage
-   and generative search impressions once data is available.
+4. In Google Search Console, submit `sitemap-index.xml`, inspect representative
+   URLs, and record index coverage or search performance when the property has
+   data. The site build and URL checks verify publication and crawlable
+   navigation. Search Console supplies separate evidence about indexing.
 
 [GitHub Pages publishing guide](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site) · [Astro Pages deployment guide](https://docs.astro.build/en/guides/deploy/github/)
 

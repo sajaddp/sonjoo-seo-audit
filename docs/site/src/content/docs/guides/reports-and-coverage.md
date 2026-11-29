@@ -7,7 +7,7 @@ Start with the **Fix queue**, then check **Rule coverage** before drawing conclu
 
 ## Inspect a sample crawl report
 
-These four exports come from the same four-page crawl of the repository's synthetic loopback fixture. Sonjoo measured all four attempted pages with the Core and Links categories selected. Find `links-broken-internal` to see why `/broken` was flagged for linking to `/gone`, which returned HTTP 404.
+These four historical exports come from the same saved Sonjoo 0.1.0 dashboard run against the repository's synthetic loopback fixture. Sonjoo measured all four pages in the attempted set with the Core and Links categories selected. Find `links-broken-internal` to see why `/broken` was flagged for linking to `/gone`, which returned HTTP 404 in the rule probe. Follow the reproduction instructions below to generate fresh exports with your installed Sonjoo and compare the current schema and presentation.
 
 [HTML](https://github.com/sajaddp/sonjoo-seo-audit/blob/main/docs/examples/crawl-report.html) (download and open offline) · [JSON](https://github.com/sajaddp/sonjoo-seo-audit/blob/main/docs/examples/crawl-report.json) · [Markdown](https://github.com/sajaddp/sonjoo-seo-audit/blob/main/docs/examples/crawl-report.md) · [AI-readable text](https://github.com/sajaddp/sonjoo-seo-audit/blob/main/docs/examples/crawl-report.txt) · [Reproduce the sample crawl](https://github.com/sajaddp/sonjoo-seo-audit/tree/main/docs/examples)
 
@@ -15,18 +15,18 @@ These four exports come from the same four-page crawl of the repository's synthe
 
 1. Open a finding from the queue and record the rule ID, status, affected URL, and evidence.
 2. Open the URL or inspect its saved snapshot when available. Compare the underlying HTML or rendered content with the rule's evidence.
-3. Use `sonjoo explain <rule-id>` for the rule's definition, weight, and remediation guidance.
+3. Look up the [check and its inputs](../../features/rules/) or run `sonjoo explain <rule-id>` for the installed rule's definition, weight, and remediation guidance.
 4. After the fix, repeat the audit with comparable settings and compare evidence as well as scores.
 
 In JSON, look in `reportSummary.fixQueue` and `categoryResults[].results[]`. For the title fixture, use `core-title-present`, the finding's `details.pageUrl`, and `details.found: false`. In reports that aggregate rule results, a list of sample pages illustrates the finding. Open the rule's page drill-down to see the measured URL evidence for that rule. [Reproduce the title finding](../../start/first-audit/#read-the-title-finding)
 
 ## What does coverage mean?
 
-**Page coverage** is measured pages divided by attempted pages for the run. If Sonjoo measured 8 of 10 attempts, page coverage is 80%. This measures the attempted set, so it does not estimate the share of an entire website audited. The crawl scope, page limit, and stop reason tell you which URLs the result can represent.
+**Page coverage** is `coverage.measured` divided by `coverage.attempted`. If Sonjoo measured 8 of 10 URLs in that set, page coverage is 80%. The attempted set includes crawl records such as failures, and can include known URLs left unfetched at a deadline or after repeated host failures. It does not estimate the share of an entire website audited. Use `coverage.failed`, `coverage.notFetched`, and `coverage.rateLimited` to inspect the gaps alongside the crawl scope and stop reason.
 
-**Rule coverage** summarizes which checks were selected, measured, actionable, advisory, simulated, or unmeasured. Use `coverage` for crawl measurements and `ruleCoverage` for the rule summary when consuming JSON.
+**Rule coverage** counts distinct selection separately from per-page results. In JSON, `ruleCoverage.catalogSize` and `selectedRules` describe the available and selected rule IDs. `measuredResults` counts scored outcomes, `advisoryResults` counts advisory outcomes, and `notMeasuredResults` includes results that lack a measurement or have zero weight. `unmeasuredReasons` explains the gaps. A saved legacy report can infer its selection from recorded IDs, indicated by `inferred: true`. To identify a simulated reading, inspect the rule's evidence rather than the aggregate counts.
 
-A high score can coexist with limited coverage. Inspect `completionState` and `scoreCap` when present, along with the gate and coverage. Keep the crawler's scope, browser setting, rule configuration, and engine version comparable when evaluating a change.
+A high score can coexist with limited coverage. Inspect `completionState` and `scoreCap` when present, plus `gate` when the CLI recorded one. Keep the crawler's scope, browser setting, rule configuration, and engine version comparable when evaluating a change.
 
 ## Why was a rule not measured?
 

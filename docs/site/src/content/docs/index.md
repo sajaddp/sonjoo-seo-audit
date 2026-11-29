@@ -52,6 +52,7 @@ Sonjoo is free under the [MIT License](https://github.com/sajaddp/sonjoo-seo-aud
 | Crawl a site and continue an interrupted run | [Audit and crawl](guides/audit-and-crawl/) |
 | Understand scores, coverage and findings | [Reports and coverage](guides/reports-and-coverage/) |
 | Look up a command or endpoint | [CLI commands](cli/commands/) · [Local HTTP API reference](api/reference/) |
+| Check which capabilities and rule IDs Sonjoo implements | [Features](features/) · [Audit rule catalog](features/rules/) |
 | Find a fix for a command, export or connection problem | [Troubleshooting](resources/troubleshooting/) |
 
 ## What Sonjoo measures

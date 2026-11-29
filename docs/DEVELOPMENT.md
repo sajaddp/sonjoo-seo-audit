@@ -20,15 +20,15 @@ cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked --all-targets
 ```
 
-For the browser integration checks, install Python 3 and Node.js. Use the
-Chromium build installed by Playwright to match CI.
+For the browser integration checks, install Python 3 and Node.js 24 to match
+CI. Use the Chromium build installed by Playwright.
 
 ```sh
 npm ci --prefix tests/browser
 (cd tests/browser && npx playwright install chromium)
 cargo build --locked
 export CHROMIUM_PATH="$(cd tests/browser && node --input-type=module -e 'import { chromium } from "playwright"; console.log(chromium.executablePath())')"
-SONJOO_CHROMIUM="$CHROMIUM_PATH" cargo test --locked --test browser_live -- --ignored
+SONJOO_CHROMIUM="$CHROMIUM_PATH" cargo test --locked --test browser_live -- --ignored --test-threads=1
 python3 scripts/verify_entry_responses.py
 python3 scripts/verify_workflows.py --playwright
 ```

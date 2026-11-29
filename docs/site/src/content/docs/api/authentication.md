@@ -12,7 +12,7 @@ Sonjoo writes `serve.json` to its application home after it binds the port.
 | Setting | Connection file |
 | --- | --- |
 | `SONJOO_HOME` is set | `$SONJOO_HOME/serve.json` |
-| Default application home | `~/.sonjoo/serve.json` |
+| Default application home | `${HOME}/.sonjoo/serve.json`, or `${USERPROFILE}/.sonjoo/serve.json` if `HOME` is unset. If neither is set, Sonjoo uses `.sonjoo/serve.json` relative to its working directory. |
 
 The file contains `port`, `token`, `pid`, and `startedAt`. The default CLI port is `7360`. Pass `sonjoo serve --no-open --port 0` to request a free port and use the actual value from the file.
 

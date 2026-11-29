@@ -1,6 +1,6 @@
 # Sonjoo sample crawl report
 
-These four exports came from one audit of the repository's synthetic loopback fixture. The run selected the Core and Links categories and measured four of four attempted pages. Since the fixture uses loopback URLs, the localhost-link finding is expected. The exported timestamps and timings record the original run. Whitespace in the HTML export is normalized for version control.
+These four exports are a saved dashboard audit of the repository's synthetic loopback fixture from Sonjoo 0.1.0. The run selected the Core and Links categories and measured four of four attempted pages. Since the fixture uses loopback URLs, the localhost-link finding is expected. The exported timestamps and timings record the original run. Whitespace in the HTML export is normalized for version control.
 
 | Export | Use it to |
 | --- | --- |
@@ -13,17 +13,17 @@ Start with `links-broken-internal`. The fixture page `/broken` contains a link t
 
 ## Run the same crawl locally
 
-With Sonjoo 0.1.0 and Python 3 installed, start the fixture from the repository root in a terminal:
+With the current Sonjoo CLI and Python 3 installed, start the fixture from the repository root in a terminal.
 
 ```sh
 python3 tests/fixtures/sites.py --port 18765
 ```
 
-From a separate shell in an empty working directory, run:
+Run this command from a separate shell in an empty working directory.
 
 ```sh
 sonjoo audit http://127.0.0.1:18765/crawl --crawl --max-pages 4 --max-duration 30 \
   --concurrency 1 --categories core,links --no-save --format json --output crawl-report.json
 ```
 
-To reproduce another format, replace `json` with `html`, `markdown`, or `llm`, and change the output extension. To export multiple formats from one run, save the crawl and use **Export report** in the dashboard or the [saved-audit export endpoint](https://sajaddehshiri.ir/sonjoo-seo-audit/api/reference/). See the [report interpretation guide](https://sajaddehshiri.ir/sonjoo-seo-audit/guides/reports-and-coverage/) before comparing results across runs.
+The commands reproduce the scenario with your installed version. Compare the four-page coverage and the `links-broken-internal` evidence. To generate a different format, replace `json` with `html`, `markdown`, or `llm`, and change the output extension. To export multiple formats from one run, save the crawl and use **Export report** in the dashboard or the [saved-audit export endpoint](https://sajaddehshiri.ir/sonjoo-seo-audit/api/reference/#routes). See the [report interpretation guide](https://sajaddehshiri.ir/sonjoo-seo-audit/guides/reports-and-coverage/) before comparing results across runs.

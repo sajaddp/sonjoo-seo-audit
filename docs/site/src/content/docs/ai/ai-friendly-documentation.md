@@ -9,6 +9,7 @@ Give an assistant a single Markdown page when the task is specific. Use the docu
 
 - [`llms.txt`](/sonjoo-seo-audit/llms.txt) helps an agent choose a topic from a curated index.
 - The [documentation map](/sonjoo-seo-audit/docs_map.md) links to individual headings for precise citations.
+- The [audit rule catalog as Markdown](/sonjoo-seo-audit/features/rules.md) lists rule categories. Follow a category to look up what an exact rule ID measures and what evidence it needs.
 - **View as Markdown** opens the current page at a stable Markdown URL.
 - **Copy as Markdown** copies the same text for pasting into an assistant.
 

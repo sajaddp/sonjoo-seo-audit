@@ -5,6 +5,10 @@ Scope: Crawl collection, rule analysis, persistence, reporting and recovery
 Maximum crawl budget: 10,000 page records per run (hard limit)
 Related: [Independent Rule Validation](RULE_VALIDATION.md), [Roadmap](todo.md)
 
+The specification describes the workload and measurement policy. The
+developer commands below run the implemented lab. Reference measurements are
+historical results tied to the named source revisions and fixture runs.
+
 ## 1. Objective
 
 Build a reproducible, repository-local benchmark suite that measures the
@@ -26,8 +30,7 @@ websites based solely on these local workloads.
 
 ## 2. Current architecture and known limits
 
-Inspect the current main branch before implementation. The initial baseline
-contains the following relevant components:
+The current benchmark exercises these production and test components.
 
 - `src/crawler.rs`: discovery, frontier, robots handling, retries, concurrency,
   cancellation, crawl records and resume snapshots.
@@ -35,15 +38,16 @@ contains the following relevant components:
   production page collection and analysis. Use
   `collect_pages_configured`, `analyze_contexts_configured` and
   `audit_configured` as appropriate.
-- `src/crawl_store.rs` and `src/storage.rs`: crawl snapshots and audit
-  persistence. Existing snapshots are not proof of durable large-scale
-  frontier recovery.
+- `src/crawl_store.rs`, `src/crawl_journal.rs` and `src/storage.rs`: crawl
+  snapshots, journal-backed recovery and audit persistence. The recovery
+  profile exercises a graceful stop and resume in separate processes.
 - `src/main.rs`, `src/config.rs`, `src/server.rs`: CLI, configuration and
   dashboard/API contracts.
 - `tests/network_support/mod.rs`, `tests/fixtures/sites.py`,
   `tests/fixtures/browser_sites.py`, `tests/browser_live.rs`,
   `tests/transport_crawler.rs`: existing local test infrastructure.
-- `.github/workflows/checks.yml`: existing mandatory checks.
+- `.github/workflows/checks.yml` and `.github/workflows/crawl-benchmark.yml`:
+  the development smoke checks and opt-in benchmark workflow.
 
 The maximum crawl budget is fixed at 10,000 page records per run.
 Preserve the existing engine and configuration limit of 10,000, the
@@ -314,9 +318,9 @@ persistence by retaining the prior in-memory process state.
 
 ## 9. Developer commands and artifacts
 
-The following are required interfaces after implementation, not existing
-commands. Use an ignored Rust integration-test target and an explicit
-benchmark profile selected by a test-only environment variable.
+Run these commands from the repository root. The heavier workloads use an
+ignored Rust integration test and an explicit profile selected by a test-only
+environment variable.
 
 ```sh
 # Fast 100-page Rust smoke test and page-budget checks
@@ -457,10 +461,10 @@ result against the fixture oracle. It samples worker and fixture resources
 separately. The end-to-end mode invokes the release `sonjoo audit` binary
 with `crawler.max_pages` in its isolated configuration, `--save` and JSON
 export, and checks both outputs. The existing CLI flag accepts up to 1,000
-pages, and the supported configuration accepts up to 10,000. Reports above
-1,000 pages store a gzip payload in SQLite with queryable crawl metadata.
-That keeps the 10,000-page raw report within SQLite’s value limit and keeps
-existing saved audits readable. The audit
+pages, and the supported configuration accepts up to 10,000. The store uses
+gzip when an audit measures more than 1,000 pages or its report exceeds 8 MiB
+as plain JSON. It retains queryable crawl metadata separately. Compression
+kept the benchmark's 10,000-page report within SQLite's value limit. The audit
 workloads leave the default SEO rule selection active and disable unrelated
 external link checks. Any rule that cannot measure this local HTTP fixture
 is reported in explicit rule coverage.
