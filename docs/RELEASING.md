@@ -24,7 +24,7 @@ git tag -a "v$version" -m "Sonjoo $version"
 git push origin "v$version"
 ```
 
-The tag must match the Cargo version. A matching tag push publishes a GitHub Release only after every package check passes. Pull requests, manual runs, and tagged releases use the same unsigned Windows MSI build and installer test. Use a new version to ship changed binaries. If asset upload fails, inspect any draft GitHub created before retrying publication for that tag.
+The tag must match the Cargo version. A matching tag push runs all development, documentation, MCP, and package checks. GitHub publishes the release after the Sonjoo CI gate passes and the publisher rechecks the bundle against `SHA256SUMS`. Pull requests with packaging changes, manual runs, and tagged releases use the same unsigned Windows MSI build and installer test. Use a new version to ship changed binaries. If asset upload fails, inspect any draft GitHub created before retrying publication for that tag.
 
 ## Download and run
 

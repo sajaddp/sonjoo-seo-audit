@@ -1,15 +1,61 @@
 name: Development checks
+
 on:
   push:
     branches: [main]
   pull_request:
+    types: [opened, synchronize, reopened, edited]
+  merge_group:
+  workflow_call:
+
 permissions:
   contents: read
+
+concurrency:
+  # A new PR run includes the entire PR. Main pushes cover different ranges.
+  group: sonjoo-ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
-  rust:
-    runs-on: ubuntu-latest
+  changes:
+    name: Classify changes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      markdown: ${{ steps.classify.outputs.markdown }}
+      rust: ${{ steps.classify.outputs.rust }}
+      browser: ${{ steps.classify.outputs.browser }}
+      rules: ${{ steps.classify.outputs.rules }}
+      docs: ${{ steps.classify.outputs.docs }}
+      examples: ${{ steps.classify.outputs.examples }}
+      mcp: ${{ steps.classify.outputs.mcp }}
+      package: ${{ steps.classify.outputs.package }}
     steps:
       - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: python3 -B scripts/test_ci_changes.py
+      - name: Classify the complete change set
+        id: classify
+        env:
+          CI_EVENT: ${{ github.ref_type == 'tag' && 'release_tag' || github.event_name }}
+        run: |
+          set -o pipefail
+          python3 -B scripts/ci_changes.py --event "$CI_EVENT" --event-path "$GITHUB_EVENT_PATH" | tee -a "$GITHUB_OUTPUT"
+      - name: Validate local Markdown links
+        if: steps.classify.outputs.markdown == 'true'
+        run: python3 -B scripts/ci_markdown.py
+
+  rust:
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
       - name: Check the project copies of the Sonjoo skill
         run: |
           diff -ru plugins/sonjoo/skills/sonjoo-audit .agents/skills/sonjoo-audit
@@ -28,56 +74,206 @@ jobs:
         run: cargo test --locked --test crawl_benchmark smoke -- --exact
       - run: python3 scripts/test_verify_rule_validation.py
       - run: python3 -B scripts/test_compare_crawl_benchmarks.py
-  browser:
-    # Playwright 1.57 supports Ubuntu 24.04.
+
+  runtime:
+    name: Linux runtime checks
+    needs: changes
+    if: >-
+      ${{ needs.changes.outputs.browser == 'true' || needs.changes.outputs.rules == 'true' ||
+          needs.changes.outputs.examples == 'true' || needs.changes.outputs.mcp == 'true' }}
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      CHECK_BROWSER: ${{ needs.changes.outputs.browser }}
+      CHECK_RULES: ${{ needs.changes.outputs.rules }}
+      CHECK_EXAMPLES: ${{ needs.changes.outputs.examples }}
+      CHECK_MCP: ${{ needs.changes.outputs.mcp }}
     steps:
       - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - uses: actions/setup-node@v7.1.0
+        if: >-
+          ${{ env.CHECK_BROWSER == 'true' || env.CHECK_RULES == 'true' ||
+              env.CHECK_EXAMPLES == 'true' || env.CHECK_MCP == 'true' }}
         with:
           node-version: 24
-          cache: npm
-          cache-dependency-path: tests/browser/package-lock.json
-      - run: npm ci --prefix tests/browser
-      - run: npx playwright install --with-deps chromium
-        working-directory: tests/browser
-      - name: Select Chromium
+          cache: ${{ (env.CHECK_BROWSER == 'true' || env.CHECK_RULES == 'true' || env.CHECK_MCP == 'true') && 'npm' || '' }}
+          package-manager-cache: false
+          cache-dependency-path: |
+            tests/browser/package-lock.json
+            docs/site/examples/mcp/package-lock.json
+      - uses: actions/setup-python@v7.1.0
+        if: env.CHECK_MCP == 'true'
+        with:
+          python-version: '3.13'
+          cache: pip
+          cache-dependency-path: docs/site/examples/mcp/requirements.txt
+      - name: Install Playwright and Chromium
         id: chromium
+        if: env.CHECK_BROWSER == 'true' || env.CHECK_RULES == 'true'
         working-directory: tests/browser
-        run: node --input-type=module -e 'import { chromium } from "playwright"; console.log("CHROMIUM_PATH=" + chromium.executablePath())' >> "$GITHUB_ENV"
-      - run: cargo build --locked
-      - run: python3 scripts/verify_entry_responses.py
-      - run: python3 scripts/verify_workflows.py --playwright
-      - name: Exercise browser rendering
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+          node --input-type=module -e 'import { chromium } from "playwright"; console.log("CHROMIUM_PATH=" + chromium.executablePath())' >> "$GITHUB_ENV"
+      - name: Build the shared Sonjoo CLI
+        if: env.CHECK_BROWSER == 'true' || env.CHECK_EXAMPLES == 'true' || env.CHECK_MCP == 'true'
+        run: cargo build --locked --bin sonjoo
+      - name: Exercise the dashboard and browser integrations
+        if: env.CHECK_BROWSER == 'true'
         env:
           SONJOO_CHROMIUM_NO_SANDBOX: '1'
         run: |
+          python3 scripts/verify_entry_responses.py
+          python3 scripts/verify_workflows.py --playwright
           export SONJOO_CHROMIUM="$CHROMIUM_PATH"
           cargo test --locked --test browser_live -- --ignored --test-threads=1
           cargo test --locked --lib browser::tests -- --ignored --skip hundred_page
       - name: Run rule validation with Chromium
         id: rule-validation
-        if: ${{ !cancelled() && steps.chromium.outcome == 'success' }}
+        if: ${{ !cancelled() && env.CHECK_RULES == 'true' && steps.chromium.outcome == 'success' }}
         env:
           SONJOO_CHROMIUM_NO_SANDBOX: '1'
         run: |
+          test -x "$CHROMIUM_PATH"
           set -o pipefail
           export SONJOO_CHROMIUM="$CHROMIUM_PATH"
           mkdir -p target/rule-validation
           export SONJOO_VALIDATION_OUTPUT="$(mktemp -d "$GITHUB_WORKSPACE/target/rule-validation/run.XXXXXX")"
           printf 'SONJOO_VALIDATION_OUTPUT=%s\n' "$SONJOO_VALIDATION_OUTPUT" >> "$GITHUB_ENV"
           cargo test --locked --test rule_validation -- --include-ignored 2>&1 | tee "$SONJOO_VALIDATION_OUTPUT/cargo.log"
-      - name: Summarize rule validation coverage
-        if: ${{ !cancelled() && steps.rule-validation.outcome != 'skipped' && env.SONJOO_VALIDATION_OUTPUT != '' }}
+      - name: Require complete rule validation
+        if: ${{ !cancelled() && env.CHECK_RULES == 'true' }}
+        env:
+          RULE_VALIDATION_RESULT: ${{ steps.rule-validation.outcome }}
         run: |
+          test -d "$SONJOO_VALIDATION_OUTPUT"
           set -o pipefail
           python3 scripts/verify_rule_validation.py --input "$SONJOO_VALIDATION_OUTPUT" --require-complete | tee -a "$GITHUB_STEP_SUMMARY"
+          test "$RULE_VALIDATION_RESULT" = success
       - name: Publish rule validation evidence
-        if: ${{ !cancelled() && env.SONJOO_VALIDATION_OUTPUT != '' }}
+        if: ${{ !cancelled() && env.CHECK_RULES == 'true' && env.SONJOO_VALIDATION_OUTPUT != '' }}
         uses: actions/upload-artifact@v7.0.1
         with:
           name: rule-validation
           path: ${{ env.SONJOO_VALIDATION_OUTPUT }}
           if-no-files-found: error
+      - name: Run documented CLI, HTTP API, Rust and AI examples
+        if: env.CHECK_EXAMPLES == 'true'
+        run: |
+          python3 -B docs/site/examples/cli/verify.py
+          python3 -B docs/site/examples/api/verify.py
+          python3 -B docs/site/examples/ai/verify.py
+      - name: Run the MCP SDK checks on Linux
+        if: env.CHECK_MCP == 'true'
+        run: |
+          npm ci --prefix docs/site/examples/mcp --ignore-scripts
+          python -m pip install -r docs/site/examples/mcp/requirements.txt
+          python -B docs/site/examples/mcp/verify.py
+
+  docs:
+    needs: changes
+    if: needs.changes.outputs.docs == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      ASTRO_TELEMETRY_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: docs/site/package-lock.json
+      - run: npm ci --prefix docs/site
+      - run: npm run build --prefix docs/site
+      - run: npm exec --prefix docs/site -- playwright install --with-deps --no-shell chromium
+      - run: npm run test --prefix docs/site
+
+  mcp:
+    name: MCP SDKs (${{ matrix.os }})
+    needs: changes
+    if: needs.changes.outputs.mcp == 'true'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: docs/site/examples/mcp/package-lock.json
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: '3.13'
+          cache: pip
+          cache-dependency-path: docs/site/examples/mcp/requirements.txt
+      - run: npm ci --prefix docs/site/examples/mcp --ignore-scripts
+      - run: python -m pip install -r docs/site/examples/mcp/requirements.txt
+      - run: cargo build --locked --bin sonjoo
+      - run: python -B docs/site/examples/mcp/verify.py
+
+  package:
+    name: Release package checks
+    needs: changes
+    if: needs.changes.outputs.package == 'true'
+    uses: ./.github/workflows/release-packages.yml
+
+  required:
+    name: Sonjoo CI
+    needs: [changes, rust, runtime, docs, mcp, package]
+    if: ${{ always() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Reject a cancelled run
+        if: ${{ cancelled() }}
+        run: exit 1
+      - name: Require every selected check to pass
+        if: ${{ !cancelled() }}
+        env:
+          CI_NEEDS: ${{ toJSON(needs) }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+
+          needs = json.loads(os.environ["CI_NEEDS"])
+          if needs["changes"]["result"] != "success":
+              raise SystemExit("Change classification did not pass.")
+
+          selected = needs["changes"]["outputs"]
+          jobs = {
+              "rust": ("rust",),
+              "runtime": ("browser", "rules", "examples", "mcp"),
+              "docs": ("docs",),
+              "mcp": ("mcp",),
+              "package": ("package",),
+          }
+          flags = {"markdown"} | {flag for required_flags in jobs.values() for flag in required_flags}
+          for name in flags:
+              if selected.get(name) not in ("true", "false"):
+                  raise SystemExit(f"Missing or invalid change classification for {name!r}.")
+          if not any(selected[name] == "true" for name in flags):
+              raise SystemExit("Change classification selected no checks.")
+
+          for job, flags in jobs.items():
+              expected = "success" if any(selected[flag] == "true" for flag in flags) else "skipped"
+              actual = needs[job]["result"]
+              if actual != expected:
+                  raise SystemExit(f"{job}: expected {expected}, got {actual}.")
+          PY

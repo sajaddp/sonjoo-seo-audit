@@ -1,0 +1,194 @@
+#!/usr/bin/env python3
+"""Select CI jobs from the complete change range of a GitHub event."""
+
+import argparse
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+
+
+JOBS = ("markdown", "rust", "browser", "rules", "docs", "examples", "mcp", "package")
+ALL = frozenset(JOBS)
+RUNTIME = frozenset({"rust", "browser", "rules", "examples", "mcp"})
+MARKDOWN_ONLY = {
+    "README.md", "SECURITY.md", "SUPPORT.md", "docs/todo.md",
+    "docs/AGENT_SKILLS.md", "docs/RELEASING.md",
+}
+SYNCED_DOCS = {"docs/DEVELOPMENT.md", "docs/RULE_VALIDATION.md", "docs/CRAWL_BENCHMARK.md"}
+# These are read by the CLI, API, and AI documentation verifiers.
+EXAMPLE_DOCS = {
+    "ai/mcp.md", "ai/review-reports.md", "api/quickstart.md", "api/reference.md",
+    "cli/configuration.md", "cli/exit-codes.md", "cli/exports.md", "guides/audit-and-crawl.md",
+    "guides/ci-gates.md", "rust/embedding.md", "start/first-audit.md", "start/install.md",
+}
+PACKAGE_SOURCES = {
+    "src/desktop.rs", "src/main.rs", "src/server.rs", "scripts/Sonjoo.command",
+    "scripts/macos_launcher.m", "scripts/package_linux.py", "scripts/package_macos.py",
+    "scripts/package_release.py", "scripts/package_windows.py", "scripts/smoke_release.py",
+    "tests/desktop_launcher.rs",
+}
+PACKAGE_NOTICES = {
+    "assets/browser/AXE_LICENSE", "assets/browser/NOTICE.md", "assets/browser/WEB_VITALS_LICENSE",
+    "assets/browser/axe.source.js", ".agents/skills/impeccable/LICENSE", ".agents/skills/impeccable/NOTICE.md",
+}
+BUILD_INPUTS = {"Cargo.toml", "Cargo.lock", "build.rs", "rust-toolchain", "rust-toolchain.toml"}
+CI_FILES = {"scripts/ci_changes.py", "scripts/test_ci_changes.py", "scripts/ci_markdown.py", "scripts/test_ci_markdown.py"}
+RULE_CHECKS = {"scripts/verify_rule_validation.py", "scripts/test_verify_rule_validation.py", "tests/rule_validation.rs"}
+CHROMIUM_INPUTS = {"tests/browser/package.json", "tests/browser/package-lock.json", "tests/fixtures/browser_sites.py"}
+BROWSER_CHECKS = {
+    "scripts/verify_entry_responses.py", "scripts/verify_signal_cleanup.py",
+    "tests/browser_live.rs",
+}
+BENCHMARK_CHECKS = {
+    "scripts/benchmark_audit_comparison.py", "scripts/compare_crawl_benchmarks.py",
+    "scripts/test_compare_crawl_benchmarks.py", "tests/crawl_benchmark.rs",
+}
+SHA = re.compile(r"(?:[0-9a-f]{40}|[0-9a-f]{64})\Z", re.ASCII)
+
+
+def jobs_for_path(path):
+    if path in MARKDOWN_ONLY or path.startswith(("docs/examples/", "docs/images/")):
+        return {"markdown"}
+    if path in SYNCED_DOCS:
+        return {"markdown", "docs"}
+    if path.startswith("docs/site/"):
+        if path.startswith("docs/site/examples/mcp/"):
+            return {"mcp"}
+        if path.startswith("docs/site/examples/"):
+            return {"examples"}
+        if path.removeprefix("docs/site/src/content/docs/") in EXAMPLE_DOCS:
+            return {"markdown", "docs", "examples"}
+        return {"docs", "markdown"} if path.endswith(".md") else {"docs"}
+    if path in BUILD_INPUTS or path.startswith(".cargo/"):
+        return RUNTIME | {"package"}
+    if path == "ui/theme.css":
+        return {"rust", "browser", "docs"}
+    if path == "ui/images/sonjoo-mark.png" or path.startswith("ui/fonts/"):
+        return {"rust", "browser", "docs", "package"}
+    if path in PACKAGE_SOURCES:
+        return RUNTIME | {"package"} if path.startswith("src/") else {"rust", "package"}
+    if path in PACKAGE_NOTICES:
+        return {"markdown", "package"}
+    if path.startswith("scripts/packaging/"):
+        return {"package"}
+    if path == "src/mcp.rs" or path.startswith(("src/mcp/", "assets/mcp/")):
+        return {"rust", "examples", "mcp"}
+    if path.startswith(("src/", "assets/")):
+        # Audit outcomes also feed downstream CLI, API, and MCP examples.
+        return RUNTIME
+    if path.startswith("ui/"):
+        return {"rust", "browser"}
+    if path == "tests/fixtures/sites.py":
+        return RUNTIME
+    if path in RULE_CHECKS or path.startswith(("tests/rule_validation/", "tests/fixtures/rule_validation/", "tests/network_support/")):
+        return {"rust", "rules"}
+    if path in CHROMIUM_INPUTS:
+        return {"rust", "browser", "rules"}
+    if path == "scripts/verify_workflows.py":
+        return {"markdown", "rust", "browser"}
+    if path in BROWSER_CHECKS or path.startswith("tests/browser/"):
+        return {"rust", "browser"}
+    if path in BENCHMARK_CHECKS or path.startswith("tests/fixtures/crawl_benchmark/"):
+        return {"rust", "browser"}
+    if path.startswith("tests/"):
+        return RUNTIME
+    if path.startswith((".agents/", ".claude/", ".claude-plugin/", "plugins/sonjoo/")):
+        return {"markdown", "rust"}
+    if path == "LICENSE" or path == "THIRD_PARTY_NOTICES.md" or path.startswith("LICENSES/"):
+        return RUNTIME | {"markdown", "package"}
+    return None
+
+
+def classify(paths):
+    if not paths:
+        return ALL, "empty-diff"
+    if CI_FILES.intersection(paths) or any(path.startswith(".github/workflows/") for path in paths):
+        return ALL, "workflow-change"
+    changed = set()
+    for path in paths:
+        jobs = jobs_for_path(path)
+        if jobs is None:
+            return ALL, "unmapped-path"
+        changed.update(jobs)
+    return frozenset(changed), "changed-files"
+
+
+def git(repo, *args):
+    return subprocess.run(
+        ["git", *args], cwd=repo, check=True, capture_output=True, timeout=30,
+    ).stdout
+
+
+def sha(value):
+    if not isinstance(value, str) or SHA.fullmatch(value) is None or not value.strip("0"):
+        raise ValueError("missing commit SHA")
+    return value
+
+
+def file_changes(repo, start, end):
+    # Disabling rename detection treats a move as a deletion and an addition.
+    names = git(repo, "diff", "--no-ext-diff", "--no-renames", "--name-only", "-z", start, end, "--")
+    if not names:
+        return set()
+    if not names.endswith(b"\0"):
+        raise ValueError("unexpected git diff output")
+    return {os.fsdecode(name) for name in names[:-1].split(b"\0")}
+
+
+def changed_paths(repo, event_name, event):
+    checkout = sha(git(repo, "rev-parse", "HEAD").decode("ascii").strip())
+    if git(repo, "rev-parse", "--is-shallow-repository").strip() != b"false":
+        raise ValueError("shallow checkout")
+    if event_name == "pull_request":
+        request = event["pull_request"]
+        base = sha(request["base"]["sha"])
+        head = sha(request["head"]["sha"])
+        bases = git(repo, "merge-base", "--all", base, head).decode("ascii").split()
+        if len(bases) != 1:
+            raise ValueError("ambiguous merge base")
+        parents = git(repo, "show", "-s", "--format=%P", checkout).decode("ascii").split()
+        if parents != [base, head]:
+            raise ValueError("checkout is not the expected GitHub merge commit")
+        # Keep the complete PR diff, including changes that now also exist on
+        # the base branch, and detect edits introduced by the tested merge.
+        return file_changes(repo, sha(bases[0]), head) | file_changes(repo, base, checkout)
+    if event_name == "push":
+        base = sha(event["before"])
+        head = sha(event["after"])
+    else:
+        group = event["merge_group"]
+        base = sha(group["base_sha"])
+        head = sha(group["head_sha"])
+        git(repo, "merge-base", "--is-ancestor", base, head)
+    if head != checkout:
+        raise ValueError("checkout does not match the event")
+    return file_changes(repo, base, head)
+
+
+def select_jobs(repo, event_name, event_path):
+    if event_name not in {"pull_request", "push", "merge_group"}:
+        return ALL, "unhandled-event"
+    try:
+        event = json.loads(event_path.read_text(encoding="utf-8"))
+        paths = changed_paths(repo, event_name, event)
+    except (KeyError, TypeError, ValueError, OSError, subprocess.SubprocessError):
+        return ALL, "unavailable-diff"
+    return classify(paths)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--event", required=True)
+    parser.add_argument("--event-path", type=Path, required=True)
+    parser.add_argument("--repo", type=Path, default=Path.cwd())
+    args = parser.parse_args()
+    selected, reason = select_jobs(args.repo, args.event, args.event_path)
+    for job in JOBS:
+        print(f"{job}={'true' if job in selected else 'false'}")
+    print(f"reason={reason}")
+
+
+if __name__ == "__main__":
+    main()
