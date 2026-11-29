@@ -41,6 +41,8 @@ For scripts, run `sonjoo serve --no-open --port 7360` and follow the [authentica
 
 ## Use audit reports with an AI assistant
 
+All desktop installers include the Sonjoo CLI and MCP server. No Rust toolchain or source compilation is required to use Sonjoo with AI agents.
+
 **Agent Skill.** Make sure the agent's terminal can run `sonjoo --version`. With Node.js 22.20 or newer, run this in your project and keep the client names you use:
 
 ```sh
