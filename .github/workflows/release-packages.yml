@@ -269,8 +269,19 @@ jobs:
           docker run --rm --platform linux/amd64 \
             -v "$GITHUB_WORKSPACE/release:/release:ro" \
             -v "$GITHUB_WORKSPACE/scripts/smoke_release.py:/smoke_release.py:ro" \
+            --mount type=bind,src=/etc/ssl/certs/ca-certificates.crt,dst=/runner-ca-certificates.crt,readonly \
             -w / -e ARCHIVE -e INSTALLER -e VERSION "$IMAGE" sh -ec '
-              apt-get update -qq
+              if ( . /etc/os-release; [ "$ID" = ubuntu ] ); then
+                # Use the Azure mirror over HTTPS even when the stock image lacks a CA bundle.
+                for source in /etc/apt/sources.list /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources; do
+                  [ -f "$source" ] || continue
+                  sed -Ei "s@https?://(archive|security)\.ubuntu\.com/ubuntu@https://azure.archive.ubuntu.com/ubuntu@g" "$source"
+                done
+                printf "%s\n" \
+                  "Acquire::https::CAInfo \"/runner-ca-certificates.crt\";" \
+                  "Acquire::Retries \"2\";" > /etc/apt/apt.conf.d/99-sonjoo-ci
+              fi
+              apt-get update -qq --error-on=any
               apt-get install -y -qq --no-install-recommends python3 desktop-file-utils >/dev/null
               python3 /smoke_release.py --archive "$ARCHIVE" --checksum-file release/SHA256SUMS
               python3 /smoke_release.py --archive "$INSTALLER" --checksum-file release/SHA256SUMS --checksum-only
