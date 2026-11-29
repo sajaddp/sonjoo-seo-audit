@@ -8,8 +8,9 @@
   Security tab.
 - [ ] Configure Windows signing and check downloaded installers before
   publishing the versioned packages and checksums.
-- [ ] Publish the Sonjoo documentation site on GitHub Pages. Verify live URLs,
-  indexing signals, and the documentation discovery files.
+- [ ] Submit the documentation sitemap in Google Search Console and inspect
+  representative URLs. Record index coverage and generative search impressions
+  once the data is available.
 - [ ] Verify that the Sonjoo audit skill runs an audit in a signed-in
   **Claude Code** session.
 - [ ] Verify that the Sonjoo audit skill runs an audit in a live
