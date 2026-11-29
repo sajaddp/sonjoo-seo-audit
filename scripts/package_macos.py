@@ -22,6 +22,9 @@ CLI = Path("Contents/Helpers/sonjoo")
 TARGET = "aarch64-apple-darwin"
 MINIMUM_MACOS = "11.0"
 SIZES = (16, 32, 128, 256, 512)
+PACKAGING = ROOT / "scripts/packaging/macos"
+INSTALL_HELP = PACKAGING / "Installation Help.html"
+BACKGROUND = PACKAGING / "install-background.png"
 
 
 def run(*command, **options):
@@ -100,6 +103,12 @@ def build_app(app, version, binary, archive, scratch):
 
 
 def build(version, binary, archive, output):
+    try:
+        from dmgbuild import build_dmg
+        from dmgbuild.core import DMGError
+    except ImportError as error:
+        raise ValueError("Install the macOS build requirements from scripts/packaging/macos/requirements.txt") from error
+
     release_version(f"v{version}")
     architectures = run("xcrun", "lipo", "-archs", binary, capture_output=True)
     if architectures.split() != ["arm64"]:
@@ -108,12 +117,30 @@ def build(version, binary, archive, output):
     destination = output / f"sonjoo-v{version}-{TARGET}.dmg"
     with tempfile.TemporaryDirectory(prefix=".sonjoo-macos-", dir=output) as tmp:
         scratch = Path(tmp)
-        payload = scratch / "payload"
-        build_app(payload / APP, version, binary, archive, scratch)
-        (payload / "Applications").symlink_to("/Applications", target_is_directory=True)
+        app = scratch / APP
+        build_app(app, version, binary, archive, scratch)
         image = scratch / destination.name
-        run("hdiutil", "create", "-quiet", "-format", "UDZO", "-fs", "HFS+",
-            "-volname", "Sonjoo", "-srcfolder", payload, image)
+        # Match these points to the title, arrow, and help area in the background image.
+        settings = {
+            "format": "UDZO",
+            "filesystem": "HFS+",
+            "files": [str(app), str(INSTALL_HELP)],
+            "symlinks": {"Applications": "/Applications"},
+            "background": str(BACKGROUND),
+            "window_rect": ((120, 120), (640, 480)),
+            "icon_size": 96,
+            "text_size": 13,
+            "hide_extensions": [INSTALL_HELP.name],
+            "icon_locations": {
+                APP: (180, 167),
+                "Applications": (460, 167),
+                INSTALL_HELP.name: (103, 316),
+            },
+        }
+        try:
+            build_dmg(str(image), "Sonjoo", settings=settings)
+        except DMGError as error:
+            raise ValueError(f"Could not build the macOS disk image: {error}") from error
         run("hdiutil", "verify", "-quiet", image)
         image.replace(destination)
     print(destination)
@@ -156,6 +183,14 @@ def verify(dmg, version):
             shortcut = mount / "Applications"
             if not shortcut.is_symlink() or os.readlink(shortcut) != "/Applications":
                 raise ValueError("The disk image has no Applications install shortcut")
+            help_file = mount / INSTALL_HELP.name
+            if not help_file.is_file() or help_file.read_bytes() != INSTALL_HELP.read_bytes():
+                raise ValueError("The disk image is missing the current installation guide")
+            background = mount / ".background.png"
+            if not (mount / ".DS_Store").is_file():
+                raise ValueError("The disk image is missing the custom Finder layout")
+            if not background.is_file() or background.read_bytes() != BACKGROUND.read_bytes():
+                raise ValueError("The disk image is missing the current Finder background")
             run("ditto", mount / APP, installed)
         finally:
             run("hdiutil", "detach", "-quiet", mount)
