@@ -2,10 +2,6 @@
 
 ## P2 — Distribution, documentation, and integrations
 
-- [ ] Add a root `SECURITY.md` documenting supported versions and how to
-  report vulnerabilities. Enable GitHub private vulnerability reporting
-  and verify that **Report a vulnerability** appears in the repository's
-  Security tab.
 - [ ] Configure Windows signing and check downloaded installers before
   publishing the versioned packages and checksums.
 - [ ] Submit the documentation sitemap in Google Search Console and inspect
