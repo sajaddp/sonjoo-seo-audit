@@ -4,13 +4,13 @@
 
 Sonjoo helps SEO professionals, site owners, and developers find technical SEO issues, see which URLs are affected, and decide what to fix first. Audit one page, crawl internal links, or check a list of URLs. Sonjoo runs locally and is free under the [MIT License](LICENSE). Audits require no Sonjoo account or third-party API key.
 
-[Dashboard](#dashboard) · [CLI, API, and CI](#cli-api-and-ci) · [Agent Skills and MCP](#use-audit-reports-with-an-ai-assistant) · [Sample reports](#sample-reports) · [Documentation](https://sajaddehshiri.ir/sonjoo-seo-audit/)
+**[Get Sonjoo on GitHub Releases](https://github.com/sajaddp/sonjoo-seo-audit/releases)** · [Dashboard](#dashboard) · [CLI, API, and CI](#cli-api-and-ci) · [Agent Skills and MCP](#use-audit-reports-with-an-ai-assistant) · [Sample reports](#sample-reports) · [Documentation](https://sajaddehshiri.ir/sonjoo-seo-audit/)
 
 ![Sonjoo Fix queue from a four-page test crawl, with the broken internal link finding expanded to show its evidence and suggested fix.](docs/images/sonjoo-fix-queue.webp)
 
 ## Dashboard
 
-Start with the [source installation](#install), then run:
+After [installing Sonjoo](#install), open the desktop app or use this terminal command to launch the dashboard.
 
 ```sh
 sonjoo desktop
@@ -59,7 +59,9 @@ In a new session, call `list_rules` with `query: "core-title-present"` to verify
 
 ## Install
 
-GitHub Releases currently has no installers or portable packages. Build from source with Git, stable Rust, and a C compiler:
+Visit [GitHub Releases](https://github.com/sajaddp/sonjoo-seo-audit/releases) for desktop installers and portable CLI packages. See the [platform installation and checksum instructions](docs/RELEASING.md#download-and-run).
+
+If a package is unavailable for your platform, you can build from source. You’ll need Git, stable Rust, and a C compiler.
 
 ```sh
 git clone https://github.com/sajaddp/sonjoo-seo-audit.git
