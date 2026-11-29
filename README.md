@@ -1,223 +1,94 @@
-# Sonjoo — Free SEO Audit
+# Sonjoo: Free, open-source SEO audit tool and website crawler
 
-Sonjoo is a local website crawler and technical SEO audit tool. It shows which URLs are affected, the evidence behind each finding, and what to fix first. Use it to audit a single page, crawl internal links, or check a list of URLs. It also checks signals relevant to answer engine optimization (AEO) and generative engine optimization (GEO).
+[![Development checks](https://github.com/sajaddp/sonjoo-seo-audit/actions/workflows/checks.yml/badge.svg?branch=main)](https://github.com/sajaddp/sonjoo-seo-audit/actions/workflows/checks.yml)
 
-Run Sonjoo from a browser dashboard or the command line. Audits run on your machine and require no Sonjoo account or third-party API key. Every feature is free for individuals, freelancers, agencies, and businesses.
+Sonjoo helps SEO professionals, site owners, and developers find technical SEO issues, see which URLs are affected, and decide what to fix first. Audit one page, crawl internal links, or check a list of URLs. Sonjoo runs locally and is free under the [MIT License](LICENSE). Audits require no Sonjoo account or third-party API key.
 
-The [documentation site source](docs/site/README.md) includes a local preview and complete guides for the CLI, local HTTP API, Rust library, and AI-assisted workflows.
+[Dashboard](#dashboard) · [CLI, API, and CI](#cli-api-and-ci) · [Agent Skills and MCP](#use-audit-reports-with-an-ai-assistant) · [Sample reports](#sample-reports) · [Documentation](https://sajaddehshiri.ir/sonjoo-seo-audit/)
 
-## What Sonjoo checks
+![Sonjoo Fix queue from a four-page test crawl, with the broken internal link finding expanded to show its evidence and suggested fix.](docs/images/sonjoo-fix-queue.webp)
 
-The audit catalog contains 398 rules across 20 categories. Results depend on the URLs crawled, the rules selected, and whether browser rendering is available.
+## Dashboard
 
-| Area | Examples of what Sonjoo checks |
-| --- | --- |
-| Crawlability and indexability | HTTP status codes, redirect chains, XML sitemaps, `robots.txt`, `noindex`, canonical URLs, and hreflang |
-| On-page SEO and content | Title tags, meta descriptions, headings, duplicate content, image alt text, and structured data |
-| Internal links | Broken links, the pages linking to them, anchor text, and orphan-page candidates based on crawl coverage |
-| Page experience | Accessibility, mobile layout, and lab performance measurements with Chromium |
-| AI search readiness | Crawler access rules by provider and purpose, local answer passage matching, and page-level E-E-A-T signals |
-
-## Quick start with the dashboard
-
-Download the desktop installer for your platform from [GitHub Releases](https://github.com/sajaddp/sonjoo-seo-audit/releases) when available. [Verify the download and follow the platform's installation steps](docs/RELEASING.md#download-and-run). Sonjoo opens the local dashboard in your default browser and shares audit history with the CLI.
-
-- **macOS on Apple silicon.** Open the DMG and drag Sonjoo to Applications. You can also [build the Mac app and DMG from source](docs/RELEASING.md#build-the-macos-app-and-dmg-from-source).
-- **Windows x64.** Run the MSI and open **Sonjoo** from Start.
-- **Linux x64.** Install the DEB on Ubuntu 22.04, 24.04, or 26.04, or on Debian 12. Open **Sonjoo** from the application menu.
-
-### Build from source
-
-Install Git, a stable Rust toolchain, and a C compiler. [Rust installation guide](https://rustup.rs/)
+Start with the [source installation](#install), then run:
 
 ```sh
-git clone https://github.com/sajaddp/sonjoo-seo-audit.git
-cd sonjoo-seo-audit
-cargo run --locked -- serve --port 7360 --no-open
+sonjoo desktop
 ```
 
-1. Open the [local Sonjoo dashboard](http://127.0.0.1:7360/).
-2. Enter a website URL and set a **Page limit**. Clear **Crawl linked pages** to audit a single page. For a fixed set of pages, choose **URL list**, then paste URLs or import a CSV.
-3. Select **Run audit**. To inspect JavaScript-rendered pages and collect lab measurements, install Chromium and enable **Render with Chromium** before starting the audit. If Sonjoo cannot find Chromium, set `SONJOO_CHROMIUM` to the executable path before starting the dashboard.
+Sonjoo opens the local dashboard in your browser. Enter a URL you have permission to audit and select **Run audit**. Clear **Crawl linked pages** for a single-page audit, set a **Page limit** for a crawl, or use **URL list** to check specific pages.
 
-## Open Sonjoo from the desktop
+<details>
+<summary>See the New audit screen</summary>
 
-After installing the CLI, run `sonjoo desktop` to open the dashboard in your browser. The launcher reuses an active dashboard for the same Sonjoo home or starts one in the background. Run `sonjoo desktop status` to find its URL and `sonjoo desktop stop` to shut down a dashboard started by the launcher. A dashboard started with `sonjoo serve` remains controlled by its original terminal.
+![The Sonjoo dashboard has a website URL field, a URL list tab, and settings for crawl scope, page limit, browser rendering, and audit history.](docs/images/sonjoo-new-audit.webp)
 
-On macOS, a source checkout also provides `scripts/Sonjoo.command`. Double-click it in Finder to open the dashboard from a Terminal window. Type `q` in that window to stop its dashboard. Closing the window leaves the background dashboard available.
+</details>
 
-The launcher and CLI share the audit history in Sonjoo home. Use the same `SONJOO_HOME` value in both environments when you customize the location.
+Open **Fix queue** for prioritized findings, **Rule coverage** to see what ran, or **Crawl Explorer** to inspect HTTP status, indexability, and the pages that link to a broken URL. [Dashboard first-audit guide](https://sajaddehshiri.ir/sonjoo-seo-audit/start/first-audit/#audit-a-page-in-the-dashboard) · [Crawl Explorer screenshot](docs/images/sonjoo-crawl-explorer.webp)
 
-## Read, compare, and export reports
+## CLI, API, and CI
 
-Start with the **Fix queue**. It prioritizes findings by severity, affected URL count, and estimated effect on the Sonjoo score. Open a finding to see the evidence and suggested fix, or copy a developer brief to share with your team. Check **Rule coverage** to see what was measured and why some checks did not run.
-
-Use **Crawl Explorer** to filter URLs by status, indexability, canonical target, URL path, or discovery source. If a crawl finds a broken internal link, open its URL to see which crawled pages point to it and the anchor text they used. Export the filtered URL rows or broken-link sources as CSV.
-
-Open **Reports** to see saved audits and the score history for each domain. Compare two saved audits to see which findings changed. Compare two saved crawls to see added and removed URLs and changes in status, canonical targets, and indexability.
-
-To repeat a website crawl, open a saved report and choose **Schedule this crawl**. Set it to run daily or weekly while Sonjoo is open. Under **Reports → Scheduled crawls**, change the frequency, pause a schedule, or review missed runs and regressions between comparable reports.
-
-| Export | Use it for |
-| --- | --- |
-| HTML | Open or share a report offline |
-| Markdown | Add findings to a ticket or a project document |
-| JSON | Process findings, URLs, and coverage in scripts |
-| AI-readable text | Give an AI assistant findings and supporting evidence to summarize |
-| CSV | Analyze URL rows or broken-link sources from Crawl Explorer in a spreadsheet |
-
-## AI search readiness and answer checks
-
-- **Answer engine optimization (AEO).** Under **Local answer check (AEO)**, enter a question a visitor might ask. Sonjoo uses local text matching to find a relevant passage on the starting page and report missing terms. Results can be inconclusive when there is too little evidence.
-- **Generative engine optimization (GEO).** See which `robots.txt` directives apply to supported AI crawlers. Sonjoo reports search and training access separately where the provider distinguishes them.
-- **E-E-A-T signals.** Review page evidence such as author details, sources, and publication dates. Use manual review to assess expertise and source quality.
-
-Sonjoo measures signals it can observe during the audit. Check actual indexing, rankings, and AI citations separately.
-
-## Use the CLI in scripts and CI
-
-From the repository root, install the command from source and confirm your shell can find it.
+[Install Sonjoo](#install), then replace the example URL with a page you have permission to audit. This writes `audit.json` without saving to audit history. The zero score threshold is for inspecting a first report.
 
 ```sh
-cargo install --locked --path .
-sonjoo --version
-sonjoo --help
+sonjoo audit https://example.com/ --no-save --fail-under 0 --format json --output audit.json
 ```
 
-If your shell cannot find `sonjoo`, add Cargo's default binary directory to your `PATH` (`$HOME/.cargo/bin` on macOS and Linux, or `%USERPROFILE%\.cargo\bin` on Windows).
+For regression checks, add `--crawl --max-pages 10 --max-duration 120` and set `--fail-under` and `--min-coverage` for your project. A failed gate exits with code 1 and can still produce a valid report. [CI gates](https://sajaddehshiri.ir/sonjoo-seo-audit/guides/ci-gates/) · [Exit codes](https://sajaddehshiri.ir/sonjoo-seo-audit/cli/exit-codes/)
 
-Run a crawl and view your saved audits. Replace `https://example.com` with the site you want to audit.
-
-```sh
-sonjoo audit https://example.com --crawl --max-pages 10 --format html --output audit.html
-sonjoo report --list
-```
-
-Use a JSON export in CI and set the minimum score and crawl coverage that your project expects. Here, coverage refers to measured pages as a share of attempted pages.
-
-```sh
-sonjoo audit https://example.com --crawl --max-pages 10 --no-save \
-  --fail-under 80 --min-coverage 90 --format json --output audit.json
-```
-
-Run `sonjoo init --yes` to create a `sonjoo.toml` file for crawl limits, rule overrides, and CI thresholds. Run `sonjoo explain core-title-present` to see how an individual rule works.
-
-For a large crawl you may need to stop and continue later. Keep the crawl ID printed at startup and run these commands from the same directory. You can increase the page limit when resuming.
-
-```sh
-sonjoo crawl https://example.com --max-pages 2000
-sonjoo crawl --resume <crawl-id>
-sonjoo analyze <crawl-id>
-```
-
-If you set `--output` when starting the crawl, pass the same directory when resuming and run `sonjoo analyze` from that directory. Sonjoo saves completed pages as it crawls, so resuming continues from the remaining URLs.
+For scripts, run `sonjoo serve --no-open --port 7360` and follow the [authenticated local HTTP API quickstart](https://sajaddehshiri.ir/sonjoo-seo-audit/api/quickstart/). [CLI commands](https://sajaddehshiri.ir/sonjoo-seo-audit/cli/commands/) · [Rust library](https://sajaddehshiri.ir/sonjoo-seo-audit/rust/embedding/)
 
 ## Use audit reports with an AI assistant
 
-The `sonjoo-audit` skill teaches Codex, Claude Code, and Google Antigravity how
-to run Sonjoo and report findings with rule IDs, affected URLs, and evidence.
-Open this repository in your local agent client and start a new session to use
-the included skill. To use it in another project, follow the steps below.
-
-### Install with npx
-
-With Node.js 22.20 or later, run this from the project where you want to use
-the skill. Choose one installation method for each client.
+**Agent Skill.** Make sure the agent's terminal can run `sonjoo --version`. With Node.js 22.20 or newer, run this in your project and keep the client names you use:
 
 ```sh
 npx --yes skills@1.9.1 add sajaddp/sonjoo-seo-audit --skill sonjoo-audit --agent codex claude-code antigravity --copy --yes
 ```
 
-Keep only the agent names you use after `--agent`. Add `-g` for a personal
-install across projects. To update a project install, run
-`npx --yes skills@1.9.1 update sonjoo-audit` in that project. For a private
-checkout on GitHub, use an account with repository access and configure Git
-authentication.
+Start a new session. Try “Audit the technical SEO of this URL as one page, keep it out of history, and show the rule IDs, affected URLs, and evidence.” Give the agent a URL you have permission to audit. To review an existing report, give it the JSON or AI-readable text file. [Client setup and invocation](https://sajaddehshiri.ir/sonjoo-seo-audit/ai/agent-skills/) · [Skills.sh listing](https://www.skills.sh/sajaddp/sonjoo-seo-audit/sonjoo-audit)
 
-### Install from the Sonjoo marketplace
-
-In a **Claude Code** session, add the marketplace, then install the plugin.
-
-```text
-/plugin marketplace add sajaddp/sonjoo-seo-audit
-/plugin install sonjoo@sonjoo
-```
-
-In a terminal with the **Codex CLI**, run:
-
-```sh
-codex plugin marketplace add sajaddp/sonjoo-seo-audit
-codex plugin add sonjoo@sonjoo
-```
-
-Start a new session after installing. If GitHub access is unavailable, see
-[installation from a local checkout](docs/AGENT_SKILLS.md#install-from-a-local-checkout).
-
-### Run your first audit
-
-In the terminal your agent uses, run `sonjoo --version`. If you need to install
-the CLI, use a stable Rust toolchain and a C compiler, then run
-`cargo install --locked --path .` from the Sonjoo repository. Add Cargo's bin
-directory to `PATH` if needed (`$HOME/.cargo/bin` on macOS or Linux,
-`$HOME\.cargo\bin` in PowerShell).
-
-Start a chat in your project and enter one of these prompts. Replace the
-example URL with the page you want to audit.
-
-| Client | Invoke the skill |
-| --- | --- |
-| Codex | Select `sonjoo-audit` from the `$` skill picker. |
-| Claude Code from the marketplace | `/sonjoo:sonjoo-audit` |
-| Claude Code from npx or Google Antigravity App/CLI | `/sonjoo-audit` |
-
-Ask “Audit https://example.com/ and show the rule IDs, affected URLs, and
-evidence.” You can also ask in plain language, such as “Use Sonjoo to audit
-this site with a limit of ten pages.” By default, the skill audits the
-supplied page and keeps the report out of Sonjoo's saved history.
-
-### Review an existing report
-
-Provide the report file or its path to your agent. The skill can review an
-existing Sonjoo JSON or AI-readable report without running a new audit.
-
-Create an AI-readable export with `--format llm`. Add `--question` to look for a matching passage on the page.
-
-```sh
-sonjoo audit https://example.com --question "What does this site show?" \
-  --format llm --output audit.txt
-```
-
-### Connect a local MCP client
-
-The client launches the installed `sonjoo` executable with the `mcp`
-subcommand over stdio. With Codex CLI, run the following commands.
+**MCP.** Configure your client to launch the installed executable with `sonjoo mcp` over local stdio. For example, in Codex:
 
 ```sh
 codex mcp add sonjoo -- sonjoo mcp
-codex mcp list
 ```
 
-Start a session and ask the client to call `list_rules` with
-`query: "core-title-present"` to verify the connection. See the
-[MCP guide](docs/site/src/content/docs/ai/mcp.md) for Claude Code and Google
-Antigravity setup, protocol versions, and a worked audit. Use `save: false`
-to keep a run out of history and use its `runId` to read the retained findings.
+In a new session, call `list_rules` with `query: "core-title-present"` to verify discovery. The [MCP guide](https://sajaddehshiri.ir/sonjoo-seo-audit/ai/mcp/) covers Claude Code and Antigravity setup, unsaved audits, and how to retrieve exact evidence.
 
-## Troubleshooting and development
+## Install
 
-See [Release Sonjoo](docs/RELEASING.md) for the version tag, build matrix, and clean-environment checks.
+GitHub Releases currently has no installers or portable packages. Build from source with Git, stable Rust, and a C compiler:
 
-- **The dashboard does not open.** Leave Sonjoo running in the terminal and open the local URL manually. If port 7360 is in use, choose another port with `--port`.
-- **A check says it was not measured.** Open the finding or **Rule coverage** for the reason. Some checks require rendered pages or a crawl with multiple pages.
-- **Isolate audit history for a test or CI job.** Set `SONJOO_HOME` to a separate directory before running Sonjoo.
-- **Report a bug.** Include the Sonjoo version, reproduction steps, and a shareable URL or report excerpt. [GitHub issues](https://github.com/sajaddp/sonjoo-seo-audit/issues)
+```sh
+git clone https://github.com/sajaddp/sonjoo-seo-audit.git
+cd sonjoo-seo-audit
+cargo install --locked --path .
+sonjoo --version
+```
 
-See the [development guide](docs/DEVELOPMENT.md) for Rust and browser checks and the [project roadmap](docs/todo.md) for planned work.
+If your shell cannot find `sonjoo`, add Cargo's bin directory to `PATH`. By default it is `$HOME/.cargo/bin` on macOS and Linux, or `%USERPROFILE%\.cargo\bin` on Windows. Run `sonjoo self doctor` to check your installation and Chromium detection.
 
-## License and support
+The release workflow checks installers and portable archives for macOS on Apple silicon, Windows x64, and supported Ubuntu and Debian x64 releases. See the [installation guide](https://sajaddehshiri.ir/sonjoo-seo-audit/start/install/) for build prerequisites, platform details, checksums, and what to do if macOS blocks an unnotarized installer. [Installation troubleshooting](https://sajaddehshiri.ir/sonjoo-seo-audit/resources/troubleshooting/)
 
-Sonjoo is free and open source under the MIT License. Third-party components retain their own licenses and notices. [MIT License](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md)
+## Sample reports
 
-If Sonjoo saved you time on an audit, consider helping keep it free for everyone. [How to donate](SUPPORT.md)
+These exports come from one Sonjoo crawl of a synthetic four-page site on loopback. The run selected the Core and Links categories and measured all four attempted pages. Look for `links-broken-internal` to see the broken target, the page that links to it, and the reported fix.
 
-[Created by Sajad Dehshiri](https://sajaddehshiri.ir/)
+[HTML](docs/examples/crawl-report.html) (download and open in a browser) · [JSON](docs/examples/crawl-report.json) · [Markdown](docs/examples/crawl-report.md) · [AI-readable text](docs/examples/crawl-report.txt) · [Reproduce the crawl](docs/examples/README.md)
+
+## What Sonjoo measures
+
+- **Crawlability and indexability.** Inspect HTTP statuses, redirects, sitemaps, `robots.txt`, `noindex`, and canonicals.
+- **On-page SEO and internal links.** Check titles, descriptions, headings, structured data, and broken links. Trace broken URLs to their source pages and review orphan-page candidates within the crawl's coverage.
+- **Accessibility and page experience.** Inspect available page evidence. Install Chromium to add rendered-page checks and lab performance measurements.
+- **Observable AI search signals.** Inspect crawler access by provider and purpose, page-level E-E-A-T signals, and local answer passage matching (AEO). Verify actual indexing, rankings, and AI citations separately.
+
+The catalog contains 398 rules across 20 categories. Read [findings and coverage](https://sajaddehshiri.ir/sonjoo-seo-audit/guides/reports-and-coverage/) to see which checks ran and why others were unmeasured. For reproducible evidence, see [rule validation](https://sajaddehshiri.ir/sonjoo-seo-audit/contribute/rule-validation/) and the [crawl benchmark](https://sajaddehshiri.ir/sonjoo-seo-audit/contribute/crawl-benchmark/).
+
+## Project links
+
+[Contribute](https://sajaddehshiri.ir/sonjoo-seo-audit/contribute/development/) · [Report an issue](https://github.com/sajaddp/sonjoo-seo-audit/issues) · [Roadmap](docs/todo.md) · [FAQ](https://sajaddehshiri.ir/sonjoo-seo-audit/resources/faq/) · [Third-party notices](THIRD_PARTY_NOTICES.md)
+
+If Sonjoo helped with an audit, consider starring the repository or [supporting its development](SUPPORT.md). [Created by Sajad Dehshiri](https://sajaddehshiri.ir/)

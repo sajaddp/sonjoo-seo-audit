@@ -5,6 +5,12 @@ description: Interpret a Sonjoo score, review the fix queue, distinguish page co
 
 Start with the **Fix queue**, then check **Rule coverage** before drawing conclusions. The queue prioritizes reported findings by severity, affected URLs, and estimated score impact. Coverage shows how much Sonjoo could measure.
 
+## Inspect a sample crawl report
+
+These four exports come from the same four-page crawl of the repository's synthetic loopback fixture. Sonjoo measured all four attempted pages with the Core and Links categories selected. Find `links-broken-internal` to see why `/broken` was flagged for linking to `/gone`, which returned HTTP 404.
+
+[HTML](https://github.com/sajaddp/sonjoo-seo-audit/blob/main/docs/examples/crawl-report.html) (download and open offline) · [JSON](https://github.com/sajaddp/sonjoo-seo-audit/blob/main/docs/examples/crawl-report.json) · [Markdown](https://github.com/sajaddp/sonjoo-seo-audit/blob/main/docs/examples/crawl-report.md) · [AI-readable text](https://github.com/sajaddp/sonjoo-seo-audit/blob/main/docs/examples/crawl-report.txt) · [Reproduce the sample crawl](https://github.com/sajaddp/sonjoo-seo-audit/tree/main/docs/examples)
+
 ## Read and verify a finding
 
 1. Open a finding from the queue and record the rule ID, status, affected URL, and evidence.
