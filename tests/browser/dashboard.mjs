@@ -650,7 +650,7 @@ try {
     ['/donate', 'main h1'],
     ['/license', 'main h1'],
   ];
-  for (const width of [320, 370, 371, 415, 416, 650, 820, 821, 900, 1440]) {
+  for (const width of [320, 370, 371, 375, 390, 415, 416, 650, 820, 821, 900, 901, 1440]) {
     await page.setViewportSize({ width, height: 850 });
     let expectedHeader;
     for (const [path, heading] of layoutRoutes) {
@@ -659,7 +659,9 @@ try {
       const nav = page.getByRole('navigation', { name: 'Main navigation' });
       const tools = page.locator('.header-tools');
       const repositoryLink = tools.getByRole('link', { name: 'Sonjoo on GitHub', exact: true });
-      assert.deepEqual(await nav.getByRole('link').allTextContents(), ['New audit', 'Reports', 'Donate']);
+      assert.deepEqual(await nav.getByRole('link').allTextContents(), ['New audit', 'Reports', 'Donate', 'Documentation']);
+      const documentationLink = nav.getByRole('link', { name: 'Documentation', exact: true });
+      assert.equal(await documentationLink.getAttribute('href'), 'https://sajaddehshiri.ir/sonjoo-seo-audit/');
       assert.equal(await nav.getByRole('radio').count(), 0);
       assert.equal(await repositoryLink.getAttribute('href'), 'https://github.com/sajaddp/sonjoo-seo-audit');
       assert.equal((await tools.innerText()).trim(), '');
@@ -783,7 +785,7 @@ try {
       await appearance.goto(`${base}/run`);
       for (const selector of [
         '.skip-link', '.brand', '.bar > nav a:nth-child(1)', '.bar > nav a:nth-child(2)',
-        '.bar > nav a:nth-child(3)', '.theme-trigger', '.github-link',
+        '.bar > nav a:nth-child(3)', '.bar > nav a:nth-child(4)', '.theme-trigger', '.github-link',
       ]) {
         await appearance.keyboard.press('Tab');
         const focused = appearance.locator(selector).first();
