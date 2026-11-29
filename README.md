@@ -1,6 +1,7 @@
 # Sonjoo: Free, open-source SEO audit tool and website crawler
 
 [![Development checks](https://github.com/sajaddp/sonjoo-seo-audit/actions/workflows/checks.yml/badge.svg?branch=main)](https://github.com/sajaddp/sonjoo-seo-audit/actions/workflows/checks.yml)
+[![M8ven Live Monitored](https://m8ven.ai/badge/mcp/sajaddp-sonjoo-seo-audit-apecdq?variant=verified)](https://m8ven.ai/mcp/sajaddp-sonjoo-seo-audit-apecdq?s=readme)
 
 Sonjoo helps SEO professionals, site owners, and developers find technical SEO issues, see which URLs are affected, and decide what to fix first. Audit one page, crawl internal links, or check a list of URLs. Sonjoo runs locally and is free under the [MIT License](LICENSE). Audits require no Sonjoo account or third-party API key.
 

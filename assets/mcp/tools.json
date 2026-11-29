@@ -3,6 +3,12 @@
     "name": "audit_url",
     "title": "Start audit",
     "description": "Queue a page audit or crawl. Use its ID to read progress.",
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": true
+    },
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -91,6 +97,12 @@
     "name": "audit_status",
     "title": "Audit progress",
     "description": "Read the state and result of an audit run.",
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -144,6 +156,12 @@
     "name": "cancel_run",
     "title": "Cancel audit",
     "description": "Request cancellation for the selected run.",
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -184,6 +202,12 @@
     "name": "list_audits",
     "title": "Audit history",
     "description": "List saved audits with optional filters.",
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -221,6 +245,12 @@
     "name": "get_audit",
     "title": "Saved audit",
     "description": "Read the AI-readable report for a saved audit or a retained run.",
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -278,6 +308,12 @@
     "name": "get_findings",
     "title": "Audit findings",
     "description": "Read paginated, grouped findings with URL samples from a saved audit or a retained run. Use get_rule_pages for individual page evidence.",
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -401,6 +437,12 @@
     "name": "get_rule_pages",
     "title": "Rule evidence by page",
     "description": "Read paginated page-level evidence for one rule in a saved audit or a retained run.",
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -530,6 +572,12 @@
     "name": "compare_audits",
     "title": "Compare audit results",
     "description": "Compare the selected audit with an earlier snapshot.",
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -558,6 +606,12 @@
     "name": "list_rules",
     "title": "Audit checks",
     "description": "List the check catalog by category or search term.",
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -610,6 +664,12 @@
     "name": "explain_rule",
     "title": "Check details",
     "description": "Describe an audit check and its configuration.",
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
     "inputSchema": {
       "type": "object",
       "properties": {

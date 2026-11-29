@@ -488,6 +488,47 @@ mod tests {
     }
 
     #[test]
+    fn tools_list_returns_explicit_annotations() {
+        let expected = [
+            // Starting a run also discards any previously retained unsaved report.
+            ("audit_url", false, true, false, true),
+            ("cancel_run", false, true, true, false),
+            ("audit_status", true, false, true, false),
+            ("list_audits", true, false, true, false),
+            ("get_audit", true, false, true, false),
+            ("get_findings", true, false, true, false),
+            ("get_rule_pages", true, false, true, false),
+            ("compare_audits", true, false, true, false),
+            ("list_rules", true, false, true, false),
+            ("explain_rule", true, false, true, false),
+        ];
+
+        for era in [
+            Era::Modern,
+            Era::Legacy(Some(LATEST_LEGACY)),
+            Era::Legacy(Some("2025-06-18")),
+            Era::Legacy(Some("2025-03-26")),
+        ] {
+            let reply = handle_request(&json!(1), era, &json!({"method": "tools/list"}), &mut None);
+            let tools = reply["result"]["tools"].as_array().unwrap();
+            assert_eq!(tools.len(), expected.len());
+            for (name, read_only, destructive, idempotent, open_world) in expected {
+                let tool = tools.iter().find(|tool| tool["name"] == name).unwrap();
+                assert_eq!(
+                    tool["annotations"],
+                    json!({
+                        "readOnlyHint": read_only,
+                        "destructiveHint": destructive,
+                        "idempotentHint": idempotent,
+                        "openWorldHint": open_world,
+                    }),
+                    "unexpected annotations for {name}"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn modern_requests_with_unsupported_versions_return_supported_versions() {
         let id = json!(1);
         let request =
