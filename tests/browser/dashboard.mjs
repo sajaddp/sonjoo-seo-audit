@@ -584,11 +584,22 @@ try {
   assert.match(await donation.innerText(), /5 USDT/);
   assert.match(await donation.innerText(), /Even 1 USDT matters/);
   assert.equal(await donation.locator('form, input, [href^="ethereum:"]').count(), 0);
-  assert.equal(await donation.getByRole('button').count(), 1);
+  assert.equal(await donation.getByRole('button').count(), 2);
   assert.doesNotMatch(await donation.innerText(), /per project|payment purpose|business project payment|license key/i);
   const recipient = '0xe933564191F41129993582d52E932b4d14FD60E1';
+  const bitcoinRecipient = 'bc1q3c5zzarjthpd48zplnn552eaykflepjgfw90eg';
   const tokenContract = '0xdAC17F958D2ee523a2206206994597C13D831ec7';
-  assert.equal((await page.locator('#recipient').textContent()).trim(), recipient);
+  const usdt = donation.getByRole('region', { name: 'Tether (USDT)' });
+  const bitcoin = donation.getByRole('region', { name: 'Bitcoin (BTC)' });
+  assert(await usdt.getByText('Ethereum Mainnet (ERC-20)', { exact: true }).isVisible());
+  assert(await bitcoin.getByText('Bitcoin Mainnet', { exact: true }).isVisible());
+  const wallets = [
+    { region: usdt, asset: 'USDT', address: recipient },
+    { region: bitcoin, asset: 'BTC', address: bitcoinRecipient },
+  ];
+  for (const { region, address } of wallets) {
+    assert(await region.getByText(address, { exact: true }).isVisible());
+  }
 
   const keyboardSkip = page.getByRole('link', { name: 'Skip to content' });
   await keyboardSkip.press('Enter');
@@ -598,24 +609,27 @@ try {
   assert(await donation.getByText(tokenContract, { exact: true }).isVisible());
   await tokenDetails.press('Enter');
   await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(base).origin });
-  const copyAddress = page.getByRole('button', { name: 'Copy address' });
-  await copyAddress.press('Enter');
-  await page.getByText('Wallet address copied.').waitFor();
-  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), recipient);
+  for (const { region, asset, address } of wallets) {
+    await region.getByRole('button', { name: `Copy ${asset} address`, exact: true }).press('Enter');
+    await region.getByRole('status').filter({ hasText: `${asset} address copied.` }).waitFor();
+    assert.equal(await page.evaluate(() => navigator.clipboard.readText()), address);
+  }
 
   await page.evaluate(() => {
     Object.defineProperty(navigator.clipboard, 'writeText', {
       value: () => Promise.reject(new DOMException('Clipboard unavailable', 'NotAllowedError')),
     });
   });
-  await copyAddress.press('Enter');
-  await page.getByRole('status').filter({ hasText: 'Use your browser to copy the selected address.' }).waitFor();
-  assert.equal(await page.evaluate(() => window.getSelection().toString()), recipient);
+  for (const { region, asset, address } of wallets) {
+    await region.getByRole('button', { name: `Copy ${asset} address`, exact: true }).press('Enter');
+    await region.getByRole('status').filter({ hasText: 'Use your browser to copy the selected address.' }).waitFor();
+    assert.equal(await page.evaluate(() => window.getSelection().toString()), address);
+  }
 
   for (const width of [320, 768, 1280]) {
     await page.setViewportSize({ width, height: 850 });
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `Donation page overflows at ${width}px`);
-    const controlsFit = await donation.locator('button, summary, #recipient').evaluateAll((controls) =>
+    const controlsFit = await donation.locator('button, summary, .donation-address code').evaluateAll((controls) =>
       controls.filter((control) => control.getClientRects().length).every((control) => {
         const bounds = control.getBoundingClientRect();
         return bounds.left >= 0 && bounds.right <= innerWidth;
@@ -814,9 +828,11 @@ try {
     assert(await manual.locator('#theme-preference').isHidden());
     assert.equal(await manual.locator('body').evaluate((body) => getComputedStyle(body).backgroundColor), 'rgb(22, 35, 53)');
     assert.equal((await manual.locator('#recipient').innerText()).trim(), recipient);
+    assert(await manual.getByText(bitcoinRecipient, { exact: true }).isVisible());
     assert.match(await manual.getByRole('main').innerText(), /Ethereum Mainnet/);
+    assert(await manual.getByText('Bitcoin Mainnet', { exact: true }).isVisible());
     assert(await manual.getByRole('heading', { name: 'Send from your wallet' }).isVisible());
-    assert(await manual.getByRole('button', { name: 'Copy address' }).isHidden());
+    assert.equal(await manual.getByRole('main').getByRole('button').count(), 0);
   } finally {
     await noScript.close();
   }
