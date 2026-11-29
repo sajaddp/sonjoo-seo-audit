@@ -580,9 +580,12 @@ try {
   assert.match(await donation.innerText(), /free for everyone.*MIT License.*Donations are always optional/i);
   assert.match(await donation.innerText(), /Ethereum Mainnet/);
   assert.match(await donation.innerText(), /ERC-20/);
-  assert.match(await donation.innerText(), /network fee/i);
-  assert.match(await donation.innerText(), /5 USDT/);
-  assert.match(await donation.innerText(), /Even 1 USDT matters/);
+  assert.match(await donation.innerText(), /Check the network and address/);
+  const suggestedDonation = donation.getByRole('region', { name: 'Send from your wallet' })
+    .locator(':scope > .donation-note');
+  assert(await suggestedDonation.isVisible());
+  assert.equal(await suggestedDonation.innerText(), 'Consider giving the equivalent of $5 in USDT or BTC. Even $1 matters.');
+  assert.deepEqual(await suggestedDonation.locator('strong').allTextContents(), ['$5', 'Even $1 matters.']);
   assert.equal(await donation.locator('form, input, [href^="ethereum:"]').count(), 0);
   assert.equal(await donation.getByRole('button').count(), 2);
   assert.doesNotMatch(await donation.innerText(), /per project|payment purpose|business project payment|license key/i);
@@ -593,6 +596,8 @@ try {
   const bitcoin = donation.getByRole('region', { name: 'Bitcoin (BTC)' });
   assert(await usdt.getByText('Ethereum Mainnet (ERC-20)', { exact: true }).isVisible());
   assert(await bitcoin.getByText('Bitcoin Mainnet', { exact: true }).isVisible());
+  assert(await usdt.getByText('Fee in ETH', { exact: true }).isVisible());
+  assert(await bitcoin.getByText('Fee in BTC', { exact: true }).isVisible());
   const wallets = [
     { region: usdt, asset: 'USDT', address: recipient },
     { region: bitcoin, asset: 'BTC', address: bitcoinRecipient },
