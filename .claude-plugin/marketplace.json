@@ -8,7 +8,7 @@
     {
       "name": "sonjoo",
       "source": "./plugins/sonjoo",
-      "description": "Run Sonjoo SEO audits and explain findings with evidence."
+      "description": "Run local technical SEO audits and bounded crawls, or review Sonjoo findings with URL evidence and coverage."
     }
   ]
 }

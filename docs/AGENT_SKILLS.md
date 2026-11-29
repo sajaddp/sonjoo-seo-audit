@@ -80,3 +80,13 @@ requests in fresh sessions.
 Use the configured client permissions to allow the fixture on loopback.
 Record the client version and observed tool calls when verifying a package.
 For a local MCP workflow, see the [MCP guide](site/src/content/docs/ai/mcp.md).
+
+## Distribution for maintainers
+
+The [Skills.sh entry](https://www.skills.sh/sajaddp/sonjoo-seo-audit/sonjoo-audit) uses the public GitHub repository. The [Skills.sh FAQ](https://www.skills.sh/docs/faq) explains how the CLI and listing work.
+
+The current MCP install uses the local `sonjoo mcp` command. To add an official MCP Registry listing once a release is approved:
+
+1. Build a versioned [MCP bundle](https://github.com/modelcontextprotocol/mcpb) that launches the platform binary with `mcp`. Test installation and an audit in a compatible client.
+2. Attach the `.mcpb` artifact to a public GitHub Release. Add its stable URL and SHA-256 to a versioned `server.json` under `io.github.sajaddp/sonjoo`, with package type `mcpb` and transport `stdio`. [MCP Registry package requirements](https://modelcontextprotocol.io/registry/package-types#mcpb-packages)
+3. Sign in with `mcp-publisher login github`, publish with `mcp-publisher publish`, and verify the exact name and version in the Registry API. [Official publishing quickstart](https://modelcontextprotocol.io/registry/quickstart)

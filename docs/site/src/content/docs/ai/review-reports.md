@@ -5,6 +5,8 @@ description: Give an assistant a JSON or AI-readable text export and require rul
 
 Give the assistant a Sonjoo JSON or AI-readable text export to review findings from an existing audit. Ask it to use the report's evidence and preserve its measurement limits.
 
+Try the [sample Sonjoo exports](../../guides/reports-and-coverage/#inspect-a-sample-crawl-report) to practice reading evidence from a bounded crawl.
+
 ## Export a report
 
 Replace the example URL in the command below to create a fresh AI-readable report.

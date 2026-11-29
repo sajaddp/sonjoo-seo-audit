@@ -3,7 +3,7 @@ title: Connect Sonjoo with MCP
 description: Register Sonjoo as a local stdio MCP server, verify the connection, and read SEO audit evidence with or without saving the report.
 ---
 
-Install Sonjoo and register `sonjoo mcp` in a client that can launch local processes. The client starts Sonjoo when it connects and exchanges JSON-RPC messages over standard input and output (stdio). `sonjoo serve` starts the separate [dashboard and local HTTP API](../../api/quickstart/). The [agent skill](../agent-skills/) is optional for MCP.
+Install Sonjoo and register `sonjoo mcp` in a client that can launch local processes. The client starts Sonjoo when it connects and exchanges JSON-RPC messages over standard input and output (stdio). `sonjoo serve` starts the separate [dashboard and local HTTP API](../../api/quickstart/). The [agent skill](../agent-skills/) is optional for MCP. Configure the local executable directly. Sonjoo currently has no hosted MCP endpoint or package in the official MCP Registry.
 
 ## Register the local executable
 

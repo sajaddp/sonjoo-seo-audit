@@ -37,6 +37,40 @@ The workflow runner starts a local fixture and a temporary dashboard. It
 exercises saved reports, downloads, and HTTP access controls. The Playwright
 check repeats an audit and verifies history and filtering at a narrow viewport.
 
+## GitHub Actions checks
+
+**Sonjoo CI** is the aggregate status to require in branch protection or a
+ruleset. It runs for pull requests and merge queues. It checks that each
+selected job succeeded and that every other job was intentionally skipped.
+Use the aggregate status when migrating any rules that require individual jobs.
+
+The classifier compares the complete pull request against its base and checks
+the tree GitHub tests. Main pushes and merge groups use their event's commit
+range. Workflow changes, unfamiliar paths, and unavailable or ambiguous diffs
+run the full suite. New commits cancel superseded runs within a pull request.
+Main push runs cover their own commit ranges and finish independently.
+
+| Change | Checks selected |
+| --- | --- |
+| README, TODO, support, and known repository Markdown | Local links and static documentation assertions |
+| Documentation site | Site build and browser tests, plus examples when their source or harness changes |
+| Rust and dependency changes | Formatting, Clippy, and all-target tests, plus dependent runtime and packaging checks |
+| Audit engine, rule fixtures, or Playwright dependencies | Chromium-backed SEO rule validation and its coverage report |
+| Dashboard and API | Browser and HTTP workflows, plus affected CLI/API examples |
+| MCP implementation or SDK fixtures | MCP interoperability on Linux, macOS, and Windows, plus affected examples |
+| Packaging | Platform builds, checksum verification, installation tests, and affected Rust or runtime checks |
+| Release tags | All development, documentation, MCP, and package checks before publication |
+
+Linux dashboard, rule validation, examples, and MCP checks share one runner
+and Cargo target directory. The standalone documentation build uses Node.js
+24. To test routing without starting GitHub Actions, run
+`python3 -B scripts/test_ci_changes.py` from the repository root. The
+classifier lives in `scripts/ci_changes.py`.
+
+The Pages workflow publishes the documentation on each push to `main`. The crawl
+benchmark has a manual workflow, and the release workflow can be run manually
+to build and smoke-test the package bundle for QA.
+
 The dashboard binds to loopback. It uses a per-launch session cookie. For
 local API clients, the token in `serve.json` can be sent as
 `X-Sonjoo-Token`. Sonjoo stores application data in `~/.sonjoo` by default.

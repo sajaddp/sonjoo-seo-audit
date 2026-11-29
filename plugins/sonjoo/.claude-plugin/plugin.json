@@ -1,7 +1,7 @@
 {
   "name": "sonjoo",
   "version": "1.0.0",
-  "description": "Run Sonjoo SEO audits and explain findings with evidence.",
+  "description": "Run local technical SEO audits and bounded crawls, or review Sonjoo findings with URL evidence and coverage.",
   "author": {
     "name": "Sonjoo"
   }

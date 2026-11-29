@@ -1,3 +1,5 @@
+@import '../../../../ui/theme.css';
+
 @font-face {
   font-family: 'DM Sans';
   src: url('../../../../ui/fonts/dm-sans.woff2') format('woff2');
@@ -14,66 +16,44 @@
 
 :root {
   --sl-font: 'DM Sans', system-ui, sans-serif;
-  --sl-color-accent-low: #21364e;
-  --sl-color-accent: #abd2ff;
-  --sl-color-accent-high: #d8eaff;
-  --sl-color-white: #edf3fb;
-  --sl-color-gray-1: #dbe7f4;
-  --sl-color-gray-2: #c3d2e4;
-  --sl-color-gray-3: #b5c8dd;
-  --sl-color-gray-4: #9bacbf;
-  --sl-color-gray-5: #40546c;
-  --sl-color-gray-6: #1b2c41;
-  --sl-color-black: #111b29;
-  --sl-color-bg-nav: #172538;
-  --sl-color-bg-sidebar: var(--sl-color-bg-nav);
-  --sl-color-text-accent: var(--sl-color-accent);
+  --sl-color-accent-low: var(--color-accent-soft);
+  --sl-color-accent: var(--color-accent);
+  --sl-color-accent-high: var(--color-accent-hover);
+  --sl-color-white: var(--color-ink);
+  --sl-color-gray-1: var(--color-ink);
+  /* Use stronger muted text and links for the docs' 7:1 reading contrast. */
+  --sl-color-gray-2: light-dark(#374c61, var(--color-muted));
+  --sl-color-gray-3: var(--sl-color-gray-2);
+  --sl-color-gray-4: var(--color-control-line);
+  --sl-color-gray-5: var(--color-line);
+  --sl-color-gray-6: var(--color-soft);
+  --sl-color-gray-7: var(--color-canvas);
+  --sl-color-black: var(--color-surface);
+  --sl-color-bg-nav: var(--color-surface);
+  --sl-color-bg-sidebar: var(--color-canvas);
+  --sl-color-text-accent: var(--sl-color-accent-high);
   --sl-color-bg-accent: var(--sl-color-accent);
-  --sl-color-text-invert: #18283a;
+  --sl-color-text-invert: light-dark(white, var(--color-canvas));
+  --sl-color-hairline-light: var(--color-line);
   --sl-content-width: 46rem;
   --sl-sidebar-width: 16.5rem;
   --sl-menu-button-size: 2.75rem;
   --docs-tint: var(--sl-color-accent-low);
-  --docs-line: var(--sl-color-gray-5);
-  --docs-control-line: #7d93ae;
-  --docs-focus: #8fc1ff;
-  --docs-mark-bg: #e9dfcc;
-  --docs-search-surface: #19283b;
-  --docs-code-bg: #20334a;
-  --docs-code-ink: #e0ebf7;
-  --docs-evidence-bg: #322919;
-  --docs-evidence-line: #bd8c4a;
-  --docs-fail: #ffc4be;
-}
-
-:root[data-theme='light'] {
-  --sl-color-accent-low: #dfebf9;
-  --sl-color-accent: #133f76;
-  --sl-color-accent-high: #102e53;
-  --sl-color-white: #18263a;
-  --sl-color-gray-1: #223248;
-  --sl-color-gray-2: #2c3f55;
-  --sl-color-gray-3: #3c4e64;
-  --sl-color-gray-4: #43566d;
-  --sl-color-gray-5: #c6bfb1;
-  --sl-color-gray-6: #e9e3d8;
-  --sl-color-gray-7: #edf2f8;
-  --sl-color-black: #fffcf6;
-  --sl-color-bg-nav: #f4f0e7;
-  --sl-color-text-invert: var(--sl-color-black);
-  --docs-control-line: #6e7d91;
-  --docs-focus: #235b9c;
-  --docs-mark-bg: transparent;
-  --docs-search-surface: #faf6ee;
-  --docs-code-bg: #e7edf5;
-  --docs-code-ink: #243b55;
-  --docs-evidence-bg: #fff1d6;
-  --docs-evidence-line: #aa7736;
-  --docs-fail: #79252b;
+  --docs-line: var(--color-line);
+  --docs-control-line: var(--color-control-line);
+  --docs-focus: var(--color-accent);
+  --docs-mark-bg: light-dark(transparent, var(--color-night-muted));
+  --docs-search-surface: var(--color-surface);
+  --docs-code-bg: var(--color-soft);
+  --docs-code-ink: var(--color-ink);
+  --docs-evidence-bg: var(--color-warn-bg);
+  --docs-evidence-line: var(--color-warn-line);
+  --docs-fail: light-dark(#82272d, #ffc4be);
 }
 
 .site-title {
   gap: 0.6rem;
+  color: var(--color-ink);
   font-family: 'Bricolage Grotesque', var(--sl-font);
   font-weight: 700;
   min-block-size: 2.75rem;
@@ -85,6 +65,11 @@
   object-fit: contain;
   border-radius: 0.5rem;
   background-color: var(--docs-mark-bg);
+}
+
+#starlight__sidebar a[aria-current='page'] {
+  background-color: var(--docs-tint);
+  color: var(--sl-color-text-accent);
 }
 
 /* Starlight exposes the shortcut through aria-keyshortcuts. Keep the button label
@@ -299,8 +284,8 @@ main:has([data-docs-home]) .sl-markdown-content > p:nth-child(2) a:first-child,
 .docs-primary-actions a:first-child {
   padding-inline: 1rem;
   border-radius: 0.5rem;
-  background: var(--sl-color-bg-accent);
-  color: var(--sl-color-text-invert);
+  background: var(--color-gold);
+  color: var(--color-night);
   text-decoration: none;
 }
 
@@ -314,7 +299,7 @@ main:has([data-docs-home]) .sl-markdown-content > p:nth-child(2) a:first-child:h
   border-radius: 0.75rem;
   background: var(--docs-evidence-bg);
   padding: 0.9rem 1.1rem;
-  color: var(--sl-color-gray-2);
+  color: var(--sl-color-white);
 }
 
 .sl-heading-wrapper:has(#what-a-finding-looks-like) + blockquote p:first-child {

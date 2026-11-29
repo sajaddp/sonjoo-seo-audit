@@ -48,7 +48,7 @@ Use the current repository as the source of truth:
   `tests/browser/dashboard.mjs`: extend current end-to-end verification
   where needed; do not duplicate the whole UI test suite.
 - `.github/workflows/checks.yml`: the Rust job runs fast validation and the
-  browser job runs the complete gate.
+  Linux runtime job runs the complete gate for changes that affect rules.
 
 Use these files and the public engine APIs when changing the lab.
 Use existing configuration and report contracts. Preserve backward
@@ -317,7 +317,7 @@ nonzero on invalid or incomplete coverage; it must not require any new
 Python package.
 
 The Rust job runs formatting, Clippy, and all-target tests, including the
-fast suite. The browser job runs the full suite with Chromium, aggregates
+fast suite. The Linux runtime job runs the full suite with Chromium, aggregates
 the JSON and text reports, and uploads the `rule-validation` artifact.
 The gate fails if a required rule or scenario is missing, skipped, or fails.
 Add independently reviewed validation cases in the same change as any new

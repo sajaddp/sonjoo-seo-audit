@@ -101,21 +101,33 @@ def verify_rule_reporting(cli, workdir, target, catalog_size):
     assert replayed['reportSummary']['fixQueue'][0]['estimatedPoints'] == 100
 
 
-def verify_donation_instructions(cli, request, target):
-    recipient = '0xe933564191F41129993582d52E932b4d14FD60E1'
-    token_contract = '0xdAC17F958D2ee523a2206206994597C13D831ec7'
-    terminal = cli(['donate']).stdout
-    page = request('/donate')[0].decode('utf-8')
+def verify_donation_copy(instructions, recipient):
+    assert recipient in instructions
+    assert 'Ethereum Mainnet' in instructions and 'ERC-20' in instructions
+    assert '5 USDT' in instructions and 'Even 1 USDT matters' in instructions
+
+
+DONATION_RECIPIENT = '0xe933564191F41129993582d52E932b4d14FD60E1'
+DONATION_TOKEN_CONTRACT = '0xdAC17F958D2ee523a2206206994597C13D831ec7'
+
+
+def verify_donation_docs():
     guide = (ROOT / 'SUPPORT.md').read_text(encoding='utf-8')
     readme = (ROOT / 'README.md').read_text(encoding='utf-8')
     assert '(SUPPORT.md)' in readme
-    assert recipient not in readme and 'sonjoo donate' not in readme
-    for instructions in (terminal, page, guide):
-        assert recipient in instructions
-        assert 'Ethereum Mainnet' in instructions and 'ERC-20' in instructions
-        assert '5 USDT' in instructions and 'Even 1 USDT matters' in instructions
-    assert token_contract in page
-    assert token_contract not in guide and token_contract not in terminal
+    assert DONATION_RECIPIENT not in readme and 'sonjoo donate' not in readme
+    verify_donation_copy(guide, DONATION_RECIPIENT)
+    assert DONATION_TOKEN_CONTRACT not in guide
+
+
+def verify_donation_instructions(cli, request, target):
+    verify_donation_docs()
+    terminal = cli(['donate']).stdout
+    page = request('/donate')[0].decode('utf-8')
+    for instructions in (terminal, page):
+        verify_donation_copy(instructions, DONATION_RECIPIENT)
+    assert DONATION_TOKEN_CONTRACT in page
+    assert DONATION_TOKEN_CONTRACT not in terminal
     for placeholder in ('donation_wallet', 'usdt_contract', 'suggested_usdt'):
         assert '{{' + placeholder + '}}' not in page
     assert 'Donations are optional' in terminal

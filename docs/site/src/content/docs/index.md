@@ -1,13 +1,28 @@
 ---
 title: Sonjoo documentation
-description: Run your first Sonjoo SEO audit, automate audits from the CLI or local HTTP API, and work with reports using MCP and agent skills.
+description: Sonjoo is a free, open-source technical SEO audit tool and website crawler. Start a local audit or automate it with the CLI, API, and MCP.
+head:
+  - tag: meta
+    attrs:
+      property: og:image
+      content: https://sajaddehshiri.ir/sonjoo-seo-audit/sonjoo-social-preview.jpg
+  - tag: meta
+    attrs:
+      property: og:image:alt
+      content: Sonjoo SEO audit with an illustration of a magnifier inspecting a website.
+  - tag: meta
+    attrs:
+      name: twitter:card
+      content: summary_large_image
 tableOfContents: false
 ---
 
-Run a technical SEO audit on your machine. Sonjoo shows which URLs are affected, the evidence behind each finding, and what to fix first.
+Run a technical SEO audit or a bounded crawl on your machine. See which URLs are affected, the evidence, and what to fix first.
 
 [Run your first audit](start/first-audit/)
 [Install Sonjoo](start/install/)
+
+Sonjoo is free under the [MIT License](https://github.com/sajaddp/sonjoo-seo-audit/blob/main/LICENSE) and requires no Sonjoo account or third-party API key.
 
 ## What a finding looks like
 
@@ -17,10 +32,12 @@ Run a technical SEO audit on your machine. Sonjoo shows which URLs are affected,
 >
 > The local test page returned no `<title>` element. The finding includes the affected URL and the evidence used to check it.
 
-[See the finding in a real audit](start/first-audit/#read-the-title-finding)
+[Reproduce this finding](start/first-audit/#read-the-title-finding) · [Browse sample crawl reports](guides/reports-and-coverage/#inspect-a-sample-crawl-report)
 
 ## Choose what to do
 
+- **[Audit with the dashboard](start/first-audit/#audit-a-page-in-the-dashboard)**
+  Use the local browser interface to audit a page, follow internal links, or check a URL list.
 - **[Automate with the CLI](guides/ci-gates/)**
   Run audits in CI and keep reports when a gate fails.
 - **[Use the local HTTP API](api/quickstart/)**

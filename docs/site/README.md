@@ -67,9 +67,10 @@ The runner finds `target/debug/sonjoo` or `target/debug/sonjoo.exe`. Pass
 1. Confirm the GitHub repository is public and review the static build for
    public release. Check the site URL and base path against the planned Pages
    address.
-2. Set the GitHub Pages source to **GitHub Actions**. From `main`, run
-   **Publish documentation to GitHub Pages** in the Actions tab. The workflow
-   builds with Node.js 24 and publishes only `docs/site/dist/`.
+2. Set the GitHub Pages source to **GitHub Actions**. Each push to `main`
+   triggers **Publish documentation to GitHub Pages**, which builds with
+   Node.js 24 and publishes only `docs/site/dist/`. To redeploy, run the same
+   workflow manually on `main` from the Actions tab.
 3. Wait for the deployment and public URL checks to pass. To repeat the checks
    from the repository root after installing the site dependencies, run
    `node docs/site/scripts/verify-pages.mjs`. Review crawler policy at the

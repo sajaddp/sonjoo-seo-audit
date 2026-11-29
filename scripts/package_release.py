@@ -19,7 +19,6 @@ ROOT = Path(__file__).resolve().parents[1]
 TARGETS = {
     "aarch64-apple-darwin": ("sonjoo", "tar.gz"),
     "x86_64-unknown-linux-gnu": ("sonjoo", "tar.gz"),
-    "x86_64-pc-windows-msvc": ("sonjoo.exe", "zip"),
 }
 INSTALLERS = {
     "aarch64-apple-darwin": "dmg",
@@ -157,20 +156,23 @@ def cargo_notices(path, scratch):
     return [(index_file.name, index_file, 0o644), *entries]
 
 
+def release_notices(metadata, scratch):
+    entries = [(name, ROOT / name, 0o644) for name in sorted(NOTICES)]
+    if metadata is not None:
+        entries.extend(cargo_notices(metadata, scratch))
+    return entries
+
+
 def package(version, target, binary, output, metadata):
-    filename, extension = TARGETS[target]
+    filename, _ = TARGETS[target]
     path = output / archive_name(version, target)
     if not binary.is_file() or binary.stat().st_size == 0:
         raise ValueError(f"Missing or empty Sonjoo binary at {binary}")
     if binary.resolve() == path.resolve():
         raise ValueError("The archive cannot overwrite its input binary")
-    entries = [(filename, binary, 0o755)]
-    entries.extend((name, ROOT / name, 0o644) for name in sorted(NOTICES))
     with tempfile.TemporaryDirectory() as scratch, atomic_output(path) as temporary:
-        if metadata is not None:
-            entries.extend(cargo_notices(metadata, Path(scratch)))
-        writer = write_zip if extension == "zip" else write_tarball
-        writer(temporary, entries)
+        entries = [(filename, binary, 0o755), *release_notices(metadata, Path(scratch))]
+        write_tarball(temporary, entries)
     return path
 
 

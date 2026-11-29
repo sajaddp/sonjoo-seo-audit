@@ -2,15 +2,8 @@
 
 ## P2 — Distribution, documentation, and integrations
 
-- [ ] Add a root `SECURITY.md` documenting supported versions and how to
-  report vulnerabilities. Enable GitHub private vulnerability reporting
-  and verify that **Report a vulnerability** appears in the repository's
-  Security tab.
-- [ ] Configure Windows signing and check downloaded installers before
-  publishing the versioned packages and checksums.
-- [ ] Submit the documentation sitemap in Google Search Console and inspect
-  representative URLs. Record index coverage and generative search impressions
-  once the data is available.
+- [ ] Download the candidate Windows x64 MSI from Actions and verify its
+  checksum and installation on Windows 11 before publishing the first release.
 - [ ] Verify that the Sonjoo audit skill runs an audit in a signed-in
   **Claude Code** session.
 - [ ] Verify that the Sonjoo audit skill runs an audit in a live
