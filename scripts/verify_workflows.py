@@ -101,13 +101,13 @@ def verify_rule_reporting(cli, workdir, target, catalog_size):
     assert replayed['reportSummary']['fixQueue'][0]['estimatedPoints'] == 100
 
 
-def verify_donation_copy(instructions, recipient):
+def verify_usdt_destination(instructions, recipient):
     assert recipient in instructions
     assert 'Ethereum Mainnet' in instructions and 'ERC-20' in instructions
-    assert '5 USDT' in instructions and 'Even 1 USDT matters' in instructions
 
 
 DONATION_RECIPIENT = '0xe933564191F41129993582d52E932b4d14FD60E1'
+BITCOIN_RECIPIENT = 'bc1q3c5zzarjthpd48zplnn552eaykflepjgfw90eg'
 DONATION_TOKEN_CONTRACT = '0xdAC17F958D2ee523a2206206994597C13D831ec7'
 
 
@@ -116,7 +116,13 @@ def verify_donation_docs():
     readme = (ROOT / 'README.md').read_text(encoding='utf-8')
     assert '(SUPPORT.md)' in readme
     assert DONATION_RECIPIENT not in readme and 'sonjoo donate' not in readme
-    verify_donation_copy(guide, DONATION_RECIPIENT)
+    introduction, wallets = guide.split('\n## Tether (USDT)\n', 1)
+    assert 'equivalent of **$5** in USDT or BTC. **Even $1 matters.**' in introduction
+    usdt, bitcoin = wallets.split('\n## Bitcoin (BTC)\n', 1)
+    verify_usdt_destination(usdt, DONATION_RECIPIENT)
+    assert 'network fee is paid in ETH' in usdt and BITCOIN_RECIPIENT not in usdt
+    assert BITCOIN_RECIPIENT in bitcoin and DONATION_RECIPIENT not in bitcoin
+    assert 'Bitcoin Mainnet' in bitcoin and 'network fee is paid in BTC' in bitcoin
     assert DONATION_TOKEN_CONTRACT not in guide
 
 
@@ -125,10 +131,13 @@ def verify_donation_instructions(cli, request, target):
     terminal = cli(['donate']).stdout
     page = request('/donate')[0].decode('utf-8')
     for instructions in (terminal, page):
-        verify_donation_copy(instructions, DONATION_RECIPIENT)
+        verify_usdt_destination(instructions, DONATION_RECIPIENT)
+    assert '5 USDT' in terminal and 'Even 1 USDT matters' in terminal
+    shared_intro, _ = page.split('<div class="donation-methods">', 1)
+    assert 'equivalent of <strong>$5</strong> in USDT or BTC. <strong>Even $1 matters.</strong>' in shared_intro
     assert DONATION_TOKEN_CONTRACT in page
     assert DONATION_TOKEN_CONTRACT not in terminal
-    for placeholder in ('donation_wallet', 'usdt_contract', 'suggested_usdt'):
+    for placeholder in ('donation_wallet', 'bitcoin_wallet', 'usdt_contract'):
         assert '{{' + placeholder + '}}' not in page
     assert 'Donations are optional' in terminal
     assert 'Ethereum network fees are paid in ETH' in terminal
