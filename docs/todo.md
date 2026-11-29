@@ -26,6 +26,11 @@
 
 ## P2 — Distribution, documentation, and integrations
 
+- [ ] Add explicit MCP tool annotations to all ten tool definitions. Set
+  `readOnlyHint`, `destructiveHint`, `idempotentHint`, and `openWorldHint`
+  from each handler's actual behavior. Distinguish report-reading tools from
+  tools that start or cancel runs, and verify that `tools/list` returns the
+  expected annotations.
 - [ ] Download the published Windows x64 MSI and verify its checksum,
   installation, launch, and removal on Windows 11. Release CI verifies the
   installer on Windows Server 2022.
