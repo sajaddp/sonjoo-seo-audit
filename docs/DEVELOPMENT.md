@@ -67,7 +67,7 @@ and Cargo target directory. The standalone documentation build uses Node.js
 `python3 -B scripts/test_ci_changes.py` from the repository root. The
 classifier lives in `scripts/ci_changes.py`.
 
-The Pages workflow publishes documentation changes from `main`. The crawl
+The Pages workflow publishes the documentation on each push to `main`. The crawl
 benchmark has a manual workflow, and the release workflow can be run manually
 to build and smoke-test the package bundle for QA.
 

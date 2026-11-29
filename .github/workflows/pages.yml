@@ -3,15 +3,6 @@ name: Publish documentation to GitHub Pages
 on:
   push:
     branches: [main]
-    paths:
-      - '.github/workflows/pages.yml'
-      - 'docs/site/**'
-      - 'docs/CRAWL_BENCHMARK.md'
-      - 'docs/DEVELOPMENT.md'
-      - 'docs/RULE_VALIDATION.md'
-      - 'ui/fonts/**'
-      - 'ui/images/sonjoo-mark.png'
-      - 'ui/theme.css'
   workflow_dispatch:
 
 permissions: {}
