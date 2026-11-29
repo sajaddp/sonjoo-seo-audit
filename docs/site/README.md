@@ -1,8 +1,9 @@
 # Sonjoo documentation site
 
 The site uses Astro Starlight and serves static files under
-`/sonjoo-seo-audit/` to match the GitHub Pages project URL. The English guides,
-CLI and API references, and AI resources live in `src/content/docs/`.
+`/sonjoo-seo-audit/` on the custom domain inherited from the account's GitHub
+Pages site. The English guides, CLI and API references, and AI resources live
+in `src/content/docs/`.
 
 ## Run locally
 
@@ -66,12 +67,13 @@ The runner finds `target/debug/sonjoo` or `target/debug/sonjoo.exe`. Pass
 1. Confirm the GitHub repository is public and review the static build for
    public release. Check the site URL and base path against the planned Pages
    address.
-2. Enable GitHub Pages with **GitHub Actions** as the source. Add a dedicated
-   release workflow that builds this same directory and publishes only
-   `docs/site/dist/` from `main`, initially using a manual dispatch.
-3. Check the live home page, CLI/API guides, the 404 response, Pagefind,
-   canonical URLs, sitemap, Markdown, `llms.txt`, and `docs_map.md`. Review
-   crawler policy at the origin root, where `robots.txt` takes effect.
+2. Set the GitHub Pages source to **GitHub Actions**. From `main`, run
+   **Publish documentation to GitHub Pages** in the Actions tab. The workflow
+   builds with Node.js 24 and publishes only `docs/site/dist/`.
+3. Wait for the deployment and public URL checks to pass. To repeat the checks
+   from the repository root after installing the site dependencies, run
+   `node docs/site/scripts/verify-pages.mjs`. Review crawler policy at the
+   origin root, where `robots.txt` takes effect.
 4. Verify the site in Google Search Console, submit `sitemap-index.xml`,
    inspect representative URLs, and record baselines for index coverage
    and generative search impressions once data is available.

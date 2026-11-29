@@ -1,4 +1,4 @@
-export const site = 'https://sajaddp.github.io';
+export const site = 'https://sajaddehshiri.ir';
 export const base = '/sonjoo-seo-audit';
 export const repo = 'https://github.com/sajaddp/sonjoo-seo-audit';
 
