@@ -58,6 +58,18 @@ async def verify_python(binary, workspace, origin, config, mode, expected_versio
 
         finding, = (await call("get_findings", {"id": run["summary"]["auditId"], "ruleId": TITLE_RULE}))["findings"]
         assert finding["ruleId"] == TITLE_RULE and finding["status"] == "fail" and url in finding["pages"], finding
+
+        audit_id = run["summary"]["auditId"]
+        compact = await call("get_findings", {"id": audit_id, "view": "summary"})
+        assert compact["view"] == "summary"
+        assert {"ruleId": TITLE_RULE, "status": "fail", "affectedPages": 1} in compact["summary"]["findings"]
+        assert url not in str(compact), compact
+        status = await call("audit_status", {"runId": run["runId"], "view": "summary"})
+        assert "url" not in status and status["summary"] == compact["summary"], status
+        evidence = await call("get_rule_pages", {
+            "id": audit_id, "ruleId": TITLE_RULE, "limit": 1, "maxBytes": 12000,
+        })
+        assert evidence["pages"][0]["pageUrl"] == url, evidence
     print(f"python-{mode}: connection, tool discovery and audit results passed", flush=True)
 
 

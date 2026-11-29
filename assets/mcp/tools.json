@@ -49,6 +49,13 @@
         "save": {
           "type": "boolean",
           "description": "Save the report to local history. Defaults to the project's output.save setting."
+        },
+        "view": {
+          "type": "string",
+          "enum": [
+            "summary"
+          ],
+          "description": "Return a summary with validated audit metadata and no page evidence."
         }
       },
       "required": [
@@ -80,13 +87,49 @@
         },
         "summary": {
           "type": "object"
+        },
+        "view": {
+          "type": "string",
+          "enum": [
+            "summary"
+          ]
+        },
+        "auditId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "saveFailed": {
+          "type": "boolean"
         }
       },
       "required": [
         "runId",
         "state",
-        "url",
         "progress"
+      ],
+      "oneOf": [
+        {
+          "required": [
+            "url"
+          ],
+          "not": {
+            "required": [
+              "view"
+            ]
+          }
+        },
+        {
+          "required": [
+            "view"
+          ],
+          "not": {
+            "required": [
+              "url"
+            ]
+          }
+        }
       ]
     },
     "execution": {
@@ -108,6 +151,13 @@
       "properties": {
         "runId": {
           "type": "string"
+        },
+        "view": {
+          "type": "string",
+          "enum": [
+            "summary"
+          ],
+          "description": "Return a summary with validated audit metadata and no page evidence."
         }
       },
       "required": [
@@ -139,13 +189,49 @@
         },
         "summary": {
           "type": "object"
+        },
+        "view": {
+          "type": "string",
+          "enum": [
+            "summary"
+          ]
+        },
+        "auditId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "saveFailed": {
+          "type": "boolean"
         }
       },
       "required": [
         "runId",
         "state",
-        "url",
         "progress"
+      ],
+      "oneOf": [
+        {
+          "required": [
+            "url"
+          ],
+          "not": {
+            "required": [
+              "view"
+            ]
+          }
+        },
+        {
+          "required": [
+            "view"
+          ],
+          "not": {
+            "required": [
+              "url"
+            ]
+          }
+        }
       ]
     },
     "execution": {
@@ -346,6 +432,13 @@
         "runId": {
           "type": "string",
           "description": "Run ID from audit_url. The latest unsaved report is retained until a new run starts or the server exits."
+        },
+        "view": {
+          "type": "string",
+          "enum": [
+            "summary"
+          ],
+          "description": "Return a summary with validated audit metadata and no page evidence."
         }
       },
       "additionalProperties": false,
@@ -420,13 +513,51 @@
         },
         "cursor": {
           "type": "string"
+        },
+        "view": {
+          "type": "string",
+          "enum": [
+            "summary"
+          ]
+        },
+        "summary": {
+          "type": "object"
         }
       },
-      "required": [
-        "total",
-        "findings",
-        "truncated",
-        "note"
+      "oneOf": [
+        {
+          "required": [
+            "total",
+            "findings",
+            "truncated",
+            "note"
+          ],
+          "not": {
+            "required": [
+              "view"
+            ]
+          }
+        },
+        {
+          "required": [
+            "view",
+            "summary"
+          ],
+          "not": {
+            "anyOf": [
+              {
+                "required": [
+                  "findings"
+                ]
+              },
+              {
+                "required": [
+                  "note"
+                ]
+              }
+            ]
+          }
+        }
       ]
     },
     "execution": {
@@ -481,6 +612,12 @@
         "runId": {
           "type": "string",
           "description": "Run ID from audit_url. The latest unsaved report is retained until a new run starts or the server exits."
+        },
+        "maxBytes": {
+          "type": "integer",
+          "minimum": 1024,
+          "maximum": 65536,
+          "description": "Optional byte budget for the evidence rows. Omitted rows are indicated by truncated."
         }
       },
       "additionalProperties": false,
@@ -556,6 +693,9 @@
         },
         "note": {
           "type": "string"
+        },
+        "truncated": {
+          "type": "boolean"
         }
       },
       "required": [

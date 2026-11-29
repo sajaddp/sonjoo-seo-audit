@@ -1,4 +1,4 @@
-use super::{fail, tool_error, tools, validate_args, Service};
+use super::{agent_call, agent_failure, fail, tool_error, tools, validate_args, Service};
 use anyhow::{bail, Result};
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -237,10 +237,16 @@ fn dispatch_call(
         return Ok(());
     }
     if let Err(err) = validate_args(name, &args) {
-        let known_tool = tools()
-            .as_array()
-            .is_some_and(|tools| tools.iter().any(|tool| tool["name"] == name));
-        let reply = if era == Era::Modern && known_tool {
+        let known_tool = super::tool_descriptors()
+            .iter()
+            .any(|tool| tool["name"] == name);
+        let reply = if agent_call(name, &args) {
+            response(
+                &id,
+                era,
+                super::failure(crate::errors::agent_error("invalid-arguments")),
+            )
+        } else if era == Era::Modern && known_tool {
             response(&id, era, fail("invalid-arguments", err.to_string(), None))
         } else {
             error(&id, -32602, err.to_string())
@@ -290,6 +296,11 @@ fn dispatch_call(
             )
         };
         if let Some(result) = result {
+            let result = if agent_call(&name, &args) {
+                agent_failure(result)
+            } else {
+                result
+            };
             let reply = response(&worker_id, era, result);
             let mut out = writer.lock().unwrap();
             if !cancelled.load(Ordering::SeqCst) && !caller.shutdown.load(Ordering::SeqCst) {
