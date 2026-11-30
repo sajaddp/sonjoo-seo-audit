@@ -804,7 +804,7 @@ export async function renderReport(main, route) {
   }
   main.removeAttribute('aria-busy');
   const context = {
-    ...payload, ...route, base, info,
+    ...payload, ...route, base,
     ruleMetadata: payload.ruleMetadata ?? {},
     categoryNames: new Map((info?.categories ?? []).map(({ id: categoryId, name }) => [categoryId, name])),
     justCompleted: consumeCompletion(),
@@ -920,8 +920,6 @@ export async function renderReport(main, route) {
     const anchor = event.target.closest('a[href^="#"]');
     if (anchor?.hash === location.hash) show(decodeHash(), true);
   });
-  const onHashChange = () => show(decodeHash(), true);
-  window.addEventListener('hashchange', onHashChange);
+  window.addEventListener('hashchange', () => show(decodeHash(), true));
   show(decodeHash(), Boolean(location.hash) && Boolean(reportSection(decodeHash())[0]));
-  return () => window.removeEventListener('hashchange', onHashChange);
 }

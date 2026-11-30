@@ -5,8 +5,6 @@ export async function api(path, options) {
   if (response.ok) return data;
   const error = new Error(data.error?.message ?? `Request failed (HTTP ${response.status}).`);
   error.status = response.status;
-  error.code = data.error?.code;
-  error.hint = data.error?.hint;
   error.details = data.error?.details;
   throw error;
 }
@@ -25,10 +23,7 @@ export function el(tag, attributes = {}, ...children) {
   for (const [name, value] of Object.entries(attributes ?? {})) {
     if (value == null || (value === false && !name.startsWith('aria-'))) continue;
     if (name.startsWith('on') && typeof value === 'function') element.addEventListener(name.slice(2).toLowerCase(), value);
-    else if (name === 'text') element.textContent = value;
-    else if (name === 'className') element.className = value;
     else if (name === 'dataset') Object.assign(element.dataset, value);
-    else if (name === 'htmlFor') element.htmlFor = value;
     else element.setAttribute(name, value === true && !name.startsWith('aria-') ? '' : value);
   }
   element.append(...children.flat(Infinity).filter((child) => child != null && child !== false));
@@ -51,17 +46,10 @@ const iconPaths = {
   sun: 'M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8z M12 2v2 M12 20v2 M2 12h2 M20 12h2 M5 5l1 1 M18 18l1 1 M19 5l-1 1 M6 18l-1 1',
   moon: 'M20 15a9 9 0 0 1-11-11 9 9 0 1 0 11 11z',
   arrow: 'M4 12h15 m-6-6 6 6-6 6',
-  upRight: 'M6 18 18 6 M8 6h10v10',
   chevron: 'm9 6 6 6-6 6',
   chevronDown: 'm6 9 6 6 6-6',
-  check: 'm5 12 4 4 10-10',
-  search: 'M10 17a7 7 0 1 0 0-14 7 7 0 0 0 0 14z m5-2 5 5',
-  link: 'm9 15 6-6 m-8 6-2 2c-4 4 1 9 5 5l4-4c2-2 1-4 0-5 m-1-2c-1-1-2-3 0-5l4-4c4-4 9 1 5 5l-2 2',
   download: 'M12 3v12 m-5-5 5 5 5-5 M4 17v4h16v-4',
   clock: 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20z M12 6v6l4 2',
-  alert: 'M12 3 2 21h20L12 3z M12 9v5 M12 17h.01',
-  chart: 'M3 3v18h18 M6 16l5-6 4 3 5-7',
-  refresh: 'M20 7v5h-5 M4 17v-5h5 M6 7a7 7 0 0 1 12-1l2 6 M4 12l2 6a7 7 0 0 0 12-1',
 };
 
 export function icon(name, size = 20) {

@@ -63,10 +63,6 @@ function errorPanel(title, error, retry) {
     el('button', { type: 'button', class: 'button', onClick: retry }, 'Try again'));
 }
 
-function heading(title, action) {
-  return el('div', { class: 'lib-panel-head' }, el('h2', {}, title), action);
-}
-
 function gridTable(label, labels, rows, className = '') {
   const heads = labels.map(([title, className]) => el('th', { scope: 'col', class: className || '' }, title));
   const body = rows.map((row) => el('tr', {}, ...row.map((cell, index) => el('td', { class: labels[index][1] || '' }, cell))));

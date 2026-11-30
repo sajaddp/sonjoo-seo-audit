@@ -122,9 +122,9 @@ async function initializeRoute() {
   let title = select('#topline-route').textContent;
   let tab = path;
   let render;
-  let context = { url: controller };
+  const context = { url: controller };
   if (path === '/' && !controller.search) {
-    render = async () => (await import('./home.js')).renderHome(main, context);
+    render = async () => (await import('./home.js')).renderHome(main);
   } else if (path === '/' || path === '/run') {
     title = 'New audit';
     tab = '/run';
@@ -143,8 +143,7 @@ async function initializeRoute() {
     const [, kind, id] = path.split('/');
     title = 'Audit report';
     tab = '/history';
-    context = { ...context, id, retained: kind === 'runs' };
-    render = async () => (await import('./report.js')).renderReport(main, context);
+    render = async () => (await import('./report.js')).renderReport(main, { id, retained: kind === 'runs' });
   }
   for (const link of document.querySelectorAll('.sidebar a')) {
     if (link.getAttribute('href') === tab && !link.classList.contains('wordmark')) {
