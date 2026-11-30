@@ -1276,7 +1276,7 @@ fn html_report(result: &Value) -> String {
         .encode(include_bytes!("../ui/fonts/dm-sans.woff2"));
     let mark = base64::engine::general_purpose::STANDARD
         .encode(include_bytes!("../ui/images/sonjoo-mark.png"));
-    let theme = include_str!("../ui/theme.css");
+    let theme = include_str!("../assets/report/theme.css");
     let name = crate::PRODUCT_NAME;
     let mut html = format!(
         r#"<!doctype html><html lang="en"><head><meta charset="utf-8">

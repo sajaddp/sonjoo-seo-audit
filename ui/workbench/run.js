@@ -1,0 +1,640 @@
+import { api, el, emptyState, formatDate, getInfo, pageHeader, reportHref, table } from './core.js';
+import { announceRun, subscribeRun } from './live.js';
+
+const MAX_BODY_BYTES = 2 * 1024 * 1024;
+const RETENTION_MS = 15 * 60 * 1000;
+const runIdPattern = /^\d{4}-\d{2}-\d{2}-[a-z0-9]{1,12}$/;
+const listSourcePattern = /^\/api\/(audits|runs)\/\d{4}-\d{2}-\d{2}-[a-z0-9]{1,12}$/;
+const modes = [
+  ['single', 'Single page', 'Audit a specific URL.'],
+  ['crawl', 'Website crawl', 'Discover linked pages.'],
+  ['list', 'URL list', 'Paste URLs or import CSV.'],
+];
+
+function normalizeAddress(value) {
+  value = value.trim();
+  if (!value || /^[/?#]|[\t\r\n\\]/u.test(value)) return '';
+  const explicit = /^[a-z][a-z\d+.-]*:\/\//i.test(value);
+  const authority = value.split(/[/?#]/, 1)[0];
+  if (!explicit && !authority.includes('.') && !authority.startsWith('[') && !/^localhost(?::\d+)?$/i.test(authority)) return '';
+  try {
+    const url = new URL(explicit ? value : `https://${value}`);
+    if (!['http:', 'https:'].includes(url.protocol) || !url.hostname || url.username || url.password) return '';
+    return url.href;
+  } catch {
+    return '';
+  }
+}
+
+function activityHref(id, openReport = false) {
+  if (!id) return '/activity';
+  const query = new URLSearchParams({ run: id });
+  if (openReport) query.set('open', 'report');
+  return `/activity?${query}`;
+}
+
+function rememberCompletedReport(run, path) {
+  if (run.source === 'schedule') return;
+  try { sessionStorage.setItem('sonjoo-completed-report', path); } catch { /* Optional display state. */ }
+}
+
+function setupHref(id) {
+  return id ? `/run?${new URLSearchParams({ resumeRun: id })}` : '/run';
+}
+
+function buttonLink(text, href, primary = false) {
+  return el('a', { class: primary ? 'button primary' : 'button', href }, text);
+}
+
+function labelInput(label, input, hint) {
+  const text = el('span', { class: 'label' }, label);
+  input.setAttribute('aria-label', label);
+  if (hint) input.setAttribute('aria-describedby', `${input.id}-hint`);
+  return el('label', { class: 'field run-field' }, text, input,
+    hint ? el('span', { class: 'run-hint', id: `${input.id}-hint` }, hint) : null);
+}
+
+function toggle(label, id, note) {
+  const input = el('input', { id, type: 'checkbox', 'aria-label': label, 'aria-describedby': note ? `${id}-hint` : null });
+  return {
+    input,
+    label: el('label', { class: 'run-toggle' }, input,
+      el('span', {}, el('strong', {}, label), note ? el('small', { id: `${id}-hint` }, note) : null)),
+  };
+}
+
+function rangeInput(id, min, max, initial = '') {
+  const input = el('input', { id, type: 'number', min, max, step: 1, inputmode: 'numeric' });
+  input.value = initial;
+  return input;
+}
+
+function disclosure(title, content) {
+  const detail = el('details', { class: 'run-disclosure' },
+    el('summary', {}, el('span', {}, title)),
+    el('div', { class: 'run-disclosure-body' }, content));
+  return detail;
+}
+
+function term(label, value) {
+  return el('div', {}, el('dt', {}, label), el('dd', {}, value));
+}
+
+function statusMessage(className, role) {
+  const element = el('div', { class: className, role, tabindex: '-1' });
+  element.hidden = true;
+  return element;
+}
+
+function setMessage(element, message, extra) {
+  element.hidden = !message;
+  element.replaceChildren();
+  if (message) element.append(el('p', {}, message));
+  if (extra) element.append(extra);
+}
+
+export function renderSetup(main, { url }) {
+  const query = url.searchParams;
+  const replayId = query.get('resumeRun');
+  const listSource = query.get('fromList');
+  const restoreRun = runIdPattern.test(replayId ?? '');
+  const restoreList = listSourcePattern.test(listSource ?? '');
+  const requestedMode = query.get('mode');
+  let mode = restoreList ? 'list' : modes.some(([id]) => id === requestedMode) ? requestedMode
+    : query.get('crawl') === 'false' ? 'single' : 'crawl';
+  let capabilities;
+  let wantsChromium = query.get('render') === 'true';
+  let findingInfo = true;
+  let restoring = restoreList || restoreRun;
+  let activeRun = null;
+  let starting = false;
+  let invalidInput;
+
+  const targetUrl = el('input', { id: 'audit-address', type: 'text', inputmode: 'url', autocomplete: 'url',
+    autocapitalize: 'none', spellcheck: 'false', placeholder: 'example.com', maxlength: 2048 });
+  targetUrl.value = query.get('url') ?? '';
+  if (restoreList || (restoreRun && !targetUrl.value)) targetUrl.placeholder = 'https://example.com';
+  const targetField = labelInput('Website URL', targetUrl, 'Enter a domain or the full address of a page.');
+  const textarea = el('textarea', { id: 'audit-urls', rows: 5, spellcheck: 'false',
+    placeholder: 'https://example.com/about\nhttps://example.com/pricing' });
+  const file = el('input', { id: 'audit-csv', type: 'file', accept: '.csv,text/csv' });
+  const removeFile = el('button', { type: 'button', class: 'button run-clear-file' }, 'Remove CSV');
+  const inputList = labelInput('URLs, one per line', textarea, 'Use full HTTP or HTTPS addresses. The result records invalid rows.');
+  const listFields = el('div', { class: 'run-list-fields' }, inputList,
+    el('div', { class: 'run-file-row' }, labelInput('Upload CSV', file, 'A column named URL can be used alongside other columns.'), removeFile));
+  const maxPages = rangeInput('audit-page-limit', 1, 1000, 10);
+  const step = (direction, label, sign) => el('button', { type: 'button', class: 'button',
+    'aria-label': label, onClick: (event) => {
+      if (event.currentTarget.getAttribute('aria-disabled') === 'true') return;
+      maxPages.stepUp(direction);
+      sync();
+    } }, sign);
+  const decrease = step(-1, 'Decrease page limit', '−');
+  const increase = step(1, 'Increase page limit', '+');
+  maxPages.setAttribute('aria-describedby', 'audit-page-limit-hint');
+  const limitField = el('div', { class: 'field run-field' },
+    el('label', { for: maxPages.id, class: 'label' }, 'Page limit'),
+    el('div', { class: 'run-limit-control' }, decrease, maxPages, increase),
+    el('span', { class: 'run-hint', id: 'audit-page-limit-hint' }, 'The crawl stops collecting pages at this limit.'));
+  const targetPanel = el('section', { class: 'panel run-panel run-target', 'aria-labelledby': 'audit-target-title' },
+    el('h2', { id: 'audit-target-title' }, 'Audit scope'),
+    el('fieldset', { class: 'run-modes' }, el('legend', { class: 'run-sr-only' }, 'Audit mode'),
+      ...modes.map(([id, name, description]) => {
+        const radio = el('input', { type: 'radio', name: 'audit-mode', value: id,
+          'aria-label': name, 'aria-describedby': `audit-mode-${id}-hint` });
+        radio.checked = mode === id;
+        return el('label', { class: 'run-mode' }, radio, el('strong', {}, name),
+          el('small', { id: `audit-mode-${id}-hint` }, description));
+      })),
+    targetField, listFields, limitField);
+
+  const chromium = toggle('Render with Chromium', 'audit-render', 'Include JavaScript-rendered content and browser measurements.');
+  const browserHelp = el('p', { class: 'run-hint', role: 'status' }, 'Checking Chromium availability…');
+  chromium.input.disabled = true;
+  const mobile = toggle('Mobile parity', 'audit-mobile', 'Compare the rendered mobile page with desktop.');
+  const interaction = toggle('Simulate interaction', 'audit-interaction', 'Collect interaction measurements for this page.');
+  mobile.input.checked = query.get('mobile') === 'true';
+  interaction.input.checked = query.get('simulateInteraction') === 'true';
+  const extras = el('div', { class: 'run-browser-options' }, mobile.label, interaction.label);
+  const question = el('input', { id: 'audit-question', type: 'text', maxlength: 500, placeholder: 'What is the return policy?' });
+  question.value = query.get('question') ?? '';
+  const questionSection = disclosure('Local answer check', labelInput('Question', question,
+    'Find supporting text in the entry page using local matching.'));
+  questionSection.open = Boolean(question.value);
+
+  const timeout = rangeInput('audit-timeout', 1000, 120000, 30000);
+  const concurrency = rangeInput('audit-concurrency', 1, 20, 3);
+  const maxDuration = rangeInput('audit-duration', 10, 3600);
+  const crawlControls = el('div', { class: 'run-crawl-fields' }, labelInput('Concurrent requests', concurrency),
+    labelInput('Crawl time limit (seconds)', maxDuration, 'Optional. Leave blank for the configured default.'));
+  const networkSection = disclosure('Fetch and crawl settings', el('div', { class: 'stack' },
+    labelInput('Request timeout (milliseconds)', timeout), crawlControls));
+  for (const [field, key] of [[concurrency, 'concurrency'], [timeout, 'timeout'], [maxDuration, 'maxDuration']]) {
+    if (query.has(key)) field.value = query.get(key);
+  }
+  const requestedLimit = Number(query.get('maxPages'));
+  if (Number.isInteger(requestedLimit) && requestedLimit >= 1 && requestedLimit <= 1000) maxPages.value = requestedLimit;
+  networkSection.open = ['timeout', 'concurrency', 'maxDuration'].some((key) => query.has(key));
+
+  const options = el('details', { class: 'panel run-panel run-options run-disclosure',
+    open: matchMedia('(min-width: 821px)').matches || questionSection.open || networkSection.open || wantsChromium },
+    el('summary', {}, el('span', {}, 'Checks and collection')),
+    el('div', { class: 'run-browser' }, chromium.label, browserHelp, extras), questionSection, networkSection);
+
+  const save = toggle('Save report to history', 'audit-save', 'Saved reports support comparisons and recurring crawls.');
+  save.input.checked = query.get('save') !== 'false';
+  const scopeSummary = el('span');
+  const collectionSummary = el('span');
+  const submit = el('button', { type: 'submit', class: 'button primary run-submit', id: 'run-audit' }, 'Run audit');
+  const fieldError = statusMessage('run-feedback run-error', 'alert');
+  fieldError.id = 'audit-input-error';
+  const infoError = statusMessage('run-feedback run-notice', 'status');
+  const restoreError = statusMessage('run-feedback run-notice', 'status');
+  const activeNotice = statusMessage('run-feedback run-notice', 'status');
+  const review = el('aside', { class: 'panel run-review', 'aria-labelledby': 'audit-review-title' },
+    el('h2', { id: 'audit-review-title' }, 'Run plan'),
+    el('dl', { class: 'run-plan' }, term('Scope', scopeSummary), term('Collection', collectionSummary), term('Rules', 'All categories')),
+    save.label, el('p', { class: 'run-temporary run-hint' }, 'An unsaved report stays available for up to 15 minutes or until another audit starts.'),
+    fieldError, submit);
+  const form = el('form', { class: 'run-setup', id: 'audit-setup' }, targetPanel, options, review);
+  form.noValidate = true;
+  main.append(pageHeader({ title: 'New audit', description: 'Set the scope and choose the evidence to collect.' }),
+    activeNotice, infoError, restoreError, form);
+
+  function sync() {
+    const listing = mode === 'list';
+    const crawling = mode !== 'single';
+    const fileSelected = listing && Boolean(file.files[0]);
+    const rendering = chromium.input.checked && !chromium.input.disabled;
+    targetField.hidden = listing;
+    listFields.hidden = !listing;
+    targetUrl.disabled = listing;
+    textarea.disabled = !listing || fileSelected || restoring;
+    file.disabled = !listing || restoring;
+    removeFile.hidden = !fileSelected;
+    limitField.hidden = mode !== 'crawl';
+    decrease.setAttribute('aria-disabled', String(maxPages.valueAsNumber <= Number(maxPages.min)));
+    increase.setAttribute('aria-disabled', String(maxPages.valueAsNumber >= Number(maxPages.max)));
+    crawlControls.hidden = !crawling;
+    mobile.label.hidden = crawling || capabilities?.mobileParity !== true;
+    interaction.label.hidden = crawling || capabilities?.simulateInteraction !== true;
+    extras.hidden = !rendering || (mobile.label.hidden && interaction.label.hidden);
+    const lines = textarea.value.split(/\r?\n/).filter((line) => line.trim()).length;
+    scopeSummary.textContent = listing ? (fileSelected ? 'URLs from CSV' : lines ? `${lines} URL ${lines === 1 ? 'entry' : 'entries'}` : 'URL list')
+      : mode === 'single' ? 'One page' : `Up to ${maxPages.value || '—'} pages`;
+    collectionSummary.textContent = rendering ? 'Chromium rendering' : 'HTTP responses';
+    review.querySelector('.run-temporary').hidden = save.input.checked;
+    submit.disabled = starting || restoring || Boolean(activeRun) || (findingInfo && wantsChromium);
+    submit.textContent = starting ? 'Starting…' : 'Run audit';
+  }
+
+  function showError(message, input) {
+    if (invalidInput) {
+      invalidInput.removeAttribute('aria-invalid');
+      const descriptions = (invalidInput.getAttribute('aria-describedby') ?? '').split(/\s+/).filter((id) => id && id !== fieldError.id);
+      if (descriptions.length) invalidInput.setAttribute('aria-describedby', descriptions.join(' '));
+      else invalidInput.removeAttribute('aria-describedby');
+    }
+    invalidInput = input;
+    const adjacent = input?.closest('.run-field, .run-toggle');
+    (adjacent ?? submit).before(fieldError);
+    setMessage(fieldError, message);
+    if (!message) return;
+    if (input) {
+      for (let section = input.closest('details'); section; section = section.parentElement.closest('details')) {
+        section.open = true;
+      }
+      input.setAttribute('aria-invalid', 'true');
+      input.setAttribute('aria-describedby', [input.getAttribute('aria-describedby'), fieldError.id].filter(Boolean).join(' '));
+      input.focus();
+    } else fieldError.focus();
+  }
+
+  function fieldIssue(field, name, required) {
+    if (!required && field.value === '' && !field.validity.badInput) return null;
+    const value = field.valueAsNumber;
+    if (Number.isInteger(value) && value >= Number(field.min) && value <= Number(field.max)) return null;
+    return `${name} must be a whole number between ${field.min} and ${field.max}.`;
+  }
+
+  removeFile.addEventListener('click', () => {
+    file.value = '';
+    sync();
+    textarea.focus();
+  });
+  form.addEventListener('change', (event) => {
+    if (event.target.name === 'audit-mode') mode = event.target.value;
+    sync();
+  });
+  form.addEventListener('input', () => {
+    if (!fieldError.hidden) showError('');
+    sync();
+  });
+
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    if (submit.disabled) return;
+    showError('');
+    const listMode = mode === 'list';
+    const upload = listMode ? file.files[0] : null;
+    const normalized = listMode ? '' : normalizeAddress(targetUrl.value);
+    if (!listMode && (!normalized || normalized.length > 2048)) {
+      showError('Enter an HTTP or HTTPS address of up to 2,048 characters.', targetUrl);
+      return;
+    }
+    if (listMode && !upload && !textarea.value.trim()) {
+      showError('Paste at least one URL or upload a CSV.', textarea);
+      return;
+    }
+    if (upload?.size > MAX_BODY_BYTES) {
+      showError('Choose a CSV smaller than 2 MiB.', file);
+      return;
+    }
+    const numericInputs = [[timeout, 'Request timeout', false]];
+    if (mode === 'crawl') numericInputs.push([maxPages, 'Page limit', true]);
+    if (mode !== 'single') numericInputs.push([concurrency, 'Concurrent requests', false], [maxDuration, 'Crawl time limit', false]);
+    for (const [input, label, required] of numericInputs) {
+      const issue = fieldIssue(input, label, required);
+      if (issue) {
+        showError(issue, input);
+        return;
+      }
+    }
+    starting = true;
+    sync();
+    const measureCwv = !chromium.input.disabled && chromium.input.checked;
+    const settings = { crawl: mode !== 'single', measureCwv, save: save.input.checked,
+      timeout: timeout.valueAsNumber || 30000 };
+    if (question.value.trim()) settings.question = question.value.trim();
+    if (mode === 'crawl') settings.maxPages = maxPages.valueAsNumber;
+    if (settings.crawl) {
+      settings.concurrency = concurrency.valueAsNumber || 3;
+      if (maxDuration.value) settings.maxDuration = maxDuration.valueAsNumber;
+    } else if (measureCwv) {
+      if (!mobile.label.hidden) settings.mobile = mobile.input.checked;
+      if (!interaction.label.hidden) settings.simulateInteraction = interaction.input.checked;
+    }
+    try {
+      if (listMode) {
+        settings.urlList = upload ? await upload.text() : textarea.value;
+        settings.listFormat = upload ? 'csv' : 'text';
+      } else settings.url = normalized;
+      const body = JSON.stringify(settings);
+      if (new TextEncoder().encode(body).length > MAX_BODY_BYTES) {
+        showError('Use a smaller URL list. The request must fit within 2 MiB.', upload ? file : textarea);
+        return;
+      }
+      const { runId, run } = await api('/api/runs', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body });
+      if (run) announceRun(run);
+      location.assign(activityHref(runId, true));
+    } catch (failure) {
+      if (failure.status === 409 && failure.details?.currentRun?.runId) {
+        showError('An audit is already running. View it in Activity before starting another audit.');
+        setMessage(activeNotice, 'An audit is already running.',
+          buttonLink('View activity', activityHref(failure.details.currentRun.runId)));
+        return;
+      }
+      const invalid = failure.details?.invalidRows ?? [];
+      const samples = invalid.slice(0, 3).map((row) => `Row ${row.row}: ${row.reason ?? row.value}`).join(' ');
+      showError([failure.message, samples].filter(Boolean).join(' '), invalid.length ? (upload ? file : textarea) : null);
+    } finally {
+      starting = false;
+      sync();
+    }
+  });
+
+  function updateActive(run) {
+    const next = run?.status === 'running' ? run : null;
+    if (next?.runId === activeRun?.runId) return;
+    activeRun = next;
+    setMessage(activeNotice, next ? `Audit running on ${next.url ?? 'the current target'}.` : '',
+      next ? buttonLink('View activity', activityHref(next.runId)) : null);
+    sync();
+  }
+  subscribeRun(updateActive);
+
+  function fillFromRun(run) {
+    const args = run.args ?? {};
+    mode = args.seedUrls?.length ? 'list' : args.crawl ? 'crawl' : 'single';
+    form.querySelector(`input[name="audit-mode"][value="${mode}"]`).checked = true;
+    targetUrl.value = args.url ?? run.url ?? '';
+    textarea.value = args.seedUrls?.join('\n') ?? '';
+    maxPages.value = args.maxPages ?? 10;
+    concurrency.value = args.concurrency ?? 3;
+    timeout.value = args.timeout ?? 30000;
+    maxDuration.value = args.maxDuration ?? '';
+    question.value = args.question ?? '';
+    questionSection.open = Boolean(question.value);
+    mobile.input.checked = args.mobile === true;
+    interaction.input.checked = args.simulateInteraction === true;
+    save.input.checked = args.save !== false;
+    wantsChromium = args.measureCwv === true;
+  }
+
+  async function loadOptions() {
+    findingInfo = true;
+    sync();
+    try {
+      const info = await getInfo();
+      capabilities = info.capabilities ?? {};
+      chromium.input.disabled = capabilities.browserRender !== true;
+      chromium.input.checked = !chromium.input.disabled && wantsChromium;
+      browserHelp.hidden = !chromium.input.disabled;
+      browserHelp.textContent = 'Chromium is unavailable. HTTP checks are ready to run.';
+      setMessage(infoError, wantsChromium && chromium.input.disabled ? 'Chromium rendering is unavailable.' : '');
+    } catch {
+      browserHelp.textContent = 'Chromium availability could not be determined.';
+      const retry = el('button', { type: 'button', class: 'button' }, 'Retry loading settings');
+      retry.addEventListener('click', () => { retry.disabled = true; loadOptions(); });
+      setMessage(infoError, 'Chromium settings could not be loaded. HTTP checks are available.', retry);
+    } finally {
+      findingInfo = false;
+      sync();
+    }
+  }
+
+  sync();
+  if (restoring) {
+    const restore = restoreRun ? api(`/api/runs/${encodeURIComponent(replayId)}`).then(fillFromRun)
+      : api(`${listSource}/crawl?limit=1`).then(({ scope }) => {
+        if (!Array.isArray(scope?.seeds)) throw new Error('The previous URL list could not be restored.');
+        textarea.value = scope.seeds.join('\n');
+      });
+    restore.catch(() => setMessage(restoreError, 'The previous scope could not be restored. Enter the target again.')).finally(() => {
+      restoring = false;
+      loadOptions();
+    });
+  } else loadOptions();
+}
+
+function displayProgress(run) {
+  if (run.activity) return run.activity;
+  if (run.phase === 'crawling') {
+    if (run.crawlEvent?.event === 'waiting') {
+      const seconds = Math.ceil((run.crawlEvent.waitMs ?? 0) / 1000);
+      return `Waiting ${seconds}s before retrying HTTP ${run.crawlEvent.status}.`;
+    }
+    return 'Collecting URLs and fetching pages…';
+  }
+  return run.pages?.total ? `Checked ${run.pages.completed ?? 0} of ${run.pages.total} pages.` : 'Preparing audit checks…';
+}
+
+const terminal = {
+  complete: ['Audit complete', 'Report ready'],
+  cancelled: ['Audit cancelled', 'Cancelled'],
+  error: ['Audit failed', 'Failed'],
+};
+
+export function renderActivity(main, { url }) {
+  const requestedId = url.searchParams.get('run');
+  const byId = runIdPattern.test(requestedId ?? '');
+  const openOnCompletion = byId && url.searchParams.get('open') === 'report';
+  let openingReport = false;
+  let run = null;
+  let checking = false;
+  let expired = false;
+  let expiry;
+  let cancellation = false;
+  let identity = '';
+  let latestChecks = '';
+  let stateRevision = 0;
+
+  const heading = el('h2', { id: 'activity-heading', tabindex: '-1' });
+  const tag = el('span', { class: 'pill activity-tag' });
+  const address = el('p', { class: 'activity-url' });
+  const message = el('p', { class: 'activity-message', role: 'status', tabindex: '-1' }, 'Loading audit activity…');
+  const currentPage = el('p', { class: 'run-hint activity-page' });
+  const meter = el('progress', { class: 'activity-meter', 'aria-label': 'Pages checked' });
+  const phaseTrail = el('ol', { class: 'activity-phases', 'aria-label': 'Audit stages' });
+  const targetValue = el('span');
+  const seenValue = el('span');
+  const checkedValue = el('span');
+  const startValue = el('span');
+  const endValue = el('span');
+  const detailPanel = el('aside', { class: 'panel activity-facts', 'aria-labelledby': 'activity-facts-title' },
+    el('h2', { id: 'activity-facts-title' }, 'Run details'),
+    el('dl', { class: 'run-plan' }, term('Source', targetValue), term('Discovered URLs', seenValue), term('Pages checked', checkedValue),
+      term('Started', startValue), term('Finished', endValue)));
+  const checksContent = el('div', { class: 'activity-results' });
+  const checks = el('section', { class: 'panel run-panel activity-checks', 'aria-labelledby': 'activity-checks-title' },
+    el('h2', { id: 'activity-checks-title' }, 'Recent checks'), checksContent);
+  const feedback = statusMessage('run-feedback run-error', 'alert');
+  const openReport = buttonLink('Open report', '/', true);
+  const reopen = buttonLink('Reopen audit setup', '/run');
+  const cancel = el('button', { type: 'button', class: 'button danger' }, 'Cancel audit');
+  const activityCard = el('section', { class: 'panel run-panel activity-card', 'aria-labelledby': 'activity-heading' },
+    el('header', {}, heading, tag), address, phaseTrail, message, meter, currentPage, feedback,
+    el('div', { class: 'activity-actions' }, openReport, reopen, cancel));
+  const activity = el('div', { class: 'activity-grid' }, activityCard, detailPanel, checks);
+  activity.hidden = true;
+  const statePanel = el('div', { class: 'activity-empty', role: 'status' }, 'Loading audit activity…');
+  main.append(pageHeader({ title: 'Activity', description: 'Track the current audit and open its results.' }),
+    statePanel, activity);
+
+  function renderEmpty(title, explanation, action = buttonLink('Start a new audit', '/run', true)) {
+    const recoverFocus = statePanel.contains(document.activeElement);
+    activity.hidden = true;
+    statePanel.hidden = false;
+    statePanel.replaceChildren(emptyState(title, explanation, action));
+    if (recoverFocus) {
+      const stateHeading = statePanel.querySelector('h2');
+      stateHeading.tabIndex = -1;
+      stateHeading.focus();
+    }
+  }
+
+  function displayRun(next) {
+    if (!next?.runId) return;
+    const recoverFocus = statePanel.contains(document.activeElement);
+    const previous = run;
+    run = next;
+    const active = run.status === 'running';
+    const done = run.status === 'complete';
+    const name = active ? ['Audit in progress', 'Live'] : done && expired ? ['Audit complete', 'Report expired']
+      : (terminal[run.status] ?? ['Audit activity', run.status]);
+    const messageText = active ? (cancellation ? 'Cancelling audit…' : displayProgress(run))
+      : expired ? 'The temporary report is no longer available.'
+      : run.error?.message ?? (done ? (run.auditId ? 'The report is saved in audit history.'
+        : 'The temporary report is available for up to 15 minutes.')
+      : 'You can reopen the setup to run another audit.');
+    activity.hidden = false;
+    statePanel.hidden = true;
+    activity.dataset.runStatus = run.status;
+    if (heading.textContent !== name[0]) heading.textContent = name[0];
+    if (tag.textContent !== name[1]) tag.textContent = name[1];
+    if (address.textContent !== (run.url ?? '')) address.textContent = run.url ?? '';
+    if (message.textContent !== messageText) message.textContent = messageText;
+    if (recoverFocus) heading.focus();
+
+    const phases = run.args?.crawl ? ['Collect pages', 'Run checks', 'Report'] : ['Run checks', 'Report'];
+    const trail = [run.runId, run.phase, run.status].join('|');
+    if (identity !== trail) {
+      identity = trail;
+      const phaseIndex = done ? phases.length - 1 : run.phase === 'crawling' ? 0 : phases.length - 2;
+      phaseTrail.replaceChildren(...phases.map((label, index) => {
+        const item = el('li', {}, label);
+        if ((active || done) && index === phaseIndex) item.setAttribute('aria-current', 'step');
+        if ((active || done) && index < phaseIndex) item.dataset.finished = 'true';
+        return item;
+      }));
+    }
+    const currentUrl = active ? (run.phase === 'crawling' ? run.crawl?.currentUrl : run.pages?.currentUrl) : '';
+    currentPage.textContent = currentUrl || '';
+    currentPage.hidden = !currentUrl;
+    meter.hidden = !active || run.phase !== 'auditing' || !(run.pages?.total > 0);
+    if (!meter.hidden) {
+      meter.max = run.pages.total;
+      meter.value = run.pages.completed ?? 0;
+    }
+    targetValue.textContent = run.source === 'schedule' ? 'Scheduled crawl' : 'Manual audit';
+    seenValue.textContent = run.crawl?.discovered ?? '—';
+    checkedValue.textContent = run.pages?.completed ?? '—';
+    startValue.textContent = run.startedAt ? formatDate(run.startedAt) : '—';
+    endValue.textContent = run.finishedAt ? formatDate(run.finishedAt) : '—';
+    reopen.hidden = active;
+    reopen.href = setupHref(run.runId);
+    openReport.hidden = !done || expired;
+    if (done) openReport.href = reportHref(run.auditId ?? run.runId, !run.auditId);
+    const losingCancel = document.activeElement === cancel && !active;
+    cancel.hidden = !active;
+    if (!active) {
+      cancellation = false;
+      setMessage(feedback, '');
+      if (losingCancel) reopen.focus();
+    } else if (previous?.runId !== run.runId) setMessage(feedback, '');
+    cancel.disabled = cancellation || run.activity?.startsWith('Cancelling');
+    cancel.textContent = cancel.disabled ? 'Cancelling…' : 'Cancel audit';
+
+    const recent = run.recentRules?.slice(-10).reverse() ?? [];
+    const snapshot = JSON.stringify(recent);
+    checks.hidden = !recent.length;
+    if (recent.length && snapshot !== latestChecks) {
+      latestChecks = snapshot;
+      const outcomes = { fail: 'Failed', warn: 'Warning', pass: 'Passed', 'not-measured': 'Not measured' };
+      checksContent.replaceChildren(table(['Check', 'Outcome', 'Observation'], recent.map((record) => [
+        record.ruleName ?? record.ruleId,
+        el('span', { class: 'pill activity-check-status', 'data-outcome': record.status }, outcomes[record.status] ?? record.status),
+        record.message ?? '—',
+      ]), { label: 'Recent rule results' }));
+    }
+  }
+
+  function consume(next) {
+    if (byId && next?.runId !== requestedId) {
+      if (next && run?.runId === requestedId && next.runId !== requestedId && run.status === 'complete' && !run.auditId) {
+        expired = true;
+        displayRun(run);
+      }
+      return;
+    }
+    if (!next?.runId) {
+      if (!run && !byId) renderEmpty('No audit running', 'Start an audit to follow its progress here.',
+        el('div', { class: 'row' }, buttonLink('New audit', '/run', true), buttonLink('View reports', '/history')));
+      return;
+    }
+    if (run?.runId === next.runId && run.status !== 'running' && next.status === 'running') return;
+    if (run?.runId !== next.runId && run?.startedAt > next.startedAt) return;
+    stateRevision++;
+    if (run?.runId !== next.runId || next.auditId) expired = false;
+    clearTimeout(expiry);
+    if (next.status === 'complete' && !next.auditId && next.finishedAt) {
+      const remaining = RETENTION_MS - (Date.now() - Date.parse(next.finishedAt));
+      if (Number.isFinite(remaining)) {
+        if (remaining <= 0) expired = true;
+        else expiry = setTimeout(() => { expired = true; displayRun(run); }, remaining);
+      }
+    }
+    if (openOnCompletion && next.status === 'complete' && !expired) {
+      if (!openingReport) {
+        openingReport = true;
+        const path = reportHref(next.auditId ?? next.runId, !next.auditId);
+        rememberCompletedReport(next, path);
+        location.replace(path);
+      }
+      return;
+    }
+    displayRun(next);
+  }
+
+  async function fetchActivity() {
+    if (checking) return;
+    checking = true;
+    const requestedRevision = stateRevision;
+    try {
+      const current = byId ? await api(`/api/runs/${encodeURIComponent(requestedId)}`) : (await api('/api/runs/current')).run;
+      if (requestedRevision === stateRevision) consume(current);
+    } catch (error) {
+      if (requestedRevision !== stateRevision) return;
+      if (!run) {
+        if (error.status === 404) renderEmpty('Audit no longer available', 'Open the saved report in Reports or start a new audit.');
+        else renderEmpty('Could not load activity', error.message,
+          el('button', { type: 'button', class: 'button', onClick: fetchActivity }, 'Retry loading activity'));
+      } else setMessage(feedback, error.message);
+    } finally { checking = false; }
+  }
+
+  openReport.addEventListener('click', () => {
+    if (run) rememberCompletedReport(run, new URL(openReport.href).pathname);
+  });
+  cancel.addEventListener('click', async () => {
+    if (cancellation || run?.status !== 'running') return;
+    cancellation = true;
+    message.focus();
+    displayRun(run);
+    try {
+      await api('/api/runs/current', { method: 'DELETE' });
+    } catch (error) {
+      cancellation = false;
+      displayRun(run);
+      setMessage(feedback, error.message);
+      feedback.focus();
+    }
+  });
+
+  if (requestedId && !byId) {
+    renderEmpty('Invalid audit link', 'Open Activity to see the current or most recent audit.');
+    return;
+  }
+  subscribeRun(consume);
+  fetchActivity();
+}

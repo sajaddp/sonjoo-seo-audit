@@ -3,15 +3,15 @@ title: Dashboard, scoring and report exports
 description: Use the Sonjoo local dashboard, interpret weighted audit scores and coverage, inspect prioritized findings, and export reports.
 ---
 
-Sonjoo’s browser dashboard combines audit setup, progress, findings and report downloads. Report data also remains available through the CLI, HTTP API and MCP where those interfaces expose the relevant operation.
+Sonjoo opens **Overview** with recent reports, score history, audit activity, and upcoming scheduled crawls. Open **Sites** for your domain portfolio, **Reports** for saved audits, or **Schedules** for recurring crawls. Report data is also available through the CLI, HTTP API, and MCP.
 
 ## Start and monitor a dashboard audit
 
-Open Sonjoo from the desktop launcher or run `sonjoo serve`. On **New audit**, choose **Website** for a page or linked-page crawl. Choose **URL list** to paste URLs or import a CSV. The scope strip shows the mode, page budget and whether the report will be saved. The dashboard defaults to a linked-page crawl of up to ten pages and saves the result unless you turn off **Save to history**.
+Open Sonjoo from the desktop launcher or run `sonjoo serve`. On **New audit**, choose **Single page**, **Website crawl**, or **URL list**. You can paste a list or import a CSV. The **Run plan** shows the scope, collection method, and rules. The default website crawl collects up to ten pages and saves the result unless you turn off **Save report to history**.
 
-Use **Advanced settings** to adjust timeout, crawl duration and concurrency. Rendering settings appear when Sonjoo detects a supported browser. The optional **Local answer check (AEO)** accepts a question for the entry page. Run progress shows the current stage and a **Cancel audit** control. **Audit again** reopens the setup from an eligible report, including the seeds when a URL list was retained, so you can review its settings before repeating the work. [Crawl modes and options](../crawling/) · [Install and open the dashboard](../../start/install/#open-the-dashboard)
+**Fetch and crawl settings** includes timeout, crawl duration, and concurrency. Rendering settings appear when Sonjoo detects a supported browser. **Local answer check** accepts a question for the entry page. Follow progress or cancel a run in **Activity**. The report opens when an audit you started from **New audit** finishes. **Audit again** restores recorded settings and retained URL-list seeds for review. [Crawl modes and options](../crawling/) · [Install and open the dashboard](../../start/install/#open-the-dashboard)
 
-The dashboard uses the default web browser and needs JavaScript. Sonjoo offers system, light and dark themes. Use the CLI for a terminal-only workflow or `sonjoo serve --no-open` to start the service without opening a tab. The **Donate** page displays the supported wallet addresses. Any voluntary transfer takes place in your own wallet. [Interface and package choices](../privacy-installation/) · [Support guide](https://github.com/sajaddp/sonjoo-seo-audit/blob/main/SUPPORT.md)
+The dashboard uses the default web browser and needs JavaScript. Sonjoo offers system, light and dark themes. Use the CLI for a terminal-only workflow or `sonjoo serve --no-open` to start the service without opening a tab. **Support Sonjoo** displays the supported wallet addresses. Any voluntary transfer takes place in your own wallet. [Interface and package choices](../privacy-installation/) · [Support guide](https://github.com/sajaddp/sonjoo-seo-audit/blob/main/SUPPORT.md)
 
 ## Understand scores and score caps
 
@@ -25,7 +25,7 @@ Page coverage relates measured pages to the crawl's attempted set, which can inc
 
 ## Prioritize and investigate findings
 
-Start with the **Fix queue**. It groups scored failures and warnings by rule and orders them by severity, affected URLs and then estimated points. The points estimate describes the uncapped score. Use it to triage the audit, then revisit the actual URLs before deciding what to fix.
+Start with **Start with these fixes** in the report overview or open the full **Fix queue**. The queue groups scored failures and warnings by rule and orders them by severity, affected URLs and then estimated points. The points estimate describes the uncapped score. Open the finding from a queue item to verify the evidence on the affected URLs.
 
 Expand a Fix queue item and choose **Copy developer brief** to hand off one issue. The brief contains the rule ID, status, estimated points, suggested fix, and available per-URL issue evidence from the saved or retained report. If clipboard access fails, select the displayed text manually. In an offline HTML report, open **Developer briefs** to read the briefs included in that export.
 

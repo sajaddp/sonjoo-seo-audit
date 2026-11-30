@@ -1,0 +1,110 @@
+.overview-counts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin: 0 0 22px;
+  padding: 3px 8px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+}
+.overview-counts > div { padding: 11px 16px; }
+.overview-counts > div + div { border-inline-start: 1px solid var(--line); }
+.overview-counts dt { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: .85rem; font-weight: 680; }
+.overview-counts dt svg { color: var(--accent); }
+.overview-counts dd { margin: 3px 0 0; font: 730 1.8rem/1.15 var(--display); font-variant-numeric: tabular-nums; }
+.overview-board { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(235px, 1fr); align-items: stretch; gap: 18px; }
+.health-panel {
+  display: grid;
+  grid-template-columns: minmax(0, .66fr) minmax(0, 1fr);
+  align-items: center;
+  min-width: 0;
+  min-height: 275px;
+  gap: 19px;
+  padding: 23px;
+  overflow: clip;
+  border-radius: 13px;
+  background: var(--navy);
+  color: var(--navy-ink);
+}
+.health-panel a { color: var(--blue-on-navy); }
+.health-panel :focus-visible { outline-color: var(--blue-on-navy); }
+.health-panel .health-action { border-color: var(--navy-line); color: var(--navy-ink); background: var(--navy-panel); }
+.health-panel .health-action:hover { background: var(--navy-hover); }
+.health-domain { display: block; margin-block-start: 9px; font-size: .92rem; font-weight: 680; overflow-wrap: anywhere; }
+.health-score { margin-block-start: 10px; white-space: nowrap; }
+.health-score strong { font: 760 3.65rem/.97 var(--display); letter-spacing: -.035em; font-variant-numeric: tabular-nums; }
+.health-score span { color: var(--navy-muted); font-weight: 650; }
+.health-date { margin-block: 7px 15px; color: var(--navy-muted); font-size: .85rem; }
+.health-chart { margin: 0; min-width: 0; }
+.health-chart svg { display: block; width: 100%; }
+.health-chart figcaption, .chart-dates, .health-chart-note { color: var(--navy-muted); font-size: .8rem; }
+.health-chart figcaption { margin-block-end: 7px; }
+.health-chart-note { margin-block-start: 5px; }
+.chart-dates { display: flex; justify-content: space-between; padding-inline: 8%; }
+.plot-label { fill: var(--navy-muted); font: 12px "DM Sans", system-ui, sans-serif; }
+.plot-rule { stroke: var(--navy-line); stroke-width: 1; }
+.plot-point { fill: var(--blue-on-navy); stroke: var(--navy); stroke-width: 1; }
+.health-empty { grid-column: 1 / -1; max-width: 550px; }
+.health-empty .empty-icon { display: inline-grid; place-items: center; width: 45px; height: 45px; margin-block-end: 13px; border-radius: 9px; background: var(--navy-panel); color: var(--blue-on-navy); }
+.health-empty h2 { font-size: 1.8rem; }
+.health-empty p { margin-block: 8px 13px; color: var(--navy-muted); }
+.health-first-form { display: flex; align-items: end; gap: 8px; margin-block-end: 10px; }
+.health-first-form label { flex: 1; max-width: 290px; color: var(--navy-ink); font-size: .85rem; }
+.health-first-form label input { width: 100%; }
+.health-first-form button:not(.icon-button) { border-color: var(--gold); color: var(--navy); background: var(--gold); }
+.health-first-form button:not(.icon-button):hover { background: var(--gold-hover); }
+.inline-action { display: inline-flex; align-items: center; gap: 6px; min-height: 34px; font-size: .86rem; font-weight: 670; }
+.overview-mobile-action { display: none; }
+.overview-operations { display: grid; grid-template-rows: auto 1fr 1fr; overflow: clip; }
+.overview-operations > header, .overview-reports > header { padding: 15px 19px; }
+.overview-operations section { padding: 13px 19px; border-block-start: 1px solid var(--line); }
+.overview-operations h3 { margin-block-end: 7px; }
+.overview-operational { display: grid; gap: 3px; justify-items: start; font-size: .87rem; overflow-wrap: anywhere; }
+.overview-operational .strong { font-weight: 680; }
+.overview-reports { margin-block-start: 22px; overflow: clip; }
+.overview-reports > header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 7px 12px; }
+.overview-reports table th:first-child { width: 50%; }
+.overview-reports tbody tr:focus-within, .overview-reports tbody tr:hover { background: var(--subtle); }
+.overview-origin { display: block; margin-block-start: 4px; font-size: .75rem; }
+.overview-compact-date { display: none; }
+.overview-result { color: var(--accent); white-space: nowrap; }
+.overview-feedback { padding: 14px; }
+.overview-feedback p { margin-block-end: 8px; }
+
+@media (max-width: 1080px) {
+  .overview-board { grid-template-columns: minmax(0, 1fr); }
+  .overview-operations { grid-template-rows: auto 1fr; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .overview-operations header { grid-column: 1 / -1; }
+  .overview-operations section + section { border-inline-start: 1px solid var(--line); }
+}
+@media (max-width: 760px) {
+  .overview-mobile-action { display: flex; }
+}
+@media (max-width: 520px) {
+  .overview-counts { margin-block-end: 15px; padding-inline: 0; }
+  .overview-counts > div { padding: 8px; }
+  .overview-counts dt { align-items: start; gap: 3px; font-size: .73rem; }
+  .overview-counts dt svg { display: none; }
+  .overview-counts dd { font-size: 1.45rem; }
+  .health-panel { min-height: 0; grid-template-columns: minmax(0, 1fr); padding: 18px; }
+  .health-score strong { font-size: 3rem; }
+  .health-first-form { flex-wrap: wrap; }
+  .health-first-form label { flex-basis: 100%; }
+  .overview-operations { display: block; }
+  .overview-operations section + section { border-inline-start: 0; }
+  .overview-reports table { table-layout: fixed; }
+  .overview-reports :is(th, td):first-child { width: auto; overflow-wrap: anywhere; }
+  .overview-reports :is(th, td):nth-child(2) { display: none; }
+  .overview-reports :is(th, td):nth-child(3) { width: 3.25rem; text-align: end; }
+  .overview-reports :is(th, td):nth-child(4) { width: 5rem; text-align: end; }
+  .overview-compact-date { display: block; margin-block-start: 4px; }
+}
+
+.support-intro { max-width: 66ch; margin-block-end: 23px; color: var(--muted); }
+.support-intro p + p { margin-block-start: 8px; }
+.donation-methods { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 15px; align-items: start; }
+.wallet { padding: 18px; }
+.wallet h2 { margin-block-end: 6px; }
+.wallet-address { padding: 10px 12px; border-radius: 6px; background: var(--subtle); overflow-wrap: anywhere; }
+.wallet details summary { min-height: 36px; font-weight: 650; }
+@media (max-width: 860px) { .donation-methods { grid-template-columns: minmax(0, 1fr); } }

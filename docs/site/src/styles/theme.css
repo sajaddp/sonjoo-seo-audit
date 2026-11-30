@@ -1,4 +1,20 @@
-@import '../../../../ui/theme.css';
+:root {
+  --color-accent-soft: light-dark(#e0edfc,#253e58);
+  --color-accent: light-dark(#185ba4,#94caff);
+  --color-accent-hover: light-dark(#10467e,#b6dcff);
+  --color-ink: light-dark(#172d44,#eaf2fb);
+  --color-muted: light-dark(#495e73,#afc1d4);
+  --color-control-line: light-dark(#73869a,#7992ab);
+  --color-line: light-dark(#d3dee9,#364c63);
+  --color-soft: light-dark(#edf2f7,#202f43);
+  --color-canvas: light-dark(#f3f6fa,#111c2a);
+  --color-surface: light-dark(#fff,#162335);
+  --color-night-muted: #c1d4e6;
+  --color-warn-bg: light-dark(#fff0d6,#473623);
+  --color-warn-line: light-dark(#e7cc9d,#947649);
+  --color-gold: #f3c171;
+  --color-night: #142e49;
+}
 
 @font-face {
   font-family: 'DM Sans';

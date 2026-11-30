@@ -1,0 +1,187 @@
+import { el, getInfo, icon, pageHeader } from './core.js';
+import { subscribeRun } from './live.js';
+
+const select = (query) => document.querySelector(query);
+const main = select('#route-content');
+const controller = new URL(location.href);
+
+function initializeShell() {
+  for (const element of document.querySelectorAll('[data-icon]')) element.append(icon(element.dataset.icon, 18));
+
+  select('.skip-link').addEventListener('click', (event) => {
+    event.preventDefault();
+    main.focus({ preventScroll: true });
+    main.scrollIntoView({ block: 'start' });
+  });
+
+  const menu = select('.menu-button');
+  const closeMenu = select('.sidebar-close');
+  const shade = select('.nav-shade');
+  const sidebar = select('#sidebar');
+  const content = select('.workarea');
+  const phone = matchMedia('(max-width: 760px)');
+  const setMenu = (open, restore = true) => {
+    if (open && !phone.matches) return;
+    document.body.classList.toggle('nav-open', open);
+    menu.setAttribute('aria-expanded', String(open));
+    shade.hidden = !open;
+    content.inert = open;
+    select('.skip-link').inert = open;
+    if (open) closeMenu.focus();
+    else if (restore && phone.matches) menu.focus();
+  };
+  menu.hidden = false;
+  closeMenu.hidden = false;
+  menu.addEventListener('click', () => setMenu(true));
+  closeMenu.addEventListener('click', () => setMenu(false));
+  shade.addEventListener('click', () => setMenu(false));
+  sidebar.addEventListener('keydown', (event) => {
+    if (!document.body.classList.contains('nav-open')) return;
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      setMenu(false);
+    }
+    if (event.key === 'Tab') {
+      const links = [...sidebar.querySelectorAll('a, button')];
+      const first = links[0];
+      const last = links.at(-1);
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    }
+  });
+  phone.addEventListener('change', () => {
+    if (phone.matches) return;
+    const wasOpen = document.body.classList.contains('nav-open');
+    setMenu(false, false);
+    if (wasOpen) (sidebar.querySelector('[aria-current]') ?? sidebar.querySelector('.wordmark')).focus();
+  });
+
+  const appearance = select('.appearance');
+  const trigger = appearance.querySelector('summary');
+  function applyTheme(value) {
+    const preference = ['light', 'dark'].includes(value) ? value : 'system';
+    if (preference === 'system') delete document.documentElement.dataset.theme;
+    else document.documentElement.dataset.theme = preference;
+    appearance.querySelector(`input[value="${preference}"]`).checked = true;
+    trigger.replaceChildren(icon({ light: 'sun', dark: 'moon', system: 'system' }[preference], 19));
+    trigger.setAttribute('aria-label', `Color theme: ${preference[0].toUpperCase()}${preference.slice(1)}`);
+  }
+  function dismissTheme(focus = false) {
+    appearance.open = false;
+    if (focus) trigger.focus();
+  }
+  applyTheme(document.documentElement.dataset.theme);
+  appearance.hidden = false;
+  appearance.addEventListener('change', (event) => {
+    const { value } = event.target;
+    applyTheme(value);
+    try { localStorage.setItem('sonjoo-theme', value); } catch { /* The preference still applies to this page. */ }
+  });
+  appearance.addEventListener('click', (event) => {
+    if (!event.detail) return;
+    const option = event.target.closest('label')?.control;
+    if (!option) return;
+    if (event.target !== option) {
+      event.preventDefault();
+      option.click();
+    }
+    dismissTheme(true);
+  });
+  appearance.addEventListener('keydown', (event) => {
+    if (appearance.open && event.key === 'Escape') dismissTheme(true);
+  });
+  document.addEventListener('click', (event) => { if (!appearance.contains(event.target)) dismissTheme(); });
+  appearance.addEventListener('focusout', (event) => {
+    if (event.relatedTarget && !appearance.contains(event.relatedTarget)) dismissTheme();
+  });
+  window.addEventListener('storage', (event) => { if (event.key === 'sonjoo-theme' || event.key === null) applyTheme(event.newValue); });
+
+  getInfo().then(({ version }) => {
+    if (!version) return;
+    const badge = select('#app-version');
+    badge.textContent = `v${version}`;
+    badge.hidden = false;
+  }).catch(() => {});
+  subscribeRun((run) => {
+    const link = select('.topline-live');
+    link.hidden = run?.status !== 'running';
+    if (!link.hidden) {
+      link.href = `/activity?${new URLSearchParams({ run: run.runId })}`;
+      select('#topline-live-label').textContent = run.source === 'schedule' ? 'Scheduled crawl running' : 'Audit running';
+    }
+  });
+}
+
+async function initializeRoute() {
+  const path = controller.pathname;
+  let title = select('#topline-route').textContent;
+  let tab = path;
+  let render;
+  let context = { url: controller };
+  if (path === '/' && !controller.search) {
+    render = async () => (await import('./home.js')).renderHome(main, context);
+  } else if (path === '/' || path === '/run') {
+    title = 'New audit';
+    tab = '/run';
+    render = async () => (await import('./run.js')).renderSetup(main, context);
+  } else if (path === '/activity') {
+    render = async () => (await import('./run.js')).renderActivity(main, context);
+  } else if (path === '/sites') {
+    render = async () => (await import('./library.js')).renderSites(main, context);
+  } else if (path === '/history') {
+    render = async () => (await import('./library.js')).renderLibrary(main, context);
+  } else if (path === '/schedules') {
+    render = async () => (await import('./library.js')).renderSchedules(main, context);
+  } else if (path === '/donate') {
+    wireWallets();
+  } else if (path !== '/license') {
+    const [, kind, id] = path.split('/');
+    title = 'Audit report';
+    tab = '/history';
+    context = { ...context, id, retained: kind === 'runs' };
+    render = async () => (await import('./report.js')).renderReport(main, context);
+  }
+  for (const link of document.querySelectorAll('.sidebar a')) {
+    if (link.getAttribute('href') === tab && !link.classList.contains('wordmark')) {
+      link.setAttribute('aria-current', tab === path ? 'page' : 'location');
+    }
+  }
+  select('#topline-route').textContent = title;
+  document.title = `${title} · Sonjoo`;
+  if (render) {
+    main.querySelector('.route-loading')?.remove();
+    await render();
+  }
+}
+
+function wireWallets() {
+  for (const button of main.querySelectorAll('[data-copy-address]')) {
+    button.hidden = false;
+    const wallet = document.getElementById(button.dataset.copyAddress);
+    const message = button.closest('section').querySelector('[role="status"]');
+    button.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(wallet.textContent);
+        message.textContent = 'Address copied.';
+      } catch {
+        const range = document.createRange();
+        range.selectNodeContents(wallet);
+        const selection = getSelection();
+        selection.removeAllRanges();
+        selection.addRange(range);
+        message.textContent = 'Address selected. Use your device’s copy command.';
+      }
+    });
+  }
+}
+
+initializeShell();
+initializeRoute().catch((error) => {
+  main.replaceChildren(pageHeader({ title: 'Could not open this page', description: error.message,
+    actions: el('a', { class: 'button', href: controller.href }, 'Try again') }));
+});

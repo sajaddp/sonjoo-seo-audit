@@ -976,18 +976,55 @@ async fn dispatch(State(app): State<App>, req: Request) -> Response {
     }
     secured(response)
 }
-fn license_page(source: &str) -> String {
+fn workbench_page(title: &str, content: &str) -> String {
+    include_str!("../ui/workbench/index.html")
+        .replace("{{title}}", &crate::reports::xml(title))
+        .replace("{{content}}", content)
+}
+
+fn license_content(source: &str) -> String {
     use std::fmt::Write as _;
-    let mut body = String::new();
     let mut blocks = source.trim().split("\n\n");
     let title = crate::reports::xml(blocks.next().unwrap_or("License"));
+    let mut body = format!("<article class=\"legal-copy\"><h1>{title}</h1>");
     for block in blocks {
         let _ = write!(body, "<p>{}</p>", crate::reports::xml(block));
     }
-    include_str!("../ui/document.html")
-        .replace("{{title}}", &title)
-        .replace("{{heading}}", &title)
-        .replace("{{content}}", &body)
+    body.push_str("</article>");
+    body
+}
+
+fn workbench_asset(path: &str) -> Option<(&'static [u8], &'static str)> {
+    const CSS: &str = "text/css; charset=utf-8";
+    const JS: &str = "text/javascript; charset=utf-8";
+    Some(match path {
+        "/workbench/base.css" => (include_bytes!("../ui/workbench/base.css"), CSS),
+        "/workbench/home.css" => (include_bytes!("../ui/workbench/home.css"), CSS),
+        "/workbench/run.css" => (include_bytes!("../ui/workbench/run.css"), CSS),
+        "/workbench/library.css" => (include_bytes!("../ui/workbench/library.css"), CSS),
+        "/workbench/report.css" => (include_bytes!("../ui/workbench/report.css"), CSS),
+        "/workbench/investigate.css" => (include_bytes!("../ui/workbench/investigate.css"), CSS),
+        "/workbench/appearance.js" => (include_bytes!("../ui/workbench/appearance.js"), JS),
+        "/workbench/app.js" => (include_bytes!("../ui/workbench/app.js"), JS),
+        "/workbench/core.js" => (include_bytes!("../ui/workbench/core.js"), JS),
+        "/workbench/home.js" => (include_bytes!("../ui/workbench/home.js"), JS),
+        "/workbench/live.js" => (include_bytes!("../ui/workbench/live.js"), JS),
+        "/workbench/run.js" => (include_bytes!("../ui/workbench/run.js"), JS),
+        "/workbench/library.js" => (include_bytes!("../ui/workbench/library.js"), JS),
+        "/workbench/report.js" => (include_bytes!("../ui/workbench/report.js"), JS),
+        "/workbench/investigate.js" => (include_bytes!("../ui/workbench/investigate.js"), JS),
+        "/dm-sans.woff2" => (include_bytes!("../ui/fonts/dm-sans.woff2"), "font/woff2"),
+        "/bricolage-grotesque.woff2" => (
+            include_bytes!("../ui/fonts/bricolage-grotesque.woff2"),
+            "font/woff2",
+        ),
+        "/workbench/sonjoo-whiteboard.png" => (
+            include_bytes!("../ui/workbench/sonjoo-whiteboard.png"),
+            "image/png",
+        ),
+        "/images/sonjoo-mark.png" => (include_bytes!("../ui/images/sonjoo-mark.png"), "image/png"),
+        _ => return None,
+    })
 }
 
 async fn dispatch_inner(app: App, req: Request) -> Response {
@@ -1520,115 +1557,6 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
             "Static assets require GET or HEAD",
         );
     }
-    let dashboard_route = path.split('/').collect::<Vec<_>>();
-    let (content, mime, is_page): (&[u8], _, _) = match path.as_str() {
-        "/ui.css" => (
-            concat!(
-                include_str!("../ui/theme.css"),
-                "\n",
-                include_str!("../ui/ui.css")
-            )
-            .as_bytes(),
-            "text/css; charset=utf-8",
-            false,
-        ),
-        "/report.css" => (
-            include_bytes!("../ui/report.css"),
-            "text/css; charset=utf-8",
-            false,
-        ),
-        "/workspace.css" => (
-            include_bytes!("../ui/workspace.css"),
-            "text/css; charset=utf-8",
-            false,
-        ),
-        "/theme.js" => (
-            include_bytes!("../ui/theme.js"),
-            "text/javascript; charset=utf-8",
-            false,
-        ),
-        "/ui.js" => (
-            include_bytes!("../ui/ui.js"),
-            "text/javascript; charset=utf-8",
-            false,
-        ),
-        "/explorer.js" => (
-            include_bytes!("../ui/explorer.js"),
-            "text/javascript; charset=utf-8",
-            false,
-        ),
-        "/support.js" => (
-            include_bytes!("../ui/support.js"),
-            "text/javascript; charset=utf-8",
-            false,
-        ),
-        "/dm-sans.woff2" => (
-            include_bytes!("../ui/fonts/dm-sans.woff2"),
-            "font/woff2",
-            false,
-        ),
-        "/bricolage-grotesque.woff2" => (
-            include_bytes!("../ui/fonts/bricolage-grotesque.woff2"),
-            "font/woff2",
-            false,
-        ),
-        "/images/history-whiteboard.webp" => (
-            include_bytes!("../ui/images/history-whiteboard.webp"),
-            "image/webp",
-            false,
-        ),
-        "/images/support-whiteboard.webp" => (
-            include_bytes!("../ui/images/support-whiteboard.webp"),
-            "image/webp",
-            false,
-        ),
-        "/images/sonjoo-mark.png" => (
-            include_bytes!("../ui/images/sonjoo-mark.png"),
-            "image/png",
-            false,
-        ),
-        "/images/github-mark.svg" => (
-            include_bytes!("../ui/images/github-mark.svg"),
-            "image/svg+xml",
-            false,
-        ),
-        "/images/theme-icons.svg" => (
-            include_bytes!("../ui/images/theme-icons.svg"),
-            "image/svg+xml",
-            false,
-        ),
-        "/images/crawl-whiteboard.webp" => (
-            include_bytes!("../ui/images/crawl-whiteboard.webp"),
-            "image/webp",
-            false,
-        ),
-        "/license" => (
-            include_bytes!("../LICENSE"),
-            "text/plain; charset=utf-8",
-            false,
-        ),
-        "/donate" => (
-            include_bytes!("../ui/support.html"),
-            "text/html; charset=utf-8",
-            true,
-        ),
-        "/" | "/run" | "/history" => (
-            include_bytes!("../ui/index.html"),
-            "text/html; charset=utf-8",
-            true,
-        ),
-        _ if dashboard_route.len() == 3
-            && matches!(dashboard_route[1], "audits" | "runs")
-            && valid_id(dashboard_route[2]) =>
-        {
-            (
-                include_bytes!("../ui/index.html"),
-                "text/html; charset=utf-8",
-                true,
-            )
-        }
-        _ => return StatusCode::NOT_FOUND.into_response(),
-    };
     let is_license = path == "/license";
     let read_document = is_license
         && field(&query, "format") != Some("text")
@@ -1637,35 +1565,60 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
             .get(header::ACCEPT)
             .and_then(|h| h.to_str().ok())
             .is_some_and(|accept| accept.split(',').any(|entry| entry.trim() == "text/html"));
-    let mut r = Response::new(if method == "HEAD" {
-        Body::empty()
-    } else if read_document {
-        Body::from(license_page(include_str!("../LICENSE")))
-    } else if path == "/donate" {
-        Body::from(
-            std::str::from_utf8(content)
-                .expect("embedded donation page is UTF-8")
+    let page_title = match path.as_str() {
+        "/" => Some("Overview"),
+        "/run" => Some("New audit"),
+        "/sites" => Some("Sites"),
+        "/history" => Some("Reports"),
+        "/schedules" => Some("Schedules"),
+        "/activity" => Some("Activity"),
+        "/donate" => Some("Support Sonjoo"),
+        "/license" if read_document => Some("MIT License"),
+        _ => {
+            let mut segments = path.trim_start_matches('/').split('/');
+            match (segments.next(), segments.next(), segments.next()) {
+                (Some("audits" | "runs"), Some(id), None) if valid_id(id) => Some("Audit report"),
+                _ => None,
+            }
+        }
+    };
+    let (body, mime) = if let Some(title) = page_title {
+        let content = match path.as_str() {
+            "/license" => license_content(include_str!("../LICENSE")),
+            "/donate" => include_str!("../ui/workbench/donate.html")
                 .replace("{{donation_wallet}}", crate::donation::RECIPIENT)
                 .replace("{{bitcoin_wallet}}", crate::donation::BITCOIN_RECIPIENT)
                 .replace("{{usdt_contract}}", crate::donation::USDT_CONTRACT),
+            _ => "<p class=\"route-loading\" role=\"status\">Loading workspace…</p>".into(),
+        };
+        (
+            Body::from(workbench_page(title, &content)),
+            "text/html; charset=utf-8",
         )
+    } else if is_license {
+        (
+            Body::from(&include_bytes!("../LICENSE")[..]),
+            "text/plain; charset=utf-8",
+        )
+    } else if let Some((content, mime)) = workbench_asset(&path) {
+        (Body::from(content), mime)
     } else {
-        Body::from(content)
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let mut r = Response::new(if method == "HEAD" {
+        Body::empty()
+    } else {
+        body
     });
     if is_license {
         r.headers_mut()
             .insert(header::VARY, HeaderValue::from_static("Accept"));
     }
-    let mime = if read_document {
-        "text/html; charset=utf-8"
-    } else {
-        mime
-    };
     r.headers_mut()
         .insert(header::CONTENT_TYPE, HeaderValue::from_static(mime));
     r.headers_mut()
         .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
-    if is_page || read_document {
+    if page_title.is_some() {
         r.headers_mut().insert(
             header::SET_COOKIE,
             HeaderValue::from_str(&format!(

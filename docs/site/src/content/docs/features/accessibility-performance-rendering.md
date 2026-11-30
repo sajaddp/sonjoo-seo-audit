@@ -7,7 +7,7 @@ Sonjoo runs HTML and response checks in a standard audit. Enable Chromium to obs
 
 ## Enable Chromium and choose a profile
 
-In **New audit**, turn on **Render with Chromium** when the dashboard detects a browser. For a single-page audit, **Advanced settings** also offers **Mobile parity** and **Simulate interaction**. In the CLI, check browser availability with `sonjoo self doctor` and select the browser options for the audit.
+In **New audit**, turn on **Render with Chromium** when the dashboard detects a browser. For a rendered single-page audit, **Checks and collection** also offers **Mobile parity** and **Simulate interaction**. In the CLI, check browser availability with `sonjoo self doctor` and select the browser options for the audit.
 
 ~~~sh
 sonjoo self doctor

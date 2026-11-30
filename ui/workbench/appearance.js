@@ -1,0 +1,6 @@
+try {
+  const savedTheme = localStorage.getItem('sonjoo-theme');
+  if (savedTheme === 'light' || savedTheme === 'dark') document.documentElement.dataset.theme = savedTheme;
+} catch {
+  // The system preference remains available without browser storage.
+}

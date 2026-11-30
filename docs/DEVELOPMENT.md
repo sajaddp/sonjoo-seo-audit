@@ -1,16 +1,10 @@
 # Sonjoo development
 
-Sonjoo embeds the dashboard files from `ui/`. Edit them directly and restart
-`cargo run --locked -- serve` to try changes.
-
-The dashboard and offline HTML report share the palette in
-`ui/theme.tailwind.css`. After changing the palette or Tailwind classes in
-the HTML templates, regenerate `ui/theme.css` from the repository root
-and include the generated file with the change. Rust embeds it at compile time.
-
-```sh
-npx --yes @tailwindcss/cli@4.3.5 -i ui/theme.tailwind.css -o ui/theme.css --minify
-```
+Sonjoo embeds the dashboard shell, native browser modules, and styles from
+`ui/workbench/`. Restart `cargo run --locked -- serve` after editing an embedded
+file. The shared dashboard palette is in `ui/workbench/base.css`. The offline
+HTML export embeds `assets/report/theme.css` so downloaded reports can open
+without the application running.
 
 Run the Rust checks:
 
