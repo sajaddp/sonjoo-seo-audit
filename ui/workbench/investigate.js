@@ -637,10 +637,11 @@ function createComparison(context, crawl) {
   const more = button('Load more reports', loadArchive, { hidden: true });
   const listStatus = el('p', { class: 'investigation-result-status', role: 'status' });
   const defaultFeedback = el('div', { class: 'investigation-default-feedback' });
+  const comparisonStatus = el('p', { class: 'sr-only', role: 'status' });
   const output = el('div', { id: outputId, class: 'investigation-comparison-output' });
   const content = el('div', { class: 'investigation-stack' },
     el('div', { class: 'investigation-baseline-controls' }, el('div', { class: 'investigation-picker' }, selectField, more),
-      listStatus, defaultFeedback), output);
+      listStatus, defaultFeedback), comparisonStatus, output);
   const root = crawl
     ? disclosure('Compare crawls', content, { id: 'crawl-comparison' })
     : el('div', { class: 'investigation-audit-comparison' }, content);
@@ -691,6 +692,7 @@ function createComparison(context, crawl) {
 
   function showResult(data) {
     output.replaceChildren(crawl ? crawlComparison(data, select.value) : auditComparison(data));
+    comparisonStatus.textContent = crawl ? 'Crawl comparison ready.' : 'Audit comparison ready.';
   }
 
   async function loadSelected() {
@@ -699,11 +701,13 @@ function createComparison(context, crawl) {
     const active = document.activeElement;
     output.replaceChildren();
     if (!against) {
+      comparisonStatus.textContent = '';
       output.removeAttribute('aria-busy');
       return;
     }
-    const status = el('p', { role: 'status', class: 'investigation-result-status' }, 'Running comparison…');
-    output.append(status);
+    comparisonStatus.textContent = 'Running comparison…';
+    output.append(el('p', { class: 'investigation-result-status', 'aria-hidden': 'true' },
+      comparisonStatus.textContent));
     output.setAttribute('aria-busy', 'true');
     try {
       const data = await api(`${context.base}/${kind}?${new URLSearchParams({ against })}`);
@@ -712,6 +716,7 @@ function createComparison(context, crawl) {
       if (active?.dataset.comparisonRetry) updateFocus(active, select);
     } catch (error) {
       if (request !== comparisonRequest) return;
+      comparisonStatus.textContent = '';
       const retry = button('Retry comparison', loadSelected, { dataset: { comparisonRetry: 'true' } });
       output.replaceChildren(el('p', { role: 'alert', class: 'investigation-notice investigation-problem' }, error.message), retry);
       if (active?.dataset.comparisonRetry) updateFocus(active, retry);
@@ -723,8 +728,9 @@ function createComparison(context, crawl) {
   async function loadDefault() {
     if (crawl) return;
     const active = document.activeElement;
-    defaultFeedback.replaceChildren(
-      el('p', { role: 'status', class: 'investigation-result-status' }, 'Finding the preceding audit for this domain…'));
+    comparisonStatus.textContent = 'Finding the preceding audit for this domain…';
+    defaultFeedback.replaceChildren(el('p', { class: 'investigation-result-status', 'aria-hidden': 'true' },
+      comparisonStatus.textContent));
     try {
       const data = await api(`${context.base}/compare`);
       if (!data.previous || selectedByUser) return;
@@ -735,9 +741,11 @@ function createComparison(context, crawl) {
     } catch (error) {
       if (selectedByUser) return;
       if (error.status === 404 && error.message === 'No earlier audit of this domain') {
-        defaultFeedback.replaceChildren(el('p', { class: 'investigation-result-status' },
-          'No earlier audit for this domain. Choose a baseline from your saved reports.'));
+        comparisonStatus.textContent = 'No earlier audit for this domain. Choose a baseline from your saved reports.';
+        defaultFeedback.replaceChildren(el('p', { class: 'investigation-result-status', 'aria-hidden': 'true' },
+          comparisonStatus.textContent));
       } else {
+        comparisonStatus.textContent = '';
         const retry = button('Retry finding previous audit', loadDefault);
         defaultFeedback.replaceChildren(
           el('p', { role: 'alert', class: 'investigation-notice investigation-problem' }, error.message), retry);
@@ -763,6 +771,6 @@ function createComparison(context, crawl) {
 
 export async function renderComparison(host, context) {
   const compare = createComparison(context, false);
-  host.replaceChildren(heading('Compare audits', 'Review score movement and find the rules that changed.'), compare.root);
+  host.replaceChildren(heading('Compare audits', 'Compare scores and see which rules changed.'), compare.root);
   await compare.start();
 }

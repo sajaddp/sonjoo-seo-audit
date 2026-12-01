@@ -388,18 +388,26 @@ function evidencePages(context, entry) {
   let retryOffset = 0;
   let serial = 0;
   const size = 10;
-  const pages = el('ul', { class: 'report-page-results' });
+  const pages = el('ul', { class: 'report-page-results', tabindex: '-1', 'aria-label': 'Page evidence' });
   const status = el('p', { class: 'muted report-inline-status', role: 'status' });
   const controls = el('div', { class: 'row report-pagination' });
   controls.hidden = true;
-  const previous = button('Previous pages', () => load(Math.max(0, offset - size)));
-  const next = button('Next pages', () => load(offset + size));
+  const previous = loadButton('Previous pages', () => Math.max(0, offset - size));
+  const next = loadButton('Next pages', () => offset + size);
   controls.append(previous, next);
-  const review = button('Load page-level evidence', () => load(retryOffset));
+  const review = loadButton('Load page-level evidence', () => retryOffset);
+  const loadButtons = [review, previous, next];
+  const heading = el('h4', { tabindex: '-1' }, 'Pages checked by this rule');
   const affected = el('input', { type: 'checkbox' });
   const affectedLabel = el('label', { class: 'report-check' }, affected, 'Issues only');
   if (!['fail', 'warn'].includes(entry.status)) affectedLabel.hidden = true;
   affected.addEventListener('change', () => load(0));
+
+  function loadButton(label, pageOffset) {
+    return button(label, (event) => {
+      if (!event.currentTarget.hasAttribute('aria-disabled')) load(pageOffset());
+    });
+  }
 
   function renderPages(results) {
     pages.replaceChildren();
@@ -416,14 +424,13 @@ function evidencePages(context, entry) {
   async function load(start) {
     const request = ++serial;
     status.textContent = 'Loading page evidence…';
-    review.disabled = true;
-    previous.disabled = true;
-    next.disabled = true;
+    for (const control of loadButtons) control.setAttribute('aria-disabled', 'true');
     const query = new URLSearchParams({ limit: size, offset: start });
     if (affected.checked) query.set('status', 'issues');
     try {
       const data = await api(`${context.base}/rules/${encodeURIComponent(entry.id)}/pages?${query}`);
       if (request !== serial) return;
+      const moveFocus = loadButtons.includes(document.activeElement);
       offset = start;
       renderPages(data.pages ?? []);
       const total = data.total ?? 0;
@@ -433,6 +440,7 @@ function evidencePages(context, entry) {
       next.disabled = end >= total;
       controls.hidden = total <= size;
       review.hidden = true;
+      if (moveFocus) (pages.childElementCount ? pages : heading).focus();
     } catch (error) {
       if (request !== serial) return;
       status.textContent = error.message || 'Could not load page evidence.';
@@ -440,7 +448,9 @@ function evidencePages(context, entry) {
       review.hidden = false;
       retryOffset = start;
     } finally {
-      if (request === serial) review.disabled = false;
+      if (request === serial) {
+        for (const control of loadButtons) control.removeAttribute('aria-disabled');
+      }
     }
   }
 
@@ -449,7 +459,7 @@ function evidencePages(context, entry) {
   renderPages(samples);
   if (samples.length) status.textContent = samples.length < (row.totalPages ?? samples.length)
     ? `${samples.length} example ${samples.length === 1 ? 'page' : 'pages'}` : 'Page results';
-  wrapper.append(el('h4', {}, 'Pages checked by this rule'), el('div', { class: 'row' }, review, affectedLabel),
+  wrapper.append(heading, el('div', { class: 'row' }, review, affectedLabel),
     status, pages, controls);
   return wrapper;
 }

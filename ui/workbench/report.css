@@ -726,6 +726,7 @@
 
 .report-recommendation p {
   margin-block-start: 4px;
+  text-wrap: pretty;
 }
 
 #fix-queue .report-workbench:not([data-has-entries]) {

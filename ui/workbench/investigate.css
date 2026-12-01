@@ -7,6 +7,7 @@
 }
 
 .investigation-heading { margin-block-end: 2px; }
+.investigation-heading > p { text-wrap: pretty; }
 .investigation-comparison-output:empty,
 .investigation-default-feedback:empty,
 .investigation-result-status:empty { display: none; }

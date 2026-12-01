@@ -145,6 +145,12 @@ try {
   await main.locator('#fix-queue a[href="#fix-schema-present"]').click();
   await main.getByRole('heading', { name: 'Structured data presence', exact: true }).waitFor();
   await main.getByText('Add JSON-LD to each affected page', { exact: false }).waitFor();
+  const pageEvidence = main.locator('#fix-queue .report-evidence-pages');
+  await pageEvidence.getByRole('button', { name: 'Load page-level evidence' }).press('Enter');
+  const evidenceList = pageEvidence.getByRole('list', { name: 'Page evidence' });
+  await page.waitForFunction(() => document.activeElement?.matches('#fix-queue .report-page-results'));
+  await page.keyboard.press('Tab');
+  assert(await evidenceList.getByRole('link').first().evaluate((link) => document.activeElement === link));
   await main.getByRole('button', { name: 'Copy developer brief' }).waitFor();
   await main.getByRole('button', { name: 'Copy developer brief' }).click();
   const copy = main.getByRole('button', { name: 'Copy developer brief', disabled: false });
@@ -217,6 +223,8 @@ try {
   await page.waitForFunction((id) => document.getElementById('audit-against')?.value === id, comparisonId);
   await main.getByText('Audit scope differs. Use matching scope and settings to verify changes.').waitFor();
   await main.getByText('Not comparable', { exact: true }).waitFor();
+  const comparisonStatus = main.locator('#audit-comparison .sr-only[role="status"]');
+  await comparisonStatus.getByText('Audit comparison ready.', { exact: true }).waitFor();
   const categoryScores = main.getByRole('region', { name: 'Category score changes' });
   const differences = await categoryScores.locator('tbody td:last-child').allTextContents();
   assert(differences.length && differences.every((difference) => difference === '—'));
@@ -225,9 +233,15 @@ try {
   await main.getByRole('button', { name: 'Retry loading reports', exact: true }).click();
   assert.equal(await compare.inputValue(), comparisonId);
   await page.unroute('**/api/audits?*', archive);
+  await compare.focus();
+  await compare.selectOption(first.split('/').at(-1));
+  await comparisonStatus.getByText('Audit comparison ready.', { exact: true }).waitFor();
+  assert(await compare.evaluate((select) => document.activeElement === select));
   await page.goto(`${base}${newer}#crawl-comparison`);
   await main.getByRole('combobox', { name: 'Baseline crawl' }).selectOption(comparisonId);
   await main.locator('#crawl-changes').getByText(/Added URLs/, { exact: false }).first().waitFor();
+  await main.locator('#crawl-comparison .sr-only[role="status"]')
+    .getByText('Crawl comparison ready.', { exact: true }).waitFor();
 
   const temporary = await audit({ website: fixture('/answers'), save: false, question: 'What is the return window?' });
   await main.getByText(/30 days from delivery/).first().waitFor();
