@@ -37,7 +37,9 @@ Path parameters begin with `:`. Substitute a URL-encoded value when making a req
 | `GET` | `/api/domains/:domain/trend` | Read the domain's score history in chronological order. |
 | `GET` | `/api/profiles` | List named crawl profiles. Use `url` to select one exact website origin. |
 | `POST` | `/api/profiles` | Create a named crawl profile. |
-| `GET`, `PATCH`, `DELETE` | `/api/profiles/:id` | Read, update or remove a saved profile. |
+| `GET` | `/api/profiles/:id` | Read a saved crawl profile. |
+| `PATCH` | `/api/profiles/:id` | Update a saved crawl profile. |
+| `DELETE` | `/api/profiles/:id` | Remove a saved crawl profile. |
 | `GET` | `/api/schedules` | List local crawl schedules and recent outcomes. |
 | `POST` | `/api/schedules` | Schedule from a saved completed website report. Send `auditId` and `intervalHours` of `24` or `168`. Returns `201` with `{ "created": true }`. |
 | `PATCH` | `/api/schedules/:scheduleId` | Update `enabled`, `intervalHours` or the crawl profile binding. |
