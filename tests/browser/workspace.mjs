@@ -178,15 +178,17 @@ try {
   const inventory = main.getByRole('region', { name: 'Crawl URL inventory' });
   await inventory.waitFor();
   await main.getByRole('button', { name: 'Next URLs' }).click();
-  await main.getByText('Page 2 of 2').waitFor();
+  await page.waitForFunction(() => document.getElementById('crawl-page-number')?.value === '2');
   await main.getByRole('button', { name: 'Previous URLs' }).click();
-  await main.getByText('Page 1 of 2').waitFor();
+  await page.waitForFunction(() => document.getElementById('crawl-page-number')?.value === '1');
+  await main.getByRole('button', { name: 'Filter URLs', exact: true }).click();
   await main.getByLabel('HTTP status', { exact: true }).fill('404');
   await main.getByLabel('Path contains', { exact: true }).fill('/inventory');
   await main.getByRole('button', { name: 'Apply filters' }).click();
   const missing = fixture('/inventory/missing');
   const crawlRow = inventory.locator(`a[data-crawl-url="${missing}"]`);
   await crawlRow.waitFor();
+  await main.locator('#crawl-exports summary').click();
   const rowsCsv = await page.request.get(base + await main.getByRole('link', { name: 'URL rows CSV' }).getAttribute('href'));
   assert(rowsCsv.ok());
   assert.match(rowsCsv.headers()['content-type'], /^text\/csv/);
@@ -344,7 +346,11 @@ try {
   await compactTable('.lib-sites-table');
   assert(await main.getByRole('link', { name: `New audit for ${domain}`, exact: true }).isVisible());
   await page.goto(`${base}${newer}#crawl-explorer`);
-  await compactTable('#crawl-table');
+  const crawlTable = main.locator('#crawl-table');
+  await crawlTable.waitFor();
+  assert(await crawlTable.evaluate((table) =>
+    document.documentElement.scrollWidth <= innerWidth && table.parentElement.clientWidth <= innerWidth),
+  'The page inventory contains horizontal scrolling inside the table');
   await page.goto(`${base}${newer}#finding-unavailable-in-fixture`);
   await main.getByText('This finding is unavailable in this report. Choose a rule below.').waitFor();
   await page.goto(`${base}${newer}#report-findings`);

@@ -22,6 +22,14 @@ Crawl views aggregate results by rule and include a bounded `samplePages` array.
 
 Check `result.completionState`, `result.coverage`, and `result.ruleCoverage` before drawing conclusions. A complete run can contain partial measurement, warnings, or failed rules. If saving fails, the run can complete with a retained report and a `save-failed` status in `state.error.code`. The result view provides its own measurement coverage.
 
+## Query the page inventory
+
+Use `GET /api/audits/:id/crawl` for saved reports or `GET /api/runs/:runId/crawl` for retained results. Rows include URL, status and indexability alongside captured evidence such as title, meta description, headings, link counts and available lab timings. Read a single URL and its links with the `url` parameter.
+
+Use `q` for a case-insensitive substring search across URL, title, meta description, first H1, canonical, and final URL. Combine search with `statusClass`, `canonicalState`, `measurement`, `titleState`, `descriptionState`, `h1State`, `contentType`, `maxDepth`, `minInlinks`, or the existing [crawl filters](../reference/#routes). `statusClass` uses the initial HTTP response. Metadata state filters accept `present`, `missing`, and `unmeasured`. New row fields may be null or absent when the evidence is unavailable. The robots column reports observed unscoped and Googlebot-scoped directives.
+
+For example, `?q=products&statusClass=2xx&titleState=missing&sort=url&order=asc&limit=50&offset=0` finds successful product URLs whose titles were checked and missing. `sort` uses a row field and `order` accepts `asc` or `desc`. Unavailable sort values come last, with the URL breaking ties. `limit` defaults to 25 and accepts up to 200 rows per request. Use `export=inventory` with the same search, filters, and sort to download the whole matching set as CSV.
+
 ## Retain, export, and compare
 
 API audits save by default. Use `save: false` for a temporary result. The current or most recent result can be retrieved for up to 15 minutes or until another run starts. Use the saved audit ID when an integration needs a durable result.

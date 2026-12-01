@@ -281,11 +281,7 @@ fn discovery_base(document: &Html, url: &Url) -> Url {
         .unwrap_or_else(|| url.clone())
 }
 
-fn discovery_links(
-    document: &Html,
-    document_url: Url,
-    base: Url,
-) -> impl Iterator<Item = (Url, ElementRef<'_>)> + '_ {
+fn discovery_links(document: &Html, base: Url) -> impl Iterator<Item = (Url, ElementRef<'_>)> + '_ {
     static ANCHORS: std::sync::LazyLock<Selector> =
         std::sync::LazyLock::new(|| Selector::parse("a[href]").unwrap());
     document.select(&ANCHORS).filter_map(move |link| {
@@ -294,8 +290,7 @@ fn discovery_links(
             return None;
         }
         let url = base.join(href).ok()?;
-        (matches!(url.scheme(), "http" | "https") && url.host_str() == document_url.host_str())
-            .then_some((url, link))
+        matches!(url.scheme(), "http" | "https").then_some((url, link))
     })
 }
 
@@ -488,7 +483,17 @@ impl Context {
     fn raw_discovery_elements(&self) -> impl Iterator<Item = (Url, ElementRef<'_>)> + '_ {
         let url = self.document_url().into_owned();
         let base = discovery_base(&self.document, &url);
-        discovery_links(&self.document, url, base)
+        discovery_links(&self.document, base)
+            .filter(move |(target, _)| target.host_str() == url.host_str())
+    }
+
+    pub(crate) fn original_outbound_destinations(&self) -> impl Iterator<Item = (Url, bool)> + '_ {
+        let url = self.document_url();
+        let base = discovery_base(&self.document, &url);
+        discovery_links(&self.document, base).map(move |(target, _)| {
+            let internal = target.host_str() == url.host_str();
+            (target, internal)
+        })
     }
 
     /// Resolve the rendered anchors against Chromium's base at the time of capture.
@@ -516,7 +521,8 @@ impl Context {
             .and_then(|base| Url::parse(base).ok())
             .unwrap_or_else(|| discovery_base(&document, &url));
         Some(
-            discovery_links(&document, url, base)
+            discovery_links(&document, base)
+                .filter(|(target, _)| target.host_str() == url.host_str())
                 .map(|(url, element)| link_info(url, element, true))
                 .collect(),
         )

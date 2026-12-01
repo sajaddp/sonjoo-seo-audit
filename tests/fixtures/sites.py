@@ -111,6 +111,41 @@ def discovery_response(path, origin):
     return None
 
 
+def inventory_response(path, origin):
+    root = '/page-inventory'
+    if path == f'{root}/redirect':
+        return 302, {'Location': f'{root}/alpha'}, 'Moved'
+    pages = {
+        root: ('Product inventory', 'Overview of the collection', 'Collection hub'),
+        f'{root}/alpha': ('Alpha catalog', 'SKU-482 summer essentials', 'First product collection'),
+        f'{root}/zulu': ('Zulu catalog', 'Winter essentials', 'Second product collection'),
+        f'{root}/missing-metadata': ('', '', 'Catalog listing'),
+        f'{root}/noindex': ('Internal preview', 'SKU-482 reviewer access', 'Private catalog review'),
+        f'{root}/unavailable': ('Unavailable item', '', 'Page unavailable'),
+    }
+    if path not in pages:
+        return 404, {}, 'Unknown fixture URL'
+    title, description, heading = pages[path]
+    head = f'<link rel="canonical" href="{origin}{path}">'
+    if title:
+        head += f'<title>{title}</title>'
+    if description:
+        head += f'<meta name="description" content="{description}">'
+    if path == f'{root}/noindex':
+        head += '<meta name="robots" content="noindex, follow">'
+    links = ''
+    if path == root:
+        links = ''.join(f'<a href="{url}">{url.rsplit("/", 1)[-1]}</a>' for url in pages if url != root)
+        links += f'<a href="{root}/redirect">Redirect</a>'
+        links += ''.join(
+            f'<a href="{root}/queued-{index:02}" rel="nofollow">Queued {index}</a>'
+            for index in range(60)
+        )
+    status = 404 if path == f'{root}/unavailable' else 200
+    body = f'<!doctype html><html lang="en"><head>{head}</head><body><main><h1>{heading}</h1><p>{COPY}</p>{links}</main></body></html>'
+    return status, {}, body
+
+
 class Handler(BaseHTTPRequestHandler):
     protocol_version='HTTP/1.1'
     def do_HEAD(self): self.do_GET(head=True)
@@ -145,6 +180,8 @@ class Handler(BaseHTTPRequestHandler):
         elif path == '/sitemap.xml': content_type='application/xml'; body=f'<?xml version="1.0" encoding="utf-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>http://127.0.0.1:{self.server.server_port}/healthy</loc></url></urlset>'
         elif path == '/redirect': status=301; extra['Location']='/healthy'; body='Moved'
         elif path == '/inventory/redirect': status=302; extra['Location']='/inventory/landing'; body='Moved'
+        elif path == '/page-inventory' or path.startswith('/page-inventory/'):
+            status, extra, body = inventory_response(path, f'http://127.0.0.1:{self.server.server_port}')
         elif path == '/crawl-redirect': status=302; extra['Location']='/crawl-branch/'; body='Moved'
         elif path == '/crawl-branch/':
             body='<!doctype html><html><head><title>Crawl branch</title></head><body><a href="first">First</a><a href="second">Second</a><img src="/crawl-fixture.png" alt="Fixture"></body></html>'

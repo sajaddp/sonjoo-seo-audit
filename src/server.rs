@@ -18,6 +18,7 @@ use axum::{
     Json, Router,
 };
 use base64::Engine as _;
+use serde::Deserialize;
 use serde_json::{json, Value};
 use std::{
     convert::Infallible,
@@ -129,6 +130,26 @@ enum RetainedReport {
     InMemory(Value),
 }
 
+#[derive(Deserialize)]
+struct RetainedCrawlListing {
+    extras: Option<RetainedCrawlExtras>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RetainedCrawlExtras {
+    crawl_index: Option<RetainedInventoryRows>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RetainedInventoryRows {
+    rows: Option<Value>,
+    scope: Option<Value>,
+    coverage: Option<Value>,
+    invalid_rows: Option<Value>,
+}
+
 impl RetainedReport {
     fn unsaved(result: Value) -> Self {
         let spool = || -> Result<File> {
@@ -155,6 +176,44 @@ impl RetainedReport {
             Self::InMemory(result) => Ok(result.clone()),
         }
     }
+
+    fn crawl_listing(&mut self, store: &Store) -> Result<Value> {
+        match self {
+            Self::Saved(id) => Ok(store.crawl_inventory_listing(id)?.unwrap_or(Value::Null)),
+            Self::InMemory(report) => {
+                let inventory = &report["extras"]["crawlIndex"];
+                Ok(inventory_projection(
+                    ["rows", "scope", "coverage", "invalidRows"]
+                        .map(|key| inventory.get(key).cloned()),
+                ))
+            }
+            Self::Temporary(file) => {
+                file.rewind()?;
+                let listing: RetainedCrawlListing = serde_json::from_reader(BufReader::new(file))?;
+                Ok(listing.extras.and_then(|extras| extras.crawl_index).map_or(
+                    Value::Null,
+                    |listing| {
+                        inventory_projection([
+                            listing.rows,
+                            listing.scope,
+                            listing.coverage,
+                            listing.invalid_rows,
+                        ])
+                    },
+                ))
+            }
+        }
+    }
+}
+
+fn inventory_projection(fields: [Option<Value>; 4]) -> Value {
+    Value::Object(
+        ["rows", "scope", "coverage", "invalidRows"]
+            .into_iter()
+            .zip(fields)
+            .filter_map(|(key, value)| Some((key.into(), value?)))
+            .collect(),
+    )
 }
 fn routes() -> Value {
     let mut routes = json!([
@@ -757,12 +816,20 @@ fn crawl_inventory(inventory: &Value, id: &str, query: &[(String, String)]) -> R
                 )
             });
     }
-    let rows = crate::explorer::filtered(inventory, |key| field(query, key));
+    let selection = match crate::explorer::InventoryQuery::parse(|key| field(query, key)) {
+        Ok(selection) => selection,
+        Err(error) => return option_error(error),
+    };
     if let Some(kind) = field(query, "export") {
-        if !matches!(kind, "urls" | "broken-inlinks") {
-            return option_error("Choose urls or broken-inlinks for CSV export.");
-        }
-        return match crate::explorer::csv(inventory, &rows, kind == "broken-inlinks") {
+        use crate::explorer::InventoryExport;
+        let export = match kind {
+            "urls" => InventoryExport::Urls,
+            "inventory" => InventoryExport::Inventory,
+            "broken-inlinks" => InventoryExport::BrokenInlinks,
+            _ => return option_error("Choose inventory, urls or broken-inlinks for CSV export."),
+        };
+        let rows = selection.select(inventory);
+        return match crate::explorer::csv(inventory, &rows, export) {
             Ok(bytes) => (
                 [
                     (header::CONTENT_TYPE, "text/csv; charset=utf-8".to_owned()),
@@ -789,6 +856,7 @@ fn crawl_inventory(inventory: &Value, id: &str, query: &[(String, String)]) -> R
         Ok(value) => value,
         Err(error) => return *error,
     };
+    let rows = selection.select(inventory);
     let sources = inventory["rows"]
         .as_array()
         .into_iter()
@@ -801,10 +869,20 @@ fn crawl_inventory(inventory: &Value, id: &str, query: &[(String, String)]) -> R
                 .filter_map(Value::as_str)
         })
         .collect::<std::collections::BTreeSet<_>>();
-    good(
-        json!({"rows":rows.iter().skip(offset).take(limit).collect::<Vec<_>>(),"total":rows.len(),
-        "sources":sources,"scope":inventory["scope"],"coverage":inventory["coverage"],"invalidRows":inventory["invalidRows"]}),
-    )
+    let mut listing = json!({"total":rows.len(),"sources":sources,"scope":inventory["scope"],
+        "coverage":inventory["coverage"],"invalidRows":inventory["invalidRows"]});
+    listing["rows"] = Value::Array(
+        rows.into_iter()
+            .skip(offset)
+            .take(limit)
+            .map(crate::explorer::inventory_row)
+            .collect(),
+    );
+    good(listing)
+}
+
+fn crawl_needs_links(query: &[(String, String)]) -> bool {
+    field(query, "url").is_some() || field(query, "export") == Some("broken-inlinks")
 }
 fn start_run(app: App, opts: AuditOptions) -> Result<Value, Box<Response>> {
     if !opts.categories.is_empty() {
@@ -1057,6 +1135,7 @@ fn workbench_asset(path: &str) -> Option<(&'static [u8], &'static str)> {
         "/workbench/library.js" => (include_bytes!("../ui/workbench/library.js"), JS),
         "/workbench/report.js" => (include_bytes!("../ui/workbench/report.js"), JS),
         "/workbench/investigate.js" => (include_bytes!("../ui/workbench/investigate.js"), JS),
+        "/workbench/inventory.js" => (include_bytes!("../ui/workbench/inventory.js"), JS),
         "/workbench/settings.js" => (include_bytes!("../ui/workbench/settings.js"), JS),
         "/dm-sans.woff2" => (include_bytes!("../ui/fonts/dm-sans.woff2"), "font/woff2"),
         "/bricolage-grotesque.woff2" => (
@@ -1398,13 +1477,19 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
                     return saved_rule_pages(&app.store, audit_id, seg[4], &query)
                         .unwrap_or_else(|_| missing_result());
                 }
-                if seg.get(3) == Some(&"crawl") {
+                if seg.get(3) == Some(&"crawl") && crawl_needs_links(&query) {
                     return match app.store.crawl_inventory(audit_id) {
                         Ok(Some((inventory, _))) => crawl_inventory(&inventory, id, &query),
                         Ok(None) => crawl_unavailable(),
                         Err(_) => missing_result(),
                     };
                 }
+            }
+            if seg.get(3) == Some(&"crawl") && !crawl_needs_links(&query) {
+                return match report.crawl_listing(&app.store) {
+                    Ok(inventory) => crawl_inventory(&inventory, id, &query),
+                    Err(_) => missing_result(),
+                };
             }
             let result = match report.load(&app.store) {
                 Ok(result) => result,
@@ -1490,6 +1575,17 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
                 };
             }
             if seg.get(3) == Some(&"crawl") {
+                if field(&query, "against").is_none() && !crawl_needs_links(&query) {
+                    return match app.store.crawl_inventory_listing(id) {
+                        Ok(Some(inventory)) => crawl_inventory(&inventory, id, &query),
+                        Ok(None) => crawl_unavailable(),
+                        Err(error) => fail(
+                            StatusCode::INTERNAL_SERVER_ERROR,
+                            "internal",
+                            error.to_string(),
+                        ),
+                    };
+                }
                 let (inventory, run) = match app.store.crawl_inventory(id) {
                     Ok(Some(value)) => value,
                     Ok(None) => return crawl_unavailable(),
@@ -1930,6 +2026,94 @@ mod interface_tests {
             serde_json::from_slice(&to_bytes(r.into_body(), 65536).await.unwrap()).unwrap();
         assert_eq!(v, json!({"run":null}));
     }
+
+    #[tokio::test]
+    async fn inventory_routes_paginate_sort_filter_and_export_saved_and_retained_rows() {
+        let app = app();
+        let total = 10_000;
+        let row_url = |i| format!("https://example.com/p/{i}");
+        let rows: Vec<_> = (0..total).map(|i| json!({
+            "url": row_url(i), "title": if i % 2 == 0 { "Project Index" } else { "Article" },
+            "status": if i % 2 == 0 { 200 } else { 404 }, "finalStatus": if i % 2 == 0 { 200 } else { 404 },
+            "wordCount": i, "sources":["link"]
+        })).collect();
+        let edges: Vec<_> = (0..total * 3)
+            .map(|i| {
+                json!({
+                    "sourceUrl": row_url(i % total), "targetUrl": row_url((i + 1) % total),
+                    "anchor":"Next page", "linkType":"follow"
+                })
+            })
+            .collect();
+        let result = json!({
+            "url": "https://example.com/", "timestamp":engine::now(), "overallScore":65,
+            "crawledPages":total, "categoryResults":[],
+            "extras":{"crawlIndex":{"rows":rows,"links":edges,"scope":{"mode":"linked"},"coverage":{"measured":total}}}
+        });
+        let saved = app.store.save(&result, "cli").unwrap();
+        let projected = app.store.crawl_inventory_listing(&saved).unwrap().unwrap();
+        assert!(projected.get("links").is_none());
+        assert_eq!(projected["rows"].as_array().unwrap().len(), total);
+        {
+            let mut session = app.inner.lock().unwrap();
+            session.state["runId"] = json!("retained-inventory");
+            session.result = Some(RetainedReport::unsaved(result));
+        }
+        let saved_url = format!("/api/audits/{saved}/crawl");
+        for endpoint in [&saved_url, "/api/runs/retained-inventory/crawl"] {
+            let response = dispatch_inner(
+                app.clone(),
+                request(&format!(
+                    "{endpoint}?q=INDEX&statusClass=2xx&sort=wordCount&order=desc&offset=2&limit=2"
+                )),
+            )
+            .await;
+            assert_eq!(response.status(), StatusCode::OK);
+            let page: Value =
+                serde_json::from_slice(&to_bytes(response.into_body(), 65536).await.unwrap())
+                    .unwrap();
+            assert_eq!(page["total"], 5000);
+            assert_eq!(page["rows"].as_array().unwrap().len(), 2);
+            assert_eq!(page["rows"][0]["url"], row_url(9994));
+            assert_eq!(page["rows"][1]["url"], row_url(9992));
+            assert!(page.get("links").is_none());
+            assert_eq!(page["coverage"]["measured"], total);
+
+            let response = dispatch_inner(app.clone(), request(&format!(
+                "{endpoint}?export=inventory&q=/p/999&statusClass=2xx&sort=wordCount&order=desc&limit=1"
+            ))).await;
+            assert_eq!(response.status(), StatusCode::OK);
+            assert!(response.headers()[header::CONTENT_TYPE]
+                .to_str()
+                .unwrap()
+                .starts_with("text/csv"));
+            let bytes = to_bytes(response.into_body(), 65536).await.unwrap();
+            let mut csv = csv::Reader::from_reader(bytes.as_ref());
+            assert!(csv
+                .headers()
+                .unwrap()
+                .iter()
+                .any(|header| header == "wordCount"));
+            let urls: Vec<_> = csv
+                .records()
+                .map(|row| row.unwrap()[0].to_owned())
+                .collect();
+            assert_eq!(urls, [9998, 9996, 9994, 9992, 9990].map(row_url));
+        }
+        let detail = dispatch_inner(
+            app.clone(),
+            request(&format!(
+                "{saved_url}?url=https%3A%2F%2Fexample.com%2Fp%2F0"
+            )),
+        )
+        .await;
+        let detail: Value =
+            serde_json::from_slice(&to_bytes(detail.into_body(), 65536).await.unwrap()).unwrap();
+        assert_eq!(detail["inlinks"].as_array().unwrap().len(), 3);
+        let invalid = dispatch_inner(app, request(&format!("{saved_url}?sort=unsupported"))).await;
+        assert_eq!(invalid.status(), StatusCode::BAD_REQUEST);
+    }
+
     #[tokio::test]
     async fn event_stream_cap_and_disconnect_cleanup() {
         let app = app();

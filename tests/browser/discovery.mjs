@@ -111,6 +111,7 @@ try {
   await main.getByRole('heading', { name: 'Audit report', level: 1 }).waitFor();
   const inventory = await openCrawl();
   await discoveryCoverage.getByRole('row', { name: 'Unique URLs 4 4 0', exact: true }).waitFor();
+  await main.getByRole('button', { name: 'Filter URLs', exact: true }).click();
   await main.locator('#crawl-source').selectOption('javascript');
   await main.getByRole('button', { name: 'Apply filters' }).click();
   const jsLink = inventory.getByRole('link', { name: jsUrl, exact: true });
@@ -123,6 +124,7 @@ try {
   await inlinks.getByRole('cell', { name: 'JavaScript only', exact: true }).waitFor();
   await main.getByRole('link', { name: 'Back to URL list' }).click();
   const download = page.waitForEvent('download');
+  await main.locator('#crawl-exports summary').click();
   await main.getByRole('link', { name: 'URL rows CSV' }).click();
   const csv = await download;
   assert.equal(await csv.failure(), null);
@@ -131,7 +133,12 @@ try {
   assert(!content.includes(sitemapUrl), 'CSV keeps the selected discovery filter');
   await page.setViewportSize({ width: 390, height: 844 });
   await discoveryCoverage.getByRole('row', { name: 'Unique URLs 4 4 0', exact: true }).waitFor();
-  assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  const viewport = await page.evaluate(() => ({
+    width: innerWidth, documentWidth: document.documentElement.scrollWidth,
+    sections: [...document.querySelectorAll('main, .report-body, .investigation-crawl, #crawl-list-view, .investigation-results, #crawl-table-wrap, #crawl-filter-panel, #crawl-exports, .inventory-controls-bar')]
+      .map((element) => ({ element: element.id || element.className, width: element.clientWidth, right: element.getBoundingClientRect().right })),
+  }));
+  assert(viewport.documentWidth <= viewport.width, JSON.stringify(viewport));
   assert.deepEqual(errors, [], 'No dashboard JavaScript errors');
   await context.close();
 } finally {

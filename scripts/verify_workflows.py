@@ -320,6 +320,11 @@ def main():
                     env=dict(pw_env, DISCOVERY_URL=discovery_url), check=True, timeout=180,
                 )
                 checks.append('Browser URL discovery: conservative defaults, both sources, cap and unmeasured coverage, rerun settings, saved report, URL evidence, and filtered CSV')
+                subprocess.run(
+                    ['node', 'tests/browser/inventory.mjs'], cwd=ROOT,
+                    env=pw_env, check=True, timeout=180,
+                )
+                checks.append('Browser page inventory: saved evidence, search and filters, sort and pagination, column preferences and resize, CSV, keyboard, mobile, and bounded 10,000-row navigation')
                 workspace_home = pathlib.Path(tmp) / 'workspace'
                 workspace_home.mkdir()
                 workspace_port = port()

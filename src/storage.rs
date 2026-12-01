@@ -248,6 +248,23 @@ impl Store {
             })
             .transpose()
     }
+
+    /// Listing requests need the inventory rows and summary, while links are read on demand.
+    pub(crate) fn crawl_inventory_listing(&self, id: &str) -> Result<Option<Value>> {
+        let connection = self.connection()?;
+        let listing = connection
+            .query_row(
+                "SELECT json_remove(result -> '$.extras.crawlIndex', '$.links')
+                 FROM native_audits WHERE audit_id=?1",
+                [id],
+                |row| row.get::<_, Option<String>>(0),
+            )
+            .optional()?
+            .flatten();
+        listing
+            .map(|listing| Ok(serde_json::from_str(&listing)?))
+            .transpose()
+    }
     pub fn list(&self, domain: Option<&str>, limit: usize, offset: usize) -> Result<Vec<Value>> {
         self.list_filtered(domain, None, None, limit, offset)
     }
