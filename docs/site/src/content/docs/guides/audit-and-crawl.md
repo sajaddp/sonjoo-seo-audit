@@ -24,6 +24,8 @@ sonjoo audit https://example.com/ --crawl --max-pages 50 --max-duration 120 \
 
 Open the HTML report to inspect findings and page coverage. If the time budget ends the crawl, read the reported stop reason and inspect which URLs were measured before deciding whether to rerun. See [Read findings and coverage](../reports-and-coverage/).
 
+Add `--discover-sitemaps` for URLs listed in XML sitemaps and `--render` for additional links found in the Chromium-rendered page. Use either option with `audit --crawl` or `crawl`. [Discovery and URL scope](../../features/crawling/#control-link-discovery-and-url-scope)
+
 ## Resume a crawl
 
 Save the crawl ID printed after `Crawl ID:`. When resuming, supply the ID in place of the URL. Sonjoo uses the stored start URL and crawl settings, keeps the same ID, and continues from the stored frontier. A resume may increase the page limit. Use the same `--output` directory on both crawl commands and run `analyze` from that directory. Without a custom output directory, rerun commands from the original project directory.

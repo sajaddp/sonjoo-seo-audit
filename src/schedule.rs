@@ -145,7 +145,8 @@ pub(crate) fn create(store: &Store, request: Create, now: i64) -> Result<CreateO
             .map(str::to_owned)
             .collect();
     }
-    options.measure_cwv = profile["measureCwv"] == true;
+    options.measure_cwv = profile["measureCwv"] == true || profile["discoverJavascript"] == true;
+    options.discover_sitemaps = profile["discoverSitemaps"].as_bool();
     options.staging = profile["staging"] == true;
     options
         .validate()
@@ -445,6 +446,32 @@ mod tests {
             CreateOutcome::Created
         ));
         baseline
+    }
+
+    #[test]
+    fn a_schedule_keeps_sitemap_discovery_from_its_source_report() {
+        let fixture = Fixture::new();
+        let mut baseline = report("pass", 93);
+        baseline["run"]["discoverSitemaps"] = json!(true);
+        baseline["run"]["discoverJavascript"] = json!(true);
+        let audit_id = fixture.store.save(&baseline, "dashboard").unwrap();
+        assert!(matches!(
+            create(
+                &fixture.store,
+                Create {
+                    audit_id,
+                    interval_hours: 24,
+                },
+                START,
+            )
+            .unwrap(),
+            CreateOutcome::Created
+        ));
+        let next = claim_due(&fixture.store, START + 24 * 3600)
+            .unwrap()
+            .unwrap();
+        assert_eq!(next.options.discover_sitemaps, Some(true));
+        assert!(next.options.measure_cwv);
     }
 
     #[test]

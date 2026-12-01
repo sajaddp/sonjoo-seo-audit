@@ -99,6 +99,18 @@ impl std::fmt::Display for RedirectLoop {
 
 impl std::error::Error for RedirectLoop {}
 
+#[derive(Debug)]
+pub(crate) struct CrawlRedirectDenied;
+
+impl std::fmt::Display for CrawlRedirectDenied {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .write_str("Redirect destination is outside crawl scope or disallowed by robots.txt")
+    }
+}
+
+impl std::error::Error for CrawlRedirectDenied {}
+
 #[derive(Clone)]
 enum MemoError {
     RedirectLoop(RedirectLoop),
@@ -167,6 +179,8 @@ struct Shared {
     dns: Mutex<HashMap<String, DnsEntry>>,
     entry_pin_decided: AtomicBool,
 }
+type NavigationPolicy = dyn Fn(&Url) -> bool + Send + Sync;
+
 #[derive(Clone)]
 pub struct Fetcher {
     pub timeout_ms: u64,
@@ -181,6 +195,7 @@ pub struct Fetcher {
     fixture_root: Option<Arc<FixtureAuthority>>,
     entry_host: String,
     entry_origin: Url,
+    crawl_navigation: Option<Arc<NavigationPolicy>>,
 }
 struct FixtureAuthority {
     der: Vec<u8>,
@@ -287,7 +302,21 @@ impl Fetcher {
             fixture_root: None,
             entry_host: pin_key(target),
             entry_origin: target.clone(),
+            crawl_navigation: None,
         }
+    }
+    pub(crate) fn with_crawl_navigation(
+        mut self,
+        allowed: impl Fn(&Url) -> bool + Send + Sync + 'static,
+    ) -> Self {
+        self.crawl_navigation = Some(Arc::new(allowed));
+        self
+    }
+
+    pub(crate) fn crawl_navigation_allowed(&self, input: &str) -> bool {
+        self.crawl_navigation
+            .as_ref()
+            .is_none_or(|allowed| canonical(input).is_ok_and(|url| allowed(&url)))
     }
     pub fn with_cancel(mut self, cancel: Arc<AtomicBool>) -> Self {
         self.cancel = cancel;
@@ -457,17 +486,20 @@ impl Fetcher {
         )
     }
     pub fn fetch_page(&self, input: &str, timeout_ms: u64) -> Result<FetchedPage> {
-        self.request(
-            input,
-            RequestOptions {
-                headers: page_headers(),
-                timeout_ms: Some(timeout_ms),
-                retry_rate_limits: false,
-                scheduled: false,
-                memoize: false,
-                ..Default::default()
-            },
-        )
+        let options = RequestOptions {
+            headers: page_headers(),
+            timeout_ms: Some(timeout_ms),
+            retry_rate_limits: false,
+            scheduled: false,
+            memoize: false,
+            ..Default::default()
+        };
+        if let Some(policy) = &self.crawl_navigation {
+            let url = canonical(input)?;
+            self.check_origin(&url)?;
+            return self.send_with_navigation(&url, &options, Some(policy.as_ref()));
+        }
+        self.request(input, options)
     }
     pub fn fetch_browser(
         &self,
@@ -930,13 +962,27 @@ impl Fetcher {
         runtime.block_on(async{tokio::pin!(future);let timeout=tokio::time::sleep(budget);tokio::pin!(timeout);loop{self.check(deadline)?;let poll=deadline.map(|d|d.saturating_duration_since(Instant::now()).min(Duration::from_millis(20))).unwrap_or(Duration::from_millis(20));tokio::select!{biased;_= &mut timeout=>{self.check(deadline)?;bail!("timeout: Request exceeded {} ms",budget.as_millis());},result=&mut future=>{self.check(deadline)?;return result;},_=tokio::time::sleep(poll)=>{}}}})
     }
     fn send(&self, input: &Url, options: &RequestOptions) -> Result<FetchedPage> {
+        self.send_with_navigation(input, options, None)
+    }
+
+    fn send_with_navigation(
+        &self,
+        input: &Url,
+        options: &RequestOptions,
+        navigation: Option<&NavigationPolicy>,
+    ) -> Result<FetchedPage> {
         self.run_io(
             Duration::from_millis(options.timeout_ms.unwrap_or(self.options.timeout_ms)),
             options.abandon_deadline,
-            self.send_async(input, options),
+            self.send_async(input, options, navigation),
         )
     }
-    async fn send_async(&self, input: &Url, options: &RequestOptions) -> Result<FetchedPage> {
+    async fn send_async(
+        &self,
+        input: &Url,
+        options: &RequestOptions,
+        navigation: Option<&NavigationPolicy>,
+    ) -> Result<FetchedPage> {
         let mut url = input.clone();
         let origin = input.origin();
         let start = Instant::now();
@@ -1046,6 +1092,9 @@ impl Fetcher {
                     if let Some(repeated) = chain.iter().find(|h| h["url"] == next.as_str()) {
                         chain.push(repeated.clone());
                         return Err(RedirectLoop(chain).into());
+                    }
+                    if navigation.is_some_and(|allowed| !allowed(&next)) {
+                        return Err(CrawlRedirectDenied.into());
                     }
                     if status == 303 && method != Method::HEAD
                         || matches!(status, 301 | 302) && method == Method::POST

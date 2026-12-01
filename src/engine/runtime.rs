@@ -188,6 +188,7 @@ pub fn collect_pages_with_journal(
                 .unwrap_or(crate::AUDIT_USER_AGENT)
                 .into(),
             collect_sitemap: true,
+            discover_sitemaps: opts.sitemap_discovery_enabled(config),
             seed_urls: opts.seed_urls.clone(),
         };
         let browser_options = browser_options(opts, config);
@@ -240,7 +241,10 @@ pub fn collect_pages_with_journal(
             .map(Vec::len)
             .unwrap_or(0);
         let blocked = records.iter().filter(|row| row["blocked"] == true).count();
-        let report = json!({"rateLimitedPages":outcome.report["rateLimitedPages"].as_array().map(Vec::len).unwrap_or(0),"rateLimitedHosts":outcome.report["rateLimitedHosts"],"notFetched":not_fetched+blocked,"abandonedHosts":outcome.report["abandonedHosts"],"stoppedByDeadline":outcome.report["stoppedByDeadline"],"crawlDelayApplied":outcome.report["crawlDelay"]});
+        let mut report = json!({"rateLimitedPages":outcome.report["rateLimitedPages"].as_array().map(Vec::len).unwrap_or(0),"rateLimitedHosts":outcome.report["rateLimitedHosts"],"notFetched":not_fetched+blocked,"abandonedHosts":outcome.report["abandonedHosts"],"stoppedByDeadline":outcome.report["stoppedByDeadline"],"crawlDelayApplied":outcome.report["crawlDelay"]});
+        if let Some(discovery) = outcome.report.get("discovery") {
+            report["discovery"] = discovery.clone();
+        }
         return Ok(Collected {
             pages: outcome.pages,
             attempted: records.len() + not_fetched,
@@ -558,6 +562,8 @@ fn analyze_contexts_with_rows(
         }
     }
     let mut site = Vec::with_capacity(pages.len().max(page_records.len()));
+    let rendered_discovery = crawl_report["discovery"]["javascript"]["enabled"] == true;
+    let sitemap_discovery = crawl_report["discovery"]["sitemap"]["enabled"] == true;
     for page in &pages {
         let record = records_by_url.get(page.url.as_str());
         let mut sources = record
@@ -570,9 +576,16 @@ fn analyze_contexts_with_rows(
         if sitemap_targets.contains(page.url.as_str()) && !sources.iter().any(|v| v == "sitemap") {
             sources.push(json!("sitemap"));
         }
-        site.push(json!({"url":page.url.as_str(),"title":page.document_title().unwrap_or_default(),"html":page.html,
+        let mut row = json!({"url":page.url.as_str(),"title":page.document_title().unwrap_or_default(),"html":page.html,
             "statusCode":page.status,"headers":page.headers,"redirectChain":page.redirect_chain,"discoverySources":sources,
-            "depth":record.and_then(|row| row["depth"].as_u64()).unwrap_or(0)}));
+            "depth":record.and_then(|row| row["depth"].as_u64()).unwrap_or(0)});
+        if rendered_discovery {
+            row["crawlLinks"] = json!(page.crawl_discovery_anchors().collect::<Vec<_>>());
+        }
+        if site.is_empty() && sitemap_discovery {
+            row["sitemapDiscovery"] = json!(true);
+        }
+        site.push(row);
     }
     for record in &page_records {
         if observed.insert(record["url"].as_str()) {
@@ -685,6 +698,14 @@ fn analyze_contexts_with_rows(
     let mut result = json!({"schemaVersion":4,"url":opts.url,"overallScore":if weights>0.{(sum/weights).round()as u64}else{0},"categoryResults":null,"timestamp":now(),"crawledPages":if opts.crawl&&!list_mode&&!page_records.is_empty(){page_records.len()}else{pages.len()},"run":opts.profile(),"coverage":{"pages":covered,"detail":"per-page"},"completionState":if failures>0{"completed-with-gaps"}else{"completed"}});
     result["categoryResults"] = Value::Array(results);
     if opts.crawl {
+        let discovery = crawl_report.get("discovery");
+        result["run"]["discoverSitemaps"] = json!(discovery
+            .and_then(|coverage| coverage["sitemap"]["enabled"].as_bool())
+            .unwrap_or(false));
+        if let Some(discovery) = discovery {
+            result["run"]["discoverJavascript"] = discovery["javascript"]["enabled"].clone();
+            result["coverage"]["discovery"] = discovery.clone();
+        }
         let extras = if stored_analysis {
             json!({})
         } else {

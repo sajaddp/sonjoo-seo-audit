@@ -67,14 +67,12 @@ fn write_snapshot(
     };
     let dir = base.join(".sonjoo/crawls");
     std::fs::create_dir_all(&dir)?;
-    let pages=collected.pages.iter().map(|c|{let mut headers=c.headers.clone();headers.retain(|k,_|!["set-cookie","cookie","authorization","proxy-authorization"].contains(&k.to_ascii_lowercase().as_str()));let mut p=json!({"url":c.url,"html":c.html,"headers":headers,"status":c.status,"depth":if c.url.as_str()==opts.url{0}else{1},"loadTime":c.response_time_ms,"cookies":c.cookies,"redirectChain":c.redirect_chain,"robotsTxtContent":c.robots_txt,"sitemapContent":c.sitemap_content,"sitemapUrls":c.sitemap_urls,"sitemapEntries":c.sitemap_entries,"sitemapDocuments":c.sitemap_documents});for(k,v)in[("cwv",c.cwv.clone()),("renderedHtml",c.rendered_html.clone().map(Value::String)),("mobileHtml",c.mobile_html.clone().map(Value::String)),("renderDiagnostics",c.render_diagnostics.clone()),("probes",c.probes.clone()),("assets",c.assets.clone().map(|a|json!(a))),("coverage",c.coverage.clone())]{if let Some(v)=v{p[k]=v;}}p}).collect::<Vec<_>>();
     let project = config["project"]["name"]
         .as_str()
         .filter(|s| !s.is_empty())
         .unwrap_or("default");
-    let mut value = json!({"id":id,"url":opts.url,"project":project,"timestamp":engine::now(),"config":config,"pages":pages,"stats":{"totalPages":collected.pages.len(),"duration":collected.pages.iter().map(|p|p.response_time_ms).sum::<f64>(),"errorCount":collected.failures},"nativeOptions":opts,"attempted":collected.attempted,"failed":collected.failures,"crawlReport":collected.crawl_report});
-    if let Some(snapshot) = &collected.crawl_snapshot {
-        value = snapshot.clone();
+    let value = if let Some(snapshot) = &collected.crawl_snapshot {
+        let mut value = snapshot.clone();
         value["id"] = json!(id);
         value["project"] = json!(project);
         value["config"] = config.clone();
@@ -91,7 +89,12 @@ fn write_snapshot(
             value["robotsTxtContent"] = json!(entry.robots_txt);
             value["sitemapUrls"] = json!(entry.sitemap_urls);
         }
-    }
+        value
+    } else {
+        // Journal snapshots already hold a compact copy of the pages and shared sitemap.
+        let pages=collected.pages.iter().map(|c|{let mut headers=c.headers.clone();headers.retain(|k,_|!["set-cookie","cookie","authorization","proxy-authorization"].contains(&k.to_ascii_lowercase().as_str()));let mut p=json!({"url":c.url,"html":c.html,"headers":headers,"status":c.status,"depth":if c.url.as_str()==opts.url{0}else{1},"loadTime":c.response_time_ms,"cookies":c.cookies,"redirectChain":c.redirect_chain,"robotsTxtContent":c.robots_txt,"sitemapContent":c.sitemap_content,"sitemapUrls":c.sitemap_urls,"sitemapEntries":c.sitemap_entries,"sitemapDocuments":c.sitemap_documents});for(k,v)in[("cwv",c.cwv.clone()),("renderedHtml",c.rendered_html.clone().map(Value::String)),("mobileHtml",c.mobile_html.clone().map(Value::String)),("renderDiagnostics",c.render_diagnostics.clone()),("probes",c.probes.clone()),("assets",c.assets.clone().map(|a|json!(a))),("coverage",c.coverage.clone())]{if let Some(v)=v{p[k]=v;}}p}).collect::<Vec<_>>();
+        json!({"id":id,"url":opts.url,"project":project,"timestamp":engine::now(),"config":config,"pages":pages,"stats":{"totalPages":collected.pages.len(),"duration":collected.pages.iter().map(|p|p.response_time_ms).sum::<f64>(),"errorCount":collected.failures},"nativeOptions":opts,"attempted":collected.attempted,"failed":collected.failures,"crawlReport":collected.crawl_report})
+    };
     let path = dir.join(format!("{id}.json"));
     let temporary = dir.join(format!(".{id}-{}.tmp", storage::id()));
     {
@@ -225,6 +228,9 @@ pub fn load_value(v: &Value) -> Result<(AuditOptions, Collected)> {
             .unwrap_or_default()
             .into();
         c.cwv = p.get("cwv").cloned();
+        c.crawl_rendered_links = p
+            .get("crawlRenderedLinks")
+            .and_then(|links| serde_json::from_value(links.clone()).ok());
         c.rendered_html = p["renderedHtml"].as_str().map(str::to_owned);
         c.mobile_html = p["mobileHtml"].as_str().map(str::to_owned);
         c.render_diagnostics = p.get("renderDiagnostics").cloned();

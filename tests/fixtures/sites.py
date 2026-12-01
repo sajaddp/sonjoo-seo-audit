@@ -4,7 +4,9 @@ from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from threading import Lock
 from time import sleep
 from urllib.parse import urlsplit
+from xml.sax.saxutils import escape
 import argparse
+import gzip
 
 COPY = ' '.join(['Search engines need accessible pages with clear titles, helpful descriptions and useful content. This guide explains practical website auditing with concrete evidence, accurate measurements and repeatable checks. Readers can review technical findings and decide which improvements matter for their own websites.'] * 8)
 TITLE = '<title>A Practical Guide to Website SEO Auditing</title>'
@@ -49,10 +51,64 @@ def page(port, path):
     return f'<!doctype html><html lang="en"><head>{head}</head><body><main><h1>A practical guide to website auditing</h1><h2>Measure what matters</h2><p>{COPY}</p></main></body></html>'
 
 class FixtureServer(ThreadingHTTPServer):
-    def __init__(self, address):
+    def __init__(self, address, discovery=False):
         self.llms_requests = 0
         self.request_lock = Lock()
+        self.discovery = discovery
         super().__init__(address, Handler)
+
+
+def discovery_response(path, origin):
+    if path == '/robots.txt':
+        return 'text/plain', f'User-agent: *\nDisallow: /discovery/robots\nSitemap: {origin}/sitemap.xml\n'
+    if path == '/sitemap.xml':
+        return 'application/xml', (
+            '<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
+            f'<sitemap><loc>{origin}/discovery/pages.xml.gz</loc></sitemap></sitemapindex>'
+        )
+    if path == '/discovery/pages.xml.gz':
+        locations = [
+            f'{origin}/discovery/sitemap-only',
+            f'{origin}/discovery/static?b=2&a=1&utm_source=sitemap#intro',
+            f'{origin}/discovery/shared',
+            f'{origin}/discovery/robots',
+            f'{origin}/discovery/guide.pdf',
+            f'{origin.replace("127.0.0.1", "localhost")}/discovery/other-host',
+        ]
+        xml = '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
+        xml += ''.join(f'<url><loc>{escape(url)}</loc></url>' for url in locations)
+        return 'application/gzip', gzip.compress((xml + '</urlset>').encode())
+    if path == '/discovery/script.js':
+        return 'text/javascript', '''
+            for (const [url, label, rel] of [
+                ['/discovery/static?utm_medium=render&b=2&a=1#copy', 'Static link copied'],
+                ['/discovery/javascript?utm_campaign=live#inserted', 'JavaScript only'],
+                ['/discovery/shared', 'JavaScript and sitemap'],
+                ['/discovery/robots', 'Robots blocked'],
+                ['/discovery/unfollowed', 'Unfollowed', 'nofollow'],
+                ['/discovery/guide.pdf', 'A download'],
+            ]) {
+                const link = document.createElement('a');
+                link.href = url;
+                link.textContent = label;
+                if (rel) link.rel = rel;
+                document.querySelector('main').append(link);
+            }
+        '''
+    if path == '/discovery':
+        return 'text/html; charset=utf-8', (
+            '<!doctype html><html lang="en"><head><title>URL discovery fixture</title></head>'
+            '<body><main><h1>URL discovery</h1>'
+            '<a href="/discovery/static?a=1&amp;b=2&amp;utm_source=raw#intro">Static link</a>'
+            '<img src="/image.png" alt="Fixture image" width="1" height="1">'
+            '</main><script src="/discovery/script.js"></script></body></html>'
+        )
+    if path.startswith('/discovery/'):
+        return 'text/html; charset=utf-8', (
+            f'<!doctype html><html lang="en"><head><title>{escape(path)}</title></head>'
+            f'<body><main><h1>{escape(path)}</h1><p>{COPY}</p></main></body></html>'
+        )
+    return None
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -62,10 +118,15 @@ class Handler(BaseHTTPRequestHandler):
         address = urlsplit(self.path)
         path = address.path
         status=200; content_type='text/html; charset=utf-8'; extra={}
+        discovery = None
+        if getattr(self.server, 'discovery', False):
+            discovery = discovery_response(path, f'http://127.0.0.1:{self.server.server_port}')
         if path == '/llms.txt' and isinstance(self.server, FixtureServer):
             with self.server.request_lock:
                 self.server.llms_requests += 1
-        if path == '/robots.txt':
+        if discovery is not None:
+            content_type, body = discovery
+        elif path == '/robots.txt':
             content_type='text/plain'; body=f'User-agent: *\nAllow: /\nSitemap: http://127.0.0.1:{self.server.server_port}/sitemap.xml\n'
             body += 'User-agent: OAI-SearchBot\nDisallow: /answers\nUser-agent: OAI-SearchBot\nAllow: /%61nswers$\n'
             body += 'User-agent: GPTBot\nDisallow: /answers$\n'
@@ -108,4 +169,8 @@ class Handler(BaseHTTPRequestHandler):
         if not head:self.wfile.write(data)
     def log_message(self,*args):pass
 if __name__=='__main__':
-    parser=argparse.ArgumentParser();parser.add_argument('--port',type=int,default=18765);args=parser.parse_args();FixtureServer(('127.0.0.1',args.port)).serve_forever()
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--port', type=int, default=18765)
+    parser.add_argument('--discovery', action='store_true')
+    args = parser.parse_args()
+    FixtureServer(('127.0.0.1', args.port), discovery=args.discovery).serve_forever()

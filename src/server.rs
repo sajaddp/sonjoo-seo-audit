@@ -406,11 +406,12 @@ fn bounded(
     }
     Ok(number as usize)
 }
-const RUN_OPTIONS: [&str; 16] = [
+const RUN_OPTIONS: [&str; 17] = [
     "urlList",
     "listFormat",
     "question",
     "crawl",
+    "discoverSitemaps",
     "maxPages",
     "concurrency",
     "measureCwv",
@@ -505,6 +506,7 @@ fn parse_run_args(body: &Value) -> Result<AuditOptions, Box<Response>> {
     }
     for k in [
         "crawl",
+        "discoverSitemaps",
         "measureCwv",
         "mobile",
         "simulateInteraction",
@@ -1876,12 +1878,14 @@ mod interface_tests {
     }
     #[test]
     fn nested_run_args_retain_top_level_url_and_types() {
-        let opts=parse_run_args(&json!({"url":"https://example.com","ignored":"top-level ignored when nested","options":{"crawl":true,"maxPages":3}})).unwrap();
+        let opts=parse_run_args(&json!({"url":"https://example.com","ignored":"top-level ignored when nested","options":{"crawl":true,"maxPages":3,"discoverSitemaps":true}})).unwrap();
         assert_eq!(opts.url, "https://example.com/");
         assert!(opts.crawl);
         assert_eq!(opts.max_pages, 3);
+        assert_eq!(opts.discover_sitemaps, Some(true));
         for v in [
             json!({"url":"https://example.com","maxPages":"3"}),
+            json!({"url":"https://example.com","discoverSitemaps":"true"}),
             json!({"url":"https://example.com","maxDuration":9}),
             json!({"url":"https://example.com","categories":[1]}),
             json!({"url":"https://example.com","maxpages":3}),

@@ -404,6 +404,7 @@ pub fn validate_config(config: &Value, unknown_rule_option_ids_warning: bool) ->
     }
     for path in [
         "crawler.respect_robots",
+        "crawler.discover_sitemaps",
         "crawler.respect_crawl_delay",
         "external_links.enabled",
     ] {

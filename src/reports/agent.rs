@@ -15,6 +15,8 @@ const PAGE_COVERAGE: &[&str] = &[
     "notFetched",
     "rateLimited",
 ];
+const DISCOVERY_COUNTS: &[&str] = &["eligible", "measured", "unmeasured"];
+const RENDER_COUNTS: &[&str] = &["pagesEligible", "pagesRendered", "pagesUnmeasured"];
 const RULE_COVERAGE: &[&str] = &[
     "catalogSize",
     "selectedRules",
@@ -34,6 +36,20 @@ pub(crate) fn output_schema() -> Value {
     };
     let mut rules = properties(RULE_COVERAGE);
     rules["inferred"] = json!({"type": "boolean"});
+    let object =
+        |props: Value| json!({"type":"object","properties":props,"additionalProperties":false});
+    let mut discovery = properties(DISCOVERY_COUNTS);
+    let source_counts = object(properties(DISCOVERY_COUNTS));
+    discovery["bySource"] = object(json!({"sitemap":source_counts,"javascript":source_counts}));
+    let mut sitemap = properties(&["documentsAttempted"]);
+    sitemap["enabled"] = json!({"type":"boolean"});
+    sitemap["complete"] = json!({"type":"boolean"});
+    discovery["sitemap"] = object(sitemap);
+    let mut javascript = properties(RENDER_COUNTS);
+    javascript["enabled"] = json!({"type":"boolean"});
+    discovery["javascript"] = object(javascript);
+    let mut pages = properties(PAGE_COVERAGE);
+    pages["discovery"] = object(discovery);
     json!({
         "type": "object",
         "additionalProperties": false,
@@ -44,7 +60,7 @@ pub(crate) fn output_schema() -> Value {
             "score":{"type":["number","null"]},
             "pages":{"type":["integer","null"],"minimum":0},
             "completionState":{"enum":["completed","completed-with-gaps",null]},
-            "coverage":{"type":"object","properties":properties(PAGE_COVERAGE),"additionalProperties":false},
+            "coverage":object(pages),
             "ruleCoverage":{"type":"object","properties":rules,"additionalProperties":false},
             "scoreCapped":{"type":"boolean"},
             "gateExitCode":{"enum":[0,1,null]},
@@ -96,6 +112,35 @@ fn number_fields(source: &Value, names: &[&str]) -> Value {
     )
 }
 
+pub(crate) fn discovery_coverage(source: &Value) -> Option<Value> {
+    source.as_object()?;
+    let mut summary = number_fields(source, DISCOVERY_COUNTS);
+    for name in ["sitemap", "javascript"] {
+        if source["bySource"][name].is_object() {
+            summary["bySource"][name] = number_fields(&source["bySource"][name], DISCOVERY_COUNTS);
+        }
+    }
+    for (name, counts, flags) in [
+        (
+            "sitemap",
+            &["documentsAttempted"][..],
+            &["enabled", "complete"][..],
+        ),
+        ("javascript", RENDER_COUNTS, &["enabled"][..]),
+    ] {
+        if source[name].is_object() {
+            let mut dimensions = number_fields(&source[name], counts);
+            for flag in flags {
+                if let Some(value) = source[name][flag].as_bool() {
+                    dimensions[flag] = json!(value);
+                }
+            }
+            summary[name] = dimensions;
+        }
+    }
+    Some(summary)
+}
+
 fn project(result: &Value, report_summary: &Value) -> Value {
     let mut findings = Vec::new();
     let mut omitted = 0;
@@ -118,7 +163,10 @@ fn project(result: &Value, report_summary: &Value) -> Value {
         }));
     }
 
-    let coverage = number_fields(&result["coverage"], PAGE_COVERAGE);
+    let mut coverage = number_fields(&result["coverage"], PAGE_COVERAGE);
+    if let Some(discovery) = discovery_coverage(&result["coverage"]["discovery"]) {
+        coverage["discovery"] = discovery;
+    }
     let computed_coverage;
     let rules = if let Some(coverage) = result.get("ruleCoverage").filter(|value| value.is_object())
     {
@@ -465,7 +513,12 @@ mod tests {
             "overallScore": 70,
             "crawledPages": 1,
             "completionState": "completed-with-gaps",
-            "coverage": {"attempted": 2, "measured": 1, "failed": 1, "pages": [MARKER]},
+            "coverage": {"attempted": 2, "measured": 1, "failed": 1, "pages": [MARKER],
+                "discovery": {"eligible": 2, "measured": 1, "unmeasured": 1,
+                    "sitemap": {"enabled": true, "complete": false, "documentsAttempted": 2,
+                        "gaps": [{"url": MARKER}]},
+                    "javascript": {"enabled": true, "pagesEligible": 2,
+                        "pagesRendered": 1, "pagesUnmeasured": 1}} },
             "gate": {"exitCode": 1, "reason": MARKER},
             "categoryResults": [{
                 "categoryId": "core",
@@ -480,6 +533,17 @@ mod tests {
         let wrapped = serde_json::to_vec(&json!({"result": result})).unwrap();
         let summary = read_summary(wrapped.as_slice()).unwrap();
         assert_eq!(summary, summarize(&result, None));
+        assert_eq!(
+            summary["coverage"]["discovery"]["sitemap"]["complete"],
+            false
+        );
+        assert!(summary["coverage"]["discovery"]["sitemap"]
+            .get("gaps")
+            .is_none());
+        assert_eq!(
+            summary["coverage"]["discovery"]["javascript"]["pagesUnmeasured"],
+            1
+        );
         assert!(!summary.to_string().contains(MARKER));
         assert_eq!(summary["coverage"]["attempted"], 2);
         assert_eq!(summary["ruleCoverage"]["notMeasuredResults"], 1);

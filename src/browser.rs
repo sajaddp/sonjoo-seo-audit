@@ -608,6 +608,19 @@ impl<'a> Cdp<'a> {
             )?;
             return Ok(());
         }
+        let frame = p["frameId"].as_str().unwrap_or("");
+        // Document navigations share the crawl gate. Asset requests still use the render transport.
+        let main_document = (resource_type == "document" || p["resourceType"] == "Document")
+            && session == self.session
+            && self.main_frame.as_deref().is_none_or(|id| id == frame);
+        if main_document && !self.fetcher.crawl_navigation_allowed(url) {
+            self.notify(
+                "Fetch.failRequest",
+                json!({"requestId":id,"errorReason":"BlockedByClient"}),
+                session,
+            )?;
+            bail!("Browser navigation blocked by crawl policy");
+        }
         let mut body = if let Some(body) = request["postData"].as_str() {
             Some(body.as_bytes().to_vec())
         } else if let Some(parts) = request["postDataEntries"].as_array() {
@@ -729,14 +742,9 @@ impl<'a> Cdp<'a> {
                     }
                 }
                 self.notify("Fetch.fulfillRequest",json!({"requestId":id,"responseCode":status,"responseHeaders":response_headers,"body":STANDARD.encode(&response.bytes)}),session)?;
-                if resource_type == "document" && session == self.session {
-                    let frame = p["frameId"].as_str().unwrap_or("");
-                    if self.main_frame.is_none() {
-                        self.main_frame = Some(frame.to_string())
-                    }
-                    if self.main_frame.as_deref() == Some(frame) {
-                        self.status = status
-                    }
+                if main_document {
+                    self.main_frame.get_or_insert_with(|| frame.to_string());
+                    self.status = status;
                 }
                 if resource_type != "document" && self.assets.len() < 500 {
                     let kept = response
@@ -797,13 +805,7 @@ impl<'a> Cdp<'a> {
                     json!({"requestId":id,"errorReason":"BlockedByClient"}),
                     session,
                 )?;
-                if resource_type == "document"
-                    && session == self.session
-                    && self
-                        .main_frame
-                        .as_deref()
-                        .is_none_or(|f| p["frameId"].as_str() == Some(f))
-                {
+                if main_document {
                     bail!("Browser navigation failed: {error}")
                 }
             }
@@ -992,7 +994,22 @@ fn capture(
                 break;
             }
         }
-        let html=c.eval("(document.doctype ? new XMLSerializer().serializeToString(document.doctype) : '') + document.documentElement.outerHTML",false)?.as_str().ok_or_else(||anyhow!("Chromium did not return the rendered HTML"))?.to_string();
+        let snapshot = c.eval(
+            "({
+                html: (document.doctype ? new XMLSerializer().serializeToString(document.doctype) : '')
+                    + document.documentElement.outerHTML,
+                documentUrl: location.href,
+                documentBaseUrl: document.baseURI
+            })",
+            false,
+        )?;
+        let html = snapshot["html"]
+            .as_str()
+            .ok_or_else(|| anyhow!("Chromium did not return the rendered HTML"))?
+            .to_string();
+        c.diagnostics["documentUrl"] = snapshot["documentUrl"].clone();
+        c.diagnostics["documentBaseUrl"] = snapshot["documentBaseUrl"].clone();
+        c.diagnostics["documentStatus"] = json!(c.status);
         if options.simulate_interaction && !mobile {
             synthetic_interaction(&mut c)?;
         }
@@ -1351,6 +1368,92 @@ mod tests {
         let _ = release.send(());
         server.join().unwrap();
     }
+
+    #[test]
+    #[ignore = "requires a Chromium executable"]
+    fn chromium_discovery_captures_the_live_base_and_enforces_top_level_scope() {
+        use axum::{
+            response::{Html, Redirect},
+            routing::get,
+            Router,
+        };
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let address = listener.local_addr().unwrap();
+        let blocked_hit = Arc::new(AtomicBool::new(false));
+        let hit = blocked_hit.clone();
+        let (stop, stopped) = tokio::sync::oneshot::channel();
+        let server = thread::spawn(move || {
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .unwrap()
+                .block_on(async {
+                    let site = Router::new()
+                        .route("/start", get(|| async { Redirect::temporary("/landing/") }))
+                        .route("/landing/", get(|| async {
+                            Html("<!doctype html><body><main></main><script src=/asset.js></script>")
+                        }))
+                        .route("/asset.js", get(|| async {
+                            ([ ("content-type", "text/javascript") ], r#"
+                                history.replaceState(null, '', '/virtual/folder/view');
+                                const base = document.createElement('base');
+                                base.href = 'relative/';
+                                document.head.append(base);
+                                document.querySelector('main').innerHTML = '<a href="item">Article</a>';
+                            "#)
+                        }))
+                        .route("/blocked-redirect", get(|| async { Redirect::temporary("/blocked") }))
+                        .route("/blocked", get(move || {
+                            let hit = hit.clone();
+                            async move {
+                                hit.store(true, Ordering::Relaxed);
+                                Html("<p>Blocked by browser crawl policy</p>")
+                            }
+                        }));
+                    axum::serve(tokio::net::TcpListener::from_std(listener).unwrap(), site)
+                        .with_graceful_shutdown(async { let _ = stopped.await; })
+                        .await
+                        .unwrap();
+                });
+        });
+
+        let url = validate_url(&format!("http://{address}/start")).unwrap();
+        let cancel = Arc::new(AtomicBool::new(false));
+        let options = BrowserOptions {
+            timeout_ms: 5000,
+            ..BrowserOptions::default()
+        };
+        let fetcher = Fetcher::new(&url, options.timeout_ms)
+            .with_cancel(cancel.clone())
+            .with_crawl_navigation(|url| !matches!(url.path(), "/blocked" | "/asset.js"));
+        let session = BrowserSession::new(&options, cancel.clone()).unwrap();
+        let result = session
+            .render(url.as_str(), &fetcher, &options, cancel.clone())
+            .unwrap();
+        assert_eq!(
+            result.diagnostics["documentUrl"],
+            format!("http://{address}/virtual/folder/view")
+        );
+        assert_eq!(result.diagnostics["documentStatus"], 200);
+        let mut context = crate::context::Context::from_html(url.as_str(), "");
+        context.apply_browser_result(result);
+        assert_eq!(
+            context.rendered_discovery_links().unwrap(),
+            [(url.join("/virtual/folder/relative/item").unwrap(), false)]
+        );
+
+        let redirect = url.join("/blocked-redirect").unwrap();
+        assert!(session
+            .render(redirect.as_str(), &fetcher, &options, cancel)
+            .unwrap_err()
+            .to_string()
+            .contains("blocked by crawl policy"));
+        assert!(!blocked_hit.load(Ordering::Relaxed));
+        stop.send(()).unwrap();
+        server.join().unwrap();
+    }
+
     #[test]
     #[ignore = "requires a Chromium executable"]
     fn cancelled_page_disposes_its_context_in_a_shared_browser() {

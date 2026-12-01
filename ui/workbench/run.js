@@ -149,6 +149,7 @@ export function renderSetup(main, { url }) {
     targetField, listFields, limitField);
 
   const chromium = toggle('Render with Chromium', 'audit-render', 'Include JavaScript-rendered content and browser measurements.');
+  const chromiumHint = chromium.label.querySelector('small');
   const browserHelp = el('p', { class: 'run-hint', role: 'status' }, 'Checking Chromium availability…');
   chromium.input.disabled = true;
   const mobile = toggle('Mobile parity', 'audit-mobile', 'Compare the rendered mobile page with desktop.');
@@ -156,6 +157,9 @@ export function renderSetup(main, { url }) {
   mobile.input.checked = query.get('mobile') === 'true';
   interaction.input.checked = query.get('simulateInteraction') === 'true';
   const extras = el('div', { class: 'run-browser-options' }, mobile.label, interaction.label);
+  const sitemaps = toggle('Discover URLs from XML sitemaps', 'audit-discover-sitemaps',
+    'Include eligible URLs listed in the site’s sitemaps.');
+  sitemaps.input.checked = query.get('discoverSitemaps') === 'true';
   const question = el('input', { id: 'audit-question', type: 'text', maxlength: 500, placeholder: 'What is the return policy?' });
   question.value = query.get('question') ?? '';
   const questionSection = disclosure('Local answer check', labelInput('Question', question,
@@ -177,9 +181,9 @@ export function renderSetup(main, { url }) {
   networkSection.open = ['timeout', 'concurrency', 'maxDuration'].some((key) => query.has(key));
 
   const options = el('details', { class: 'panel run-panel run-options run-disclosure',
-    open: matchMedia('(min-width: 821px)').matches || questionSection.open || networkSection.open || wantsChromium },
+    open: matchMedia('(min-width: 821px)').matches || questionSection.open || networkSection.open || wantsChromium || sitemaps.input.checked },
     el('summary', {}, el('span', {}, 'Checks and collection')),
-    el('div', { class: 'run-browser' }, chromium.label, browserHelp, extras), questionSection, networkSection);
+    el('div', { class: 'run-browser' }, chromium.label, browserHelp, extras, sitemaps.label), questionSection, networkSection);
 
   const save = toggle('Save report to history', 'audit-save', 'Saved reports support comparisons and recurring crawls.');
   save.input.checked = query.get('save') !== 'false';
@@ -204,6 +208,7 @@ export function renderSetup(main, { url }) {
   function sync() {
     const listing = mode === 'list';
     const crawling = mode !== 'single';
+    const discoverLinks = mode === 'crawl';
     const fileSelected = listing && Boolean(file.files[0]);
     const rendering = chromium.input.checked && !chromium.input.disabled;
     targetField.hidden = listing;
@@ -219,10 +224,15 @@ export function renderSetup(main, { url }) {
     mobile.label.hidden = crawling || capabilities?.mobileParity !== true;
     interaction.label.hidden = crawling || capabilities?.simulateInteraction !== true;
     extras.hidden = !rendering || (mobile.label.hidden && interaction.label.hidden);
+    chromiumHint.textContent = discoverLinks ? 'Follow links added by JavaScript and collect browser measurements.'
+      : 'Include JavaScript-rendered content and browser measurements.';
+    sitemaps.label.hidden = !discoverLinks;
+    sitemaps.input.disabled = !discoverLinks;
     const lines = textarea.value.split(/\r?\n/).filter((line) => line.trim()).length;
     scopeSummary.textContent = listing ? (fileSelected ? 'URLs from CSV' : lines ? `${lines} URL ${lines === 1 ? 'entry' : 'entries'}` : 'URL list')
       : mode === 'single' ? 'One page' : `Up to ${maxPages.value || '—'} pages`;
-    collectionSummary.textContent = rendering ? 'Chromium rendering' : 'HTTP responses';
+    const collection = rendering ? 'Chromium rendering' : 'HTTP responses';
+    collectionSummary.textContent = discoverLinks && sitemaps.input.checked ? `${collection}, XML sitemaps` : collection;
     review.querySelector('.run-temporary').hidden = save.input.checked;
     submit.disabled = starting || restoring || Boolean(activeRun) || (findingInfo && wantsChromium);
     submit.textContent = starting ? 'Starting…' : 'Run audit';
@@ -306,7 +316,10 @@ export function renderSetup(main, { url }) {
     const settings = { crawl: mode !== 'single', measureCwv, save: save.input.checked,
       timeout: timeout.valueAsNumber || 30000 };
     if (question.value.trim()) settings.question = question.value.trim();
-    if (mode === 'crawl') settings.maxPages = maxPages.valueAsNumber;
+    if (mode === 'crawl') {
+      settings.maxPages = maxPages.valueAsNumber;
+      settings.discoverSitemaps = sitemaps.input.checked;
+    }
     if (settings.crawl) {
       settings.concurrency = concurrency.valueAsNumber || 3;
       if (maxDuration.value) settings.maxDuration = maxDuration.valueAsNumber;
@@ -369,6 +382,8 @@ export function renderSetup(main, { url }) {
     interaction.input.checked = args.simulateInteraction === true;
     save.input.checked = args.save !== false;
     wantsChromium = args.measureCwv === true;
+    sitemaps.input.checked = args.discoverSitemaps === true;
+    if (sitemaps.input.checked) options.open = true;
   }
 
   async function loadOptions() {

@@ -15,9 +15,19 @@ const discoveryNames = {
   entry: 'Starting URL',
   link: 'Internal link',
   sitemap: 'Sitemap',
+  javascript: 'JavaScript link',
   import: 'URL list',
   redirect: 'Redirect',
   canonical: 'Canonical declaration',
+};
+const discoveryMeasurements = {
+  measured: 'Measured',
+  'not-fetched': 'Not fetched within the crawl limits',
+  'fetch-failed': 'Fetch failed',
+  'redirect-policy-blocked': 'Redirect destination blocked by crawl policy',
+  filtered: 'Excluded by crawl URL filters',
+  'robots-blocked': 'Blocked by robots.txt',
+  nofollow: 'Only discovered through nofollow links',
 };
 
 const ruleOutcomes = {
@@ -185,12 +195,14 @@ function renderUrlDetail(host, detail, coverage) {
       ['Discovery source', discovery(row) || '—'],
       ['Crawl depth', row.depth],
       ['Inlinking pages', row.inlinkCount],
+      ...(row.measurement ? [['Discovery measurement', discoveryMeasurements[row.measurement]]] : []),
     ], 'investigation-url-facts'),
   );
   const links = el('div', { id: 'crawl-url-links', class: 'investigation-findings' });
   for (const [label, rows] of [['Internal inlinks', items(detail.inlinks)], ['Internal outlinks', items(detail.outlinks)]]) {
     const grid = () => pagedTable(['Source URL', 'Target URL', 'Anchor text', 'Type'], rows, (link) => [
-      address(link.sourceUrl), address(link.targetUrl), link.anchor || '—', link.linkType,
+      address(link.sourceUrl), address(link.targetUrl), link.anchor || '—',
+      link.source === 'javascript' ? `${link.linkType} (JavaScript)` : link.linkType,
     ], label);
     links.append(disclosure(label, grid, { size: rows.length, open: Boolean(rows.length) }));
   }
@@ -203,6 +215,7 @@ export async function renderInventory(host, context) {
   const section = el('div', { class: 'investigation-crawl' });
   const roster = el('div', { id: 'crawl-list-view', class: 'investigation-stack' });
   const dimensions = el('div', { class: 'investigation-scope', hidden: true });
+  const discoveryCoverage = el('div', { hidden: true });
   const source = el('select', { name: 'source', id: 'crawl-source' }, options([['', 'All sources']]));
   const index = el('select', { name: 'indexability', id: 'crawl-indexability' },
     options([['', 'All outcomes'], ...Object.entries(indexabilityNames)]));
@@ -245,7 +258,7 @@ export async function renderInventory(host, context) {
   const evidence = el('div', { class: 'panel investigation-inspector-content' });
   const inspector = el('div', { id: 'crawl-url-view', class: 'investigation-inspector', hidden: true }, back, evidence);
   const comparison = !context.retained && createComparison(context, true);
-  roster.append(heading('Crawl Explorer', 'Filter captured URLs and inspect the evidence behind each result.'), dimensions);
+  roster.append(heading('Crawl Explorer', 'Filter captured URLs and inspect the evidence behind each result.'), dimensions, discoveryCoverage);
   if (comparison) {
     comparison.root.addEventListener('toggle', () => {
       if (comparison.root.open) comparison.start();
@@ -355,6 +368,23 @@ export async function renderInventory(host, context) {
         ], 'investigation-scope-values'), el('p', { class: 'muted investigation-coverage-note' },
           'The URL inventory can include discovered URLs outside the checked scope.'));
         dimensions.hidden = false;
+        const discovery = coverage?.discovery;
+        const enabledSources = ['sitemap', 'javascript'].filter((value) => discovery?.[value]?.enabled === true);
+        if (enabledSources.length) {
+          const rows = [['Unique URLs', discovery], ...enabledSources.map((value) => [discoveryNames[value], discovery.bySource?.[value]])];
+          const notes = [];
+          if (discovery.sitemap.enabled && !discovery.sitemap.complete) {
+            notes.push('XML sitemap discovery was incomplete. Some sitemap URLs may be missing from the inventory.');
+          }
+          if (discovery.javascript.pagesUnmeasured > 0) {
+            notes.push(`JavaScript discovery was unavailable on ${quantity(discovery.javascript.pagesUnmeasured)} eligible pages.`);
+          }
+          discoveryCoverage.replaceChildren(table(['Discovery coverage', 'Eligible', 'Measured', 'Unmeasured'],
+            rows.map(([name, counts]) => [name, quantity(counts?.eligible), quantity(counts?.measured), quantity(counts?.unmeasured)]),
+            { label: 'URL discovery coverage' }),
+            ...notes.map((note) => el('p', { class: 'muted investigation-coverage-note' }, note)));
+          discoveryCoverage.hidden = false;
+        }
         const invalidRows = items(data.invalidRows);
         if (invalidRows.length) {
           invalid.querySelector('summary span').textContent = `Invalid input rows (${quantity(invalidRows.length)})`;

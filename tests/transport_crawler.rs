@@ -44,6 +44,433 @@ fn crawl(site: &Server, options: CrawlOptions) -> crawler::CrawlOutcome {
     )
     .unwrap()
 }
+
+#[test]
+fn sitemap_discovery_uses_the_crawl_queue_and_its_existing_policy() {
+    let other = Server::new(|_| Response::html("<title>Outside crawl scope</title>"));
+    let other_origin = other.base.clone();
+    let site = Server::new(move |request| {
+        let origin = format!("http://{}", request.headers["host"]);
+        match request.path.as_str() {
+            "/" => Response::html(
+                r#"<a href="/include/linked?utm_source=raw&amp;b=2&amp;a=1#top">Linked</a>"#,
+            ),
+            "/robots.txt" => Response::new(
+                200,
+                format!(
+                    "User-agent: *\nDisallow: /include/robots\nDisallow: /blocked-map.xml\nSitemap: {origin}/index.xml\nSitemap: {origin}/blocked-map.xml\n"
+                ),
+            ),
+            "/index.xml" => Response::new(
+                200,
+                format!(
+                    "<sitemapindex><sitemap><loc>{origin}/eligible.xml</loc></sitemap></sitemapindex>"
+                ),
+            ),
+            "/eligible.xml" => {
+                let urls = [
+                    format!("{origin}/include/sole"),
+                    format!("{origin}/include/linked?b=2&amp;a=1&amp;gclid=map#foot"),
+                    format!("{origin}/include/robots"),
+                    format!("{origin}/include/exclude"),
+                    format!("{origin}/outside-filter"),
+                    format!("{origin}/include/file.pdf"),
+                    format!("{origin}/include/redirect-blocked"),
+                    format!("{origin}/include/redirect-outside"),
+                    format!("{other_origin}/include/wrong-origin"),
+                ];
+                let entries = urls
+                    .iter()
+                    .map(|url| format!("<url><loc>{url}</loc></url>"))
+                    .collect::<String>();
+                Response::new(200, format!("<urlset>{entries}</urlset>"))
+            }
+            "/include/redirect-blocked" => {
+                Response::new(302, "").header("Location", "/include/robots")
+            }
+            "/include/redirect-outside" => {
+                Response::new(302, "").header("Location", &format!("{other_origin}/redirected"))
+            }
+            _ => Response::html("<title>Available fixture page</title>"),
+        }
+    });
+    let options = CrawlOptions {
+        filter: UrlFilterOptions {
+            include: vec!["/include/**".into()],
+            exclude: vec!["/include/exclude".into()],
+            ..Default::default()
+        },
+        ..crawl_options()
+    };
+    let baseline = crawl(&site, options.clone());
+    assert_eq!(baseline.pages.len(), 2);
+    assert_eq!(site.count("/index.xml"), 0);
+    assert_eq!(site.count("/include/sole"), 0);
+    let active = crawl(
+        &site,
+        CrawlOptions {
+            discover_sitemaps: true,
+            ..options
+        },
+    );
+    assert_eq!(active.pages.len(), 3);
+    assert_eq!(active.records.len(), 5);
+    let linked = site.url("/include/linked?a=1&b=2");
+    let sitemap_only = site.url("/include/sole");
+    assert_eq!(
+        site.count("/include/linked?a=1&b=2"),
+        2,
+        "one fetch per crawl"
+    );
+    assert_eq!(site.count("/include/sole"), 1);
+    assert_eq!(active.discovery_sources[&linked], ["link", "sitemap"]);
+    assert_eq!(active.discovery_sources[&sitemap_only], ["sitemap"]);
+    for path in [
+        "/include/robots",
+        "/include/exclude",
+        "/outside-filter",
+        "/include/file.pdf",
+        "/blocked-map.xml",
+    ] {
+        assert_eq!(site.count(path), 0, "{path}");
+    }
+    assert!(other.requests.lock().unwrap().is_empty());
+}
+
+#[test]
+fn policy_blocked_sitemap_redirects_do_not_abandon_a_healthy_origin() {
+    let site = Server::new(|request| match request.path.as_str() {
+        "/sitemap.xml" => {
+            let origin = format!("http://{}", request.headers["host"]);
+            let entries = (0..10)
+                .map(|i| format!("<url><loc>{origin}/alias/{i}</loc></url>"))
+                .collect::<String>();
+            Response::new(
+                200,
+                format!("<urlset>{entries}<url><loc>{origin}/valid</loc></url></urlset>"),
+            )
+        }
+        path if path.starts_with("/alias/") => {
+            Response::new(302, "").header("Location", "/blocked")
+        }
+        _ => Response::html("<title>Fixture page</title>"),
+    });
+    let result = crawl(
+        &site,
+        CrawlOptions {
+            discover_sitemaps: true,
+            concurrency: 1,
+            filter: UrlFilterOptions {
+                exclude: vec!["/blocked".into()],
+                ..Default::default()
+            },
+            ..crawl_options()
+        },
+    );
+    assert_eq!(site.count("/blocked"), 0);
+    assert_eq!(site.count("/valid"), 1);
+    assert_eq!(result.report["abandonedHosts"], serde_json::json!([]));
+    assert_eq!(
+        result.snapshot["_discoveryMeasurement"][site.url("/alias/0")],
+        "redirect-policy-blocked"
+    );
+    assert_eq!(result.report["discovery"]["unmeasured"], 10);
+}
+
+#[test]
+fn rendered_discovery_adds_only_new_normalized_destinations_and_survives_render_failure() {
+    use sonjoo::browser::BrowserResult;
+    let site = Server::new(|request| match request.path.as_str() {
+        "/" => Response::html(
+            r#"<a href="/static?utm_source=raw&amp;lang=en#intro">Static</a>
+               <a href="/changed-to-follow" rel="nofollow">Change after rendering</a>
+               <a href="/unrenderable">A page with a render failure</a>
+               <a href="/rendered-error">A browser error response</a>"#,
+        ),
+        "/unrenderable" => Response::html(r#"<a href="/from-raw-fallback">Raw fallback</a>"#),
+        "/robots.txt" => Response::new(200, "User-agent: *\nDisallow: /blocked"),
+        _ => Response::html("<title>Available fixture page</title>"),
+    });
+    let render = |url: &str, _: &Fetcher| {
+        let html = if url == site.url("/") {
+            r##"<a href="/static?lang=en&amp;utm_medium=render#copy">Retained static link</a>
+               <a href="/changed-to-follow">Now followable</a>
+               <a href="/rendered/first?gclid=ignored#copy">JavaScript only</a>
+               <a href="/rendered/first#duplicate" rel="nofollow">Duplicate</a>
+               <a href="/ignored-link" rel="nofollow">Unfollowed</a>
+               <a href="/blocked">Robots blocked</a>
+               <a href="/asset.js">Asset</a>
+               <a href="#section">Same document</a>
+               <a href="javascript:void(0)">Script action</a>
+               <a href="http://localhost:81/not-in-scope">Different origin</a>"##
+        } else if url == site.url("/unrenderable") {
+            anyhow::bail!("fixture cannot render this page")
+        } else if url == site.url("/rendered/first") {
+            r#"<a href="next">Follow a second JavaScript discovery</a>"#
+        } else if url == site.url("/rendered-error") {
+            r#"<a href="/from-error-document">Link on a browser error document</a>"#
+        } else {
+            "<title>Render without links</title>"
+        };
+        Ok(BrowserResult {
+            html: html.into(),
+            status_code: if url == site.url("/rendered-error") {
+                404
+            } else {
+                200
+            },
+            response_time_ms: 0.,
+            cwv: serde_json::Value::Null,
+            diagnostics: serde_json::json!({"documentUrl": url}),
+            assets: vec![],
+            probes: serde_json::Value::Null,
+            coverage: None,
+            mobile_html: None,
+        })
+    };
+    let outcome = crawler::crawl_with_renderer(
+        &site.url("/"),
+        &crawl_options(),
+        fetcher(&site),
+        Arc::default(),
+        Some(&render),
+        |_| {},
+    )
+    .unwrap();
+    assert_eq!(outcome.pages.len(), 8);
+    assert_eq!(outcome.discovery_sources[&site.url("/")], ["entry"]);
+    assert_eq!(
+        outcome.report["discovery"]["javascript"]["pagesUnmeasured"],
+        2
+    );
+    assert_eq!(
+        outcome.discovery_sources[&site.url("/static?lang=en")],
+        ["link"]
+    );
+    assert_eq!(
+        outcome.discovery_sources[&site.url("/changed-to-follow")],
+        ["link", "javascript"]
+    );
+    assert_eq!(
+        outcome.discovery_sources[&site.url("/rendered/first")],
+        ["javascript"]
+    );
+    assert_eq!(
+        outcome.discovery_sources[&site.url("/rendered/next")],
+        ["javascript"]
+    );
+    assert_eq!(outcome.depth_by_url[&site.url("/rendered/next")], 2);
+    for path in [
+        "/from-raw-fallback",
+        "/changed-to-follow",
+        "/rendered/first",
+        "/rendered/next",
+    ] {
+        assert_eq!(site.count(path), 1, "{path}");
+    }
+    for path in [
+        "/ignored-link",
+        "/blocked",
+        "/asset.js",
+        "/from-error-document",
+    ] {
+        assert_eq!(site.count(path), 0, "{path}");
+    }
+}
+
+#[test]
+fn capped_sitemap_discovery_keeps_its_frontier_and_sources_across_journal_resume() {
+    use sonjoo::{config, crawl_store::CrawlJournal, engine};
+
+    let updated = Arc::new(AtomicBool::new(false));
+    let site = Server::new({
+        let updated = updated.clone();
+        move |request| match request.path.as_str() {
+            "/robots.txt" => Response::new(200, "User-agent: *\nAllow: /"),
+            "/sitemap.xml" => {
+                let path = if updated.load(Ordering::Acquire) {
+                    "/changed"
+                } else {
+                    "/original"
+                };
+                Response::new(
+                    200,
+                    format!(
+                        "<urlset><url><loc>http://{}{path}</loc></url></urlset>",
+                        request.headers["host"]
+                    ),
+                )
+            }
+            _ => Response::html("<title>Available fixture page</title>"),
+        }
+    });
+    let settings = config::merge_configs(
+        &config::default_config(),
+        &serde_json::json!({"crawler":{"delay_ms":0,"per_host_delay_ms":0}}),
+    );
+    let opts = engine::AuditOptions {
+        url: site.url("/"),
+        crawl: true,
+        discover_sitemaps: Some(true),
+        max_pages: 1,
+        ..Default::default()
+    };
+    let directory = tempfile::tempdir().unwrap();
+    let journal = CrawlJournal::create(Some(directory.path()), &opts, &settings).unwrap();
+    let id = journal.id().to_owned();
+    let capped = engine::collect_pages_with_journal(
+        &opts,
+        &settings,
+        Arc::default(),
+        Some(&journal),
+        |_| {},
+    )
+    .unwrap();
+    assert_eq!(capped.pages.len(), 1);
+    assert_eq!(site.count("/original"), 0);
+    assert_eq!(site.count("/sitemap.xml"), 1);
+    let entry_requests = site.count("/");
+    drop(journal);
+    updated.store(true, Ordering::Release);
+
+    let journal = CrawlJournal::resume(Some(directory.path()), &id).unwrap();
+    let resumed = engine::collect_pages_with_journal(
+        &engine::AuditOptions {
+            max_pages: 10,
+            ..opts
+        },
+        &settings,
+        Arc::default(),
+        Some(&journal),
+        |_| {},
+    )
+    .unwrap();
+    assert_eq!(resumed.pages.len(), 2);
+    let original = resumed
+        .page_records
+        .iter()
+        .find(|row| row["url"] == site.url("/original"))
+        .unwrap();
+    assert_eq!(original["discoverySources"], serde_json::json!(["sitemap"]));
+    assert_eq!(site.count("/original"), 1);
+    assert_eq!(site.count("/changed"), 0);
+    assert_eq!(site.count("/sitemap.xml"), 1);
+    assert_eq!(site.count("/"), entry_requests);
+}
+
+#[test]
+fn deadline_during_sitemap_discovery_keeps_historical_sources_across_repeated_resumes() {
+    use sonjoo::{config, crawl_store::CrawlJournal, engine};
+
+    let refreshed = Arc::new(AtomicBool::new(false));
+    let site = Server::new({
+        let refreshed = refreshed.clone();
+        move |request| {
+            let origin = format!("http://{}", request.headers["host"]);
+            let location = |path| {
+                Response::new(
+                    200,
+                    format!("<urlset><url><loc>{origin}{path}</loc></url></urlset>"),
+                )
+            };
+            match request.path.as_str() {
+                "/robots.txt" => Response::new(200, "User-agent: *\nAllow: /"),
+                "/sitemap.xml" => Response::new(
+                    200,
+                    format!(
+                        "<sitemapindex><sitemap><loc>{origin}/first.xml</loc></sitemap>\
+                        <sitemap><loc>{origin}/delayed.xml</loc></sitemap></sitemapindex>"
+                    ),
+                ),
+                "/first.xml" => location(if refreshed.load(Ordering::Acquire) {
+                    "/replacement"
+                } else {
+                    "/prior"
+                }),
+                "/delayed.xml" => {
+                    if !refreshed.load(Ordering::Acquire) {
+                        std::thread::sleep(Duration::from_millis(1200));
+                    }
+                    location("/late")
+                }
+                _ => Response::html("<title>Available fixture page</title>"),
+            }
+        }
+    });
+    let settings = config::merge_configs(
+        &config::default_config(),
+        &serde_json::json!({"crawler":{"delay_ms":0,"per_host_delay_ms":0}}),
+    );
+    let opts = engine::AuditOptions {
+        url: site.url("/"),
+        crawl: true,
+        discover_sitemaps: Some(true),
+        max_duration: Some(1),
+        ..Default::default()
+    };
+    let directory = tempfile::tempdir().unwrap();
+    let journal = CrawlJournal::create(Some(directory.path()), &opts, &settings).unwrap();
+    let id = journal.id().to_owned();
+    let collect = |options: &engine::AuditOptions, journal: &CrawlJournal| {
+        engine::collect_pages_with_journal(
+            options,
+            &settings,
+            Arc::default(),
+            Some(journal),
+            |_| {},
+        )
+        .unwrap()
+    };
+    let first = collect(&opts, &journal);
+    assert_eq!(first.crawl_report["stoppedByDeadline"], true);
+    assert_eq!(
+        first.crawl_report["discovery"]["sitemap"]["complete"],
+        false
+    );
+    assert_eq!(
+        site.count("/prior"),
+        0,
+        "discovered but outside the first run's deadline"
+    );
+    drop(journal);
+    refreshed.store(true, Ordering::Release);
+
+    let opts = engine::AuditOptions {
+        max_duration: None,
+        ..opts
+    };
+    for _ in 0..2 {
+        let journal = CrawlJournal::resume(Some(directory.path()), &id).unwrap();
+        let resumed = collect(&opts, &journal);
+        assert_eq!(
+            resumed.crawl_report["discovery"]["sitemap"]["complete"],
+            true
+        );
+        assert_eq!(
+            resumed.crawl_report["discovery"]["bySource"]["sitemap"],
+            serde_json::json!({"eligible":3,"measured":3,"unmeasured":0})
+        );
+        for path in ["/prior", "/replacement", "/late"] {
+            let row = resumed
+                .page_records
+                .iter()
+                .find(|row| row["url"] == site.url(path))
+                .unwrap();
+            assert_eq!(
+                row["discoverySources"],
+                serde_json::json!(["sitemap"]),
+                "{path}"
+            );
+            assert_eq!(site.count(path), 1, "{path}");
+        }
+        assert_eq!(
+            site.count("/sitemap.xml"),
+            2,
+            "the finished inventory is reused"
+        );
+    }
+}
+
 fn network_oracle() -> serde_json::Value {
     let value: serde_json::Value =
         serde_json::from_str(include_str!("fixtures/network-reference.json")).unwrap();

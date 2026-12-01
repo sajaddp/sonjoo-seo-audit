@@ -368,6 +368,11 @@ pub(super) fn sections(result: &Value, limit: usize) -> Vec<(&'static str, Vec<S
         ("Rule coverage", coverage_lines(result)),
         ("Audit focus", focus),
     ];
+    let discovery =
+        super::discovery_coverage_lines(&result["coverage"]["discovery"]).collect::<Vec<_>>();
+    if !discovery.is_empty() {
+        result_sections.insert(0, ("URL discovery coverage", discovery));
+    }
     let aeo = aeo_lines(result);
     if !aeo.is_empty() {
         result_sections.push(("Local answer check (AEO)", aeo));

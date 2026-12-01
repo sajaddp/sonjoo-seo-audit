@@ -1270,6 +1270,7 @@ pub fn transient_detail_with_state(result: Value, id: &str, state: &Value) -> Va
         "maxPages",
         "concurrency",
         "measureCwv",
+        "discoverSitemaps",
         "mobile",
         "simulateInteraction",
         "categories",
@@ -1335,6 +1336,8 @@ pub fn compare_run_profiles(previous: &Value, current: &Value) -> Vec<Value> {
     [
         ("measureCwv", "Core Web Vitals", true),
         ("crawl", "crawl mode", false),
+        ("discoverSitemaps", "sitemap discovery", true),
+        ("discoverJavascript", "JavaScript URL discovery", true),
         ("mobile", "mobile parity", true),
         ("simulateInteraction", "simulated interaction", true),
         ("categories", "categories", true),
@@ -1352,7 +1355,7 @@ pub fn compare_run_profiles(previous: &Value, current: &Value) -> Vec<Value> {
     .into_iter()
     .filter_map(|(key, label, material)| {
         let default = match key {
-            "staging" => json!(false),
+            "staging" | "discoverSitemaps" | "discoverJavascript" => json!(false),
             "ruleOptions" => json!({}),
             _ => Value::Null,
         };

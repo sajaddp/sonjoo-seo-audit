@@ -161,6 +161,8 @@ pub struct AuditOptions {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub invalid_seeds: Vec<Value>,
     pub crawl: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub discover_sitemaps: Option<bool>,
     pub max_pages: usize,
     pub concurrency: usize,
     pub timeout: u64,
@@ -182,6 +184,7 @@ impl Default for AuditOptions {
             seed_urls: vec![],
             invalid_seeds: vec![],
             crawl: false,
+            discover_sitemaps: None,
             max_pages: 10,
             concurrency: 3,
             timeout: 30000,
@@ -200,6 +203,9 @@ impl Default for AuditOptions {
 impl AuditOptions {
     pub fn validate(&self) -> Result<()> {
         validate_url(&self.url)?;
+        if self.discover_sitemaps == Some(true) && (!self.crawl || !self.seed_urls.is_empty()) {
+            bail!("Sitemap discovery requires a linked website crawl.");
+        }
         if !self.seed_urls.is_empty() {
             if !self.crawl || self.seed_urls.len() > self.max_pages || self.seed_urls.len() > 1000 {
                 bail!("List mode needs a crawl with capacity for all seeds (up to 1,000).");
@@ -215,8 +221,11 @@ impl AuditOptions {
         {
             bail!("question must be between 1 and 500 characters");
         }
-        if !(1..=10000).contains(&self.max_pages) {
-            bail!("maxPages must be between 1 and 10000");
+        if !(1..=crate::crawler::MAX_CRAWL_PAGES).contains(&self.max_pages) {
+            bail!(
+                "maxPages must be between 1 and {}",
+                crate::crawler::MAX_CRAWL_PAGES
+            );
         }
         if !(1..=20).contains(&self.concurrency) {
             bail!("concurrency must be between 1 and 20");
@@ -245,7 +254,36 @@ impl AuditOptions {
         }
         profile
     }
+
+    pub(crate) fn sitemap_discovery_enabled(&self, config: &Value) -> bool {
+        self.crawl
+            && self.seed_urls.is_empty()
+            && self.discover_sitemaps.unwrap_or_else(|| {
+                config["crawler"]["discover_sitemaps"]
+                    .as_bool()
+                    .unwrap_or(false)
+            })
+    }
 }
+#[cfg(test)]
+#[test]
+fn sitemap_discovery_is_opt_in_for_linked_crawls_and_overrides_project_defaults() {
+    let mut options = AuditOptions {
+        url: "https://example.com/".into(),
+        crawl: true,
+        ..Default::default()
+    };
+    assert!(!options.sitemap_discovery_enabled(&crate::config::default_config()));
+    let config = json!({"crawler":{"discover_sitemaps":true}});
+    assert!(options.sitemap_discovery_enabled(&config));
+    options.discover_sitemaps = Some(false);
+    assert!(!options.sitemap_discovery_enabled(&config));
+    options.seed_urls.push(options.url.clone());
+    options.discover_sitemaps = Some(true);
+    assert!(!options.sitemap_discovery_enabled(&config));
+    assert!(options.validate().is_err());
+}
+
 fn aborted(cancel: &AtomicBool) -> Result<()> {
     if cancel.load(Ordering::Relaxed) {
         bail!("aborted: Audit cancelled");

@@ -74,6 +74,9 @@ struct AuditArgs {
     summary: bool,
     #[arg(long)]
     crawl: bool,
+    /// Discover additional crawl URLs from XML sitemaps.
+    #[arg(long, requires = "crawl")]
+    discover_sitemaps: bool,
     #[arg(short='m',long,value_parser=clap::value_parser!(u16).range(1..=1000))]
     max_pages: Option<u16>,
     #[arg(long,value_parser=clap::value_parser!(u8).range(1..=20))]
@@ -82,6 +85,7 @@ struct AuditArgs {
     timeout: Option<u32>,
     #[arg(long)]
     cwv: bool,
+    /// Render with Chromium and discover JavaScript links during crawls.
     #[arg(long)]
     render: bool,
     #[arg(long)]
@@ -150,6 +154,12 @@ enum Commands {
         resume: Option<String>,
         #[arg(short='m',long,value_parser=clap::value_parser!(u16).range(1..=10000))]
         max_pages: Option<u16>,
+        /// Discover additional crawl URLs from XML sitemaps.
+        #[arg(long, conflicts_with = "resume")]
+        discover_sitemaps: bool,
+        /// Render with Chromium to discover JavaScript links.
+        #[arg(long, conflicts_with = "resume")]
+        render: bool,
         #[arg(long)]
         output: Option<PathBuf>,
         #[arg(short = 'v', long)]
@@ -198,6 +208,9 @@ enum Commands {
         audit: Option<String>,
         #[arg(long)]
         crawl: bool,
+        /// Discover additional crawl URLs from XML sitemaps.
+        #[arg(long, requires_all = ["audit", "crawl"])]
+        discover_sitemaps: bool,
         #[arg(short='m',long,value_parser=clap::value_parser!(u16).range(1..=1000))]
         max_pages: Option<u16>,
         #[arg(long)]
@@ -602,6 +615,7 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
             let mut opts = audit_options(a.url, &config);
             opts.question = a.question.map(|q| q.trim().to_owned());
             opts.crawl = a.crawl;
+            opts.discover_sitemaps = a.discover_sitemaps.then_some(true);
             opts.categories = cats;
             let (measure, mobile, simulate) =
                 resolve_browser_render(a.cwv, a.render, a.mobile, a.simulate_interaction);
@@ -777,6 +791,8 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
             url,
             resume,
             max_pages,
+            discover_sitemaps,
+            render,
             output,
             verbose,
         } => {
@@ -804,6 +820,8 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
                 let url = sonjoo::context::validate_url(&url.expect("URL required by CLI"))?;
                 let mut opts = audit_options(url.into(), &config);
                 opts.crawl = true;
+                opts.discover_sitemaps = discover_sitemaps.then_some(true);
+                opts.measure_cwv = render;
                 opts.validate()?;
                 let journal = crawl_store::CrawlJournal::create(output, &opts, &config)?;
                 (journal, opts, config)
@@ -829,7 +847,11 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
                 },
             )?;
             crawl_store::save_journal_snapshot(&journal, &opts, &collected, &config, output)?;
-            println!("\nCrawl complete!\n  Pages crawled: {}\n  Errors: {}\n  Duration: {:.1}s\n  Crawl ID: {id}\n\nRun analysis with:\n  sonjoo analyze {id}",collected.pages.len(),collected.failures,started.elapsed().as_secs_f64());
+            println!("\nCrawl complete!\n  Pages crawled: {}\n  Errors: {}\n  Duration: {:.1}s\n  Crawl ID: {id}",collected.pages.len(),collected.failures,started.elapsed().as_secs_f64());
+            for line in reports::discovery_coverage_lines(&collected.crawl_report["discovery"]) {
+                println!("  {line}");
+            }
+            println!("\nRun analysis with:\n  sonjoo analyze {id}");
             if let Some(directory) = output {
                 println!("  Run from the output directory: {}", directory.display());
             }
@@ -946,6 +968,7 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
             verbose,
             audit,
             crawl,
+            discover_sitemaps,
             max_pages,
             cwv,
             categories: cats,
@@ -969,6 +992,7 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
                 AuditOptions {
                     url,
                     crawl,
+                    discover_sitemaps: discover_sitemaps.then_some(true),
                     max_pages: max_pages.unwrap_or(10) as usize,
                     measure_cwv,
                     categories: cats,
@@ -1955,6 +1979,30 @@ mod interface_tests {
             assert_eq!(
                 resolve_browser_render(a.cwv, a.render, a.mobile, a.simulate_interaction),
                 expected
+            );
+        }
+    }
+    #[test]
+    fn discovery_flags_respect_crawl_and_resume_modes() {
+        let url = "https://example.com/";
+        assert!(Cli::try_parse_from(["sonjoo", "audit", url, "--discover-sitemaps"]).is_err());
+        assert!(
+            Cli::try_parse_from(["sonjoo", "audit", url, "--crawl", "--discover-sitemaps"]).is_ok()
+        );
+        let parsed =
+            Cli::try_parse_from(["sonjoo", "crawl", url, "--discover-sitemaps", "--render"])
+                .unwrap();
+        assert!(matches!(
+            parsed.command,
+            Commands::Crawl {
+                discover_sitemaps: true,
+                render: true,
+                ..
+            }
+        ));
+        for flag in ["--discover-sitemaps", "--render"] {
+            assert!(
+                Cli::try_parse_from(["sonjoo", "crawl", "--resume", "saved-id", flag]).is_err()
             );
         }
     }

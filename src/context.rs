@@ -12,13 +12,33 @@ use std::{
 };
 use url::Url;
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct LinkInfo {
     pub href: String,
     pub text: String,
     pub is_internal: bool,
     pub is_no_follow: bool,
     pub in_chrome: bool,
+}
+
+fn link_info(url: Url, element: ElementRef<'_>, is_internal: bool) -> LinkInfo {
+    LinkInfo {
+        href: url.into(),
+        text: anchor_text(element).chars().take(200).collect(),
+        is_internal,
+        is_no_follow: has_link_rel(element, "nofollow"),
+        in_chrome: element
+            .ancestors()
+            .filter_map(ElementRef::wrap)
+            .any(|ancestor| {
+                matches!(ancestor.value().name(), "nav" | "header" | "footer")
+                    || matches!(
+                        ancestor.value().attr("role"),
+                        Some("navigation" | "banner" | "contentinfo")
+                    )
+            }),
+    }
 }
 
 pub(crate) fn anchor_text(link: ElementRef<'_>) -> String {
@@ -101,10 +121,10 @@ impl FetchedPage {
 mod transport;
 
 pub(crate) use transport::BodyLimitExceeded;
-pub(crate) use transport::RedirectLoop;
 pub use transport::{
     parse_retry_after, Fetcher, RequestOptions, StatusCache, TlsObservation, TransportOptions,
 };
+pub(crate) use transport::{CrawlRedirectDenied, RedirectLoop};
 pub fn is_blocked_address(ip: IpAddr) -> bool {
     private_ip(ip)
 }
@@ -249,6 +269,36 @@ pub(crate) fn final_response_url<'a>(url: &'a Url, chain: &[Value]) -> std::borr
         .map_or(Cow::Borrowed(url), Cow::Owned)
 }
 
+fn discovery_base(document: &Html, url: &Url) -> Url {
+    static BASE: std::sync::LazyLock<Selector> =
+        std::sync::LazyLock::new(|| Selector::parse("base[href]").unwrap());
+    document
+        .select(&BASE)
+        .find(|element| element.value().name.ns.as_ref() == "http://www.w3.org/1999/xhtml")
+        .and_then(|element| element.value().attr("href"))
+        .and_then(|href| url.join(href).ok())
+        .filter(|base| !matches!(base.scheme(), "data" | "javascript"))
+        .unwrap_or_else(|| url.clone())
+}
+
+fn discovery_links(
+    document: &Html,
+    document_url: Url,
+    base: Url,
+) -> impl Iterator<Item = (Url, ElementRef<'_>)> + '_ {
+    static ANCHORS: std::sync::LazyLock<Selector> =
+        std::sync::LazyLock::new(|| Selector::parse("a[href]").unwrap());
+    document.select(&ANCHORS).filter_map(move |link| {
+        let href = link.value().attr("href")?;
+        if href.is_empty() || href == "#" {
+            return None;
+        }
+        let url = base.join(href).ok()?;
+        (matches!(url.scheme(), "http" | "https") && url.host_str() == document_url.host_str())
+            .then_some((url, link))
+    })
+}
+
 pub struct Context {
     pub url: Url,
     pub html: String,
@@ -267,6 +317,7 @@ pub struct Context {
     pub site_pages: Arc<Vec<Value>>,
     pub(crate) crawl_links: Option<Arc<crate::rules::group1::CrawlLinksCache>>,
     pub rendered_html: Option<String>,
+    pub(crate) crawl_rendered_links: Option<Vec<LinkInfo>>,
     pub mobile_html: Option<String>,
     pub cwv: Option<Value>,
     pub tls_observation: Option<TlsObservation>,
@@ -350,6 +401,7 @@ impl Context {
             site_pages: Arc::new(vec![]),
             crawl_links: None,
             rendered_html: None,
+            crawl_rendered_links: None,
             mobile_html: None,
             cwv: None,
             tls_observation: None,
@@ -408,28 +460,78 @@ impl Context {
             if ["javascript", "mailto", "tel", "data"].contains(&url.scheme()) {
                 return None;
             }
-            let info = LinkInfo {
-                is_internal: url.host_str() == document_url.host_str(),
-                href: url.to_string(),
-                text: anchor_text(link).chars().take(200).collect(),
-                is_no_follow: has_link_rel(link, "nofollow"),
-                in_chrome: link
-                    .ancestors()
-                    .filter_map(ElementRef::wrap)
-                    .any(|element| {
-                        matches!(element.value().name(), "nav" | "header" | "footer")
-                            || matches!(
-                                element.value().attr("role"),
-                                Some("navigation" | "banner" | "contentinfo")
-                            )
-                    }),
-            };
+            let is_internal = url.host_str() == document_url.host_str();
+            let info = link_info(url, link, is_internal);
             Some((info, link))
         })
     }
     pub fn document_url(&self) -> std::borrow::Cow<'_, Url> {
         final_response_url(&self.url, &self.redirect_chain)
     }
+
+    /// Resolve the original anchors against the original HTML base for render comparison.
+    pub(crate) fn raw_discovery_links(&self) -> impl Iterator<Item = (Url, bool)> + '_ {
+        self.raw_discovery_elements()
+            .map(|(url, element)| (url, has_link_rel(element, "nofollow")))
+    }
+
+    pub(crate) fn raw_discovery_anchors(&self) -> impl Iterator<Item = LinkInfo> + '_ {
+        self.raw_discovery_elements()
+            .map(|(url, element)| link_info(url, element, true))
+    }
+
+    pub(crate) fn crawl_discovery_anchors(&self) -> impl Iterator<Item = LinkInfo> + '_ {
+        self.raw_discovery_anchors()
+            .chain(self.crawl_rendered_links.iter().flatten().cloned())
+    }
+
+    fn raw_discovery_elements(&self) -> impl Iterator<Item = (Url, ElementRef<'_>)> + '_ {
+        let url = self.document_url().into_owned();
+        let base = discovery_base(&self.document, &url);
+        discovery_links(&self.document, url, base)
+    }
+
+    /// Resolve the rendered anchors against Chromium's base at the time of capture.
+    pub(crate) fn rendered_discovery_anchors(&self) -> Option<Vec<LinkInfo>> {
+        let html = self.rendered_html.as_ref()?;
+        let diagnostics = self.render_diagnostics.as_ref();
+        let status = diagnostics
+            .and_then(|value| value["documentStatus"].as_u64())
+            .unwrap_or(u64::from(self.status));
+        if !(200..300).contains(&status) {
+            return None;
+        }
+        let raw_url = self.document_url();
+        let url = if let Some(value) = diagnostics.and_then(|value| value.get("documentUrl")) {
+            validate_url(value.as_str()?).ok()?
+        } else {
+            raw_url.as_ref().clone()
+        };
+        if url.host_str() != raw_url.host_str() {
+            return None;
+        }
+        let document = Html::parse_document(html);
+        let base = diagnostics
+            .and_then(|value| value["documentBaseUrl"].as_str())
+            .and_then(|base| Url::parse(base).ok())
+            .unwrap_or_else(|| discovery_base(&document, &url));
+        Some(
+            discovery_links(&document, url, base)
+                .map(|(url, element)| link_info(url, element, true))
+                .collect(),
+        )
+    }
+
+    #[cfg(test)]
+    pub(crate) fn rendered_discovery_links(&self) -> Option<Vec<(Url, bool)>> {
+        self.rendered_discovery_anchors().map(|anchors| {
+            anchors
+                .into_iter()
+                .filter_map(|anchor| Some((Url::parse(&anchor.href).ok()?, anchor.is_no_follow)))
+                .collect()
+        })
+    }
+
     pub fn rule_enabled(&self, id: &str) -> bool {
         self.active_rule_ids
             .as_ref()
@@ -596,6 +698,77 @@ mod tests {
         let c=Context::from_html("https://example.com","<body><header>Ignored</header><main>Hello <b>world</b></main><script>ignored</script></body>");
         assert_eq!(c.main_text(), "Hello world");
     }
+
+    #[test]
+    fn raw_discovery_links_resolve_against_the_first_base_at_the_final_response_url() {
+        let mut context = Context::from_html(
+            "https://example.com/start",
+            r#"<base href="../static/"><base href="/later/">
+                <a href="item#section" rel="ugc NOFOLLOW">Article</a>
+                <a href="mailto:team@example.com">Contact</a>
+                <a href="https://elsewhere.test/item">Different host</a>"#,
+        );
+        context.redirect_chain = vec![json!({"url":"https://example.com/final/nested/page"})];
+
+        assert_eq!(
+            context.raw_discovery_links().collect::<Vec<_>>(),
+            [(
+                Url::parse("https://example.com/final/static/item#section").unwrap(),
+                true,
+            )]
+        );
+    }
+
+    #[test]
+    fn rendered_discovery_uses_the_captured_base_and_rejects_error_documents() {
+        let mut context = Context::from_html("https://example.com/start", "");
+        context.rendered_html = Some(
+            r##"<base href="/serialized-base/"><a href="item">Article</a>
+                <a href="#">Empty fragment</a><a href="">Empty address</a>
+                <a href="https://elsewhere.test/item">Different host</a>"##
+                .into(),
+        );
+        context.render_diagnostics = Some(json!({
+            "documentUrl": "https://example.com/history/page",
+            "documentBaseUrl": "https://example.com/runtime-base/",
+            "documentStatus": 200,
+        }));
+
+        assert_eq!(
+            context.rendered_discovery_links().unwrap(),
+            [(
+                Url::parse("https://example.com/runtime-base/item").unwrap(),
+                false,
+            )]
+        );
+
+        let mut diagnostics = context.render_diagnostics.take().unwrap();
+        diagnostics["documentStatus"] = json!(404);
+        context.render_diagnostics = Some(diagnostics.clone());
+        assert!(context.rendered_discovery_links().is_none());
+
+        diagnostics["documentStatus"] = json!(200);
+        for url in [
+            "chrome-error://chromewebdata/",
+            "https://elsewhere.test/page",
+        ] {
+            diagnostics["documentUrl"] = json!(url);
+            context.render_diagnostics = Some(diagnostics.clone());
+            assert!(context.rendered_discovery_links().is_none());
+        }
+
+        context.render_diagnostics = None;
+        assert_eq!(
+            context.rendered_discovery_links().unwrap(),
+            [(
+                Url::parse("https://example.com/serialized-base/item").unwrap(),
+                false,
+            )]
+        );
+        context.rendered_html = Some("<main>Rendered without anchors</main>".into());
+        assert_eq!(context.rendered_discovery_links(), Some(Vec::new()));
+    }
+
     #[test]
     fn reject_unsafe_urls() {
         assert!(validate_url("file:///etc/passwd").is_err());

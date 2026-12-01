@@ -227,6 +227,37 @@ fn coverage(result: &Value) -> Option<String> {
     }
     Some(parts.join(" · "))
 }
+
+/// Console lines for the extra sources selected for this crawl.
+pub fn discovery_coverage_lines(discovery: &Value) -> impl Iterator<Item = String> + '_ {
+    [
+        ("sitemap", "XML sitemaps"),
+        ("javascript", "JavaScript links"),
+    ]
+    .into_iter()
+    .filter_map(|(source, label)| {
+        if discovery[source]["enabled"] != true {
+            return None;
+        }
+        let counts = &discovery["bySource"][source];
+        let gap_note = match source {
+            "sitemap" if discovery[source]["complete"] == false => {
+                " · sitemap discovery incomplete".to_owned()
+            }
+            "javascript" if n(&discovery[source], "pagesUnmeasured") > 0 => format!(
+                " · discovery unavailable on {} pages",
+                n(&discovery[source], "pagesUnmeasured")
+            ),
+            _ => String::new(),
+        };
+        Some(format!(
+            "{label}: {} eligible, {} measured, {} unmeasured{gap_note}",
+            counts["eligible"].as_u64()?,
+            counts["measured"].as_u64()?,
+            counts["unmeasured"].as_u64()?,
+        ))
+    })
+}
 fn counts(result: &Value) -> [u64; 4] {
     let mut sums = [0; 4];
     for cat in array(result, "categoryResults") {

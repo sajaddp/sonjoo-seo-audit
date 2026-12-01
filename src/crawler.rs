@@ -1,7 +1,7 @@
 //! Queue crawler matching the pinned reference's discovery, retry, robots and coverage behavior.
 use crate::{
     browser::BrowserResult,
-    context::{parse_retry_after, Context, FetchedPage, Fetcher, RequestOptions},
+    context::{parse_retry_after, Context, FetchedPage, Fetcher, LinkInfo, RequestOptions},
     crawl_store::CrawlJournal,
     sitemap::{self, SitemapResult},
     url_filter::{UrlFilter, UrlFilterOptions},
@@ -21,6 +21,7 @@ use url::Url;
 pub const MAX_RATE_LIMIT_RETRIES: usize = 3;
 pub const HOST_FAILURE_LIMIT: usize = 10;
 pub const MAX_CRAWL_DELAY_MS: u64 = 10000;
+pub const MAX_CRAWL_PAGES: usize = 10_000;
 #[derive(Clone, Debug)]
 pub struct CrawlOptions {
     pub max_pages: usize,
@@ -37,6 +38,7 @@ pub struct CrawlOptions {
     pub deadline: Option<Instant>,
     pub user_agent: String,
     pub collect_sitemap: bool,
+    pub discover_sitemaps: bool,
     pub resume: Option<Value>,
     pub seed_urls: Vec<String>,
 }
@@ -57,6 +59,7 @@ impl Default for CrawlOptions {
             deadline: None,
             user_agent: crate::AUDIT_USER_AGENT.into(),
             collect_sitemap: false,
+            discover_sitemaps: false,
             resume: None,
             seed_urls: vec![],
         }
@@ -342,6 +345,61 @@ fn host(input: &str) -> String {
         .map(|url| url.authority().into())
         .unwrap_or_default()
 }
+#[derive(Default)]
+struct CrawlQueue {
+    items: VecDeque<(String, String)>,
+    host_counts: HashMap<String, usize>,
+}
+
+impl CrawlQueue {
+    fn len(&self) -> usize {
+        self.items.len()
+    }
+
+    fn iter(&self) -> impl Iterator<Item = &String> {
+        self.items.iter().map(|(url, _)| url)
+    }
+
+    fn new_item(&mut self, url: String) -> (String, String) {
+        let host = host(&url);
+        *self.host_counts.entry(host.clone()).or_default() += 1;
+        (url, host)
+    }
+
+    fn push_back(&mut self, url: String) {
+        let item = self.new_item(url);
+        self.items.push_back(item);
+    }
+
+    fn push_front(&mut self, url: String) {
+        let item = self.new_item(url);
+        self.items.push_front(item);
+    }
+
+    fn remove(&mut self, index: usize) -> Option<(String, String)> {
+        let item = self.items.remove(index)?;
+        if let std::collections::hash_map::Entry::Occupied(mut count) =
+            self.host_counts.entry(item.1.clone())
+        {
+            *count.get_mut() -= 1;
+            if *count.get() == 0 {
+                count.remove();
+            }
+        }
+        Some(item)
+    }
+
+    fn has_dispatchable_host(&self, hosts: &HashMap<String, HostState>, limit: usize) -> bool {
+        // A sitemap can load the entire same-host frontier before the first fetch.
+        // Wait for a worker event if every queued host is at its concurrency limit.
+        self.host_counts.keys().any(|host| {
+            hosts
+                .get(host)
+                .is_none_or(|state| state.abandoned || state.active < limit)
+        })
+    }
+}
+
 fn stopped(cancel: &AtomicBool) -> Result<()> {
     if cancel.load(Ordering::Relaxed) {
         bail!("aborted: Audit cancelled")
@@ -371,59 +429,75 @@ fn source(sources: &mut HashMap<String, Vec<String>>, url: &str, kind: &str) {
 }
 struct Discovery<'a> {
     hostname: &'a str,
+    origin: &'a url::Origin,
     filter: &'a UrlFilter,
     robots: Option<&'a RobotsMatcher>,
     visited: &'a mut HashSet<String>,
-    queue: &'a mut VecDeque<String>,
+    queue: &'a mut CrawlQueue,
     depth: &'a mut HashMap<String, usize>,
     sources: &'a mut HashMap<String, Vec<String>>,
+    extra: &'a mut HashMap<String, Option<&'static str>>,
+    use_html_base: bool,
 }
 impl Discovery<'_> {
-    fn discover(self, context: &Context) {
-        let Self {
-            hostname,
-            filter,
-            robots,
-            visited,
-            queue,
-            depth,
-            sources,
-        } = self;
-        let parent = *depth
-            .get(&filter.normalize_url(context.url.as_str()))
+    fn enqueue(&mut self, normalized: String, depth: usize) {
+        if self.visited.insert(normalized.clone()) {
+            self.depth.insert(normalized.clone(), depth);
+            self.queue.push_back(normalized);
+        }
+    }
+
+    fn discover_extra(&mut self, raw: &str, kind: &str, depth: usize, nofollow: bool) {
+        let normalized = self.filter.normalize_url(raw);
+        if !eligible_resource(&normalized, self.hostname)
+            || !crate::context::validate_url(&normalized)
+                .is_ok_and(|url| &url.origin() == self.origin)
+        {
+            return;
+        }
+        source(self.sources, &normalized, kind);
+        let skipped = if !self.filter.should_crawl(&normalized) {
+            Some("filtered")
+        } else if self
+            .robots
+            .is_some_and(|robots| !robots.is_allowed(&normalized))
+        {
+            Some("robots-blocked")
+        } else if nofollow && !self.visited.contains(&normalized) {
+            Some("nofollow")
+        } else {
+            None
+        };
+        let known = self.extra.entry(normalized.clone()).or_insert(skipped);
+        if skipped.is_none() {
+            *known = None;
+            self.enqueue(normalized, depth);
+        }
+    }
+
+    fn discover(&mut self, context: &Context) {
+        let parent = *self
+            .depth
+            .get(&self.filter.normalize_url(context.url.as_str()))
             .unwrap_or(&0);
-        for link in &context.links {
-            if !link.is_internal {
-                continue;
+        if self.use_html_base {
+            for (url, nofollow) in context.raw_discovery_links() {
+                self.discover_link(url.as_str(), parent + 1, nofollow);
             }
-            let normalized = filter.normalize_url(&link.href);
-            if !eligible_resource(&normalized, hostname) {
-                continue;
+        } else {
+            for link in context.links.iter().filter(|link| link.is_internal) {
+                self.discover_link(&link.href, parent + 1, link.is_no_follow);
             }
-            source(sources, &normalized, "link");
-            if link.is_no_follow
-                || visited.contains(&normalized)
-                || !filter.should_crawl(&normalized)
-                || robots.is_some_and(|r| !r.is_allowed(&normalized))
-            {
-                continue;
-            }
-            visited.insert(normalized.clone());
-            depth.insert(normalized.clone(), parent + 1);
-            queue.push_back(normalized);
         }
         if let Some(href) = context.attr("link[rel=\"canonical\"]", "href") {
             if let Ok(url) = context.document_url().join(&href) {
-                let normalized = filter.normalize_url(url.as_str());
-                if eligible_resource(&normalized, hostname) {
-                    source(sources, &normalized, "canonical");
-                    if !visited.contains(&normalized)
-                        && filter.should_crawl(&normalized)
-                        && robots.is_none_or(|r| r.is_allowed(&normalized))
+                let normalized = self.filter.normalize_url(url.as_str());
+                if eligible_resource(&normalized, self.hostname) {
+                    source(self.sources, &normalized, "canonical");
+                    if self.filter.should_crawl(&normalized)
+                        && self.robots.is_none_or(|r| r.is_allowed(&normalized))
                     {
-                        visited.insert(normalized.clone());
-                        depth.insert(normalized.clone(), parent);
-                        queue.push_back(normalized);
+                        self.enqueue(normalized, parent);
                     }
                 }
             }
@@ -431,14 +505,157 @@ impl Discovery<'_> {
         for hop in context.redirect_chain.iter().skip(1) {
             if let Some(raw) = hop["url"].as_str() {
                 if let Ok(url) = Url::parse(raw) {
-                    if matches!(url.scheme(), "http" | "https") && url.host_str() == Some(hostname)
+                    if matches!(url.scheme(), "http" | "https")
+                        && url.host_str() == Some(self.hostname)
                     {
-                        source(sources, &filter.normalize_url(raw), "redirect");
+                        source(self.sources, &self.filter.normalize_url(raw), "redirect");
                     }
                 }
             }
         }
+        for link in context.crawl_rendered_links.iter().flatten() {
+            self.discover_extra(&link.href, "javascript", parent + 1, link.is_no_follow);
+        }
     }
+
+    fn discover_link(&mut self, raw: &str, depth: usize, nofollow: bool) {
+        let normalized = self.filter.normalize_url(raw);
+        if eligible_resource(&normalized, self.hostname)
+            && (!self.use_html_base || crate::context::validate_url(&normalized).is_ok())
+        {
+            source(self.sources, &normalized, "link");
+            if !nofollow
+                && self.filter.should_crawl(&normalized)
+                && self
+                    .robots
+                    .is_none_or(|policy| policy.is_allowed(&normalized))
+            {
+                self.enqueue(normalized, depth);
+            }
+        }
+    }
+
+    fn sitemap(&mut self, inventory: &SitemapResult) {
+        self.sitemap_urls(&inventory.urls);
+    }
+
+    fn sitemap_urls(&mut self, urls: &[String]) {
+        for raw in urls {
+            self.discover_extra(raw, "sitemap", 0, false);
+        }
+    }
+}
+
+fn render_discovery_eligible(context: &Context) -> bool {
+    (200..300).contains(&context.status)
+        && !context.html.trim().is_empty()
+        && context.header("content-type").is_none_or(|value| {
+            let media_type = value.split(';').next().unwrap_or("").trim();
+            ["text/html", "application/xhtml+xml", ""]
+                .iter()
+                .any(|expected| media_type.eq_ignore_ascii_case(expected))
+        })
+}
+
+fn rendered_links(
+    context: &Context,
+    filter: &UrlFilter,
+    origin: &url::Origin,
+) -> Option<Vec<LinkInfo>> {
+    if !render_discovery_eligible(context) || &context.document_url().origin() != origin {
+        return None;
+    }
+    let mut raw = HashMap::new();
+    for (url, nofollow) in context.raw_discovery_links() {
+        raw.entry(filter.normalize_url(url.as_str()))
+            .and_modify(|known| *known &= nofollow)
+            .or_insert(nofollow);
+    }
+    // Keep document order for crawling. A follow occurrence wins when anchors repeat.
+    let mut links: Vec<LinkInfo> = Vec::new();
+    let mut indices = HashMap::<String, usize>::new();
+    let rendered_url = context
+        .render_diagnostics
+        .as_ref()
+        .and_then(|diagnostics| diagnostics["documentUrl"].as_str())
+        .map_or_else(
+            || filter.normalize_url(context.document_url().as_str()),
+            |url| filter.normalize_url(url),
+        );
+    for mut link in context.rendered_discovery_anchors()? {
+        let Ok(url) = crate::context::validate_url(&link.href) else {
+            continue;
+        };
+        if &url.origin() != origin {
+            continue;
+        }
+        let normalized = filter.normalize_url(url.as_str());
+        if normalized == rendered_url
+            || !eligible_resource(&normalized, url.host_str().unwrap_or_default())
+            || raw
+                .get(&normalized)
+                .is_some_and(|raw_nofollow| !raw_nofollow || link.is_no_follow)
+        {
+            continue;
+        }
+        link.href = normalized.clone();
+        match indices.entry(normalized) {
+            std::collections::hash_map::Entry::Occupied(index) => {
+                if links[*index.get()].is_no_follow && !link.is_no_follow {
+                    links[*index.get()] = link;
+                }
+            }
+            std::collections::hash_map::Entry::Vacant(index) => {
+                index.insert(links.len());
+                links.push(link);
+            }
+        }
+    }
+    Some(links)
+}
+
+#[derive(Default, serde::Serialize)]
+struct DiscoveryCoverage {
+    eligible: usize,
+    measured: usize,
+    unmeasured: usize,
+}
+
+impl DiscoveryCoverage {
+    fn record(&mut self, measured: bool) {
+        self.eligible += 1;
+        if measured {
+            self.measured += 1;
+        } else {
+            self.unmeasured += 1;
+        }
+    }
+}
+
+#[derive(Clone)]
+struct CrawlNavigation {
+    start: Url,
+    filter: UrlFilter,
+    robots: Option<RobotsMatcher>,
+}
+
+impl CrawlNavigation {
+    fn allows(&self, destination: &Url) -> bool {
+        destination.origin() == self.start.origin()
+            && eligible_resource(
+                destination.as_str(),
+                self.start.host_str().unwrap_or_default(),
+            )
+            && self.filter.should_crawl(destination.as_str())
+            && self
+                .robots
+                .as_ref()
+                .is_none_or(|policy| policy.is_allowed(destination.as_str()))
+    }
+}
+
+fn sitemap_interrupted(inventory: &SitemapResult) -> bool {
+    inventory.gaps.iter().any(|gap| gap["kind"] == "deadline")
 }
 struct CrawlCounts {
     pages: usize,
@@ -581,8 +798,10 @@ pub(crate) fn crawl_with_journal(
     journal: Option<&CrawlJournal>,
     mut callback: impl FnMut(Value),
 ) -> Result<CrawlOutcome> {
-    if options.max_pages == 0 || options.concurrency == 0 || options.per_host_concurrency == Some(0)
-    {
+    if !(1..=MAX_CRAWL_PAGES).contains(&options.max_pages) {
+        bail!("Crawler max_pages must be between 1 and {MAX_CRAWL_PAGES}")
+    }
+    if options.concurrency == 0 || options.per_host_concurrency == Some(0) {
         bail!("Crawler page/concurrency limits must be positive")
     }
     stopped(&cancel)?;
@@ -591,6 +810,8 @@ pub(crate) fn crawl_with_journal(
     let filter = UrlFilter::new(options.filter.clone())?;
     let entry = filter.normalize_url(start_url);
     let list = !options.seed_urls.is_empty();
+    let discover_sitemaps = !list && options.discover_sitemaps;
+    let discover_javascript = !list && renderer.is_some();
     let checkpoint = match journal {
         Some(journal) => Some(journal.checkpoint()?),
         None => options.resume.as_ref().map(|snapshot| {
@@ -655,11 +876,12 @@ pub(crate) fn crawl_with_journal(
         .and_then(|url| crate::context::validate_url(url).ok())
         .unwrap_or(start);
     let mut hostname = effective_start.host_str().unwrap().to_owned();
-    let mut robots_resource = if options.respect_robots || options.collect_sitemap {
-        load_robots(&fetcher, &effective_start, options.timeout_ms)?
-    } else {
-        RobotsResource::default()
-    };
+    let mut robots_resource =
+        if options.respect_robots || options.collect_sitemap || discover_sitemaps {
+            load_robots(&fetcher, &effective_start, options.timeout_ms)?
+        } else {
+            RobotsResource::default()
+        };
     let mut robots = options.respect_robots.then(|| {
         RobotsMatcher::new(
             robots_resource.body.as_deref().unwrap_or(""),
@@ -674,10 +896,11 @@ pub(crate) fn crawl_with_journal(
         &mut report,
         &mut callback,
     );
-    let mut queue = VecDeque::new();
+    let mut queue = CrawlQueue::default();
     let mut visited = HashSet::new();
     let mut depths = HashMap::new();
     let mut sources = HashMap::new();
+    let mut extra = HashMap::new();
     let mut pages = vec![];
     let mut records = vec![];
     let mut errors = vec![];
@@ -739,6 +962,11 @@ pub(crate) fn crawl_with_journal(
                 visited.insert(filter.normalize_url(context.document_url().as_str()));
             }
             context.cwv = p.get("cwv").cloned();
+            if discover_javascript {
+                context.crawl_rendered_links = p
+                    .get("crawlRenderedLinks")
+                    .and_then(|links| serde_json::from_value(links.clone()).ok());
+            }
             if let Some(cookies) = p.get("cookies") {
                 context.cookies = cookies.as_array().cloned();
             }
@@ -768,12 +996,15 @@ pub(crate) fn crawl_with_journal(
         for context in &pages {
             Discovery {
                 hostname: &hostname,
+                origin: &effective_start.origin(),
                 filter: &filter,
                 robots: robots.as_ref(),
                 visited: &mut visited,
                 queue: &mut queue,
                 depth: &mut depths,
                 sources: &mut sources,
+                extra: &mut extra,
+                use_html_base: discover_javascript,
             }
             .discover(context);
         }
@@ -832,11 +1063,92 @@ pub(crate) fn crawl_with_journal(
         last_global: None,
         last_host: HashMap::new(),
     }));
+    let checkpoint_sitemap = if discover_sitemaps {
+        journal
+            .map(CrawlJournal::sitemap_discovery)
+            .transpose()?
+            .flatten()
+    } else {
+        None
+    };
+    let (mut early_sitemap, mut previous_sitemap_urls) = match checkpoint_sitemap {
+        Some((inventory, mut urls)) if sitemap_interrupted(&inventory) => {
+            urls.extend(inventory.urls);
+            (None, urls)
+        }
+        Some((inventory, urls)) => (Some(inventory), urls),
+        None => (None, Vec::new()),
+    };
+    let mut unique_sitemap_urls = HashSet::new();
+    previous_sitemap_urls.retain(|url| unique_sitemap_urls.insert(filter.normalize_url(url)));
+    let load_discovery_sitemap = |start: &Url,
+                                  body: Option<&str>,
+                                  robots: Option<&RobotsMatcher>,
+                                  crawl_delay: u64| {
+        sitemap::fetch_sitemap_for_crawl(&fetcher, start.as_str(), body, options.deadline, |url| {
+            if url.origin() != start.origin()
+                || robots.is_some_and(|policy| !policy.is_allowed(url.as_str()))
+            {
+                return Ok(false);
+            }
+            Ok(wait_turn(
+                Instant::now(),
+                &pacing,
+                &host(url.as_str()),
+                &cancel,
+                options.deadline,
+                options.delay_ms,
+                options.per_host_delay_ms.max(crawl_delay),
+            )?
+            .is_some())
+        })
+    };
+    if discover_sitemaps
+        && saved_entry.is_some_and(|page| {
+            page["status"]
+                .as_u64()
+                .is_some_and(|code| (200..300).contains(&code))
+        })
+    {
+        if early_sitemap.is_none() {
+            callback(json!({"activity":"Discovering sitemap URLs…"}));
+            let inventory = load_discovery_sitemap(
+                &effective_start,
+                robots_resource.body.as_deref(),
+                robots.as_ref(),
+                crawl_delay,
+            )?;
+            if let Some(journal) = journal {
+                journal.save_sitemap_discovery(&inventory, &previous_sitemap_urls)?;
+            }
+            early_sitemap = Some(inventory);
+        }
+        let mut discovery = Discovery {
+            hostname: &hostname,
+            origin: &effective_start.origin(),
+            filter: &filter,
+            robots: robots.as_ref(),
+            visited: &mut visited,
+            queue: &mut queue,
+            depth: &mut depths,
+            sources: &mut sources,
+            extra: &mut extra,
+            use_html_base: discover_javascript,
+        };
+        discovery.sitemap_urls(&previous_sitemap_urls);
+        if let Some(inventory) = &early_sitemap {
+            discovery.sitemap(inventory);
+        }
+        if let Some(journal) = journal {
+            journal.enqueue(queue.iter().map(|url| (url.as_str(), depths[url])))?;
+        }
+    }
     let mut hosts: HashMap<String, HostState> = HashMap::new();
     let mut host_order = vec![];
     let mut attempts: HashMap<String, usize> = HashMap::new();
     let mut active = 0usize;
     let mut fatal = None;
+    let host_limit = options.per_host_concurrency.unwrap_or(usize::MAX);
     let (tx, rx) = mpsc::channel();
     std::thread::scope(|scope| -> Result<()> {
         loop {
@@ -844,44 +1156,44 @@ pub(crate) fn crawl_with_journal(
             if stopping && (journal.is_none() || active == 0) {
                 stopped(&cancel)?;
             }
-            if records.len() >= options.max_pages && active == 0 {
-                break;
-            }
             let deadline_hit = options.deadline.is_some_and(|d| Instant::now() >= d);
             if deadline_hit {
                 report["stoppedByDeadline"] = json!(true);
+            }
+            if records.len() >= options.max_pages && active == 0 {
+                break;
             }
             while !deadline_hit
                 && !cancel.load(Ordering::Relaxed)
                 && active < options.concurrency
                 && records.len() + active < options.max_pages
+                && queue.has_dispatchable_host(&hosts, host_limit)
             {
                 let mut selected = None;
                 let mut index = 0;
                 while index < queue.len() {
-                    let h = host(&queue[index]);
-                    if !hosts.contains_key(&h) {
+                    let h = &queue.items[index].1;
+                    if !hosts.contains_key(h) {
                         host_order.push(h.clone());
                         hosts.insert(h.clone(), Default::default());
                     }
-                    let state = hosts.get_mut(&h).unwrap();
+                    let state = &hosts[h];
                     if state.abandoned {
-                        let url = queue.remove(index).unwrap();
+                        let (url, _) = queue.remove(index).unwrap();
                         report["notFetched"]
                             .as_array_mut()
                             .unwrap()
                             .push(json!(url));
                         continue;
                     }
-                    if state.active < options.per_host_concurrency.unwrap_or(usize::MAX) {
+                    if state.active < host_limit {
                         selected = Some(index);
                         break;
                     }
                     index += 1;
                 }
                 let Some(index) = selected else { break };
-                let url = queue.remove(index).unwrap();
-                let h = host(&url);
+                let (url, h) = queue.remove(index).unwrap();
                 let state = hosts.get_mut(&h).unwrap();
                 state.active += 1;
                 let host_delay =
@@ -905,7 +1217,20 @@ pub(crate) fn crawl_with_journal(
                         .insert(h.clone(), next + Duration::from_millis(host_delay));
                     next
                 };
-                let worker_fetcher = fetcher.clone();
+                let mut worker_fetcher = fetcher.clone();
+                let extra_navigation = extra.contains_key(&url);
+                let navigation =
+                    (extra_navigation || discover_javascript).then(|| CrawlNavigation {
+                        start: effective_start.clone(),
+                        filter: filter.clone(),
+                        robots: robots.clone(),
+                    });
+                if let Some(policy) = navigation.as_ref().filter(|_| extra_navigation) {
+                    let policy = policy.clone();
+                    worker_fetcher =
+                        worker_fetcher.with_crawl_navigation(move |url| policy.allows(url));
+                }
+                let is_entry = url == entry;
                 let worker_cancel = cancel.clone();
                 let worker_tx = tx.clone();
                 let worker_pacing = pacing.clone();
@@ -933,8 +1258,56 @@ pub(crate) fn crawl_with_journal(
                                 .as_ref()
                                 .ok()
                                 .filter(|p| !matches!(p.status, 429 | 503))
-                                .and_then(|_| {
-                                    renderer.map(|render| Box::new(render(&url, &worker_fetcher)))
+                                .and_then(|page| {
+                                    renderer.map(|render| {
+                                        let mut render_fetcher = worker_fetcher.clone();
+                                        if let Some(mut policy) = navigation {
+                                            let initial = url.clone();
+                                            // The HTTP entry redirect establishes the origin and its robots policy.
+                                            let mut entry_hops = Vec::new();
+                                            if is_entry
+                                                && page.url.origin() != policy.start.origin()
+                                            {
+                                                entry_hops.extend(
+                                                    page.redirect_chain
+                                                        .iter()
+                                                        .skip(1)
+                                                        .filter_map(|hop| hop["url"].as_str())
+                                                        .filter(|hop| {
+                                                            Url::parse(hop).is_ok_and(|hop| {
+                                                                hop.origin() != page.url.origin()
+                                                            })
+                                                        })
+                                                        .map(str::to_owned),
+                                                );
+                                                policy.start = page.url.clone();
+                                                if options.respect_robots {
+                                                    let resource = match load_robots(
+                                                        &worker_fetcher,
+                                                        &page.url,
+                                                        timeout,
+                                                    ) {
+                                                        Ok(resource) => resource,
+                                                        Err(error) => return Box::new(Err(error)),
+                                                    };
+                                                    policy.robots = Some(RobotsMatcher::new(
+                                                        resource.body.as_deref().unwrap_or(""),
+                                                        &options.user_agent,
+                                                    ));
+                                                }
+                                            }
+                                            render_fetcher = render_fetcher.with_crawl_navigation(
+                                                move |destination| {
+                                                    destination.as_str() == initial
+                                                        || entry_hops
+                                                            .iter()
+                                                            .any(|hop| hop == destination.as_str())
+                                                        || policy.allows(destination)
+                                                },
+                                            );
+                                        }
+                                        Box::new(render(&url, &render_fetcher))
+                                    })
                                 });
                             let _ =
                                 worker_tx.send(Event::Finished(url, Box::new(fetched), rendered));
@@ -990,9 +1363,15 @@ pub(crate) fn crawl_with_journal(
                                 fatal = Some(error);
                                 break;
                             }
-                            state.consecutive_failures += 1;
-                            state.abandoned = state.consecutive_failures >= HOST_FAILURE_LIMIT;
+                            let denied = error.is::<crate::context::CrawlRedirectDenied>();
+                            if !denied {
+                                state.consecutive_failures += 1;
+                                state.abandoned = state.consecutive_failures >= HOST_FAILURE_LIMIT;
+                            }
                             let mut record = json!({"url":url,"error":error.to_string(),"rateLimited":false,"statusCode":0,"depth":depths.get(&url).copied().unwrap_or(0)});
+                            if denied {
+                                record["redirectPolicyBlocked"] = json!(true);
+                            }
                             if let Some(loop_error) =
                                 error.downcast_ref::<crate::context::RedirectLoop>()
                             {
@@ -1087,7 +1466,9 @@ pub(crate) fn crawl_with_journal(
                                 if page.url.origin() != effective_start.origin() {
                                     effective_start = page.url.clone();
                                     hostname = effective_start.host_str().unwrap().to_owned();
-                                    if (options.respect_robots || options.collect_sitemap)
+                                    if (options.respect_robots
+                                        || options.collect_sitemap
+                                        || discover_sitemaps)
                                         && !cancel.load(Ordering::Relaxed)
                                     {
                                         robots_resource = load_robots(
@@ -1117,7 +1498,15 @@ pub(crate) fn crawl_with_journal(
                             context.url_filter_options = options.filter.clone();
                             if let Some(rendered) = rendered {
                                 if let Ok(render) = *rendered {
+                                    let rendered_ok = (200..300).contains(&render.status_code);
                                     context.apply_browser_result(render);
+                                    if discover_javascript && rendered_ok {
+                                        context.crawl_rendered_links = rendered_links(
+                                            &context,
+                                            &filter,
+                                            &effective_start.origin(),
+                                        );
+                                    }
                                 }
                             }
                             let depth = depths.get(&url).copied().unwrap_or(0);
@@ -1125,16 +1514,44 @@ pub(crate) fn crawl_with_journal(
                                 json!({"url":url,"statusCode":context.status,"depth":depth});
                             let previously_queued = queue.len();
                             if !list && !cancel.load(Ordering::Relaxed) {
-                                Discovery {
+                                let mut discovery = Discovery {
                                     hostname: &hostname,
+                                    origin: &effective_start.origin(),
                                     filter: &filter,
                                     robots: robots.as_ref(),
                                     visited: &mut visited,
                                     queue: &mut queue,
                                     depth: &mut depths,
                                     sources: &mut sources,
+                                    extra: &mut extra,
+                                    use_html_base: discover_javascript,
+                                };
+                                discovery.discover(&context);
+                                if discover_sitemaps
+                                    && url == entry
+                                    && (200..300).contains(&context.status)
+                                {
+                                    if early_sitemap.is_none() {
+                                        callback(json!({"activity":"Discovering sitemap URLs…"}));
+                                        let inventory = load_discovery_sitemap(
+                                            &effective_start,
+                                            robots_resource.body.as_deref(),
+                                            robots.as_ref(),
+                                            crawl_delay,
+                                        )?;
+                                        if let Some(journal) = journal {
+                                            journal.save_sitemap_discovery(
+                                                &inventory,
+                                                &previous_sitemap_urls,
+                                            )?;
+                                        }
+                                        early_sitemap = Some(inventory);
+                                    }
+                                    discovery.sitemap_urls(&previous_sitemap_urls);
+                                    if let Some(inventory) = &early_sitemap {
+                                        discovery.sitemap(inventory);
+                                    }
                                 }
-                                .discover(&context);
                             }
                             if let Some(journal) = journal {
                                 let page = snapshot_page(&context, depth);
@@ -1156,20 +1573,23 @@ pub(crate) fn crawl_with_journal(
     if let Some(error) = fatal {
         return Err(error);
     }
-    let mut frontier = queue.iter().cloned().collect::<Vec<_>>();
-    for url in report["notFetched"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(Value::as_str)
-    {
-        if !frontier.iter().any(|known| known == url) {
-            frontier.push(url.into());
-        }
-    }
-    for url in &queue {
+    let mut frontier_seen = HashSet::new();
+    let frontier = queue
+        .iter()
+        .map(String::as_str)
+        .chain(
+            report["notFetched"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str),
+        )
+        .filter(|url| frontier_seen.insert(*url))
+        .map(str::to_owned)
+        .collect::<Vec<_>>();
+    for (url, host) in &queue.items {
         if report["stoppedByDeadline"] == true
-            || hosts.get(&host(url)).is_some_and(|state| state.abandoned)
+            || hosts.get(host).is_some_and(|state| state.abandoned)
         {
             report["notFetched"]
                 .as_array_mut()
@@ -1206,7 +1626,9 @@ pub(crate) fn crawl_with_journal(
         "",
         true,
     );
-    let inventory = if options.collect_sitemap {
+    let inventory = if discover_sitemaps {
+        early_sitemap.unwrap_or_default()
+    } else if options.collect_sitemap {
         callback(json!({"activity":"Checking sitemap…"}));
         sitemap::fetch_sitemap(
             &fetcher,
@@ -1216,8 +1638,7 @@ pub(crate) fn crawl_with_journal(
     } else {
         Default::default()
     };
-    let shared_inventory = options
-        .collect_sitemap
+    let shared_inventory = (options.collect_sitemap || discover_sitemaps)
         .then(|| sitemap::share_inventory(inventory.clone()));
     for context in &mut pages {
         let policy = if list && context.url.origin() != effective_start.origin() {
@@ -1264,7 +1685,78 @@ pub(crate) fn crawl_with_journal(
         .and_then(|snapshot| snapshot.get("config"))
         .cloned()
         .unwrap_or_else(|| json!({}));
-    let snapshot = json!({"id":id,"url":start_url,"project":project,"timestamp":crate::engine::now(),"config":config,"pages":snapshot_pages,"stats":{"totalPages":pages.len(),"duration":started.elapsed().as_millis()as u64,"errorCount":errors.len()},"_frontier":frontier,"_depthByUrl":depths,"_discoverySources":sources});
+    let mut snapshot = json!({"id":id,"url":start_url,"project":project,"timestamp":crate::engine::now(),"config":config,"pages":snapshot_pages,"stats":{"totalPages":pages.len(),"duration":started.elapsed().as_millis()as u64,"errorCount":errors.len()},"_frontier":frontier,"_depthByUrl":depths,"_discoverySources":sources});
+    if discover_sitemaps || discover_javascript {
+        let attempted: HashMap<_, _> = records
+            .iter()
+            .filter_map(|record| {
+                Some((
+                    record["url"].as_str()?,
+                    record["redirectPolicyBlocked"] == true,
+                ))
+            })
+            .collect();
+        let measured: HashSet<_> = pages
+            .iter()
+            .flat_map(|page| {
+                [
+                    page.url.to_string(),
+                    filter.normalize_url(page.document_url().as_str()),
+                ]
+            })
+            .collect();
+        let mut totals = DiscoveryCoverage::default();
+        let mut from_sitemap = DiscoveryCoverage::default();
+        let mut from_javascript = DiscoveryCoverage::default();
+        let mut states = serde_json::Map::new();
+        for (url, skip) in extra {
+            let skip = skip.filter(|reason| *reason != "nofollow" || !visited.contains(&url));
+            let was_measured = measured.contains(&url);
+            let state = match skip {
+                Some(reason) => reason,
+                None if was_measured => "measured",
+                None if attempted.get(url.as_str()) == Some(&true) => "redirect-policy-blocked",
+                None if attempted.contains_key(url.as_str()) => "fetch-failed",
+                None => "not-fetched",
+            };
+            if skip.is_none() {
+                totals.record(was_measured);
+                for kind in &sources[&url] {
+                    match kind.as_str() {
+                        "sitemap" => from_sitemap.record(was_measured),
+                        "javascript" => from_javascript.record(was_measured),
+                        _ => {}
+                    }
+                }
+            }
+            states.insert(url, json!(state));
+        }
+        let rendered = pages
+            .iter()
+            .filter(|page| page.crawl_rendered_links.is_some())
+            .count();
+        let render_eligible = pages
+            .iter()
+            .filter(|page| {
+                page.document_url().origin() == effective_start.origin()
+                    && render_discovery_eligible(page)
+            })
+            .count();
+        let mut coverage = serde_json::to_value(totals)?;
+        coverage["bySource"] = json!({"sitemap":from_sitemap,"javascript":from_javascript});
+        coverage["sitemap"] = json!({"enabled":discover_sitemaps,
+            "complete":discover_sitemaps && inventory.complete,
+            "documentsAttempted":inventory.documents_attempted.unwrap_or(0),
+            "gaps":if discover_sitemaps { inventory.gaps.as_slice() } else { &[] },
+        });
+        coverage["javascript"] = json!({"enabled":discover_javascript,
+            "pagesEligible":if discover_javascript { render_eligible } else { 0 },
+            "pagesRendered":rendered,
+            "pagesUnmeasured":if discover_javascript { render_eligible.saturating_sub(rendered) } else { 0 },
+        });
+        report["discovery"] = coverage;
+        snapshot["_discoveryMeasurement"] = Value::Object(states);
+    }
     Ok(CrawlOutcome {
         pages,
         errors,
@@ -1302,6 +1794,9 @@ pub(crate) fn snapshot_page(context: &Context, depth: usize) -> Value {
     }
     if let Some(cwv) = &context.cwv {
         page["cwv"] = cwv.clone();
+    }
+    if let Some(links) = &context.crawl_rendered_links {
+        page["crawlRenderedLinks"] = json!(links);
     }
     if let Some(status) = context.robots_response_status {
         page["robotsTxtStatus"] = json!(status);

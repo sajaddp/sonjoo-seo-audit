@@ -1,0 +1,141 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { chromium } from 'playwright';
+
+const base = process.env.BASE_URL;
+const target = process.env.DISCOVERY_URL;
+assert(base && target, 'Start the dashboard and the URL discovery fixture first');
+const fixture = (path) => new URL(path, target).href;
+const staticUrl = fixture('/discovery/static?a=1&b=2');
+const sitemapUrl = fixture('/discovery/sitemap-only');
+const jsUrl = fixture('/discovery/javascript');
+const sharedUrl = fixture('/discovery/shared');
+const blockedUrl = fixture('/discovery/robots');
+const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH, args: ['--no-sandbox'] });
+
+try {
+  const context = await browser.newContext({ acceptDownloads: true, viewport: { width: 1360, height: 900 } });
+  const page = await context.newPage();
+  const errors = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  page.setDefaultTimeout(15000);
+  const main = page.locator('main');
+  const sitemaps = main.getByRole('checkbox', { name: 'Discover URLs from XML sitemaps' });
+  const render = main.getByRole('checkbox', { name: 'Render with Chromium' });
+  const limit = main.getByRole('spinbutton', { name: 'Page limit', exact: true });
+  const options = async () => {
+    await page.goto(base + '/run?' + new URLSearchParams({ url: target, timeout: '5000' }));
+    await main.getByRole('heading', { name: 'New audit', level: 1 }).waitFor();
+  };
+  const submit = async ({ enabled, pageLimit }) => {
+    const sent = page.waitForResponse((response) =>
+      response.url() === base + '/api/runs' && response.request().method() === 'POST');
+    await main.getByRole('button', { name: 'Run audit', exact: true }).click();
+    const response = await sent;
+    assert.equal(response.status(), 202);
+    const { crawl, discoverSitemaps, measureCwv, maxPages } = response.request().postDataJSON();
+    assert.deepEqual({ crawl, discoverSitemaps, measureCwv, maxPages }, {
+      crawl: true, discoverSitemaps: enabled, measureCwv: enabled, maxPages: pageLimit,
+    });
+    await page.waitForURL('**/audits/*', { timeout: 50000 });
+    await main.getByRole('heading', { name: 'Audit report', level: 1 }).waitFor();
+    const path = new URL(page.url()).pathname;
+    const report = await page.request.get(base + '/api' + path);
+    assert(report.ok());
+    return { path, result: (await report.json()).result };
+  };
+  const openCrawl = async () => {
+    await main.getByRole('navigation', { name: 'Report sections' }).getByRole('link', { name: 'Crawl', exact: true }).click();
+    const region = main.getByRole('region', { name: 'Crawl URL inventory' });
+    await region.waitFor();
+    return region;
+  };
+  const discoveryCoverage = main.getByRole('region', { name: 'URL discovery coverage' });
+  const counts = (eligible, measured, unmeasured) => ({ eligible, measured, unmeasured });
+
+  await options();
+  await main.getByRole('radio', { name: 'Single page', exact: true }).check();
+  assert.equal(await sitemaps.isVisible(), false, 'Single-page audits do not offer sitemap discovery');
+  await main.getByRole('radio', { name: 'URL list', exact: true }).check();
+  assert.equal(await sitemaps.isVisible(), false, 'Imported URLs keep explicit list scope');
+  await main.getByRole('radio', { name: 'Website crawl', exact: true }).check();
+  assert.equal(await sitemaps.isChecked(), false);
+  assert.equal(await render.isChecked(), false);
+  await limit.fill('10');
+  const baseline = await submit({ enabled: false, pageLimit: 10 });
+  assert.deepEqual(baseline.result.coverage.pages.sort(), [target, staticUrl].sort());
+  await openCrawl();
+  assert.equal(await discoveryCoverage.isVisible(), false);
+
+  await options();
+  await main.getByRole('radio', { name: 'Website crawl', exact: true }).check();
+  await sitemaps.check();
+  await render.check();
+  await limit.fill('1');
+  const capped = await submit({ enabled: true, pageLimit: 1 });
+  assert.deepEqual(capped.result.coverage.pages, [target]);
+  assert.deepEqual(capped.result.coverage.discovery.bySource.sitemap, counts(3, 0, 3));
+  assert.deepEqual(capped.result.coverage.discovery.bySource.javascript, counts(2, 0, 2));
+  const limitedInventory = await openCrawl();
+  await discoveryCoverage.getByRole('row', { name: 'Unique URLs 4 0 4', exact: true }).waitFor();
+  const pending = limitedInventory.getByRole('row').filter({ has: page.getByRole('link', { name: sitemapUrl, exact: true }) });
+  await pending.getByText('Not fetched', { exact: true }).first().waitFor();
+
+  await main.getByRole('link', { name: 'Audit again' }).click();
+  await main.getByRole('heading', { name: 'New audit', level: 1 }).waitFor();
+  assert(await main.getByRole('radio', { name: 'Website crawl', exact: true }).isChecked());
+  assert(await sitemaps.isChecked(), 'Rerun retains sitemap discovery');
+  assert(await render.isChecked(), 'Rerun retains Chromium rendering');
+  assert.equal(await limit.inputValue(), '1');
+  await limit.fill('10');
+  const full = await submit({ enabled: true, pageLimit: 10 });
+  assert.deepEqual(full.result.coverage.pages.sort(), [target, staticUrl, sitemapUrl, jsUrl, sharedUrl].sort());
+  assert.deepEqual(full.result.coverage.discovery.bySource.sitemap, counts(3, 3, 0));
+  assert.deepEqual(full.result.coverage.discovery.bySource.javascript, counts(2, 2, 0));
+  const crawlResponse = await page.request.get(base + '/api' + full.path + '/crawl?limit=200');
+  assert(crawlResponse.ok());
+  const rows = new Map((await crawlResponse.json()).rows.map((row) => [row.url, row]));
+  assert.deepEqual(rows.get(staticUrl).sources.sort(), ['link', 'sitemap']);
+  assert.deepEqual(rows.get(sitemapUrl).sources, ['sitemap']);
+  assert.deepEqual(rows.get(jsUrl).sources, ['javascript']);
+  assert.deepEqual(rows.get(sharedUrl).sources.sort(), ['javascript', 'sitemap']);
+  assert.equal(rows.get(blockedUrl).indexability, 'robots-blocked');
+  assert.equal(rows.get(blockedUrl).measurement, 'robots-blocked');
+  assert.equal(rows.get(fixture('/discovery/unfollowed')).indexability, 'not-fetched');
+  for (const resource of ['/image.png', '/discovery/script.js', '/discovery/guide.pdf', '/discovery/other-host']) {
+    assert.equal(rows.has(fixture(resource)), false, resource);
+  }
+
+  // Reload the saved report through the normal dashboard route.
+  await page.goto(base + full.path);
+  await main.getByRole('heading', { name: 'Audit report', level: 1 }).waitFor();
+  const inventory = await openCrawl();
+  await discoveryCoverage.getByRole('row', { name: 'Unique URLs 4 4 0', exact: true }).waitFor();
+  await main.locator('#crawl-source').selectOption('javascript');
+  await main.getByRole('button', { name: 'Apply filters' }).click();
+  const jsLink = inventory.getByRole('link', { name: jsUrl, exact: true });
+  await jsLink.waitFor();
+  await inventory.getByRole('link', { name: sitemapUrl, exact: true }).waitFor({ state: 'hidden' });
+  await jsLink.click();
+  await main.getByRole('heading', { name: jsUrl, exact: true }).waitFor();
+  const inlinks = main.getByRole('region', { name: 'Internal inlinks' });
+  await inlinks.getByRole('link', { name: target, exact: true }).waitFor();
+  await inlinks.getByRole('cell', { name: 'JavaScript only', exact: true }).waitFor();
+  await main.getByRole('link', { name: 'Back to URL list' }).click();
+  const download = page.waitForEvent('download');
+  await main.getByRole('link', { name: 'URL rows CSV' }).click();
+  const csv = await download;
+  assert.equal(await csv.failure(), null);
+  const content = await readFile(await csv.path(), 'utf8');
+  assert.match(content, /\/discovery\/javascript,200/);
+  assert(!content.includes(sitemapUrl), 'CSV keeps the selected discovery filter');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await discoveryCoverage.getByRole('row', { name: 'Unique URLs 4 4 0', exact: true }).waitFor();
+  assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  assert.deepEqual(errors, [], 'No dashboard JavaScript errors');
+  await context.close();
+} finally {
+  await browser.close();
+}
+
+console.log('Playwright verified discovery defaults, both sources, max-page coverage, saved report rerun, URL evidence and filtered CSV.');

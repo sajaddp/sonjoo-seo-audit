@@ -87,11 +87,16 @@ pub(crate) fn capture(
     let mut inbound: HashMap<String, BTreeSet<&str>> = HashMap::new();
     let mut candidates = BTreeMap::<String, BTreeSet<&str>>::new();
     let mut sitemap_inventories = BTreeSet::new();
+    let discover_sitemaps = coverage["discovery"]["sitemap"]["enabled"] == true;
+    let discover_javascript = coverage["discovery"]["javascript"]["enabled"] == true;
+    let discovery_measurements = &snapshot["_discoveryMeasurement"];
     for page in pages {
         let source = page.url.as_str();
         let source_key = normalize(source);
         let final_key = normalize(page.document_url().as_str());
-        if sitemap_inventories.insert(std::sync::Arc::as_ptr(&page.sitemap_urls)) {
+        if !discover_sitemaps
+            && sitemap_inventories.insert(std::sync::Arc::as_ptr(&page.sitemap_urls))
+        {
             for url in page.sitemap_urls.iter() {
                 candidates
                     .entry(normalize(url))
@@ -99,16 +104,37 @@ pub(crate) fn capture(
                     .insert("sitemap");
             }
         }
-        for link in page.links.iter().filter(|link| link.is_internal) {
-            let Ok(url) = crate::context::validate_url(&link.href) else {
-                continue;
-            };
-            let target = normalize(url.as_str());
+        let mut add_link = |target: String, anchor: &str, nofollow: bool, rendered: bool| {
             // Self and fragment links do not establish discovery by another page.
             if target != source_key && target != final_key {
                 inbound.entry(target.clone()).or_default().insert(source);
             }
-            links.push(json!({"sourceUrl":source,"targetUrl":target,"anchor":link.text,"linkType":if link.is_no_follow{"nofollow"}else{"follow"}}));
+            let mut edge = json!({"sourceUrl":source,"targetUrl":target,"anchor":anchor,"linkType":if nofollow{"nofollow"}else{"follow"}});
+            if rendered {
+                edge["source"] = json!("javascript");
+            }
+            links.push(edge);
+        };
+        if discover_javascript {
+            for link in page.raw_discovery_anchors() {
+                if crate::context::validate_url(&link.href).is_ok() {
+                    add_link(normalize(&link.href), &link.text, link.is_no_follow, false);
+                }
+            }
+            for link in page.crawl_rendered_links.iter().flatten() {
+                add_link(link.href.clone(), &link.text, link.is_no_follow, true);
+            }
+        } else {
+            for link in page.links.iter().filter(|link| link.is_internal) {
+                if let Ok(url) = crate::context::validate_url(&link.href) {
+                    add_link(
+                        normalize(url.as_str()),
+                        &link.text,
+                        link.is_no_follow,
+                        false,
+                    );
+                }
+            }
         }
     }
     for url in &opts.seed_urls {
@@ -118,6 +144,7 @@ pub(crate) fn capture(
             .insert("import");
     }
     let entry = normalize(&opts.url);
+    let mut measured_aliases = HashMap::new();
     for record in records {
         let url = text(record, "url");
         if url.is_empty() {
@@ -155,38 +182,30 @@ pub(crate) fn capture(
                 .is_some_and(|dest| normalize(dest.as_str()) != normalize(url))
         {
             "redirect"
-        } else if !final_status.is_some_and(|code| (200..300).contains(&code)) {
-            "http-status"
-        } else if page.is_some_and(|p| {
-            crate::engine::google_directives(p)
-                .iter()
-                .any(|d| d == "noindex" || d == "none")
-        }) {
-            "noindex"
-        } else if canonical
-            .as_ref()
-            .is_some_and(|target| normalize(target) != normalize(url))
-        {
-            "canonical-elsewhere"
-        } else if page.is_none_or(|p| {
-            p.html.trim().is_empty()
-                || p.header("content-type").is_some_and(|value| {
-                    !matches!(
-                        value
-                            .split(';')
-                            .next()
-                            .unwrap_or("")
-                            .trim()
-                            .to_ascii_lowercase()
-                            .as_str(),
-                        "text/html" | "application/xhtml+xml" | ""
-                    )
-                })
-        }) {
-            "non-html"
         } else {
-            "indexable"
+            page_indexability(final_status, page, canonical.as_deref(), url, &normalize)
         };
+        if let Some(final_url) = final_url
+            .as_ref()
+            .map(|url| normalize(url.as_str()))
+            .filter(|final_url| final_url != url && discovery_measurements[final_url] == "measured")
+        {
+            let indexability = page_indexability(
+                final_status,
+                page,
+                canonical.as_deref(),
+                &final_url,
+                &normalize,
+            );
+            measured_aliases.insert(
+                final_url.clone(),
+                json!({
+                    "url":final_url,"status":final_status,"finalStatus":final_status,
+                    "finalUrl":final_url,"canonical":canonical,"indexability":indexability,
+                    "depth":snapshot["_depthByUrl"][&final_url]
+                }),
+            );
+        }
         let mut sources: BTreeSet<_> = rows(&record["discoverySources"])
             .iter()
             .filter_map(Value::as_str)
@@ -230,6 +249,9 @@ pub(crate) fn capture(
                 continue;
             }
             let row = inventory.entry(url.clone()).or_insert_with(|| {
+                if let Some(alias) = measured_aliases.remove(url) {
+                    return alias;
+                }
                 let blocked = matcher.as_ref().is_some_and(|robots| !robots.is_allowed(url));
                 json!({"url":url,"indexability":if blocked{"robots-blocked"}else{"not-fetched"},"depth":snapshot["_depthByUrl"][url]})
             });
@@ -239,6 +261,12 @@ pub(crate) fn capture(
                 .filter_map(Value::as_str)
                 .collect();
             row["sources"] = json!(known);
+            if let Some(state) = discovery_measurements[url].as_str() {
+                row["measurement"] = json!(state);
+                if row["status"].is_null() && state == "robots-blocked" {
+                    row["indexability"] = json!("robots-blocked");
+                }
+            }
         }
     }
     for row in inventory.values_mut() {
@@ -247,16 +275,65 @@ pub(crate) fn capture(
         row["inlinkCount"] = json!(parents.map_or(0, BTreeSet::len));
         row["orphanCandidate"] = json!(
             (url != entry || !opts.seed_urls.is_empty())
-                && candidates.contains_key(&url)
+                && (candidates.contains_key(&url)
+                    || rows(&snapshot["_discoverySources"][&url])
+                        .iter()
+                        .any(|source| source == "sitemap")
+                        && matches!(
+                            discovery_measurements[&url].as_str(),
+                            Some("measured" | "not-fetched" | "fetch-failed")
+                        ))
                 && parents.is_none()
                 && coverage["measured"].as_u64().unwrap_or(0) > 0
         );
     }
-    json!({
+    let mut result = json!({
         "rows":inventory.into_values().collect::<Vec<_>>(), "links":links, "invalidRows":opts.invalid_seeds,
         "scope":{"entry":opts.url,"seeds":opts.seed_urls,"mode":if opts.seed_urls.is_empty(){"linked"}else{"list"}},
         "coverage":{"attempted":coverage["attempted"],"measured":coverage["measured"],"notFetched":coverage["notFetched"]}
-    })
+    });
+    if let Some(discovery) = coverage.get("discovery") {
+        result["coverage"]["discovery"] = discovery.clone();
+    }
+    result
+}
+
+fn page_indexability(
+    status: Option<u64>,
+    page: Option<&Context>,
+    canonical: Option<&str>,
+    url: &str,
+    normalize: &impl Fn(&str) -> String,
+) -> &'static str {
+    if !status.is_some_and(|code| (200..300).contains(&code)) {
+        "http-status"
+    } else if page.is_some_and(|page| {
+        crate::engine::google_directives(page)
+            .iter()
+            .any(|directive| directive == "noindex" || directive == "none")
+    }) {
+        "noindex"
+    } else if canonical.is_some_and(|target| normalize(target) != normalize(url)) {
+        "canonical-elsewhere"
+    } else if page.is_none_or(|page| {
+        page.html.trim().is_empty()
+            || page.header("content-type").is_some_and(|value| {
+                !matches!(
+                    value
+                        .split(';')
+                        .next()
+                        .unwrap_or("")
+                        .trim()
+                        .to_ascii_lowercase()
+                        .as_str(),
+                    "text/html" | "application/xhtml+xml" | ""
+                )
+            })
+    }) {
+        "non-html"
+    } else {
+        "indexable"
+    }
 }
 
 pub(crate) fn filtered<'a>(

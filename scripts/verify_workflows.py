@@ -101,6 +101,41 @@ def verify_rule_reporting(cli, workdir, target, catalog_size):
     assert replayed['reportSummary']['fixQueue'][0]['estimatedPoints'] == 100
 
 
+def verify_discovery_cli(cli, workdir, target):
+    profile = workdir / 'discovery.toml'
+    profile.write_text(
+        '[crawler]\ndiscover_sitemaps = true\ndelay_ms = 0\nper_host_delay_ms = 0\n'
+        '[external_links]\nenabled = false\n',
+        encoding='utf-8',
+    )
+    run = cli([
+        'audit', target, '--crawl', '--categories', 'core', '--config', str(profile),
+        '--no-save', '--fail-under', '0', '--format', 'json',
+    ])
+    configured = json.loads(run.stdout)
+    discovery = configured['coverage']['discovery']
+    assert discovery['sitemap']['enabled'] is True
+    assert discovery['javascript']['enabled'] is False
+    assert discovery['bySource']['sitemap'] == {'eligible': 3, 'measured': 3, 'unmeasured': 0}
+    assert configured['run']['discoverSitemaps'] is True
+    assert configured['coverage']['measured'] == 4
+    assert not any(url.endswith('/discovery/javascript') for url in configured['coverage']['pages'])
+
+    cli(['crawl', target, '--discover-sitemaps', '--render', '--max-pages', '1'])
+    result = json.loads(cli([
+        'analyze', '--latest', '--json', '--categories', 'core', '--no-save', '--fail-under', '0',
+    ]).stdout)
+    discovery = result['coverage']['discovery']
+    assert discovery['sitemap']['enabled'] and discovery['javascript']['enabled']
+    assert discovery['bySource']['sitemap'] == {'eligible': 3, 'measured': 0, 'unmeasured': 3}
+    assert discovery['bySource']['javascript'] == {'eligible': 2, 'measured': 0, 'unmeasured': 2}
+    rows = {row['url']: row for row in result['extras']['crawlIndex']['rows']}
+    assert rows[target + '/shared']['sources'] == ['javascript', 'sitemap']
+    assert rows[target + '/javascript']['indexability'] == 'not-fetched'
+    assert any(edge['sourceUrl'] == target and edge['targetUrl'] == target + '/javascript'
+               and edge.get('source') == 'javascript' for edge in result['extras']['crawlIndex']['links'])
+
+
 def verify_usdt_destination(instructions, recipient):
     assert recipient in instructions
     assert 'Ethereum Mainnet' in instructions and 'ERC-20' in instructions
@@ -160,6 +195,8 @@ def main():
     parser=argparse.ArgumentParser();parser.add_argument('--playwright',action='store_true');parser.add_argument('--output',type=pathlib.Path,default=ROOT/'parity-artifacts');args=parser.parse_args();args.output.mkdir(parents=True,exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='seo-workflow-') as tmp:
         target_port=port();api_port=port();base=f'http://127.0.0.1:{api_port}';target=f'http://127.0.0.1:{target_port}/healthy';env=dict(os.environ,SONJOO_HOME=tmp,BROWSER='none');processes=[];logs=[]
+        if args.playwright and env.get('CHROMIUM_PATH'):
+            env.setdefault('SONJOO_CHROMIUM', env['CHROMIUM_PATH'])
         try:
             for name,command,cwd in [('fixtures',[sys.executable,str(ROOT/'tests/fixtures/sites.py'),'--port',str(target_port)],ROOT),('rust',[str(ROOT/'target/debug/sonjoo'),'serve','--port',str(api_port),'--no-open'],ROOT)]:
                 log=open(args.output/f'{name}-server.log','w');logs.append(log);processes.append(subprocess.Popen(command,cwd=cwd,env=env,stdout=log,stderr=log))
@@ -266,6 +303,23 @@ def main():
                     env=pw_env, check=True, timeout=180,
                 )
                 checks.append('Browser dashboard: shared navigation, keyboard focus, appearance, responsive layouts, and support')
+                discovery_port = port()
+                discovery_url = f'http://127.0.0.1:{discovery_port}/discovery'
+                discovery_log = open(args.output / 'discovery-fixture.log', 'w')
+                logs.append(discovery_log)
+                discovery_fixture = subprocess.Popen(
+                    [sys.executable, str(ROOT / 'tests/fixtures/sites.py'), '--port', str(discovery_port), '--discovery'],
+                    cwd=ROOT, env=env, stdout=discovery_log, stderr=discovery_log,
+                )
+                processes.append(discovery_fixture)
+                wait(discovery_url, discovery_fixture)
+                verify_discovery_cli(cli, pathlib.Path(tmp), discovery_url)
+                checks.append('CLI discovery honors crawler configuration, and stored crawl analysis retains both discovery sources and capped coverage')
+                subprocess.run(
+                    ['node', 'tests/browser/discovery.mjs'], cwd=ROOT,
+                    env=dict(pw_env, DISCOVERY_URL=discovery_url), check=True, timeout=180,
+                )
+                checks.append('Browser URL discovery: conservative defaults, both sources, cap and unmeasured coverage, rerun settings, saved report, URL evidence, and filtered CSV')
                 workspace_home = pathlib.Path(tmp) / 'workspace'
                 workspace_home.mkdir()
                 workspace_port = port()

@@ -73,10 +73,12 @@ function consumeCompletion() {
 function rerunLink({ base, result, audit, retained }) {
   const run = { ...audit?.run, ...result.run };
   const query = new URLSearchParams({ url: result.url ?? audit?.startUrl ?? '', save: String(run.save ?? !retained) });
-  for (const key of ['crawl', 'maxPages', 'concurrency', 'timeout', 'maxDuration', 'mobile', 'simulateInteraction', 'question']) {
+  for (const key of ['crawl', 'discoverSitemaps', 'maxPages', 'concurrency', 'timeout', 'maxDuration', 'mobile', 'simulateInteraction', 'question']) {
     if (run[key] != null) query.set(key, run[key]);
   }
-  if (typeof run.measureCwv === 'boolean') query.set('render', run.measureCwv);
+  if (run.discoverJavascript === true || typeof run.measureCwv === 'boolean') {
+    query.set('render', run.discoverJavascript === true || run.measureCwv);
+  }
   if (result.extras?.crawlIndex?.scope?.mode === 'list') query.set('fromList', base);
   return link('/run?' + query, 'Audit again', 'button');
 }
@@ -294,6 +296,8 @@ function reportSummary(host, context, entries, fixes) {
     ['Page limit', run.crawl ? run.maxPages : null], ['Request timeout', run.timeout ? `${run.timeout} ms` : null],
     ['Crawl time limit', run.maxDuration ? `${run.maxDuration} s` : null],
     ['Page source', typeof run.measureCwv === 'boolean' ? run.measureCwv ? 'Chromium render' : 'HTTP response' : null],
+    ['Sitemap discovery', run.discoverSitemaps ? 'Enabled' : null],
+    ['JavaScript URL discovery', run.discoverJavascript ? 'Enabled' : null],
     ['Mobile parity', run.mobile ? 'Enabled' : null], ['Interaction simulation', run.simulateInteraction ? 'Enabled' : null],
     ['Staging mode', run.staging ? 'Enabled' : null], ['Categories', categories],
   ], 'report-small-facts');
