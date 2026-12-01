@@ -325,6 +325,11 @@ def main():
                     env=pw_env, check=True, timeout=180,
                 )
                 checks.append('Browser page inventory: saved evidence, search and filters, sort and pagination, column preferences and resize, CSV, keyboard, mobile, and bounded 10,000-row navigation')
+                subprocess.run(
+                    ['node', 'tests/browser/url-detail.mjs'], cwd=ROOT,
+                    env=dict(pw_env, URL_DETAIL_SCREENSHOTS=str(args.output.resolve())), check=True, timeout=180,
+                )
+                checks.append('Browser URL detail: saved and retained reports, exact variants, graph and evidence, Fix queue, no website replay, mobile, keyboard, and accessibility')
                 workspace_home = pathlib.Path(tmp) / 'workspace'
                 workspace_home.mkdir()
                 workspace_port = port()

@@ -53,6 +53,7 @@ def page(port, path):
 class FixtureServer(ThreadingHTTPServer):
     def __init__(self, address, discovery=False):
         self.llms_requests = 0
+        self.detail_requests = 0
         self.request_lock = Lock()
         self.discovery = discovery
         super().__init__(address, Handler)
@@ -146,6 +147,41 @@ def inventory_response(path, origin):
     return status, {}, body
 
 
+def detail_response(path, query, origin):
+    root = '/url-detail'
+    article = f'{root}/article?note=100%25&v=a%26b'
+    if path == f'{root}/redirect':
+        return 302, {'Location': article}, 'Moved'
+    if path == f'{root}/loop':
+        return 302, {'Location': f'{root}/loop-back'}, 'Moved'
+    if path == f'{root}/loop-back':
+        return 307, {'Location': f'{root}/loop'}, 'Moved'
+    if path == f'{root}/missing':
+        return 404, {}, '<!doctype html><html lang="en"><title>Missing article</title><h1>Missing article</h1></html>'
+    if path == root:
+        links = f'<a href="{escape(article)}">Measured article</a><a href="{root}/article?v=healthy">Healthy variant</a>'
+        links += f'<a href="{root}/redirect">Moved article</a><a href="{root}/loop">Looping redirect</a>'
+        title, metadata, heading = '<title>URL detail fixture</title>', '', 'URL detail fixture'
+    elif path == f'{root}/article':
+        title = '<title>The healthy article variant</title>' if query == 'v=healthy' else ''
+        metadata = '''<meta name="description" content="Measured article description">
+            <script type="application/ld+json">{"@context":"https://schema.org","@type":"Article","headline":"Measured article"}</script>
+            <script type="application/ld+json">{broken json}</script>'''
+        alternate = origin.replace('127.0.0.1', 'localhost')
+        links = f'<a href="{root}/missing">Broken fixture destination</a>'
+        links += f'<a href="{alternate}/healthy?token=fixture-query-private" rel="nofollow">External reference</a>'
+        links += f'<img src="{root}/asset.png?token=fixture-resource-private" width="1" height="1" alt="Fixture image">'
+        links += ''.join(
+            f'<a href="{root}/queued-{index:02}" rel="nofollow">Queued {index}</a>' for index in range(32)
+        )
+        heading = 'Measured article'
+    else:
+        return 404, {}, 'Unknown fixture URL'
+    body = f'''<!doctype html><html lang="en"><head><meta charset="utf-8">{title}{metadata}</head>
+        <body><main><h1>{heading}</h1><h2>Stored evidence</h2><p>{COPY}</p>{links}</main></body></html>'''
+    return 200, {'Set-Cookie': 'session=fixture-cookie-private; HttpOnly'}, body
+
+
 class Handler(BaseHTTPRequestHandler):
     protocol_version='HTTP/1.1'
     def do_HEAD(self): self.do_GET(head=True)
@@ -159,6 +195,9 @@ class Handler(BaseHTTPRequestHandler):
         if path == '/llms.txt' and isinstance(self.server, FixtureServer):
             with self.server.request_lock:
                 self.server.llms_requests += 1
+        if (path == '/url-detail' or path.startswith('/url-detail/')) and isinstance(self.server, FixtureServer):
+            with self.server.request_lock:
+                self.server.detail_requests += 1
         if discovery is not None:
             content_type, body = discovery
         elif path == '/robots.txt':
@@ -175,6 +214,10 @@ class Handler(BaseHTTPRequestHandler):
             content_type = 'text/plain'
             with self.server.request_lock:
                 body = str(self.server.llms_requests)
+        elif path == '/_fixture/detail-requests' and isinstance(self.server, FixtureServer):
+            content_type = 'text/plain'
+            with self.server.request_lock:
+                body = str(self.server.detail_requests)
         elif path == '/healthy' and address.query == 'remove-title=1':
             body = page(self.server.server_port, path).replace(TITLE, '', 1)
         elif path == '/sitemap.xml': content_type='application/xml'; body=f'<?xml version="1.0" encoding="utf-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>http://127.0.0.1:{self.server.server_port}/healthy</loc></url></urlset>'
@@ -182,6 +225,8 @@ class Handler(BaseHTTPRequestHandler):
         elif path == '/inventory/redirect': status=302; extra['Location']='/inventory/landing'; body='Moved'
         elif path == '/page-inventory' or path.startswith('/page-inventory/'):
             status, extra, body = inventory_response(path, f'http://127.0.0.1:{self.server.server_port}')
+        elif path == '/url-detail' or (path.startswith('/url-detail/') and path != '/url-detail/asset.png'):
+            status, extra, body = detail_response(path, address.query, f'http://127.0.0.1:{self.server.server_port}')
         elif path == '/crawl-redirect': status=302; extra['Location']='/crawl-branch/'; body='Moved'
         elif path == '/crawl-branch/':
             body='<!doctype html><html><head><title>Crawl branch</title></head><body><a href="first">First</a><a href="second">Second</a><img src="/crawl-fixture.png" alt="Fixture"></body></html>'
@@ -194,7 +239,7 @@ class Handler(BaseHTTPRequestHandler):
                 sleep(5)
             body=page(self.server.server_port,path)
         elif path in ['/healthy','/broken','/empty','/noindex','/js-shell','/rich','/crawl','/answers','/answers/plan','/','/inventory','/inventory/a','/inventory/b','/inventory/landing']: body=page(self.server.server_port,path)
-        elif path in ['/image.png', '/crawl-fixture.png']:
+        elif path in ['/image.png', '/crawl-fixture.png', '/url-detail/asset.png']:
             import base64
             if head and path == '/crawl-fixture.png':
                 sleep(.8)

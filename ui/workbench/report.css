@@ -839,10 +839,20 @@
 
 .report-page-results > li > div:first-child {
   display: flex;
+  flex-wrap: wrap;
   align-items: start;
   justify-content: space-between;
   gap: 8px;
   font-size: .85rem;
+}
+
+.report-inspect-url {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  width: fit-content;
+  font-size: .83rem;
+  font-weight: 680;
 }
 
 .report-page-results p {

@@ -175,11 +175,7 @@ impl ReportSummary {
             for (rule, fix) in summary.fixes {
                 let row = fix.example.as_ref().expect("fix retains an example");
                 let rule_name = super::rule_metadata(&rule, "name");
-                let recommendation = [s(&row["details"], "recommendation"), s(&row["details"], "suggestion"), super::fix(&rule)]
-                    .into_iter()
-                    .find(|instruction| !instruction.trim().is_empty())
-                    .map(str::to_owned)
-                    .unwrap_or_else(|| format!("Resolve the condition described in the evidence and rerun the {rule_name} check."));
+                let recommendation = super::suggested_fix(row, &rule, rule_name);
                 queue.push((
                     fix.severity,
                     fix.urls.len(),

@@ -39,6 +39,14 @@ Open **Columns** to show optional metadata, directives, link counts, response ev
 
 A missing field was checked on a usable page and found absent. An unavailable value may reflect an unfetched URL, unavailable evidence, or an older report. **Page inventory CSV** exports all available inventory columns in the current filtered order. **URL rows CSV** and **Broken-link inlinks CSV** keep their existing formats. [Crawl inventory API](../../api/runs-and-findings/#query-the-page-inventory)
 
+## Inspect a URL
+
+Select an inventory URL, or choose **Inspect URL** beside a page in the Fix queue. The URL explorer opens with the recorded HTTP status, indexability, metadata and findings for that URL. Open the sections below to review response headers and redirects, headings and structured data, internal and external links, page resources, and available browser performance readings.
+
+Each issue shows its observation and any recorded suggested fix. Expand **Technical evidence** to see more, or follow the issue’s link to its rule in the report. The back link returns to the inventory, Fix queue, or finding that opened the explorer. An inventory link can also be reopened directly from the report's URL fragment.
+
+The explorer reads stored evidence from the audit. A recorded zero means the observation found none. Missing, unavailable, and unmeasured values have their own labels. Headings, structured data, external links, and declared resources come from the original HTML. Browser-observed resources and lab metrics are available when the audit captured them. Large evidence lists show the retained sample or offer pagination. Older reports may contain less evidence. [URL detail API](../../api/runs-and-findings/#inspect-one-url)
+
 ## Choose a report format
 
 | Format | Where to get it | What it provides |

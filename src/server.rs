@@ -18,6 +18,7 @@ use axum::{
     Json, Router,
 };
 use base64::Engine as _;
+use reports::url_detail::{self, Findings, Inventory, Section};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::{
@@ -201,6 +202,37 @@ impl RetainedReport {
                         ])
                     },
                 ))
+            }
+        }
+    }
+
+    fn crawl_url_detail(
+        &mut self,
+        store: &Store,
+        request: url_detail::Request<'_>,
+    ) -> Result<(Inventory, Findings)> {
+        match self {
+            Self::Saved(id) => store.crawl_url_detail(id, request),
+            Self::Temporary(file) => {
+                file.rewind()?;
+                let result = url_detail::read(BufReader::new(&mut *file), request, true)?;
+                let findings = match result.findings.next_page(request) {
+                    Some(window) if result.inventory.row.is_some() => {
+                        file.rewind()?;
+                        url_detail::read_page(BufReader::new(file), request, window)?
+                    }
+                    _ => result.findings,
+                };
+                Ok((result.inventory, findings))
+            }
+            Self::InMemory(report) => {
+                let inventory = Inventory::from_value(&report["extras"]["crawlIndex"], request);
+                let findings = if inventory.row.is_some() && request.wants(Section::Findings) {
+                    Findings::from_value(report, request)
+                } else {
+                    Findings::default()
+                };
+                Ok((inventory, findings))
             }
         }
     }
@@ -801,6 +833,53 @@ fn crawl_unavailable() -> Response {
         "No Crawl Explorer data is available for this report.",
     )
 }
+
+fn crawl_url_detail_request(
+    query: &[(String, String)],
+) -> Result<url_detail::Request<'_>, Box<Response>> {
+    let url = field(query, "url")
+        .filter(|url| !url.is_empty())
+        .ok_or_else(|| Box::new(option_error("Choose a URL in this crawl.")))?;
+    let section = match field(query, "section") {
+        None => Section::Overview,
+        Some("findings") => Section::Findings,
+        Some("inlinks") => Section::Inlinks,
+        Some("outlinks") => Section::Outlinks,
+        Some(_) => {
+            return Err(Box::new(option_error(
+                "Choose findings, inlinks or outlinks.",
+            )))
+        }
+    };
+    Ok(url_detail::Request {
+        url,
+        section,
+        offset: bounded(query, "offset", 0, 0, 1_000_000)?,
+        limit: bounded(query, "limit", 25, 1, 100)?,
+    })
+}
+
+fn crawl_url_detail_response(result: Result<(Inventory, Findings)>, section: Section) -> Response {
+    match result {
+        Ok((inventory, _)) if !inventory.available => crawl_unavailable(),
+        Ok((inventory, findings)) => inventory
+            .response(findings, section)
+            .map(good)
+            .unwrap_or_else(|| {
+                fail(
+                    StatusCode::NOT_FOUND,
+                    "not-found",
+                    "That URL is not in this crawl.",
+                )
+            }),
+        Err(_) => fail(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "internal",
+            "This URL's recorded crawl evidence could not be read.",
+        ),
+    }
+}
+
 fn crawl_inventory(inventory: &Value, id: &str, query: &[(String, String)]) -> Response {
     if !inventory["rows"].is_array() {
         return crawl_unavailable();
@@ -1136,6 +1215,7 @@ fn workbench_asset(path: &str) -> Option<(&'static [u8], &'static str)> {
         "/workbench/report.js" => (include_bytes!("../ui/workbench/report.js"), JS),
         "/workbench/investigate.js" => (include_bytes!("../ui/workbench/investigate.js"), JS),
         "/workbench/inventory.js" => (include_bytes!("../ui/workbench/inventory.js"), JS),
+        "/workbench/url-detail.js" => (include_bytes!("../ui/workbench/url-detail.js"), JS),
         "/workbench/settings.js" => (include_bytes!("../ui/workbench/settings.js"), JS),
         "/dm-sans.woff2" => (include_bytes!("../ui/fonts/dm-sans.woff2"), "font/woff2"),
         "/bricolage-grotesque.woff2" => (
@@ -1460,6 +1540,18 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
             let Some(report) = s.result.as_mut() else {
                 return missing_result();
             };
+            if seg.get(3) == Some(&"crawl")
+                && method == "GET"
+                && field(&query, "view") == Some("detail")
+            {
+                return match crawl_url_detail_request(&query) {
+                    Ok(request) => crawl_url_detail_response(
+                        report.crawl_url_detail(&app.store, request),
+                        request.section,
+                    ),
+                    Err(error) => *error,
+                };
+            }
             let saving = seg.get(3) == Some(&"save") && method == "POST";
             if saving && already_saved {
                 return api_error(
@@ -1575,6 +1667,15 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
                 };
             }
             if seg.get(3) == Some(&"crawl") {
+                if method == "GET" && field(&query, "view") == Some("detail") {
+                    return match crawl_url_detail_request(&query) {
+                        Ok(request) => crawl_url_detail_response(
+                            app.store.crawl_url_detail(id, request),
+                            request.section,
+                        ),
+                        Err(error) => *error,
+                    };
+                }
                 if field(&query, "against").is_none() && !crawl_needs_links(&query) {
                     return match app.store.crawl_inventory_listing(id) {
                         Ok(Some(inventory)) => crawl_inventory(&inventory, id, &query),
@@ -2112,6 +2213,209 @@ mod interface_tests {
         assert_eq!(detail["inlinks"].as_array().unwrap().len(), 3);
         let invalid = dispatch_inner(app, request(&format!("{saved_url}?sort=unsupported"))).await;
         assert_eq!(invalid.status(), StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn url_detail_is_exact_bounded_and_consistent_across_retained_and_saved_reports() {
+        async fn get(app: &App, path: &str, status: StatusCode) -> Value {
+            let response = dispatch_inner(app.clone(), request(path)).await;
+            assert_eq!(response.status(), status, "{path}");
+            serde_json::from_slice(&to_bytes(response.into_body(), 65_536).await.unwrap()).unwrap()
+        }
+
+        let app = app();
+        let page = "https://example.com/p?key=\"&p=1";
+        let near = "https://example.com/p?key=\"&p=11";
+        let missing = "https://example.com/unobserved";
+        let query = url::form_urlencoded::Serializer::new(String::new())
+            .append_pair("url", page)
+            .finish();
+        let missing_query = format!(
+            "url={}",
+            url::form_urlencoded::byte_serialize(missing.as_bytes()).collect::<String>()
+        );
+        let rule = |url, id, status, message| {
+            json!({
+                "ruleId":id, "status":status, "score":50, "message":message,
+                "details":{"pageUrl":url}
+            })
+        };
+        let mut title = rule(
+            page,
+            "core-title-present",
+            "fail",
+            "Selected title is missing",
+        );
+        title["details"]["authorization"] = json!("never send this");
+        title["details"]["clipped"] = json!("a".repeat(3_000));
+        let address = format!("https://example.com/{}?asset=original", "a".repeat(300));
+        title["details"]["affected"] = json!([
+            {"href":address,"status":404},
+            {"src":format!("/assets/{}", "b".repeat(1_100))},
+            {"targetUrl":"https://username:password@example.com/"},
+            {"resourceUrl":"javascript:bad()"},
+            {"href":"/unmodified/path?cost=2&status=available"}
+        ]);
+        let mut advisory = rule(page, "links-broken-internal", "warn", "Selected advisory");
+        advisory["advisory"] = json!(true);
+        advisory["details"]["suggestion"] = json!("Verify the affected links.");
+        let rules = vec![
+            advisory,
+            rule(page, "core-description-present", "warn", "Selected warning"),
+            title,
+            rule(near, "core-title-present", "fail", "Other page evidence"),
+            rule(page, "core-h1-present", "pass", "One H1"),
+            rule(page, "core-title-length", "fail", "Selected second failure"),
+            rule(page, "cwv-lcp", "not-measured", "No browser measurement"),
+        ];
+        let result = json!({"url":"https://example.com/","timestamp":engine::now(),"overallScore":65,
+            "crawledPages":2,"coverage":{"detail":"per-page"},
+            "categoryResults":[engine::category_result("core", rules)],
+            "extras":{"crawlIndex":{"rows":[{"url":page,"status":200,"internalOutlinkCount":2},
+                {"url":near,"status":200},{"url":missing,"measurement":"not-fetched"}],
+                "links":[{"sourceUrl":near,"targetUrl":page,"anchor":"First"},
+                    {"sourceUrl":near,"targetUrl":page,"anchor":"Second"},
+                    {"sourceUrl":near,"targetUrl":missing,"anchor":"Discovered"},
+                    {"sourceUrl":page,"targetUrl":near,"anchor":"First outbound"},
+                    {"sourceUrl":page,"targetUrl":"https://example.com/outside","anchor":"Second outbound"}],
+                "coverage":{"measured":2},"details":{(page):{"marker":"selected"},(near):{"marker":"neighbor"}}}}
+        });
+        let saved = app.store.save(&result, "cli").unwrap();
+        let saved_endpoint = format!("/api/audits/{saved}/crawl");
+        let legacy = get(&app, &format!("{saved_endpoint}?{query}"), StatusCode::OK).await;
+        assert!(legacy.get("findings").is_none());
+        assert_eq!(legacy["outlinks"].as_array().unwrap().len(), 2);
+
+        let mut base = None;
+        for retained in [
+            None,
+            Some(RetainedReport::Saved(saved.clone())),
+            Some(RetainedReport::unsaved(result.clone())),
+            Some(RetainedReport::InMemory(result.clone())),
+        ] {
+            let endpoint = if let Some(retained) = retained {
+                let mut session = app.inner.lock().unwrap();
+                session.state["runId"] = json!("retained-detail");
+                session.result = Some(retained);
+                "/api/runs/retained-detail/crawl"
+            } else {
+                &saved_endpoint
+            };
+            let detail = get(
+                &app,
+                &format!("{endpoint}?{query}&view=detail&limit=1"),
+                StatusCode::OK,
+            )
+            .await;
+            assert_eq!(detail["row"]["url"], page);
+            assert_eq!(detail["evidence"]["marker"], "selected");
+            assert_eq!(detail["findings"]["state"], "measured");
+            assert_eq!(
+                detail["findings"]["counts"],
+                json!({"passed":1,"failed":2,"warnings":1,"advisory":1,"unmeasured":1})
+            );
+            assert_eq!(detail["findings"]["total"], 4);
+            assert_eq!(
+                detail["findings"]["items"][0]["message"],
+                "Selected title is missing"
+            );
+            let technical = &detail["findings"]["items"][0]["details"];
+            assert!(technical.get("authorization").is_none());
+            assert_eq!(technical["clipped"].as_str().unwrap().len(), 220);
+            assert_eq!(technical["affected"][0]["href"], address);
+            assert_eq!(technical["affected"][1], json!({}));
+            assert_eq!(technical["affected"][2], json!({}));
+            assert_eq!(technical["affected"][3], json!({}));
+            assert_eq!(
+                technical["affected"][4]["href"],
+                "/unmodified/path?cost=2&status=available"
+            );
+            assert_eq!(detail["inlinks"]["total"], 2);
+            assert_eq!(detail["inlinks"]["items"][0]["sourceKnown"], true);
+            assert_eq!(detail["outlinks"]["items"][0]["targetKnown"], true);
+            let outbound = get(
+                &app,
+                &format!("{endpoint}?{query}&view=detail&section=outlinks&offset=1&limit=1"),
+                StatusCode::OK,
+            )
+            .await;
+            assert_eq!(outbound["items"][0]["targetKnown"], false);
+            let findings = get(
+                &app,
+                &format!("{endpoint}?{query}&view=detail&section=findings&offset=1&limit=3"),
+                StatusCode::OK,
+            )
+            .await;
+            assert_eq!(
+                findings["items"][2]["recommendation"],
+                "Verify the affected links."
+            );
+            assert_eq!(findings["items"][0]["message"], "Selected second failure");
+            assert_eq!(findings["items"][1]["message"], "Selected warning");
+            assert_eq!(findings["items"][2]["advisory"], true);
+            let unmeasured = get(
+                &app,
+                &format!("{endpoint}?{missing_query}&view=detail"),
+                StatusCode::OK,
+            )
+            .await;
+            assert!(unmeasured["evidence"].is_null());
+            assert_eq!(unmeasured["findings"]["state"], "unmeasured");
+            assert_eq!(unmeasured["inlinks"]["state"], "measured");
+            assert_eq!(unmeasured["outlinks"]["state"], "unmeasured");
+            if let Some(expected) = &base {
+                assert_eq!(&detail, expected);
+            } else {
+                base = Some(detail);
+            }
+        }
+        let bad = get(
+            &app,
+            &format!("{saved_endpoint}?{query}&view=detail&limit=101"),
+            StatusCode::BAD_REQUEST,
+        )
+        .await;
+        assert_eq!(bad["error"]["details"]["option"], "limit");
+        assert_eq!(
+            get(
+                &app,
+                &format!("{saved_endpoint}?url=https%3A%2F%2Fexample.com%2Funknown&view=detail"),
+                StatusCode::NOT_FOUND
+            )
+            .await["error"]["code"],
+            "not-found"
+        );
+
+        let mut old = result;
+        old["extras"]["crawlIndex"]
+            .as_object_mut()
+            .unwrap()
+            .remove("details");
+        let historical = app.store.save(&old, "cli").unwrap();
+        app.store.connection().unwrap().execute(
+            "UPDATE audits SET extras_json=json_remove(extras_json, '$._rulePageRows') WHERE audit_id=?1",
+            [&historical],
+        ).unwrap();
+        let historical_findings = get(
+            &app,
+            &format!("/api/audits/{historical}/crawl?{query}&view=detail&section=findings&offset=2&limit=1"),
+            StatusCode::OK,
+        ).await;
+        assert_eq!(
+            historical_findings["items"][0]["message"],
+            "Selected warning"
+        );
+        old["coverage"]["detail"] = json!("aggregated");
+        let aggregate = app.store.save(&old, "cli").unwrap();
+        let legacy = get(
+            &app,
+            &format!("/api/audits/{aggregate}/crawl?{query}&view=detail"),
+            StatusCode::OK,
+        )
+        .await;
+        assert!(legacy["evidence"].is_null());
+        assert_eq!(legacy["findings"]["state"], "unavailable");
+        assert_eq!(legacy["findings"]["total"], 0);
     }
 
     #[tokio::test]

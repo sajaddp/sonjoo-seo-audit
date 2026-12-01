@@ -52,6 +52,9 @@ pub struct BrowserResult {
     pub coverage: Option<Value>,
     pub mobile_html: Option<String>,
 }
+pub(crate) const MAX_CAPTURED_ASSETS: usize = 500;
+pub(crate) const MAX_CAPTURED_FAILED_REQUESTS: usize = 50;
+
 pub fn discover_executable() -> Result<PathBuf> {
     if let Some(p) = std::env::var_os("SONJOO_CHROMIUM") {
         let p = PathBuf::from(p);
@@ -575,7 +578,7 @@ impl<'a> Cdp<'a> {
             if status.is_some() {
                 *existing = v
             }
-        } else if list.len() < 50 {
+        } else if list.len() < MAX_CAPTURED_FAILED_REQUESTS {
             list.push(v)
         }
     }
@@ -746,7 +749,7 @@ impl<'a> Cdp<'a> {
                     self.main_frame.get_or_insert_with(|| frame.to_string());
                     self.status = status;
                 }
-                if resource_type != "document" && self.assets.len() < 500 {
+                if resource_type != "document" && self.assets.len() < MAX_CAPTURED_ASSETS {
                     let kept = response
                         .headers
                         .iter()

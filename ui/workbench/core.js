@@ -108,6 +108,23 @@ export function domainTrendPath(domain, limit) {
 
 export const reportHref = (id, retained = false) => `/${retained ? 'runs' : 'audits'}/${encodeURIComponent(id)}`;
 
+export function urlDetailHref(url, from) {
+  const fragment = '#crawl-url=' + encodeURIComponent(url);
+  return from ? fragment + '&from=' + encodeURIComponent(from) : fragment;
+}
+
+export function urlDetailRoute(fragment) {
+  const raw = fragment.replace(/^#/, '');
+  if (!raw.startsWith('crawl-url=')) return null;
+  const [, encoded, source] = /^crawl-url=(.+?)(?:&from=((?:fix|finding)-[a-z0-9-]+))?$/.exec(raw) ?? [];
+  if (!encoded) return null;
+  try {
+    return { url: decodeURIComponent(encoded), from: source };
+  } catch {
+    return null;
+  }
+}
+
 export function table(labels, rows, { label } = {}) {
   return el('div', { class: 'table-scroll', role: label ? 'region' : null, 'aria-label': label, tabindex: label ? 0 : null },
     el('table', {}, el('thead', {}, el('tr', {}, labels.map((name) => el('th', { scope: 'col' }, name)))),

@@ -245,6 +245,10 @@ try {
   await main.locator('#crawl-changes').getByText(/Added URLs/, { exact: false }).first().waitFor();
   await main.locator('#crawl-comparison .sr-only[role="status"]')
     .getByText('Crawl comparison ready.', { exact: true }).waitFor();
+  const changedUrl = main.getByRole('region', { name: 'Changed URLs', exact: true })
+    .locator(`a[href="#crawl-url=${encodeURIComponent(missing)}"]`);
+  await changedUrl.press('Enter');
+  await main.locator('#crawl-url-title').filter({ hasText: missing }).waitFor();
 
   const temporary = await audit({ website: fixture('/answers'), save: false, question: 'What is the return window?' });
   await main.getByText(/30 days from delivery/).first().waitFor();

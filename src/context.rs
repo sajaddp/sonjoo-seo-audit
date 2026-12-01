@@ -489,11 +489,24 @@ impl Context {
 
     pub(crate) fn original_outbound_destinations(&self) -> impl Iterator<Item = (Url, bool)> + '_ {
         let url = self.document_url();
-        let base = discovery_base(&self.document, &url);
+        let base = self.original_document_base();
         discovery_links(&self.document, base).map(move |(target, _)| {
             let internal = target.host_str() == url.host_str();
             (target, internal)
         })
+    }
+
+    pub(crate) fn original_external_elements(
+        &self,
+    ) -> impl Iterator<Item = (Url, ElementRef<'_>)> + '_ {
+        let url = self.document_url();
+        let base = self.original_document_base();
+        discovery_links(&self.document, base)
+            .filter(move |(target, _)| target.host_str() != url.host_str())
+    }
+
+    pub(crate) fn original_document_base(&self) -> Url {
+        discovery_base(&self.document, &self.document_url())
     }
 
     /// Resolve the rendered anchors against Chromium's base at the time of capture.

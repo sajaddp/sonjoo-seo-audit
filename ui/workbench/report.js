@@ -1,4 +1,4 @@
-import { api, el, emptyState, formatDate, getInfo, pageHeader, reportHref, safeAddress } from './core.js';
+import { api, el, emptyState, formatDate, getInfo, pageHeader, reportHref, safeAddress, urlDetailHref, urlDetailRoute } from './core.js';
 
 const statusLabels = {
   fail: 'Failed',
@@ -384,7 +384,14 @@ function structuredEvidence(details) {
   return evidence;
 }
 
-function evidencePages(context, entry) {
+function inspectPageLink(context, entry, url, fixQueue) {
+  if (!context.result.extras?.crawlIndex?.available || !safeAddress(url)) return null;
+  const from = (fixQueue ? 'fix-' : 'finding-') + entry.id;
+  return el('a', { href: urlDetailHref(url, from), class: 'report-inspect-url',
+    'aria-label': `Inspect URL ${url}` }, 'Inspect URL');
+}
+
+function evidencePages(context, entry, fixQueue) {
   const { row } = entry;
   const wrapper = el('section', { class: 'report-evidence-pages' });
   if (!row.totalPages && !row.samplePages?.length && !row.details?.pageUrl) return wrapper;
@@ -417,7 +424,8 @@ function evidencePages(context, entry) {
     pages.replaceChildren();
     for (const page of results) {
       if (!page.pageUrl) continue;
-      const item = el('li', {}, el('div', {}, address(page.pageUrl), statusChip(ruleStatus(page))));
+      const item = el('li', {}, el('div', {}, address(page.pageUrl), statusChip(ruleStatus(page)),
+        inspectPageLink(context, entry, page.pageUrl, fixQueue)));
       if (page.message) item.append(el('p', { class: 'muted' }, page.message));
       const evidence = structuredEvidence(page.details);
       if (evidence.childElementCount) item.append(evidence);
@@ -537,7 +545,8 @@ function issueDetails(context, entry, fix, fixQueue) {
   ], 'report-small-facts');
   if (metadata.childElementCount) panel.append(metadata);
   const observation = examplePage ? el('section', { class: 'report-example' },
-    el('h4', {}, 'Evidence from one checked page'), address(examplePage)) : panel;
+    el('h4', {}, 'Evidence from one checked page'), el('div', { class: 'row' },
+      address(examplePage), inspectPageLink(context, entry, examplePage, fixQueue))) : panel;
   if (message) observation.append(el('p', { class: 'report-issue-message' }, message));
   if (row.reason) {
     observation.append(el('p', { class: 'muted' }, reasons[row.reason] ?? row.reason.replaceAll('-', ' ')));
@@ -564,7 +573,7 @@ function issueDetails(context, entry, fix, fixQueue) {
   } else {
     panel.append(el('div', { class: 'row' }, link(findingHash(entry.id), 'Link to this finding')));
   }
-  const pages = evidencePages(context, entry);
+  const pages = evidencePages(context, entry, fixQueue);
   if (pages.childElementCount) panel.append(pages);
   return { panel, heading };
 }
@@ -757,13 +766,14 @@ function issueWorkspace(host, context, entries, fixes, fixQueue) {
     }
     if (position === -1) return false;
     const nextOffset = Math.floor(position / pageSize) * pageSize;
-    if (selected !== ruleId || offset !== nextOffset || wasMissing) {
+    const changed = selected !== ruleId || offset !== nextOffset || wasMissing;
+    if (changed) {
       offset = nextOffset;
       selected = ruleId;
       renderList();
     }
     workbench.setAttribute('data-detail-active', '');
-    if (focus && selectedHeading) {
+    if (focus && selectedHeading && (changed || !inspector.contains(document.activeElement))) {
       selectedHeading.focus({ preventScroll: true });
       (narrow.matches ? back : selectedHeading).scrollIntoView({
         block: narrow.matches ? 'start' : 'nearest',
@@ -774,8 +784,10 @@ function issueWorkspace(host, context, entries, fixes, fixQueue) {
 }
 
 function decodeHash() {
+  const raw = location.hash.slice(1);
+  if (raw.startsWith('crawl-url=')) return raw;
   try {
-    return decodeURIComponent(location.hash.slice(1));
+    return decodeURIComponent(raw);
   } catch {
     return '';
   }
@@ -850,6 +862,10 @@ export async function renderReport(main, route) {
   const fixes = (context.result.reportSummary?.fixQueue ?? []).map((fix) => ({
     ...fix, categoryName: categoriesByRule.get(fix.ruleId) ?? fix.categoryName,
   }));
+  const fixRules = new Set(fixes.map(({ ruleId }) => ruleId));
+  const findingRules = new Set(entries.map(({ id: ruleId }) => ruleId));
+  context.ruleHref = ({ ruleId }) => fixRules.has(ruleId) ? fixHash(ruleId)
+    : findingRules.has(ruleId) ? findingHash(ruleId) : null;
   const nav = el('nav', { class: 'report-nav', 'aria-label': 'Report sections' });
   const body = el('div', { class: 'report-body' });
   const sections = new Map();
@@ -873,6 +889,7 @@ export async function renderReport(main, route) {
   page.append(nav, body);
   main.replaceChildren(page);
   let activeSection;
+  let urlOpener;
 
   async function loadModule(section, key, focus) {
     const { host } = section;
@@ -882,10 +899,14 @@ export async function renderReport(main, route) {
     host.setAttribute('aria-busy', 'true');
     try {
       const module = await import('./investigate.js');
-      if (key === 'crawl-explorer') section.openHash = await module.renderInventory(host, context);
+      if (key === 'crawl-explorer') section.openHash = module.renderInventory(host, context);
       else await module.renderComparison(host, context);
       if (pending.isConnected) pending.remove();
-      if (focus && activeSection === key && host.contains(document.activeElement)) moveFocus(section, decodeHash());
+      if (activeSection === key) {
+        const keepFocus = focus && host.contains(document.activeElement);
+        const hash = decodeHash();
+        if (!section.openHash?.(hash, keepFocus) && keepFocus) moveFocus(section, hash);
+      }
     } catch (error) {
       host.replaceChildren(sectionHeading(key === 'crawl-explorer' ? 'Crawl Explorer' : 'Compare audits'));
       showError(host, error.message || 'This view could not be loaded.');
@@ -900,6 +921,8 @@ export async function renderReport(main, route) {
     if (!requested && activeSection) return;
     const key = sections.has(requested) ? requested : 'report';
     const target = sections.get(key);
+    const restoreOpener = focus && activeSection === 'crawl-explorer' && urlOpener?.from === hash
+      && urlOpener.element.isConnected;
     activeSection = key;
     for (const [id, section] of sections) {
       section.host.hidden = id !== key;
@@ -915,7 +938,14 @@ export async function renderReport(main, route) {
         loadModule(target, key, focus);
       }
     }
-    if (target.select?.(ruleId, focus)) return;
+    if (target.select?.(ruleId, focus && !restoreOpener)) {
+      if (restoreOpener) {
+        urlOpener.element.focus({ preventScroll: true });
+        urlOpener.element.scrollIntoView({ block: 'center' });
+        urlOpener = undefined;
+      }
+      return;
+    }
     if (focus) moveFocus(target, hash);
   }
 
@@ -932,6 +962,11 @@ export async function renderReport(main, route) {
 
   page.addEventListener('click', (event) => {
     const anchor = event.target.closest('a[href^="#"]');
+    const destination = anchor && urlDetailRoute(anchor.hash);
+    if (destination?.from && !event.defaultPrevented && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey
+      && ['fix-queue', 'report-findings'].includes(activeSection)) {
+      urlOpener = { from: destination.from, element: anchor };
+    }
     if (anchor?.hash === location.hash) show(decodeHash(), true);
   });
   window.addEventListener('hashchange', () => show(decodeHash(), true));

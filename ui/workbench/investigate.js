@@ -1,4 +1,4 @@
-import { api, el, formatDate, icon, reportHref, safeAddress, table } from './core.js';
+import { api, el, formatDate, icon, reportHref, safeAddress, table, urlDetailHref, urlDetailRoute } from './core.js';
 import { createInventoryTable } from './inventory.js';
 
 const indexabilityNames = {
@@ -7,6 +7,7 @@ const indexabilityNames = {
   'robots-blocked': 'Blocked by robots.txt',
   'canonical-elsewhere': 'Canonical elsewhere',
   redirect: 'Redirect',
+  'redirect-loop': 'Redirect loop',
   'http-status': 'HTTP status',
   'non-html': 'Non-HTML or empty',
   'not-fetched': 'Not fetched',
@@ -56,7 +57,6 @@ const archivePageSize = 100;
 const countFormat = new Intl.NumberFormat();
 const items = (value) => Array.isArray(value) ? value : [];
 const quantity = (value) => Number.isFinite(value) ? countFormat.format(value) : '—';
-const crawlAddress = (url) => '#crawl-url=' + encodeURIComponent(url);
 
 function heading(title, description) {
   return el('header', { class: 'report-section-heading investigation-heading' },
@@ -179,69 +179,11 @@ function discovery(row) {
 }
 
 function inventoryUrl(url) {
-  return el('a', { class: 'investigation-url-link investigation-address', href: crawlAddress(url),
+  return el('a', { class: 'investigation-url-link investigation-address', href: urlDetailHref(url),
     dataset: { crawlUrl: url } }, url);
 }
 
-function renderUrlDetail(host, detail, coverage) {
-  const { row } = detail;
-  const notices = [
-    row.orphanCandidate && el('p', { class: 'investigation-notice' },
-      'Orphan candidate. No inlinks were recorded from the checked pages.',
-      Number.isFinite(coverage?.measured) ? ` Pages checked: ${quantity(coverage.measured)}.` : ''),
-    row.error && el('p', { class: 'investigation-notice investigation-problem' }, 'Fetch error: ', row.error),
-  ].filter(Boolean);
-  host.replaceChildren(
-    el('div', { class: 'investigation-inspector-head' },
-      el('h3', { id: 'crawl-url-title', tabindex: '-1' }, row.url), httpStatus(row), indexability(row)),
-    ...notices,
-    definitionList([
-      ['Final URL', address(row.finalUrl)],
-      ['Canonical', address(row.canonical)],
-      ['Discovery source', discovery(row) || '—'],
-      ['Crawl depth', row.depth],
-      ['Inlinking pages', row.inlinkCount],
-      ...(row.measurement ? [['Discovery measurement', discoveryMeasurements[row.measurement]]] : []),
-    ], 'investigation-url-facts'),
-  );
-  const measurement = (value) => value === '' ? 'Missing' : display(value);
-  const groups = [
-    ['Page metadata', [
-      ['Title', row.title, measurement], ['Meta description', row.metaDescription, measurement],
-      ['First H1', row.h1, measurement], ['H1 count', row.h1Count, quantity],
-      ['Word count', row.wordCount, quantity],
-    ]],
-    ['Response and directives', [
-      ['Content type', row.contentType], ['Response time', row.responseTimeMs, (value) => `${quantity(value)} ms`],
-      ['Redirects', row.redirectCount, quantity], ['Canonical state', row.canonicalState, (value) => canonicalStates[value]],
-      ['Robots directives', row.robotsDirectives, (value) => value.join(', ') || 'None observed'],
-      ['Rendered HTML', row.rendered, (value) => value ? 'Captured' : 'Unavailable'],
-      ['Internal outlinks', row.internalOutlinkCount, quantity], ['External outlinks', row.externalOutlinkCount, quantity],
-      ['LCP', row.lcpMs, (value) => `${quantity(value)} ms`], ['CLS', row.cls],
-      ['INP', row.inpMs, (value) => `${quantity(value)} ms`],
-    ]],
-  ];
-  for (const [title, fields] of groups) {
-    const observed = fields.filter(([, value]) => value != null);
-    if (observed.length) {
-      host.append(disclosure(title, definitionList(
-        observed.map(([label, value, format = display]) => [label, format(value)]),
-        'investigation-url-facts'), { open: true }));
-    }
-  }
-  const links = el('div', { id: 'crawl-url-links', class: 'investigation-findings' });
-  for (const [label, rows] of [['Internal inlinks', items(detail.inlinks)], ['Internal outlinks', items(detail.outlinks)]]) {
-    const grid = () => pagedTable(['Source URL', 'Target URL', 'Anchor text', 'Type'], rows, (link) => [
-      address(link.sourceUrl), address(link.targetUrl), link.anchor || '—',
-      link.source === 'javascript' ? `${link.linkType} (JavaScript)` : link.linkType,
-    ], label);
-    links.append(disclosure(label, grid, { size: rows.length, open: Boolean(rows.length) }));
-  }
-  host.append(links);
-  return host.querySelector('#crawl-url-title');
-}
-
-export async function renderInventory(host, context) {
+export function renderInventory(host, context) {
   const endpoint = context.base + '/crawl';
   const section = el('div', { class: 'investigation-crawl' });
   const roster = el('div', { id: 'crawl-list-view', class: 'investigation-stack' });
@@ -337,7 +279,7 @@ export async function renderInventory(host, context) {
   const invalid = disclosure('Invalid input rows', null, { id: 'crawl-invalid' });
   invalid.hidden = true;
   const back = el('a', { class: 'investigation-back', href: '#crawl-explorer', id: 'crawl-return' },
-    icon('chevron', 16), 'Back to URL list');
+    icon('chevron', 16), el('span', {}, 'Back to URL list'));
   const evidence = el('div', { class: 'panel investigation-inspector-content' });
   const inspector = el('div', { id: 'crawl-url-view', class: 'investigation-inspector', hidden: true }, back, evidence);
   const comparison = !context.retained && createComparison(context, true);
@@ -357,12 +299,14 @@ export async function renderInventory(host, context) {
   let offset = 0;
   let limit = readPageSize();
   sizeSelect.value = String(limit);
-  let coverage;
+  let coverage = context.result.extras?.crawlIndex?.coverage;
+  let rosterStarted = false;
   let total;
   let listController;
   let searchTimer;
-  let evidenceRequest = 0;
+  let evidenceController;
   let selectedUrl;
+  let detailOrigin;
   let opener;
   let renderedTitle;
 
@@ -550,53 +494,80 @@ export async function renderInventory(host, context) {
     }
   }
 
-  async function inspect(url) {
-    const request = ++evidenceRequest;
+  async function inspect(url, focus) {
+    evidenceController?.abort();
+    const controller = new AbortController();
+    evidenceController = controller;
     selectedUrl = url;
     renderedTitle = null;
-    opener = [...rowsArea.querySelectorAll('[data-crawl-url]')].find((item) => item.dataset.crawlUrl === url);
+    if (!roster.hidden) {
+      opener = [...rowsArea.querySelectorAll('[data-crawl-url]')].find((item) => item.dataset.crawlUrl === url);
+    }
     roster.hidden = true;
     inspector.hidden = false;
-    const pending = el('h3', { id: 'crawl-url-title', tabindex: '-1' }, 'Loading URL evidence…');
+    const pending = el('h2', { id: 'crawl-url-title', tabindex: '-1' }, 'Loading URL evidence…');
     evidence.replaceChildren(pending);
     evidence.setAttribute('aria-busy', 'true');
-    focusItem(pending);
+    if (focus) focusItem(pending);
+    const getDetail = (params = {}) => api(`${endpoint}?${new URLSearchParams({ url, view: 'detail', ...params })}`,
+      { signal: controller.signal });
     try {
-      const detail = await api(`${endpoint}?${new URLSearchParams({ url })}`);
-      if (evidenceRequest !== request) return;
-      const shouldFocus = [pending, document.body].includes(document.activeElement);
-      renderedTitle = renderUrlDetail(evidence, detail, coverage);
+      const [{ renderUrlDetail }, detail] = await Promise.all([import('./url-detail.js'), getDetail()]);
+      if (evidenceController !== controller || controller.signal.aborted) return;
+      const shouldFocus = focus && [pending, document.body].includes(document.activeElement);
+      renderedTitle = renderUrlDetail(evidence, detail, {
+        coverage, renderStatus: httpStatus, renderIndexability: indexability,
+        sourceLabel: discovery, measurementLabel: (value) => discoveryMeasurements[value],
+        canonicalLabel: (value) => canonicalStates[value],
+        ruleHref: context.ruleHref, urlHref: (next) => urlDetailHref(next, detailOrigin),
+        loadSection: (section, offset, limit) => getDetail({ section, offset, limit }),
+      });
       if (shouldFocus) focusItem(renderedTitle);
     } catch (error) {
-      if (evidenceRequest !== request) return;
+      if (evidenceController !== controller || controller.signal.aborted) return;
       pending.textContent = 'URL evidence unavailable';
       evidence.append(el('p', { class: 'investigation-notice investigation-problem', role: 'alert' }, error.message),
-        button('Retry opening URL', () => inspect(url)));
+        button('Retry opening URL', () => inspect(url, true)));
     } finally {
-      if (evidenceRequest === request) evidence.removeAttribute('aria-busy');
+      if (evidenceController === controller) evidence.removeAttribute('aria-busy');
     }
   }
 
-  function openHash(hash) {
-    if (hash?.startsWith('crawl-url=')) {
-      const url = hash.slice('crawl-url='.length);
-      if (url === selectedUrl && renderedTitle) focusItem(renderedTitle);
-      else if (url === selectedUrl && evidence.hasAttribute('aria-busy')) focusItem(evidence.querySelector('h3'));
-      else if (url) inspect(url);
-      else return false;
+  function openHash(hash, focus = true) {
+    const detailRoute = urlDetailRoute(hash);
+    if (detailRoute) {
+      const { url, from } = detailRoute;
+      if (from !== detailOrigin) {
+        detailOrigin = from;
+        for (const link of evidence.querySelectorAll('[data-related-url]')) {
+          link.href = urlDetailHref(link.dataset.relatedUrl, from);
+        }
+      }
+      back.href = from ? '#' + from : '#crawl-explorer';
+      back.querySelector('span').textContent = from?.startsWith('fix-') ? 'Back to Fix queue'
+        : from ? 'Back to findings' : 'Back to URL list';
+      if (url === selectedUrl && (renderedTitle || evidence.hasAttribute('aria-busy'))) {
+        if (focus) focusItem(renderedTitle ?? byIdIn(evidence, 'crawl-url-title'));
+      } else {
+        inspect(url, focus);
+      }
       return true;
     }
     const returning = !inspector.hidden;
     if (returning) {
-      ++evidenceRequest;
+      evidenceController?.abort();
       inspector.hidden = true;
       evidence.removeAttribute('aria-busy');
       roster.hidden = false;
       selectedUrl = null;
       renderedTitle = null;
     }
+    if (!rosterStarted) {
+      rosterStarted = true;
+      loadList();
+    }
     if (returning && hash !== 'crawl-comparison') {
-      focusItem(opener?.isConnected ? opener : byIdIn(host, 'crawl-results-title'));
+      if (focus) focusItem(opener?.isConnected ? opener : byIdIn(host, 'crawl-results-title'));
       return true;
     }
     return false;
@@ -626,7 +597,6 @@ export async function renderInventory(host, context) {
     event.preventDefault();
     loadList(withSearch(desired));
   });
-  await loadList();
   return openHash;
 }
 
@@ -668,7 +638,7 @@ function coverageComparison(before, after) {
 
 function crawlDiffAddress(url, reportId = '') {
   const report = reportId ? reportHref(reportId) : '';
-  return el('a', { class: 'investigation-address', href: report + crawlAddress(url) }, url);
+  return el('a', { class: 'investigation-address', href: report + urlDetailHref(url) }, url);
 }
 
 function crawlFieldValue(key, value) {

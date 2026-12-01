@@ -30,6 +30,14 @@ Use `q` for a case-insensitive substring search across URL, title, meta descript
 
 For example, `?q=products&statusClass=2xx&titleState=missing&sort=url&order=asc&limit=50&offset=0` finds successful product URLs whose titles were checked and missing. `sort` uses a row field and `order` accepts `asc` or `desc`. Unavailable sort values come last, with the URL breaking ties. `limit` defaults to 25 and accepts up to 200 rows per request. Use `export=inventory` with the same search, filters, and sort to download the whole matching set as CSV.
 
+## Inspect one URL
+
+Add `url=<encoded inventory URL>&view=detail` to a saved or retained crawl route to read the inventory row together with captured evidence, page findings, and internal link views. Findings are associated with the exact URL recorded in the audit. Evidence sections identify readings that were measured, unavailable, or left unmeasured. The explorer uses stored observations and never starts a crawl or browser capture.
+
+The response contains `row`, `evidence`, `findings`, `inlinks`, and `outlinks`. `evidence` can be `null` for older or unmeasured rows. When a redirect supplied the destination document, `evidence.documentSourceUrl` points to the request that captured it. Sections report their `state`, `total`, and page of `items`. Findings are ordered by failures, warnings, and advisories.
+
+Use `section=findings`, `section=inlinks`, or `section=outlinks` with `offset` and `limit` to page through one section. The default is 25 rows and the maximum is 100. Request `url` by itself for the original row and links response.
+
 ## Retain, export, and compare
 
 API audits save by default. Use `save: false` for a temporary result. The current or most recent result can be retrieved for up to 15 minutes or until another run starts. Use the saved audit ID when an integration needs a durable result.

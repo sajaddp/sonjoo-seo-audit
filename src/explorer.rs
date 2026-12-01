@@ -5,6 +5,8 @@ use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use unicode_segmentation::UnicodeSegmentation;
 
+mod detail;
+
 fn rows(value: &Value) -> &[Value] {
     value.as_array().map(Vec::as_slice).unwrap_or_default()
 }
@@ -92,6 +94,7 @@ pub(crate) fn capture(
         .filter_map(|page| Some((page["url"].as_str()?, page)))
         .collect();
     let mut inventory = BTreeMap::new();
+    let mut details = Map::new();
     let mut links = Vec::new();
     let mut inbound: HashMap<String, BTreeSet<&str>> = HashMap::new();
     let mut candidates = BTreeMap::<String, BTreeSet<&str>>::new();
@@ -251,7 +254,15 @@ pub(crate) fn capture(
                         .map(|(key, value)| (key.clone(), value.clone())),
                 );
             }
-            measured_aliases.insert(final_url.clone(), alias);
+            measured_aliases.insert(final_url.clone(), (alias, url));
+        }
+        let html = observations
+            .as_ref()
+            .is_some_and(|fields| fields.contains_key("title"));
+        if let Some(evidence) =
+            detail::capture(page, record, snapshots_by_url.get(url).copied(), html)
+        {
+            details.insert(url.to_owned(), evidence);
         }
         let mut sources: BTreeSet<_> = rows(&record["discoverySources"])
             .iter()
@@ -304,7 +315,12 @@ pub(crate) fn capture(
                 continue;
             }
             let row = inventory.entry(url.clone()).or_insert_with(|| {
-                if let Some(alias) = measured_aliases.remove(url) {
+                if let Some((alias, source)) = measured_aliases.remove(url) {
+                    // This destination was seen through the recorded request. Do
+                    // not attribute its redirect timing to an independent fetch.
+                    if details.contains_key(source) {
+                        details.insert(url.clone(), json!({"documentSourceUrl":source}));
+                    }
                     return alias;
                 }
                 let blocked = matcher.as_ref().is_some_and(|robots| !robots.is_allowed(url));
@@ -350,7 +366,24 @@ pub(crate) fn capture(
     if let Some(discovery) = coverage.get("discovery") {
         result["coverage"]["discovery"] = discovery.clone();
     }
+    if !details.is_empty() {
+        result["details"] = Value::Object(details);
+    }
     result
+}
+
+fn media_type(value: &str) -> Option<&str> {
+    let media = value.split(';').next().unwrap_or("").trim();
+    (media.len() <= 127
+        && media.split_once('/').is_some_and(|(kind, subtype)| {
+            [kind, subtype].iter().all(|token| {
+                !token.is_empty()
+                    && token.bytes().all(|byte| {
+                        byte.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&byte)
+                    })
+            })
+        }))
+    .then_some(media)
 }
 
 fn page_observations(
@@ -389,16 +422,7 @@ fn page_observations(
         .next()
         .unwrap_or("")
         .trim();
-    if media.len() <= 127
-        && media.split_once('/').is_some_and(|(kind, subtype)| {
-            [kind, subtype].iter().all(|token| {
-                !token.is_empty()
-                    && token.bytes().all(|byte| {
-                        byte.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&byte)
-                    })
-            })
-        })
-    {
+    if let Some(media) = media_type(media) {
         fields.insert("contentType".into(), json!(media.to_ascii_lowercase()));
     }
     let html = !page.html.trim().is_empty()

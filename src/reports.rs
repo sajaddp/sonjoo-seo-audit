@@ -7,6 +7,7 @@ use std::sync::OnceLock;
 pub mod agent;
 mod spooled;
 pub(crate) mod summary;
+pub(crate) mod url_detail;
 
 pub use spooled::write_spooled_audit;
 pub(crate) use spooled::write_spooled_audit_raw;
@@ -187,11 +188,30 @@ pub(crate) fn fix(id: &str) -> &str {
         "core-canonical-present" => "Declare the preferred indexable URL in the head.",
         "core-h1-present" => "Add a heading that names the main topic.",
         "images-alt-present" => "Describe meaningful images in their alt attributes.",
+        "links-broken-internal" => {
+            "Update each broken link to a working destination, restore the intended page, or remove the link if the destination was retired."
+        }
+        "redirect-loop" => {
+            "Use the recorded redirect chain to find the repeating hop. Point redirects directly to the intended URL and confirm that it returns a successful response."
+        }
         "schema-present" => {
             "Add JSON-LD to each affected page that should be indexed and returns a successful response. Use a Schema.org type that matches the visible content. For broken URLs, restore the intended page or update links that point to it. Validate the markup, then rerun the audit."
         }
         _ => "",
     }
+}
+fn suggested_fix(row: &Value, rule: &str, rule_name: &str) -> String {
+    [
+        s(&row["details"], "recommendation"),
+        s(&row["details"], "suggestion"),
+        fix(rule),
+    ]
+    .into_iter()
+    .find(|instruction| !instruction.trim().is_empty())
+    .map(str::to_owned)
+    .unwrap_or_else(|| {
+        format!("Resolve the condition described in the evidence and rerun the {rule_name} check.")
+    })
 }
 fn status(v: &Value) -> &str {
     if s(v, "status") == "not-measured" || v.get("weight").and_then(Value::as_f64) == Some(0.) {

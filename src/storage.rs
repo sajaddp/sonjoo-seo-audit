@@ -1,9 +1,10 @@
 //! Persistence for audit measurements, history and comparisons.
 use crate::engine::{self, registry};
+use crate::reports::url_detail::{self, Findings, Inventory, Request, Section};
 use anyhow::{anyhow, ensure, Result};
 use flate2::{read::GzDecoder, write::GzEncoder, Compression};
 use rusqlite::{blob::ZeroBlob, params, Connection, OptionalExtension, MAIN_DB};
-use serde::Serialize;
+use serde::{ser::SerializeMap, Serialize, Serializer};
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 use std::{
@@ -152,11 +153,11 @@ impl Store {
         })
     }
 
-    fn read_agent_report(
+    fn read_agent_report<T>(
         &self,
         id: &str,
-        read: impl FnOnce(&mut dyn std::io::Read) -> Result<Value>,
-    ) -> Result<Value> {
+        read: impl FnOnce(&mut dyn std::io::Read) -> Result<T>,
+    ) -> Result<T> {
         self.with_audit_payload(id, |raw, compressed| match compressed {
             Some(compressed) => read(&mut BufReader::new(GzDecoder::new(compressed))),
             None => read(&mut raw.as_bytes()),
@@ -235,7 +236,7 @@ impl Store {
     pub(crate) fn crawl_inventory(&self, id: &str) -> Result<Option<(Value, Value)>> {
         let c = self.connection()?;
         let row = c.query_row(
-            "SELECT json_extract(result, '$.extras.crawlIndex'), json_extract(result, '$.run') FROM native_audits WHERE audit_id=?1",
+            "SELECT json_remove(json_extract(result, '$.extras.crawlIndex'), '$.details'), json_extract(result, '$.run') FROM native_audits WHERE audit_id=?1",
             [id],
             |r| Ok((r.get::<_, Option<String>>(0)?, r.get::<_, Option<String>>(1)?)),
         ).optional()?;
@@ -249,12 +250,12 @@ impl Store {
             .transpose()
     }
 
-    /// Listing requests need the inventory rows and summary, while links are read on demand.
+    /// Listing requests need the inventory rows and summary.
     pub(crate) fn crawl_inventory_listing(&self, id: &str) -> Result<Option<Value>> {
         let connection = self.connection()?;
         let listing = connection
             .query_row(
-                "SELECT json_remove(result -> '$.extras.crawlIndex', '$.links')
+                "SELECT json_remove(result -> '$.extras.crawlIndex', '$.links', '$.details')
                  FROM native_audits WHERE audit_id=?1",
                 [id],
                 |row| row.get::<_, Option<String>>(0),
@@ -264,6 +265,30 @@ impl Store {
         listing
             .map(|listing| Ok(serde_json::from_str(&listing)?))
             .transpose()
+    }
+
+    pub(crate) fn crawl_url_detail(
+        &self,
+        id: &str,
+        request: Request<'_>,
+    ) -> Result<(Inventory, Findings)> {
+        let connection = self.connection()?;
+        let inventory = crawl_url_inventory(&connection, id, request)?;
+        let findings = if inventory.row.is_none() || !request.wants(Section::Findings) {
+            Findings::default()
+        } else if let Some(findings) = indexed_url_findings(&connection, id, request)? {
+            findings
+        } else {
+            self.read_agent_report(id, |reader| {
+                Ok(url_detail::read(reader, request, false)?.findings)
+            })
+            .and_then(|findings| match findings.next_page(request) {
+                Some(window) => self
+                    .read_agent_report(id, |reader| url_detail::read_page(reader, request, window)),
+                None => Ok(findings),
+            })?
+        };
+        Ok((inventory, findings))
     }
     pub fn list(&self, domain: Option<&str>, limit: usize, offset: usize) -> Result<Vec<Value>> {
         self.list_filtered(domain, None, None, limit, offset)
@@ -461,6 +486,161 @@ impl Store {
         Ok(result)
     }
 }
+
+fn crawl_url_inventory(
+    connection: &Connection,
+    id: &str,
+    request: Request<'_>,
+) -> Result<Inventory> {
+    let Some((available, graph, graph_measured, row, evidence, evidence_gzip)) = connection
+        .query_row(
+            "SELECT COALESCE(json_type(result, '$.extras.crawlIndex.rows') = 'array', 0),
+                COALESCE(json_type(result, '$.extras.crawlIndex.links') = 'array', 0),
+                COALESCE(json_extract(result, '$.extras.crawlIndex.coverage.measured') > 0, 0),
+                (SELECT page.value FROM json_each(result, '$.extras.crawlIndex.rows') page
+                 WHERE page.value ->> '$.url' = ?2 LIMIT 1),
+                CASE WHEN ?3 THEN
+                  (SELECT detail.value FROM json_each(result, '$.extras.crawlIndex.details') detail
+                   WHERE detail.key = ?2 AND detail.type = 'object')
+                END,
+                CASE WHEN ?3 THEN
+                  (SELECT evidence FROM native_crawl_url_evidence WHERE audit_id = ?1 AND url = ?2)
+                END
+         FROM native_audits WHERE audit_id = ?1",
+            params![id, request.url, request.section == Section::Overview],
+            |row| {
+                Ok((
+                    row.get(0)?,
+                    row.get(1)?,
+                    row.get(2)?,
+                    row.get::<_, Option<String>>(3)?,
+                    row.get::<_, Option<String>>(4)?,
+                    row.get::<_, Option<Vec<u8>>>(5)?,
+                ))
+            },
+        )
+        .optional()?
+    else {
+        return Ok(Inventory::default());
+    };
+    let mut inventory = Inventory {
+        available,
+        graph,
+        graph_measured,
+        evidence: match (evidence_gzip, evidence) {
+            (Some(data), _) => {
+                serde_json::from_reader(BufReader::new(GzDecoder::new(data.as_slice())))?
+            }
+            (None, Some(data)) => serde_json::from_str(&data)?,
+            (None, None) => Value::Null,
+        },
+        ..Inventory::default()
+    };
+    let Some(row) = row else { return Ok(inventory) };
+    inventory.record_url(&serde_json::from_str(&row)?, request);
+    if graph && (request.wants(Section::Inlinks) || request.wants(Section::Outlinks)) {
+        let mut edges = connection.prepare(
+            "SELECT edge.value, edge.value ->> '$.sourceUrl', edge.value ->> '$.targetUrl'
+             FROM native_audits, json_each(result, '$.extras.crawlIndex.links') edge
+             WHERE audit_id = ?1 AND ((?3 AND edge.value ->> '$.targetUrl' = ?2)
+               OR (?4 AND edge.value ->> '$.sourceUrl' = ?2))",
+        )?;
+        let wants_inlinks = request.wants(Section::Inlinks);
+        let wants_outlinks = request.wants(Section::Outlinks);
+        let mut edges = edges.query(params![id, request.url, wants_inlinks, wants_outlinks])?;
+        while let Some(edge) = edges.next()? {
+            let incoming = wants_inlinks && edge.get_ref(2)?.as_str_or_null()? == Some(request.url);
+            let outgoing =
+                wants_outlinks && edge.get_ref(1)?.as_str_or_null()? == Some(request.url);
+            let include = |links: &url_detail::Links| {
+                links.total >= request.offset && links.items.len() < request.limit
+            };
+            if incoming && include(&inventory.inlinks) || outgoing && include(&inventory.outlinks) {
+                let edge = serde_json::from_str(edge.get_ref(0)?.as_str()?)?;
+                inventory.record_edge(&edge, request);
+            } else {
+                inventory.inlinks.total += usize::from(incoming);
+                inventory.outlinks.total += usize::from(outgoing);
+            }
+        }
+        if !inventory.inlinks.items.is_empty() || !inventory.outlinks.items.is_empty() {
+            let mut urls = connection.prepare(
+                "SELECT page.value ->> '$.url' FROM native_audits,
+                  json_each(result, '$.extras.crawlIndex.rows') page WHERE audit_id = ?1",
+            )?;
+            let mut urls = urls.query([id])?;
+            while let Some(url) = urls.next()? {
+                if let Some(url) = url.get_ref(0)?.as_str_or_null()? {
+                    inventory.known.insert(url.to_owned());
+                }
+            }
+        }
+    }
+    Ok(inventory)
+}
+
+fn indexed_url_findings(
+    connection: &Connection,
+    audit_id: &str,
+    request: Request<'_>,
+) -> Result<Option<Findings>> {
+    let Some(id) = connection
+        .query_row(
+            "SELECT a.id FROM audits a JOIN native_audits n USING(audit_id)
+         WHERE a.audit_id = ?1 AND json_extract(a.extras_json, '$._rulePageRows') = 1
+           AND json_extract(n.result, '$.coverage.detail') IS NOT 'aggregated'",
+            [audit_id],
+            |row| row.get::<_, i64>(0),
+        )
+        .optional()?
+    else {
+        return Ok(None);
+    };
+    let hash = hex::encode(Sha256::digest(request.url.as_bytes()));
+    let hash = &hash[..16];
+    let mut counts = connection.prepare(
+        "SELECT CASE WHEN weight=0 THEN 'not-measured' ELSE status END AS measurement, advisory, COUNT(*)
+         FROM audit_results WHERE audit_id = ?1 AND page_url_hash = ?2 AND page_url = ?3
+         GROUP BY measurement, advisory",
+    )?;
+    let mut counts = counts.query(params![id, hash, request.url])?;
+    let mut findings = Findings::default();
+    while let Some(row) = counts.next()? {
+        findings.add_count(
+            row.get_ref(0)?.as_str()?,
+            row.get::<_, Option<i64>>(1)? == Some(1),
+            row.get(2)?,
+        );
+    }
+    if findings.total > request.offset {
+        let mut issues = connection.prepare(
+            "SELECT category_id, rule_id, rule_name, status, message, details_json, advisory
+             FROM audit_results WHERE audit_id = ?1 AND page_url_hash = ?2 AND page_url = ?3
+               AND status IN ('fail', 'warn') AND weight IS NOT 0
+             ORDER BY CASE WHEN advisory = 1 THEN 2 WHEN status = 'fail' THEN 0 ELSE 1 END,
+                      id LIMIT ?4 OFFSET ?5",
+        )?;
+        let mut rows = issues.query(params![
+            id,
+            hash,
+            request.url,
+            request.limit,
+            request.offset
+        ])?;
+        while let Some(row) = rows.next()? {
+            let details: Value = serde_json::from_str(row.get_ref(5)?.as_str()?)?;
+            let issue = json!({"ruleId":row.get_ref(1)?.as_str()?,"ruleName":row.get_ref(2)?.as_str()?,
+                "status":row.get_ref(3)?.as_str()?,"message":row.get_ref(4)?.as_str()?,
+                "details":details,"advisory":row.get::<_, Option<i64>>(6)? == Some(1)});
+            findings.items.push(url_detail::issue_row(
+                &issue,
+                Some(row.get_ref(0)?.as_str()?),
+            ));
+        }
+    }
+    Ok(Some(findings))
+}
+
 fn summary(n: i64, id: &str, domain: &str, source: &str, result: &Value) -> Value {
     let categories = result["categoryResults"].as_array();
     let count = |key: &str| {
@@ -853,6 +1033,12 @@ CREATE TABLE IF NOT EXISTS native_audit_payloads (
       audit_id TEXT PRIMARY KEY NOT NULL REFERENCES native_audits(audit_id) ON DELETE CASCADE,
       result BLOB NOT NULL
     );
+CREATE TABLE IF NOT EXISTS native_crawl_url_evidence (
+      audit_id TEXT NOT NULL REFERENCES native_audits(audit_id) ON DELETE CASCADE,
+      url TEXT NOT NULL,
+      evidence BLOB NOT NULL,
+      PRIMARY KEY (audit_id, url)
+    ) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS audits (
       id INTEGER PRIMARY KEY,
       audit_id TEXT NOT NULL UNIQUE,
@@ -1016,7 +1202,24 @@ struct NativeSummary<'a> {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct NativeSummaryExtras<'a> {
+    #[serde(serialize_with = "serialize_crawl_index_summary")]
     crawl_index: &'a Value,
+}
+
+fn serialize_crawl_index_summary<S: Serializer>(
+    index: &Value,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    let Some(fields) = index.as_object() else {
+        return index.serialize(serializer);
+    };
+    let mut map = serializer.serialize_map(Some(
+        fields.len() - usize::from(fields.contains_key("details")),
+    ))?;
+    for (key, value) in fields.iter().filter(|(key, _)| key.as_str() != "details") {
+        map.serialize_entry(key, value)?;
+    }
+    map.end()
 }
 
 enum NativePayload {
@@ -1119,6 +1322,16 @@ fn insert_saved_audit(
             "Audit payload length changed while saving"
         );
         blob.close()?;
+        if let Some(details) = result["extras"]["crawlIndex"]["details"].as_object() {
+            let mut statement = c.prepare(
+                "INSERT INTO native_crawl_url_evidence(audit_id,url,evidence) VALUES (?1,?2,?3)",
+            )?;
+            for (url, evidence) in details {
+                let mut encoder = GzEncoder::new(Vec::new(), Compression::fast());
+                serde_json::to_writer(&mut encoder, evidence)?;
+                statement.execute(params![id, url, encoder.finish()?])?;
+            }
+        }
     }
     Ok(())
 }
@@ -1185,7 +1398,7 @@ fn insert_audit_rows(
         "INSERT INTO audit_results(audit_id,category_id,rule_id,rule_name,page_url,page_url_hash,status,score,message,details_json,weight,reason,advisory)
          VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)",
     )?;
-    let mut exact_rule_pages = true;
+    let mut exact_rule_pages = result["coverage"]["detail"] != "aggregated";
     // Rule rows for the same crawled page are usually consecutive within a category.
     let (mut cached_url, mut page, mut hash) = (None::<String>, String::new(), String::new());
     for (index, category) in categories.iter().enumerate() {
@@ -1204,6 +1417,7 @@ fn insert_audit_rows(
             let same_page = page_url == Some(page.as_str());
             // Only use indexed rows when their storage normalization preserves the raw API fields.
             exact_rule_pages &= same_page
+                && r.get("samplePages").is_none()
                 && r["ruleId"].is_string()
                 && r["status"].is_string()
                 && r["score"].as_i64().is_some()
@@ -1561,19 +1775,41 @@ mod tests {
         result["crawledPages"] = json!(10_000);
         result["run"] = json!({"maxPages":10_000,"crawl":true});
         result["completionState"] = json!("completed");
-        result["extras"]["crawlIndex"] = json!({"scope":{"mode":"crawl"},"rows":[]});
+        let url = "https://example.com/";
+        let evidence = json!({"headings":{"items":[{"level":1,"text":"Home"}]}});
+        result["extras"]["crawlIndex"] = json!({"scope":{"mode":"crawl"},
+            "rows":[{"url":url,"status":200}],"details":{(url):evidence}});
         let audit_id = store.save(&result, "cli").unwrap();
         assert_eq!(store.raw(&audit_id).unwrap(), result);
-        assert_eq!(
-            store.crawl_inventory(&audit_id).unwrap(),
-            Some((
-                result["extras"]["crawlIndex"].clone(),
-                result["run"].clone()
-            ))
-        );
+        let (inventory, run) = store.crawl_inventory(&audit_id).unwrap().unwrap();
+        assert_eq!(inventory["rows"], result["extras"]["crawlIndex"]["rows"]);
+        assert!(inventory.get("details").is_none());
+        assert_eq!(run, result["run"]);
+        let (projection, _) = store
+            .crawl_url_detail(
+                &audit_id,
+                Request {
+                    url,
+                    section: Section::Overview,
+                    offset: 0,
+                    limit: 25,
+                },
+            )
+            .unwrap();
+        assert_eq!(projection.evidence, evidence);
         let db = store.connection().unwrap();
         let summary: String = db.query_row("SELECT json_extract(result,'$.completionState') FROM native_audits WHERE audit_id=?1", [&audit_id], |row| row.get(0)).unwrap();
         assert_eq!(summary, "completed");
+        let compressed_evidence: bool = db
+            .query_row(
+                "SELECT json_type(result,'$.extras.crawlIndex.details') IS NULL
+              AND (SELECT COUNT(*) FROM native_crawl_url_evidence WHERE audit_id=?1)=1
+             FROM native_audits WHERE audit_id=?1",
+                [&audit_id],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert!(compressed_evidence);
         assert!(store.delete(&audit_id).unwrap());
         let remaining: i64 = db
             .query_row("SELECT COUNT(*) FROM native_audit_payloads", [], |row| {
@@ -1581,6 +1817,14 @@ mod tests {
             })
             .unwrap();
         assert_eq!(remaining, 0);
+        let evidence_rows: i64 = db
+            .query_row(
+                "SELECT COUNT(*) FROM native_crawl_url_evidence",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(evidence_rows, 0);
         drop(db);
         let _ = std::fs::remove_file(path);
     }
