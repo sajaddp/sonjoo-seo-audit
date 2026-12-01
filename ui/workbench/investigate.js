@@ -80,9 +80,9 @@ function display(value) {
   return JSON.stringify(value);
 }
 
-function signedChange(value, comparable = true) {
+function signedChange(value) {
   if (!Number.isFinite(value)) return '—';
-  const tone = comparable && value !== 0 ? (value > 0 ? 'ok' : 'danger') : '';
+  const tone = value > 0 ? 'ok' : value < 0 ? 'danger' : '';
   const sign = value > 0 ? '+' : value < 0 ? '−' : '';
   return statusPill(sign + quantity(Math.abs(value)), tone);
 }
@@ -462,10 +462,14 @@ function byIdIn(host, id) {
 
 function reportOption(report) {
   const date = formatDate(report.startedAt);
+  const counts = [report.passedCount, report.warningCount, report.failedCount];
+  const unmeasured = counts.every((count) => count === 0);
+  const score = unmeasured ? 'Not measured'
+    : Number.isFinite(report.overallScore) ? `${quantity(report.overallScore)}/100` : '';
   return [
     report.startUrl ?? report.domain,
     date !== '—' ? date : '',
-    report.overallScore != null ? `${quantity(report.overallScore)}/100` : '',
+    score,
   ].filter(Boolean).join(' · ');
 }
 
@@ -539,16 +543,18 @@ function crawlComparison(data, baselineId) {
         { size: removed.length })));
 }
 
-function auditSummary(previous, current, delta, comparable) {
-  const summary = (report) => [
+function auditSummary(previous, current, delta, coverage) {
+  const summary = (report, measured) => [
     el('a', { class: 'investigation-address', href: reportHref(report.auditId) }, report.startUrl ?? report.domain),
     el('span', { class: 'investigation-audit-metadata' }, formatDate(report.startedAt),
       report.pagesAudited != null ? ` · ${quantity(report.pagesAudited)} checked` : '',
-      report.overallScore != null ? ` · ${quantity(report.overallScore)}/100` : ''),
+      measured ? ` · ${quantity(report.overallScore)}/100` : ' · Not measured'),
   ];
+  const bothMeasured = coverage.previousScoreMeasured && coverage.currentScoreMeasured;
   return definitionList([
-    ['Baseline audit', summary(previous)], ['Current audit', summary(current)],
-    ['Score difference', signedChange(delta, comparable)],
+    ['Baseline audit', summary(previous, coverage.previousScoreMeasured)],
+    ['Current audit', summary(current, coverage.currentScoreMeasured)],
+    ['Score difference', Number.isFinite(delta) ? signedChange(delta) : bothMeasured ? 'Not comparable' : 'Not measured'],
   ], 'investigation-audit-strip');
 }
 
@@ -586,27 +592,32 @@ function changeGroups(rows, previous, current, comparable) {
 function auditComparison(data) {
   const { previous, current } = data;
   const settings = items(data.measurementDifferences);
-  const scopeDiffers = previous.startUrl !== current.startUrl || previous.pagesAudited !== current.pagesAudited
-    || settings.some(({ option }) => ['crawl mode', 'page limit', 'crawl URL filters', 'crawl time limit'].includes(option));
-  const comparable = !scopeDiffers && !data.engineChanged && !settings.some(({ material }) => material);
-  const previousCategorySelection = settings.find(({ option }) => option === 'categories')?.previous;
-  const previousCategories = previousCategorySelection && !['all', 'not recorded'].includes(previousCategorySelection)
-    ? new Set(previousCategorySelection.split(', ')) : null;
-  const categoryRows = items(data.categoryDeltas).map((row) => {
-    const selected = !previousCategories || previousCategories.has(row.categoryId);
-    return [row.categoryName, selected ? quantity(row.previousScore) : 'Not selected',
-      quantity(row.currentScore), selected ? signedChange(row.delta, comparable) : '—'];
-  });
+  const coverage = data.comparisonCoverage;
+  const categoryScore = (score, state) => {
+    if (Number.isFinite(score)) return quantity(score);
+    return state === 'not-selected' ? 'Not selected' : 'Not measured';
+  };
+  const categoryRows = items(data.categoryDeltas).map((row) => [
+    row.categoryName, categoryScore(row.previousScore, row.previousState),
+    categoryScore(row.currentScore, row.currentState), signedChange(row.delta),
+  ]);
+  let notice = '';
+  if (coverage.scopeDiffers) notice = 'Audit scope differs. Use matching scope and settings to verify changes.';
+  else if (!coverage.settingsRecorded) notice = 'At least one audit has no recorded settings. Rerun both with matching settings to compare scores.';
+  else if (settings.some(({ material }) => material)) notice = 'Measurement settings differ. Use matching settings to verify changes.';
+  else if (coverage.comparable && data.scoreDelta == null) {
+    notice = coverage.previousScoreMeasured && coverage.currentScoreMeasured
+      ? 'The audits scored different categories. Compare the category scores and their coverage.'
+      : 'At least one audit has no scored results. Open its findings to check measurement coverage.';
+  }
   return el('div', { class: 'investigation-stack' },
-    !comparable && el('p', { class: 'investigation-notice' },
-      scopeDiffers ? 'Audit scope differs. Use matching scope and settings to verify changes.'
-        : 'Measurement settings differ. Use matching settings to verify changes.'),
+    notice && el('p', { class: 'investigation-notice' }, notice),
     data.engineChanged && el('p', { class: 'investigation-notice' },
       `Audit engine changed from ${previous.engineVersion} to ${current.engineVersion}.`),
-    auditSummary(previous, current, data.scoreDelta, comparable),
+    auditSummary(previous, current, data.scoreDelta, coverage),
     profileDifferences(settings),
-    el('div', { class: 'investigation-findings' }, el('h3', {}, comparable ? 'Rule changes' : 'Rule result differences'),
-      changeGroups(data.rules, previous, current, comparable)),
+    el('div', { class: 'investigation-findings' }, el('h3', {}, coverage.comparable ? 'Rule changes' : 'Rule result differences'),
+      changeGroups(data.rules, previous, current, coverage.comparable)),
     el('div', { class: 'investigation-findings' }, el('h3', {}, 'Category scores'),
       table(['Category', 'Previous', 'Current', 'Difference'], categoryRows, { label: 'Category score changes' })));
 }

@@ -213,6 +213,10 @@ try {
   const comparisonId = crawl.split('/').at(-1);
   await page.waitForFunction((id) => document.getElementById('audit-against')?.value === id, comparisonId);
   await main.getByText('Audit scope differs. Use matching scope and settings to verify changes.').waitFor();
+  await main.getByText('Not comparable', { exact: true }).waitFor();
+  const categoryScores = main.getByRole('region', { name: 'Category score changes' });
+  const differences = await categoryScores.locator('tbody td:last-child').allTextContents();
+  assert(differences.length && differences.every((difference) => difference === '—'));
   assert.equal(archivePages, 0, 'Later archive pages are fetched on demand');
   await main.getByRole('button', { name: 'Load more reports', exact: true }).click();
   await main.getByRole('button', { name: 'Retry loading reports', exact: true }).click();

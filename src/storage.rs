@@ -7,7 +7,7 @@ use serde::Serialize;
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     fs::File,
     io::{self, BufReader, BufWriter, Seek, Write},
     path::PathBuf,
@@ -423,11 +423,9 @@ impl Store {
         .ok_or_else(|| anyhow!("No earlier audit of this domain"))?;
         let a = self.detail(current)?;
         let b = self.detail(baseline["auditId"].as_str().unwrap())?;
-        let differences =
-            profiles.then(|| compare_run_profiles(&b["audit"]["run"], &a["audit"]["run"]));
-        let mut result = compare_details(a, b, current_meta, baseline);
-        if let Some(differences) = differences {
-            result["measurementDifferences"] = json!(differences);
+        let mut result = compare_details(&a, &b, current_meta, baseline);
+        if profiles {
+            add_dashboard_comparison(&mut result, &a, &b);
         }
         Ok(result)
     }
@@ -581,7 +579,7 @@ fn audit_data(mut raw: Value, meta: Value, aggregate: bool) -> Value {
     detail["result"] = raw;
     detail
 }
-fn compare_details(a: Value, b: Value, current: Value, previous: Value) -> Value {
+fn compare_details(a: &Value, b: &Value, current: Value, previous: Value) -> Value {
     let flatten = |d: &Value| {
         d["result"]["categoryResults"]
             .as_array()
@@ -597,8 +595,8 @@ fn compare_details(a: Value, b: Value, current: Value, previous: Value) -> Value
             })
             .collect::<HashMap<_, _>>()
     };
-    let aa = flatten(&a);
-    let bb = flatten(&b);
+    let aa = flatten(a);
+    let bb = flatten(b);
     let mut regressed = vec![];
     let mut improved = vec![];
     let mut added = vec![];
@@ -663,6 +661,131 @@ fn compare_details(a: Value, b: Value, current: Value, previous: Value) -> Value
     }
     sort_category_deltas(&mut deltas);
     json!({"scoreDelta":current["overallScore"].as_i64().unwrap()-previous["overallScore"].as_i64().unwrap(),"engineChanged":!current["engineVersion"].is_null()&&!previous["engineVersion"].is_null()&&current["engineVersion"]!=previous["engineVersion"],"current":current,"previous":previous,"categoryDeltas":deltas,"rules":{"regressed":regressed,"improved":improved,"added":added,"removed":removed}})
+}
+
+fn add_dashboard_comparison(comparison: &mut Value, current: &Value, previous: &Value) {
+    let current_run = &current["audit"]["run"];
+    let previous_run = &previous["audit"]["run"];
+    let settings = compare_run_profiles(previous_run, current_run);
+    let settings_recorded = [previous_run, current_run]
+        .iter()
+        .all(|run| run["crawl"].is_boolean());
+    let scope_differs = comparison["current"]["startUrl"] != comparison["previous"]["startUrl"]
+        || comparison["current"]["pagesAudited"] != comparison["previous"]["pagesAudited"]
+        || settings.iter().any(|change| {
+            matches!(
+                change["option"].as_str(),
+                Some("crawl mode" | "page limit" | "crawl URL filters" | "crawl time limit")
+            )
+        })
+        || measured_page_sets_differ(current, previous);
+    let comparable = settings_recorded
+        && !scope_differs
+        && comparison["engineChanged"] != true
+        && !settings.iter().any(|change| change["material"] == true);
+
+    let current_categories = audit_categories(current);
+    let previous_categories = audit_categories(previous);
+    let mut seen = HashSet::new();
+    let mut deltas = Vec::new();
+    let mut previous_score_measured = false;
+    let mut current_score_measured = false;
+    let mut same_scored_categories = true;
+    let names = engine::categories();
+    for id in current_categories
+        .iter()
+        .chain(previous_categories)
+        .filter_map(|category| category["categoryId"].as_str())
+        .filter(|id| seen.insert(*id))
+    {
+        let find = |items: &[Value]| {
+            category_measurement(items.iter().find(|category| category["categoryId"] == id))
+        };
+        let (before, previous_state) = find(previous_categories);
+        let (after, current_state) = find(current_categories);
+        if previous_state == "not-selected" && current_state == "not-selected" {
+            continue;
+        }
+        previous_score_measured |= before.is_some();
+        current_score_measured |= after.is_some();
+        same_scored_categories &= before.is_some() == after.is_some();
+        let delta = if comparable {
+            after.zip(before).map(|(after, before)| after - before)
+        } else {
+            None
+        };
+        let name = names
+            .iter()
+            .find(|item| item["id"] == id)
+            .and_then(|item| item["name"].as_str())
+            .unwrap_or(id);
+        deltas.push(json!({
+            "categoryId": id, "categoryName": name,
+            "previousScore": before, "currentScore": after, "delta": delta,
+            "previousState": previous_state, "currentState": current_state,
+        }));
+    }
+    sort_category_deltas(&mut deltas);
+    comparison["categoryDeltas"] = json!(deltas);
+    comparison["measurementDifferences"] = json!(settings);
+    comparison["comparisonCoverage"] = json!({
+        "comparable": comparable,
+        "scopeDiffers": scope_differs,
+        "settingsRecorded": settings_recorded,
+        "previousScoreMeasured": previous_score_measured,
+        "currentScoreMeasured": current_score_measured,
+    });
+    if !(comparable && previous_score_measured && current_score_measured && same_scored_categories)
+    {
+        comparison["scoreDelta"] = Value::Null;
+    }
+}
+
+fn audit_categories(audit: &Value) -> &[Value] {
+    audit["result"]["categoryResults"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default()
+}
+
+fn measured_page_sets_differ(current: &Value, previous: &Value) -> bool {
+    fn urls(audit: &Value) -> Option<HashSet<&str>> {
+        let pages = audit.pointer("/result/coverage/pages")?.as_array()?;
+        pages.iter().map(Value::as_str).collect()
+    }
+    let checked = |audit: &Value| audit["result"]["coverage"]["measured"].as_u64();
+    checked(current)
+        .zip(checked(previous))
+        .is_some_and(|(current, previous)| current != previous)
+        || urls(current)
+            .zip(urls(previous))
+            .is_some_and(|(current, previous)| current != previous)
+}
+
+fn category_measurement(category: Option<&Value>) -> (Option<i64>, &'static str) {
+    let Some(category) = category else {
+        return (None, "not-selected");
+    };
+    if engine::category_has_scored_results(category) {
+        if let Some(score) = category["score"].as_i64() {
+            return (Some(score), "measured");
+        }
+        return (None, "not-measured");
+    }
+    let recorded = category["results"]
+        .as_array()
+        .is_some_and(|rows| !rows.is_empty())
+        || ["notMeasuredCount", "advisoryCount"]
+            .iter()
+            .any(|key| category[*key].as_u64().unwrap_or_default() > 0);
+    (
+        None,
+        if recorded {
+            "not-measured"
+        } else {
+            "not-selected"
+        },
+    )
 }
 
 fn sort_category_deltas(deltas: &mut [Value]) {
@@ -1629,9 +1752,73 @@ mod tests {
             )]),
             json!({}),
         );
-        let diff = compare_details(a, b, json!({"overallScore":100}), json!({"overallScore":0}));
+        let diff = compare_details(
+            &a,
+            &b,
+            json!({"overallScore":100}),
+            json!({"overallScore":0}),
+        );
         assert_eq!(diff["rules"]["added"].as_array().unwrap().len(), 1);
         assert!(diff["rules"]["regressed"].as_array().unwrap().is_empty());
         assert!(diff["rules"]["added"][0]["from"].is_null());
+    }
+
+    #[test]
+    fn dashboard_comparison_keeps_measured_zero_and_drops_unsupported_deltas() {
+        let url = "https://example.com/";
+        let page = |status| result_for(status, "fixture check", url);
+        let previous = json!({
+            "audit": {"run":{"crawl":true}},
+            "result": {
+                "coverage":{"pages":[url, "https://example.com/a"]},
+                "categoryResults":[
+                    engine::category_result("core", vec![page("fail")]),
+                    engine::category_result("js", vec![page("not-measured")]),
+                    engine::category_result("images", vec![page("pass")]),
+                    engine::category_result("schema", vec![]),
+                ],
+            },
+        });
+        let mut current = json!({
+            "audit": {"run":{"crawl":true}},
+            "result": {
+                "coverage":{"pages":["https://example.com/a", url]},
+                "categoryResults":[
+                    engine::category_result("core", vec![page("pass")]),
+                    engine::category_result("js", vec![page("pass")]),
+                    engine::category_result("schema", vec![page("pass")]),
+                ],
+            },
+        });
+        let meta = json!({"startUrl":url,"pagesAudited":2});
+        let mut comparison = json!({"current":meta,"previous":meta,"scoreDelta":20});
+
+        add_dashboard_comparison(&mut comparison, &current, &previous);
+        let category = |id| {
+            comparison["categoryDeltas"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|row| row["categoryId"] == id)
+                .unwrap()
+        };
+        assert_eq!(comparison["comparisonCoverage"]["comparable"], true);
+        assert_eq!(category("core")["previousScore"], 0);
+        assert_eq!(category("core")["delta"], 100);
+        assert_eq!(category("js")["previousState"], "not-measured");
+        assert!(category("js")["previousScore"].is_null());
+        assert!(category("js")["delta"].is_null());
+        assert_eq!(category("schema")["previousState"], "not-selected");
+        assert_eq!(category("images")["currentState"], "not-selected");
+        assert!(comparison["scoreDelta"].is_null());
+
+        current["result"]["coverage"]["pages"][0] = json!("https://example.com/b");
+        add_dashboard_comparison(&mut comparison, &current, &previous);
+        assert_eq!(comparison["comparisonCoverage"]["scopeDiffers"], true);
+        assert!(comparison["categoryDeltas"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|row| row["delta"].is_null()));
     }
 }
