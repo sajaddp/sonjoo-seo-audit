@@ -353,6 +353,30 @@ def main():
                     env=workspace_env, check=True, timeout=180,
                 )
                 checks.append('SEO workspace: audit setup, live activity, reports, URL evidence and CSV, comparisons, sites, schedules, recovery, and mobile accessibility')
+                profile_home = pathlib.Path(tmp) / 'profiles'
+                profile_home.mkdir()
+                profile_port = port()
+                profile_url = f'http://127.0.0.1:{profile_port}'
+                profile_env = dict(
+                    pw_env, SONJOO_HOME=str(profile_home), BASE_URL=profile_url,
+                    SECOND_TARGET_URL=discovery_url,
+                    PROFILE_TEST_DATABASE=str(profile_home / 'audits.db'),
+                    PROFILE_TEST_PYTHON=sys.executable,
+                    PROFILE_SCREENSHOTS=str(args.output.resolve()),
+                )
+                profile_log = open(args.output / 'profile-server.log', 'w')
+                logs.append(profile_log)
+                profile_server = subprocess.Popen(
+                    [binary, 'serve', '--port', str(profile_port), '--no-open'],
+                    cwd=ROOT, env=profile_env, stdout=profile_log, stderr=profile_log,
+                )
+                processes.append(profile_server)
+                wait(profile_url, profile_server)
+                subprocess.run(
+                    ['node', 'tests/browser/profiles.mjs'], cwd=ROOT,
+                    env=profile_env, check=True, timeout=180,
+                )
+                checks.append('Browser crawl profiles: exact site origins, persistence, one-off overrides, frozen replay, scheduled profile runs, keyboard, mobile, and accessibility')
             report={'ok':True,'checks':checks};(args.output/'workflows.json').write_text(json.dumps(report,indent=2)+'\n');print(json.dumps(report),flush=True)
         finally:
             for p in reversed(processes):

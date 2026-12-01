@@ -74,6 +74,7 @@ function consumeCompletion() {
 function rerunLink({ base, result, audit, retained }) {
   const run = { ...audit?.run, ...result.run };
   const query = new URLSearchParams({ url: result.url ?? audit?.startUrl ?? '', save: String(run.save ?? !retained) });
+  if (!retained && audit?.auditId && audit.run?.effectiveOptions) query.set('fromAudit', audit.auditId);
   for (const key of ['crawl', 'discoverSitemaps', 'maxPages', 'concurrency', 'timeout', 'maxDuration', 'mobile', 'simulateInteraction', 'question']) {
     if (run[key] != null) query.set(key, run[key]);
   }
@@ -130,7 +131,6 @@ function reportTools(context) {
 }
 
 function scheduleControl(context) {
-  const run = { ...context.audit?.run, ...context.result.run };
   const cadence = el('select', { name: 'intervalHours', id: 'report-schedule-interval' },
     el('option', { value: '24' }, 'Daily'), el('option', { value: '168' }, 'Weekly'));
   const status = el('p', { role: 'status', class: 'report-inline-status' });
@@ -153,9 +153,7 @@ function scheduleControl(context) {
     }
   }, 'button primary');
   const schedule = disclosure('Schedule this crawl',
-    el('p', {}, run.crawl
-      ? 'Sonjoo uses this crawl as the template. Keep Sonjoo open at the scheduled time.'
-      : 'Scheduled crawls follow up to 10 pages on this site. Keep Sonjoo open at the scheduled time.'),
+    el('p', {}, 'The schedule follows an available linked-page default or starts with settings from this audit. Keep Sonjoo open at the scheduled time.'),
     el('div', { class: 'report-schedule-controls' },
       el('label', { class: 'field', for: 'report-schedule-interval' }, el('span', {}, 'Repeat'), cadence),
       create, link('/schedules', 'Manage schedules')), status);
@@ -295,6 +293,7 @@ function reportSummary(host, context, entries, fixes) {
   const categories = (run.categories ?? []).map((id) => context.categoryNames.get(id) ?? id).join(', ');
   const setup = descriptionList([
     ['Scope', scope === 'list' ? 'URL list' : typeof run.crawl === 'boolean' ? run.crawl ? 'Linked pages' : 'Single page' : null],
+    ['Crawl profile', run.siteProfile?.name],
     ['Page limit', run.crawl ? run.maxPages : null], ['Request timeout', run.timeout ? `${run.timeout} ms` : null],
     ['Crawl time limit', run.maxDuration ? `${run.maxDuration} s` : null],
     ['Page source', typeof run.measureCwv === 'boolean' ? run.measureCwv ? 'Chromium render' : 'HTTP response' : null],

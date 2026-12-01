@@ -1,5 +1,6 @@
 import { api, el, emptyState, formatDate, getInfo, icon, pageHeader, reportHref, table } from './core.js';
 import { announceRun, subscribeRun } from './live.js';
+import { auditConfigurationFields, loadCrawlProfiles, normalizeWebsiteAddress, profileHref, profileLabel, profileRendering, profileScope } from './profiles.js';
 
 const MAX_BODY_BYTES = 2 * 1024 * 1024;
 const RETENTION_MS = 15 * 60 * 1000;
@@ -10,21 +11,6 @@ const modes = [
   ['crawl', 'Website crawl', 'Discover linked pages.'],
   ['list', 'URL list', 'Paste URLs or import CSV.'],
 ];
-
-function normalizeAddress(value) {
-  value = value.trim();
-  if (!value || /^[/?#]|[\t\r\n\\]/u.test(value)) return '';
-  const explicit = /^[a-z][a-z\d+.-]*:\/\//i.test(value);
-  const authority = value.split(/[/?#]/, 1)[0];
-  if (!explicit && !authority.includes('.') && !authority.startsWith('[') && !/^localhost(?::\d+)?$/i.test(authority)) return '';
-  try {
-    const url = new URL(explicit ? value : `https://${value}`);
-    if (!['http:', 'https:'].includes(url.protocol) || !url.hostname || url.username || url.password) return '';
-    return url.href;
-  } catch {
-    return '';
-  }
-}
 
 function activityHref(id, openReport = false) {
   if (!id) return '/activity';
@@ -101,24 +87,41 @@ export function renderSetup(main, { url }) {
   const query = url.searchParams;
   const replayId = query.get('resumeRun');
   const listSource = query.get('fromList');
+  const sourceAuditId = query.get('fromAudit');
+  const restoreAudit = runIdPattern.test(sourceAuditId ?? '');
   const restoreRun = runIdPattern.test(replayId ?? '');
   const restoreList = listSourcePattern.test(listSource ?? '');
   const requestedMode = query.get('mode');
+  const requestedProfile = query.get('profileId');
   let mode = restoreList ? 'list' : modes.some(([id]) => id === requestedMode) ? requestedMode
     : query.get('crawl') === 'false' ? 'single' : 'crawl';
   let capabilities;
   let wantsChromium = query.get('render') === 'true';
   let findingInfo = true;
-  let restoring = restoreList || restoreRun;
+  let restoring = restoreList || restoreRun || restoreAudit;
   let activeRun = null;
   let starting = false;
   let invalidInput;
+  let selectedProfile;
+  let frozenProfile;
+  let profileRows = [];
+  let profileOrigin;
+  let profileTimer;
+  let profileSerial = 0;
+  let profileLoading = false;
+  let profileFailed = false;
+  const manual = new Set();
 
   const targetUrl = el('input', { id: 'audit-address', type: 'text', inputmode: 'url', autocomplete: 'url',
     autocapitalize: 'none', spellcheck: 'false', placeholder: 'example.com', maxlength: 2048 });
   targetUrl.value = query.get('url') ?? '';
   if (restoreList || (restoreRun && !targetUrl.value)) targetUrl.placeholder = 'https://example.com';
   const targetField = labelInput('Website URL', targetUrl, 'Enter a domain or the full address of a page.');
+  const profileSelect = el('select', { id: 'audit-profile' }, el('option', { value: '' }, 'Application defaults'));
+  const profileLink = el('a', { hidden: true }, 'Manage profiles for this site');
+  const profileStatus = el('p', { class: 'run-hint profile-status', role: 'status' });
+  const profileControls = el('div', { class: 'run-profile-controls', hidden: true },
+    labelInput('Crawl profile', profileSelect, 'Changes apply to this audit.'), profileLink, profileStatus);
   const textarea = el('textarea', { id: 'audit-urls', rows: 5, spellcheck: 'false',
     placeholder: 'https://example.com/about\nhttps://example.com/pricing' });
   const file = el('input', { id: 'audit-csv', type: 'file', accept: '.csv,text/csv' });
@@ -131,6 +134,7 @@ export function renderSetup(main, { url }) {
     'aria-label': label, onClick: (event) => {
       if (event.currentTarget.getAttribute('aria-disabled') === 'true') return;
       maxPages.stepUp(direction);
+        manual.add('maxPages');
       sync();
     } }, sign);
   const decrease = step(-1, 'Decrease page limit', '−');
@@ -150,12 +154,13 @@ export function renderSetup(main, { url }) {
         return el('label', { class: 'run-mode' }, radio, icon(`scope-${id}`, 34), el('strong', {}, name),
           el('small', { id: `audit-mode-${id}-hint` }, description));
       })),
-    targetField, listFields, limitField);
+    targetField, profileControls, listFields, limitField);
 
   const chromium = toggle('Render with Chromium', 'audit-render', 'Include JavaScript-rendered content and browser measurements.');
   const chromiumHint = chromium.label.querySelector('small');
   const browserHelp = el('p', { class: 'run-hint', role: 'status' }, 'Checking Chromium availability…');
   chromium.input.disabled = true;
+  chromium.input.checked = wantsChromium;
   const mobile = toggle('Mobile parity', 'audit-mobile', 'Compare the rendered mobile page with desktop.');
   const interaction = toggle('Simulate interaction', 'audit-interaction', 'Collect interaction measurements for this page.');
   mobile.input.checked = query.get('mobile') === 'true';
@@ -184,15 +189,18 @@ export function renderSetup(main, { url }) {
   if (Number.isInteger(requestedLimit) && requestedLimit >= 1 && requestedLimit <= 1000) maxPages.value = requestedLimit;
   networkSection.open = ['timeout', 'concurrency', 'maxDuration'].some((key) => query.has(key));
 
+  const advancedSlot = el('div', { class: 'run-profile-advanced' });
   const options = el('details', { class: 'panel run-panel run-options run-disclosure',
     open: matchMedia('(min-width: 821px)').matches || questionSection.open || networkSection.open || wantsChromium || sitemaps.input.checked },
     el('summary', {}, el('span', {}, 'Checks and collection')),
-    el('div', { class: 'run-browser' }, chromium.label, browserHelp, extras, sitemaps.label), questionSection, networkSection);
+    el('div', { class: 'run-browser' }, chromium.label, browserHelp, extras, sitemaps.label), questionSection, networkSection, advancedSlot);
 
   const save = toggle('Save report to history', 'audit-save', 'Saved reports support comparisons and recurring crawls.');
   save.input.checked = query.get('save') !== 'false';
   const scopeSummary = el('span');
   const collectionSummary = el('span');
+  const ruleSummary = el('span');
+  const profileSummary = el('span');
   const submit = el('button', { type: 'submit', class: 'button primary run-submit', id: 'run-audit' }, 'Run audit');
   const fieldError = statusMessage('run-feedback run-error', 'alert');
   fieldError.id = 'audit-input-error';
@@ -201,7 +209,8 @@ export function renderSetup(main, { url }) {
   const activeNotice = statusMessage('run-feedback run-notice', 'status');
   const review = el('aside', { class: 'panel run-review', 'aria-labelledby': 'audit-review-title' },
     el('h2', { id: 'audit-review-title' }, 'Run plan'),
-    el('dl', { class: 'run-plan' }, term('Scope', scopeSummary), term('Collection', collectionSummary), term('Rules', 'All categories')),
+    el('dl', { class: 'run-plan' }, term('Scope', scopeSummary), term('Collection', collectionSummary),
+      term('Rules', ruleSummary), term('Crawl profile', profileSummary)),
     save.label, el('p', { class: 'run-temporary run-hint' }, 'An unsaved report stays available for up to 15 minutes or until another audit starts.'),
     fieldError, submit);
   const form = el('form', { class: 'run-setup', id: 'audit-setup' }, targetPanel, options, review);
@@ -209,15 +218,130 @@ export function renderSetup(main, { url }) {
   main.append(pageHeader({ title: 'New audit', description: 'Set the scope and choose the evidence to collect.' }),
     activeNotice, infoError, restoreError, form);
 
+  const controls = new Map([
+    [maxPages, 'maxPages'], [concurrency, 'concurrency'], [timeout, 'timeout'], [maxDuration, 'maxDuration'],
+    [textarea, 'urlList'], [file, 'urlList'], [question, 'question'], [save.input, 'save'], [chromium.input, 'measureCwv'],
+    [sitemaps.input, 'discoverSitemaps'], [mobile.input, 'mobile'], [interaction.input, 'simulateInteraction'],
+  ]);
+  const requestOverrides = new Map([
+    ['maxPages', 'maxPages'], ['concurrency', 'concurrency'], ['timeout', 'timeout'], ['maxDuration', 'maxDuration'],
+    ['question', 'question'], ['save', 'save'], ['render', 'measureCwv'], ['discoverSitemaps', 'discoverSitemaps'],
+    ['mobile', 'mobile'], ['simulateInteraction', 'simulateInteraction'], ['mode', 'mode'], ['crawl', 'mode'],
+  ]);
+  if (!restoreAudit) {
+    for (const [parameter, key] of requestOverrides) if (query.has(parameter)) manual.add(key);
+  }
+  const initialMode = mode;
+  let configuration;
+  function showConfiguration(config, categories) {
+    configuration = auditConfigurationFields(config, categories, { temporary: true, change: sync });
+    advancedSlot.replaceChildren(...configuration.sections);
+  }
+  showConfiguration();
+
+  function applyProfile(profile, { reset = false } = {}) {
+    if (reset) {
+      manual.clear();
+      file.value = '';
+    }
+    selectedProfile = profile;
+    const values = profile?.options ?? {};
+    const apply = (key, write) => { if (!manual.has(key)) write(values[key]); };
+    apply('mode', () => {
+      mode = profile ? profileScope(values) : initialMode;
+      form.querySelector(`input[name="audit-mode"][value="${mode}"]`).checked = true;
+    });
+    for (const [field, key, initial] of [[maxPages, 'maxPages', 10], [concurrency, 'concurrency', 3],
+      [timeout, 'timeout', 30000], [maxDuration, 'maxDuration', ''], [question, 'question', ''], [textarea, 'urlList', '']]) {
+      apply(key, (value) => { field.value = value ?? initial; });
+    }
+    for (const [field, key, initial] of [[sitemaps.input, 'discoverSitemaps', false],
+      [mobile.input, 'mobile', false], [interaction.input, 'simulateInteraction', false], [save.input, 'save', true]]) {
+      apply(key, (value) => { field.checked = value ?? initial; });
+    }
+    apply('measureCwv', () => {
+      wantsChromium = profileRendering(values);
+      chromium.input.checked = wantsChromium && (findingInfo || !chromium.input.disabled);
+      if (!findingInfo) setMessage(infoError, wantsChromium && chromium.input.disabled ? 'Chromium rendering is unavailable. This audit will use HTTP responses.' : '');
+    });
+    showConfiguration(profile?.config, values.categories);
+    if (profileRendering(values) || sitemaps.input.checked) options.open = true;
+    sync();
+  }
+
+  function chooseProfile() {
+    profileFailed = false;
+    profileStatus.textContent = '';
+    const candidate = profileSelect.value === 'recorded' ? frozenProfile : profileRows.find((profile) => String(profile.id) === profileSelect.value);
+    applyProfile(candidate, { reset: true });
+  }
+  profileSelect.onchange = chooseProfile;
+
+  function loadProfiles(immediate = false) {
+    if (restoreRun || restoreList && !restoreAudit) return;
+    const website = normalizeWebsiteAddress(targetUrl.value);
+    const origin = website && new URL(website).origin;
+    if (profileOrigin === origin) return;
+    profileOrigin = origin;
+    const token = ++profileSerial;
+    clearTimeout(profileTimer);
+    profileRows = [];
+    profileLoading = Boolean(origin);
+    profileFailed = false;
+    profileControls.hidden = !origin;
+    profileLink.hidden = !origin;
+    if (website) profileLink.href = profileHref(website);
+    profileSelect.replaceChildren(el('option', { value: '' }, 'Application defaults'));
+    if (frozenProfile?.origin === origin) profileSelect.add(new Option(frozenProfile.name, 'recorded'));
+    profileSelect.disabled = profileLoading;
+    profileStatus.textContent = origin ? 'Checking for saved crawl profiles…' : '';
+    if (selectedProfile && selectedProfile.origin !== origin) applyProfile();
+    sync();
+    if (!origin) return;
+    const load = async () => {
+      try {
+        const found = await loadCrawlProfiles(website);
+        if (token !== profileSerial) return;
+        profileRows = found;
+        for (const profile of found) profileSelect.add(new Option(profileLabel(profile), String(profile.id)));
+        const explicit = requestedProfile && normalizeWebsiteAddress(query.get('url') ?? '')
+          && new URL(normalizeWebsiteAddress(query.get('url'))).origin === origin;
+        const picked = selectedProfile?.sourceAuditId ? selectedProfile
+          : explicit ? found.find((profile) => String(profile.id) === requestedProfile)
+            : found.find(({ isDefault }) => isDefault);
+        profileSelect.value = picked?.sourceAuditId ? 'recorded' : picked ? String(picked.id) : '';
+        profileStatus.textContent = explicit && !picked
+          ? 'The requested profile is unavailable. Select another profile or run with application defaults.'
+          : picked ? '' : found.length ? 'This site has no default profile.' : 'No crawl profiles saved for this site.';
+        applyProfile(picked);
+      } catch {
+        if (token !== profileSerial) return;
+        profileFailed = !selectedProfile?.sourceAuditId;
+        if (selectedProfile?.sourceAuditId) profileSelect.value = 'recorded';
+        profileStatus.textContent = 'Crawl profiles could not be loaded. Change the website URL or retry.';
+        const retry = el('button', { type: 'button', class: 'button lib-small-button', onclick: () => { profileOrigin = undefined; loadProfiles(true); } }, 'Retry profiles');
+        profileStatus.append(' ', retry);
+      } finally {
+        if (token === profileSerial) {
+          profileLoading = false;
+          profileSelect.disabled = false;
+          sync();
+        }
+      }
+    };
+    if (immediate) load();
+    else profileTimer = setTimeout(load, 220);
+  }
+
   function sync() {
     const listing = mode === 'list';
     const crawling = mode !== 'single';
     const discoverLinks = mode === 'crawl';
     const fileSelected = listing && Boolean(file.files[0]);
     const rendering = chromium.input.checked && !chromium.input.disabled;
-    targetField.hidden = listing;
+    targetField.hidden = listing && !profileOrigin;
     listFields.hidden = !listing;
-    targetUrl.disabled = listing;
+    targetUrl.disabled = targetField.hidden || restoring;
     textarea.disabled = !listing || fileSelected || restoring;
     file.disabled = !listing || restoring;
     removeFile.hidden = !fileSelected;
@@ -237,8 +361,14 @@ export function renderSetup(main, { url }) {
       : mode === 'single' ? 'One page' : `Up to ${maxPages.value || '—'} pages`;
     const collection = rendering ? 'Chromium rendering' : 'HTTP responses';
     collectionSummary.textContent = discoverLinks && sitemaps.input.checked ? `${collection}, XML sitemaps` : collection;
+    const categories = configuration?.categories().length ?? 0;
+    const narrowed = selectedProfile?.config?.rules?.enable?.some((pattern) => pattern !== '*')
+      || selectedProfile?.config?.rules?.disable?.length || configuration?.changed().rules;
+    ruleSummary.textContent = categories ? `${categories} selected ${categories === 1 ? 'category' : 'categories'}`
+      : narrowed ? 'Selected rule patterns' : 'All categories';
+    profileSummary.textContent = selectedProfile?.name ?? 'Application defaults';
     review.querySelector('.run-temporary').hidden = save.input.checked;
-    submit.disabled = starting || restoring || Boolean(activeRun) || (findingInfo && wantsChromium);
+    submit.disabled = starting || restoring || profileLoading || profileFailed || Boolean(activeRun) || (findingInfo && wantsChromium);
     submit.textContent = starting ? 'Starting…' : 'Run audit';
   }
 
@@ -273,15 +403,22 @@ export function renderSetup(main, { url }) {
 
   removeFile.addEventListener('click', () => {
     file.value = '';
+    manual.add('urlList');
     sync();
     textarea.focus();
   });
   form.addEventListener('change', (event) => {
-    if (event.target.name === 'audit-mode') mode = event.target.value;
+    if (event.target.name === 'audit-mode') {
+      mode = event.target.value;
+      manual.add('mode');
+    }
     sync();
   });
-  form.addEventListener('input', () => {
+  form.addEventListener('input', (event) => {
     if (!fieldError.hidden) showError('');
+    if (controls.has(event.target)) manual.add(controls.get(event.target));
+    if (event.target === chromium.input) wantsChromium = chromium.input.checked;
+    if (event.target === targetUrl) loadProfiles();
     sync();
   });
 
@@ -291,7 +428,7 @@ export function renderSetup(main, { url }) {
     showError('');
     const listMode = mode === 'list';
     const upload = listMode ? file.files[0] : null;
-    const normalized = listMode ? '' : normalizeAddress(targetUrl.value);
+    const normalized = listMode ? '' : normalizeWebsiteAddress(targetUrl.value);
     if (!listMode && (!normalized || normalized.length > 2048)) {
       showError('Enter an HTTP or HTTPS address of up to 2,048 characters.', targetUrl);
       return;
@@ -319,7 +456,12 @@ export function renderSetup(main, { url }) {
     const measureCwv = !chromium.input.disabled && chromium.input.checked;
     const settings = { crawl: mode !== 'single', measureCwv, save: save.input.checked,
       timeout: timeout.valueAsNumber || 30000 };
+    if (selectedProfile?.sourceAuditId) settings.sourceAuditId = selectedProfile.sourceAuditId;
+    else if (selectedProfile) settings.profileId = selectedProfile.id;
+    else settings.useSiteProfile = false;
     if (question.value.trim()) settings.question = question.value.trim();
+    else if (selectedProfile?.options.question) settings.question = null;
+    if (mode !== 'list' && selectedProfile?.options.urlList) settings.urlList = null;
     if (mode === 'crawl') {
       settings.maxPages = maxPages.valueAsNumber;
       settings.discoverSitemaps = sitemaps.input.checked;
@@ -327,10 +469,15 @@ export function renderSetup(main, { url }) {
     if (settings.crawl) {
       settings.concurrency = concurrency.valueAsNumber || 3;
       if (maxDuration.value) settings.maxDuration = maxDuration.valueAsNumber;
+      else if (selectedProfile?.options.maxDuration) settings.maxDuration = null;
     } else if (measureCwv) {
       if (!mobile.label.hidden) settings.mobile = mobile.input.checked;
       if (!interaction.label.hidden) settings.simulateInteraction = interaction.input.checked;
     }
+    const configPatch = configuration.changed();
+    if (Object.keys(configPatch).length) settings.config = configPatch;
+    const categories = configuration.categories();
+    if (categories.length || selectedProfile?.options.categories?.length) settings.categories = categories;
     try {
       if (listMode) {
         settings.urlList = upload ? await upload.text() : textarea.value;
@@ -402,6 +549,7 @@ export function renderSetup(main, { url }) {
       browserHelp.textContent = 'Chromium is unavailable. HTTP checks are ready to run.';
       setMessage(infoError, wantsChromium && chromium.input.disabled ? 'Chromium rendering is unavailable.' : '');
     } catch {
+      chromium.input.checked = false;
       browserHelp.textContent = 'Chromium availability could not be determined.';
       const retry = el('button', { type: 'button', class: 'button' }, 'Retry loading settings');
       retry.addEventListener('click', () => { retry.disabled = true; loadOptions(); });
@@ -414,7 +562,16 @@ export function renderSetup(main, { url }) {
 
   sync();
   if (restoring) {
-    const restore = restoreRun ? api(`/api/runs/${encodeURIComponent(replayId)}`).then(fillFromRun)
+    const restore = restoreAudit ? api(`/api/audits/${encodeURIComponent(sourceAuditId)}`).then(({ audit, result }) => {
+      const settings = audit?.run?.effectiveOptions;
+      if (!settings) throw new Error('This audit does not contain recorded settings.');
+      targetUrl.value = settings.url ?? audit.startUrl ?? result.url;
+      const origin = new URL(targetUrl.value).origin;
+      const options = { ...settings, urlList: settings.seedUrls?.length ? settings.seedUrls.join('\n') : settings.urlList };
+      frozenProfile = { sourceAuditId, origin, name: 'Recorded audit settings', options,
+        config: audit.run.effectiveConfig };
+      applyProfile(frozenProfile);
+    }) : restoreRun ? api(`/api/runs/${encodeURIComponent(replayId)}`).then(fillFromRun)
       : api(`${listSource}/crawl?limit=1`).then(({ scope }) => {
         if (!Array.isArray(scope?.seeds)) throw new Error('The previous URL list could not be restored.');
         textarea.value = scope.seeds.join('\n');
@@ -422,8 +579,12 @@ export function renderSetup(main, { url }) {
     restore.catch(() => setMessage(restoreError, 'The previous scope could not be restored. Enter the target again.')).finally(() => {
       restoring = false;
       loadOptions();
+      if (restoreAudit) loadProfiles(true);
     });
-  } else loadOptions();
+  } else {
+    loadOptions();
+    loadProfiles(true);
+  }
 }
 
 function displayProgress(run) {

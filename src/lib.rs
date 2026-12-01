@@ -6,6 +6,7 @@ pub mod desktop;
 pub mod donation;
 pub mod engine;
 mod explorer;
+mod profiles;
 pub mod reports;
 pub mod rules;
 mod schedule;

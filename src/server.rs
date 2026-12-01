@@ -2,7 +2,7 @@
 use crate::{
     desktop::{self, DESKTOP_CONNECTION_FILE, DESKTOP_STOP_PATH},
     engine::{self, AuditOptions},
-    reports, schedule,
+    profiles, reports, schedule,
     storage::{self, Store},
     validation::{PrepareError, Prepared, Target},
 };
@@ -264,6 +264,11 @@ fn routes() -> Value {
      {"method":"GET","path":"/api/audits/:id/compare","purpose":"Compare an audit with the one before it, or with ?against=<id>"},
      {"method":"GET","path":"/api/domains","purpose":"One row per audited domain: latest score, movement, sparkline"},
      {"method":"GET","path":"/api/domains/:domain/trend","purpose":"A domain's score history, oldest first"},
+     {"method":"GET","path":"/api/profiles","purpose":"List saved crawl profiles, optionally for an exact site URL"},
+     {"method":"POST","path":"/api/profiles","purpose":"Save a named crawl profile for a website"},
+     {"method":"GET","path":"/api/profiles/:id","purpose":"Read a saved crawl profile"},
+     {"method":"PATCH","path":"/api/profiles/:id","purpose":"Replace the settings of a saved crawl profile"},
+     {"method":"DELETE","path":"/api/profiles/:id","purpose":"Remove a saved crawl profile"},
      {"method":"GET","path":"/api/schedules","purpose":"List local crawl schedules and recent outcomes"},
      {"method":"POST","path":"/api/schedules","purpose":"Schedule a saved site's crawl, daily or weekly"},
      {"method":"PATCH","path":"/api/schedules/:scheduleId","purpose":"Pause, resume or change a saved crawl schedule's cadence"},
@@ -667,6 +672,244 @@ fn parse_run_args(body: &Value) -> Result<AuditOptions, Box<Response>> {
         .to_string();
     Ok(opts)
 }
+
+struct DashboardRun {
+    options: AuditOptions,
+    config: Value,
+    site_profile: Option<Value>,
+    replayed_from: Option<String>,
+    scheduled: Option<i64>,
+    validation: Option<Prepared>,
+}
+
+impl DashboardRun {
+    fn new(options: AuditOptions, config: Value) -> Self {
+        Self {
+            options,
+            config,
+            site_profile: None,
+            replayed_from: None,
+            scheduled: None,
+            validation: None,
+        }
+    }
+}
+
+fn resolve_dashboard_run(store: &Store, body: &Value) -> Result<DashboardRun, Box<Response>> {
+    let object = body
+        .as_object()
+        .ok_or_else(|| Box::new(option_error("The request body must be a JSON object.")))?;
+    let use_profile = match object.get("useSiteProfile") {
+        None | Some(Value::Bool(true)) => true,
+        Some(Value::Bool(false)) => false,
+        Some(value) => {
+            return Err(invalid_run_option(
+                "useSiteProfile",
+                json!("true or false"),
+                value,
+            ))
+        }
+    };
+    let profile_id = object
+        .get("profileId")
+        .map(|value| {
+            value.as_i64().filter(|id| *id > 0).ok_or_else(|| {
+                invalid_run_option("profileId", json!("a positive profile ID"), value)
+            })
+        })
+        .transpose()?;
+    let replayed_from = object
+        .get("sourceAuditId")
+        .map(|value| {
+            value.as_str().filter(|id| valid_id(id)).ok_or_else(|| {
+                invalid_run_option("sourceAuditId", json!("a saved audit ID"), value)
+            })
+        })
+        .transpose()?;
+    if replayed_from.is_some() && profile_id.is_some() {
+        return Err(Box::new(option_error(
+            "Choose recorded audit settings or a saved site profile.",
+        )));
+    }
+    if !use_profile && profile_id.is_some() {
+        return Err(Box::new(option_error(
+            "Choose a saved profile or app defaults.",
+        )));
+    }
+    let raw = object
+        .get("options")
+        .and_then(Value::as_object)
+        .unwrap_or(object);
+    let mut overrides = raw.clone();
+    if object.get("options").and_then(Value::as_object).is_none() {
+        for key in [
+            "url",
+            "profileId",
+            "useSiteProfile",
+            "config",
+            "sourceAuditId",
+        ] {
+            overrides.remove(key);
+        }
+    }
+    let clears = ["urlList", "maxDuration", "question"]
+        .into_iter()
+        .filter(|key| overrides.get(*key).is_some_and(Value::is_null))
+        .collect::<Vec<_>>();
+    for key in &clears {
+        overrides.remove(*key);
+    }
+    let input = |options: &serde_json::Map<String, Value>| json!({"url":object.get("url"), "options":options});
+    let requested = parse_run_args(&input(&overrides))?;
+    let origin = profiles::origin(&requested.url).map_err(option_error)?;
+    let single_origin = requested
+        .seed_urls
+        .iter()
+        .all(|url| profiles::origin(url).is_ok_and(|value| value == origin));
+    if profile_id.is_some() && !single_origin {
+        return Err(Box::new(option_error(
+            "A saved profile applies only to URLs from its own website origin.",
+        )));
+    }
+    let profile = if replayed_from.is_none() && use_profile && single_origin {
+        let lookup = match profile_id {
+            Some(id) => store
+                .connection()
+                .and_then(|connection| profiles::select(&connection, &requested.url, Some(id))),
+            None => profiles::default_for(store, &requested.url),
+        };
+        lookup.map_err(|error| {
+            eprintln!("Could not read crawl profiles: {error}");
+            Box::new(fail(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "internal",
+                "Saved crawl profiles could not be read.",
+            ))
+        })?
+    } else {
+        None
+    };
+    if profile_id.is_some() && profile.is_none() {
+        return Err(Box::new(fail(
+            StatusCode::NOT_FOUND,
+            "profile-not-found",
+            "This crawl profile is unavailable for that website.",
+        )));
+    }
+
+    let merge_options = |mut settings: serde_json::Map<String, Value>| {
+        if overrides.contains_key("crawl") && !overrides.contains_key("urlList") {
+            settings.remove("urlList");
+        }
+        if overrides.contains_key("urlList") || overrides.get("crawl") == Some(&Value::Bool(false))
+        {
+            settings.remove("discoverSitemaps");
+        }
+        for key in &clears {
+            settings.remove(*key);
+        }
+        if settings.get("maxDuration").is_some_and(Value::is_null) {
+            settings.remove("maxDuration");
+        }
+        settings.extend(overrides.clone());
+        parse_run_args(&input(&settings))
+    };
+    let empty = json!({});
+    let temporary = object.get("config").unwrap_or(&empty);
+    if let Some(id) = replayed_from {
+        let Some((url, run)) = store.audit_run_snapshot(id).map_err(|error| {
+            eprintln!("Could not read the recorded audit settings: {error}");
+            Box::new(fail(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "internal",
+                "Recorded audit settings could not be read.",
+            ))
+        })?
+        else {
+            return Err(Box::new(fail(
+                StatusCode::NOT_FOUND,
+                "not-found",
+                "The source audit was not found.",
+            )));
+        };
+        if profiles::origin(&url).map_err(option_error)? != origin {
+            return Err(Box::new(option_error(
+                "Recorded audit settings apply only to the same website origin.",
+            )));
+        }
+        let Some(recorded) = run["effectiveOptions"].as_object() else {
+            return Err(Box::new(fail(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "snapshot-unavailable",
+                "This audit does not contain a complete settings snapshot.",
+            )));
+        };
+        let mut config = run["effectiveConfig"].clone();
+        let Some(fields) = config.as_object_mut() else {
+            return Err(Box::new(fail(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "snapshot-unavailable",
+                "This audit does not contain a complete settings snapshot.",
+            )));
+        };
+        fields.remove("_runtime");
+        let mut settings: serde_json::Map<_, _> = recorded
+            .iter()
+            .filter(|(key, value)| RUN_OPTIONS.contains(&key.as_str()) && !value.is_null())
+            .map(|(key, value)| (key.clone(), value.clone()))
+            .collect();
+        if let Some(seeds) = recorded
+            .get("seedUrls")
+            .and_then(Value::as_array)
+            .filter(|seeds| !seeds.is_empty())
+        {
+            let list = seeds
+                .iter()
+                .filter_map(Value::as_str)
+                .collect::<Vec<_>>()
+                .join("\n");
+            settings.insert("urlList".into(), json!(list));
+        }
+        let options = merge_options(settings)?;
+        let replay_crosses_origin = options
+            .seed_urls
+            .iter()
+            .any(|url| !profiles::origin(url).is_ok_and(|value| value == origin));
+        if replay_crosses_origin
+            && (run["siteProfile"].is_object()
+                || recorded.get("seedUrls") != Some(&json!(options.seed_urls)))
+        {
+            return Err(Box::new(option_error(
+                "Recorded site settings cannot be used with a different mixed-origin URL list.",
+            )));
+        }
+        let config = profiles::merge_config(&config, &empty, temporary, &options.categories)
+            .map_err(option_error)?;
+        let mut job = DashboardRun::new(options, config);
+        job.replayed_from = Some(id.into());
+        job.site_profile = run
+            .get("siteProfile")
+            .filter(|value| value.is_object())
+            .cloned();
+        return Ok(job);
+    }
+    let options = if let Some(profile) = &profile {
+        merge_options(profile.options.as_object().cloned().unwrap_or_default())?
+    } else {
+        requested
+    };
+    let config = profiles::merge_config(
+        &crate::config::default_config(),
+        profile.as_ref().map_or(&empty, |profile| &profile.config),
+        temporary,
+        &options.categories,
+    )
+    .map_err(option_error)?;
+    let mut job = DashboardRun::new(options, config);
+    job.site_profile = profile.as_ref().map(profiles::Profile::provenance);
+    Ok(job)
+}
+
 fn field<'a>(q: &'a [(String, String)], key: &str) -> Option<&'a str> {
     q.iter().find(|(k, _)| k == key).map(|(_, v)| v.as_str())
 }
@@ -967,7 +1210,10 @@ fn crawl_needs_links(query: &[(String, String)]) -> bool {
     field(query, "url").is_some() || field(query, "export") == Some("broken-inlinks")
 }
 fn start_run(app: App, opts: AuditOptions) -> Result<Value, Box<Response>> {
-    start_manual_run(app, opts, None)
+    start_manual_run(
+        app,
+        DashboardRun::new(opts, crate::config::default_config()),
+    )
 }
 
 fn accepted_run(value: Value) -> Response {
@@ -977,6 +1223,81 @@ fn accepted_run(value: Value) -> Response {
         HeaderValue::from_static("/api/runs/current"),
     );
     response
+}
+
+fn profile_error(error: anyhow::Error) -> Response {
+    if let Some(error) = error.downcast_ref::<rusqlite::Error>() {
+        if matches!(error, rusqlite::Error::SqliteFailure(code, _) if code.code == rusqlite::ErrorCode::ConstraintViolation)
+        {
+            return fail(
+                StatusCode::CONFLICT,
+                "profile-conflict",
+                "A profile with this name already exists for the website.",
+            );
+        }
+        eprintln!("Could not access a crawl profile: {error}");
+        return fail(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "internal",
+            "Saved crawl profiles could not be updated.",
+        );
+    }
+    option_error(error)
+}
+
+async fn dispatch_profiles(
+    app: &App,
+    id: Option<&str>,
+    query: &[(String, String)],
+    req: Request,
+) -> Response {
+    let id = match id.map(str::parse::<i64>).transpose() {
+        Ok(id) if id.is_none_or(|id| id > 0) => id,
+        _ => return option_error("Use a valid crawl profile ID."),
+    };
+    let missing = || {
+        fail(
+            StatusCode::NOT_FOUND,
+            "profile-not-found",
+            "This crawl profile was not found.",
+        )
+    };
+    let store = &app.store;
+    match (req.method().as_str(), id) {
+        ("GET", None) => match profiles::list(store, field(query, "url")) {
+            Ok(rows) => good(json!(rows)),
+            Err(error) => profile_error(error),
+        },
+        ("GET", Some(id)) => match profiles::get(store, id) {
+            Ok(Some(profile)) => good(json!(profile)),
+            Ok(None) => missing(),
+            Err(error) => profile_error(error),
+        },
+        ("DELETE", Some(id)) => match profiles::delete(store, id) {
+            Ok(true) => StatusCode::NO_CONTENT.into_response(),
+            Ok(false) => missing(),
+            Err(error) => profile_error(error),
+        },
+        ("POST", None) | ("PATCH", Some(_)) => {
+            let Json(input) = match Json::<profiles::ProfileInput>::from_request(req, &()).await {
+                Ok(input) => input,
+                Err(error) => return fail(error.status(), "invalid-option", error.body_text()),
+            };
+            if let Some(id) = id {
+                match profiles::update(store, id, input) {
+                    Ok(Some(profile)) => good(json!(profile)),
+                    Ok(None) => missing(),
+                    Err(error) => profile_error(error),
+                }
+            } else {
+                match profiles::create(store, input) {
+                    Ok(profile) => (StatusCode::CREATED, Json(profile)).into_response(),
+                    Err(error) => profile_error(error),
+                }
+            }
+        }
+        _ => StatusCode::METHOD_NOT_ALLOWED.into_response(),
+    }
 }
 
 async fn dispatch_validation(
@@ -1051,7 +1372,10 @@ async fn dispatch_validation(
         if preview {
             return good(prepared.preview());
         }
-        match start_manual_run(app, prepared.plan.options.clone(), Some(prepared)) {
+        let mut job =
+            DashboardRun::new(prepared.plan.options.clone(), prepared.plan.config.clone());
+        job.validation = Some(prepared);
+        match start_manual_run(app, job) {
             Ok(value) => accepted_run(value),
             Err(response) => *response,
         }
@@ -1066,11 +1390,8 @@ async fn dispatch_validation(
     })
 }
 
-fn start_manual_run(
-    app: App,
-    opts: AuditOptions,
-    validation: Option<Prepared>,
-) -> Result<Value, Box<Response>> {
+fn start_manual_run(app: App, job: DashboardRun) -> Result<Value, Box<Response>> {
+    let opts = &job.options;
     if !opts.categories.is_empty() {
         let valid = engine::categories();
         let ids = valid
@@ -1092,6 +1413,8 @@ fn start_manual_run(
         }
     }
     opts.validate().map_err(option_error)?;
+    crate::config::assert_runnable_config(&job.config, None, &opts.categories)
+        .map_err(option_error)?;
     let session = app.inner.lock().unwrap();
     if app.active.load(Ordering::SeqCst) {
         let state = &session.state;
@@ -1132,7 +1455,7 @@ fn start_manual_run(
                 "An audit is running in another Sonjoo process.",
             ))
         })?;
-    Ok(launch_run(&app, session, opts, lock, None, validation))
+    Ok(launch_run(&app, session, job, lock))
 }
 
 fn start_due_schedule(app: &App) -> Result<()> {
@@ -1145,7 +1468,10 @@ fn start_due_schedule(app: &App) -> Result<()> {
         return Ok(());
     };
     if let Some(claim) = schedule::claim_due(&app.store, schedule::now())? {
-        launch_run(app, session, claim.options, lock, Some(claim.id), None);
+        let mut job = DashboardRun::new(claim.options, claim.config);
+        job.scheduled = Some(claim.id);
+        job.site_profile = claim.profile;
+        launch_run(app, session, job, lock);
     }
     Ok(())
 }
@@ -1153,11 +1479,17 @@ fn start_due_schedule(app: &App) -> Result<()> {
 fn launch_run(
     app: &App,
     mut session: MutexGuard<'_, Session>,
-    opts: AuditOptions,
+    job: DashboardRun,
     lock: std::fs::File,
-    scheduled: Option<i64>,
-    validation: Option<Prepared>,
 ) -> Value {
+    let DashboardRun {
+        options: opts,
+        config,
+        site_profile,
+        replayed_from,
+        scheduled,
+        validation,
+    } = job;
     app.active.store(true, Ordering::SeqCst);
     let run_id = storage::id();
     let cancel = Arc::new(AtomicBool::new(false));
@@ -1166,6 +1498,12 @@ fn launch_run(
     s["runId"] = json!(run_id);
     s["url"] = json!(opts.url);
     s["args"] = serde_json::to_value(&opts).unwrap();
+    if let Some(profile) = &site_profile {
+        s["siteProfile"] = profile.clone();
+    }
+    if let Some(id) = &replayed_from {
+        s["sourceAuditId"] = json!(id);
+    }
     if scheduled.is_some() {
         s["source"] = json!("schedule");
     }
@@ -1205,18 +1543,16 @@ fn launch_run(
             }
             notify(&app, session.state.clone());
         };
-        let outcome = if let Some(prepared) = &validation {
-            engine::audit_configured(&opts, &prepared.plan.config, cancel.clone(), progress).map(
-                |mut result| {
-                    if !cancel.load(Ordering::Relaxed) {
-                        prepared.finish(&mut result);
-                    }
-                    result
-                },
-            )
-        } else {
-            engine::audit(&opts, cancel.clone(), progress)
-        };
+        let outcome =
+            engine::audit_configured(&opts, &config, cancel.clone(), progress).map(|mut result| {
+                if let Some(prepared) = validation
+                    .as_ref()
+                    .filter(|_| !cancel.load(Ordering::Relaxed))
+                {
+                    prepared.finish(&mut result);
+                }
+                result
+            });
         let mut session = app.inner.lock().unwrap();
         session.finished = Some(Instant::now());
         session.state["finishedAt"] = json!(engine::now());
@@ -1240,17 +1576,24 @@ fn launch_run(
             match outcome {
                 Ok(mut result) => {
                     result["run"]["save"] = json!(opts.save);
-                    if validation.is_none() {
-                        result["run"]["enableRules"] = json!([]);
+                    result["run"]["effectiveOptions"] = serde_json::to_value(&opts).unwrap();
+                    result["run"]["effectiveConfig"] = config.clone();
+                    if let Some(profile) = site_profile {
+                        result["run"]["siteProfile"] = profile;
+                    }
+                    if let Some(id) = replayed_from {
+                        result["run"]["sourceAuditId"] = json!(id);
                     }
                     let saved = if let Some(id) = scheduled {
-                        schedule::save_result(&app.store, id, &result).map(Some)
-                    } else if let Some(prepared) = &validation {
+                        schedule::save_result(&app.store, id, &result, &config).map(Some)
+                    } else if validation.is_some() {
                         app.store
-                            .save_with(&result, "validation", None, Some(&prepared.plan.config))
+                            .save_with(&result, "validation", None, Some(&config))
                             .map(Some)
                     } else if opts.save {
-                        app.store.save(&result, "dashboard").map(Some)
+                        app.store
+                            .save_with(&result, "dashboard", None, Some(&config))
+                            .map(Some)
                     } else {
                         Ok(None)
                     };
@@ -1346,6 +1689,7 @@ fn workbench_asset(path: &str) -> Option<(&'static [u8], &'static str)> {
         "/workbench/live.js" => (include_bytes!("../ui/workbench/live.js"), JS),
         "/workbench/run.js" => (include_bytes!("../ui/workbench/run.js"), JS),
         "/workbench/library.js" => (include_bytes!("../ui/workbench/library.js"), JS),
+        "/workbench/profiles.js" => (include_bytes!("../ui/workbench/profiles.js"), JS),
         "/workbench/report.js" => (include_bytes!("../ui/workbench/report.js"), JS),
         "/workbench/investigate.js" => (include_bytes!("../ui/workbench/investigate.js"), JS),
         "/workbench/inventory.js" => (include_bytes!("../ui/workbench/inventory.js"), JS),
@@ -1488,7 +1832,7 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
                 Ok(schedule::CreateOutcome::Existing) => fail(
                     StatusCode::CONFLICT,
                     "schedule-exists",
-                    "This domain already has a schedule. Manage it in Audit history.",
+                    "This website already has a schedule. Manage it in Schedules.",
                 ),
                 Ok(schedule::CreateOutcome::ReportMissing) => fail(
                     StatusCode::NOT_FOUND,
@@ -1498,12 +1842,18 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
                 Ok(schedule::CreateOutcome::ListReport) => {
                     option_error("Open a saved website audit to schedule a linked-page crawl.")
                 }
+                Ok(schedule::CreateOutcome::ProfileUnavailable) => {
+                    option_error("Choose an available linked-page profile for this website or use recorded audit settings.")
+                }
                 Err(error) => fail(
                     StatusCode::INTERNAL_SERVER_ERROR,
                     "internal",
                     error.to_string(),
                 ),
             };
+        }
+        if seg.get(1) == Some(&"profiles") && (seg.len() == 2 || seg.len() == 3) {
+            return dispatch_profiles(&app, seg.get(2).copied(), &query, req).await;
         }
         if seg.len() == 3 && seg[1] == "schedules" && method == "PATCH" {
             let Ok(id) = seg[2].parse::<i64>() else {
@@ -1513,22 +1863,26 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
                 Ok(update) => update,
                 Err(error) => return fail(error.status(), "invalid-option", error.body_text()),
             };
-            if (update.enabled.is_none() && update.interval_hours.is_none())
+            if (update.enabled.is_none()
+                && update.interval_hours.is_none()
+                && update.profile_mode.is_none()
+                && update.profile_id.is_none())
                 || update
                     .interval_hours
                     .is_some_and(|hours| !matches!(hours, 24 | 168))
             {
-                return option_error(
-                    "Choose whether to enable the schedule or set it to daily or weekly.",
-                );
+                return option_error("Choose a schedule state, cadence or crawl profile.");
             }
             return match schedule::update(&app.store, id, update, schedule::now()) {
-                Ok(true) => good(json!({"updated":true})),
-                Ok(false) => fail(
+                Ok(schedule::UpdateOutcome::Updated) => good(json!({"updated":true})),
+                Ok(schedule::UpdateOutcome::Missing) => fail(
                     StatusCode::NOT_FOUND,
                     "not-found",
                     "This schedule was not found.",
                 ),
+                Ok(schedule::UpdateOutcome::ProfileUnavailable) => {
+                    option_error("Choose an available linked-page profile for this website or use recorded audit settings.")
+                }
                 Err(error) => fail(
                     StatusCode::INTERNAL_SERVER_ERROR,
                     "internal",
@@ -1608,11 +1962,11 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
                 }
             }
             strip_keys(&mut value);
-            let opts = match parse_run_args(&value) {
+            let job = match resolve_dashboard_run(&app.store, &value) {
                 Ok(v) => v,
                 Err(e) => return *e,
             };
-            return match start_run(app, opts) {
+            return match start_manual_run(app, job) {
                 Ok(v) => accepted_run(v),
                 Err(r) => *r,
             };
@@ -1743,7 +2097,10 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
                 } else {
                     "dashboard"
                 };
-                return match app.store.save(&result, source) {
+                let config = result["run"]["effectiveConfig"]
+                    .as_object()
+                    .map(|_| &result["run"]["effectiveConfig"]);
+                return match app.store.save_with(&result, source, None, config) {
                     Ok(audit_id) => {
                         s.state["auditId"] = json!(audit_id);
                         s.result = Some(RetainedReport::Saved(audit_id.clone()));
@@ -2172,6 +2529,174 @@ async fn serve_dashboard(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn profile_selection_and_temporary_overrides_are_origin_scoped() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = Store::at(directory.path().join("audits.db")).unwrap();
+        let profile = profiles::create(
+            &store,
+            serde_json::from_value(json!({
+                "url":"https://example.test/entry","name":"Production","isDefault":true,
+                "options":{"crawl":true,"maxPages":32,"maxDuration":60,"categories":["core"]},
+                "config":{"crawler":{"exclude":["/drafts/**"]},"rules":{"enable":["core-*"]}}
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+
+        let run = resolve_dashboard_run(
+            &store,
+            &json!({"url":"https://example.test/other",
+            "maxPages":7,"maxDuration":null,"config":{"crawler":{"exclude":[]}}}),
+        )
+        .unwrap();
+        assert_eq!(run.options.url, "https://example.test/other");
+        assert!(run.options.crawl);
+        assert_eq!(run.options.max_pages, 7);
+        assert_eq!(run.options.max_duration, None);
+        assert_eq!(run.config["crawler"]["exclude"], json!([]));
+        assert_eq!(run.config["rules"]["enable"], json!(["core-*"]));
+        assert_eq!(run.site_profile.unwrap()["id"], profile.id);
+        assert_eq!(
+            profiles::get(&store, profile.id).unwrap().unwrap().options["maxPages"],
+            32
+        );
+
+        let other =
+            resolve_dashboard_run(&store, &json!({"url":"https://example.test:8443/other"}))
+                .unwrap();
+        assert!(other.site_profile.is_none());
+        assert_eq!(other.options.max_pages, 10);
+        let rejected = resolve_dashboard_run(
+            &store,
+            &json!({"url":"https://example.test:8443/",
+            "profileId":profile.id}),
+        )
+        .err()
+        .unwrap();
+        assert_eq!(rejected.status(), StatusCode::NOT_FOUND);
+        let baseline = resolve_dashboard_run(
+            &store,
+            &json!({"url":"https://example.test/","useSiteProfile":false}),
+        )
+        .unwrap();
+        assert!(!baseline.options.crawl);
+        assert!(baseline.site_profile.is_none());
+    }
+
+    #[test]
+    fn frozen_reruns_replay_snapshots_and_explicit_scope_replaces_saved_lists() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = Store::at(directory.path().join("audits.db")).unwrap();
+        let profile = profiles::create(
+            &store,
+            serde_json::from_value(json!({
+                "url":"https://example.test/","name":"List","isDefault":true,
+                "options":{"urlList":"https://example.test/a\nhttps://example.test/b"},
+                "config":{"crawler":{"include":["/a","/b"]}}
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+        let initial =
+            resolve_dashboard_run(&store, &json!({"url":"https://example.test/"})).unwrap();
+        assert_eq!(initial.options.seed_urls.len(), 2);
+        let one = resolve_dashboard_run(
+            &store,
+            &json!({"url":"https://example.test/a","crawl":false,"urlList":null}),
+        )
+        .unwrap();
+        assert!(one.options.seed_urls.is_empty());
+        assert!(!one.options.crawl);
+        let mixed = resolve_dashboard_run(
+            &store,
+            &json!({"urlList":"https://example.test/a\nhttps://example.test:8443/c"}),
+        )
+        .unwrap();
+        assert!(mixed.site_profile.is_none());
+        assert_eq!(mixed.options.seed_urls.len(), 2);
+
+        let source_report = json!({"url":initial.options.url,"categoryResults":[],"crawledPages":2,
+            "timestamp":engine::now(),"run":{"effectiveOptions":initial.options,"effectiveConfig":initial.config,
+                "siteProfile":initial.site_profile}});
+        let audit_id = store.save(&source_report, "dashboard").unwrap();
+        profiles::update(
+            &store,
+            profile.id,
+            serde_json::from_value(json!({
+                "name":"New scope","options":{"crawl":true,"maxPages":99},
+                "config":{"crawler":{"include":["/new"]}}
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+        let replay = resolve_dashboard_run(
+            &store,
+            &json!({"url":"https://example.test/a","sourceAuditId":audit_id}),
+        )
+        .unwrap();
+        assert_eq!(replay.options.seed_urls.len(), 2);
+        assert_eq!(replay.config["crawler"]["include"], json!(["/a", "/b"]));
+        assert_eq!(replay.site_profile.unwrap()["name"], "List");
+        assert_eq!(store.raw(&audit_id).unwrap(), source_report);
+        let rejected = resolve_dashboard_run(
+            &store,
+            &json!({"sourceAuditId":audit_id,
+            "urlList":"https://example.test/a\nhttps://example.test:8443/c"}),
+        )
+        .err()
+        .unwrap();
+        assert_eq!(rejected.status(), StatusCode::BAD_REQUEST);
+    }
+
+    #[test]
+    fn temporary_reports_and_fix_validation_use_the_captured_profile_settings() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = Store::at(directory.path().join("audits.db")).unwrap();
+        let url = "https://example.test/a";
+        let input = |pattern| {
+            serde_json::from_value(json!({
+                "url":url,"name":"Site crawl","isDefault":true,
+                "options":{"crawl":true,"maxPages":7,"categories":["core"]},
+                "config":{"crawler":{"exclude":[pattern]}}
+            }))
+            .unwrap()
+        };
+        let profile = profiles::create(&store, input("/old/**")).unwrap();
+        let job = resolve_dashboard_run(&store, &json!({"url":url,"save":false})).unwrap();
+        let mut run = job.options.profile();
+        run["effectiveOptions"] = json!(job.options);
+        run["effectiveConfig"] = job.config.clone();
+        run["siteProfile"] = json!(job.site_profile);
+        let title = json!({"ruleId":"core-title-present","status":"fail","score":0,"weight":25,
+            "message":"Title is missing","details":{"pageUrl":url}});
+        let report = json!({"url":url,"timestamp":engine::now(),"overallScore":0,"run":run,
+            "coverage":{"pages":[url],"detail":"per-page"},"crawledPages":1,
+            "extras":{"crawlIndex":{"scope":{"mode":"linked"},"rows":[{"url":url}]}},
+            "categoryResults":[engine::category_result("core",vec![title])]});
+        let state = json!({"args":job.options});
+        let detail = storage::transient_detail_with_state(report.clone(), "local", &state);
+        assert_eq!(detail["audit"]["run"]["siteProfile"]["id"], profile.id);
+        assert_eq!(
+            detail["audit"]["run"]["effectiveConfig"]["crawler"]["exclude"],
+            json!(["/old/**"])
+        );
+        let id = store
+            .save_with(&report, "dashboard", None, Some(&job.config))
+            .unwrap();
+        profiles::update(&store, profile.id, input("/new/**")).unwrap();
+        let target = Target {
+            rule_id: Some("core-title-present".into()),
+            url: Some(url.into()),
+        };
+        let prepared = Prepared::prepare(&store, &id, &target, true).ok().unwrap();
+        assert_eq!(
+            prepared.plan.config["crawler"]["exclude"],
+            json!(["/old/**"])
+        );
+        assert_eq!(store.raw(&id).unwrap(), report);
+    }
     #[test]
     fn tokens_and_ids() {
         assert!(constant_token("abc", "abc"));

@@ -11,6 +11,14 @@ Leave **Save to history** enabled in the dashboard, use the CLI with `--save`, o
 
 When saving is disabled or automatic saving fails in the dashboard, export the result or use **Save report** while it is still retained. The result stays available for up to 15 minutes, until a new run starts, or until the server exits, whichever comes first. Keep the saved `auditId` for later access. To remove an audit, use the HTTP history API. Previously exported files and existing crawl schedules are independent of that record. [Report and compare commands](../../cli/commands/#report-and-compare) · [HTTP history routes](../../api/reference/#routes)
 
+## Save crawl profiles for a site
+
+Open **Sites** and choose **Crawl profiles**. Enter the website address, then create a named profile for a single page, linked pages, or a reusable list of URLs. Each website can have its own default and additional named profiles. Websites are identified by their scheme, hostname and port. URL lists in a saved profile use the same origin as the profile.
+
+Open **New audit** and enter a website to load its default. Choose a different saved profile or **Application defaults** from **Crawl profile**. Change fields in **New audit** to override them for this run. This leaves the saved profile intact. The order is application defaults, the selected or default site profile, then your run-specific overrides. CLI and MCP configuration files keep their existing precedence.
+
+Dashboard reports keep a copy of the options and configuration that ran. **Audit again** on a saved report with a settings snapshot offers **Recorded audit settings**, so it can reproduce the earlier scope even after a profile is edited or removed. New audit settings do not rewrite previous reports. [Profile and start-request API](../../api/reference/#crawl-profile-requests)
+
 ## Compare audit findings and score trends
 
 Open a saved report and use **Compare audits** to choose another audit for the same domain. The comparison shows overall score changes, category deltas, improved and regressed rule outcomes, and newly or no-longer measured rules. Use the linked rule details to check the affected evidence before acting.
@@ -27,6 +35,8 @@ Use **Compare crawls** in a saved crawl with inventory and choose a saved baseli
 
 ## Schedule a recurring website crawl
 
-Open a saved website report and choose **Schedule this crawl**. Select daily (every 24 hours) or weekly (every 168 hours). Sonjoo supports one schedule per domain in the local workspace. A saved single-page report can seed a linked-page crawl using the normal page and concurrency defaults. A scheduled rerun borrows supported settings such as categories, request timeout, duration, rendering and staging. A URL-list report cannot seed a schedule.
+Open a saved website report and choose **Schedule this crawl**, or create a schedule in **Schedules**. Select daily (every 24 hours) or weekly (every 168 hours). Sonjoo supports one schedule per website origin. A saved single-page report can seed a linked-page crawl using the normal page and concurrency defaults. A URL-list report cannot seed a schedule.
+
+Choose **Follow site default**, **Keep saved audit settings**, or a named linked-page profile. Following a profile resolves its current settings when each run begins. With no site default, the schedule uses saved audit settings. If a followed default changes to a non-linked scope, or a named profile becomes unavailable, Sonjoo records a failed occurrence and preserves the cadence. Existing schedules keep their saved settings until you change the binding.
 
 Sonjoo must be running for scheduled work to start. A due run delayed by five minutes or more is recorded as missed, and the schedule keeps its cadence. Successful scheduled crawls save new reports. Open **Schedules** to see the next run, review up to five recent outcomes, pause, resume, or change the interval. Baseline deltas are available when Sonjoo can compare completed runs with matching profiles. Regression counts compare scored results for the same rule and URL across both runs. Use the [schedule API routes](../../api/reference/#routes) to create, list or update schedules programmatically. For an external runner, use the [CI workflow guide](../../guides/ci-gates/).

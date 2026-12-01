@@ -35,9 +35,12 @@ Path parameters begin with `:`. Substitute a URL-encoded value when making a req
 | `GET` | `/api/audits/:id/compare` | Compare reports. Use `against=<auditId>` to choose the baseline. |
 | `GET` | `/api/domains` | List audited domains with current scores and recent movement. |
 | `GET` | `/api/domains/:domain/trend` | Read the domain's score history in chronological order. |
+| `GET` | `/api/profiles` | List named crawl profiles. Use `url` to select one exact website origin. |
+| `POST` | `/api/profiles` | Create a named crawl profile. |
+| `GET`, `PATCH`, `DELETE` | `/api/profiles/:id` | Read, update or remove a saved profile. |
 | `GET` | `/api/schedules` | List local crawl schedules and recent outcomes. |
 | `POST` | `/api/schedules` | Schedule from a saved completed website report. Send `auditId` and `intervalHours` of `24` or `168`. Returns `201` with `{ "created": true }`. |
-| `PATCH` | `/api/schedules/:scheduleId` | Send `enabled`, `intervalHours` of `24` or `168`, or both. |
+| `PATCH` | `/api/schedules/:scheduleId` | Update `enabled`, `intervalHours` or the crawl profile binding. |
 
 The rule-pages routes return `total` and `pages`. Their pagination defaults to `limit=100` and `offset=0`. Use `status=issues` for failing or warning evidence excluding advisory rows. Other `status` values leave the results unfiltered, and HTTP rule-pages routes do not use a `url` parameter. For an exact URL filter on per-rule evidence, use [MCP `get_rule_pages`](../../features/mcp-agent-skills/#mcp-tool-capabilities).
 
@@ -70,7 +73,15 @@ Send a JSON object of up to 2 MiB using `Content-Type: application/json`. The si
 | `refresh` | Request refresh where supported. Defaults to `false`. |
 | `ignoreCrawlDelay` | Ignore a declared crawl delay. Defaults to `false`. |
 
-The HTTP server uses the engine's default project configuration and the options sent in the request. The limits here apply to HTTP and can differ from the CLI limits. See [the API quickstart](../quickstart/) for runnable examples.
+Request values override the selected site profile. A profile overrides the engine's application defaults for the local workspace. The limits here apply to HTTP and can differ from the CLI limits. See [the API quickstart](../quickstart/) for runnable examples.
+
+## Crawl profile requests
+
+Create a profile with `url` and `name`. Set `isDefault: true` to use it automatically for the same website origin. Put crawl settings such as `crawl`, `maxPages`, `concurrency`, `timeout`, `measureCwv`, and `categories` in `options`. Store a plain-text same-origin URL list in `options.urlList`. Put supported crawl filters and request settings in `config.crawler`, rule selection in `config.rules`, rule-specific settings in `config.rule_options`, and external-link settings in `config.external_links`. Setting a new default replaces the previous default for that origin. With PATCH, omitted fields are preserved, and a supplied `options` or `config` replaces its previous object.
+
+In `POST /api/runs`, set a top-level `profileId` to select a named profile, or `useSiteProfile: false` to opt out. Without either field, the server uses the default matching the target origin. One-off configuration goes in top-level `config`, and run options may be flat or nested under `options`. A `sourceAuditId` selects the immutable options and configuration from a saved audit of the same website. Saved dashboard reports expose these values as `audit.run.effectiveOptions` and `audit.run.effectiveConfig`.
+
+Schedule create and update requests accept `profileMode: "default"`, `"named"` or `"frozen"`. Supply `profileId` in named mode. Linked profiles resolve on each due run. Frozen schedules reuse captured settings from their source report. [Crawl profiles and scheduling guide](../../features/history-scheduling/#save-crawl-profiles-for-a-site)
 
 ## Errors
 

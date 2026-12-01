@@ -68,10 +68,11 @@ impl Store {
         Ok(s)
     }
     pub(crate) fn connection(&self) -> Result<Connection> {
-        let c = Connection::open(&self.path)?;
+        let mut c = Connection::open(&self.path)?;
         c.busy_timeout(std::time::Duration::from_millis(500))?;
         c.execute_batch(AUDIT_SCHEMA)?;
-        c.execute_batch(crate::schedule::SCHEMA)?;
+        c.execute_batch(crate::profiles::SCHEMA)?;
+        crate::schedule::initialize(&mut c)?;
         Ok(c)
     }
     pub fn save(&self, result: &Value, source: &str) -> Result<String> {
@@ -130,6 +131,28 @@ impl Store {
             )))?),
             None => Ok(serde_json::from_str(raw)?),
         })
+    }
+
+    pub(crate) fn audit_run_snapshot(&self, id: &str) -> Result<Option<(String, Value)>> {
+        let connection = self.connection()?;
+        let record = connection
+            .query_row(
+                "SELECT start_url,run_json FROM audits WHERE audit_id=?1",
+                [id],
+                |row| Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?)),
+            )
+            .optional()?;
+        record
+            .map(|(url, run)| {
+                Ok((
+                    url,
+                    run.as_deref()
+                        .map(serde_json::from_str)
+                        .transpose()?
+                        .unwrap_or(Value::Null),
+                ))
+            })
+            .transpose()
     }
 
     pub(crate) fn validation_record(&self, id: &str) -> Result<Option<ValidationRecord>> {
@@ -1686,7 +1709,9 @@ pub fn transient_detail_with_state(result: Value, id: &str, state: &Value) -> Va
     }
     meta["startedAt"] = state["startedAt"].clone();
     meta["completedAt"] = state["finishedAt"].clone();
-    let mut run = json!({});
+    let mut run = meta["run"]
+        .as_object()
+        .map_or_else(|| json!({}), |_| meta["run"].clone());
     for k in [
         "crawl",
         "maxPages",
@@ -1755,7 +1780,7 @@ pub fn compare_run_profiles(previous: &Value, current: &Value) -> Vec<Value> {
     if !previous.is_object() || !current.is_object() {
         return Vec::new();
     }
-    [
+    let mut changes = [
         ("measureCwv", "Core Web Vitals", true),
         ("crawl", "crawl mode", false),
         ("discoverSitemaps", "sitemap discovery", true),
@@ -1771,13 +1796,16 @@ pub fn compare_run_profiles(previous: &Value, current: &Value) -> Vec<Value> {
         ("timeout", "request timeout", false),
         ("maxDuration", "crawl time limit", false),
         ("crawlFilters", "crawl URL filters", false),
+        ("ignoreCrawlDelay", "crawl delay override", false),
         ("staging", "staging mode", true),
         ("ruleOptions", "rule options", true),
     ]
     .into_iter()
     .filter_map(|(key, label, material)| {
         let default = match key {
-            "staging" | "discoverSitemaps" | "discoverJavascript" => json!(false),
+            "staging" | "discoverSitemaps" | "discoverJavascript" | "ignoreCrawlDelay" => {
+                json!(false)
+            }
             "ruleOptions" => json!({}),
             _ => Value::Null,
         };
@@ -1797,7 +1825,66 @@ pub fn compare_run_profiles(previous: &Value, current: &Value) -> Vec<Value> {
         );
         (a != b).then(|| json!({"option":label,"previous":a,"current":b,"material":material}))
     })
-    .collect()
+    .collect::<Vec<_>>();
+    if previous["effectiveOptions"].is_object() && current["effectiveOptions"].is_object() {
+        let before = &previous["effectiveOptions"]["seedUrls"];
+        let after = &current["effectiveOptions"]["seedUrls"];
+        if before != after {
+            let count = |value: &Value| value.as_array().map_or(0, Vec::len);
+            changes.push(
+                json!({"option":"URL list","previous":format!("{} URLs",count(before)),
+                "current":format!("{} URLs",count(after)),"material":true}),
+            );
+        }
+    }
+
+    let defaults = crate::config::default_config();
+    let (a, b) = (&previous["effectiveConfig"], &current["effectiveConfig"]);
+    for (path, label, material) in [
+        ("/crawler/respect_robots", "robots policy", true),
+        ("/crawler/user_agent", "crawler user agent", true),
+        ("/crawler/delay_ms", "crawl request delay", false),
+        (
+            "/crawler/per_host_delay_ms",
+            "per-host request delay",
+            false,
+        ),
+        (
+            "/crawler/per_host_concurrency",
+            "per-host concurrency",
+            false,
+        ),
+        (
+            "/crawler/respect_crawl_delay",
+            "robots crawl delay policy",
+            false,
+        ),
+        ("/crawler/max_retry_after_ms", "maximum retry delay", false),
+        ("/external_links/enabled", "external link checks", true),
+        ("/external_links/timeout_ms", "external link timeout", false),
+        (
+            "/external_links/cache_ttl_days",
+            "external link cache lifetime",
+            false,
+        ),
+        (
+            "/external_links/concurrency",
+            "external link concurrency",
+            false,
+        ),
+        ("/rules/override", "rule overrides", true),
+    ] {
+        let before = a.pointer(path).unwrap_or(&Value::Null);
+        let after = b.pointer(path).unwrap_or(&Value::Null);
+        let default = defaults.pointer(path).unwrap_or(&Value::Null);
+        if before != after
+            && !(before.is_null() && after == default || after.is_null() && before == default)
+        {
+            let short = |value| render("", value).chars().take(240).collect::<String>();
+            changes.push(json!({"option":label,"previous":short(before),"current":short(after),"material":material}));
+        }
+    }
+    changes
 }
 pub fn list_rule_ids(category: Option<&str>) -> Vec<Value> {
     let mut out = registry()
@@ -2229,8 +2316,8 @@ mod tests {
         store.save(&result, "cli").unwrap();
         let connection = store.connection().unwrap();
         connection.execute(
-            "INSERT INTO crawl_schedules(id, domain, url, options, source_audit_id, interval_hours, next_at)
-             VALUES (1, 'example.com', 'https://example.com/', '{}', ?1, 24, 0)",
+            "INSERT INTO crawl_schedules(id, domain, origin, url, options, source_audit_id, interval_hours, next_at)
+             VALUES (1, 'example.com', 'https://example.com', 'https://example.com/', '{}', ?1, 24, 0)",
             [&first],
         ).unwrap();
         connection.execute(

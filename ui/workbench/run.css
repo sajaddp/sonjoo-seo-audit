@@ -134,6 +134,10 @@ details.run-options > summary { grid-template-columns: minmax(0, 1fr) 9px; min-h
 .run-disclosure > summary:hover, .run-disclosure[open] > summary { color: var(--accent); }
 .run-disclosure-body { padding: 3px 0 15px; }
 .run-disclosure-body > .stack { gap: 9px; }
+.run-profile-controls { display: grid; gap: 4px; min-width: 0; margin-block-end: 7px; }
+.run-profile-controls a { width: fit-content; font-size: .83rem; }
+.run-profile-controls .profile-status { margin: 0; }
+.run-profile-advanced { padding-inline: var(--run-panel-padding, 17px); }
 .run-crawl-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 14px; }
 
 .run-plan { display: grid; margin: 0; }
