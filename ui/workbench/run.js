@@ -201,6 +201,8 @@ export function renderSetup(main, { url }) {
   const collectionSummary = el('span');
   const ruleSummary = el('span');
   const profileSummary = el('span');
+  const extractionSummary = el('span');
+  const extractionPlan = term('Custom extraction', extractionSummary);
   const submit = el('button', { type: 'submit', class: 'button primary run-submit', id: 'run-audit' }, 'Run audit');
   const fieldError = statusMessage('run-feedback run-error', 'alert');
   fieldError.id = 'audit-input-error';
@@ -210,7 +212,7 @@ export function renderSetup(main, { url }) {
   const review = el('aside', { class: 'panel run-review', 'aria-labelledby': 'audit-review-title' },
     el('h2', { id: 'audit-review-title' }, 'Run plan'),
     el('dl', { class: 'run-plan' }, term('Scope', scopeSummary), term('Collection', collectionSummary),
-      term('Rules', ruleSummary), term('Crawl profile', profileSummary)),
+      term('Rules', ruleSummary), term('Crawl profile', profileSummary), extractionPlan),
     save.label, el('p', { class: 'run-temporary run-hint' }, 'An unsaved report stays available for up to 15 minutes or until another audit starts.'),
     fieldError, submit);
   const form = el('form', { class: 'run-setup', id: 'audit-setup' }, targetPanel, options, review);
@@ -367,6 +369,9 @@ export function renderSetup(main, { url }) {
     ruleSummary.textContent = categories ? `${categories} selected ${categories === 1 ? 'category' : 'categories'}`
       : narrowed ? 'Selected rule patterns' : 'All categories';
     profileSummary.textContent = selectedProfile?.name ?? 'Application defaults';
+    const extractionCount = selectedProfile?.config?.custom?.extract?.length ?? 0;
+    extractionPlan.hidden = extractionCount === 0;
+    extractionSummary.textContent = `${extractionCount} ${extractionCount === 1 ? 'rule' : 'rules'}`;
     review.querySelector('.run-temporary').hidden = save.input.checked;
     submit.disabled = starting || restoring || profileLoading || profileFailed || Boolean(activeRun) || (findingInfo && wantsChromium);
     submit.textContent = starting ? 'Starting…' : 'Run audit';

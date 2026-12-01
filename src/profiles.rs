@@ -6,6 +6,7 @@ use anyhow::{bail, ensure, Context, Result};
 use rusqlite::{params, Connection, OptionalExtension, Row, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
+use std::collections::HashSet;
 use url::Url;
 
 pub(crate) const SCHEMA: &str = r"
@@ -234,6 +235,7 @@ fn validate_patch(patch: &Value) -> Result<()> {
             "rules" => &["enable", "disable", "override"],
             "external_links" => &["enabled", "cache_ttl_days", "timeout_ms", "concurrency"],
             "rule_options" => &[],
+            "custom" => &["extract"],
             _ => bail!("The configuration section {section} is unavailable in crawl profiles."),
         };
         let value = value.as_object().with_context(|| {
@@ -251,6 +253,28 @@ fn validate_patch(patch: &Value) -> Result<()> {
         }
         if let Some(key) = value.keys().find(|key| !keys.contains(&key.as_str())) {
             bail!("The configuration setting {section}.{key} is unavailable in crawl profiles.");
+        }
+        if let Some(extract) = value.get("extract").filter(|_| section == "custom") {
+            let rules = extract
+                .as_array()
+                .context("The profile setting custom.extract must be an array.")?;
+            ensure!(
+                rules.len() <= crate::custom::MAX_EXTRACTION_RULES,
+                "A crawl profile supports up to {} extraction rules.",
+                crate::custom::MAX_EXTRACTION_RULES
+            );
+            let mut names = HashSet::with_capacity(rules.len());
+            for rule in rules {
+                let name = rule["name"]
+                    .as_str()
+                    .map(str::trim)
+                    .filter(|name| !name.is_empty())
+                    .context("Each extraction rule in a crawl profile needs a name.")?;
+                ensure!(
+                    names.insert(name.to_lowercase()),
+                    "Extraction rule names in a crawl profile must be unique."
+                );
+            }
         }
         if let Some(user_agent) = value.get("user_agent").and_then(Value::as_str) {
             ensure!(
@@ -270,7 +294,21 @@ pub(crate) fn merge_config(
 ) -> Result<Value> {
     validate_patch(profile)?;
     validate_patch(temporary)?;
-    let merged = config::merge_configs(&config::merge_configs(base, profile), temporary);
+    let mut merged = config::merge_configs(&config::merge_configs(base, profile), temporary);
+    let configured = [profile, temporary]
+        .iter()
+        .any(|patch| patch.pointer("/custom/extract").is_some());
+    if let Some(rules) = merged
+        .pointer_mut("/custom/extract")
+        .and_then(Value::as_array_mut)
+        .filter(|_| configured)
+    {
+        // Profile rules use the same bounded evaluator as preview, including
+        // saved rules written with the original selector field.
+        for rule in rules.iter_mut().filter_map(Value::as_object_mut) {
+            rule.entry("method").or_insert_with(|| json!("css"));
+        }
+    }
     config::assert_runnable_config(&merged, None, categories)?;
     Ok(merged)
 }

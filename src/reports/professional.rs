@@ -368,6 +368,25 @@ fn project_inventory<'a>(
                     projection.insert(key.into(), redactions.value(value));
                 }
             }
+            if let Some(extractions) = row["customExtraction"].as_array() {
+                let projected = extractions
+                    .iter()
+                    .map(|entry| {
+                        let mut entry = pick(
+                            entry,
+                            &["name", "source", "status", "values", "truncated", "message"],
+                        );
+                        if entry["name"].as_str().is_some_and(sensitive_key) {
+                            if let Some(values) = entry["values"].as_array_mut() {
+                                redactions.count += values.len();
+                                values.fill(json!("[redacted]"));
+                            }
+                        }
+                        redactions.value(&entry)
+                    })
+                    .collect();
+                projection.insert("customExtraction".into(), Value::Array(projected));
+            }
             Value::Object(projection)
         })
         .collect::<Vec<_>>();
@@ -392,6 +411,7 @@ fn single_page(result: &Value) -> Value {
         "h1Count":(page["headings"].is_array() && headings.len() < 60).then_some(h1.len()),
         "wordCount":page["metrics"]["wordCount"],"internalOutlinkCount":page["metrics"]["internalLinks"],
         "externalOutlinkCount":page["metrics"]["externalLinks"],"measurement":"measured",
+        "customExtraction":page["customExtraction"],
     })
 }
 

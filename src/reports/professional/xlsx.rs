@@ -36,6 +36,7 @@ pub(crate) fn write(report: &ExportReport, writer: impl Write + Send) -> Result<
         }
         if let Some(inventory) = &report.inventory {
             pages(&mut workbook, &inventory["rows"])?;
+            custom_extraction(&mut workbook, &inventory["rows"])?;
         }
     }
     workbook
@@ -427,6 +428,52 @@ fn page_cell<'a>(row: &'a Value, key: &str) -> Cell<'a> {
     }
 }
 
+fn custom_extraction(workbook: &mut Workbook, source: &Value) -> Result<()> {
+    use crate::explorer::{extraction_entries, extraction_text};
+    let rows = source.as_array().into_iter().flatten();
+    if !rows.clone().any(|row| !extraction_entries(row).is_empty()) {
+        return Ok(());
+    }
+    let mut table = Table::new(
+        workbook,
+        "Custom extraction",
+        [
+            ("URL", 52),
+            ("Extraction", 27),
+            ("Source", 16),
+            ("Status", 16),
+            ("Recorded matches", 18),
+            ("Limited", 12),
+            ("Value part", 13),
+            ("Recorded values", 68),
+            ("Note", 48),
+        ],
+        2,
+    )?;
+    table.wrap_columns(&[7, 8]);
+    for row in rows {
+        for entry in extraction_entries(row) {
+            let values = extraction_text(entry);
+            let value_count = entry["values"].as_array().map_or(0, Vec::len);
+            let parts = if values.is_empty() { Some("") } else { None };
+            for (part, section) in parts.into_iter().chain(utf16_chunks(&values)).enumerate() {
+                table.write([
+                    (&row["url"]).into(),
+                    (&entry["name"]).into(),
+                    (&entry["source"]).into(),
+                    (&entry["status"]).into(),
+                    value_count.into(),
+                    (&entry["truncated"]).into(),
+                    (part + 1).into(),
+                    section.into(),
+                    (&entry["message"]).into(),
+                ])?;
+            }
+        }
+    }
+    table.filter()
+}
+
 fn page_column(key: &str) -> (&str, u16) {
     match key {
         "url" => ("URL", 52),
@@ -743,6 +790,8 @@ mod tests {
                     "rendered":false,
                     "measurement":"measured",
                     "title":"=HYPERLINK(\"https://example.invalid\") & آزمون",
+                    "customExtraction":[{"name":"Item label","source":"original","status":"matched",
+                        "values":[format!("item-{i}")]}],
                 })
             })
             .collect();
@@ -756,6 +805,7 @@ mod tests {
         let workbook = entry(&mut archive, "xl/workbook.xml");
         assert!(workbook.contains(r#"name="Summary""#));
         assert!(workbook.contains(r#"name="Page inventory""#));
+        assert!(workbook.contains(r#"name="Custom extraction""#));
         assert!(!workbook.contains(r#"name="Issues""#));
         assert!(!workbook.contains(r#"name="Categories""#));
         let summary = entry(&mut archive, "xl/worksheets/sheet1.xml");
@@ -780,6 +830,10 @@ mod tests {
         assert!(pages.contains(r#"t="inlineStr""#));
         assert!(!pages.contains("<f>"));
         assert!(!pages.contains("<hyperlinks"));
+        let extraction = entry(&mut archive, "xl/worksheets/sheet3.xml");
+        assert_eq!(extraction.matches("<row r=").count(), 10_001);
+        assert_eq!(cell(&extraction, "H10001").as_deref(), Some("item-10000"));
+        assert!(extraction.contains(r#"<autoFilter ref="A1:I10001""#));
         assert!(archive
             .file_names()
             .all(|name| !name.unwrap().starts_with("xl/externalLinks/")));
@@ -797,6 +851,49 @@ mod tests {
         assert!(issues.contains("core-title-present"));
         assert!(issues.contains("Provide a page-specific title."));
         assert!(issues.contains(r#"<autoFilter ref="A1:I2""#));
+    }
+
+    #[test]
+    fn custom_extraction_sheet_uses_filtered_evidence_and_literal_text() {
+        use super::super::ExportInventory;
+        let origin = "https://example.test";
+        let result = json!({"url":origin, "categoryResults":[], "extras":{"crawlIndex":{
+        "scope":{"mode":"linked"},"rows":[
+            {"url": format!("{origin}/in"), "customExtraction":[
+                {"name":"Price","source":"original","status":"matched","values":["=SUM(1,2)"]},
+                {"name":"API key","source":"rendered","status":"matched","values":["sensitive-record"]},
+                {"name":"Unavailable","source":"rendered","status":"unavailable","values":[]}
+            ]},
+            {"url": format!("{origin}/out"), "customExtraction":[
+                {"name":"Price","source":"original","status":"matched","values":["out-of-scope-value"]}
+            ]}
+        ]}}});
+        let filters = [("path".to_owned(), "/in".to_owned())];
+        let selection =
+            crate::explorer::InventoryQuery::parse(|name| (name == "path").then_some("/in"))
+                .unwrap();
+        let report = ExportReport::from_value(
+            &result,
+            None,
+            ExportInventory::Filtered {
+                filters: &filters,
+                selection: &selection,
+            },
+        )
+        .unwrap();
+        let mut output = Vec::new();
+        write(&report, &mut output).unwrap();
+        let mut archive = Zip::new(Cursor::new(&output)).unwrap();
+        let workbook = entry(&mut archive, "xl/workbook.xml");
+        assert!(workbook.contains(r#"name="Custom extraction""#));
+        let extraction = entry(&mut archive, "xl/worksheets/sheet3.xml");
+        assert!(extraction.contains(r#"<autoFilter ref="A1:I4""#));
+        assert_eq!(cell(&extraction, "H2").as_deref(), Some("=SUM(1,2)"));
+        assert_eq!(cell(&extraction, "H3").as_deref(), Some("[redacted]"));
+        assert_eq!(cell(&extraction, "D4").as_deref(), Some("unavailable"));
+        assert!(!extraction.contains("<f>"));
+        assert!(!extraction.contains("sensitive-record"));
+        assert!(!extraction.contains("out-of-scope-value"));
     }
 
     #[test]

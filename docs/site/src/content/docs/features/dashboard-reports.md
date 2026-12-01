@@ -39,6 +39,8 @@ Open **Crawl** in a saved or retained crawl report to use **Crawl Explorer**. Se
 
 Open **Columns** to show optional metadata, directives, link counts, response evidence, or recorded browser measurements. Drag a column edge or use its width control to resize it. The browser remembers column visibility, widths, and page size. Select a URL for its captured evidence and internal inlinks and outlinks.
 
+When the audit collected [custom extraction](../ai-search-extraction/#save-extraction-rules-in-the-dashboard), enable its optional inventory column to inspect a preview or sort by the number of matched rules. Open a URL to see its recorded values and outcomes. Inventory CSV and Excel downloads include the recorded extraction evidence for the selected URLs.
+
 A missing field was checked on a usable page and found absent. An unavailable value may reflect an unfetched URL, unavailable evidence, or an older report. **Page inventory CSV** exports all available inventory columns in the current filtered order. **URL rows CSV** and **Broken-link inlinks CSV** keep their existing formats. [Crawl inventory API](../../api/runs-and-findings/#query-the-page-inventory)
 
 ## Explore site architecture

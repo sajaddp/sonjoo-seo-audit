@@ -1,4 +1,5 @@
 import { el, icon } from './core.js';
+import { extractionStatus } from './extraction-results.js';
 
 const preferenceKey = 'sonjoo-inventory-columns-v1';
 const maximumWidth = 720;
@@ -34,6 +35,7 @@ const columns = [
   { key: 'lcpMs', label: 'LCP', width: 105, unit: 'ms' },
   { key: 'cls', label: 'CLS', width: 93, unit: 'decimal' },
   { key: 'inpMs', label: 'INP', width: 105, unit: 'ms' },
+  { key: 'customExtraction', label: 'Custom extraction', width: 330 },
 ];
 
 const defaultKeys = columns.filter((column) => column.essential).map((column) => column.key);
@@ -69,6 +71,17 @@ function preview(value, { address = false } = {}) {
   return el('span', { class: `inventory-preview${address ? ' investigation-address' : ''}`, title: value }, value);
 }
 
+function extractionPreview(entries) {
+  if (!Array.isArray(entries) || !entries.length) return notMeasured();
+  return el('div', { class: 'inventory-extraction' }, entries.slice(0, 3).map((entry) => {
+    const outcome = extractionStatus(entry.status);
+    const matches = entry.matches > 1 ? ` (${integers.format(entry.matches)} matches)` : '';
+    const limited = entry.truncated ? ' · Limited' : '';
+    const recorded = entry.preview === '' ? '(empty value)' : entry.preview ?? outcome;
+    return preview(`${entry.name}: ${recorded}${matches}${limited}`);
+  }), entries.length > 3 && el('small', { class: 'muted' }, `${integers.format(entries.length - 3)} more in URL details`));
+}
+
 export function createInventoryTable({ renderUrl, renderStatus, renderIndexability, sourceLabel, measurementLabel, onSort }) {
   let { visible, widths } = readPreferences();
   let rows = [];
@@ -79,6 +92,8 @@ export function createInventoryTable({ renderUrl, renderStatus, renderIndexabili
   let viewportWidth = 0;
   let viewportIsNarrow;
   let observingViewport = false;
+  let extractionAvailable = false;
+  let extractionChoice;
   let dragged;
 
   const group = el('colgroup');
@@ -192,13 +207,14 @@ export function createInventoryTable({ renderUrl, renderStatus, renderIndexabili
 
   function buildHeaders() {
     const selected = sizeColumn.value;
-    activeColumns = columns.filter(({ key }) => visible.has(key));
+    activeColumns = columns.filter(({ key }) => visible.has(key) && (key !== 'customExtraction' || extractionAvailable));
     headerElements = new Map();
     group.replaceChildren(...activeColumns.map((column) => {
       const col = el('col');
       const header = el('th', { scope: 'col', 'aria-label': column.label, dataset: { column: column.key } });
       const arrow = icon('chevronDown', 12);
-      const target = el('button', { type: 'button', class: 'inventory-sort', 'aria-label': `Sort by ${column.label}`,
+      const sortLabel = column.key === 'customExtraction' ? 'Sort by matched extraction rules' : `Sort by ${column.label}`;
+      const target = el('button', { type: 'button', class: 'inventory-sort', 'aria-label': sortLabel,
         onclick: () => onSort(column.key, sort === column.key && direction === 'asc' ? 'desc' : 'asc') },
       el('span', {}, column.label), arrow);
       const handle = resizeHandle(column);
@@ -241,6 +257,7 @@ export function createInventoryTable({ renderUrl, renderStatus, renderIndexabili
     if (key === 'canonicalState') return preview(({ self: 'Self-referencing', other: 'Different URL', missing: '' })[value] ?? null);
     if (key === 'robotsDirectives') return preview(Array.isArray(value) ? value.join(', ') || 'None' : null);
     if (key === 'rendered') return preview(typeof value === 'boolean' ? value ? 'Available' : 'Unavailable' : null);
+    if (key === 'customExtraction') return extractionPreview(value);
     if (unit) {
       if (!Number.isFinite(value)) return notMeasured();
       if (unit === 'ms') return `${integers.format(value)} ms`;
@@ -280,7 +297,12 @@ export function createInventoryTable({ renderUrl, renderStatus, renderIndexabili
       save();
       if (!visible.has(sort)) onSort('url', 'asc');
     });
-    return el('label', { class: 'inventory-column-choice' }, choice, label);
+    const option = el('label', { class: 'inventory-column-choice' }, choice, label);
+    if (key === 'customExtraction') {
+      extractionChoice = option;
+      option.hidden = true;
+    }
+    return option;
   });
   sizeColumn.addEventListener('change', syncWidthField);
   widthInput.addEventListener('change', () => {
@@ -347,6 +369,11 @@ export function createInventoryTable({ renderUrl, renderStatus, renderIndexabili
       rows = nextRows;
       sort = nextSort;
       direction = nextDirection;
+      if (!extractionAvailable && rows.some((row) => row.customExtraction?.length)) {
+        extractionAvailable = true;
+        extractionChoice.hidden = false;
+        buildHeaders();
+      }
       syncSort();
       renderBody();
       return tableArea;

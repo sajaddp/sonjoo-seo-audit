@@ -110,6 +110,7 @@ struct App {
     streams: Arc<std::sync::atomic::AtomicUsize>,
     export_slots: Arc<Semaphore>,
     pdf_slot: Arc<Semaphore>,
+    extraction_preview_slots: Arc<Semaphore>,
     architecture: Arc<Mutex<Option<CachedArchitecture>>>,
     stream_shutdown: watch::Sender<bool>,
     verbose: bool,
@@ -319,6 +320,7 @@ fn routes() -> Value {
      {"method":"GET","path":"/api/audits/:id/compare","purpose":"Compare an audit with the one before it, or with ?against=<id>"},
      {"method":"GET","path":"/api/domains","purpose":"One row per audited domain: latest score, movement, sparkline"},
      {"method":"GET","path":"/api/domains/:domain/trend","purpose":"A domain's score history, oldest first"},
+     {"method":"POST","path":"/api/extraction/preview","purpose":"Test one extraction rule against a supplied HTML sample"},
      {"method":"GET","path":"/api/profiles","purpose":"List saved crawl profiles, optionally for an exact site URL"},
      {"method":"POST","path":"/api/profiles","purpose":"Save a named crawl profile for a website"},
      {"method":"GET","path":"/api/profiles/:id","purpose":"Read a saved crawl profile"},
@@ -1619,7 +1621,7 @@ fn crawl_inventory(inventory: &Value, id: &str, query: &[(String, String)]) -> R
         rows.into_iter()
             .skip(offset)
             .take(limit)
-            .map(crate::explorer::inventory_row)
+            .map(crate::explorer::inventory_listing_row)
             .collect(),
     );
     good(listing)
@@ -1716,6 +1718,92 @@ async fn dispatch_profiles(
             }
         }
         _ => StatusCode::METHOD_NOT_ALLOWED.into_response(),
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ExtractionPreview {
+    rule: Value,
+    html: String,
+}
+
+async fn extraction_preview(app: &App, req: Request) -> Response {
+    use crate::custom::{preview_extraction, MAX_EXTRACTION_INPUT_BYTES};
+
+    if !req
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.split(';').next())
+        .is_some_and(|value| value.trim().eq_ignore_ascii_case("application/json"))
+    {
+        return fail(
+            StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            "unsupported-media-type",
+            "Send your extraction rule and sample as application/json.",
+        );
+    }
+    let Ok(slot) = app.extraction_preview_slots.clone().try_acquire_owned() else {
+        return fail(
+            StatusCode::TOO_MANY_REQUESTS,
+            "preview-busy",
+            "Extraction previews are busy. Try again when a preview finishes.",
+        );
+    };
+    // Escaped JSON can take more space than the decoded HTML sample.
+    let max_request_bytes = MAX_EXTRACTION_INPUT_BYTES * 2 + 64 * 1024;
+    let body = tokio::time::timeout(
+        Duration::from_secs(10),
+        to_bytes(req.into_body(), max_request_bytes),
+    )
+    .await;
+    let bytes = match body {
+        Ok(Ok(bytes)) => bytes,
+        Ok(Err(_)) => {
+            return fail(
+                StatusCode::PAYLOAD_TOO_LARGE,
+                "payload-too-large",
+                "The extraction preview request exceeds the upload limit.",
+            );
+        }
+        Err(_) => {
+            return fail(
+                StatusCode::REQUEST_TIMEOUT,
+                "request-timeout",
+                "The extraction preview upload did not finish in time.",
+            );
+        }
+    };
+    let Ok(ExtractionPreview { rule, html }) = serde_json::from_slice(&bytes) else {
+        return option_error("Send a JSON object with one extraction rule and an HTML sample.");
+    };
+    if html.len() > MAX_EXTRACTION_INPUT_BYTES {
+        return fail(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "payload-too-large",
+            "The HTML sample must be at most 2 MiB.",
+        );
+    }
+    match tokio::task::spawn_blocking(move || {
+        let _slot = slot;
+        preview_extraction(&rule, &html)
+    })
+    .await
+    {
+        Ok(values) => {
+            let mut response = good(values);
+            response.headers_mut().insert(
+                header::CACHE_CONTROL,
+                HeaderValue::from_static("private, no-store"),
+            );
+            response
+        }
+        Err(_) => fail(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "preview-failed",
+            "The extraction preview could not finish.",
+        ),
     }
 }
 
@@ -2115,6 +2203,9 @@ fn workbench_asset(path: &str) -> Option<(&'static [u8], &'static str)> {
         "/workbench/run.js" => (include_bytes!("../ui/workbench/run.js"), JS),
         "/workbench/library.js" => (include_bytes!("../ui/workbench/library.js"), JS),
         "/workbench/profiles.js" => (include_bytes!("../ui/workbench/profiles.js"), JS),
+        "/workbench/extraction-profile.js" => {
+            (include_bytes!("../ui/workbench/extraction-profile.js"), JS)
+        }
         "/workbench/report.js" => (include_bytes!("../ui/workbench/report.js"), JS),
         "/workbench/investigate.js" => (include_bytes!("../ui/workbench/investigate.js"), JS),
         "/workbench/architecture.js" => (include_bytes!("../ui/workbench/architecture.js"), JS),
@@ -2122,6 +2213,9 @@ fn workbench_asset(path: &str) -> Option<(&'static [u8], &'static str)> {
             (include_bytes!("../ui/workbench/architecture-graph.js"), JS)
         }
         "/workbench/inventory.js" => (include_bytes!("../ui/workbench/inventory.js"), JS),
+        "/workbench/extraction-results.js" => {
+            (include_bytes!("../ui/workbench/extraction-results.js"), JS)
+        }
         "/workbench/url-detail.js" => (include_bytes!("../ui/workbench/url-detail.js"), JS),
         "/workbench/validation.js" => (include_bytes!("../ui/workbench/validation.js"), JS),
         "/workbench/settings.js" => (include_bytes!("../ui/workbench/settings.js"), JS),
@@ -2191,6 +2285,9 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
                 HeaderValue::from_str(&allowed.join(", ")).expect("static HTTP methods"),
             );
             return r;
+        }
+        if path == "/api/extraction/preview" {
+            return extraction_preview(&app, req).await;
         }
         if let ["api", source @ ("audits" | "runs"), id, section] = seg.as_slice() {
             if *section == "crawl"
@@ -2894,6 +2991,7 @@ async fn serve_dashboard(
         streams: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
         export_slots: Arc::new(Semaphore::new(2)),
         pdf_slot: Arc::new(Semaphore::new(1)),
+        extraction_preview_slots: Arc::new(Semaphore::new(2)),
         architecture: Arc::new(Mutex::new(None)),
         stream_shutdown: watch::channel(false).0,
         verbose,
@@ -2994,6 +3092,93 @@ async fn serve_dashboard(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn profile_extractions_are_reused_isolated_overridden_and_frozen() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = Store::at(directory.path().join("audits.db")).unwrap();
+        let extraction = json!([{
+            "name":"Offers","method":"css","expression":".offer","output":"text",
+            "source":"original","multiple":true
+        }]);
+        let profile = profiles::create(
+            &store,
+            serde_json::from_value(json!({
+                "url":"https://example.test/","name":"Catalog","isDefault":true,
+                "config":{"custom":{"extract":extraction}}
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+        let initial =
+            resolve_dashboard_run(&store, &json!({"url":"https://example.test/catalog"})).unwrap();
+        assert_eq!(initial.config["custom"]["extract"], extraction);
+        for request in [
+            json!({"url":"https://example.test:8443/catalog"}),
+            json!({"url":"https://example.test/catalog","config":{"custom":{"extract":[]}}}),
+        ] {
+            let run = resolve_dashboard_run(&store, &request).unwrap();
+            assert_eq!(run.config["custom"]["extract"], json!([]));
+        }
+        let legacy = json!([{"name":"Heading","selector":"h1","multiple":true}]);
+        let other = profiles::create(
+            &store,
+            serde_json::from_value(json!({
+                "url":"https://example.test/","name":"Legacy CSS",
+                "config":{"custom":{"extract":legacy}}
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+        let bounded = resolve_dashboard_run(
+            &store,
+            &json!({"url":"https://example.test/catalog","profileId":other.id}),
+        )
+        .unwrap();
+        assert_eq!(other.config["custom"]["extract"], legacy);
+        assert_eq!(bounded.config["custom"]["extract"][0]["method"], "css");
+        assert_eq!(bounded.config["custom"]["extract"][0]["selector"], "h1");
+        let audit_id = store
+            .save(
+                &json!({"url":initial.options.url,"categoryResults":[],"crawledPages":1,
+                    "timestamp":engine::now(),"run":{"effectiveOptions":initial.options,
+                    "effectiveConfig":initial.config,"siteProfile":initial.site_profile}}),
+                "dashboard",
+            )
+            .unwrap();
+        for invalid in [
+            json!({"extract":null}),
+            json!({"search":[]}),
+            json!({"extract":[{"name":"Bad CSS","method":"css","expression":"h2["}]}),
+            json!({"extract":vec![json!({"name":"Legacy","selector":"h1"});
+                                   crate::custom::MAX_EXTRACTION_RULES + 1]}),
+            json!({"extract":[{"name":"Example","selector":"h1"},
+                              {"name":" example ","method":"css","expression":"h2"}]}),
+            json!({"extract":[{"selector":"h1"}]}),
+        ] {
+            let input = serde_json::from_value(json!({"config":{"custom":invalid}})).unwrap();
+            assert!(profiles::update(&store, profile.id, input).is_err());
+        }
+        assert_eq!(
+            profiles::get(&store, profile.id).unwrap().unwrap().config["custom"]["extract"],
+            extraction
+        );
+        profiles::update(
+            &store,
+            profile.id,
+            serde_json::from_value(json!({"config":{"custom":{"extract":[]}}})).unwrap(),
+        )
+        .unwrap();
+        let replay = resolve_dashboard_run(
+            &store,
+            &json!({"url":"https://example.test/catalog","sourceAuditId":audit_id}),
+        )
+        .unwrap();
+        assert_eq!(replay.config["custom"]["extract"], extraction);
+        let next =
+            resolve_dashboard_run(&store, &json!({"url":"https://example.test/catalog"})).unwrap();
+        assert_eq!(next.config["custom"]["extract"], json!([]));
+    }
 
     #[test]
     fn profile_selection_and_temporary_overrides_are_origin_scoped() {
@@ -3195,6 +3380,7 @@ mod interface_tests {
             streams: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
             export_slots: Arc::new(Semaphore::new(2)),
             pdf_slot: Arc::new(Semaphore::new(1)),
+            extraction_preview_slots: Arc::new(Semaphore::new(2)),
             architecture: Arc::new(Mutex::new(None)),
             stream_shutdown: watch::channel(false).0,
             verbose: false,
@@ -3208,6 +3394,77 @@ mod interface_tests {
             .header("x-sonjoo-token", "testing-token")
             .body(Body::empty())
             .unwrap()
+    }
+
+    #[tokio::test]
+    async fn extraction_preview_uses_authentication_validated_rules_and_bounded_samples() {
+        let app = app();
+        let path = "/api/extraction/preview";
+        let sample = json!({
+            "rule":{"name":"Titles","method":"css","expression":"h2",
+                "source":"rendered","output":"text","multiple":true},
+            "html":"<main><h2>One</h2><h2>Two</h2><script>window.payload = 'unused'</script></main>"
+        });
+        let preview = |body: &Value| {
+            let mut req = request(path);
+            *req.method_mut() = axum::http::Method::POST;
+            req.headers_mut().insert(
+                header::CONTENT_TYPE,
+                HeaderValue::from_static("application/json"),
+            );
+            *req.body_mut() = Body::from(body.to_string());
+            req
+        };
+        for (remove_token, bad_origin, expected) in [(true, false, 401), (false, true, 403)] {
+            let mut req = preview(&sample);
+            if remove_token {
+                req.headers_mut().remove("x-sonjoo-token");
+            }
+            if bad_origin {
+                req.headers_mut().insert(
+                    header::ORIGIN,
+                    HeaderValue::from_static("https://unrelated.test"),
+                );
+            }
+            assert_eq!(dispatch_inner(app.clone(), req).await.status(), expected);
+        }
+        assert_eq!(
+            dispatch_inner(app.clone(), request(path)).await.status(),
+            StatusCode::METHOD_NOT_ALLOWED
+        );
+        let response = dispatch_inner(app.clone(), preview(&sample)).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(
+            response.headers()[header::CACHE_CONTROL],
+            "private, no-store"
+        );
+        let result: Value =
+            serde_json::from_slice(&to_bytes(response.into_body(), 8192).await.unwrap()).unwrap();
+        assert_eq!(result["source"], "rendered");
+        assert_eq!(result["status"], "matched");
+        assert_eq!(result["values"], json!(["One", "Two"]));
+        let mut invalid = sample.clone();
+        invalid["rule"]["expression"] = json!("h2[");
+        let result = dispatch_inner(app.clone(), preview(&invalid)).await;
+        let value: Value =
+            serde_json::from_slice(&to_bytes(result.into_body(), 8192).await.unwrap()).unwrap();
+        assert_eq!(value["status"], "invalid");
+        assert_eq!(
+            dispatch_inner(
+                app.clone(),
+                preview(&json!({"rule":sample["rule"],"url":"https://unrelated.test"}))
+            )
+            .await
+            .status(),
+            StatusCode::BAD_REQUEST
+        );
+        let html = "a".repeat(crate::custom::MAX_EXTRACTION_INPUT_BYTES + 1);
+        assert_eq!(
+            dispatch_inner(app, preview(&json!({"rule":sample["rule"],"html":html})))
+                .await
+                .status(),
+            StatusCode::PAYLOAD_TOO_LARGE
+        );
     }
     #[test]
     fn nested_run_args_retain_top_level_url_and_types() {

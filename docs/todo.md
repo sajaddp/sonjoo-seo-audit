@@ -2,20 +2,6 @@
 
 ## P1 — SEO audit and reporting enhancements
 
-- [x] Add an interactive Site Architecture Explorer backed by the recorded
-  crawl inventory, internal links and link scores. Include crawl depth and
-  network views, bounded grouping, structural issue filters, URL drill-down,
-  and explicit coverage limitations for unmeasured URLs and orphan candidates.
-- [x] Add client-ready PDF and filterable Excel exports for saved and retained
-  audits, filtered page inventories, and individual issues. Include executive
-  summaries, prioritized findings, coverage limits, and optional agency and
-  client branding in the report PDF. Export all recorded issue URLs, evidence,
-  and recommended fixes, with explicit limitations for historical samples.
-- [ ] Extend existing custom extraction with XPath and regular-expression
-  capture groups alongside CSS selectors. Support original and rendered HTML
-  when available, named extracted fields, multiple matches, explicit missing
-  values and CSV/JSON export. Reuse existing custom-check configuration and
-  execution limits; do not add arbitrary JavaScript execution.
 - [ ] Add local server access-log analysis for common Apache and Nginx log
   formats. Report crawler activity by bot, URL, date and HTTP status, and
   correlate it with saved crawl results. Distinguish verified crawler
@@ -25,11 +11,6 @@
 
 ## P2 — Distribution, documentation, and integrations
 
-- [x] Add explicit MCP tool annotations to all ten tool definitions. Set
-  `readOnlyHint`, `destructiveHint`, `idempotentHint`, and `openWorldHint`
-  from each handler's actual behavior. Distinguish report-reading tools from
-  tools that start or cancel runs, and verify that `tools/list` returns the
-  expected annotations.
 - [ ] Download the published Windows x64 MSI and verify its checksum,
   installation, launch, and removal on Windows 11. Release CI verifies the
   installer on Windows Server 2022.

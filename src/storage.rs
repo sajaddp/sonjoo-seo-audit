@@ -674,8 +674,19 @@ impl Store {
         let result = value["result"]
             .as_object_mut()
             .expect("audit result object");
-        for key in ["schemaVersion", "page", "run", "gate", "warnings"] {
+        let extraction = result
+            .remove("page")
+            .and_then(|mut page| page.as_object_mut()?.remove("customExtraction"))
+            .filter(|entries| {
+                entries
+                    .as_array()
+                    .is_some_and(|entries| !entries.is_empty())
+            });
+        for key in ["schemaVersion", "run", "gate", "warnings"] {
             result.remove(key);
+        }
+        if let Some(extraction) = extraction {
+            result.insert("page".into(), json!({"customExtraction": extraction}));
         }
         let mut extras = result
             .get("extras")
@@ -2125,6 +2136,22 @@ pub fn format_explanation(e: &Value) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn saved_single_page_summary_retains_only_custom_extraction_evidence() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = Store::at(directory.path().join("audits.db")).unwrap();
+        let mut result = audit_for(vec![result_for("pass", "Present", "https://example.com/")]);
+        let extraction = json!([{"name":"Heading","source":"original","status":"matched",
+            "values":["Captured heading"]}]);
+        result["page"] = json!({"title":"Other evidence","customExtraction":extraction});
+        let saved = store.save(&result, "dashboard").unwrap();
+        assert_eq!(
+            store.detail(&saved).unwrap()["result"]["page"],
+            json!({"customExtraction": extraction})
+        );
+        assert_eq!(store.raw(&saved).unwrap()["page"], result["page"]);
+    }
+
     #[test]
     fn deleting_an_audit_removes_its_report_payload() {
         let path = std::env::temp_dir().join(format!("seo-delete-{}.db", id()));

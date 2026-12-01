@@ -275,6 +275,7 @@ try {
   observed(namedRun.report, entry('/inventory/b'), entry('/inventory/a'));
   await section(scheduleCard, 'Change crawl profile');
   const binding = scheduleCard.getByRole('combobox', { name: 'Schedule crawl profile', exact: true });
+  await binding.locator('option').filter({ hasText: named }).waitFor({ state: 'attached' });
   await binding.selectOption('default');
   await scheduleCard.getByRole('button', { name: 'Save schedule profile', exact: true }).press('Enter');
   await scheduleCard.getByText(`Site default · ${primary}`, { exact: true }).waitFor();

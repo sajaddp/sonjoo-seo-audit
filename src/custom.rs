@@ -5,19 +5,33 @@ use crate::{
 };
 use anyhow::{anyhow, bail, Result};
 use rquickjs::{Context as JsContext, Runtime};
-use scraper::{ElementRef, Selector};
+use scraper::{ElementRef, Html, Selector};
 use serde_json::{json, Value};
 use std::{
     borrow::Cow,
     sync::LazyLock,
     time::{Duration, Instant},
 };
+mod extraction;
+pub(crate) use extraction::{preview_extraction, MAX_EXTRACTION_INPUT_BYTES, MAX_EXTRACTION_RULES};
+use extraction::{ExtractionRule, Extractor};
 pub const REGEX_TIME_LIMIT_MS: u64 = 50;
 const LISTED_PAGES: usize = 50;
 const SEARCH_KEYS: &[&str] = &[
     "name", "where", "selector", "text", "match", "expect", "severity", "fail_ci", "scope",
 ];
-const EXTRACT_KEYS: &[&str] = &["name", "selector", "attribute", "multiple"];
+const LEGACY_EXTRACT_KEYS: &[&str] = &["name", "selector", "attribute", "multiple"];
+const EXTRACT_KEYS: &[&str] = &[
+    "name",
+    "selector",
+    "attribute",
+    "multiple",
+    "method",
+    "source",
+    "output",
+    "expression",
+    "group",
+];
 fn js_runtime() -> Result<(Runtime, JsContext)> {
     let runtime = Runtime::new()
         .map_err(|error| anyhow!("Cannot initialize regular expression engine: {error}"))?;
@@ -186,15 +200,24 @@ fn selector_problem(selector: &str) -> Option<String> {
 }
 pub fn custom_config_problems(custom: &Value) -> Vec<ValidationIssue> {
     let mut problems = vec![];
-    for (kind, keys) in [("search", SEARCH_KEYS), ("extract", EXTRACT_KEYS)] {
+    for kind in ["search", "extract"] {
         let Some(entries) = custom[kind].as_array() else {
             if !custom[kind].is_null() {
                 problems.push(problem(&format!("custom.{kind}"), "must be an array"));
             }
             continue;
         };
+        let mut named = std::collections::HashSet::new();
+        let mut extraction_count = 0;
         for (index, entry) in entries.iter().enumerate() {
             let path = label(kind, index, &entry["name"]);
+            let keys = if kind == "search" {
+                SEARCH_KEYS
+            } else if extraction::is_extended(entry) {
+                EXTRACT_KEYS
+            } else {
+                LEGACY_EXTRACT_KEYS
+            };
             if let Some(entry) = entry.as_object() {
                 for key in entry.keys() {
                     if !keys.contains(&key.as_str()) {
@@ -284,6 +307,23 @@ pub fn custom_config_problems(custom: &Value) -> Vec<ValidationIssue> {
                         }
                     }
                 }
+            } else if extraction::is_extended(entry) {
+                extraction_count += 1;
+                if extraction_count > MAX_EXTRACTION_RULES {
+                    continue;
+                }
+                if let Err(message) = ExtractionRule::compile(entry) {
+                    problems.push(problem(&path, message.to_string()));
+                }
+                if let Some(name) = entry["name"]
+                    .as_str()
+                    .map(str::trim)
+                    .filter(|name| !name.is_empty())
+                {
+                    if !named.insert(name.to_lowercase()) {
+                        problems.push(problem(&path, "extraction rule names must be unique"));
+                    }
+                }
             } else if !entry["selector"]
                 .as_str()
                 .is_some_and(|selector| !selector.is_empty())
@@ -298,6 +338,12 @@ pub fn custom_config_problems(custom: &Value) -> Vec<ValidationIssue> {
                     ),
                 ));
             }
+        }
+        if extraction_count > MAX_EXTRACTION_RULES {
+            problems.push(problem(
+                "custom.extract",
+                format!("supports at most {MAX_EXTRACTION_RULES} extraction rules"),
+            ));
         }
     }
     problems
@@ -330,11 +376,13 @@ enum Filter {
     Never,
     NoPosition,
 }
+#[derive(Clone, Debug)]
 struct CustomPseudo {
     marker: String,
     filter: Filter,
     prefix: String,
 }
+#[derive(Clone, Debug)]
 struct CompiledSelector {
     base: Selector,
     pseudos: Vec<CustomPseudo>,
@@ -774,27 +822,41 @@ fn matches_filter(filter: &Filter, index: usize, count: usize, element: ElementR
         }
     }
 }
-fn select_custom<'a>(context: &'a Context, selector: &str) -> Result<Vec<ElementRef<'a>>> {
+fn select_custom<'a>(document: &'a Html, selector: &str) -> Result<Vec<ElementRef<'a>>> {
     let compiled = compile_selector(selector)?;
+    select_compiled(document, &compiled, None)
+}
+
+fn select_compiled<'a>(
+    original: &'a Html,
+    compiled: &CompiledSelector,
+    deadline: Option<Instant>,
+) -> Result<Vec<ElementRef<'a>>> {
+    let check_time = || {
+        if deadline.is_some_and(|deadline| Instant::now() >= deadline) {
+            bail!("Extraction exceeded the time limit.");
+        }
+        Ok(())
+    };
     if compiled.pseudos.is_empty() {
-        return Ok(context.document.select(&compiled.base).collect());
+        return Ok(original.select(&compiled.base).collect());
     }
-    let mut document = context.document.clone();
-    for pseudo in compiled.pseudos {
+    let mut document = original.clone();
+    for pseudo in &compiled.pseudos {
+        check_time()?;
         let candidate = if positional(&pseudo.filter) {
             Selector::parse(&pseudo.prefix).map_err(|error| anyhow!("{error:?}"))?
         } else {
             Selector::parse("*").unwrap()
         };
-        let elements: Vec<_> = document.select(&candidate).collect();
-        let selected: Vec<_> = elements
-            .iter()
-            .enumerate()
-            .filter(|(index, element)| {
-                matches_filter(&pseudo.filter, *index, elements.len(), **element)
-            })
-            .map(|(_, element)| element.id())
-            .collect();
+        let elements = collect_selection(&document, &candidate, deadline)?;
+        let mut selected = Vec::new();
+        for (index, element) in elements.iter().enumerate() {
+            check_time()?;
+            if matches_filter(&pseudo.filter, index, elements.len(), *element) {
+                selected.push(element.id());
+            }
+        }
         for id in selected {
             if let Some(mut node) = document.tree.get_mut(id) {
                 if let scraper::Node::Element(element) = node.value() {
@@ -810,21 +872,44 @@ fn select_custom<'a>(context: &'a Context, selector: &str) -> Result<Vec<Element
             }
         }
     }
-    Ok(document
-        .select(&compiled.base)
-        .filter_map(|element| {
-            context
-                .document
-                .tree
-                .get(element.id())
-                .and_then(ElementRef::wrap)
-        })
-        .collect())
+    let found = collect_selection(&document, &compiled.base, deadline)?
+        .into_iter()
+        .filter_map(|element| original.tree.get(element.id()).and_then(ElementRef::wrap))
+        .collect();
+    check_time()?;
+    Ok(found)
+}
+
+fn collect_selection<'a>(
+    document: &'a Html,
+    selector: &Selector,
+    deadline: Option<Instant>,
+) -> Result<Vec<ElementRef<'a>>> {
+    let Some(deadline) = deadline else {
+        return Ok(document.select(selector).collect());
+    };
+    let mut found = Vec::new();
+    for (index, node) in document
+        .tree
+        .root()
+        .descendants()
+        .filter_map(ElementRef::wrap)
+        .enumerate()
+    {
+        if index.is_multiple_of(32) && Instant::now() >= deadline {
+            bail!("Extraction exceeded the time limit.");
+        }
+        if selector.matches(&node) {
+            found.push(node);
+        }
+    }
+    Ok(found)
 }
 #[derive(Clone, Debug)]
 pub struct CustomRunner {
     searches: Vec<Value>,
     extractions: Vec<Value>,
+    extractor: Extractor,
     results: Value,
 }
 impl CustomRunner {
@@ -860,25 +945,53 @@ impl CustomRunner {
                 search
             })
             .collect();
-        let extractions = config["extract"].as_array().cloned().unwrap_or_default();
+        let extracts = config["extract"]
+            .as_array()
+            .map(Vec::as_slice)
+            .unwrap_or_default();
+        let (extended, extractions): (Vec<_>, Vec<_>) =
+            extracts.iter().cloned().partition(extraction::is_extended);
         let search_results:Vec<_>=searches.iter().map(|search|json!({"name":search["name"],"expect":search["expect"],"severity":search["severity"],"failCi":search["fail_ci"],"checked":0,"failing":0,"stopped":0,"failingPages":[],"stoppedPages":[]})).collect();
         let extract_results: Vec<_> = extractions
             .iter()
             .map(|entry| json!({"name":entry["name"],"pages":[]}))
             .collect();
+        let extractor = Extractor::new(&extended, &extractions)?;
         Ok(Self {
             searches,
             extractions,
+            extractor,
             results: json!({"searches":search_results,"extractions":extract_results}),
         })
     }
     pub fn empty(&self) -> bool {
-        self.searches.is_empty() && self.extractions.is_empty()
+        self.searches.is_empty() && self.extractions.is_empty() && self.extractor.empty()
     }
     pub fn results(&self) -> Value {
         self.results.clone()
     }
+
+    pub(crate) fn run_page_with_extractions(&mut self, context: &Context) -> Option<Value> {
+        self.run_searches(context);
+        let mut observations = self.extractor.run_page(context);
+        self.run_legacy(context, Some(&mut observations));
+        (!observations.is_empty()).then_some(Value::Array(observations))
+    }
+
+    pub(crate) fn unavailable_extractions(&self) -> Option<Value> {
+        self.extractor.unavailable()
+    }
+
+    pub(crate) fn copy_extractions(&mut self, observations: &Value) -> Value {
+        self.extractor.copy_observations(observations)
+    }
+
     pub fn run_page(&mut self, context: &Context) {
+        self.run_searches(context);
+        self.run_legacy(context, None);
+    }
+
+    fn run_searches(&mut self, context: &Context) {
         for (index, search) in self.searches.iter().enumerate() {
             let scope = js_string(&search["scope"]);
             let scoped = if js_truthy(&search["scope"]) {
@@ -915,33 +1028,53 @@ impl CustomRunner {
                 listed_page(result, "stoppedPages", context.url.as_str());
             }
         }
+    }
+
+    fn run_legacy(&mut self, context: &Context, mut observations: Option<&mut Vec<Value>>) {
         for (index, spec) in self.extractions.iter().enumerate() {
-            let Ok(elements) = select_custom(context, spec["selector"].as_str().unwrap_or(""))
-            else {
-                continue;
-            };
             let multiple = js_truthy(&spec["multiple"]);
-            let values: Vec<_> = elements
-                .into_iter()
-                .take(if multiple { usize::MAX } else { 1 })
-                .map(|element| {
-                    let raw = if let Some(attribute) = spec["attribute"]
-                        .as_str()
-                        .filter(|attribute| !attribute.is_empty())
-                    {
-                        element.value().attr(attribute).unwrap_or("").to_owned()
-                    } else {
-                        element.text().collect::<String>()
+            let mut retained = observations
+                .as_ref()
+                .and_then(|_| self.extractor.legacy_values(index, multiple));
+            let elements =
+                select_custom(&context.document, spec["selector"].as_str().unwrap_or(""));
+            let failed = elements.is_err();
+            let attribute = spec["attribute"].as_str().filter(|name| !name.is_empty());
+            let mut values = Vec::new();
+            for element in
+                elements
+                    .unwrap_or_default()
+                    .into_iter()
+                    .take(if multiple { usize::MAX } else { 1 })
+            {
+                let cleaned = if let Some(attribute) = attribute {
+                    let Some(raw) = element.value().attr(attribute) else {
+                        continue;
                     };
-                    clean_value(&raw)
-                })
-                .filter(|value| !value.is_empty())
-                .collect();
+                    clean_value(raw)
+                } else {
+                    clean_value(&element.text().collect::<String>())
+                };
+                if let Some(retained) = retained.as_mut().filter(|retained| !retained.finished()) {
+                    retained.store(cleaned.clone());
+                }
+                if !cleaned.is_empty() {
+                    values.push(cleaned);
+                }
+            }
             if !values.is_empty() {
                 self.results["extractions"][index]["pages"]
                     .as_array_mut()
                     .unwrap()
                     .push(json!({"url":context.url.as_str(),"values":values}));
+            }
+            if let (Some(values), Some(observations)) = (retained, observations.as_deref_mut()) {
+                observations.extend(self.extractor.legacy_observation(
+                    index,
+                    values,
+                    !context.html.is_empty(),
+                    failed,
+                ));
             }
         }
     }
@@ -965,7 +1098,8 @@ fn found(search: &Value, context: &Context) -> Option<bool> {
         }
     };
     if search["where"] == "selector" {
-        let matches = select_custom(context, search["selector"].as_str().unwrap_or("")).ok()?;
+        let matches =
+            select_custom(&context.document, search["selector"].as_str().unwrap_or("")).ok()?;
         if !js_truthy(&search["text"]) {
             return Some(!matches.is_empty());
         }

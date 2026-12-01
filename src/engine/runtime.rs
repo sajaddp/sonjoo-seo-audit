@@ -619,6 +619,7 @@ fn analyze_contexts_with_rows(
     let rules_override = &config["rules"]["override"];
     let mut rule_coverage = RuleCoverage::new(definitions.len(), Some(active_ids.len()));
     let mut custom = crate::custom::CustomRunner::new(&config["custom"])?;
+    let mut extracted = HashMap::new();
     let mut last_category_update = None;
     for (i, page) in pages.iter().enumerate() {
         aborted(&cancel)?;
@@ -633,7 +634,9 @@ fn analyze_contexts_with_rows(
             &mut last_category_update,
             &mut progress,
         )?;
-        custom.run_page(page);
+        if let Some(fields) = custom.run_page_with_extractions(page) {
+            extracted.insert(page.url.as_str(), fields);
+        }
         let recent = rows
             .iter()
             .rev()
@@ -750,7 +753,7 @@ fn analyze_contexts_with_rows(
         result["coverage"]["notFetched"] = json!(not_fetched);
         result["coverage"]["rateLimited"] = json!(rate_limited);
         if let Some(snapshot) = crawl_snapshot.as_ref() {
-            result["extras"]["crawlIndex"] = crate::explorer::capture(
+            let mut inventory = crate::explorer::capture(
                 opts,
                 &pages,
                 &excluded_pages,
@@ -758,6 +761,31 @@ fn analyze_contexts_with_rows(
                 snapshot,
                 &result["coverage"],
             );
+            if let Some(unavailable) = custom.unavailable_extractions() {
+                let mut aliases = HashMap::new();
+                if let Some(details) = inventory["details"].as_object() {
+                    for (url, detail) in details {
+                        if extracted.contains_key(url.as_str()) {
+                            continue;
+                        }
+                        if let Some(fields) = detail["documentSourceUrl"]
+                            .as_str()
+                            .and_then(|source| extracted.get(source))
+                        {
+                            aliases.insert(url.clone(), custom.copy_extractions(fields));
+                        }
+                    }
+                }
+                if let Some(rows) = inventory["rows"].as_array_mut() {
+                    for row in rows {
+                        let fields = row["url"]
+                            .as_str()
+                            .and_then(|url| extracted.remove(url).or_else(|| aliases.remove(url)));
+                        row["customExtraction"] = fields.unwrap_or_else(|| unavailable.clone());
+                    }
+                }
+            }
+            result["extras"]["crawlIndex"] = inventory;
         }
         let filters = pages.first().map(|p| &p.url_filter_options);
         if let Some(filters) = filters {
@@ -767,6 +795,9 @@ fn analyze_contexts_with_rows(
         result["page"] = snapshot(&pages[0]);
         result["page"]["responseStatus"] = json!(pages[0].status);
         result["page"]["documentUrl"] = json!(pages[0].document_url());
+        if let Some(fields) = extracted.remove(pages[0].url.as_str()) {
+            result["page"]["customExtraction"] = fields;
+        }
         result.as_object_mut().unwrap().remove("completionState");
     }
     if let Some(external) = external_report {

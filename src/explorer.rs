@@ -2,6 +2,7 @@
 use crate::{context::Context, engine::AuditOptions};
 use anyhow::{bail, Result};
 use serde_json::{json, Map, Value};
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use unicode_segmentation::UnicodeSegmentation;
 
@@ -636,7 +637,9 @@ impl<'a> InventoryQuery<'a> {
             bail!("Search must contain at most 300 characters.");
         }
         let sort = get("sort");
-        if sort.is_some_and(|field| !columns(true).any(|column| column == field)) {
+        if sort.is_some_and(|field| {
+            field != "customExtraction" && !columns(true).any(|column| column == field)
+        }) {
             bail!("Choose a supported inventory sort column.");
         }
         let order = choice(
@@ -847,6 +850,16 @@ fn sort_key(row: &Value, field: &str) -> Option<SortKey> {
     if field == "measurement" {
         return Some(SortKey::Text(measurement(row).to_owned()));
     }
+    if field == "customExtraction" {
+        return row[field].as_array().map(|entries| {
+            SortKey::Number(
+                entries
+                    .iter()
+                    .filter(|entry| entry["status"] == "matched")
+                    .count() as f64,
+            )
+        });
+    }
     match &row[field] {
         Value::Number(number) => number.as_f64().map(SortKey::Number),
         Value::Bool(value) => Some(SortKey::Bool(*value)),
@@ -890,6 +903,50 @@ pub(crate) fn inventory_row(row: &Value) -> Value {
         fields.insert("measurement".to_owned(), json!(measurement(row)));
     }
     result
+}
+
+pub(crate) fn inventory_listing_row(row: &Value) -> Value {
+    let Some(entries) = row["customExtraction"].as_array() else {
+        return inventory_row(row);
+    };
+    let mut fields: Map<_, _> = row
+        .as_object()
+        .into_iter()
+        .flatten()
+        .filter(|(key, _)| key.as_str() != "customExtraction")
+        .map(|(key, value)| (key.clone(), value.clone()))
+        .collect();
+    let entries = entries
+        .iter()
+        .map(|entry| {
+            let values = rows(&entry["values"]);
+            let preview = values.first().and_then(Value::as_str).map(|value| {
+                let mut chars = value.chars();
+                let mut preview: String = chars.by_ref().take(150).collect();
+                if chars.next().is_some() {
+                    preview.push('…');
+                }
+                preview
+            });
+            json!({"name":entry["name"],"source":entry["source"],"status":entry["status"],
+            "preview":preview,"matches":values.len(),"truncated":entry["truncated"] == true})
+        })
+        .collect();
+    fields.insert("customExtraction".to_owned(), Value::Array(entries));
+    fields.insert("measurement".to_owned(), json!(measurement(row)));
+    Value::Object(fields)
+}
+
+pub(crate) fn extraction_entries(row: &Value) -> &[Value] {
+    rows(&row["customExtraction"])
+}
+
+pub(crate) fn extraction_text(entry: &Value) -> Cow<'_, str> {
+    match rows(&entry["values"]) {
+        [] => "".into(),
+        [value] if value.is_string() => value.as_str().unwrap_or_default().into(),
+        _ => entry["values"].to_string().into(),
+    }
 }
 
 const COLUMNS: [&str; 10] = [
@@ -944,6 +1001,23 @@ pub(crate) fn csv(
     selected: &[&Value],
     export: InventoryExport,
 ) -> Result<Vec<u8>> {
+    fn bytes(value: Cow<'_, str>) -> Cow<'_, [u8]> {
+        match value {
+            Cow::Borrowed(value) => Cow::Borrowed(value.as_bytes()),
+            Cow::Owned(value) => Cow::Owned(value.into_bytes()),
+        }
+    }
+
+    fn safe_cell(value: Cow<'_, str>) -> Cow<'_, str> {
+        if value.starts_with(['\t', '\r', '\n'])
+            || value
+                .trim_start()
+                .starts_with(['=', '+', '-', '@', '＝', '＋', '－', '＠'])
+        {
+            return format!("'{value}").into();
+        }
+        value
+    }
     fn field(value: &Value) -> String {
         let value = match value {
             Value::Null => String::new(),
@@ -955,14 +1029,7 @@ pub(crate) fn csv(
                 .join(", "),
             _ => value.to_string(),
         };
-        if value.starts_with(['\t', '\r', '\n'])
-            || value
-                .trim_start()
-                .starts_with(['=', '+', '-', '@', '＝', '＋', '－', '＠'])
-        {
-            return format!("'{value}");
-        }
-        value
+        safe_cell(value.into()).into_owned()
     }
     let mut writer = csv::Writer::from_writer(vec![]);
     if export == InventoryExport::BrokenInlinks {
@@ -986,15 +1053,85 @@ pub(crate) fn csv(
         }
     } else {
         let fields = || columns(export == InventoryExport::Inventory);
-        writer.write_record(fields())?;
+        // All URLs in an audit use the same named rules. Discover the columns
+        // outside the filtered selection, so filtered and empty exports agree.
+        let extraction_columns: Vec<_> = (export == InventoryExport::Inventory)
+            .then(|| {
+                rows(&inventory["rows"])
+                    .iter()
+                    .map(extraction_entries)
+                    .find(|entries| !entries.is_empty())
+                    .unwrap_or_default()
+            })
+            .into_iter()
+            .flatten()
+            .map(|entry| (text(entry, "name"), text(entry, "source")))
+            .collect();
+        let extraction_headers =
+            extraction_columns
+                .iter()
+                .enumerate()
+                .flat_map(|(index, (name, source))| {
+                    let label = if extraction_columns
+                        .iter()
+                        .filter(|column| **column == (*name, *source))
+                        .count()
+                        > 1
+                    {
+                        format!("Extraction: {name} [{source}] (rule {})", index + 1)
+                    } else {
+                        format!("Extraction: {name} [{source}]")
+                    };
+                    ["status", "values", "limited"]
+                        .map(|field| Cow::Owned(format!("{label} {field}")))
+                });
+        writer.write_record(
+            fields()
+                .map(Cow::Borrowed)
+                .chain(extraction_headers)
+                .map(bytes),
+        )?;
         for row in selected {
-            writer.write_record(fields().map(|key| {
+            let base_fields = fields().map(|key| {
                 if key == "measurement" {
                     field(&json!(measurement(row)))
                 } else {
                     field(&row[key])
                 }
-            }))?;
+            });
+            let entries = extraction_entries(row);
+            let extraction_fields =
+                extraction_columns
+                    .iter()
+                    .enumerate()
+                    .flat_map(|(index, (name, source))| {
+                        let entry = entries
+                            .get(index)
+                            .filter(|entry| entry["name"] == *name && entry["source"] == *source);
+                        let Some(entry) = entry else {
+                            return [
+                                Cow::Borrowed("unavailable"),
+                                Cow::Borrowed(""),
+                                Cow::Borrowed(""),
+                            ];
+                        };
+                        [
+                            safe_cell(text(entry, "status").into()),
+                            safe_cell(extraction_text(entry)),
+                            (if entry["truncated"] == true {
+                                "yes"
+                            } else {
+                                ""
+                            })
+                            .into(),
+                        ]
+                    });
+            writer.write_record(
+                base_fields
+                    .map(Cow::Owned)
+                    .chain(extraction_fields)
+                    .map(bytes),
+            )?;
         }
     }
     Ok(writer.into_inner()?)
@@ -1238,6 +1375,55 @@ mod tests {
         assert_eq!(urls, ["https://example.com/b", "https://example.com/a"]);
         assert_eq!(invalid[0]["row"], 4);
         assert_eq!(invalid[0]["value"], "https://example.com/");
+    }
+
+    #[test]
+    fn custom_extraction_inventory_preview_is_bounded_and_csv_keeps_recorded_outcomes() {
+        let url = "https://example.test/a";
+        let long = "界".repeat(220);
+        let row = json!({"url":url,"customExtraction":[
+            {"name":"Offer","source":"original","status":"matched","values":["=SUM(1,2)"]},
+            {"name":"Labels","source":"original","status":"matched","values":[long,"next\nline"],"truncated":true},
+            {"name":"Rendered title","source":"rendered","status":"unavailable","values":[]},
+        ]});
+        let inventory = json!({"rows":[row]});
+        let row = &inventory["rows"][0];
+        let overview = inventory_listing_row(row);
+        assert_eq!(
+            overview["customExtraction"][1]["preview"],
+            format!("{}…", "界".repeat(150))
+        );
+        assert_eq!(overview["customExtraction"][1]["matches"], 2);
+        assert!(overview["customExtraction"][1]["values"].is_null());
+        assert_eq!(
+            page(&inventory, url).unwrap()["row"]["customExtraction"],
+            row["customExtraction"]
+        );
+
+        let bytes = csv(&inventory, &[row], InventoryExport::Inventory).unwrap();
+        let mut reader = csv::Reader::from_reader(bytes.as_slice());
+        let header = reader.headers().unwrap().clone();
+        let record = reader.records().next().unwrap().unwrap();
+        let column =
+            |name| record[header.iter().position(|field| field == name).unwrap()].to_owned();
+        assert_eq!(column("Extraction: Offer [original] values"), "'=SUM(1,2)");
+        assert_eq!(column("Extraction: Labels [original] limited"), "yes");
+        let values: Value =
+            serde_json::from_str(&column("Extraction: Labels [original] values")).unwrap();
+        assert_eq!(values, row["customExtraction"][1]["values"]);
+        assert_eq!(
+            column("Extraction: Rendered title [rendered] status"),
+            "unavailable"
+        );
+        assert_eq!(
+            csv(&inventory, &[], InventoryExport::Inventory).unwrap(),
+            bytes.split_inclusive(|&byte| byte == b'\n').next().unwrap(),
+        );
+        assert!(
+            !String::from_utf8(csv(&inventory, &[row], InventoryExport::Urls).unwrap())
+                .unwrap()
+                .contains("Extraction")
+        );
     }
 
     #[test]

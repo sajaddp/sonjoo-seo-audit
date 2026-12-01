@@ -1,5 +1,6 @@
 import { api, el, emptyState, formatDate, getInfo, pageHeader, reportHref, safeAddress, siteArchitectureHref, urlDetailHref, urlDetailRoute } from './core.js';
 import { fixValidationAction, renderFixValidation } from './validation.js';
+import { extractionEvidence } from './extraction-results.js';
 
 const statusLabels = {
   fail: 'Failed',
@@ -385,6 +386,9 @@ function reportSummary(host, context, entries, fixes) {
   ], 'report-small-facts');
   host.append(overview, body);
   if (setup.childElementCount) host.append(disclosure('Audit setup', setup));
+  if (result.page?.customExtraction?.length) {
+    host.append(disclosure('Custom extraction', extractionEvidence(result.page.customExtraction)));
+  }
   const answer = answerBlock(result.extras?.aeo);
   if (answer) host.append(answer);
   if (!context.retained && scope !== 'list' && context.id && !result.extras?.fixValidation) host.append(scheduleControl(context));

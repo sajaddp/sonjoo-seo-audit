@@ -1,4 +1,5 @@
 import { el, icon, safeAddress, siteArchitectureHref, table } from './core.js';
+import { extractionEvidence } from './extraction-results.js';
 import { fixValidationAction } from './validation.js';
 
 const counts = new Intl.NumberFormat();
@@ -360,6 +361,7 @@ export function renderUrlDetail(host, payload, options = {}) {
     ['Discovery measurement', measurementLabel?.(row.measurement) ?? row.measurement],
   ], 'url-detail-summary');
   const external = evidence?.externalLinks;
+  const extractions = list(row.customExtraction);
   const recheck = options.context && payload.findings?.total > 0
     && fixValidationAction(options.context, { url: row.url }, 'Re-audit this URL');
   const markupState = row.measurement && row.measurement !== 'measured' && row.h1Count == null ? 'unmeasured' : 'unavailable';
@@ -374,6 +376,7 @@ export function renderUrlDetail(host, payload, options = {}) {
     ], 'url-detail-facts-bordered')),
     disclosure('Headings', () => headingEvidence(row, evidence?.headings ?? { state: markupState }), { size: evidence?.headings?.total }),
     disclosure('Structured data', () => schemaEvidence(evidence?.structuredData, markupState)),
+    extractions.length && disclosure('Custom extraction', () => extractionEvidence(extractions), { size: extractions.length }),
     el('div', { id: 'crawl-url-links', class: 'url-detail-sections' },
       linkSection('inlinks', observation(payload.inlinks), options),
       linkSection('outlinks', observation(payload.outlinks), { ...options, distinctOutlinks: row.internalOutlinkCount }),

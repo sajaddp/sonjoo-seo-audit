@@ -161,6 +161,8 @@ button.investigation-filter-tag:not(.icon-button) {
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
 }
+
+.inventory-extraction { display: grid; gap: .2rem; }
 .inventory-table button.inventory-sort:not(.icon-button) {
   justify-content: flex-start;
   width: 100%;
@@ -532,6 +534,9 @@ button.investigation-filter-tag:not(.icon-button) {
   background: var(--subtle);
   font: .78rem/1.5 var(--mono);
 }
+
+.url-detail-extraction-value { white-space: pre-wrap; overflow-wrap: anywhere; }
+.url-detail-extraction-values { margin-block: 0; padding-inline-start: 1.25rem; }
 .url-detail-disclosure-body { min-width: 0; padding: 11px 12px; }
 .url-detail .table-scroll { position: relative; max-width: 100%; }
 .url-detail .table-scroll :is(th, td) { min-width: 0; overflow-wrap: anywhere; }

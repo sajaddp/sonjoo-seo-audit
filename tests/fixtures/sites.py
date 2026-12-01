@@ -55,6 +55,7 @@ class FixtureServer(ThreadingHTTPServer):
         self.llms_requests = 0
         self.detail_requests = 0
         self.architecture_requests = 0
+        self.extraction_requests = 0
         self.validation_phase = 'original'
         self.validation_requests = {}
         self.request_lock = Lock()
@@ -113,6 +114,35 @@ def discovery_response(path, origin):
             f'<body><main><h1>{escape(path)}</h1><p>{COPY}</p></main></body></html>'
         )
     return None
+
+
+def extraction_response(path):
+    root = '/custom-extraction'
+    if path == f'{root}/render.js':
+        return 200, 'text/javascript; charset=utf-8', '''
+            const stock = document.createElement('span');
+            stock.id = 'rendered-stock';
+            stock.textContent = 'Available after rendering';
+            document.querySelector('main').append(stock);
+        '''
+    if path == root:
+        title, products = 'Extraction catalog', [('X-101', 'Oak chair'), ('X-202', 'Linen sofa')]
+        links = f'<a href="{root}/alternate">Other collection</a>'
+    elif path == f'{root}/alternate':
+        title, products = 'Other collection', [('X-303', 'Glass lamp')]
+        links = f'<a href="{root}">Extraction catalog</a>'
+    else:
+        return 404, 'text/plain; charset=utf-8', 'Unknown extraction fixture'
+    articles = ''.join(
+        f'<article data-product="{code}"><h2 class="product-name">{name}</h2><p>SKU: {code}</p></article>'
+        for code, name in products
+    )
+    return 200, 'text/html; charset=utf-8', f'''<!doctype html>
+        <html lang="en"><head><meta charset="utf-8"><title>{title}</title></head>
+        <body><main><h1>{title}</h1>{articles}<p class="sheet-text">=2+2</p>
+        <p class="short-name">Edited selection</p>
+        <p class="product-markup"><strong>Sample &amp; proof</strong></p>{links}</main>
+        <script src="{root}/render.js"></script></body></html>'''
 
 
 def inventory_response(path, origin):
@@ -312,6 +342,14 @@ class Handler(BaseHTTPRequestHandler):
             with self.server.request_lock:
                 self.server.architecture_requests += 1
             status, extra, body = architecture_response(path, f'http://127.0.0.1:{self.server.server_port}')
+        elif path == '/_fixture/extraction-requests':
+            content_type = 'text/plain'
+            with self.server.request_lock:
+                body = str(self.server.extraction_requests)
+        elif path == '/custom-extraction' or path.startswith('/custom-extraction/'):
+            with self.server.request_lock:
+                self.server.extraction_requests += 1
+            status, content_type, body = extraction_response(path)
         elif path == '/_fixture/fix-validation/requests':
             content_type = 'application/json'
             with self.server.request_lock:

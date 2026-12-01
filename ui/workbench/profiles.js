@@ -1,4 +1,5 @@
 import { api, el, getInfo } from './core.js';
+import { extractionProfile } from './extraction-profile.js';
 
 const endpoint = '/api/profiles';
 const json = { 'Content-Type': 'application/json' };
@@ -141,7 +142,8 @@ function profileEditor(site, profile, onSave, onCancel) {
   const pause = numeric(0, 60000, crawler.per_host_delay_ms);
   const agent = el('input', { type: 'text', value: crawler.user_agent ?? '' });
   const ruleFields = auditConfigurationFields(config, current.categories);
-  const status = el('p', { class: 'profile-error', role: 'alert' });
+  const extraction = extractionProfile(config.custom?.extract);
+  const status = el('p', { class: 'profile-error', role: 'alert', tabindex: '-1' });
   const submit = el('button', { type: 'submit', class: 'button primary' }, 'Save profile');
   const title = el('h3', { tabindex: '-1' }, profile ? 'Edit crawl profile' : 'New crawl profile');
   const form = el('form', { class: 'profile-editor' }, title,
@@ -153,7 +155,7 @@ function profileEditor(site, profile, onSave, onCancel) {
         field('Crawl time limit (seconds)', duration), field('Concurrent requests per host', perHost),
         field('Wait between requests to a host (milliseconds)', pause), field('User agent', agent)),
       el('div', { class: 'profile-toggles' }, save.label, staging.label, external.label)),
-    ...ruleFields.sections,
+    ...ruleFields.sections, extraction.element,
     status, el('div', { class: 'row profile-actions' }, submit, action('Cancel', onCancel)));
 
   function sync() {
@@ -207,6 +209,12 @@ function profileEditor(site, profile, onSave, onCancel) {
     }
     if (agent.value.trim()) nextCrawler.user_agent = agent.value.trim();
     else delete nextCrawler.user_agent;
+    const extractionRules = extraction.rules();
+    const nextConfig = { ...config, crawler: nextCrawler, rules: nextRules,
+      external_links: { ...config.external_links, enabled: external.input.checked } };
+    if (extractionRules.length || Array.isArray(config.custom?.extract)) {
+      nextConfig.custom = { ...config.custom, extract: extractionRules };
+    }
     submit.disabled = true;
     submit.textContent = 'Saving…';
     try {
@@ -214,12 +222,12 @@ function profileEditor(site, profile, onSave, onCancel) {
         method: profile ? 'PATCH' : 'POST',
         headers: json,
         body: JSON.stringify({ url, name: name.value.trim(), isDefault: preferred.input.checked, options: nextOptions,
-          config: { ...config, crawler: nextCrawler, rules: nextRules, external_links: { ...config.external_links, enabled: external.input.checked } } }),
+          config: nextConfig }),
       });
       await onSave(saved?.profile ?? saved);
     } catch (error) {
       status.textContent = error.message;
-      submit.focus();
+      status.focus();
     } finally {
       submit.disabled = false;
       submit.textContent = 'Save profile';
@@ -248,13 +256,16 @@ export function renderCrawlProfiles(initialUrl = '') {
     const label = el('h3', { tabindex: '-1' }, new URL(site).origin);
     const rows = profiles.map((profile) => {
       const scope = { list: 'URL list', single: 'Single page', crawl: 'Website crawl' }[profileScope(profile.options)];
+      const count = profile.config?.custom?.extract?.length ?? 0;
+      const collection = profileRendering(profile.options) ? 'Chromium' : 'HTTP responses';
       const editButton = action('Edit', () => edit(profile));
       editButton.setAttribute('aria-label', `Edit ${profile.name}`);
       const use = el('a', { class: 'button', href: '/run?' + new URLSearchParams({ url: profile.url, profileId: profile.id }),
         'aria-label': `Use profile ${profile.name} for a new audit` }, 'Use profile');
       return el('li', { class: 'profile-list-row' }, el('div', {}, el('strong', {}, profile.name),
         profile.isDefault && el('span', { class: 'pill ok profile-default' }, 'Site default'),
-        el('p', { class: 'muted' }, `${scope} · ${profileRendering(profile.options) ? 'Chromium' : 'HTTP responses'}`)),
+        el('p', { class: 'muted' }, [scope, collection, count && `${count} extraction ${count === 1 ? 'rule' : 'rules'}`]
+          .filter(Boolean).join(' · '))),
       el('div', { class: 'row profile-actions' }, editButton, use));
     });
     content.replaceChildren(el('div', { class: 'profile-list-head' }, label, create),

@@ -391,6 +391,13 @@ def main():
                     check=True, timeout=180,
                 )
                 checks.append('Browser site architecture: recorded links and depth, URL discovery filters, evidence navigation, keyboard, mobile, and a bounded 10,000-URL graph')
+                subprocess.run(
+                    ['node', 'tests/browser/extraction.mjs'], cwd=ROOT,
+                    env=dict(pw_env, EXTRACTION_PYTHON=sys.executable,
+                             EXTRACTION_ARTIFACTS=str((args.output / 'custom-extraction').resolve())),
+                    check=True, timeout=180,
+                )
+                checks.append('Browser custom extraction: profile editing and reuse, local preview, fetched and rendered sources, per-URL evidence, CSV/XLSX/JSON, keyboard and mobile')
             report={'ok':True,'checks':checks};(args.output/'workflows.json').write_text(json.dumps(report,indent=2)+'\n');print(json.dumps(report),flush=True)
         finally:
             for p in reversed(processes):
