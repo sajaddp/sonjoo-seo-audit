@@ -64,8 +64,17 @@ pub(crate) fn rule_definitions() -> &'static [RuleDefinition] {
                     .strip_prefix(category)
                     .and_then(|key| key.strip_prefix('-'))
                     .unwrap_or(id);
-                let name = readable_key(key);
-                let description = format!("Measure {} for the audited page.", name.to_lowercase());
+                let (name, description) = if id == "schema-present" {
+                    (
+                        "Structured data presence".to_owned(),
+                        "Check whether the page includes JSON-LD, Microdata, or RDFa.".to_owned(),
+                    )
+                } else {
+                    let name = readable_key(key);
+                    let description =
+                        format!("Measure {} for the audited page.", name.to_lowercase());
+                    (name, description)
+                };
                 let options =
                     options
                         .get(id)

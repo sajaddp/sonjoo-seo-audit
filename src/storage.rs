@@ -1821,4 +1821,26 @@ mod tests {
             .iter()
             .all(|row| row["delta"].is_null()));
     }
+
+    #[test]
+    fn dashboard_refreshes_structured_data_guidance_in_legacy_aggregated_reports() {
+        let url = "https://example.com/";
+        let mut result = audit_for(Vec::new());
+        let mut row = result_for("fail", "No structured data found on the page", url);
+        row["ruleId"] = json!("schema-present");
+        result["categoryResults"] = json!([engine::category_result("schema", vec![row])]);
+        result["coverage"]["detail"] = json!("aggregated");
+        result["reportSummary"] = json!({"fixQueue":[{
+            "ruleId":"schema-present", "ruleName":"Present", "status":"fail",
+            "estimatedPoints":4, "affectedUrls":3,
+            "recommendation":"Resolve the condition described in the evidence and rerun the Present check."
+        }]});
+
+        let result = detail(result, json!({}));
+        let fix = &result["result"]["reportSummary"]["fixQueue"][0];
+        assert_eq!(fix["ruleName"], "Structured data presence");
+        assert_eq!(fix["recommendation"], crate::reports::fix("schema-present"));
+        assert_eq!(fix["estimatedPoints"], 4);
+        assert_eq!(fix["affectedUrls"], 3);
+    }
 }

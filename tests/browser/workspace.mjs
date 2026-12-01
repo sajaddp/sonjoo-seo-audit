@@ -142,6 +142,9 @@ try {
   }
   await tab('Fix queue').click();
   await page.waitForURL(/#fix-queue$/);
+  await main.locator('#fix-queue a[href="#fix-schema-present"]').click();
+  await main.getByRole('heading', { name: 'Structured data presence', exact: true }).waitFor();
+  await main.getByText('Add JSON-LD to each affected page', { exact: false }).waitFor();
   await main.getByRole('button', { name: 'Copy developer brief' }).waitFor();
   await main.getByRole('button', { name: 'Copy developer brief' }).click();
   const copy = main.getByRole('button', { name: 'Copy developer brief', disabled: false });
