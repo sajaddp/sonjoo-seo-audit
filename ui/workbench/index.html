@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{title}} · Sonjoo</title>
+  <link rel="icon" href="/workbench/sonjoo-whiteboard.png" type="image/png" sizes="160x160">
+  <script src="/workbench/appearance.js"></script>
+  <link rel="stylesheet" href="/workbench/base.css">
+  <link rel="stylesheet" href="/workbench/home.css">
+  <link rel="stylesheet" href="/workbench/run.css">
+  <link rel="stylesheet" href="/workbench/library.css">
+  <link rel="stylesheet" href="/workbench/report.css">
+  <link rel="stylesheet" href="/workbench/investigate.css">
+  <script type="module" src="/workbench/app.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#route-content">Skip to content</a>
+  <div class="workbench">
+    <aside class="sidebar" id="sidebar" tabindex="-1" aria-label="Workspace navigation">
+      <a class="wordmark" href="/" aria-label="Sonjoo workspace"><span class="brand-mark"><img src="/workbench/sonjoo-whiteboard.png" alt="" width="34" height="34"></span><span>Sonjoo</span></a>
+      <button type="button" class="sidebar-close icon-button" aria-label="Close navigation" data-icon="close" hidden></button>
+      <a class="button primary sidebar-new" href="/run"><span data-icon="plus" aria-hidden="true"></span>New audit</a>
+      <nav class="sidebar-nav" aria-label="Main navigation">
+        <a href="/"><span data-icon="overview" aria-hidden="true"></span>Overview</a>
+        <a href="/sites"><span data-icon="sites" aria-hidden="true"></span>Sites</a>
+        <a href="/history"><span data-icon="reports" aria-hidden="true"></span>Reports</a>
+        <a href="/schedules"><span data-icon="schedule" aria-hidden="true"></span>Schedules</a>
+        <a href="/activity"><span data-icon="activity" aria-hidden="true"></span>Activity</a>
+        <a href="/settings"><span data-icon="settings" aria-hidden="true"></span>Settings</a>
+      </nav>
+      <nav class="sidebar-meta" aria-label="Resources">
+        <a href="https://sajaddehshiri.ir/sonjoo-seo-audit/"><span data-icon="book" aria-hidden="true"></span>Documentation</a>
+        <a href="https://github.com/sajaddp/sonjoo-seo-audit"><span data-icon="code" aria-hidden="true"></span>GitHub</a>
+        <a href="/donate"><span data-icon="heart" aria-hidden="true"></span>Support Sonjoo</a>
+      </nav>
+      <div class="sidebar-foot" id="app-version" hidden></div>
+    </aside>
+    <div class="nav-shade" aria-hidden="true" hidden></div>
+    <div class="workarea">
+      <header class="topline">
+        <button type="button" class="menu-button icon-button" aria-label="Open navigation" aria-controls="sidebar" aria-expanded="false" data-icon="menu" hidden></button>
+        <a class="mobile-wordmark" href="/" aria-label="Sonjoo workspace"><span class="brand-mark"><img src="/workbench/sonjoo-whiteboard.png" alt="" width="28" height="28"></span><span>Sonjoo</span></a>
+        <div class="topline-path"><span>Workspace</span><span aria-hidden="true">/</span><strong id="topline-route">{{title}}</strong></div>
+        <div class="topline-tools">
+          <a class="topline-live" href="/activity" hidden><span class="local-dot" aria-hidden="true"></span><span id="topline-live-label">Audit running</span></a>
+          <details class="appearance" hidden>
+            <summary class="icon-button" aria-label="Color theme: System" data-icon="system"></summary>
+            <fieldset>
+              <legend class="sr-only">Color theme</legend>
+              <label><input type="radio" name="color-theme" value="system" checked><span data-icon="system" aria-hidden="true"></span>System</label>
+              <label><input type="radio" name="color-theme" value="light"><span data-icon="sun" aria-hidden="true"></span>Light</label>
+              <label><input type="radio" name="color-theme" value="dark"><span data-icon="moon" aria-hidden="true"></span>Dark</label>
+            </fieldset>
+          </details>
+        </div>
+      </header>
+      <main class="route-content" id="route-content" tabindex="-1">{{content}}</main>
+      <noscript><p class="noscript">Enable JavaScript to use the dashboard, or run an audit from the Sonjoo command line.</p></noscript>
+      <footer class="workbench-footer"><a href="https://sajaddehshiri.ir/">Created by Sajad Dehshiri</a><a href="/license">MIT License</a></footer>
+    </div>
+  </div>
+</body>
+</html>

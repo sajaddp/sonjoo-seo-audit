@@ -26,6 +26,7 @@ Path parameters begin with `:`. Substitute a URL-encoded value when making a req
 | `GET` | `/api/audits` | List saved audits, newest first. Supports `domain`, `status`, `limit`, and `offset`. |
 | `GET` | `/api/audits/:id` | Read a saved audit by `auditId`. Findings are aggregated per rule. |
 | `DELETE` | `/api/audits/:id` | Delete a saved audit and its stored report. Returns `204`. |
+| `POST` | `/api/database/clear` | Clear all saved audits, comparisons, crawl schedules, and the retained report. Send `{"confirm":true}` as JSON. Returns `204` on success or `409` while an audit is running. |
 | `GET` | `/api/audits/:id/rules/:ruleId/pages` | Page through per-URL evidence for one rule on a saved audit. |
 | `GET` | `/api/audits/:id/export` | Download the saved report. Accepts `format=html\|markdown\|json\|llm`. |
 | `GET` | `/api/audits/:id/crawl` | Browse a saved crawl's URLs, export CSV, or compare saved crawls. |

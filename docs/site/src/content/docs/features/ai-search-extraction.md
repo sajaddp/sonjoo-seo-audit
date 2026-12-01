@@ -26,7 +26,7 @@ These checks read directives and probe for files or responses. They do not imper
 
 ## Local answer passage check
 
-Enter a **Visitor question** in the dashboard's **Local answer check (AEO)** panel, pass `--question` in the CLI, or send `question` to [the local HTTP API](../../api/reference/#start-request-options). The question must be 1–500 characters. To reproduce the example below, start the [local fixture](../../start/first-audit/#read-the-title-finding).
+Enter a question under **Local answer check** in the dashboard, pass `--question` in the CLI, or send `question` to [the local HTTP API](../../api/reference/#start-request-options). The question must be 1–500 characters. To reproduce the example below, start the [local fixture](../../start/first-audit/#read-the-title-finding).
 
 ~~~sh
 sonjoo audit 'http://127.0.0.1:18765/answers' \

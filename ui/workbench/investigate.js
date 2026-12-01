@@ -1,0 +1,776 @@
+import { api, el, formatDate, icon, reportHref, safeAddress, table } from './core.js';
+
+const indexabilityNames = {
+  indexable: 'Indexable',
+  noindex: 'Noindex',
+  'robots-blocked': 'Blocked by robots.txt',
+  'canonical-elsewhere': 'Canonical elsewhere',
+  redirect: 'Redirect',
+  'http-status': 'HTTP status',
+  'non-html': 'Non-HTML or empty',
+  'not-fetched': 'Not fetched',
+};
+
+const discoveryNames = {
+  entry: 'Starting URL',
+  link: 'Internal link',
+  sitemap: 'Sitemap',
+  import: 'URL list',
+  redirect: 'Redirect',
+  canonical: 'Canonical declaration',
+};
+
+const ruleOutcomes = {
+  pass: ['Passed', 'ok'],
+  warn: ['Warning', 'warning'],
+  fail: ['Failed', 'danger'],
+  'not-measured': ['Not measured', ''],
+};
+
+const crawlFields = {
+  status: 'HTTP status',
+  finalStatus: 'Final HTTP status',
+  finalUrl: 'Final URL',
+  canonical: 'Canonical',
+  indexability: 'Indexability',
+};
+
+const pageSize = 25;
+const archivePageSize = 100;
+const countFormat = new Intl.NumberFormat();
+const items = (value) => Array.isArray(value) ? value : [];
+const quantity = (value) => Number.isFinite(value) ? countFormat.format(value) : '—';
+const crawlAddress = (url) => '#crawl-url=' + encodeURIComponent(url);
+
+function heading(title, description) {
+  return el('header', { class: 'report-section-heading investigation-heading' },
+    el('h2', { tabindex: '-1' }, title), description && el('p', {}, description));
+}
+
+function statusPill(value, tone) {
+  return el('span', { class: `pill ${tone ?? ''}` }, value);
+}
+
+function button(text, action, attrs = {}) {
+  return el('button', { type: 'button', onclick: action, ...attrs }, text);
+}
+
+function address(value) {
+  if (!value) return '—';
+  const href = safeAddress(value);
+  return href
+    ? el('a', { class: 'investigation-address', href, target: '_blank', rel: 'noopener noreferrer' }, value)
+    : el('span', { class: 'investigation-address' }, value);
+}
+
+function focusItem(item) {
+  if (!item || !item.isConnected || item.closest('[hidden]')) return;
+  item.focus({ preventScroll: true });
+  item.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+}
+
+function updateFocus(previous, next) {
+  if ([document.body, previous].includes(document.activeElement)) focusItem(next);
+}
+
+function display(value) {
+  if (value == null || value === '') return '—';
+  if (typeof value !== 'object') return String(value);
+  if (Array.isArray(value)) return value.join(', ') || '—';
+  return JSON.stringify(value);
+}
+
+function signedChange(value) {
+  if (!Number.isFinite(value)) return '—';
+  const tone = value > 0 ? 'ok' : value < 0 ? 'danger' : '';
+  const sign = value > 0 ? '+' : value < 0 ? '−' : '';
+  return statusPill(sign + quantity(Math.abs(value)), tone);
+}
+
+function definitionList(values, className = '') {
+  return el('dl', { class: className }, values.map(([label, value]) => el('div', {},
+    el('dt', {}, label), el('dd', {}, value ?? '—'))));
+}
+
+function options(choices) {
+  return choices.map(([value, name]) => el('option', { value }, name));
+}
+
+function field(label, control) {
+  return el('div', { class: 'field investigation-field' }, el('label', { for: control.id }, label), control);
+}
+
+function disclosure(title, content, { id, open = false, size } = {}) {
+  const lazy = typeof content === 'function';
+  const body = el('div', { class: 'investigation-disclosure-body' }, lazy ? null : content);
+  const details = el('details', { id, open, class: 'investigation-disclosure' },
+    el('summary', {}, el('span', {}, title),
+      size != null && el('span', { class: 'investigation-count' }, quantity(size)),
+      icon('chevronDown', 15)), body);
+  if (lazy && open) body.append(content());
+  if (lazy && !open) {
+    function mount() {
+      if (!details.open) return;
+      body.append(content());
+      details.removeEventListener('toggle', mount);
+    }
+    details.addEventListener('toggle', mount);
+  }
+  return details;
+}
+
+function pagedTable(labels, values, row, label) {
+  if (!values.length) return el('p', { class: 'investigation-empty muted' }, 'No entries recorded.');
+  const wrap = table(labels, [], { label });
+  const body = wrap.querySelector('tbody');
+  const more = button('Show more', appendRows);
+  let offset = 0;
+  function appendRows() {
+    const batch = values.slice(offset, offset + 50);
+    const next = table(labels, batch.map(row)).querySelector('tbody');
+    const first = next.firstElementChild;
+    body.append(...next.children);
+    offset += batch.length;
+    more.hidden = offset >= values.length;
+    if (document.activeElement === more && first) {
+      first.tabIndex = -1;
+      focusItem(first);
+    }
+    if (!more.hidden) more.textContent = `Show more (${quantity(values.length - offset)} remaining)`;
+  }
+  appendRows();
+  return el('div', { class: 'investigation-paged-table' }, wrap, more);
+}
+
+function httpStatus(row) {
+  if (row.status == null && row.finalStatus == null) return statusPill('Not fetched');
+  const code = row.status ?? row.finalStatus;
+  const status = row.finalStatus ?? code;
+  const value = status === code ? String(code) : `${code} → ${status}`;
+  const tone = status >= 400 ? 'danger' : code >= 300 ? 'warning' : 'ok';
+  const pill = statusPill(value, tone);
+  if (status !== code) pill.title = `Initial HTTP ${code}, final HTTP ${status}`;
+  return pill;
+}
+
+function indexability(row) {
+  return el('span', { class: 'investigation-indexability', dataset: { kind: row.indexability ?? '' } },
+    indexabilityNames[row.indexability] ?? row.indexability ?? 'Unknown');
+}
+
+function discovery(row) {
+  return items(row.sources).map((source) => discoveryNames[source] ?? source).join(', ');
+}
+
+function inventoryUrl(url) {
+  return el('a', { class: 'investigation-url-link investigation-address', href: crawlAddress(url),
+    dataset: { crawlUrl: url } }, url);
+}
+
+function renderUrlDetail(host, detail, coverage) {
+  const { row } = detail;
+  const notices = [
+    row.orphanCandidate && el('p', { class: 'investigation-notice' },
+      'Orphan candidate. No inlinks were recorded from the checked pages.',
+      Number.isFinite(coverage?.measured) ? ` Pages checked: ${quantity(coverage.measured)}.` : ''),
+    row.error && el('p', { class: 'investigation-notice investigation-problem' }, 'Fetch error: ', row.error),
+  ].filter(Boolean);
+  host.replaceChildren(
+    el('div', { class: 'investigation-inspector-head' },
+      el('h3', { id: 'crawl-url-title', tabindex: '-1' }, row.url), httpStatus(row), indexability(row)),
+    ...notices,
+    definitionList([
+      ['Final URL', address(row.finalUrl)],
+      ['Canonical', address(row.canonical)],
+      ['Discovery source', discovery(row) || '—'],
+      ['Crawl depth', row.depth],
+      ['Inlinking pages', row.inlinkCount],
+    ], 'investigation-url-facts'),
+  );
+  const links = el('div', { id: 'crawl-url-links', class: 'investigation-findings' });
+  for (const [label, rows] of [['Internal inlinks', items(detail.inlinks)], ['Internal outlinks', items(detail.outlinks)]]) {
+    const grid = () => pagedTable(['Source URL', 'Target URL', 'Anchor text', 'Type'], rows, (link) => [
+      address(link.sourceUrl), address(link.targetUrl), link.anchor || '—', link.linkType,
+    ], label);
+    links.append(disclosure(label, grid, { size: rows.length, open: Boolean(rows.length) }));
+  }
+  host.append(links);
+  return host.querySelector('#crawl-url-title');
+}
+
+export async function renderInventory(host, context) {
+  const endpoint = context.base + '/crawl';
+  const section = el('div', { class: 'investigation-crawl' });
+  const roster = el('div', { id: 'crawl-list-view', class: 'investigation-stack' });
+  const dimensions = el('div', { class: 'investigation-scope', hidden: true });
+  const source = el('select', { name: 'source', id: 'crawl-source' }, options([['', 'All sources']]));
+  const index = el('select', { name: 'indexability', id: 'crawl-indexability' },
+    options([['', 'All outcomes'], ...Object.entries(indexabilityNames)]));
+  const status = el('input', { id: 'crawl-http-status', name: 'status', type: 'text', inputmode: 'numeric',
+    pattern: '[1-5][0-9]{2}', placeholder: 'e.g. 404' });
+  const path = el('input', { id: 'crawl-path', name: 'path', type: 'search', placeholder: 'e.g. /products' });
+  const canonical = el('input', { id: 'crawl-canonical', name: 'canonical', type: 'search', placeholder: 'e.g. example.com' });
+  const orphan = el('input', { name: 'orphans', type: 'checkbox', value: 'true' });
+  const orphanLabel = el('label', { class: 'investigation-checkbox' }, orphan, 'Orphan candidates only');
+  const activeFilters = el('ul', { class: 'investigation-filter-tags', id: 'crawl-active-filters', 'aria-label': 'Active filters', hidden: true });
+  const form = el('form', { class: 'investigation-filter-form', id: 'crawl-filters' },
+    el('div', { class: 'investigation-filter-fields' }, field('Path contains', path), field('HTTP status', status),
+      field('Indexability', index), field('Discovery source', source), field('Canonical contains', canonical), orphanLabel),
+    el('div', { class: 'investigation-filter-actions' },
+      el('button', { type: 'reset' }, 'Clear filters'),
+      el('button', { type: 'submit', class: 'primary' }, 'Apply filters')));
+  const filters = disclosure('Filter URLs', form, { id: 'crawl-filter-panel', open: matchMedia('(min-width: 730px)').matches });
+  const notice = el('p', { id: 'crawl-notice', class: 'investigation-result-status', role: 'status' });
+  const retry = button('Retry loading URLs', null, { id: 'crawl-retry', hidden: true });
+  const rowsArea = el('div', { id: 'crawl-table-wrap', class: 'investigation-table' });
+  const previous = button('Previous URLs', () => loadList(applied, offset - pageSize),
+    { id: 'crawl-previous', disabled: true });
+  const next = button('Next URLs', () => loadList(applied, offset + pageSize),
+    { id: 'crawl-next', disabled: true });
+  const pager = el('nav', { id: 'crawl-pagination', class: 'investigation-pager', 'aria-label': 'Crawl pages', hidden: true },
+    previous, el('span', { class: 'investigation-page-number' }), next);
+  const downloads = [
+    el('a', { id: 'crawl-urls-csv', class: 'investigation-download' }, icon('download', 16), 'URL rows CSV'),
+    el('a', { id: 'crawl-broken-csv', class: 'investigation-download' }, icon('download', 16), 'Broken-link inlinks CSV'),
+  ];
+  const exports = el('div', { id: 'crawl-exports', class: 'investigation-downloads', hidden: true }, downloads);
+  const tablePanel = el('section', { class: 'panel investigation-results', 'aria-labelledby': 'crawl-results-title' },
+    el('div', { class: 'investigation-results-head' },
+      el('div', {}, el('h3', { id: 'crawl-results-title', tabindex: '-1' }, 'URL inventory'), notice, retry), exports),
+    rowsArea, pager);
+  const invalid = disclosure('Invalid input rows', null, { id: 'crawl-invalid' });
+  invalid.hidden = true;
+  const back = el('a', { class: 'investigation-back', href: '#crawl-explorer', id: 'crawl-return' },
+    icon('chevron', 16), 'Back to URL list');
+  const evidence = el('div', { class: 'panel investigation-inspector-content' });
+  const inspector = el('div', { id: 'crawl-url-view', class: 'investigation-inspector', hidden: true }, back, evidence);
+  const comparison = !context.retained && createComparison(context, true);
+  roster.append(heading('Crawl Explorer', 'Filter captured URLs and inspect the evidence behind each result.'), dimensions);
+  if (comparison) {
+    comparison.root.addEventListener('toggle', () => {
+      if (comparison.root.open) comparison.start();
+    });
+    roster.append(comparison.root);
+  }
+  roster.append(filters, activeFilters, tablePanel, invalid);
+  section.append(roster, inspector);
+  host.replaceChildren(section);
+
+  let applied = new URLSearchParams();
+  let offset = 0;
+  let coverage;
+  let total;
+  let listRequest = 0;
+  let evidenceRequest = 0;
+  let selectedUrl;
+  let opener;
+  let renderedTitle;
+
+  function loadFiltersFrom(query) {
+    for (const control of [path, status, index, source, canonical]) control.value = query.get(control.name) ?? '';
+    orphan.checked = query.has(orphan.name);
+  }
+
+  function renderActiveFilters() {
+    const tags = {
+      path: (value) => `Path contains ${value}`,
+      status: (value) => `HTTP ${value}`,
+      indexability: (value) => indexabilityNames[value] ?? value,
+      source: (value) => discoveryNames[value] ?? value,
+      canonical: (value) => `Canonical contains ${value}`,
+      orphans: () => 'Orphan candidates',
+    };
+    activeFilters.replaceChildren(...[...applied].map(([key, value]) => {
+      const label = tags[key](value);
+      const remove = button(label, () => {
+        const query = new URLSearchParams(applied);
+        query.delete(key);
+        loadFiltersFrom(query);
+        loadList(query);
+      }, { 'aria-label': `Remove filter: ${label}`, class: 'investigation-filter-tag' });
+      remove.append(icon('close', 13));
+      return el('li', {}, remove);
+    }));
+    activeFilters.hidden = !applied.size;
+  }
+
+  function renderRoster(data) {
+    const rows = items(data.rows);
+    const grid = table(['URL', 'HTTP', 'Indexability', 'Discovery source', 'Depth', 'Inlinks'], rows.map((row) => {
+      const source = discovery(row);
+      const compact = [source, row.depth != null && `Depth ${quantity(row.depth)}`,
+        row.inlinkCount != null && `${quantity(row.inlinkCount)} inlinks`].filter(Boolean).join(' · ');
+      return [
+        el('div', {}, inventoryUrl(row.url), compact && el('small', { class: 'investigation-crawl-compact muted' }, compact)),
+        httpStatus(row),
+        el('div', {}, indexability(row), row.orphanCandidate && el('small', { class: 'investigation-orphan' }, 'Orphan candidate')),
+        source || '—', row.depth, row.inlinkCount,
+      ];
+    }), { label: 'Crawl URL inventory' });
+    grid.querySelector('table').id = 'crawl-table';
+    rowsArea.replaceChildren(rows.length ? grid : el('div', { class: 'investigation-empty' },
+      el('p', {}, applied.size ? 'No URLs match these filters.' : 'No URLs were recorded for this crawl.')));
+    const end = offset + rows.length;
+    const first = offset + 1;
+    const range = first === end ? quantity(first) : `${quantity(first)}–${quantity(end)}`;
+    notice.textContent = total ? `Showing ${range} of ${quantity(total)} ${total === 1 ? 'URL' : 'URLs'}` : '0 URLs';
+    pager.querySelector('.investigation-page-number').textContent =
+      `Page ${quantity(offset / pageSize + 1)} of ${quantity(Math.ceil(total / pageSize))}`;
+    pager.hidden = total <= pageSize;
+    previous.disabled = offset === 0;
+    next.disabled = end >= total;
+    for (const [i, kind] of ['urls', 'broken-inlinks'].entries()) {
+      const query = new URLSearchParams(applied);
+      query.set('export', kind);
+      downloads[i].href = `${endpoint}?${query}`;
+    }
+    exports.hidden = !rows.length;
+    renderActiveFilters();
+  }
+
+  async function loadList(query = applied, pageOffset = 0) {
+    const request = ++listRequest;
+    const previouslyFocused = document.activeElement;
+    rowsArea.setAttribute('aria-busy', 'true');
+    retry.hidden = true;
+    previous.disabled = true;
+    next.disabled = true;
+    exports.hidden = true;
+    notice.textContent = 'Loading crawl URLs…';
+    const params = new URLSearchParams(query);
+    params.set('limit', pageSize);
+    params.set('offset', pageOffset);
+    try {
+      const data = await api(`${endpoint}?${params}`);
+      if (request !== listRequest) return;
+      if (total == null) {
+        coverage = data.coverage;
+        const scope = data.scope?.mode === 'list' ? 'Submitted URLs' : 'Linked pages';
+        source.append(...options(items(data.sources).map((value) => [value, discoveryNames[value] ?? value])));
+        dimensions.replaceChildren(definitionList([
+          ['Crawl scope', scope],
+          ['Pages checked', quantity(coverage?.measured)],
+          ['Pages attempted', quantity(coverage?.attempted)],
+          ['In-scope pages not fetched', quantity(coverage?.notFetched)],
+        ], 'investigation-scope-values'), el('p', { class: 'muted investigation-coverage-note' },
+          'The URL inventory can include discovered URLs outside the checked scope.'));
+        dimensions.hidden = false;
+        const invalidRows = items(data.invalidRows);
+        if (invalidRows.length) {
+          invalid.querySelector('summary span').textContent = `Invalid input rows (${quantity(invalidRows.length)})`;
+          invalid.querySelector('.investigation-disclosure-body').replaceChildren(pagedTable(
+            ['Row', 'Submitted value', 'Reason'], invalidRows,
+            (row) => [row.row, row.value || '(empty)', row.reason], 'Invalid input rows'));
+          invalid.hidden = false;
+        }
+      }
+      [applied, offset, total] = [query, pageOffset, data.total];
+      renderRoster(data);
+      const resultsTitle = byIdIn(host, 'crawl-results-title');
+      if ([previous, next].includes(previouslyFocused)) {
+        updateFocus(previouslyFocused, previouslyFocused.disabled ? resultsTitle : previouslyFocused);
+      } else if (previouslyFocused?.classList.contains('investigation-filter-tag') || previouslyFocused === retry) {
+        updateFocus(previouslyFocused, resultsTitle);
+      }
+    } catch (error) {
+      if (request !== listRequest) return;
+      const previousAvailable = total != null;
+      notice.textContent = previousAvailable
+        ? `Could not update the URL list. Previous results are shown. ${error.message}` : error.message;
+      retry.textContent = 'Retry loading URLs';
+      retry.onclick = () => loadList(query, pageOffset);
+      retry.hidden = false;
+      previous.disabled = offset === 0;
+      next.disabled = !previousAvailable || offset + pageSize >= total;
+      exports.hidden = !rowsArea.querySelector('table');
+      updateFocus(previouslyFocused, retry);
+    } finally {
+      if (request === listRequest) rowsArea.removeAttribute('aria-busy');
+    }
+  }
+
+  async function inspect(url) {
+    const request = ++evidenceRequest;
+    selectedUrl = url;
+    renderedTitle = null;
+    opener = [...rowsArea.querySelectorAll('[data-crawl-url]')].find((item) => item.dataset.crawlUrl === url);
+    roster.hidden = true;
+    inspector.hidden = false;
+    const pending = el('h3', { id: 'crawl-url-title', tabindex: '-1' }, 'Loading URL evidence…');
+    evidence.replaceChildren(pending);
+    evidence.setAttribute('aria-busy', 'true');
+    focusItem(pending);
+    try {
+      const detail = await api(`${endpoint}?${new URLSearchParams({ url })}`);
+      if (evidenceRequest !== request) return;
+      const shouldFocus = [pending, document.body].includes(document.activeElement);
+      renderedTitle = renderUrlDetail(evidence, detail, coverage);
+      if (shouldFocus) focusItem(renderedTitle);
+    } catch (error) {
+      if (evidenceRequest !== request) return;
+      pending.textContent = 'URL evidence unavailable';
+      evidence.append(el('p', { class: 'investigation-notice investigation-problem', role: 'alert' }, error.message),
+        button('Retry opening URL', () => inspect(url)));
+    } finally {
+      if (evidenceRequest === request) evidence.removeAttribute('aria-busy');
+    }
+  }
+
+  function openHash(hash) {
+    if (hash?.startsWith('crawl-url=')) {
+      const url = hash.slice('crawl-url='.length);
+      if (url === selectedUrl && renderedTitle) focusItem(renderedTitle);
+      else if (url === selectedUrl && evidence.hasAttribute('aria-busy')) focusItem(evidence.querySelector('h3'));
+      else if (url) inspect(url);
+      else return false;
+      return true;
+    }
+    const returning = !inspector.hidden;
+    if (returning) {
+      ++evidenceRequest;
+      inspector.hidden = true;
+      evidence.removeAttribute('aria-busy');
+      roster.hidden = false;
+      selectedUrl = null;
+      renderedTitle = null;
+    }
+    if (returning && hash !== 'crawl-comparison') {
+      focusItem(opener?.isConnected ? opener : byIdIn(host, 'crawl-results-title'));
+      return true;
+    }
+    return false;
+  }
+
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    const query = new URLSearchParams();
+    for (const [key, value] of new FormData(form)) if (value.trim()) query.set(key, value.trim());
+    loadList(query);
+  });
+  form.addEventListener('reset', (event) => {
+    event.preventDefault();
+    loadFiltersFrom(new URLSearchParams());
+    loadList(new URLSearchParams());
+  });
+  await loadList();
+  return openHash;
+}
+
+function byIdIn(host, id) {
+  return host.querySelector('#' + id);
+}
+
+function reportOption(report) {
+  const date = formatDate(report.startedAt);
+  const counts = [report.passedCount, report.warningCount, report.failedCount];
+  const unmeasured = counts.every((count) => count === 0);
+  const score = unmeasured ? 'Not measured'
+    : Number.isFinite(report.overallScore) ? `${quantity(report.overallScore)}/100` : '';
+  return [
+    report.startUrl ?? report.domain,
+    date !== '—' ? date : '',
+    score,
+  ].filter(Boolean).join(' · ');
+}
+
+function profileDifferences(settings) {
+  const values = items(settings);
+  if (!values.length) return null;
+  const scopeNames = { true: 'Website crawl', false: 'Single page' };
+  const measurementValue = (setting, value) => (setting === 'crawl mode' && scopeNames[value]) || display(value);
+  return disclosure('Measurement differences', pagedTable(['Setting', 'Previous', 'Current'], values,
+    ({ option, previous, current }) => [option === 'crawl mode' ? 'Audit scope' : option,
+      measurementValue(option, previous), measurementValue(option, current)], 'Measurement differences'),
+  { size: values.length, open: true });
+}
+
+function coverageComparison(before, after) {
+  return table(['Crawl coverage', 'Previous', 'Current'], [
+    ['Pages checked', quantity(before?.measured), quantity(after?.measured)],
+    ['Pages attempted', quantity(before?.attempted), quantity(after?.attempted)],
+    ['Not fetched', quantity(before?.notFetched), quantity(after?.notFetched)],
+  ], { label: 'Crawl coverage comparison' });
+}
+
+function crawlDiffAddress(url, reportId = '') {
+  const report = reportId ? reportHref(reportId) : '';
+  return el('a', { class: 'investigation-address', href: report + crawlAddress(url) }, url);
+}
+
+function crawlFieldValue(key, value) {
+  if (key === 'indexability') return indexabilityNames[value] ?? display(value);
+  if (['finalUrl', 'canonical'].includes(key)) return address(value);
+  return display(value);
+}
+
+function changedInlinks({ before, after }) {
+  return el('div', { class: 'investigation-inlink-change' },
+    ...[['Previous inlinks', items(before)], ['Current inlinks', items(after)]].map(([label, links]) => disclosure(
+      label, () => pagedTable(['Source URL', 'Anchor text', 'Type'], links, (link) => [
+        address(link.sourceUrl), link.anchor || '—', link.linkType,
+      ], label), { size: links.length })));
+}
+
+function crawlDifference(row) {
+  const fields = Object.entries(row.fields ?? {});
+  const url = crawlDiffAddress(row.url);
+  const fieldRows = fields.filter(([key]) => key !== 'inlinks');
+  const links = fields.find(([key]) => key === 'inlinks');
+  return el('div', { class: 'investigation-changed-url' }, url,
+    fieldRows.length > 0 && table(['Property', 'Previous', 'Current'], fieldRows.map(([key, { before, after }]) => [
+      crawlFields[key] ?? key, crawlFieldValue(key, before), crawlFieldValue(key, after),
+    ]), { label: 'Changed URL properties' }),
+    links && changedInlinks(links[1]));
+}
+
+function crawlComparison(data, baselineId) {
+  const added = items(data.added);
+  const removed = items(data.removed);
+  const changed = items(data.changed);
+  return el('div', { class: 'investigation-stack' },
+    definitionList([
+      ['Added URLs', quantity(added.length)], ['Removed URLs', quantity(removed.length)], ['Changed URLs', quantity(changed.length)],
+    ], 'investigation-count-strip'),
+    data.scopeChanged && el('p', { class: 'investigation-notice' },
+      'Crawl scope differs. Added and removed URLs can reflect what each crawl covered.'),
+    coverageComparison(data.coverage?.before, data.coverage?.after), profileDifferences(data.settings),
+    el('div', { class: 'investigation-findings' },
+      disclosure('Changed URLs', () => pagedTable(['URL and recorded differences'], changed, (row) => [crawlDifference(row)],
+        'Changed URLs'), { size: changed.length, open: changed.length > 0 }),
+      disclosure('Added URLs', () => pagedTable(['URL'], added, (url) => [crawlDiffAddress(url)], 'Added URLs'),
+        { size: added.length, open: !changed.length && added.length > 0 }),
+      disclosure('Removed URLs', () => pagedTable(['URL'], removed, (url) => [crawlDiffAddress(url, baselineId)], 'Removed URLs'),
+        { size: removed.length })));
+}
+
+function auditSummary(previous, current, delta, coverage) {
+  const summary = (report, measured) => [
+    el('a', { class: 'investigation-address', href: reportHref(report.auditId) }, report.startUrl ?? report.domain),
+    el('span', { class: 'investigation-audit-metadata' }, formatDate(report.startedAt),
+      report.pagesAudited != null ? ` · ${quantity(report.pagesAudited)} checked` : '',
+      measured ? ` · ${quantity(report.overallScore)}/100` : ' · Not measured'),
+  ];
+  const bothMeasured = coverage.previousScoreMeasured && coverage.currentScoreMeasured;
+  return definitionList([
+    ['Baseline audit', summary(previous, coverage.previousScoreMeasured)],
+    ['Current audit', summary(current, coverage.currentScoreMeasured)],
+    ['Score difference', Number.isFinite(delta) ? signedChange(delta) : bothMeasured ? 'Not comparable' : 'Not measured'],
+  ], 'investigation-audit-strip');
+}
+
+function changeGroups(rows, previous, current, comparable) {
+  const groups = [
+    ['regressed', comparable ? 'Regressed rules' : 'Worse recorded outcomes'],
+    ['improved', comparable ? 'Improved rules' : 'Better recorded outcomes'],
+    ['added', 'Newly measured'],
+    ['removed', 'No longer measured'],
+  ];
+  const firstPopulated = groups.find(([key]) => items(rows?.[key]).length)?.[0];
+  const evidenceLink = (audit, row, phase) => el('a', {
+    href: `${reportHref(audit.auditId)}#finding-${encodeURIComponent(row.ruleId)}`,
+    'aria-label': `${phase} evidence for ${row.ruleName ?? row.ruleId}`,
+  }, phase);
+  const outcome = (status) => statusPill(...(ruleOutcomes[status] ?? [status ?? 'Not measured', '']));
+  return el('div', { class: 'investigation-findings investigation-rule-differences' }, groups.map(([key, label]) => {
+    const changes = items(rows?.[key]);
+    return disclosure(label, () => pagedTable(['Rule', 'Previous', 'Current', 'Evidence'], changes, (row) => {
+      const evidence = el('div', { class: 'investigation-evidence-links' },
+        row.from && evidenceLink(previous, row, 'Previous'),
+        row.to && evidenceLink(current, row, 'Current'));
+      return [
+        el('div', { class: 'investigation-rule' },
+          el('strong', {}, row.ruleName ?? row.ruleId),
+          el('code', {}, row.ruleId),
+          row.message && el('span', {}, row.message),
+          el('div', { class: 'investigation-rule-compact' }, evidence.cloneNode(true))),
+        outcome(row.from), outcome(row.to), evidence,
+      ];
+    }, label), { size: changes.length, open: key === firstPopulated });
+  }));
+}
+
+function auditComparison(data) {
+  const { previous, current } = data;
+  const settings = items(data.measurementDifferences);
+  const coverage = data.comparisonCoverage;
+  const categoryScore = (score, state) => {
+    if (Number.isFinite(score)) return quantity(score);
+    return state === 'not-selected' ? 'Not selected' : 'Not measured';
+  };
+  const categoryRows = items(data.categoryDeltas).map((row) => [
+    row.categoryName, categoryScore(row.previousScore, row.previousState),
+    categoryScore(row.currentScore, row.currentState), signedChange(row.delta),
+  ]);
+  let notice = '';
+  if (coverage.scopeDiffers) notice = 'Audit scope differs. Use matching scope and settings to verify changes.';
+  else if (!coverage.settingsRecorded) notice = 'At least one audit has no recorded settings. Rerun both with matching settings to compare scores.';
+  else if (settings.some(({ material }) => material)) notice = 'Measurement settings differ. Use matching settings to verify changes.';
+  else if (coverage.comparable && data.scoreDelta == null) {
+    notice = coverage.previousScoreMeasured && coverage.currentScoreMeasured
+      ? 'The audits scored different categories. Compare the category scores and their coverage.'
+      : 'At least one audit has no scored results. Open its findings to check measurement coverage.';
+  }
+  return el('div', { class: 'investigation-stack' },
+    notice && el('p', { class: 'investigation-notice' }, notice),
+    data.engineChanged && el('p', { class: 'investigation-notice' },
+      `Audit engine changed from ${previous.engineVersion} to ${current.engineVersion}.`),
+    auditSummary(previous, current, data.scoreDelta, coverage),
+    profileDifferences(settings),
+    el('div', { class: 'investigation-findings' }, el('h3', {}, coverage.comparable ? 'Rule changes' : 'Rule result differences'),
+      changeGroups(data.rules, previous, current, coverage.comparable)),
+    el('div', { class: 'investigation-findings' }, el('h3', {}, 'Category scores'),
+      table(['Category', 'Previous', 'Current', 'Difference'], categoryRows, { label: 'Category score changes' })));
+}
+
+function createComparison(context, crawl) {
+  const kind = crawl ? 'crawl' : 'compare';
+  const selectorId = crawl ? 'crawl-against' : 'audit-against';
+  const outputId = crawl ? 'crawl-changes' : 'audit-changes';
+  const currentDomain = context.audit?.domain;
+  const placeholder = el('option', { value: '' }, `Choose a saved ${crawl ? 'crawl' : 'audit'}`);
+  const select = el('select', { id: selectorId, disabled: true }, placeholder);
+  const groups = {
+    same: el('optgroup', { label: 'Same domain' }),
+    other: el('optgroup', { label: currentDomain ? 'Other domains' : 'Saved reports' }),
+  };
+  const selectField = field(crawl ? 'Baseline crawl' : 'Baseline audit', select);
+  const more = button('Load more reports', loadArchive, { hidden: true });
+  const listStatus = el('p', { class: 'investigation-result-status', role: 'status' });
+  const defaultFeedback = el('div', { class: 'investigation-default-feedback' });
+  const comparisonStatus = el('p', { class: 'sr-only', role: 'status' });
+  const output = el('div', { id: outputId, class: 'investigation-comparison-output' });
+  const content = el('div', { class: 'investigation-stack' },
+    el('div', { class: 'investigation-baseline-controls' }, el('div', { class: 'investigation-picker' }, selectField, more),
+      listStatus, defaultFeedback), comparisonStatus, output);
+  const root = crawl
+    ? disclosure('Compare crawls', content, { id: 'crawl-comparison' })
+    : el('div', { class: 'investigation-audit-comparison' }, content);
+  const added = new Set();
+  let archiveOffset = 0;
+  let loading = false;
+  let started;
+  let selectedByUser = false;
+  let comparisonRequest = 0;
+
+  function addReports(reports) {
+    for (const audit of reports) {
+      if (!audit.auditId || audit.auditId === context.id || added.has(audit.auditId)
+        || (crawl && !audit.hasCrawlInventory)) continue;
+      const group = currentDomain && currentDomain === audit.domain ? groups.same : groups.other;
+      group.append(el('option', { value: audit.auditId }, reportOption(audit)));
+      if (!groups.same.isConnected && groups.same.children.length) select.insertBefore(groups.same, groups.other.isConnected ? groups.other : null);
+      if (!groups.other.isConnected && groups.other.children.length) select.append(groups.other);
+      added.add(audit.auditId);
+    }
+    select.disabled = !added.size;
+  }
+
+  async function loadArchive() {
+    if (loading) return;
+    loading = true;
+    const active = document.activeElement === more;
+    more.setAttribute('aria-disabled', 'true');
+    listStatus.textContent = 'Loading saved reports…';
+    const query = new URLSearchParams({ status: 'completed', limit: archivePageSize, offset: archiveOffset });
+    try {
+      const reports = await api('/api/audits?' + query);
+      addReports(reports);
+      archiveOffset += reports.length;
+      more.hidden = reports.length < archivePageSize;
+      more.textContent = 'Load more reports';
+      listStatus.textContent = !added.size && more.hidden ? `Save another ${crawl ? 'crawl' : 'audit'} to compare.` : '';
+      if (active && more.hidden) updateFocus(more, select);
+    } catch (error) {
+      listStatus.textContent = 'Could not load saved reports. ' + error.message;
+      more.textContent = 'Retry loading reports';
+      more.hidden = false;
+    } finally {
+      more.removeAttribute('aria-disabled');
+      loading = false;
+    }
+  }
+
+  function showResult(data) {
+    output.replaceChildren(crawl ? crawlComparison(data, select.value) : auditComparison(data));
+    comparisonStatus.textContent = crawl ? 'Crawl comparison ready.' : 'Audit comparison ready.';
+  }
+
+  async function loadSelected() {
+    const request = ++comparisonRequest;
+    const against = select.value;
+    const active = document.activeElement;
+    output.replaceChildren();
+    if (!against) {
+      comparisonStatus.textContent = '';
+      output.removeAttribute('aria-busy');
+      return;
+    }
+    comparisonStatus.textContent = 'Running comparison…';
+    output.append(el('p', { class: 'investigation-result-status', 'aria-hidden': 'true' },
+      comparisonStatus.textContent));
+    output.setAttribute('aria-busy', 'true');
+    try {
+      const data = await api(`${context.base}/${kind}?${new URLSearchParams({ against })}`);
+      if (request !== comparisonRequest) return;
+      showResult(data);
+      if (active?.dataset.comparisonRetry) updateFocus(active, select);
+    } catch (error) {
+      if (request !== comparisonRequest) return;
+      comparisonStatus.textContent = '';
+      const retry = button('Retry comparison', loadSelected, { dataset: { comparisonRetry: 'true' } });
+      output.replaceChildren(el('p', { role: 'alert', class: 'investigation-notice investigation-problem' }, error.message), retry);
+      if (active?.dataset.comparisonRetry) updateFocus(active, retry);
+    } finally {
+      if (request === comparisonRequest) output.removeAttribute('aria-busy');
+    }
+  }
+
+  async function loadDefault() {
+    if (crawl) return;
+    const active = document.activeElement;
+    comparisonStatus.textContent = 'Finding the preceding audit for this domain…';
+    defaultFeedback.replaceChildren(el('p', { class: 'investigation-result-status', 'aria-hidden': 'true' },
+      comparisonStatus.textContent));
+    try {
+      const data = await api(`${context.base}/compare`);
+      if (!data.previous || selectedByUser) return;
+      addReports([data.previous]);
+      if (listStatus.textContent.startsWith('Save another')) listStatus.textContent = '';
+      select.value = data.previous.auditId;
+      showResult(data);
+    } catch (error) {
+      if (selectedByUser) return;
+      if (error.status === 404 && error.message === 'No earlier audit of this domain') {
+        comparisonStatus.textContent = 'No earlier audit for this domain. Choose a baseline from your saved reports.';
+        defaultFeedback.replaceChildren(el('p', { class: 'investigation-result-status', 'aria-hidden': 'true' },
+          comparisonStatus.textContent));
+      } else {
+        comparisonStatus.textContent = '';
+        const retry = button('Retry finding previous audit', loadDefault);
+        defaultFeedback.replaceChildren(
+          el('p', { role: 'alert', class: 'investigation-notice investigation-problem' }, error.message), retry);
+        if (active?.textContent === retry.textContent) updateFocus(active, retry);
+      }
+      return;
+    }
+    if (active?.textContent === 'Retry finding previous audit') updateFocus(active, select);
+    defaultFeedback.replaceChildren();
+  }
+
+  select.addEventListener('change', () => {
+    selectedByUser = true;
+    defaultFeedback.replaceChildren();
+    loadSelected();
+  });
+  function start() {
+    started ??= Promise.all([loadArchive(), loadDefault()]);
+    return started;
+  }
+  return { root, start };
+}
+
+export async function renderComparison(host, context) {
+  const compare = createComparison(context, false);
+  host.replaceChildren(heading('Compare audits', 'Compare scores and see which rules changed.'), compare.root);
+  await compare.start();
+}

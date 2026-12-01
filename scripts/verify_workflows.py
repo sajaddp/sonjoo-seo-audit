@@ -265,7 +265,25 @@ def main():
                     ['node', 'tests/browser/dashboard.mjs'], cwd=ROOT,
                     env=pw_env, check=True, timeout=180,
                 )
-                checks.append('Browser dashboard: P0 report parity and P1 Crawl Explorer, CSV, list mode, comparisons, settings and finding links')
+                checks.append('Browser dashboard: shared navigation, keyboard focus, appearance, responsive layouts, and support')
+                workspace_home = pathlib.Path(tmp) / 'workspace'
+                workspace_home.mkdir()
+                workspace_port = port()
+                workspace_url = f'http://127.0.0.1:{workspace_port}'
+                workspace_env = dict(pw_env, SONJOO_HOME=str(workspace_home), BASE_URL=workspace_url)
+                workspace_log = open(args.output / 'workspace-server.log', 'w')
+                logs.append(workspace_log)
+                workspace_server = subprocess.Popen(
+                    [binary, 'serve', '--port', str(workspace_port), '--no-open'],
+                    cwd=ROOT, env=workspace_env, stdout=workspace_log, stderr=workspace_log,
+                )
+                processes.append(workspace_server)
+                wait(workspace_url, workspace_server)
+                subprocess.run(
+                    ['node', 'tests/browser/workspace.mjs'], cwd=ROOT,
+                    env=workspace_env, check=True, timeout=180,
+                )
+                checks.append('SEO workspace: audit setup, live activity, reports, URL evidence and CSV, comparisons, sites, schedules, recovery, and mobile accessibility')
             report={'ok':True,'checks':checks};(args.output/'workflows.json').write_text(json.dumps(report,indent=2)+'\n');print(json.dumps(report),flush=True)
         finally:
             for p in reversed(processes):

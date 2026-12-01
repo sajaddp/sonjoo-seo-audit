@@ -1,0 +1,22 @@
+<header class="page-header">
+  <div class="page-heading"><h1>Support Sonjoo</h1><p class="page-description">Help fund the ongoing development of Sonjoo.</p></div>
+</header>
+<div class="support-intro">
+  <p>Donations are optional. Sonjoo is available under the <a href="/license">MIT License</a>.</p>
+  <p>Consider giving the equivalent of <strong>$5</strong> in USDT or BTC. <strong>Even $1 matters.</strong> Check the token and network before sending from your wallet.</p>
+</div>
+<div class="donation-methods">
+  <section class="panel wallet stack" aria-labelledby="wallet-usdt">
+    <header><h2 id="wallet-usdt">Tether (USDT)</h2><p class="muted">Ethereum Mainnet · ERC-20</p></header>
+    <p class="wallet-address"><code id="recipient">{{donation_wallet}}</code></p>
+    <div class="row"><button type="button" data-copy-address="recipient" hidden>Copy USDT address</button><span role="status"></span></div>
+    <p class="muted">Ethereum network fees are paid in ETH.</p>
+    <details><summary>Verify the USDT token contract</summary><p><code>{{usdt_contract}}</code></p></details>
+  </section>
+  <section class="panel wallet stack" aria-labelledby="wallet-btc">
+    <header><h2 id="wallet-btc">Bitcoin (BTC)</h2><p class="muted">Bitcoin Mainnet</p></header>
+    <p class="wallet-address"><code id="bitcoin-recipient">{{bitcoin_wallet}}</code></p>
+    <div class="row"><button type="button" data-copy-address="bitcoin-recipient" hidden>Copy Bitcoin address</button><span role="status"></span></div>
+    <p class="muted">Bitcoin network fees are paid in BTC.</p>
+  </section>
+</div>

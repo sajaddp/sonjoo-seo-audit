@@ -9,8 +9,8 @@ Sonjoo can measure one HTTP(S) page, discover linked pages on a site, or audit a
 
 | Mode | What Sonjoo measures | How to use it |
 | --- | --- | --- |
-| Single page | The entry page, with the network evidence required by enabled rules. Use this to check a known URL or a representative template. | In the dashboard, select **Website** and clear **Crawl linked pages**. In the CLI, run `sonjoo audit https://example.com/`. |
-| Linked website crawl | Eligible pages discovered from the entry page, up to the crawl limits. Use this for internal links, duplicate content, and other site-wide checks. | Keep **Crawl linked pages** enabled in the dashboard, or pass `--crawl` with `sonjoo audit`. |
+| Single page | The entry page, with the network evidence required by enabled rules. Use this to check a known URL or a representative template. | Select **Single page** in the dashboard, or run `sonjoo audit https://example.com/` in the CLI. |
+| Linked website crawl | Eligible pages discovered from the entry page, up to the crawl limits. Use this for internal links, duplicate content, and other site-wide checks. | Select **Website crawl** in the dashboard, or pass `--crawl` with `sonjoo audit`. |
 | Fixed URL list | Only the supplied page candidates. Use it for release test URLs, a migration sample, or a prepared inventory. | Select **URL list** in the dashboard and paste URLs or import a CSV. With the HTTP API, send `urlList` and optionally `listFormat: "csv"` to `POST /api/runs`. |
 | Stored crawl | Fetched snapshots that can be resumed or analyzed in a separate run. Use this when collection can be interrupted or the same content needs to be evaluated again. | Run `sonjoo crawl <url>`; then use `sonjoo crawl --resume <crawl-id>` or `sonjoo analyze <crawl-id>`. |
 

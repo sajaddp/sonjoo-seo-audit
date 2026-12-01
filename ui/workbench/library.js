@@ -1,0 +1,665 @@
+import { api, domainTrendPath, el, emptyState, formatDate, icon, pageHeader, reportHref, safeAddress } from './core.js';
+import { subscribeRun } from './live.js';
+
+const PAGE_SIZE = 25;
+const SOURCES = { cli: 'CLI', dashboard: 'Dashboard', schedule: 'Scheduled', mcp: 'MCP' };
+const OUTCOMES = {
+  running: 'Running', completed: 'Completed', failed: 'Failed', cancelled: 'Cancelled',
+  interrupted: 'Interrupted', missed: 'Missed',
+};
+const json = { 'Content-Type': 'application/json' };
+
+function pathFor(path, filters = {}) {
+  const search = new URLSearchParams(Object.entries(filters).filter(([, value]) => value));
+  return search.size ? `${path}?${search}` : path;
+}
+
+function localLink(href, name, className = '', attributes = {}) {
+  return el('a', { href, class: className, ...attributes }, name);
+}
+
+function date(value) {
+  return value && Number.isFinite(Date.parse(value))
+    ? el('time', { datetime: value }, formatDate(value))
+    : '—';
+}
+
+function count(value, singular, plural = `${singular}s`) {
+  return `${value} ${value === 1 ? singular : plural}`;
+}
+
+function magnitude(value) {
+  return Number.isFinite(value) ? `${value > 0 ? '+' : value < 0 ? '−' : ''}${Math.abs(value)}` : '—';
+}
+
+function pill(label, tone) {
+  return el('span', { class: 'pill lib-pill', 'data-tone': tone || 'neutral' }, label);
+}
+
+function score(value) {
+  return Number.isFinite(value)
+    ? el('span', { class: 'lib-score' }, el('strong', {}, value), el('small', {}, ' / 100'))
+    : '—';
+}
+
+function labeled(name, control) {
+  return el('label', { class: 'field lib-field' }, el('span', { class: 'label' }, name), control);
+}
+
+function options(label, values, selected) {
+  const select = el('select', { 'aria-label': label });
+  for (const [value, text] of values) select.add(new Option(text, value));
+  select.value = values.some(([value]) => value === selected) ? selected : values[0][0];
+  return select;
+}
+
+function loading(message) {
+  return el('p', { class: 'lib-state muted', role: 'status' }, message);
+}
+
+function errorPanel(title, error, retry) {
+  return el('div', { class: 'lib-state lib-state-error' },
+    el('p', { role: 'alert' }, el('strong', {}, title), error?.message ? ` ${error.message}` : ''),
+    el('button', { type: 'button', class: 'button', onClick: retry }, 'Try again'));
+}
+
+function gridTable(label, labels, rows, className = '') {
+  const heads = labels.map(([title, className]) => el('th', { scope: 'col', class: className || '' }, title));
+  const body = rows.map((row) => el('tr', {}, ...row.map((cell, index) => el('td', { class: labels[index][1] || '' }, cell))));
+  return el('div', { class: 'table-scroll lib-table-wrap', role: 'region', 'aria-label': `${label} scroll area`, tabindex: '0' },
+    el('table', { class: ('lib-table ' + className).trim(), 'aria-label': label },
+      el('thead', {}, el('tr', {}, ...heads)), el('tbody', {}, ...body)));
+}
+
+function siteName(domain, detail) {
+  return el('div', { class: 'lib-identity' },
+    el('span', { class: 'lib-site-icon', 'aria-hidden': 'true' }, icon('sites', 17)),
+    el('div', {}, localLink(pathFor('/history', { domain }), domain, 'lib-strong-link'), detail));
+}
+
+function scheduleState(schedule) {
+  if (!schedule) return pill('Unscheduled');
+  return schedule.enabled ? pill(schedule.intervalHours === 24 ? 'Daily' : 'Weekly', 'positive') : pill('Paused', 'warning');
+}
+
+function siteRows(domains, schedules) {
+  return domains.map(({ domain, latest, auditCount, scoreDelta }) => {
+    const report = latest?.auditId ? reportHref(latest.auditId) : null;
+    const delta = Number.isFinite(scoreDelta) && report
+      ? localLink(report + '#audit-comparison', `${magnitude(scoreDelta)} points`, 'lib-subtle-link',
+        { 'aria-label': `${magnitude(scoreDelta)} points difference. Compare audit scope for ${domain}.` })
+      : el('span', { class: 'muted' }, 'No comparison');
+    const target = safeAddress(latest?.startUrl);
+    const monitored = schedules?.get(domain);
+    const monitoring = schedules ? scheduleState(monitored) : null;
+    const schedule = monitoring ? localLink(pathFor('/schedules', { domain }), monitoring, 'lib-state-link',
+      { 'aria-label': `${monitoring.textContent}, monitoring for ${domain}.` }) : null;
+    const newAudit = target ? localLink(pathFor('/run', { url: String(target), crawl: 'true' }), 'New audit', 'button lib-small-button',
+      { 'aria-label': `New audit for ${domain}` }) : null;
+    const latestScore = report ? localLink(report, score(latest.overallScore), 'lib-score-link',
+      { 'aria-label': `${Number.isFinite(latest.overallScore) ? `${latest.overallScore} / 100, ` : ''}latest report for ${domain}` }) : '—';
+    return [
+      siteName(domain, [
+        el('div', { class: 'lib-meta' }, 'Last audited ', date(latest?.startedAt)),
+        el('div', { class: 'lib-site-compact' }, el('small', { class: 'lib-meta' }, count(auditCount, 'report')),
+          schedule?.cloneNode(true), newAudit?.cloneNode(true)),
+      ]),
+      el('div', {}, latestScore, el('div', { class: 'lib-site-compact lib-site-difference' }, delta.cloneNode(true))),
+      delta,
+      el('span', { class: 'lib-number' }, auditCount),
+      schedule ?? '—',
+      newAudit ?? '—',
+    ];
+  });
+}
+
+export async function renderSites(main, { url }) {
+  const search = el('input', { type: 'search', placeholder: 'Search domains', value: url.searchParams.get('q') || '', 'aria-label': 'Search domains' });
+  const order = options('Sort sites', [['recent', 'Most recent'], ['domain', 'Domain A–Z'], ['score', 'Lowest score'], ['change', 'Lowest score difference']], url.searchParams.get('sort'));
+  const filter = options('Schedule state', [['', 'All schedules'], ['active', 'Active'], ['paused', 'Paused'], ['none', 'Unscheduled']], url.searchParams.get('state'));
+  const controls = el('div', { class: 'lib-toolbar' }, labeled('Search domains', search), labeled('Sort sites', order), labeled('Schedule state', filter));
+  const summary = el('dl', { class: 'lib-summary', 'aria-label': 'Portfolio totals', hidden: true });
+  const tableSlot = el('div', { class: 'lib-content-slot', 'aria-busy': 'true' }, loading('Loading audited sites…'));
+  const state = el('p', { role: 'status', class: 'lib-results-count muted' });
+  const scheduleStatus = el('div');
+  main.append(pageHeader({ title: 'Sites', description: 'Track the domains you audit, compare their latest results and manage recurring crawls.',
+    actions: localLink('/run', 'Audit a site', 'button primary') }), summary,
+  el('section', { class: 'panel lib-panel', 'aria-labelledby': 'portfolio-title' },
+    el('div', { class: 'lib-panel-head' }, el('h2', { id: 'portfolio-title' }, 'Site portfolio'), state),
+    controls, scheduleStatus, tableSlot));
+
+  let domains;
+  let schedules;
+  function update() {
+    if (!domains) return;
+    const query = search.value.trim().toLocaleLowerCase();
+    const sorters = {
+      domain: (a, b) => a.domain.localeCompare(b.domain),
+      score: (a, b) => (a.latest?.overallScore ?? Infinity) - (b.latest?.overallScore ?? Infinity),
+      change: (a, b) => (a.scoreDelta ?? Infinity) - (b.scoreDelta ?? Infinity),
+    };
+    const matching = domains.filter(({ domain }) => {
+      const schedule = schedules?.get(domain);
+      return domain.toLocaleLowerCase().includes(query) && (!schedules || !filter.value
+        || (filter.value === 'active' && schedule?.enabled) || (filter.value === 'paused' && schedule && !schedule.enabled)
+        || (filter.value === 'none' && !schedule));
+    });
+    if (sorters[order.value]) matching.sort(sorters[order.value]);
+    state.textContent = `${matching.length} of ${count(domains.length, 'site')}`;
+    if (!domains.length) {
+      tableSlot.replaceChildren(emptyState('No audited sites yet', 'Run an audit and save its report to add a domain to this portfolio.',
+        localLink('/run', 'Start an audit', 'button primary')));
+    } else if (!matching.length) {
+      tableSlot.replaceChildren(emptyState('No sites match these filters', 'Try another domain or clear the monitoring filter.',
+        el('button', { class: 'button', type: 'button', onClick: () => { search.value = ''; filter.value = ''; applyFilters(); search.focus(); } }, 'Clear filters')));
+    } else {
+      const notice = matching.some(({ scoreDelta }) => Number.isFinite(scoreDelta))
+        ? el('p', { class: 'lib-comparison-note muted' }, 'Check audit scope and settings before interpreting score differences.')
+        : null;
+      const grid = gridTable('Site portfolio', [['Domain', 'lib-primary-cell'], ['Latest score', 'lib-nowrap'],
+        ['Score difference'], ['Reports'], ['Schedule'], ['Action', 'lib-end']], siteRows(matching, schedules), 'lib-sites-table');
+      tableSlot.replaceChildren(...[notice, grid].filter(Boolean));
+    }
+  }
+
+  function applyFilters() {
+    const next = pathFor('/sites', { q: search.value.trim(), sort: order.value === 'recent' ? '' : order.value, state: filter.value });
+    window.history.replaceState(null, '', next);
+    update();
+  }
+  search.addEventListener('input', applyFilters);
+  order.addEventListener('change', applyFilters);
+  filter.addEventListener('change', applyFilters);
+  async function load() {
+    for (const control of [search, order, filter]) control.disabled = true;
+    tableSlot.setAttribute('aria-busy', 'true');
+    tableSlot.replaceChildren(loading('Loading audited sites…'));
+    const [portfolio, monitoring] = await Promise.allSettled([api('/api/domains'), api('/api/schedules')]);
+    tableSlot.setAttribute('aria-busy', 'false');
+    if (portfolio.status === 'rejected') {
+      tableSlot.replaceChildren(errorPanel('Could not load sites.', portfolio.reason, load));
+      return;
+    }
+    domains = portfolio.value;
+    schedules = monitoring.status === 'fulfilled' ? new Map(monitoring.value.map((schedule) => [schedule.domain, schedule])) : null;
+    scheduleStatus.replaceChildren(...(schedules ? [] : [errorPanel('Could not load monitoring states.', monitoring.reason, load)]));
+    const total = domains.reduce((sum, item) => sum + item.auditCount, 0);
+    const active = schedules ? domains.filter(({ domain }) => schedules.get(domain)?.enabled).length : '—';
+    for (const control of [search, order]) control.disabled = false;
+    filter.disabled = !schedules;
+    summary.replaceChildren(...[['Audited domains', domains.length], ['Saved reports', total], ['Active schedules', active]].map(([label, value]) =>
+      el('div', {}, el('dt', {}, label), el('dd', {}, value))));
+    summary.hidden = !domains.length;
+    update();
+  }
+  await load();
+}
+
+function reportRows(reports) {
+  return reports.map((row) => {
+    const pages = Number.isFinite(row.pagesAudited) ? count(row.pagesAudited, 'page') : 'Unknown page count';
+    const failures = count(row.failedCount ?? 0, 'failure');
+    const warnings = count(row.warningCount ?? 0, 'warning');
+    const source = SOURCES[row.source] || row.source || 'Unknown';
+    return [
+      el('div', { class: 'lib-identity lib-report-identity' }, el('span', { class: 'lib-site-icon', 'aria-hidden': 'true' }, icon('reports', 17)),
+        el('div', {}, localLink(reportHref(row.auditId), row.startUrl || row.domain || row.auditId, 'lib-strong-link'),
+          row.projectName && el('div', { class: 'lib-meta' }, row.projectName),
+          el('div', { class: 'lib-meta lib-archive-compact' }, `${pages} · ${source}`,
+            el('div', {}, `Results: ${failures}, ${warnings}`)))),
+      date(row.startedAt),
+      score(row.overallScore),
+      Number.isFinite(row.pagesAudited) ? el('span', { class: 'lib-number' }, row.pagesAudited) : '—',
+      el('div', { class: 'lib-rule-counts' },
+        pill(failures, row.failedCount ? 'negative' : 'neutral'),
+        pill(warnings, row.warningCount ? 'warning' : 'neutral')),
+      pill(source, row.source === 'schedule' ? 'positive' : 'neutral'),
+    ];
+  });
+}
+
+function scoreChart(points) {
+  const view = el('div', { class: 'lib-history-plot' });
+  const namespace = 'http://www.w3.org/2000/svg';
+  const draw = (tag, attributes) => {
+    const element = document.createElementNS(namespace, tag);
+    for (const [name, value] of Object.entries(attributes)) element.setAttribute(name, value);
+    return element;
+  };
+  const axis = draw('svg', { viewBox: '0 0 640 160', role: 'img', 'aria-label': 'Audit score over time on a scale from 0 to 100', preserveAspectRatio: 'none' });
+  const span = 626;
+  const firstTime = Date.parse(points[0].date);
+  const duration = Date.parse(points.at(-1).date) - firstTime;
+  const coordinates = points.map((point, index) => ({
+    x: points.length === 1 ? 320 : 7 + (duration > 0 ? (Date.parse(point.date) - firstTime) / duration : index / (points.length - 1)) * span,
+    y: 138 - Math.min(100, Math.max(0, point.score)) * 1.24,
+  }));
+  for (const value of [100, 50, 0]) {
+    const y = 138 - value * 1.24;
+    axis.append(draw('line', { x1: 7, x2: 633, y1: y, y2: y, class: 'lib-grid-line' }));
+  }
+  coordinates.forEach(({ x, y }) => axis.append(draw('circle', { cx: x, cy: y, r: coordinates.length > 40 ? 2 : 4, class: 'lib-chart-point' })));
+  const labels = el('div', { class: 'lib-chart-labels', 'aria-hidden': 'true' }, el('span', {}, '100'), el('span', {}, '50'), el('span', {}, '0'));
+  const times = el('div', { class: 'lib-chart-times' }, date(points[0].date), points.length > 1 ? date(points.at(-1).date) : null);
+  view.append(el('div', { class: 'lib-chart-axes' }, labels, axis), times,
+    points.length > 1 && el('p', { class: 'muted lib-meta' },
+      'Each point is a saved audit. Check scope and measurement settings before comparing scores.'));
+  return view;
+}
+
+export async function renderLibrary(main, { url }) {
+  const domain = url.searchParams.get('domain') || '';
+  const number = Number(url.searchParams.get('page'));
+  const page = Number.isSafeInteger(number) && number >= 1 && number <= 40000 ? number : 1;
+  const picker = options('Domain', [['', 'All domains'], ...(domain ? [[domain, domain]] : [])], domain);
+  const range = el('p', { class: 'lib-results-count muted', role: 'status' });
+  const archive = el('div', { 'aria-busy': 'true' }, loading('Loading saved audits…'));
+  const trend = el('div', {}, loading('Loading score history…'));
+  const issues = el('div');
+  const domainRetry = el('div');
+  const filter = el('div', { class: 'lib-toolbar' }, labeled('Domain', picker),
+    domain ? localLink(pathFor('/schedules', { domain }), 'Schedules for this domain', 'button lib-small-button') : null);
+  main.append(pageHeader({ title: 'Reports', description: domain ? `Saved reports and score history for ${domain}.` : 'Find saved audits and follow how results change over time.',
+    actions: localLink('/run', 'New audit', 'button primary') }));
+  if (domain) main.append(el('section', { class: 'panel lib-panel lib-trend', 'aria-labelledby': 'history-trend-title' },
+    el('div', { class: 'lib-panel-head' }, el('h2', { id: 'history-trend-title' }, 'Score history'),
+      localLink(pathFor('/history'), 'All audit reports', 'lib-subtle-link')), trend));
+  main.append(el('section', { class: 'panel lib-panel', 'aria-labelledby': 'saved-audits-title' },
+    el('div', { class: 'lib-panel-head' }, el('h2', { id: 'saved-audits-title' }, 'Saved audits'), range), filter, domainRetry, archive), issues);
+
+  picker.addEventListener('change', () => location.assign(pathFor('/history', { domain: picker.value })));
+  async function loadDomains() {
+    picker.disabled = true;
+    try {
+      const domains = await api('/api/domains');
+      if (domain && !domains.some((item) => item.domain === domain)) domains.push({ domain });
+      domains.sort((a, b) => a.domain.localeCompare(b.domain));
+      picker.replaceChildren(new Option('All domains', ''), ...domains.map((item) => new Option(item.domain, item.domain)));
+      picker.value = domain;
+      domainRetry.replaceChildren();
+      picker.disabled = domains.length === 0;
+    } catch (error) {
+      domainRetry.replaceChildren(errorPanel('Could not load domains.', error, loadDomains));
+    }
+  }
+
+  async function loadReports() {
+    archive.setAttribute('aria-busy', 'true');
+    archive.replaceChildren(loading('Loading saved audits…'));
+    const offset = (page - 1) * PAGE_SIZE;
+    try {
+      const reports = await api(pathFor('/api/audits', { domain, limit: PAGE_SIZE + 1, offset: String(offset) }));
+      const shown = reports.slice(0, PAGE_SIZE);
+      range.textContent = shown.length ? `Showing ${offset + 1}–${offset + shown.length}` : '';
+      if (!shown.length) {
+        const title = page > 1 ? 'No audits on this page' : domain ? 'No saved audits for this domain' : 'No saved audits yet';
+        archive.replaceChildren(emptyState(title, page > 1 ? 'Audit counts may change as reports are added or removed.' : 'Save an audit to return to its findings later.',
+          localLink(page > 1 ? pathFor('/history', { domain }) : '/run', page > 1 ? 'Back to first page' : 'Start an audit', 'button primary')));
+        return;
+      }
+      const pageLink = (n, name) => localLink(pathFor('/history', { domain, page: n > 1 ? n : '' }), name, 'button lib-small-button');
+      const previous = page > 1 ? pageLink(page - 1, 'Previous page') : null;
+      const next = reports.length > PAGE_SIZE ? pageLink(page + 1, 'Next page') : null;
+      const pager = previous || next ? el('nav', { class: 'lib-pagination', 'aria-label': 'Audit pages' },
+        el('span', { class: 'muted' }, `Page ${page}`), el('div', { class: 'row' }, previous, next)) : null;
+      archive.replaceChildren(gridTable('Saved audits', [['Audit URL', 'lib-primary-cell'], ['Date and time'], ['Score', 'lib-nowrap'],
+        ['Pages'], ['Recorded results'], ['Source']], reportRows(shown), 'lib-archive-table'),
+      el('p', { class: 'muted lib-archive-note' }, 'Recorded results may include the same rule on multiple pages.'),
+      ...(pager ? [pager] : []));
+    } catch (error) {
+      archive.replaceChildren(errorPanel('Could not load saved audits.', error, loadReports));
+    } finally {
+      archive.setAttribute('aria-busy', 'false');
+    }
+  }
+
+  async function loadTrend() {
+    trend.setAttribute('aria-busy', 'true');
+    trend.replaceChildren(loading('Loading score history…'));
+    try {
+      const recorded = await api(domainTrendPath(domain, 100));
+      const points = recorded.filter(({ date, score }) => Number.isFinite(Date.parse(date)) && Number.isFinite(score));
+      if (!points.length) {
+        trend.replaceChildren(el('p', { class: 'lib-state muted' }, 'No completed audits with a recorded score.'));
+        return;
+      }
+      const latest = points.at(-1);
+      const previous = points.at(-2);
+      const detail = el('div', { class: 'lib-trend-details' },
+        el('div', {}, el('span', { class: 'lib-meta' }, 'Latest score'), score(latest.score)),
+        previous ? el('div', {}, el('span', { class: 'lib-meta' }, 'Difference from previous audit'),
+          el('strong', {}, `${magnitude(latest.score - previous.score)} points`)) : null,
+        previous ? localLink(`${reportHref(latest.auditId)}#audit-comparison`, 'Compare last two audits', 'button lib-small-button') :
+          localLink(reportHref(latest.auditId), 'Open latest report', 'button lib-small-button'));
+      const records = points.slice().reverse().map((point) => [
+        localLink(reportHref(point.auditId), date(point.date), 'lib-strong-link'), score(point.score), point.engineVersion || '—',
+      ]);
+      trend.replaceChildren(detail, scoreChart(points),
+        el('details', { class: 'lib-history-detail' }, el('summary', {}, `View ${count(points.length, 'recorded score')}`),
+          gridTable('Recorded scores', [['Date and time'], ['Score'], ['Engine version']], records)));
+    } catch (error) {
+      trend.replaceChildren(errorPanel('Could not load score history.', error, loadTrend));
+    } finally {
+      trend.setAttribute('aria-busy', 'false');
+    }
+  }
+
+  function showLegacySchedules() {
+    if (location.hash !== '#crawl-schedules' || issues.childElementCount) return;
+    const title = el('h2', { id: 'crawl-schedules-title', tabindex: '-1' }, 'Scheduled crawls');
+    const body = el('div');
+    issues.replaceChildren(el('section', { id: 'crawl-schedules', class: 'panel lib-panel lib-legacy-schedules', 'aria-labelledby': title.id },
+      el('div', { class: 'lib-panel-head' }, title, localLink(pathFor('/schedules', { domain }), 'Open monitoring')), body));
+    renderScheduleManager(body, { domain, state: '', form: false });
+    title.focus({ preventScroll: true });
+    issues.scrollIntoView({ block: 'start' });
+  }
+  window.addEventListener('hashchange', showLegacySchedules);
+  await Promise.all([loadDomains(), loadReports(), ...(domain ? [loadTrend()] : [])]);
+  showLegacySchedules();
+}
+
+function scheduleOutcome(run) {
+  const outcome = run.status === 'missed' && run.missedCount ? count(run.missedCount, 'missed run') : OUTCOMES[run.status] || run.status;
+  const tone = ({ completed: 'positive', running: 'positive', failed: 'negative', missed: 'warning', interrupted: 'warning' })[run.status];
+  return [date(run.dueAt), pill(outcome, tone),
+    el('div', { class: 'lib-run-evidence' },
+      run.error ? el('p', { class: 'muted' }, run.error) : null,
+      run.baselineId && Number.isFinite(run.scoreDelta) ? el('span', {}, `${magnitude(run.scoreDelta)} points`) : null,
+      Number.isFinite(run.regressedRules) ? el('span', {}, count(run.regressedRules, 'regressed rule')) : null),
+    run.auditId ? localLink(reportHref(run.auditId), 'Open report', 'lib-strong-link') : '—'];
+}
+
+function scheduleForm(available, initialDomain, created) {
+  const domain = options('Domain to schedule', [['', 'Choose a domain'], ...available.map((item) => [item.domain, item.domain])], initialDomain);
+  const report = options('Saved audit', [['', 'Choose a report']], '');
+  const interval = options('Frequency', [['24', 'Daily'], ['168', 'Weekly']], '24');
+  const notice = el('p', { role: 'status', class: 'lib-form-notice muted' });
+  const error = el('p', { role: 'alert', class: 'lib-form-notice lib-error-copy', hidden: true });
+  const more = el('button', { type: 'button', class: 'button lib-small-button', hidden: true }, 'Load older reports');
+  const submit = el('button', { type: 'submit', class: 'button primary', disabled: true }, 'Create schedule');
+  const form = el('form', { class: 'lib-new-schedule-form' },
+    el('div', { class: 'lib-schedule-form-fields' }, labeled('Domain to schedule', domain), labeled('Saved audit', report), labeled('Frequency', interval)),
+    notice, error, el('div', { class: 'row lib-form-actions' }, submit, more));
+  let serial = 0;
+  let offset = 0;
+  let loading = false;
+  let saving = false;
+  const known = new Set();
+  function update() { submit.disabled = saving || loading || !report.value; }
+  async function loadReports(append = false) {
+    const request = ++serial;
+    loading = Boolean(domain.value);
+    error.hidden = true;
+    if (!append) {
+      report.replaceChildren(new Option('Choose a report', ''));
+      report.disabled = true;
+      more.hidden = true;
+      offset = 0;
+      known.clear();
+    }
+    update();
+    if (!domain.value) {
+      notice.textContent = '';
+      return;
+    }
+    notice.textContent = 'Loading saved audits…';
+    more.setAttribute('aria-disabled', 'true');
+    try {
+      const rows = await api(pathFor('/api/audits', { domain: domain.value, status: 'completed', limit: PAGE_SIZE, offset: String(offset) }));
+      if (serial !== request) return;
+      for (const row of rows) {
+        if (known.has(row.auditId)) continue;
+        report.add(new Option(`${row.startUrl} · ${formatDate(row.startedAt)}`, row.auditId));
+        known.add(row.auditId);
+      }
+      offset += rows.length;
+      report.disabled = !known.size;
+      more.hidden = rows.length < PAGE_SIZE;
+      more.textContent = 'Load older reports';
+      notice.textContent = known.size ? 'Choose a website audit. Scheduled runs use its saved settings.' : 'No completed reports for this domain.';
+    } catch (failure) {
+      if (serial !== request) return;
+      notice.textContent = '';
+      error.textContent = `Could not load reports. ${failure.message}`;
+      error.hidden = false;
+      more.hidden = false;
+      more.textContent = 'Retry loading reports';
+    } finally {
+      if (serial === request) {
+        loading = false;
+        more.removeAttribute('aria-disabled');
+        update();
+      }
+    }
+  }
+  domain.onchange = () => loadReports();
+  report.onchange = () => { error.hidden = true; update(); };
+  more.onclick = () => { if (!loading) loadReports(true); };
+  form.onsubmit = async (event) => {
+    event.preventDefault();
+    if (saving || loading || !report.value) return;
+    const selected = domain.value;
+    saving = true;
+    error.hidden = true;
+    submit.textContent = 'Creating schedule…';
+    update();
+    for (const control of [domain, report, interval]) control.disabled = true;
+    try {
+      const detail = await api(`/api/audits/${encodeURIComponent(report.value)}`);
+      if (detail.result?.extras?.crawlIndex?.scope?.mode === 'list') {
+        throw new Error('Choose a saved website audit. URL-list audits can’t start a recurring website crawl.');
+      }
+      await api('/api/schedules', { method: 'POST', headers: json, body: JSON.stringify({ auditId: report.value, intervalHours: Number(interval.value) }) });
+      await created(selected);
+    } catch (failure) {
+      error.textContent = failure.message;
+      error.hidden = false;
+      if (document.activeElement === document.body) report.focus();
+    } finally {
+      saving = false;
+      submit.textContent = 'Create schedule';
+      for (const control of [domain, report, interval]) control.disabled = false;
+      update();
+    }
+  };
+  loadReports();
+  return form;
+}
+
+function renderScheduleManager(host, { domain, state, form }) {
+  const summary = el('p', { class: 'muted lib-monitor-summary', role: 'status' });
+  const status = el('p', { class: 'lib-form-notice muted', role: 'status' });
+  const issue = el('div');
+  const list = el('div', { class: 'lib-schedule-list', 'aria-busy': 'true' }, loading('Loading scheduled crawls…'));
+  const create = form ? el('details', { class: 'lib-new-schedule', id: 'new-schedule' }, el('summary', {}, 'Create a schedule')) : null;
+  const createBody = create ? el('div') : null;
+  if (create) create.append(createBody);
+  host.append(summary, status, issue, list);
+  if (create) host.append(create);
+  let snapshot = '';
+  let rows = [];
+  let pending = false;
+  let serial = 0;
+  let runState;
+  let activeScheduleRun;
+  const changing = new Set();
+
+  function scheduleCard(schedule) {
+    const { id, domain, enabled, intervalHours, nextAt, runs = [] } = schedule;
+    const frequency = intervalHours === 24 ? 'daily' : 'weekly';
+    const following = frequency === 'daily' ? 'weekly' : 'daily';
+    const mutation = (label, key, change) => el('button', { class: 'button lib-small-button', type: 'button',
+      'aria-label': `${label} for ${domain}`, 'data-schedule-control': `${id}-${key}`, 'aria-disabled': changing.has(id) ? 'true' : null,
+      onClick: () => mutate(schedule, change, key) }, label);
+    const open = el('details', { class: 'lib-run-history', 'data-schedule': id },
+      el('summary', {}, `Recent runs (${runs.length})`),
+      runs.length ? gridTable(`Recent runs for ${domain}`, [['Due'], ['Outcome'], ['Change from baseline'], ['Saved report']], runs.map(scheduleOutcome)) :
+        el('p', { class: 'lib-state muted' }, 'This crawl has no run history yet.'));
+    const tracked = runState?.status === 'running' && runState.url === schedule.url;
+    return el('article', { class: 'lib-schedule-row', 'aria-label': `Schedule for ${domain}` },
+      el('div', { class: 'lib-schedule-top' }, el('div', { class: 'lib-identity' },
+        el('span', { class: 'lib-site-icon', 'aria-hidden': 'true' }, icon('clock', 17)), el('div', {},
+          el('h3', {}, localLink(pathFor('/history', { domain }), domain, 'lib-strong-link')),
+          el('p', { class: 'lib-meta' }, schedule.url))),
+      el('div', { class: 'lib-schedule-facts' }, tracked ? localLink('/activity', pill('Running', 'positive')) : scheduleState(schedule),
+        el('span', { class: 'lib-meta' }, enabled && nextAt ? 'Next run ' : 'Cadence ', enabled && nextAt ? date(nextAt) : frequency))),
+      open,
+      el('div', { class: 'lib-schedule-actions' }, mutation(`Switch to ${following}`, 'frequency', { intervalHours: following === 'daily' ? 24 : 168 }),
+        mutation(enabled ? 'Pause schedule' : 'Resume schedule', 'enabled', { enabled: !enabled })));
+  }
+
+  function show(focusKey) {
+    const opened = new Set([...list.querySelectorAll('details[open]')].map((detail) => detail.dataset.schedule));
+    const scoped = domain ? rows.filter((item) => item.domain === domain) : rows;
+    const visible = scoped.filter((item) => state === 'active' ? item.enabled : state === 'paused' ? !item.enabled : true);
+    summary.textContent = `${scoped.filter(({ enabled }) => enabled).length} active · ${scoped.filter(({ enabled }) => !enabled).length} paused`;
+    if (!visible.length) {
+      const canAdd = !scoped.length && Boolean(create);
+      const action = canAdd ? localLink('#new-schedule', 'Create a schedule', 'button primary',
+        { onClick: () => { create.open = true; } }) : localLink(pathFor('/history', { domain }), 'Browse saved audits', 'button');
+      list.replaceChildren(emptyState(scoped.length ? `No ${state} schedules` : 'No scheduled crawls',
+        scoped.length ? 'Choose another monitoring status to see more schedules.' : 'Set up a recurring crawl from a saved website audit.', action));
+    } else list.replaceChildren(...visible.map(scheduleCard));
+    for (const detail of list.querySelectorAll('details')) detail.open = opened.has(detail.dataset.schedule);
+    if (focusKey) {
+      const control = [...list.querySelectorAll('[data-schedule-control]')].find((item) => item.dataset.scheduleControl === focusKey);
+      (control || host.closest('section')?.querySelector('h2'))?.focus({ preventScroll: true });
+    }
+  }
+
+  async function load({ quiet = false, focusKey } = {}) {
+    if (pending && quiet) return false;
+    const request = ++serial;
+    pending = true;
+    if (!quiet) list.setAttribute('aria-busy', 'true');
+    try {
+      const schedules = await api('/api/schedules');
+      if (request !== serial) return true;
+      const value = JSON.stringify(schedules);
+      if (value !== snapshot || focusKey) {
+        rows = schedules;
+        snapshot = value;
+        const focused = document.activeElement;
+        show(focused === document.body ? focusKey : focused?.dataset?.scheduleControl);
+      }
+      issue.replaceChildren();
+      return true;
+    } catch (error) {
+      if (request !== serial) return true;
+      if (!quiet || !snapshot) issue.replaceChildren(errorPanel('Could not load schedules.', error, () => load()));
+      if (!snapshot) list.replaceChildren();
+      return false;
+    } finally {
+      if (request === serial) {
+        pending = false;
+        list.setAttribute('aria-busy', 'false');
+      }
+    }
+  }
+
+  async function mutate(schedule, change, control) {
+    if (changing.has(schedule.id)) return;
+    const focusKey = `${schedule.id}-${control}`;
+    changing.add(schedule.id);
+    for (const related of list.querySelectorAll('[data-schedule-control]')) {
+      if (related.dataset.scheduleControl.startsWith(`${schedule.id}-`)) related.setAttribute('aria-disabled', 'true');
+    }
+    issue.replaceChildren();
+    status.textContent = `Updating the schedule for ${schedule.domain}…`;
+    try {
+      await api(`/api/schedules/${encodeURIComponent(schedule.id)}`, { method: 'PATCH', headers: json, body: JSON.stringify(change) });
+      changing.delete(schedule.id);
+      if (await load({ focusKey })) status.textContent = `Schedule for ${schedule.domain} updated.`;
+      else status.textContent = 'The schedule was updated. Refresh to see the latest settings.';
+    } catch (error) {
+      status.textContent = '';
+      issue.replaceChildren(errorPanel('Could not update the schedule.', error, () => mutate(schedule, change, control)));
+    } finally {
+      changing.delete(schedule.id);
+      for (const related of list.querySelectorAll('[data-schedule-control]')) {
+        if (related.dataset.scheduleControl.startsWith(`${schedule.id}-`)) related.removeAttribute('aria-disabled');
+      }
+    }
+  }
+
+  async function prepareForm() {
+    if (!create.open || createBody.querySelector('form')) return;
+    createBody.replaceChildren(loading('Loading saved domains…'));
+    try {
+      const [domains, schedules] = await Promise.all([api('/api/domains'), api('/api/schedules')]);
+      const available = domains.filter((item) => !schedules.some((schedule) => schedule.domain === item.domain));
+      if (!available.length) {
+        createBody.replaceChildren(el('div', { class: 'lib-new-schedule-form' },
+          domains.length
+            ? el('div', { class: 'row' }, el('span', {}, 'Every saved domain already has a schedule.'),
+              localLink('/schedules', 'View existing schedules'))
+            : el('div', { class: 'row' }, el('span', {}, 'Save a website audit before scheduling a crawl.'),
+              localLink('/run?crawl=true', 'Set up a website audit'))));
+        return;
+      }
+      createBody.replaceChildren(scheduleForm(available, domain, async (selected) => {
+        create.open = false;
+        createBody.replaceChildren();
+        await load();
+        status.textContent = `Scheduled a crawl for ${selected}.`;
+        create.querySelector('summary').focus({ preventScroll: true });
+      }));
+    } catch (error) {
+      createBody.replaceChildren(errorPanel('Could not load available domains.', error, prepareForm));
+    }
+  }
+  if (create) {
+    create.addEventListener('toggle', prepareForm);
+    if (location.hash === '#new-schedule') create.open = true;
+  }
+  subscribeRun((state) => {
+    const now = state?.source === 'schedule' && state.status === 'running' ? state : null;
+    const current = now?.runId;
+    if (activeScheduleRun !== current) {
+      runState = now;
+      activeScheduleRun = current;
+      if (snapshot) show(document.activeElement?.dataset?.scheduleControl);
+      load({ quiet: true });
+    }
+  });
+  window.setInterval(() => { if (!document.hidden && !changing.size) load({ quiet: true }); }, 15000);
+  return load();
+}
+
+export async function renderSchedules(main, { url }) {
+  const domain = url.searchParams.get('domain') || '';
+  const status = options('Schedule status', [['', 'All schedules'], ['active', 'Active'], ['paused', 'Paused']], url.searchParams.get('state'));
+  const picker = options('Monitoring domain', [['', 'All domains'], ...(domain ? [[domain, domain]] : [])], domain);
+  const pickerError = el('div');
+  const manager = el('div');
+  const openNew = localLink('#new-schedule', 'New schedule', 'button primary', { onClick: () => {
+    const form = manager.querySelector('#new-schedule');
+    if (form) form.open = true;
+  } });
+  main.append(pageHeader({ title: 'Schedules', description: 'Schedule recurring website crawls and inspect the outcome of previous runs.', actions: openNew }),
+    el('section', { class: 'panel lib-panel', 'aria-labelledby': 'monitoring-title' },
+      el('div', { class: 'lib-panel-head' }, el('h2', { id: 'monitoring-title', tabindex: '-1' }, 'Scheduled crawls'),
+        localLink(pathFor('/history', { domain }), 'Browse reports')),
+      el('p', { class: 'lib-monitor-description muted' }, 'Sonjoo must be running when a crawl is due. A run delayed by five minutes or more is recorded as missed.'),
+      el('div', { class: 'lib-toolbar' }, labeled('Monitoring domain', picker), labeled('Schedule status', status)), pickerError, manager));
+  const change = () => location.assign(pathFor('/schedules', { domain: picker.value, state: status.value }));
+  picker.onchange = change;
+  status.onchange = change;
+  async function loadDomains() {
+    picker.disabled = true;
+    try {
+      const [domains, schedules] = await Promise.allSettled([api('/api/domains'), api('/api/schedules')]);
+      const choices = new Set([...(domains.status === 'fulfilled' ? domains.value : []), ...(schedules.status === 'fulfilled' ? schedules.value : [])].map((item) => item.domain));
+      if (domain) choices.add(domain);
+      picker.replaceChildren(new Option('All domains', ''), ...[...choices].sort().map((value) => new Option(value, value)));
+      picker.value = domain;
+      picker.disabled = !choices.size;
+      if (domains.status === 'rejected' && schedules.status === 'rejected') throw domains.reason;
+      pickerError.replaceChildren();
+    } catch (error) {
+      pickerError.replaceChildren(errorPanel('Could not load domains.', error, loadDomains));
+    }
+  }
+  await Promise.all([loadDomains(), renderScheduleManager(manager, { domain, state: status.value, form: true })]);
+}

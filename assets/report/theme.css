@@ -1,0 +1,18 @@
+:root {
+  --color-surface: #ffffff;
+  --color-ink: #172d44;
+  --color-muted: #495e73;
+  --color-line: #d3dee9;
+  --color-soft: #edf2f7;
+  --color-accent: #185ba4;
+  --color-accent-soft: #e0edfc;
+  --color-night: #142e49;
+  --color-night-muted: #c1d4e6;
+  --color-gold: #f3c171;
+  --color-pass: #176444;
+  --color-pass-bg: #e1f3ea;
+  --color-warn: #774409;
+  --color-warn-bg: #fff0d6;
+  --color-fail: #952e35;
+  --color-fail-bg: #fce9e9;
+}

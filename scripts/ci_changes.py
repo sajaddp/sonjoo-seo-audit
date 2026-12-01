@@ -63,8 +63,8 @@ def jobs_for_path(path):
         return {"docs", "markdown"} if path.endswith(".md") else {"docs"}
     if path in BUILD_INPUTS or path.startswith(".cargo/"):
         return RUNTIME | {"package"}
-    if path == "ui/theme.css":
-        return {"rust", "browser", "docs"}
+    if path.startswith("assets/report/"):
+        return {"rust", "browser"}
     if path == "ui/images/sonjoo-mark.png" or path.startswith("ui/fonts/"):
         return {"rust", "browser", "docs", "package"}
     if path in PACKAGE_SOURCES:

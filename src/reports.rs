@@ -187,6 +187,9 @@ pub(crate) fn fix(id: &str) -> &str {
         "core-canonical-present" => "Declare the preferred indexable URL in the head.",
         "core-h1-present" => "Add a heading that names the main topic.",
         "images-alt-present" => "Describe meaningful images in their alt attributes.",
+        "schema-present" => {
+            "Add JSON-LD to each affected page that should be indexed and returns a successful response. Use a Schema.org type that matches the visible content. For broken URLs, restore the intended page or update links that point to it. Validate the markup, then rerun the audit."
+        }
         _ => "",
     }
 }
@@ -1276,7 +1279,7 @@ fn html_report(result: &Value) -> String {
         .encode(include_bytes!("../ui/fonts/dm-sans.woff2"));
     let mark = base64::engine::general_purpose::STANDARD
         .encode(include_bytes!("../ui/images/sonjoo-mark.png"));
-    let theme = include_str!("../ui/theme.css");
+    let theme = include_str!("../assets/report/theme.css");
     let name = crate::PRODUCT_NAME;
     let mut html = format!(
         r#"<!doctype html><html lang="en"><head><meta charset="utf-8">

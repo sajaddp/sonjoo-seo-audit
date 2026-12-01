@@ -33,7 +33,7 @@ class PathRoutingTests(unittest.TestCase):
         for path in ("src/engine/runtime.rs", "assets/audit/checks.tsv", "tests/fixtures/sites.py"):
             with self.subTest(path=path):
                 self.assertEqual(classify({path})[0], RUNTIME)
-        self.assertEqual(classify({"ui/theme.css"})[0], {"rust", "browser", "docs"})
+        self.assertEqual(classify({"assets/report/theme.css"})[0], {"rust", "browser"})
         self.assertEqual(classify({"ui/fonts/bricolage-grotesque.woff2"})[0], {"rust", "browser", "docs", "package"})
         self.assertEqual(classify({"Cargo.lock"})[0], RUNTIME | {"package"})
 
@@ -41,7 +41,7 @@ class PathRoutingTests(unittest.TestCase):
         for path in ("src/mcp.rs", "src/mcp/protocol.rs", "assets/mcp/tools.json"):
             with self.subTest(path=path):
                 self.assertEqual(classify({path})[0], {"rust", "examples", "mcp"})
-        self.assertEqual(classify({"ui/ui.js"})[0], {"rust", "browser"})
+        self.assertEqual(classify({"ui/workbench/app.js"})[0], {"rust", "browser"})
 
     def test_specific_test_and_package_changes(self):
         expected = {
@@ -132,9 +132,9 @@ class GitEventTests(unittest.TestCase):
         head = self.commit("feature engine", {"src/engine.rs": "same new engine"})
         self.git("checkout", "--quiet", "main")
         base = self.commit("landed engine", {"src/engine.rs": "same new engine"})
-        self.merge_topic({"ui/theme.css": "integration-only edit"})
-        self.assertEqual(changed_paths(self.repo, "pull_request", self.pr_event(base, head)), {"src/engine.rs", "ui/theme.css"})
-        self.assertEqual(self.route("pull_request", self.pr_event(base, head))[0], RUNTIME | {"docs"})
+        self.merge_topic({"ui/workbench/base.css": "integration-only edit"})
+        self.assertEqual(changed_paths(self.repo, "pull_request", self.pr_event(base, head)), {"src/engine.rs", "ui/workbench/base.css"})
+        self.assertEqual(self.route("pull_request", self.pr_event(base, head))[0], RUNTIME)
 
     def test_pull_request_rejects_a_checkout_without_the_expected_merge(self):
         head = self.commit("readme change", {"README.md": "new"})

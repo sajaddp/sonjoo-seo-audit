@@ -1,0 +1,115 @@
+export async function api(path, options) {
+  const response = await fetch(path, { cache: 'no-store', ...options });
+  if (response.status === 204) return null;
+  const data = await response.json();
+  if (response.ok) return data;
+  const error = new Error(data.error?.message ?? `Request failed (HTTP ${response.status}).`);
+  error.status = response.status;
+  error.details = data.error?.details;
+  throw error;
+}
+
+let info;
+export function getInfo() {
+  info ??= api('/api/info').catch((error) => {
+    info = undefined;
+    throw error;
+  });
+  return info;
+}
+
+export function el(tag, attributes = {}, ...children) {
+  const element = document.createElement(tag);
+  for (const [name, value] of Object.entries(attributes ?? {})) {
+    if (value == null || (value === false && !name.startsWith('aria-'))) continue;
+    if (name.startsWith('on') && typeof value === 'function') element.addEventListener(name.slice(2).toLowerCase(), value);
+    else if (name === 'dataset') Object.assign(element.dataset, value);
+    else element.setAttribute(name, value === true && !name.startsWith('aria-') ? '' : value);
+  }
+  element.append(...children.flat(Infinity).filter((child) => child != null && child !== false));
+  return element;
+}
+
+const iconPaths = {
+  overview: 'M3 3h7v7H3z M14 3h7v4h-7z M3 14h7v7H3z M14 11h7v10h-7z',
+  sites: 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20z M2 12h20 M12 2c3 3 4 6 4 10s-1 7-4 10c-3-3-4-6-4-10s1-7 4-10z',
+  reports: 'M6 3h8l4 4v14H6z M14 3v5h4 M9 12h6 M9 16h6',
+  schedule: 'M4 5h16v16H4z M4 10h16 M8 3v4 M16 3v4 M8 14h3 M14 14h2 M8 17h3',
+  activity: 'M2 12h4l3-7 4 14 3-7h6',
+  settings: 'M4 6h7m4 0h5M4 12h3m4 0h9M4 18h10m4 0h2 M11 4h4v4h-4z M7 10h4v4H7z M14 16h4v4h-4z',
+  book: 'M12 5c-2-2-5-2-9-1v15c4-1 7-1 9 1 2-2 5-2 9-1V4c-4-1-7-1-9 1z M12 5v15',
+  code: 'm8 7-5 5 5 5 m8-10 5 5-5 5 m-2-13-4 16',
+  heart: 'M12 20 4.5 13C-2 6 7 1 12 7c5-6 14-1 7.5 6z',
+  plus: 'M5 12h14 M12 5v14',
+  close: 'm6 6 12 12 M18 6 6 18',
+  menu: 'M4 6h16 M4 12h16 M4 18h16',
+  system: 'M3 4h18v13H3z M8 21h8 M12 17v4',
+  sun: 'M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8z M12 2v2 M12 20v2 M2 12h2 M20 12h2 M5 5l1 1 M18 18l1 1 M19 5l-1 1 M6 18l-1 1',
+  moon: 'M20 15a9 9 0 0 1-11-11 9 9 0 1 0 11 11z',
+  arrow: 'M4 12h15 m-6-6 6 6-6 6',
+  chevron: 'm9 6 6 6-6 6',
+  chevronDown: 'm6 9 6 6 6-6',
+  download: 'M12 3v12 m-5-5 5 5 5-5 M4 17v4h16v-4',
+  clock: 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20z M12 6v6l4 2',
+  'scope-single': 'M5 21 4.5 3.5Q10 2 15 3l4 5-.5 13Q12 22 5 21Z M15 3l-.5 6 4.5-1 M8 13l7-.6M8 17l5.5-.3',
+  'scope-crawl': 'M9 3l6.5-.5-.4 6-6 .2Z M12 9v4 M5 16v-2q7-2 14-1v2.5 M2 16l6-.3-.3 5.8-5.5-.1Z M16 16l6.3-.6-.3 6.1-5.9.4Z',
+  'scope-list': 'M3.5 6h2m4 .2 11-.6 M3.5 12l2-.1m4 .3 10.5-.5 M3.5 18l2 .2m4-.2 11 .2',
+};
+
+export function icon(name, size = 20) {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('width', size);
+  svg.setAttribute('height', size);
+  svg.setAttribute('fill', 'none');
+  svg.setAttribute('stroke', 'currentColor');
+  svg.setAttribute('stroke-width', '1.65');
+  svg.setAttribute('stroke-linecap', 'round');
+  svg.setAttribute('stroke-linejoin', 'round');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.setAttribute('focusable', 'false');
+  const path = document.createElementNS(svg.namespaceURI, 'path');
+  path.setAttribute('d', iconPaths[name] ?? iconPaths.chevron);
+  svg.append(path);
+  return svg;
+}
+
+export function pageHeader({ title, description, actions, breadcrumb }) {
+  return el('header', { class: 'page-header' },
+    el('div', { class: 'page-heading' }, breadcrumb,
+      el('h1', {}, title), description && el('p', { class: 'page-description' }, description)),
+    actions && el('div', { class: 'page-actions' }, actions));
+}
+
+export function emptyState(title, message, action) {
+  return el('div', { class: 'empty-state' }, el('h2', {}, title), message && el('p', {}, message), action);
+}
+
+const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+export function formatDate(value) {
+  return value && Number.isFinite(Date.parse(value)) ? dateFormat.format(new Date(value)) : '—';
+}
+
+export function safeAddress(value) {
+  try {
+    const url = new URL(value);
+    if (['http:', 'https:'].includes(url.protocol) && !url.username && !url.password) return url.href;
+  } catch {
+    // Older reports may contain relative or malformed addresses.
+  }
+  return null;
+}
+
+export function domainTrendPath(domain, limit) {
+  // The trend endpoint accepts literal IPv6 hostnames in the path.
+  const key = /^\[[a-f\d:.]+\]$/i.test(domain) ? domain : encodeURIComponent(domain);
+  return `/api/domains/${key}/trend?limit=${limit}`;
+}
+
+export const reportHref = (id, retained = false) => `/${retained ? 'runs' : 'audits'}/${encodeURIComponent(id)}`;
+
+export function table(labels, rows, { label } = {}) {
+  return el('div', { class: 'table-scroll', role: label ? 'region' : null, 'aria-label': label, tabindex: label ? 0 : null },
+    el('table', {}, el('thead', {}, el('tr', {}, labels.map((name) => el('th', { scope: 'col' }, name)))),
+      el('tbody', {}, rows.map((row) => el('tr', {}, row.map((field) => el('td', {}, field ?? '—')))))));
+}

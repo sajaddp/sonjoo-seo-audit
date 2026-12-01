@@ -122,8 +122,15 @@ try {
     $info = Invoke-RestMethod -Uri "$url/api/info" -NoProxy -TimeoutSec 5 -Headers @{
         'X-Sonjoo-Token' = $connection.token
     }
-    if ($page.Content -notmatch '<title>Sonjoo' -or $info.name -cne 'Sonjoo' -or $info.version -cne $Version) {
+    if ($page.Headers['Content-Type'] -notmatch '^text/html\b' -or
+        $page.Content -notmatch '<title>[^<]*\bSonjoo</title>' -or
+        $page.Content -notmatch 'src="/workbench/app\.js"' -or
+        $info.name -cne 'Sonjoo' -or $info.version -cne $Version) {
         throw 'The launcher did not serve the installed Sonjoo dashboard.'
+    }
+    $script = Invoke-WebRequest -Uri "$url/workbench/app.js" -NoProxy -TimeoutSec 5
+    if ($script.Headers['Content-Type'] -notmatch '^text/javascript\b' -or -not $script.Content.Length) {
+        throw 'The installed dashboard JavaScript was not available.'
     }
     & $cli desktop stop
     if ($LASTEXITCODE -ne 0 -or (Test-Path -LiteralPath (Join-Path $data 'desktop.json'))) {

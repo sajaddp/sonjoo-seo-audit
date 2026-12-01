@@ -126,7 +126,11 @@ def ready_dashboard(process, connection_file, timeout):
             if not isinstance(token, str) or not re.fullmatch(r"[A-Za-z0-9_-]+", token):
                 raise RuntimeError("The dashboard wrote an invalid API token")
             mime, html = request(port, "/")
-            if mime != "text/html" or b"<title>Sonjoo" not in html:
+            if (
+                mime != "text/html"
+                or not re.search(rb"<title>[^<]*\bSonjoo</title>", html)
+                or b'src="/workbench/app.js"' not in html
+            ):
                 raise RuntimeError("The local dashboard did not return Sonjoo HTML")
             return port, token
         except (OSError, json.JSONDecodeError):
@@ -162,7 +166,7 @@ def smoke_binary(binary, expected_version, work, timeout):
     ) as process:
         try:
             port, token = ready_dashboard(process, data / "serve.json", timeout)
-            mime, script = request(port, "/ui.js")
+            mime, script = request(port, "/workbench/app.js")
             if mime != "text/javascript" or not script:
                 raise RuntimeError("The dashboard JavaScript was not available")
             mime, body = request(port, "/api/info", token)

@@ -7,7 +7,7 @@ Sonjoo helps SEO professionals, site owners, and developers find technical SEO i
 
 **[Check GitHub Releases](https://github.com/sajaddp/sonjoo-seo-audit/releases)** · [Dashboard](#dashboard) · [CLI, API, and CI](#cli-api-and-ci) · [Agent Skills and MCP](#use-audit-reports-with-an-ai-assistant) · [Sample reports](#sample-reports) · [Documentation](https://sajaddehshiri.ir/sonjoo-seo-audit/)
 
-![Sonjoo Fix queue from a four-page test crawl, with the broken internal link finding expanded to show its evidence and suggested fix.](docs/images/sonjoo-fix-queue.webp)
+![Sonjoo dashboard overview showing saved audit scores, recent audits, and a scheduled crawl from a local test fixture.](docs/images/sonjoo-overview.webp)
 
 ## Dashboard
 
@@ -17,16 +17,9 @@ After [installing Sonjoo](#install), open the desktop app or use this terminal c
 sonjoo desktop
 ```
 
-Sonjoo opens the local dashboard in your browser. Enter a URL you have permission to audit and select **Run audit**. Clear **Crawl linked pages** for a single-page audit, set a **Page limit** for a crawl, or use **URL list** to check specific pages.
+Sonjoo opens the local dashboard in your browser. Use **Sites** to review domains, **Reports** to revisit results, and **Schedules** to manage recurring crawls. Choose **New audit**, select **Single page**, **Website crawl**, or **URL list**, and enter URLs you have permission to audit. Select **Run audit** to follow the run in **Activity**. Its report opens when the audit finishes.
 
-<details>
-<summary>See the New audit screen</summary>
-
-![The New audit screen shows Website and URL list tabs, a URL field, the Run audit button, and a summary of crawl scope and history settings.](docs/images/sonjoo-new-audit.webp)
-
-</details>
-
-Open **Fix queue** for prioritized findings, **Rule coverage** to see what ran, or **Crawl Explorer** to inspect HTTP status, indexability, and the pages that link to a broken URL. [Dashboard first-audit guide](https://sajaddehshiri.ir/sonjoo-seo-audit/start/first-audit/#audit-a-page-in-the-dashboard) · [Crawl Explorer screenshot](docs/images/sonjoo-crawl-explorer.webp) · [Finding details showing the broken URL and HTTP 404 evidence](docs/images/sonjoo-broken-link-evidence.webp)
+Open **Fix queue** for prioritized findings, **Rule coverage** to see what ran, or **Crawl Explorer** to inspect HTTP status, indexability, and the pages that link to a broken URL. [Dashboard first-audit guide](https://sajaddehshiri.ir/sonjoo-seo-audit/start/first-audit/#audit-a-page-in-the-dashboard)
 
 ## CLI, API, and CI
 
