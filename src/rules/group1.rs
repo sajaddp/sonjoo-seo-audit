@@ -151,6 +151,11 @@ fn preferred_canonical(c: &Context) -> Option<(Cow<'_, Url>, Cow<'_, str>)> {
     }
 }
 
+pub(crate) fn observed_canonical(c: &Context) -> Option<Url> {
+    let (base, href) = preferred_canonical(c)?;
+    http_target(&base, &href)
+}
+
 fn http_target(base: &Url, href: &str) -> Option<Url> {
     let href = href.trim();
     if href.is_empty() {
@@ -855,6 +860,36 @@ fn google_sources(c: &Context) -> Vec<(String, String)> {
     }
     sources
 }
+
+pub(crate) fn observed_robots_arguments(c: &Context) -> Vec<String> {
+    let directives =
+        re(r"(?i)(?:^|[\s,])(max-snippet|max-video-preview|max-image-preview)\s*:\s*([^\s,]+)");
+    let mut observed = Vec::new();
+    for (_, content) in google_sources(c) {
+        for parts in directives.captures_iter(&content) {
+            let name = parts[1].to_ascii_lowercase();
+            let value = parts[2].to_ascii_lowercase();
+            let valid = if name == "max-image-preview" {
+                matches!(value.as_str(), "none" | "standard" | "large")
+            } else {
+                value.parse::<i32>().is_ok_and(|value| value >= -1)
+            };
+            observed.push(if valid {
+                format!("{name}:{value}")
+            } else {
+                format!("{name} (invalid value)")
+            });
+        }
+        observed.extend(unavailable_values(&content).into_iter().map(|value| {
+            parse_unavailable(&value).map_or_else(
+                || "unavailable_after (invalid value)".into(),
+                |date| format!("unavailable_after:{}", date.to_rfc3339()),
+            )
+        }));
+    }
+    observed
+}
+
 fn unavailable_values(text: &str) -> Vec<String> {
     let parts: Vec<_> = text.split(',').collect();
     let directive = re(
@@ -3364,6 +3399,16 @@ fn crawled_anchor_urls(page: &Value, base: &Url) -> Vec<Url> {
     if !page_is_observed(page) || page_nofollow(page) {
         return Vec::new();
     }
+    if let Some(links) = page["crawlLinks"].as_array() {
+        return links
+            .iter()
+            .filter(|link| link["isNoFollow"] != true)
+            .filter_map(|link| crate::context::validate_url(link["href"].as_str()?).ok())
+            .filter(|url| {
+                url.host_str() == base.host_str() && !same_resource(url.as_str(), base.as_str())
+            })
+            .collect();
+    }
     let selector = scraper::Selector::parse("a[href]").unwrap();
     page_doc(page)
         .select(&selector)
@@ -3428,6 +3473,10 @@ fn has_source(sources: &[Value], source: &str) -> bool {
     sources.iter().any(|value| value == source)
 }
 
+fn has_link_source(sources: &[Value]) -> bool {
+    has_source(sources, "link") || has_source(sources, "javascript")
+}
+
 impl CrawlLinks {
     fn from_inventory(pages: &[Value]) -> Self {
         let mut links = Self::default();
@@ -3452,7 +3501,7 @@ impl CrawlLinks {
                     continue;
                 }
                 let key = resource_key(base.as_str());
-                if has_source(sources, "link") {
+                if has_link_source(sources) {
                     candidates.push(key);
                 } else {
                     links.isolated.insert(key);
@@ -3901,7 +3950,7 @@ fn isolated_result(c: &Context, links: &CrawlLinks) -> Value {
     if has_source(sources, "entry") || entry {
         return pass(id, "Crawl entry point", json!({"discoverySources":sources}));
     }
-    if !has_source(sources, "link") {
+    if !has_link_source(sources) {
         let via: Vec<_> = [
             ("canonical", "a canonical tag"),
             ("redirect", "a redirect"),
@@ -4560,6 +4609,22 @@ mod tests {
         std::sync::Arc::make_mut(&mut c.site_pages)[0]["html"] =
             json!("<a href='/target'>Target</a>");
         assert_eq!(isolated_result(&c, &crawl_links(&c))["status"], "pass");
+    }
+
+    #[test]
+    fn a_followed_rendered_link_establishes_crawl_reachability() {
+        let mut c = Context::from_html("https://example.com/target", "");
+        c.site_pages = vec![
+            json!({"url":"https://example.com/","html":"<title>Client-rendered entry</title>",
+                "crawlLinks":[{"href":"https://example.com/target","isNoFollow":false}],
+                "discoverySources":["entry"]}),
+            json!({"url":"https://example.com/target","html":"<title>Target</title>",
+                "discoverySources":["javascript","sitemap"]}),
+        ]
+        .into();
+        let graph = crawl_links(&c);
+        assert_eq!(graph.inbound(c.url.as_str()), ["https://example.com/"]);
+        assert_eq!(isolated_result(&c, &graph)["status"], "pass");
     }
 
     #[test]

@@ -1,8 +1,9 @@
 import { api, domainTrendPath, el, emptyState, formatDate, icon, pageHeader, reportHref, safeAddress } from './core.js';
 import { subscribeRun } from './live.js';
+import { loadCrawlProfiles, profileHref, profileLabel, renderCrawlProfiles } from './profiles.js';
 
 const PAGE_SIZE = 25;
-const SOURCES = { cli: 'CLI', dashboard: 'Dashboard', schedule: 'Scheduled', mcp: 'MCP' };
+const SOURCES = { cli: 'CLI', dashboard: 'Dashboard', schedule: 'Scheduled', mcp: 'MCP', validation: 'Fix validation' };
 const OUTCOMES = {
   running: 'Running', completed: 'Completed', failed: 'Failed', cancelled: 'Cancelled',
   interrupted: 'Interrupted', missed: 'Missed',
@@ -16,6 +17,11 @@ function pathFor(path, filters = {}) {
 
 function localLink(href, name, className = '', attributes = {}) {
   return el('a', { href, class: className, ...attributes }, name);
+}
+
+function websiteOrigin(value) {
+  const url = safeAddress(value);
+  return url ? new URL(url).origin : undefined;
 }
 
 function date(value) {
@@ -90,17 +96,20 @@ function siteRows(domains, schedules) {
         { 'aria-label': `${magnitude(scoreDelta)} points difference. Compare audit scope for ${domain}.` })
       : el('span', { class: 'muted' }, 'No comparison');
     const target = safeAddress(latest?.startUrl);
-    const monitored = schedules?.get(domain);
+    const monitored = schedules?.get(websiteOrigin(target));
     const monitoring = schedules ? scheduleState(monitored) : null;
     const schedule = monitoring ? localLink(pathFor('/schedules', { domain }), monitoring, 'lib-state-link',
       { 'aria-label': `${monitoring.textContent}, monitoring for ${domain}.` }) : null;
-    const newAudit = target ? localLink(pathFor('/run', { url: String(target), crawl: 'true' }), 'New audit', 'button lib-small-button',
+    const newAudit = target ? localLink(pathFor('/run', { url: String(target) }), 'New audit', 'button lib-small-button',
       { 'aria-label': `New audit for ${domain}` }) : null;
+    const manageProfiles = target ? localLink(profileHref(target), 'Crawl profiles', 'lib-subtle-link',
+      { 'aria-label': `Crawl profiles for ${domain}` }) : null;
     const latestScore = report ? localLink(report, score(latest.overallScore), 'lib-score-link',
       { 'aria-label': `${Number.isFinite(latest.overallScore) ? `${latest.overallScore} / 100, ` : ''}latest report for ${domain}` }) : '—';
     return [
       siteName(domain, [
         el('div', { class: 'lib-meta' }, 'Last audited ', date(latest?.startedAt)),
+        manageProfiles,
         el('div', { class: 'lib-site-compact' }, el('small', { class: 'lib-meta' }, count(auditCount, 'report')),
           schedule?.cloneNode(true), newAudit?.cloneNode(true)),
       ]),
@@ -123,10 +132,10 @@ export async function renderSites(main, { url }) {
   const state = el('p', { role: 'status', class: 'lib-results-count muted' });
   const scheduleStatus = el('div');
   main.append(pageHeader({ title: 'Sites', description: 'Track the domains you audit, compare their latest results and manage recurring crawls.',
-    actions: localLink('/run', 'Audit a site', 'button primary') }), summary,
+    actions: [localLink('#crawl-profiles', 'Manage crawl profiles', 'button'), localLink('/run', 'Audit a site', 'button primary')] }), summary,
   el('section', { class: 'panel lib-panel', 'aria-labelledby': 'portfolio-title' },
     el('div', { class: 'lib-panel-head' }, el('h2', { id: 'portfolio-title' }, 'Site portfolio'), state),
-    controls, scheduleStatus, tableSlot));
+    controls, scheduleStatus, tableSlot), renderCrawlProfiles(url.searchParams.get('profileSite') || ''));
 
   let domains;
   let schedules;
@@ -138,8 +147,8 @@ export async function renderSites(main, { url }) {
       score: (a, b) => (a.latest?.overallScore ?? Infinity) - (b.latest?.overallScore ?? Infinity),
       change: (a, b) => (a.scoreDelta ?? Infinity) - (b.scoreDelta ?? Infinity),
     };
-    const matching = domains.filter(({ domain }) => {
-      const schedule = schedules?.get(domain);
+    const matching = domains.filter(({ domain, latest }) => {
+      const schedule = schedules?.get(websiteOrigin(latest?.startUrl));
       return domain.toLocaleLowerCase().includes(query) && (!schedules || !filter.value
         || (filter.value === 'active' && schedule?.enabled) || (filter.value === 'paused' && schedule && !schedule.enabled)
         || (filter.value === 'none' && !schedule));
@@ -163,7 +172,8 @@ export async function renderSites(main, { url }) {
   }
 
   function applyFilters() {
-    const next = pathFor('/sites', { q: search.value.trim(), sort: order.value === 'recent' ? '' : order.value, state: filter.value });
+    const next = pathFor('/sites', { q: search.value.trim(), sort: order.value === 'recent' ? '' : order.value,
+      state: filter.value, profileSite: url.searchParams.get('profileSite') }) + location.hash;
     window.history.replaceState(null, '', next);
     update();
   }
@@ -181,10 +191,11 @@ export async function renderSites(main, { url }) {
       return;
     }
     domains = portfolio.value;
-    schedules = monitoring.status === 'fulfilled' ? new Map(monitoring.value.map((schedule) => [schedule.domain, schedule])) : null;
+    schedules = monitoring.status === 'fulfilled' ? new Map(monitoring.value
+      .map((schedule) => [schedule.origin || websiteOrigin(schedule.url), schedule]).filter(([origin]) => origin)) : null;
     scheduleStatus.replaceChildren(...(schedules ? [] : [errorPanel('Could not load monitoring states.', monitoring.reason, load)]));
     const total = domains.reduce((sum, item) => sum + item.auditCount, 0);
-    const active = schedules ? domains.filter(({ domain }) => schedules.get(domain)?.enabled).length : '—';
+    const active = schedules ? [...schedules.values()].filter(({ enabled }) => enabled).length : '—';
     for (const control of [search, order]) control.disabled = false;
     filter.disabled = !schedules;
     summary.replaceChildren(...[['Audited domains', domains.length], ['Saved reports', total], ['Active schedules', active]].map(([label, value]) =>
@@ -201,14 +212,16 @@ function reportRows(reports) {
     const failures = count(row.failedCount ?? 0, 'failure');
     const warnings = count(row.warningCount ?? 0, 'warning');
     const source = SOURCES[row.source] || row.source || 'Unknown';
+    const href = reportHref(row.auditId) + (row.source === 'validation' ? '#fix-validation' : '');
     return [
       el('div', { class: 'lib-identity lib-report-identity' }, el('span', { class: 'lib-site-icon', 'aria-hidden': 'true' }, icon('reports', 17)),
-        el('div', {}, localLink(reportHref(row.auditId), row.startUrl || row.domain || row.auditId, 'lib-strong-link'),
+        el('div', {}, localLink(href, row.startUrl || row.domain || row.auditId, 'lib-strong-link'),
           row.projectName && el('div', { class: 'lib-meta' }, row.projectName),
           el('div', { class: 'lib-meta lib-archive-compact' }, `${pages} · ${source}`,
             el('div', {}, `Results: ${failures}, ${warnings}`)))),
       date(row.startedAt),
-      score(row.overallScore),
+      row.source === 'validation' ? el('span', { class: 'muted', title: 'The result covers the selected checks.' }, 'Scoped')
+        : score(row.overallScore),
       Number.isFinite(row.pagesAudited) ? el('span', { class: 'lib-number' }, row.pagesAudited) : '—',
       el('div', { class: 'lib-rule-counts' },
         pill(failures, row.failedCount ? 'negative' : 'neutral'),
@@ -370,23 +383,78 @@ function scheduleOutcome(run) {
     run.auditId ? localLink(reportHref(run.auditId), 'Open report', 'lib-strong-link') : '—'];
 }
 
-function scheduleForm(available, initialDomain, created) {
+const linkedProfile = ({ options }) => options?.crawl === true && !options.urlList;
+const unavailableDefault = (profiles) => profiles.some((profile) => profile.isDefault && !linkedProfile(profile));
+const scheduleProfileHint = 'With no site default, the schedule uses saved audit settings. If a followed default changes to a non-linked scope, the scheduled run is recorded as failed.';
+
+function scheduleProfileValues(profiles = []) {
+  return [['default', 'Follow site default'], ['frozen', 'Keep saved audit settings'],
+    ...profiles.filter(linkedProfile)
+      .map((profile) => [String(profile.id), profileLabel(profile)])];
+}
+
+function binding(value) {
+  return value === 'default' || value === 'frozen'
+    ? { profileMode: value } : { profileMode: 'named', profileId: Number(value) };
+}
+
+function applyScheduleProfiles(select, profiles, selected = select.value) {
+  const values = scheduleProfileValues(profiles);
+  if (selected && !values.some(([value]) => value === selected)) values.push([selected, 'Unavailable saved profile']);
+  select.replaceChildren(...values.map(([value, name]) => new Option(name, value)));
+  select.querySelector('option[value="default"]').disabled = unavailableDefault(profiles);
+  select.value = selected || 'default';
+}
+
+function scheduleForm(available, initialDomain, scheduledOrigins, created) {
   const domain = options('Domain to schedule', [['', 'Choose a domain'], ...available.map((item) => [item.domain, item.domain])], initialDomain);
   const report = options('Saved audit', [['', 'Choose a report']], '');
   const interval = options('Frequency', [['24', 'Daily'], ['168', 'Weekly']], '24');
+  const profile = options('Schedule crawl profile', scheduleProfileValues(), 'default');
+  const profileStatus = el('p', { class: 'lib-form-notice muted', role: 'status' });
   const notice = el('p', { role: 'status', class: 'lib-form-notice muted' });
   const error = el('p', { role: 'alert', class: 'lib-form-notice lib-error-copy', hidden: true });
   const more = el('button', { type: 'button', class: 'button lib-small-button', hidden: true }, 'Load older reports');
   const submit = el('button', { type: 'submit', class: 'button primary', disabled: true }, 'Create schedule');
   const form = el('form', { class: 'lib-new-schedule-form' },
     el('div', { class: 'lib-schedule-form-fields' }, labeled('Domain to schedule', domain), labeled('Saved audit', report), labeled('Frequency', interval)),
+    el('div', { class: 'schedule-profile-field' }, labeled('Crawl profile for scheduled runs', profile), profileStatus),
     notice, error, el('div', { class: 'row lib-form-actions' }, submit, more));
   let serial = 0;
   let offset = 0;
   let loading = false;
   let saving = false;
-  const known = new Set();
-  function update() { submit.disabled = saving || loading || !report.value; }
+  let profileLoad = 0;
+  let loadingProfiles = false;
+  const known = new Map();
+  function update() { submit.disabled = saving || loading || loadingProfiles || !report.value; }
+  async function loadProfiles() {
+    const request = ++profileLoad;
+    const selected = known.get(report.value);
+    applyScheduleProfiles(profile, [], 'default');
+    profile.disabled = loadingProfiles = Boolean(selected);
+    profileStatus.textContent = selected ? 'Loading linked crawl profiles…' : '';
+    update();
+    if (!selected) return;
+    try {
+      const profiles = await loadCrawlProfiles(selected);
+      if (request !== profileLoad) return;
+      applyScheduleProfiles(profile, profiles, unavailableDefault(profiles) ? 'frozen' : 'default');
+      profileStatus.textContent = unavailableDefault(profiles)
+        ? 'The current site default has a non-linked scope. Use saved audit settings or choose a linked crawl profile.'
+        : scheduleProfileHint;
+    } catch (failure) {
+      if (request !== profileLoad) return;
+      profileStatus.textContent = `Named profiles could not be loaded. ${failure.message}`;
+      profile.value = 'frozen';
+      profileStatus.append(' ', el('button', { type: 'button', class: 'button lib-small-button', onclick: loadProfiles }, 'Retry profiles'));
+    } finally {
+      if (request === profileLoad) {
+        profile.disabled = loadingProfiles = false;
+        update();
+      }
+    }
+  }
   async function loadReports(append = false) {
     const request = ++serial;
     loading = Boolean(domain.value);
@@ -397,6 +465,7 @@ function scheduleForm(available, initialDomain, created) {
       more.hidden = true;
       offset = 0;
       known.clear();
+      loadProfiles();
     }
     update();
     if (!domain.value) {
@@ -406,18 +475,19 @@ function scheduleForm(available, initialDomain, created) {
     notice.textContent = 'Loading saved audits…';
     more.setAttribute('aria-disabled', 'true');
     try {
-      const rows = await api(pathFor('/api/audits', { domain: domain.value, status: 'completed', limit: PAGE_SIZE, offset: String(offset) }));
+      const rows = await api(pathFor('/api/audits', { domain: domain.value, status: 'completed', includeValidation: 'false',
+        limit: PAGE_SIZE, offset: String(offset) }));
       if (serial !== request) return;
       for (const row of rows) {
-        if (known.has(row.auditId)) continue;
+        if (known.has(row.auditId) || scheduledOrigins.has(websiteOrigin(row.startUrl))) continue;
         report.add(new Option(`${row.startUrl} · ${formatDate(row.startedAt)}`, row.auditId));
-        known.add(row.auditId);
+        known.set(row.auditId, row.startUrl);
       }
       offset += rows.length;
       report.disabled = !known.size;
       more.hidden = rows.length < PAGE_SIZE;
       more.textContent = 'Load older reports';
-      notice.textContent = known.size ? 'Choose a website audit. Scheduled runs use its saved settings.' : 'No completed reports for this domain.';
+      notice.textContent = known.size ? '' : 'No completed reports from an unscheduled website origin are shown.';
     } catch (failure) {
       if (serial !== request) return;
       notice.textContent = '';
@@ -434,23 +504,24 @@ function scheduleForm(available, initialDomain, created) {
     }
   }
   domain.onchange = () => loadReports();
-  report.onchange = () => { error.hidden = true; update(); };
+  report.onchange = () => { error.hidden = true; loadProfiles(); update(); };
   more.onclick = () => { if (!loading) loadReports(true); };
   form.onsubmit = async (event) => {
     event.preventDefault();
-    if (saving || loading || !report.value) return;
+    if (saving || loading || loadingProfiles || !report.value) return;
     const selected = domain.value;
     saving = true;
     error.hidden = true;
     submit.textContent = 'Creating schedule…';
     update();
-    for (const control of [domain, report, interval]) control.disabled = true;
+    for (const control of [domain, report, interval, profile]) control.disabled = true;
     try {
       const detail = await api(`/api/audits/${encodeURIComponent(report.value)}`);
       if (detail.result?.extras?.crawlIndex?.scope?.mode === 'list') {
         throw new Error('Choose a saved website audit. URL-list audits can’t start a recurring website crawl.');
       }
-      await api('/api/schedules', { method: 'POST', headers: json, body: JSON.stringify({ auditId: report.value, intervalHours: Number(interval.value) }) });
+      await api('/api/schedules', { method: 'POST', headers: json,
+        body: JSON.stringify({ auditId: report.value, intervalHours: Number(interval.value), ...binding(profile.value) }) });
       await created(selected);
     } catch (failure) {
       error.textContent = failure.message;
@@ -459,7 +530,7 @@ function scheduleForm(available, initialDomain, created) {
     } finally {
       saving = false;
       submit.textContent = 'Create schedule';
-      for (const control of [domain, report, interval]) control.disabled = false;
+      for (const control of [domain, report, interval, profile]) control.disabled = false;
       update();
     }
   };
@@ -497,14 +568,61 @@ function renderScheduleManager(host, { domain, state, form }) {
       runs.length ? gridTable(`Recent runs for ${domain}`, [['Due'], ['Outcome'], ['Change from baseline'], ['Saved report']], runs.map(scheduleOutcome)) :
         el('p', { class: 'lib-state muted' }, 'This crawl has no run history yet.'));
     const tracked = runState?.status === 'running' && runState.url === schedule.url;
+    const savedMode = schedule.profileMode ?? 'frozen';
+    const profileText = savedMode === 'frozen' ? 'Saved audit settings' : savedMode === 'named'
+      ? schedule.profileAvailable === false ? 'Saved profile unavailable' : schedule.profileName || 'Saved crawl profile'
+      : schedule.profileAvailable === false ? 'Site default unavailable'
+        : schedule.profileName ? `Site default · ${schedule.profileName}` : 'Site default · saved audit fallback';
+    const currentBinding = savedMode === 'named' ? String(schedule.profileId) : savedMode;
+    const editorLabel = el('summary', { 'data-schedule-control': `${id}-profile` }, 'Change crawl profile');
+    const editor = el('details', { class: 'lib-run-history schedule-profile-controls', 'data-schedule': `profile-${id}` }, editorLabel);
+    const select = options('Schedule crawl profile', scheduleProfileValues(), 'default');
+    applyScheduleProfiles(select, [], currentBinding);
+    const saveProfile = el('button', { type: 'submit', class: 'button lib-small-button', disabled: true }, 'Save schedule profile');
+    const profileMessage = el('p', { class: 'muted lib-meta', role: 'status' });
+    const profileForm = el('form', { class: 'schedule-profile-editor' },
+      el('div', { class: 'row' }, labeled('Crawl profile', select), saveProfile), profileMessage);
+    editor.append(profileForm);
+    let profileLoaded = false;
+    let profileLoading = false;
+    async function fillProfiles() {
+      if (profileLoaded || profileLoading || !editor.open) return;
+      profileLoading = true;
+      select.disabled = true;
+      profileMessage.textContent = 'Loading linked crawl profiles…';
+      try {
+        const profiles = await loadCrawlProfiles(schedule.sourceUrl || schedule.url);
+        applyScheduleProfiles(select, profiles, currentBinding);
+        profileLoaded = true;
+        profileMessage.textContent = unavailableDefault(profiles)
+          ? 'The current site default has a non-linked scope. Use saved audit settings or choose a linked crawl profile.'
+          : scheduleProfileHint;
+      } catch (error) {
+        profileMessage.textContent = error.message;
+        profileMessage.append(' ', el('button', { type: 'button', class: 'button lib-small-button', onclick: fillProfiles }, 'Retry profiles'));
+      } finally {
+        profileLoading = false;
+        select.disabled = false;
+      }
+    }
+    editor.ontoggle = fillProfiles;
+    select.onchange = () => { saveProfile.disabled = currentBinding === select.value; };
+    profileForm.onsubmit = (event) => {
+      event.preventDefault();
+      if (!saveProfile.disabled && !profileLoading) {
+        saveProfile.disabled = true;
+        mutate(schedule, binding(select.value), 'profile');
+      }
+    };
     return el('article', { class: 'lib-schedule-row', 'aria-label': `Schedule for ${domain}` },
       el('div', { class: 'lib-schedule-top' }, el('div', { class: 'lib-identity' },
         el('span', { class: 'lib-site-icon', 'aria-hidden': 'true' }, icon('clock', 17)), el('div', {},
           el('h3', {}, localLink(pathFor('/history', { domain }), domain, 'lib-strong-link')),
-          el('p', { class: 'lib-meta' }, schedule.url))),
+          el('p', { class: 'lib-meta' }, schedule.url),
+          el('p', { class: 'lib-meta' }, profileText))),
       el('div', { class: 'lib-schedule-facts' }, tracked ? localLink('/activity', pill('Running', 'positive')) : scheduleState(schedule),
         el('span', { class: 'lib-meta' }, enabled && nextAt ? 'Next run ' : 'Cadence ', enabled && nextAt ? date(nextAt) : frequency))),
-      open,
+      editor, open,
       el('div', { class: 'lib-schedule-actions' }, mutation(`Switch to ${following}`, 'frequency', { intervalHours: following === 'daily' ? 24 : 168 }),
         mutation(enabled ? 'Pause schedule' : 'Resume schedule', 'enabled', { enabled: !enabled })));
   }
@@ -588,17 +706,14 @@ function renderScheduleManager(host, { domain, state, form }) {
     createBody.replaceChildren(loading('Loading saved domains…'));
     try {
       const [domains, schedules] = await Promise.all([api('/api/domains'), api('/api/schedules')]);
-      const available = domains.filter((item) => !schedules.some((schedule) => schedule.domain === item.domain));
-      if (!available.length) {
+      if (!domains.length) {
         createBody.replaceChildren(el('div', { class: 'lib-new-schedule-form' },
-          domains.length
-            ? el('div', { class: 'row' }, el('span', {}, 'Every saved domain already has a schedule.'),
-              localLink('/schedules', 'View existing schedules'))
-            : el('div', { class: 'row' }, el('span', {}, 'Save a website audit before scheduling a crawl.'),
-              localLink('/run?crawl=true', 'Set up a website audit'))));
+          el('div', { class: 'row' }, el('span', {}, 'Save a website audit before scheduling a crawl.'),
+            localLink('/run?crawl=true', 'Set up a website audit'))));
         return;
       }
-      createBody.replaceChildren(scheduleForm(available, domain, async (selected) => {
+      const scheduledOrigins = new Set(schedules.map((schedule) => schedule.origin || websiteOrigin(schedule.url)));
+      createBody.replaceChildren(scheduleForm(domains, domain, scheduledOrigins, async (selected) => {
         create.open = false;
         createBody.replaceChildren();
         await load();

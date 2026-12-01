@@ -1,0 +1,323 @@
+import { api, el, getInfo } from './core.js';
+import { extractionProfile } from './extraction-profile.js';
+
+const endpoint = '/api/profiles';
+const json = { 'Content-Type': 'application/json' };
+
+export function normalizeWebsiteAddress(value) {
+  value = value.trim();
+  if (!value || /^[/?#]|[\t\r\n\\]/u.test(value)) return '';
+  const explicit = /^[a-z][a-z\d+.-]*:\/\//i.test(value);
+  const authority = value.split(/[/?#]/, 1)[0];
+  if (!explicit && !authority.includes('.') && !authority.startsWith('[') && !/^localhost(?::\d+)?$/i.test(authority)) return '';
+  try {
+    const url = new URL(explicit ? value : `https://${value}`);
+    return ['http:', 'https:'].includes(url.protocol) && url.hostname && !url.username && !url.password ? url.href : '';
+  } catch {
+    return '';
+  }
+}
+
+export function profileHref(url) {
+  return '/sites?' + new URLSearchParams({ profileSite: url }) + '#crawl-profiles';
+}
+
+export async function loadCrawlProfiles(url) {
+  const response = await api(endpoint + '?' + new URLSearchParams({ url }));
+  return Array.isArray(response) ? response : response.profiles;
+}
+
+export const profileLabel = (profile) => profile.isDefault ? `${profile.name} (site default)` : profile.name;
+export const profileScope = (options = {}) => options.urlList ? 'list' : options.crawl === true ? 'crawl' : 'single';
+export const profileRendering = (options = {}) => options.measureCwv ?? Boolean(options.mobile || options.simulateInteraction);
+
+const field = (label, input, hint) => el('label', { class: 'field profile-field' },
+  el('span', { class: 'label' }, label), input, hint && el('small', { class: 'muted' }, hint));
+const action = (text, onClick) => el('button', { type: 'button', class: 'button', onClick }, text);
+const checkbox = (label, checked) => {
+  const input = el('input', { type: 'checkbox' });
+  input.checked = checked;
+  return { input, label: el('label', { class: 'run-toggle' }, input, el('strong', {}, label)) };
+};
+const choice = (values, selected) => {
+  const input = el('select', {}, values.map(([value, name]) => el('option', { value }, name)));
+  input.value = selected;
+  return input;
+};
+const disclose = (label, ...children) => el('details', { class: 'run-disclosure profile-disclosure' },
+  el('summary', {}, el('span', {}, label)), el('div', { class: 'run-disclosure-body profile-section' }, ...children));
+const lines = (input) => input.value.split(/\r?\n/).map((value) => value.trim()).filter(Boolean);
+const lineField = (values = []) => el('textarea', { rows: 2, spellcheck: 'false' }, values.join('\n'));
+const grid = (...children) => el('div', { class: 'profile-grid' }, ...children);
+
+export function auditConfigurationFields(config = {}, selected = [], { temporary = false, change = () => {} } = {}) {
+  const crawler = config.crawler ?? {};
+  const rules = config.rules ?? {};
+  const include = lineField(crawler.include);
+  const exclude = lineField(crawler.exclude);
+  const allow = lineField(crawler.allow_query_params);
+  const drop = lineField(crawler.drop_query_prefixes);
+  const enable = lineField(rules.enable);
+  const disable = lineField(rules.disable);
+  const categorySet = new Set(selected);
+  const categories = el('details', { class: 'profile-category-menu' }, el('summary', {}, 'Select categories'));
+  const categoriesBody = el('div', { class: 'profile-category-list' });
+  categories.append(categoriesBody);
+  for (const input of [include, exclude, allow, drop, enable, disable]) input.oninput = change;
+  categories.addEventListener('toggle', async () => {
+    if (!categories.open || categories.dataset.loaded === 'true') return;
+    categoriesBody.replaceChildren(el('p', { role: 'status' }, 'Loading categories…'));
+    try {
+      const info = await getInfo();
+      const inputs = (info.categories ?? []).map(({ id, name: label }) => {
+        const row = checkbox(label, categorySet.has(id));
+        row.input.onchange = () => {
+          if (row.input.checked) categorySet.add(id);
+          else categorySet.delete(id);
+          change();
+        };
+        return row.label;
+      });
+      categories.dataset.loaded = 'true';
+      categoriesBody.replaceChildren(...inputs);
+    } catch (error) {
+      categoriesBody.replaceChildren(el('p', { role: 'alert' }, error.message), el('p', {}, 'Close and reopen the section to retry.'));
+    }
+  });
+  const title = (label) => temporary ? `${label} for this audit` : label;
+  return {
+    sections: [disclose(title('URL filters'),
+      el('p', { class: 'muted' }, 'Enter one pattern or parameter name per line.'),
+      grid(field('Include URL patterns', include, 'For example, /products/**.'),
+        field('Exclude URL patterns', exclude, 'For example, /account/**.'),
+        field('Allowed query parameters', allow), field('Dropped query prefixes', drop))),
+    disclose(title('Rule selection'),
+      el('p', { class: 'muted' }, 'Leave categories unselected to run every category. Rule patterns accept asterisks.'),
+      categories, grid(field('Include rule patterns', enable), field('Exclude rule patterns', disable)))],
+    categories: () => [...categorySet],
+    changed() {
+      const patch = {};
+      for (const [section, fields] of [
+        ['crawler', { include, exclude, allow_query_params: allow, drop_query_prefixes: drop }],
+        ['rules', { enable, disable }],
+      ]) {
+        for (const [key, input] of Object.entries(fields)) {
+          const value = lines(input);
+          if (JSON.stringify(value) !== JSON.stringify(config[section]?.[key] ?? [])) {
+            (patch[section] ??= {})[key] = value;
+          }
+        }
+      }
+      return patch;
+    },
+  };
+}
+
+function profileEditor(site, profile, onSave, onCancel) {
+  const current = profile?.options ?? {};
+  const config = profile?.config ?? {};
+  const crawler = config.crawler ?? {};
+  const rules = config.rules ?? {};
+  const name = el('input', { type: 'text', required: true, maxlength: 80, value: profile?.name ?? '' });
+  const address = el('input', { type: 'text', inputmode: 'url', required: true, maxlength: 2048, value: profile?.url ?? site });
+  const scope = choice([['crawl', 'Website crawl'], ['single', 'Single page'], ['list', 'URL list']],
+    profile ? profileScope(current) : 'crawl');
+  const list = el('textarea', { rows: 4, spellcheck: 'false' }, current.urlList ?? '');
+  const listLabel = field('URLs, one per line', list, 'Every URL must use the same scheme, host, and port as the profile.');
+  const preferred = checkbox('Use as the site default', profile?.isDefault ?? false);
+  const rendering = checkbox('Render with Chromium', profileRendering(current));
+  const sitemaps = checkbox('Discover URLs from XML sitemaps', current.discoverSitemaps === true);
+  const mobile = checkbox('Mobile parity', current.mobile === true);
+  const interaction = checkbox('Simulate interaction', current.simulateInteraction === true);
+  const staging = checkbox('Staging mode', current.staging === true);
+  const save = checkbox('Save audit reports', current.save !== false);
+  const external = checkbox('Check external links', config.external_links?.enabled !== false);
+
+  const numeric = (min, max, value = '') => el('input', { type: 'number', min, max, step: 1, inputmode: 'numeric', value });
+  const maxPages = numeric(1, 1000, current.maxPages ?? 10);
+  const concurrency = numeric(1, 20, current.concurrency ?? 3);
+  const timeout = numeric(1000, 120000, current.timeout ?? 30000);
+  const duration = numeric(10, 3600, current.maxDuration ?? '');
+  const perHost = numeric(1, 5, crawler.per_host_concurrency);
+  const pause = numeric(0, 60000, crawler.per_host_delay_ms);
+  const agent = el('input', { type: 'text', value: crawler.user_agent ?? '' });
+  const ruleFields = auditConfigurationFields(config, current.categories);
+  const extraction = extractionProfile(config.custom?.extract);
+  const status = el('p', { class: 'profile-error', role: 'alert', tabindex: '-1' });
+  const submit = el('button', { type: 'submit', class: 'button primary' }, 'Save profile');
+  const title = el('h3', { tabindex: '-1' }, profile ? 'Edit crawl profile' : 'New crawl profile');
+  const form = el('form', { class: 'profile-editor' }, title,
+    grid(field('Profile name', name), field('Starting URL', address), field('Crawl scope', scope),
+      field('Page limit', maxPages)), listLabel,
+    el('div', { class: 'profile-toggles' }, preferred.label, rendering.label, sitemaps.label, mobile.label, interaction.label),
+    disclose('Fetch and network settings',
+      grid(field('Concurrent requests', concurrency), field('Request timeout (milliseconds)', timeout),
+        field('Crawl time limit (seconds)', duration), field('Concurrent requests per host', perHost),
+        field('Wait between requests to a host (milliseconds)', pause), field('User agent', agent)),
+      el('div', { class: 'profile-toggles' }, save.label, staging.label, external.label)),
+    ...ruleFields.sections, extraction.element,
+    status, el('div', { class: 'row profile-actions' }, submit, action('Cancel', onCancel)));
+
+  function sync() {
+    const linked = scope.value === 'crawl';
+    maxPages.disabled = !linked;
+    listLabel.hidden = scope.value !== 'list';
+    list.disabled = listLabel.hidden;
+    list.required = !listLabel.hidden;
+    for (const { input, label } of [sitemaps, mobile, interaction]) {
+      const visible = input === sitemaps.input ? linked : scope.value === 'single' && rendering.input.checked;
+      input.disabled = !visible;
+      label.hidden = !visible;
+    }
+  }
+  scope.onchange = sync;
+  rendering.input.onchange = sync;
+  sync();
+
+  form.onsubmit = async (event) => {
+    event.preventDefault();
+    if (submit.disabled) return;
+    status.textContent = '';
+    const url = normalizeWebsiteAddress(address.value);
+    if (!url || new URL(url).origin !== new URL(site).origin) {
+      status.textContent = 'Use a starting URL with the same scheme, host, and port as the profile’s site.';
+      address.focus();
+      return;
+    }
+    if (!name.value.trim()) {
+      status.textContent = 'Enter a profile name.';
+      name.focus();
+      return;
+    }
+    const linked = scope.value === 'crawl';
+    const nextOptions = { ...current, crawl: scope.value !== 'single', measureCwv: rendering.input.checked,
+      discoverSitemaps: linked && sitemaps.input.checked, mobile: !mobile.input.disabled && mobile.input.checked,
+      simulateInteraction: !interaction.input.disabled && interaction.input.checked, staging: staging.input.checked,
+      save: save.input.checked, categories: ruleFields.categories() };
+    if (scope.value === 'list') nextOptions.urlList = list.value;
+    else delete nextOptions.urlList;
+    for (const [key, input] of [['maxPages', maxPages], ['concurrency', concurrency], ['timeout', timeout], ['maxDuration', duration]]) {
+      if (input.value) nextOptions[key] = input.valueAsNumber;
+      else delete nextOptions[key];
+    }
+    const overrides = ruleFields.changed();
+    const nextCrawler = { ...crawler, ...overrides.crawler };
+    const nextRules = { ...rules, ...overrides.rules };
+    for (const [key, input] of [['per_host_concurrency', perHost], ['per_host_delay_ms', pause]]) {
+      if (input.value) nextCrawler[key] = input.valueAsNumber;
+      else delete nextCrawler[key];
+    }
+    if (agent.value.trim()) nextCrawler.user_agent = agent.value.trim();
+    else delete nextCrawler.user_agent;
+    const extractionRules = extraction.rules();
+    const nextConfig = { ...config, crawler: nextCrawler, rules: nextRules,
+      external_links: { ...config.external_links, enabled: external.input.checked } };
+    if (extractionRules.length || Array.isArray(config.custom?.extract)) {
+      nextConfig.custom = { ...config.custom, extract: extractionRules };
+    }
+    submit.disabled = true;
+    submit.textContent = 'Saving…';
+    try {
+      const saved = await api(profile ? `${endpoint}/${encodeURIComponent(profile.id)}` : endpoint, {
+        method: profile ? 'PATCH' : 'POST',
+        headers: json,
+        body: JSON.stringify({ url, name: name.value.trim(), isDefault: preferred.input.checked, options: nextOptions,
+          config: nextConfig }),
+      });
+      await onSave(saved?.profile ?? saved);
+    } catch (error) {
+      status.textContent = error.message;
+      status.focus();
+    } finally {
+      submit.disabled = false;
+      submit.textContent = 'Save profile';
+    }
+  };
+  return form;
+}
+
+export function renderCrawlProfiles(initialUrl = '') {
+  const heading = el('h2', { id: 'crawl-profiles-title' }, 'Crawl profiles');
+  const input = el('input', { type: 'text', inputmode: 'url', autocomplete: 'url', spellcheck: 'false', required: true,
+    maxlength: 2048, placeholder: 'https://example.com', value: initialUrl });
+  const open = el('button', { type: 'submit', class: 'button' }, 'Show profiles');
+  const picker = el('form', { class: 'lib-toolbar profile-site-picker' }, field('Website for profiles', input), open);
+  const status = el('p', { class: 'profile-status muted', role: 'status' });
+  const error = el('p', { class: 'profile-status profile-error', role: 'alert' });
+  const content = el('div', { class: 'profile-content' });
+  const panel = el('section', { class: 'panel lib-panel profile-panel', id: 'crawl-profiles', 'aria-labelledby': heading.id },
+    el('div', { class: 'lib-panel-head' }, heading), picker, status, error, content);
+  let serial = 0;
+  let site;
+  let profiles = [];
+
+  function display(focus = false) {
+    const create = action('New crawl profile', () => edit());
+    const label = el('h3', { tabindex: '-1' }, new URL(site).origin);
+    const rows = profiles.map((profile) => {
+      const scope = { list: 'URL list', single: 'Single page', crawl: 'Website crawl' }[profileScope(profile.options)];
+      const count = profile.config?.custom?.extract?.length ?? 0;
+      const collection = profileRendering(profile.options) ? 'Chromium' : 'HTTP responses';
+      const editButton = action('Edit', () => edit(profile));
+      editButton.setAttribute('aria-label', `Edit ${profile.name}`);
+      const use = el('a', { class: 'button', href: '/run?' + new URLSearchParams({ url: profile.url, profileId: profile.id }),
+        'aria-label': `Use profile ${profile.name} for a new audit` }, 'Use profile');
+      return el('li', { class: 'profile-list-row' }, el('div', {}, el('strong', {}, profile.name),
+        profile.isDefault && el('span', { class: 'pill ok profile-default' }, 'Site default'),
+        el('p', { class: 'muted' }, [scope, collection, count && `${count} extraction ${count === 1 ? 'rule' : 'rules'}`]
+          .filter(Boolean).join(' · '))),
+      el('div', { class: 'row profile-actions' }, editButton, use));
+    });
+    content.replaceChildren(el('div', { class: 'profile-list-head' }, label, create),
+      rows.length ? el('ul', { class: 'profile-list' }, ...rows) : el('p', { class: 'muted' }, 'No crawl profiles saved for this site.'));
+    if (focus) label.focus();
+  }
+
+  function edit(profile) {
+    const cancel = () => display(true);
+    const form = profileEditor(site, profile, async () => {
+      status.textContent = 'Crawl profile saved.';
+      await load(site, true, true);
+    }, cancel);
+    content.replaceChildren(form);
+    form.querySelector('h3').focus();
+  }
+
+  async function load(value, focus = false, keepStatus = false) {
+    const selected = normalizeWebsiteAddress(value);
+    if (!selected) {
+      error.textContent = 'Enter an HTTP or HTTPS website URL.';
+      input.focus();
+      return;
+    }
+    const token = ++serial;
+    open.disabled = true;
+    error.textContent = '';
+    if (!keepStatus) status.textContent = 'Loading crawl profiles…';
+    content.setAttribute('aria-busy', 'true');
+    try {
+      const records = await loadCrawlProfiles(selected);
+      if (token !== serial) return;
+      site = selected;
+      profiles = records;
+      if (!keepStatus) status.textContent = '';
+      display(focus);
+    } catch (failure) {
+      if (token !== serial) return;
+      status.textContent = '';
+      error.textContent = failure.message;
+    } finally {
+      if (token === serial) {
+        open.disabled = false;
+        content.removeAttribute('aria-busy');
+      }
+    }
+  }
+
+  picker.onsubmit = (event) => {
+    event.preventDefault();
+    load(input.value, true);
+  };
+  if (initialUrl) load(initialUrl, location.hash === '#crawl-profiles');
+  return panel;
+}

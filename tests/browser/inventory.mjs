@@ -1,0 +1,269 @@
+import assert from 'node:assert/strict';
+import { mkdir, readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chromium } from 'playwright';
+
+const base = process.env.BASE_URL;
+const fixtureOrigin = process.env.TARGET_URL;
+assert(base && fixtureOrigin, 'Start an isolated dashboard and its fixture site first');
+const fixture = (path = '') => new URL('/page-inventory' + path, fixtureOrigin).href;
+const alpha = fixture('/alpha');
+const zulu = fixture('/zulu');
+const missing = fixture('/missing-metadata');
+const redirected = fixture('/redirect');
+const queued = fixture('/queued-00');
+const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH, args: ['--no-sandbox'] });
+
+try {
+  const context = await browser.newContext({ acceptDownloads: true, viewport: { width: 1360, height: 900 } });
+  await context.addInitScript({ path: fileURLToPath(new URL('../../assets/browser/axe.min.js', import.meta.url)) });
+  const page = await context.newPage();
+  page.setDefaultTimeout(15000);
+  const errors = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  const main = page.locator('main');
+  const table = main.getByRole('region', { name: 'Crawl URL inventory' });
+  const resize = table.getByRole('separator', { name: 'Resize URL', exact: true });
+  const search = main.getByRole('searchbox', { name: 'Search pages' });
+  const filters = main.getByRole('button', { name: 'Filter URLs', exact: true });
+  const apply = main.getByRole('button', { name: 'Apply filters', exact: true });
+  const columns = main.getByRole('button', { name: 'Columns', exact: true });
+  const columnSettings = main.getByRole('region', { name: 'Columns', exact: true });
+  const pageNumber = main.getByRole('spinbutton', { name: 'Page', exact: true });
+  const pageSize = main.getByRole('combobox', { name: 'Rows per page', exact: true });
+  const resultStatus = main.locator('#crawl-notice');
+  const row = (url) => table.getByRole('row').filter({ has: page.getByRole('link', { name: url, exact: true }) });
+  const matchResult = async (pattern) => {
+    try { await resultStatus.filter({ hasText: pattern }).waitFor(); }
+    catch (error) { throw new Error(`Expected inventory status ${pattern}, received ${await resultStatus.textContent()}.`, { cause: error }); }
+  };
+  const checkAccessibility = async (where) => {
+    const violations = await page.evaluate(async () => (await axe.run('#crawl-list-view', {
+      runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'] },
+    })).violations.map(({ id, nodes }) => ({ id, targets: nodes.map((node) => node.target) })));
+    assert.deepEqual(violations, [], `No detected WCAG A/AA violations in ${where}`);
+  };
+
+  await page.goto(base);
+  await main.getByRole('heading', { name: 'Overview', exact: true }).waitFor();
+  const start = await page.request.post(base + '/api/runs', {
+    data: { url: fixture(), crawl: true, maxPages: 12, categories: ['core'], save: true },
+  });
+  assert.equal(start.status(), 202, await start.text());
+  const { runId } = await start.json();
+  let auditId;
+  for (let attempt = 0; attempt < 160; attempt++) {
+    const state = await page.request.get(base + '/api/runs/' + runId);
+    assert(state.ok(), await state.text());
+    const data = await state.json();
+    if (data.status === 'complete') {
+      auditId = data.auditId;
+      break;
+    }
+    assert.equal(data.status, 'running', JSON.stringify(data));
+    await new Promise((resolve) => setTimeout(resolve, 125));
+  }
+  assert(auditId, 'The fixture crawl completed and was saved');
+  const auditPath = '/audits/' + encodeURIComponent(auditId);
+  const endpoint = base + '/api' + auditPath + '/crawl';
+  const navigate = async () => {
+    const url = base + auditPath + '#crawl-explorer';
+    if (page.url() === url) await page.reload();
+    else await page.goto(url);
+    await table.waitFor();
+  };
+  await navigate();
+  await matchResult('Showing 1–25 of 68 URLs');
+  const headers = () => table.locator('thead th').evaluateAll((cells) => cells.map((cell) => cell.dataset.column));
+  assert.deepEqual(await headers(), ['url', 'status', 'indexability', 'title']);
+  const initialUrlWidth = await resize.getAttribute('aria-valuenow');
+  assert.equal(await filters.getAttribute('aria-expanded'), 'false');
+  assert.equal(await columns.getAttribute('aria-expanded'), 'false');
+
+  await search.fill('inventory-no-matching-page-fixture');
+  await matchResult('0 URLs');
+  await main.getByText('No URLs match this search and filters.').waitFor();
+  await page.route((url) => url.pathname === new URL(endpoint).pathname && !url.searchParams.has('q'),
+    (route) => route.fulfill({ status: 503, json: { error: { message: 'Fixture temporarily unavailable.' } } }),
+    { times: 1 });
+  await search.fill('');
+  await matchResult('Previous results are shown');
+  assert(await search.evaluate((input) => document.activeElement === input), 'Search retains focus when loading fails');
+  assert(!await main.locator('#crawl-exports').isVisible(), 'The previous empty list has no export');
+  await main.getByRole('button', { name: 'Retry loading URLs' }).click();
+  await matchResult('Showing 1–25 of 68 URLs');
+
+  const listed = await page.request.get(endpoint + '?limit=100');
+  assert(listed.ok());
+  const inventory = await listed.json();
+  assert.equal(inventory.total, 68);
+  const rows = new Map(inventory.rows.map((item) => [item.url, item]));
+  assert.equal(rows.get(alpha).title, 'Alpha catalog');
+  assert.equal(rows.get(alpha).metaDescription, 'SKU-482 summer essentials');
+  assert.equal(rows.get(alpha).h1, 'First product collection');
+  assert.equal(rows.get(alpha).h1Count, 1);
+  assert.equal(rows.get(alpha).contentType, 'text/html');
+  assert.equal(rows.get(alpha).canonicalState, 'self');
+  assert(Number.isFinite(rows.get(alpha).responseTimeMs));
+  assert.equal(rows.get(missing).title, '');
+  assert.equal(rows.get(queued).title ?? null, null);
+  assert.equal(rows.get(redirected).status, 302);
+  assert.equal(rows.get(redirected).finalStatus, 200);
+  assert.equal(rows.get(redirected).finalUrl, alpha);
+
+  await search.fill('SKU-482');
+  await matchResult('Showing 1–3 of 3 URLs');
+  await filters.click();
+  await main.getByRole('combobox', { name: 'Indexability', exact: true }).selectOption('indexable');
+  await main.getByRole('combobox', { name: 'HTTP status class', exact: true }).selectOption('2xx');
+  await main.getByRole('combobox', { name: 'Canonical state', exact: true }).selectOption('self');
+  await apply.click();
+  await matchResult('Showing 1 of 1 URL');
+  await row(alpha).getByText('Alpha catalog', { exact: true }).waitFor();
+  assert.deepEqual(await table.locator('tbody a').evaluateAll((links) => links.map((link) => link.dataset.crawlUrl)), [alpha]);
+
+  await main.locator('#crawl-exports summary').click();
+  async function csv(name) {
+    const downloaded = page.waitForEvent('download');
+    await main.getByRole('link', { name, exact: true }).click();
+    const file = await downloaded;
+    assert.equal(await file.failure(), null);
+    return readFile(await file.path(), 'utf8');
+  }
+  const comprehensive = await csv('Page inventory CSV');
+  assert.match(comprehensive, /metaDescription/);
+  assert.match(comprehensive, /SKU-482 summer essentials/);
+  assert(!comprehensive.includes(fixture('/noindex')));
+  const legacy = await csv('URL rows CSV');
+  assert.equal(legacy.trim().split(/\r?\n/)[0], 'url,status,finalUrl,finalStatus,canonical,indexability,sources,depth,inlinkCount,orphanCandidate');
+  assert(legacy.includes(alpha) && !legacy.includes('SKU-482'));
+  await main.locator('#crawl-exports summary').click();
+
+  const alphaLink = row(alpha).getByRole('link', { name: alpha, exact: true });
+  await alphaLink.click();
+  await main.getByRole('heading', { name: alpha, exact: true }).waitFor();
+  await main.getByText('SKU-482 summer essentials', { exact: true }).waitFor();
+  await main.getByRole('region', { name: 'Internal inlinks' }).getByRole('link', { name: fixture(), exact: true }).waitFor();
+  await main.getByRole('link', { name: 'Back to URL list' }).click();
+  await page.waitForFunction((url) => document.activeElement?.dataset.crawlUrl === url, alpha);
+  await main.getByRole('button', { name: 'Clear filters' }).click();
+  await matchResult('Showing 1–3 of 3 URLs');
+  await search.fill('');
+  await matchResult('Showing 1–25 of 68 URLs');
+  await main.getByRole('combobox', { name: 'Title', exact: true }).selectOption('missing');
+  await apply.click();
+  await matchResult('Showing 1 of 1 URL');
+  await row(missing).getByText('Missing', { exact: true }).waitFor();
+  await main.getByRole('combobox', { name: 'Title', exact: true }).selectOption('unmeasured');
+  await apply.click();
+  await matchResult(/of 6[01] URLs/);
+  await row(queued).getByText('Not measured', { exact: true }).waitFor();
+  await main.getByRole('button', { name: 'Clear filters' }).click();
+  await matchResult('Showing 1–25 of 68 URLs');
+  await filters.click();
+
+  const sortTitle = table.getByRole('button', { name: 'Sort by Page title' });
+  const titleHeader = table.locator('th[data-column="title"]');
+  await sortTitle.press('Enter');
+  await page.waitForFunction(() => document.querySelector('#crawl-table th[data-column="title"]')?.getAttribute('aria-sort') === 'ascending');
+  await row(alpha).waitFor();
+  await sortTitle.press('Enter');
+  await page.waitForFunction(() => document.querySelector('#crawl-table th[data-column="title"]')?.getAttribute('aria-sort') === 'descending');
+  assert.equal(await table.locator('tbody a').first().getAttribute('data-crawl-url'), zulu);
+  assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('aria-label')), 'Sort by Page title');
+  assert.equal(await titleHeader.getAttribute('aria-sort'), 'descending');
+
+  await pageSize.selectOption('50');
+  await matchResult('Showing 1–50 of 68 URLs');
+  assert.equal(await table.locator('tbody tr').count(), 50);
+  await pageNumber.fill('2');
+  await pageNumber.press('Enter');
+  await matchResult('Showing 51–68 of 68 URLs');
+  assert.equal(await table.locator('tbody tr').count(), 18);
+  assert.match(await table.locator('tbody td[data-column="title"]').first().innerText(), /Not measured/);
+  await main.getByRole('button', { name: 'Previous URLs' }).click();
+  await matchResult('Showing 1–50 of 68 URLs');
+
+  await columns.click();
+  await columnSettings.getByRole('checkbox', { name: 'Meta description', exact: true }).check();
+  assert((await headers()).includes('metaDescription'));
+  await checkAccessibility('Crawl Explorer with Columns open');
+  const sizeColumn = columnSettings.getByRole('combobox', { name: 'Column to resize' });
+  await sizeColumn.selectOption('url');
+  await columnSettings.getByRole('spinbutton', { name: 'Width (px)' }).fill('470');
+  await columnSettings.getByRole('spinbutton', { name: 'Width (px)' }).press('Tab');
+  assert.equal(await resize.getAttribute('aria-valuenow'), '470');
+  await columnSettings.press('Escape');
+  await resize.press('ArrowRight');
+  assert.equal(await resize.getAttribute('aria-valuenow'), '482');
+  const handle = await resize.boundingBox();
+  assert(handle);
+  await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(handle.x + handle.width / 2 + 25, handle.y + handle.height / 2, { steps: 4 });
+  await page.mouse.up();
+  assert.equal(await resize.getAttribute('aria-valuenow'), '507');
+
+  await navigate();
+  await matchResult('Showing 1–50 of 68 URLs');
+  assert((await headers()).includes('metaDescription'));
+  assert.equal(await resize.getAttribute('aria-valuenow'), '507');
+  await columns.click();
+  await columnSettings.getByRole('button', { name: 'Reset columns', exact: true }).click();
+  assert.deepEqual(await headers(), ['url', 'status', 'indexability', 'title']);
+  assert.equal(await resize.getAttribute('aria-valuenow'), initialUrlWidth);
+  await columnSettings.press('Escape');
+  assert(await columns.evaluate((button) => document.activeElement === button));
+  if (process.env.INVENTORY_SCREENSHOTS) {
+    await mkdir(process.env.INVENTORY_SCREENSHOTS, { recursive: true });
+    await main.locator('#crawl-results-title').scrollIntoViewIfNeeded();
+    await page.screenshot({ path: join(process.env.INVENTORY_SCREENSHOTS, 'inventory-desktop.png'), animations: 'disabled' });
+  }
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await resize.evaluate((element) => element.scrollIntoView({ block: 'center', inline: 'nearest' }));
+  assert(await table.evaluate((element) => element.scrollWidth > element.clientWidth));
+  assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await table.evaluate((element) => { element.scrollLeft = element.scrollWidth; });
+  assert((await table.evaluate((element) => element.scrollLeft)) > 0);
+  await table.evaluate((element) => { element.scrollLeft = 0; });
+  if (process.env.INVENTORY_SCREENSHOTS) {
+    await main.locator('#crawl-results-title').scrollIntoViewIfNeeded();
+    await page.screenshot({ path: join(process.env.INVENTORY_SCREENSHOTS, 'inventory-mobile.png'), animations: 'disabled' });
+  }
+  await checkAccessibility('mobile Crawl Explorer');
+
+  // The actual saved API is exercised above. Here isolate rendering and request bounds at scale.
+  const requests = [];
+  await page.route((url) => url.origin + url.pathname === endpoint && url.searchParams.has('limit'), async (route) => {
+    const params = new URL(route.request().url()).searchParams;
+    const limit = Number(params.get('limit'));
+    const offset = Number(params.get('offset'));
+    if (!limit || !Number.isInteger(offset)) return route.fallback();
+    requests.push({ limit, offset });
+    const rows = Array.from({ length: Math.min(limit, 10000 - offset) }, (_, index) => {
+      const position = offset + index + 1;
+      return { url: fixture('/scale-' + position), status: 200, indexability: 'indexable', title: 'Page ' + position };
+    });
+    await route.fulfill({ json: { rows, total: 10000, scope: { mode: 'linked' }, coverage: { measured: 10000 } } });
+  });
+  await page.goto(base + auditPath + '?inventory-scale=1#crawl-explorer');
+  await table.waitFor();
+  await matchResult(/Showing 1–50 of 10,000 URLs/);
+  await pageSize.selectOption('100');
+  await matchResult(/Showing 1–100 of 10,000 URLs/);
+  await pageNumber.fill('100');
+  await pageNumber.press('Enter');
+  await matchResult(/Showing 9,901–10,000 of 10,000 URLs/);
+  assert.equal(await table.locator('tbody tr').count(), 100);
+  assert.equal(await table.locator('tbody a').last().getAttribute('data-crawl-url'), fixture('/scale-10000'));
+  assert(requests.every(({ limit }) => limit <= 100), JSON.stringify(requests));
+  assert(requests.some(({ limit, offset }) => limit === 100 && offset === 9900));
+  assert.deepEqual(errors, [], 'No dashboard JavaScript errors');
+  await context.close();
+} finally {
+  await browser.close();
+}
+
+console.log('Playwright verified stored page evidence, search/filter/sort, paging and resize, preferences, CSVs, mobile, accessibility, and bounded 10,000-row navigation.');

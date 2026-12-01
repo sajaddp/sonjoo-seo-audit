@@ -46,7 +46,12 @@ icu_locale = "2"
 icu_normalizer = "2"
 csv = "1"
 tempfile = { version = "3", default-features = false }
+quick-xml = { version = "0.42", default-features = false }
+rust_xlsxwriter = { version = "0.105", default-features = false, features = ["constant_memory"] }
+rusty_xml-tree = "0.11.1"
+rusty_xml-xpath = "0.11.1"
 
 [dev-dependencies]
 brotli = "8"
 serde_json = { version = "1", features = ["raw_value"] }
+zip = { version = "9", default-features = false }

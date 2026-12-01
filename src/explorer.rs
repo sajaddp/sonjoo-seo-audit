@@ -1,8 +1,13 @@
 //! Crawl inventory shared by saved reports, the dashboard and CSV exports.
 use crate::{context::Context, engine::AuditOptions};
 use anyhow::{bail, Result};
-use serde_json::{json, Value};
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use serde_json::{json, Map, Value};
+use std::borrow::Cow;
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use unicode_segmentation::UnicodeSegmentation;
+
+pub(crate) mod architecture;
+mod detail;
 
 fn rows(value: &Value) -> &[Value] {
     value.as_array().map(Vec::as_slice).unwrap_or_default()
@@ -79,19 +84,33 @@ pub(crate) fn capture(
     };
     let pages_by_url: HashMap<_, _> = pages
         .iter()
-        .chain(excluded_pages)
-        .map(|page| (page.url.as_str(), page))
+        .map(|page| (page.url.as_str(), (page, true)))
+        .chain(
+            excluded_pages
+                .iter()
+                .map(|page| (page.url.as_str(), (page, false))),
+        )
+        .collect();
+    let snapshots_by_url: HashMap<_, _> = rows(&snapshot["pages"])
+        .iter()
+        .filter_map(|page| Some((page["url"].as_str()?, page)))
         .collect();
     let mut inventory = BTreeMap::new();
+    let mut details = Map::new();
     let mut links = Vec::new();
     let mut inbound: HashMap<String, BTreeSet<&str>> = HashMap::new();
     let mut candidates = BTreeMap::<String, BTreeSet<&str>>::new();
     let mut sitemap_inventories = BTreeSet::new();
+    let discover_sitemaps = coverage["discovery"]["sitemap"]["enabled"] == true;
+    let discover_javascript = coverage["discovery"]["javascript"]["enabled"] == true;
+    let discovery_measurements = &snapshot["_discoveryMeasurement"];
     for page in pages {
         let source = page.url.as_str();
         let source_key = normalize(source);
         let final_key = normalize(page.document_url().as_str());
-        if sitemap_inventories.insert(std::sync::Arc::as_ptr(&page.sitemap_urls)) {
+        if !discover_sitemaps
+            && sitemap_inventories.insert(std::sync::Arc::as_ptr(&page.sitemap_urls))
+        {
             for url in page.sitemap_urls.iter() {
                 candidates
                     .entry(normalize(url))
@@ -99,16 +118,26 @@ pub(crate) fn capture(
                     .insert("sitemap");
             }
         }
-        for link in page.links.iter().filter(|link| link.is_internal) {
-            let Ok(url) = crate::context::validate_url(&link.href) else {
-                continue;
-            };
-            let target = normalize(url.as_str());
+        let mut add_link = |target: String, anchor: &str, nofollow: bool, rendered: bool| {
             // Self and fragment links do not establish discovery by another page.
             if target != source_key && target != final_key {
                 inbound.entry(target.clone()).or_default().insert(source);
             }
-            links.push(json!({"sourceUrl":source,"targetUrl":target,"anchor":link.text,"linkType":if link.is_no_follow{"nofollow"}else{"follow"}}));
+            let mut edge = json!({"sourceUrl":source,"targetUrl":target,"anchor":anchor,"linkType":if nofollow{"nofollow"}else{"follow"}});
+            if rendered {
+                edge["source"] = json!("javascript");
+            }
+            links.push(edge);
+        };
+        for link in page.raw_discovery_anchors() {
+            if crate::context::validate_url(&link.href).is_ok() {
+                add_link(normalize(&link.href), &link.text, link.is_no_follow, false);
+            }
+        }
+        if discover_javascript {
+            for link in page.crawl_rendered_links.iter().flatten() {
+                add_link(link.href.clone(), &link.text, link.is_no_follow, true);
+            }
         }
     }
     for url in &opts.seed_urls {
@@ -118,16 +147,20 @@ pub(crate) fn capture(
             .insert("import");
     }
     let entry = normalize(&opts.url);
+    let mut measured_aliases = HashMap::new();
+    let mut robots_by_body = HashMap::new();
     for record in records {
         let url = text(record, "url");
         if url.is_empty() {
             continue;
         }
-        let page = pages_by_url.get(url).copied();
+        let captured = pages_by_url.get(url).copied();
+        let page = captured.map(|(page, _)| page);
         let final_url = page.map(Context::document_url);
         let canonical = page
-            .and_then(crate::site::canonical)
-            .filter(|url| crate::context::validate_url(url).is_ok());
+            .and_then(crate::rules::group1::observed_canonical)
+            .filter(|url| crate::context::validate_url(url.as_str()).is_ok())
+            .map(String::from);
         let final_status = record["statusCode"].as_u64().filter(|code| *code > 0);
         let status = page
             .and_then(|p| p.redirect_chain.first())
@@ -137,13 +170,20 @@ pub(crate) fn capture(
                     .or_else(|| hop["statusCode"].as_u64())
             })
             .or(final_status);
+        let robots_directives = page.map(crate::engine::google_directives);
+        let noindex = robots_directives.as_deref().is_some_and(|directives| {
+            directives
+                .iter()
+                .any(|directive| matches!(directive.as_str(), "noindex" | "none"))
+        });
         let disallowed = record["blocked"] == true
             || page.is_some_and(|page| {
-                !crate::engine::robots_allowed(
-                    page.robots_txt.as_deref().unwrap_or(""),
-                    &page.url,
-                    "Googlebot",
-                )
+                page.robots_txt.as_deref().is_some_and(|body| {
+                    !robots_by_body
+                        .entry(body)
+                        .or_insert_with(|| crate::crawler::RobotsMatcher::new(body, "Googlebot"))
+                        .is_allowed(page.url.as_str())
+                })
             });
         let reason = if disallowed {
             "robots-blocked"
@@ -155,38 +195,77 @@ pub(crate) fn capture(
                 .is_some_and(|dest| normalize(dest.as_str()) != normalize(url))
         {
             "redirect"
-        } else if !final_status.is_some_and(|code| (200..300).contains(&code)) {
-            "http-status"
-        } else if page.is_some_and(|p| {
-            crate::engine::google_directives(p)
-                .iter()
-                .any(|d| d == "noindex" || d == "none")
-        }) {
-            "noindex"
-        } else if canonical
-            .as_ref()
-            .is_some_and(|target| normalize(target) != normalize(url))
-        {
-            "canonical-elsewhere"
-        } else if page.is_none_or(|p| {
-            p.html.trim().is_empty()
-                || p.header("content-type").is_some_and(|value| {
-                    !matches!(
-                        value
-                            .split(';')
-                            .next()
-                            .unwrap_or("")
-                            .trim()
-                            .to_ascii_lowercase()
-                            .as_str(),
-                        "text/html" | "application/xhtml+xml" | ""
-                    )
-                })
-        }) {
-            "non-html"
         } else {
-            "indexable"
+            page_indexability(
+                final_status,
+                page,
+                noindex,
+                canonical.as_deref(),
+                url,
+                &normalize,
+            )
         };
+        let observations = captured
+            .filter(|_| final_status.is_some())
+            .map(|(page, has_links)| {
+                page_observations(
+                    page,
+                    snapshots_by_url.get(url).copied(),
+                    canonical.as_deref(),
+                    robots_directives.as_deref().unwrap_or_default(),
+                    discover_javascript,
+                    has_links,
+                )
+            });
+        if let Some(final_url) = final_url
+            .as_ref()
+            .map(|url| normalize(url.as_str()))
+            .filter(|final_url| final_url != url && discovery_measurements[final_url] == "measured")
+        {
+            let indexability = page_indexability(
+                final_status,
+                page,
+                noindex,
+                canonical.as_deref(),
+                &final_url,
+                &normalize,
+            );
+            let mut alias = json!({
+                "url":final_url,"status":final_status,"finalStatus":final_status,
+                "finalUrl":final_url,"canonical":canonical,"indexability":indexability,
+                "depth":snapshot["_depthByUrl"][&final_url]
+            });
+            if let Some(observations) = &observations {
+                // This final document was observed through the redirect.
+                let alias = alias.as_object_mut().expect("inventory rows are objects");
+                alias.extend(
+                    observations
+                        .iter()
+                        .filter(|(key, _)| {
+                            !matches!(
+                                key.as_str(),
+                                "responseTimeMs"
+                                    | "redirectCount"
+                                    | "lcpMs"
+                                    | "cls"
+                                    | "inpMs"
+                                    | "internalOutlinkCount"
+                                    | "externalOutlinkCount"
+                            )
+                        })
+                        .map(|(key, value)| (key.clone(), value.clone())),
+                );
+            }
+            measured_aliases.insert(final_url.clone(), (alias, url));
+        }
+        let html = observations
+            .as_ref()
+            .is_some_and(|fields| fields.contains_key("title"));
+        if let Some(evidence) =
+            detail::capture(page, record, snapshots_by_url.get(url).copied(), html)
+        {
+            details.insert(url.to_owned(), evidence);
+        }
         let mut sources: BTreeSet<_> = rows(&record["discoverySources"])
             .iter()
             .filter_map(Value::as_str)
@@ -206,12 +285,20 @@ pub(crate) fn capture(
         if sources.is_empty() && normalize(url) == entry {
             sources.insert("entry");
         }
-        inventory.insert(url.to_owned(), json!({
+        let mut row = json!({
             "url":url, "status":status, "finalStatus":final_status,
             "finalUrl":final_url.as_ref().map(|u|u.as_str()).or_else(|| record["finalUrl"].as_str()),
             "canonical":canonical, "indexability":reason, "sources":sources, "depth":record["depth"],
             "error":record["error"]
-        }));
+        });
+        if let Some(observations) = observations {
+            row.as_object_mut()
+                .expect("inventory rows are objects")
+                .extend(observations);
+        } else if let Some(chain) = record["redirectChain"].as_array() {
+            row["redirectCount"] = json!(chain.len().saturating_sub(1));
+        }
+        inventory.insert(url.to_owned(), row);
     }
     for (url, sources) in &candidates {
         inventory
@@ -230,6 +317,14 @@ pub(crate) fn capture(
                 continue;
             }
             let row = inventory.entry(url.clone()).or_insert_with(|| {
+                if let Some((alias, source)) = measured_aliases.remove(url) {
+                    // This destination was seen through the recorded request. Do
+                    // not attribute its redirect timing to an independent fetch.
+                    if details.contains_key(source) {
+                        details.insert(url.clone(), json!({"documentSourceUrl":source}));
+                    }
+                    return alias;
+                }
                 let blocked = matcher.as_ref().is_some_and(|robots| !robots.is_allowed(url));
                 json!({"url":url,"indexability":if blocked{"robots-blocked"}else{"not-fetched"},"depth":snapshot["_depthByUrl"][url]})
             });
@@ -239,6 +334,12 @@ pub(crate) fn capture(
                 .filter_map(Value::as_str)
                 .collect();
             row["sources"] = json!(known);
+            if let Some(state) = discovery_measurements[url].as_str() {
+                row["measurement"] = json!(state);
+                if row["status"].is_null() && state == "robots-blocked" {
+                    row["indexability"] = json!("robots-blocked");
+                }
+            }
         }
     }
     for row in inventory.values_mut() {
@@ -247,44 +348,538 @@ pub(crate) fn capture(
         row["inlinkCount"] = json!(parents.map_or(0, BTreeSet::len));
         row["orphanCandidate"] = json!(
             (url != entry || !opts.seed_urls.is_empty())
-                && candidates.contains_key(&url)
+                && (candidates.contains_key(&url)
+                    || rows(&snapshot["_discoverySources"][&url])
+                        .iter()
+                        .any(|source| source == "sitemap")
+                        && matches!(
+                            discovery_measurements[&url].as_str(),
+                            Some("measured" | "not-fetched" | "fetch-failed")
+                        ))
                 && parents.is_none()
                 && coverage["measured"].as_u64().unwrap_or(0) > 0
         );
     }
-    json!({
+    let mut result = json!({
         "rows":inventory.into_values().collect::<Vec<_>>(), "links":links, "invalidRows":opts.invalid_seeds,
         "scope":{"entry":opts.url,"seeds":opts.seed_urls,"mode":if opts.seed_urls.is_empty(){"linked"}else{"list"}},
         "coverage":{"attempted":coverage["attempted"],"measured":coverage["measured"],"notFetched":coverage["notFetched"]}
+    });
+    if let Some(discovery) = coverage.get("discovery") {
+        result["coverage"]["discovery"] = discovery.clone();
+    }
+    if !details.is_empty() {
+        result["details"] = Value::Object(details);
+    }
+    result
+}
+
+fn media_type(value: &str) -> Option<&str> {
+    let media = value.split(';').next().unwrap_or("").trim();
+    (media.len() <= 127
+        && media.split_once('/').is_some_and(|(kind, subtype)| {
+            [kind, subtype].iter().all(|token| {
+                !token.is_empty()
+                    && token.bytes().all(|byte| {
+                        byte.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&byte)
+                    })
+            })
+        }))
+    .then_some(media)
+}
+
+fn page_observations(
+    page: &Context,
+    stored: Option<&Value>,
+    canonical: Option<&str>,
+    robots_directives: &[String],
+    discover_javascript: bool,
+    has_links: bool,
+) -> Map<String, Value> {
+    let mut fields = Map::new();
+    let timing = stored.and_then(|row| {
+        ["loadTime", "responseTime"]
+            .into_iter()
+            .find_map(|key| observed_number(&row[key]))
+    });
+    if let Some(timing) = timing {
+        fields.insert("responseTimeMs".into(), json!(timing));
+    }
+    // Native snapshots omit the chain for requests with no redirect. Older data
+    // may omit both the chain and the timing, which leaves this count unknown.
+    if !page.redirect_chain.is_empty()
+        || timing.is_some()
+        || stored.is_some_and(|row| row["redirectChain"].is_array())
+    {
+        fields.insert(
+            "redirectCount".into(),
+            json!(page.redirect_chain.len().saturating_sub(1)),
+        );
+    }
+
+    let media = page
+        .header("content-type")
+        .unwrap_or("")
+        .split(';')
+        .next()
+        .unwrap_or("")
+        .trim();
+    if let Some(media) = media_type(media) {
+        fields.insert("contentType".into(), json!(media.to_ascii_lowercase()));
+    }
+    let html = !page.html.trim().is_empty()
+        && (media.eq_ignore_ascii_case("text/html")
+            || media.eq_ignore_ascii_case("application/xhtml+xml")
+            || media.is_empty() && crate::rules::compiled_regex(
+                r"(?i)<(?:!doctype\s+html|html|head|body|title|meta|main|article|section|h1|p|div|a)\b",
+            ).is_match(&page.html));
+    if html {
+        let headings = page.select("h1");
+        let first = headings
+            .first()
+            .map(|heading| heading.text().collect::<String>());
+        let description = page.attr("meta[name=description i]", "content");
+        let title = page.document_title();
+        fields.insert(
+            "title".into(),
+            json!(compact_text(title.as_deref().unwrap_or(""), 300)),
+        );
+        fields.insert(
+            "metaDescription".into(),
+            json!(compact_text(description.as_deref().unwrap_or(""), 500)),
+        );
+        fields.insert(
+            "h1".into(),
+            json!(compact_text(first.as_deref().unwrap_or(""), 300)),
+        );
+        fields.insert("h1Count".into(), json!(headings.len()));
+        fields.insert(
+            "wordCount".into(),
+            json!(page
+                .main_text_with_block_boundaries()
+                .unicode_words()
+                .count()),
+        );
+        if has_links {
+            let (internal, external) = outbound_counts(page, discover_javascript);
+            fields.insert("internalOutlinkCount".into(), json!(internal));
+            fields.insert("externalOutlinkCount".into(), json!(external));
+        }
+    }
+    if html || canonical.is_some() {
+        let state = match canonical {
+            None => "missing",
+            Some(url)
+                if page.normalize_site_url(url)
+                    == page.normalize_site_url(page.document_url().as_str()) =>
+            {
+                "self"
+            }
+            Some(_) => "other",
+        };
+        fields.insert("canonicalState".into(), json!(state));
+    }
+    if html || page.header("x-robots-tag").is_some() {
+        let tokens = robots_directives
+            .iter()
+            .filter(|value| {
+                value.len() <= 48
+                    && value
+                        .bytes()
+                        .all(|byte| byte.is_ascii_alphanumeric() || b"_-".contains(&byte))
+            })
+            .cloned()
+            .chain(crate::rules::group1::observed_robots_arguments(page))
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .take(32)
+            .collect::<Vec<_>>();
+        fields.insert("robotsDirectives".into(), json!(tokens));
+    }
+    let rendered = page.rendered_html.is_some() || page.crawl_rendered_links.is_some();
+    if rendered || discover_javascript {
+        fields.insert("rendered".into(), json!(rendered));
+    }
+    if let Some(cwv) = &page.cwv {
+        for (metric, key) in [("lcp", "lcpMs"), ("cls", "cls"), ("inp", "inpMs")] {
+            if metric == "inp" && cwv["inpSynthetic"] == true {
+                continue;
+            }
+            if let Some(value) = observed_number(&cwv[metric]) {
+                fields.insert(key.into(), json!(value));
+            }
+        }
+    }
+    fields
+}
+
+fn observed_number(value: &Value) -> Option<f64> {
+    value
+        .as_f64()
+        .filter(|value| value.is_finite() && *value >= 0.0)
+}
+
+fn compact_text(text: &str, limit: usize) -> String {
+    let mut result = String::new();
+    let mut length = 0;
+    let mut space = false;
+    for character in text.chars() {
+        if matches!(character, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}') {
+            continue;
+        }
+        if character.is_whitespace() || character.is_control() || character == '\u{feff}' {
+            space = !result.is_empty();
+            continue;
+        }
+        if length + usize::from(space) >= limit {
+            break;
+        }
+        if space {
+            result.push(' ');
+            length += 1;
+            space = false;
+        }
+        result.push(character);
+        length += 1;
+    }
+    result
+}
+
+fn outbound_counts(page: &Context, discover_javascript: bool) -> (usize, usize) {
+    let mut internal = HashSet::new();
+    let mut external = HashSet::new();
+    let current = page.normalize_site_url(page.document_url().as_str());
+    let requested = page.normalize_site_url(page.url.as_str());
+    let mut add = |href: &str, is_internal| {
+        let Ok(url) = crate::context::validate_url(href) else {
+            return;
+        };
+        let url = page.normalize_site_url(url.as_str());
+        if url == current || url == requested {
+            return;
+        }
+        if is_internal {
+            internal.insert(url);
+        } else {
+            external.insert(url);
+        }
+    };
+    for (url, is_internal) in page.original_outbound_destinations() {
+        add(url.as_str(), is_internal);
+    }
+    if discover_javascript {
+        for link in page.crawl_rendered_links.iter().flatten() {
+            add(&link.href, true);
+        }
+    }
+    (internal.len(), external.len())
+}
+
+fn page_indexability(
+    status: Option<u64>,
+    page: Option<&Context>,
+    noindex: bool,
+    canonical: Option<&str>,
+    url: &str,
+    normalize: &impl Fn(&str) -> String,
+) -> &'static str {
+    if !status.is_some_and(|code| (200..300).contains(&code)) {
+        "http-status"
+    } else if noindex {
+        "noindex"
+    } else if canonical.is_some_and(|target| normalize(target) != normalize(url)) {
+        "canonical-elsewhere"
+    } else if page.is_none_or(|page| {
+        page.html.trim().is_empty()
+            || page.header("content-type").is_some_and(|value| {
+                !matches!(
+                    value
+                        .split(';')
+                        .next()
+                        .unwrap_or("")
+                        .trim()
+                        .to_ascii_lowercase()
+                        .as_str(),
+                    "text/html" | "application/xhtml+xml" | ""
+                )
+            })
+    }) {
+        "non-html"
+    } else {
+        "indexable"
+    }
+}
+
+pub(crate) struct InventoryQuery<'a> {
+    search: Option<String>,
+    status: Option<&'a str>,
+    status_class: Option<&'a str>,
+    indexability: Option<&'a str>,
+    canonical: Option<String>,
+    canonical_state: Option<&'a str>,
+    path: Option<&'a str>,
+    source: Option<&'a str>,
+    orphans: bool,
+    measurement: Option<&'a str>,
+    content_type: Option<String>,
+    text_states: [(&'static str, Option<&'a str>); 3],
+    max_depth: Option<u64>,
+    min_inlinks: Option<u64>,
+    sort: Option<&'a str>,
+    descending: bool,
+}
+
+impl<'a> InventoryQuery<'a> {
+    pub(crate) fn parse(mut param: impl FnMut(&str) -> Option<&'a str>) -> Result<Self> {
+        let mut get = |key| param(key).filter(|value| !value.is_empty());
+        let search = get("q").map(str::trim).filter(|value| !value.is_empty());
+        if search.is_some_and(|value| value.chars().count() > 300) {
+            bail!("Search must contain at most 300 characters.");
+        }
+        let sort = get("sort");
+        if sort.is_some_and(|field| {
+            field != "customExtraction" && !columns(true).any(|column| column == field)
+        }) {
+            bail!("Choose a supported inventory sort column.");
+        }
+        let order = choice(
+            "order",
+            get("order").or_else(|| get("direction")),
+            &["asc", "desc"],
+        )?;
+        let text_states = [
+            (
+                "title",
+                choice("titleState", get("titleState"), TEXT_STATES)?,
+            ),
+            (
+                "metaDescription",
+                choice("descriptionState", get("descriptionState"), TEXT_STATES)?,
+            ),
+            ("h1", choice("h1State", get("h1State"), TEXT_STATES)?),
+        ];
+        Ok(Self {
+            search: search.map(str::to_lowercase),
+            status: get("status"),
+            status_class: choice(
+                "statusClass",
+                get("statusClass"),
+                &["1xx", "2xx", "3xx", "4xx", "5xx", "none"],
+            )?,
+            indexability: get("indexability"),
+            canonical: get("canonical").map(str::to_lowercase),
+            canonical_state: choice(
+                "canonicalState",
+                get("canonicalState"),
+                &["missing", "self", "other", "unmeasured"],
+            )?,
+            path: get("path"),
+            source: get("source"),
+            orphans: get("orphans") == Some("true"),
+            measurement: get("measurement"),
+            content_type: get("contentType").map(str::to_lowercase),
+            text_states,
+            max_depth: query_count("maxDepth", get("maxDepth"))?,
+            min_inlinks: query_count("minInlinks", get("minInlinks"))?,
+            sort,
+            descending: order == Some("desc"),
+        })
+    }
+
+    fn matches(&self, row: &Value) -> bool {
+        let status = row["status"].as_u64();
+        self.status
+            .is_none_or(|wanted| status.is_some_and(|code| code.to_string() == wanted))
+            && self
+                .status_class
+                .is_none_or(|wanted| wanted == status_class(status))
+            && self
+                .indexability
+                .is_none_or(|wanted| row["indexability"] == wanted)
+            && self
+                .canonical
+                .as_ref()
+                .is_none_or(|wanted| text(row, "canonical").to_lowercase().contains(wanted))
+            && self.canonical_state.is_none_or(|wanted| {
+                row["canonicalState"].as_str().unwrap_or("unmeasured") == wanted
+            })
+            && self.path.is_none_or(|wanted| {
+                url::Url::parse(text(row, "url")).is_ok_and(|url| url.path().contains(wanted))
+            })
+            && self
+                .source
+                .is_none_or(|wanted| rows(&row["sources"]).iter().any(|value| value == wanted))
+            && (!self.orphans || row["orphanCandidate"] == true)
+            && self.measurement.is_none_or(|wanted| {
+                let state = measurement(row);
+                state == wanted || wanted == "unmeasured" && state != "measured"
+            })
+            && self
+                .content_type
+                .as_ref()
+                .is_none_or(|wanted| text(row, "contentType").to_lowercase().contains(wanted))
+            && self
+                .max_depth
+                .is_none_or(|maximum| row["depth"].as_u64().is_some_and(|depth| depth <= maximum))
+            && self.min_inlinks.is_none_or(|minimum| {
+                row["inlinkCount"]
+                    .as_u64()
+                    .is_some_and(|count| count >= minimum)
+            })
+            && self.text_states.iter().all(|(field, state)| {
+                state.is_none_or(|wanted| wanted == text_state(row[field].as_str()))
+            })
+            && self.search.as_ref().is_none_or(|wanted| {
+                [
+                    "url",
+                    "title",
+                    "metaDescription",
+                    "h1",
+                    "canonical",
+                    "finalUrl",
+                ]
+                .iter()
+                .any(|field| text(row, field).to_lowercase().contains(wanted))
+            })
+    }
+
+    pub(crate) fn select<'row>(&self, inventory: &'row Value) -> Vec<&'row Value> {
+        let selected = rows(&inventory["rows"])
+            .iter()
+            .filter(|row| self.matches(row));
+        let Some(field) = self.sort else {
+            return selected.collect();
+        };
+        let mut keyed: Vec<_> = selected.map(|row| (sort_key(row, field), row)).collect();
+        keyed.sort_unstable_by(|(left, left_row), (right, right_row)| {
+            let primary = match (left, right) {
+                (Some(left), Some(right)) if self.descending => right.cmp(left),
+                (Some(left), Some(right)) => left.cmp(right),
+                (Some(_), None) => std::cmp::Ordering::Less,
+                (None, Some(_)) => std::cmp::Ordering::Greater,
+                (None, None) => std::cmp::Ordering::Equal,
+            };
+            primary.then_with(|| text(left_row, "url").cmp(text(right_row, "url")))
+        });
+        keyed.into_iter().map(|(_, row)| row).collect()
+    }
+}
+
+const TEXT_STATES: &[&str] = &["present", "missing", "unmeasured"];
+
+fn choice<'a>(name: &str, value: Option<&'a str>, allowed: &[&str]) -> Result<Option<&'a str>> {
+    if value.is_some_and(|value| !allowed.contains(&value)) {
+        bail!("{name} must be one of {}.", allowed.join(", "));
+    }
+    Ok(value)
+}
+
+fn query_count(name: &str, value: Option<&str>) -> Result<Option<u64>> {
+    value
+        .map(|value| {
+            value
+                .parse::<u64>()
+                .ok()
+                .filter(|value| *value <= 1_000_000)
+                .ok_or_else(|| {
+                    anyhow::anyhow!("{name} must be an integer between 0 and 1,000,000.")
+                })
+        })
+        .transpose()
+}
+
+fn text_state(value: Option<&str>) -> &'static str {
+    match value {
+        Some(value) if !value.trim().is_empty() => "present",
+        Some(_) => "missing",
+        None => "unmeasured",
+    }
+}
+
+fn status_class(status: Option<u64>) -> &'static str {
+    match status {
+        Some(100..=199) => "1xx",
+        Some(200..=299) => "2xx",
+        Some(300..=399) => "3xx",
+        Some(400..=499) => "4xx",
+        Some(500..=599) => "5xx",
+        Some(0) | None => "none",
+        _ => "",
+    }
+}
+
+pub(crate) fn measurement(row: &Value) -> &str {
+    row["measurement"].as_str().unwrap_or_else(|| {
+        if [row["finalStatus"].as_u64(), row["status"].as_u64()]
+            .into_iter()
+            .flatten()
+            .any(|status| status != 0)
+        {
+            "measured"
+        } else if row["indexability"] == "robots-blocked" {
+            "robots-blocked"
+        } else if row["error"].is_string() {
+            "fetch-failed"
+        } else {
+            "not-fetched"
+        }
     })
 }
 
-pub(crate) fn filtered<'a>(
-    inventory: &'a Value,
-    mut param: impl FnMut(&str) -> Option<&'a str>,
-) -> Vec<&'a Value> {
-    let status = param("status").unwrap_or_default();
-    let indexability = param("indexability").unwrap_or_default();
-    let canonical = param("canonical").unwrap_or_default().to_lowercase();
-    let path = param("path").unwrap_or_default();
-    let source = param("source").unwrap_or_default();
-    let orphans = param("orphans") == Some("true");
-    rows(&inventory["rows"])
-        .iter()
-        .filter(|row| {
-            (status.is_empty()
-                || row["status"]
-                    .as_u64()
-                    .is_some_and(|code| code.to_string() == status))
-                && (indexability.is_empty() || row["indexability"] == indexability)
-                && (canonical.is_empty()
-                    || text(row, "canonical").to_lowercase().contains(&canonical))
-                && (path.is_empty()
-                    || url::Url::parse(text(row, "url")).is_ok_and(|url| url.path().contains(path)))
-                && (source.is_empty() || rows(&row["sources"]).iter().any(|value| value == source))
-                && (!orphans || row["orphanCandidate"] == true)
-        })
-        .collect()
+enum SortKey {
+    Number(f64),
+    Text(String),
+    Bool(bool),
+}
+
+impl SortKey {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        use std::cmp::Ordering::{Greater, Less};
+        use SortKey::{Bool, Number, Text};
+        match (self, other) {
+            (Number(a), Number(b)) => a.total_cmp(b),
+            (Text(a), Text(b)) => a.cmp(b),
+            (Bool(a), Bool(b)) => a.cmp(b),
+            (Number(_), _) | (Text(_), Bool(_)) => Less,
+            _ => Greater,
+        }
+    }
+}
+
+fn sort_key(row: &Value, field: &str) -> Option<SortKey> {
+    if field == "measurement" {
+        return Some(SortKey::Text(measurement(row).to_owned()));
+    }
+    if field == "customExtraction" {
+        return row[field].as_array().map(|entries| {
+            SortKey::Number(
+                entries
+                    .iter()
+                    .filter(|entry| entry["status"] == "matched")
+                    .count() as f64,
+            )
+        });
+    }
+    match &row[field] {
+        Value::Number(number) => number.as_f64().map(SortKey::Number),
+        Value::Bool(value) => Some(SortKey::Bool(*value)),
+        Value::String(value) if !value.trim().is_empty() => {
+            Some(SortKey::Text(if field == "url" {
+                value.clone()
+            } else {
+                value.to_lowercase()
+            }))
+        }
+        Value::Array(values) => Some(SortKey::Text(
+            values
+                .iter()
+                .filter_map(Value::as_str)
+                .collect::<Vec<_>>()
+                .join(", ")
+                .to_lowercase(),
+        )),
+        _ => None,
+    }
 }
 
 pub(crate) fn page(inventory: &Value, url: &str) -> Option<Value> {
@@ -299,7 +894,59 @@ pub(crate) fn page(inventory: &Value, url: &str) -> Option<Value> {
         .iter()
         .filter(|link| link["sourceUrl"] == url)
         .collect::<Vec<_>>();
-    Some(json!({"row":row,"inlinks":inlinks,"outlinks":outlinks}))
+    Some(json!({"row":inventory_row(row),"inlinks":inlinks,"outlinks":outlinks}))
+}
+
+pub(crate) fn inventory_row(row: &Value) -> Value {
+    let mut result = row.clone();
+    if let Some(fields) = result.as_object_mut() {
+        fields.insert("measurement".to_owned(), json!(measurement(row)));
+    }
+    result
+}
+
+pub(crate) fn inventory_listing_row(row: &Value) -> Value {
+    let Some(entries) = row["customExtraction"].as_array() else {
+        return inventory_row(row);
+    };
+    let mut fields: Map<_, _> = row
+        .as_object()
+        .into_iter()
+        .flatten()
+        .filter(|(key, _)| key.as_str() != "customExtraction")
+        .map(|(key, value)| (key.clone(), value.clone()))
+        .collect();
+    let entries = entries
+        .iter()
+        .map(|entry| {
+            let values = rows(&entry["values"]);
+            let preview = values.first().and_then(Value::as_str).map(|value| {
+                let mut chars = value.chars();
+                let mut preview: String = chars.by_ref().take(150).collect();
+                if chars.next().is_some() {
+                    preview.push('…');
+                }
+                preview
+            });
+            json!({"name":entry["name"],"source":entry["source"],"status":entry["status"],
+            "preview":preview,"matches":values.len(),"truncated":entry["truncated"] == true})
+        })
+        .collect();
+    fields.insert("customExtraction".to_owned(), Value::Array(entries));
+    fields.insert("measurement".to_owned(), json!(measurement(row)));
+    Value::Object(fields)
+}
+
+pub(crate) fn extraction_entries(row: &Value) -> &[Value] {
+    rows(&row["customExtraction"])
+}
+
+pub(crate) fn extraction_text(entry: &Value) -> Cow<'_, str> {
+    match rows(&entry["values"]) {
+        [] => "".into(),
+        [value] if value.is_string() => value.as_str().unwrap_or_default().into(),
+        _ => entry["values"].to_string().into(),
+    }
 }
 
 const COLUMNS: [&str; 10] = [
@@ -315,7 +962,62 @@ const COLUMNS: [&str; 10] = [
     "orphanCandidate",
 ];
 
-pub(crate) fn csv(inventory: &Value, selected: &[&Value], broken: bool) -> Result<Vec<u8>> {
+const SEO_COLUMNS: [&str; 18] = [
+    "measurement",
+    "title",
+    "metaDescription",
+    "h1",
+    "h1Count",
+    "wordCount",
+    "contentType",
+    "responseTimeMs",
+    "redirectCount",
+    "robotsDirectives",
+    "canonicalState",
+    "internalOutlinkCount",
+    "externalOutlinkCount",
+    "rendered",
+    "lcpMs",
+    "cls",
+    "inpMs",
+    "error",
+];
+
+pub(crate) fn columns(comprehensive: bool) -> impl Iterator<Item = &'static str> {
+    COLUMNS
+        .into_iter()
+        .chain(comprehensive.then_some(SEO_COLUMNS).into_iter().flatten())
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum InventoryExport {
+    Urls,
+    Inventory,
+    BrokenInlinks,
+}
+
+pub(crate) fn csv(
+    inventory: &Value,
+    selected: &[&Value],
+    export: InventoryExport,
+) -> Result<Vec<u8>> {
+    fn bytes(value: Cow<'_, str>) -> Cow<'_, [u8]> {
+        match value {
+            Cow::Borrowed(value) => Cow::Borrowed(value.as_bytes()),
+            Cow::Owned(value) => Cow::Owned(value.into_bytes()),
+        }
+    }
+
+    fn safe_cell(value: Cow<'_, str>) -> Cow<'_, str> {
+        if value.starts_with(['\t', '\r', '\n'])
+            || value
+                .trim_start()
+                .starts_with(['=', '+', '-', '@', '＝', '＋', '－', '＠'])
+        {
+            return format!("'{value}").into();
+        }
+        value
+    }
     fn field(value: &Value) -> String {
         let value = match value {
             Value::Null => String::new(),
@@ -327,17 +1029,10 @@ pub(crate) fn csv(inventory: &Value, selected: &[&Value], broken: bool) -> Resul
                 .join(", "),
             _ => value.to_string(),
         };
-        if value.starts_with(['\t', '\r', '\n'])
-            || value
-                .trim_start()
-                .starts_with(['=', '+', '-', '@', '＝', '＋', '－', '＠'])
-        {
-            return format!("'{value}");
-        }
-        value
+        safe_cell(value.into()).into_owned()
     }
     let mut writer = csv::Writer::from_writer(vec![]);
-    if broken {
+    if export == InventoryExport::BrokenInlinks {
         let columns = ["sourceUrl", "targetUrl", "anchor", "linkType"];
         writer.write_record(columns)?;
         let targets: BTreeSet<_> = selected
@@ -357,9 +1052,86 @@ pub(crate) fn csv(inventory: &Value, selected: &[&Value], broken: bool) -> Resul
             writer.write_record(columns.map(|key| field(&link[key])))?;
         }
     } else {
-        writer.write_record(COLUMNS)?;
+        let fields = || columns(export == InventoryExport::Inventory);
+        // All URLs in an audit use the same named rules. Discover the columns
+        // outside the filtered selection, so filtered and empty exports agree.
+        let extraction_columns: Vec<_> = (export == InventoryExport::Inventory)
+            .then(|| {
+                rows(&inventory["rows"])
+                    .iter()
+                    .map(extraction_entries)
+                    .find(|entries| !entries.is_empty())
+                    .unwrap_or_default()
+            })
+            .into_iter()
+            .flatten()
+            .map(|entry| (text(entry, "name"), text(entry, "source")))
+            .collect();
+        let extraction_headers =
+            extraction_columns
+                .iter()
+                .enumerate()
+                .flat_map(|(index, (name, source))| {
+                    let label = if extraction_columns
+                        .iter()
+                        .filter(|column| **column == (*name, *source))
+                        .count()
+                        > 1
+                    {
+                        format!("Extraction: {name} [{source}] (rule {})", index + 1)
+                    } else {
+                        format!("Extraction: {name} [{source}]")
+                    };
+                    ["status", "values", "limited"]
+                        .map(|field| Cow::Owned(format!("{label} {field}")))
+                });
+        writer.write_record(
+            fields()
+                .map(Cow::Borrowed)
+                .chain(extraction_headers)
+                .map(bytes),
+        )?;
         for row in selected {
-            writer.write_record(COLUMNS.map(|key| field(&row[key])))?;
+            let base_fields = fields().map(|key| {
+                if key == "measurement" {
+                    field(&json!(measurement(row)))
+                } else {
+                    field(&row[key])
+                }
+            });
+            let entries = extraction_entries(row);
+            let extraction_fields =
+                extraction_columns
+                    .iter()
+                    .enumerate()
+                    .flat_map(|(index, (name, source))| {
+                        let entry = entries
+                            .get(index)
+                            .filter(|entry| entry["name"] == *name && entry["source"] == *source);
+                        let Some(entry) = entry else {
+                            return [
+                                Cow::Borrowed("unavailable"),
+                                Cow::Borrowed(""),
+                                Cow::Borrowed(""),
+                            ];
+                        };
+                        [
+                            safe_cell(text(entry, "status").into()),
+                            safe_cell(extraction_text(entry)),
+                            (if entry["truncated"] == true {
+                                "yes"
+                            } else {
+                                ""
+                            })
+                            .into(),
+                        ]
+                    });
+            writer.write_record(
+                base_fields
+                    .map(Cow::Owned)
+                    .chain(extraction_fields)
+                    .map(bytes),
+            )?;
         }
     }
     Ok(writer.into_inner()?)
@@ -426,6 +1198,161 @@ mod tests {
     use super::*;
 
     #[test]
+    fn page_inventory_reuses_collected_html_http_robots_and_lab_evidence() {
+        let url = "https://example.test/a";
+        let mut page = Context::from_html(
+            url,
+            &format!(
+                r#"
+            <title>  Persian  فارسی {}</title>
+            <meta name="Description" content=" An&#10;example ">
+            <link rel=canonical href="/a#top">
+            <meta name=googlebot content="nofollow, max-snippet: 0 max-image-preview: large">
+            <main><h1>Heading</h1><h1>Another</h1><p>one two</p></main>
+            <a href="/b?utm_source=a">One</a><a href="/b#heading">Two</a>
+            <a href="/a#self">Self</a><a href="https://other.test">External</a>
+            <a href="https://user:password@other.test/secret">Skip user info</a>
+            <a href="mailto:test@example.test">Email</a>"#,
+                "é".repeat(400)
+            ),
+        );
+        page.headers
+            .insert("content-type".into(), "Text/HTML; charset=utf-8".into());
+        page.headers.insert(
+            "x-robots-tag".into(),
+            "otherbot: noindex, max-snippet: 50\nGooglebot: noarchive, unavailable_after: 2028-05-01T10:00:00Z".into(),
+        );
+        page.headers
+            .insert("set-cookie".into(), "private=secret".into());
+        page.cwv = Some(json!({"lcp":1250,"cls":0,"inp":12,"inpSynthetic":true}));
+        page.crawl_rendered_links = Some(vec![crate::context::LinkInfo {
+            href: "https://example.test/added".into(),
+            text: "JS".into(),
+            is_internal: true,
+            is_no_follow: false,
+            in_chrome: false,
+        }]);
+        let opts = AuditOptions {
+            url: url.into(),
+            crawl: true,
+            ..Default::default()
+        };
+        let snapshot = json!({"pages":[{"url":url,"loadTime":0}],
+            "_discoverySources":{"https://example.test/unfetched":["sitemap"]}});
+        let inventory = capture(
+            &opts,
+            &[page],
+            &[],
+            &[json!({"url":url,"statusCode":200})],
+            &snapshot,
+            &json!({"discovery":{"javascript":{"enabled":true}}}),
+        );
+        let row = &inventory["rows"][0];
+        assert_eq!(row["title"].as_str().unwrap().chars().count(), 300);
+        assert!(row["title"].as_str().unwrap().starts_with("Persian فارسی"));
+        assert_eq!(row["metaDescription"], "An example");
+        assert_eq!(row["h1"], "Heading");
+        assert_eq!(row["h1Count"], 2);
+        assert!(row["wordCount"].as_u64().unwrap() >= 4);
+        assert_eq!(row["contentType"], "text/html");
+        assert_eq!(row["canonicalState"], "self");
+        assert_eq!(
+            row["robotsDirectives"],
+            json!([
+                "max-image-preview:large",
+                "max-snippet:0",
+                "noarchive",
+                "nofollow",
+                "unavailable_after:2028-05-01T10:00:00+00:00"
+            ])
+        );
+        assert_eq!(row["internalOutlinkCount"], 2);
+        assert_eq!(row["externalOutlinkCount"], 1);
+        assert_eq!(row["responseTimeMs"].as_f64(), Some(0.0));
+        assert_eq!(row["redirectCount"], 0);
+        assert_eq!(row["rendered"], true);
+        assert_eq!(row["lcpMs"].as_f64(), Some(1250.0));
+        assert_eq!(row["cls"].as_f64(), Some(0.0));
+        assert!(row.get("inpMs").is_none());
+        assert!(!inventory.to_string().contains("private=secret"));
+        let unfetched = &inventory["rows"][1];
+        assert_eq!(unfetched["indexability"], "not-fetched");
+        assert!(unfetched.get("title").is_none());
+        assert!(unfetched.get("responseTimeMs").is_none());
+    }
+
+    #[test]
+    fn historical_crawl_can_reuse_html_without_inventing_timing_or_non_html_metadata() {
+        let url = "https://example.test/a";
+        let pdf = "https://example.test/z.pdf";
+        let historical = json!({"url":url,"pages":[
+            {"url":url,"status":200,"html":"<html><body><p>one two</p></body></html>"},
+            {"url":pdf,"status":200,"html":"<title>Not an HTML response</title>",
+                "headers":{"content-type":"application/pdf"},"responseTime":18},
+        ]});
+        let (opts, collected) = crate::crawl_store::load_value(&historical).unwrap();
+        let inventory = capture(
+            &opts,
+            &collected.pages,
+            &[],
+            &collected.page_records,
+            &historical,
+            &Value::Null,
+        );
+        let first = &inventory["rows"][0];
+        assert_eq!(first["title"], "");
+        assert_eq!(first["metaDescription"], "");
+        assert_eq!(first["h1Count"], 0);
+        assert_eq!(first["wordCount"], 2);
+        assert_eq!(first["robotsDirectives"], json!([]));
+        assert_eq!(first["canonicalState"], "missing");
+        assert!(first.get("responseTimeMs").is_none());
+        assert!(first.get("redirectCount").is_none());
+        assert!(first.get("rendered").is_none());
+        let second = &inventory["rows"][1];
+        assert_eq!(second["contentType"], "application/pdf");
+        assert_eq!(second["responseTimeMs"].as_f64(), Some(18.0));
+        assert!(second.get("title").is_none());
+        assert!(second.get("wordCount").is_none());
+        assert!(second.get("canonicalState").is_none());
+    }
+
+    #[test]
+    fn inventory_canonical_and_outlinks_use_the_observed_html_base() {
+        let url = "https://example.test/a";
+        let page = Context::from_html(
+            url,
+            r#"<base href="https://other.test/guides/">
+            <link rel=canonical href="home"><a href="intro">Guide</a>
+            <a href="https://example.test/page">Internal</a>"#,
+        );
+        let options = AuditOptions {
+            url: url.into(),
+            crawl: true,
+            ..Default::default()
+        };
+        let inventory = capture(
+            &options,
+            &[page],
+            &[],
+            &[json!({"url":url,"statusCode":200})],
+            &Value::Null,
+            &Value::Null,
+        );
+        let row = &inventory["rows"][0];
+        assert_eq!(row["canonical"], "https://other.test/guides/home");
+        assert_eq!(row["canonicalState"], "other");
+        assert_eq!(row["indexability"], "canonical-elsewhere");
+        assert_eq!(row["internalOutlinkCount"], 1);
+        assert_eq!(row["externalOutlinkCount"], 1);
+        assert_eq!(rows(&inventory["links"]).len(), 1);
+        assert_eq!(
+            inventory["links"][0]["targetUrl"],
+            "https://example.test/page"
+        );
+    }
+
+    #[test]
     fn csv_urls_deduplicate_fragments_and_report_bad_rows() {
         let (urls, invalid) = parse_seeds(
             "Label,URL\r\n\"With a, comma\",https://example.com/page\r\nDuplicate,https://example.com/page#anchor\r\nBad,javascript:void(0)\r\nMissing,\r\n",
@@ -451,6 +1378,55 @@ mod tests {
     }
 
     #[test]
+    fn custom_extraction_inventory_preview_is_bounded_and_csv_keeps_recorded_outcomes() {
+        let url = "https://example.test/a";
+        let long = "界".repeat(220);
+        let row = json!({"url":url,"customExtraction":[
+            {"name":"Offer","source":"original","status":"matched","values":["=SUM(1,2)"]},
+            {"name":"Labels","source":"original","status":"matched","values":[long,"next\nline"],"truncated":true},
+            {"name":"Rendered title","source":"rendered","status":"unavailable","values":[]},
+        ]});
+        let inventory = json!({"rows":[row]});
+        let row = &inventory["rows"][0];
+        let overview = inventory_listing_row(row);
+        assert_eq!(
+            overview["customExtraction"][1]["preview"],
+            format!("{}…", "界".repeat(150))
+        );
+        assert_eq!(overview["customExtraction"][1]["matches"], 2);
+        assert!(overview["customExtraction"][1]["values"].is_null());
+        assert_eq!(
+            page(&inventory, url).unwrap()["row"]["customExtraction"],
+            row["customExtraction"]
+        );
+
+        let bytes = csv(&inventory, &[row], InventoryExport::Inventory).unwrap();
+        let mut reader = csv::Reader::from_reader(bytes.as_slice());
+        let header = reader.headers().unwrap().clone();
+        let record = reader.records().next().unwrap().unwrap();
+        let column =
+            |name| record[header.iter().position(|field| field == name).unwrap()].to_owned();
+        assert_eq!(column("Extraction: Offer [original] values"), "'=SUM(1,2)");
+        assert_eq!(column("Extraction: Labels [original] limited"), "yes");
+        let values: Value =
+            serde_json::from_str(&column("Extraction: Labels [original] values")).unwrap();
+        assert_eq!(values, row["customExtraction"][1]["values"]);
+        assert_eq!(
+            column("Extraction: Rendered title [rendered] status"),
+            "unavailable"
+        );
+        assert_eq!(
+            csv(&inventory, &[], InventoryExport::Inventory).unwrap(),
+            bytes.split_inclusive(|&byte| byte == b'\n').next().unwrap(),
+        );
+        assert!(
+            !String::from_utf8(csv(&inventory, &[row], InventoryExport::Urls).unwrap())
+                .unwrap()
+                .contains("Extraction")
+        );
+    }
+
+    #[test]
     fn broken_link_csv_preserves_quoted_unicode_and_defuses_formulas() {
         let source = "https://example.com/a";
         let target = "https://example.com/missing";
@@ -466,9 +1442,11 @@ mod tests {
             "rows":[{"url":target,"status":404,"finalStatus":404},{"url":"https://example.com/healthy","status":200,"finalStatus":200}],
             "links":anchors.map(|anchor| json!({"sourceUrl":source,"targetUrl":target,"anchor":anchor,"linkType":"follow"}))
         });
-        let selected = filtered(&inventory, |key| (key == "status").then_some("404"));
+        let selected = InventoryQuery::parse(|key| (key == "status").then_some("404"))
+            .unwrap()
+            .select(&inventory);
         assert_eq!(selected.len(), 1);
-        let bytes = csv(&inventory, &selected, true).unwrap();
+        let bytes = csv(&inventory, &selected, InventoryExport::BrokenInlinks).unwrap();
         let mut reader = csv::Reader::from_reader(bytes.as_slice());
         let actual: Vec<_> = reader
             .records()
@@ -498,14 +1476,14 @@ mod tests {
         });
         let inventory = json!({"rows":rows,"links":links});
         let read_targets = |selected: Vec<&Value>| {
-            let bytes = csv(&inventory, &selected, true).unwrap();
+            let bytes = csv(&inventory, &selected, InventoryExport::BrokenInlinks).unwrap();
             csv::Reader::from_reader(bytes.as_slice())
                 .records()
                 .map(|row| row.unwrap().get(1).unwrap().to_owned())
                 .collect::<Vec<_>>()
         };
         assert_eq!(
-            read_targets(filtered(&inventory, |_| None)),
+            read_targets(InventoryQuery::parse(|_| None).unwrap().select(&inventory)),
             [
                 "https://example.com/404",
                 "https://example.com/410",
@@ -513,8 +1491,117 @@ mod tests {
             ]
         );
         assert_eq!(
-            read_targets(filtered(&inventory, |key| (key == "status").then_some("410"))),
+            read_targets(
+                InventoryQuery::parse(|key| (key == "status").then_some("410"))
+                    .unwrap()
+                    .select(&inventory)
+            ),
             ["https://example.com/410"]
+        );
+    }
+
+    #[test]
+    fn inventory_combines_search_and_seo_filters_without_treating_unknown_fields_as_absent() {
+        let inventory = json!({"rows":[
+            {"url":"https://example.com/a","status":200,"title":"HÉLLO","metaDescription":"",
+                "canonicalState":"self","contentType":"text/html","depth":1,"inlinkCount":4,"sources":["javascript"]},
+            {"url":"https://example.com/b","status":200,"title":"héllo","metaDescription":"",
+                "canonicalState":"other","contentType":"text/html","depth":1,"inlinkCount":5,"sources":["javascript"]},
+            {"url":"https://example.com/c","status":200,"title":"héllo","depth":2,"inlinkCount":5,"sources":["sitemap"]},
+            {"url":"https://example.com/d","title":"","measurement":"filtered"},
+        ]});
+        let select = |parameters: &[(&str, &str)]| {
+            InventoryQuery::parse(|key| {
+                parameters
+                    .iter()
+                    .find(|(name, _)| *name == key)
+                    .map(|(_, value)| *value)
+            })
+            .unwrap()
+            .select(&inventory)
+            .into_iter()
+            .map(|row| text(row, "url"))
+            .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            select(&[
+                ("q", "  héllO  "),
+                ("statusClass", "2xx"),
+                ("descriptionState", "missing"),
+                ("canonicalState", "self"),
+                ("source", "javascript"),
+                ("contentType", "HTML"),
+                ("maxDepth", "2"),
+                ("minInlinks", "1"),
+                ("measurement", "measured")
+            ]),
+            ["https://example.com/a"]
+        );
+        assert_eq!(
+            select(&[("descriptionState", "unmeasured")]),
+            ["https://example.com/c", "https://example.com/d"]
+        );
+        assert_eq!(
+            select(&[("measurement", "unmeasured")]),
+            ["https://example.com/d"]
+        );
+        assert_eq!(
+            select(&[("statusClass", "none"), ("titleState", "missing")]),
+            ["https://example.com/d"]
+        );
+        let oversized = "é".repeat(301);
+        assert!(InventoryQuery::parse(|key| (key == "q").then_some(&oversized)).is_err());
+        assert!(InventoryQuery::parse(|key| (key == "sort").then_some("invalidColumn")).is_err());
+        assert!(InventoryQuery::parse(|key| (key == "maxDepth").then_some("-1")).is_err());
+        assert!(InventoryQuery::parse(|key| (key == "titleState").then_some("empty")).is_err());
+    }
+
+    #[test]
+    fn inventory_sort_is_numeric_with_nulls_last_and_csv_keeps_the_filtered_order() {
+        let inventory = json!({"rows":[
+            {"url":"https://example.com/c","title":"=SUM(1,2)","wordCount":10},
+            {"url":"https://example.com/d","title":"Not measured"},
+            {"url":"https://example.com/a","wordCount":10},
+            {"url":"https://example.com/b","wordCount":2},
+        ]});
+        let sort = |order| {
+            InventoryQuery::parse(|key| match key {
+                "sort" => Some("wordCount"),
+                "order" => Some(order),
+                _ => None,
+            })
+            .unwrap()
+            .select(&inventory)
+        };
+        let paths = |rows: Vec<&Value>| {
+            rows.into_iter()
+                .map(|row| text(row, "url").chars().last().unwrap())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(paths(sort("asc")), ['b', 'a', 'c', 'd']);
+        assert_eq!(paths(sort("desc")), ['a', 'c', 'b', 'd']);
+        let bytes = csv(&inventory, &sort("desc"), InventoryExport::Inventory).unwrap();
+        let mut reader = csv::Reader::from_reader(bytes.as_slice());
+        let title = reader
+            .headers()
+            .unwrap()
+            .iter()
+            .position(|key| key == "title")
+            .unwrap();
+        let records = reader.records().collect::<csv::Result<Vec<_>>>().unwrap();
+        assert_eq!(records[1].get(title), Some("'=SUM(1,2)"));
+        assert_eq!(
+            records
+                .iter()
+                .map(|r| r[0].chars().last().unwrap())
+                .collect::<Vec<_>>(),
+            ['a', 'c', 'b', 'd']
+        );
+        let bytes = csv(&inventory, &sort("desc"), InventoryExport::Urls).unwrap();
+        let mut reader = csv::Reader::from_reader(bytes.as_slice());
+        assert_eq!(
+            reader.headers().unwrap().iter().collect::<Vec<_>>(),
+            COLUMNS
         );
     }
 
@@ -554,4 +1641,53 @@ mod tests {
         );
         assert_eq!(report["settings"][0]["option"], "page limit");
     }
+}
+#[test]
+fn inventory_measurement_matches_filters_and_details_for_legacy_rows() {
+    let inventory = json!({"rows":[
+        {"url":"https://example.com/ok","status":200},
+        {"url":"https://example.com/blocked","indexability":"robots-blocked"},
+        {"url":"https://example.com/error","status":0,"error":"Fetch failed"},
+        {"url":"https://example.com/queued"}
+    ]});
+    for (path, state) in [
+        ("ok", "measured"),
+        ("blocked", "robots-blocked"),
+        ("error", "fetch-failed"),
+        ("queued", "not-fetched"),
+    ] {
+        let selected = InventoryQuery::parse(|key| (key == "measurement").then_some(state))
+            .unwrap()
+            .select(&inventory);
+        assert_eq!(selected.len(), 1);
+        let url = format!("https://example.com/{path}");
+        assert_eq!(inventory_row(selected[0])["url"], url);
+        assert_eq!(inventory_row(selected[0])["measurement"], state);
+        assert_eq!(page(&inventory, &url).unwrap()["row"]["measurement"], state);
+    }
+}
+
+#[test]
+fn excluded_html_can_expose_metadata_without_claiming_unrecorded_links() {
+    let entry = Context::from_html("https://example.com/", "<title>Entry</title>");
+    let excluded = Context::from_html(
+        "https://example.com/missing",
+        "<title>Error document</title><a href='/elsewhere'>Recovery link</a>",
+    );
+    let opts = AuditOptions {
+        url: entry.url.to_string(),
+        ..Default::default()
+    };
+    let inventory = capture(
+        &opts,
+        &[entry],
+        &[excluded],
+        &[json!({"url":"https://example.com/missing","statusCode":404})],
+        &json!({}),
+        &json!({"measured":1}),
+    );
+    let detail = page(&inventory, "https://example.com/missing").unwrap();
+    assert_eq!(detail["row"]["title"], "Error document");
+    assert!(detail["row"].get("internalOutlinkCount").is_none());
+    assert_eq!(detail["outlinks"], json!([]));
 }

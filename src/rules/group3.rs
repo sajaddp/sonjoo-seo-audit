@@ -2034,6 +2034,28 @@ impl InboundGraph {
                 .and_then(|e| e.value().attr("href"))
                 .and_then(|h| base.join(h).ok());
             let canon_away = canonical.is_some_and(|u| normalized(u.as_str()) != normalized(from));
+            if let Some(links) = p["crawlLinks"].as_array() {
+                let from = normalized(from);
+                for link in links {
+                    let Some(to) = link["href"]
+                        .as_str()
+                        .and_then(|href| crate::context::validate_url(href).ok())
+                        .filter(|url| url.host_str() == c.url.host_str())
+                        .map(|url| normalized(&c.normalize_site_url(url.as_str())))
+                        .filter(|to| &from != to)
+                    else {
+                        continue;
+                    };
+                    adjacency.entry(from.clone()).or_default().push(to.clone());
+                    if audited.contains(&to) {
+                        edges.entry(to).or_default().push(json!({
+                            "from":from,"anchor":link["text"],"nofollow":link["isNoFollow"],
+                            "chrome":link["inChrome"],"canonicalized":canon_away
+                        }));
+                    }
+                }
+                continue;
+            }
             for e in doc.select(&sel) {
                 let href = e.value().attr("href").unwrap_or("");
                 if href.is_empty()
@@ -2073,10 +2095,12 @@ impl InboundGraph {
                 }
             }
         }
-        // Discovery depth also covers redirect/canonical paths absent from anchor edges.
-        for page in c.site_pages.iter() {
-            if let (Some(url), Some(depth)) = (page["url"].as_str(), page["depth"].as_u64()) {
-                depths.insert(normalized(url), depth as usize);
+        // A sitemap seed's queue depth does not measure clicks from the entry.
+        if c.site_pages[0]["sitemapDiscovery"] != true {
+            for page in c.site_pages.iter() {
+                if let (Some(url), Some(depth)) = (page["url"].as_str(), page["depth"].as_u64()) {
+                    depths.insert(normalized(url), depth as usize);
+                }
             }
         }
         Self {
@@ -3825,6 +3849,32 @@ mod tests {
         assert_eq!(result(&rows, "links-chrome-inbound")["status"], "pass");
         assert_eq!(result(&rows, "links-inbound-anchor-text")["status"], "pass");
     }
+    #[test]
+    fn observed_rendered_edges_measure_clicks_but_sitemap_seed_depth_does_not() {
+        let entry = "https://example.com/";
+        let rendered = "https://example.com/rendered";
+        let sitemap = "https://example.com/sitemap-page";
+        let mut c = Context::from_html(rendered, "<p>Page</p>");
+        c.site_pages = vec![
+            json!({"url":entry,"html":"<title>Client shell</title>","sitemapDiscovery":true,
+                "crawlLinks":[{"href":rendered,"text":"Detailed article","isNoFollow":false,"inChrome":false}]}),
+            json!({"url":rendered,"html":c.html,"depth":0}),
+            json!({"url":sitemap,"html":"<p>Sitemap only</p>","depth":0}),
+        ].into();
+        let rows = inbound(&c);
+        assert_eq!(result(&rows, "links-depth")["details"]["depth"], 1);
+        assert_eq!(
+            result(&rows, "links-orphan-pages")["details"]["inboundLinkCount"],
+            1
+        );
+        assert_eq!(result(&rows, "links-inbound-anchor-text")["status"], "pass");
+        c.url = Url::parse(sitemap).unwrap();
+        assert_eq!(
+            result(&inbound(&c), "links-depth")["status"],
+            "not-measured"
+        );
+    }
+
     #[test]
     fn exposed_credentials_are_matched_once_with_masked_match() {
         let c = ctx("<script>var key='AKIA0123456789ABCDEF';</script>");

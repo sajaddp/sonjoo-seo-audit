@@ -178,15 +178,17 @@ try {
   const inventory = main.getByRole('region', { name: 'Crawl URL inventory' });
   await inventory.waitFor();
   await main.getByRole('button', { name: 'Next URLs' }).click();
-  await main.getByText('Page 2 of 2').waitFor();
+  await page.waitForFunction(() => document.getElementById('crawl-page-number')?.value === '2');
   await main.getByRole('button', { name: 'Previous URLs' }).click();
-  await main.getByText('Page 1 of 2').waitFor();
+  await page.waitForFunction(() => document.getElementById('crawl-page-number')?.value === '1');
+  await main.getByRole('button', { name: 'Filter URLs', exact: true }).click();
   await main.getByLabel('HTTP status', { exact: true }).fill('404');
   await main.getByLabel('Path contains', { exact: true }).fill('/inventory');
   await main.getByRole('button', { name: 'Apply filters' }).click();
   const missing = fixture('/inventory/missing');
   const crawlRow = inventory.locator(`a[data-crawl-url="${missing}"]`);
   await crawlRow.waitFor();
+  await main.locator('#crawl-exports summary').click();
   const rowsCsv = await page.request.get(base + await main.getByRole('link', { name: 'URL rows CSV' }).getAttribute('href'));
   assert(rowsCsv.ok());
   assert.match(rowsCsv.headers()['content-type'], /^text\/csv/);
@@ -243,6 +245,10 @@ try {
   await main.locator('#crawl-changes').getByText(/Added URLs/, { exact: false }).first().waitFor();
   await main.locator('#crawl-comparison .sr-only[role="status"]')
     .getByText('Crawl comparison ready.', { exact: true }).waitFor();
+  const changedUrl = main.getByRole('region', { name: 'Changed URLs', exact: true })
+    .locator(`a[href="#crawl-url=${encodeURIComponent(missing)}"]`);
+  await changedUrl.press('Enter');
+  await main.locator('#crawl-url-title').filter({ hasText: missing }).waitFor();
 
   const temporary = await audit({ website: fixture('/answers'), save: false, question: 'What is the return window?' });
   await main.getByText(/30 days from delivery/).first().waitFor();
@@ -261,6 +267,13 @@ try {
   await open('/run?' + new URLSearchParams({ url: slow, crawl: 'false', save: 'false' }), 'New audit');
   await submit();
   await main.getByRole('heading', { name: 'Audit in progress' }).waitFor();
+  await main.locator('.activity-message').filter({ hasText: /Connecting to the website|Fetching the entry page/ }).waitFor();
+  await main.locator('.activity-scan').waitFor();
+  const firstElapsed = await main.locator('.activity-elapsed').textContent();
+  await page.waitForFunction((initial) => document.querySelector('.activity-elapsed')?.textContent !== initial, firstElapsed);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  assert.equal(await main.locator('.activity-scan').evaluate((node) => getComputedStyle(node, '::before').animationName), 'none');
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
   const activeRunId = new URL(page.url()).searchParams.get('run');
   assert.equal((await api(`/api/runs/${activeRunId}`)).status, 'running');
   const blockedClear = await page.request.post(base + '/api/database/clear', { data: { confirm: true } });
@@ -269,6 +282,8 @@ try {
   const cancel = main.getByRole('dialog');
   if (await cancel.isVisible()) await cancel.getByRole('button', { name: /Cancel audit|Confirm cancellation/ }).click();
   await main.getByRole('heading', { name: 'Audit cancelled' }).waitFor();
+  assert(!await main.locator('.activity-elapsed').isVisible());
+  assert(!await main.locator('.activity-scan').isVisible());
   await main.getByRole('link', { name: 'Reopen audit setup' }).click();
   await main.getByRole('heading', { name: 'New audit', level: 1 }).waitFor();
   assert.equal(await main.getByLabel('Website URL').inputValue(), slow);
@@ -344,7 +359,11 @@ try {
   await compactTable('.lib-sites-table');
   assert(await main.getByRole('link', { name: `New audit for ${domain}`, exact: true }).isVisible());
   await page.goto(`${base}${newer}#crawl-explorer`);
-  await compactTable('#crawl-table');
+  const crawlTable = main.locator('#crawl-table');
+  await crawlTable.waitFor();
+  assert(await crawlTable.evaluate((table) =>
+    document.documentElement.scrollWidth <= innerWidth && table.parentElement.clientWidth <= innerWidth),
+  'The page inventory contains horizontal scrolling inside the table');
   await page.goto(`${base}${newer}#finding-unavailable-in-fixture`);
   await main.getByText('This finding is unavailable in this report. Choose a rule below.').waitFor();
   await page.goto(`${base}${newer}#report-findings`);

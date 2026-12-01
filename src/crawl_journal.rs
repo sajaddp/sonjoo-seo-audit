@@ -1,7 +1,7 @@
 //! Transactional crawl state. A URL stays queued until its result and discoveries commit together.
-use crate::{engine::AuditOptions, storage};
+use crate::{engine::AuditOptions, sitemap::SitemapResult, storage};
 use anyhow::{bail, Context, Result};
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Value};
 use std::{
     fs::{File, OpenOptions},
@@ -58,6 +58,11 @@ impl CrawlJournal {
         let db = Connection::open_with_flags(&path, rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE)?;
         db.busy_timeout(Duration::from_secs(2))?;
         db.pragma_update(None, "synchronous", "FULL")?;
+        db.execute_batch(
+            "CREATE TABLE IF NOT EXISTS sitemap_discovery (
+                id INTEGER PRIMARY KEY CHECK (id = 1), inventory BLOB NOT NULL
+             );",
+        )?;
         Ok(Self {
             db,
             _lock: lock,
@@ -85,6 +90,43 @@ impl CrawlJournal {
         self.db.execute(
             "UPDATE crawl_job SET options=?1,config=?2",
             params![serde_json::to_string(opts)?, serde_json::to_string(config)?],
+        )?;
+        Ok(())
+    }
+
+    pub(crate) fn sitemap_discovery(&self) -> Result<Option<(SitemapResult, Vec<String>)>> {
+        let compressed: Option<Vec<u8>> = self
+            .db
+            .query_row(
+                "SELECT inventory FROM sitemap_discovery WHERE id = 1",
+                [],
+                |row| row.get(0),
+            )
+            .optional()?;
+        compressed
+            .map(|compressed| {
+                let reader = flate2::read::GzDecoder::new(compressed.as_slice());
+                let (mut inventory, sources, urls): (SitemapResult, Vec<String>, Vec<String>) =
+                    serde_json::from_reader(reader)?;
+                inventory.entry_sources = sources;
+                Ok((inventory, urls))
+            })
+            .transpose()
+    }
+
+    pub(crate) fn save_sitemap_discovery(
+        &self,
+        inventory: &SitemapResult,
+        prior_urls: &[String],
+    ) -> Result<()> {
+        let mut writer = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+        serde_json::to_writer(
+            &mut writer,
+            &(inventory, &inventory.entry_sources, prior_urls),
+        )?;
+        self.db.execute(
+            "INSERT OR REPLACE INTO sitemap_discovery (id, inventory) VALUES (1, ?1)",
+            [writer.finish()?],
         )?;
         Ok(())
     }

@@ -1,6 +1,8 @@
 //! Local crawl schedules and their persistent outcomes.
 use crate::{
+    config,
     engine::AuditOptions,
+    profiles::{self, Profile},
     storage::{self, Store},
 };
 use anyhow::{bail, ensure, Context, Result};
@@ -12,17 +14,19 @@ use std::fs::{File, OpenOptions, TryLockError};
 const GRACE_SECONDS: i64 = 5 * 60;
 const HISTORY_LIMIT: i64 = 5;
 
-pub(crate) const SCHEMA: &str = r"
-CREATE TABLE IF NOT EXISTS crawl_schedules (
+const SCHEDULE_COLUMNS: &str = r"(
     id INTEGER PRIMARY KEY,
-    domain TEXT NOT NULL UNIQUE,
+    domain TEXT NOT NULL,
+    origin TEXT NOT NULL UNIQUE,
     url TEXT NOT NULL,
     options TEXT NOT NULL,
     source_audit_id TEXT REFERENCES audits(audit_id) ON DELETE SET NULL,
     interval_hours INTEGER NOT NULL CHECK(interval_hours IN (24,168)),
     enabled INTEGER NOT NULL DEFAULT 1,
     next_at INTEGER NOT NULL
-);
+);";
+
+const SCHEMA: &str = r"
 CREATE TABLE IF NOT EXISTS crawl_schedule_runs (
     id INTEGER PRIMARY KEY,
     schedule_id INTEGER NOT NULL REFERENCES crawl_schedules(id),
@@ -40,13 +44,135 @@ CREATE TABLE IF NOT EXISTS crawl_schedule_runs (
 CREATE UNIQUE INDEX IF NOT EXISTS idx_schedule_one_run
     ON crawl_schedule_runs(schedule_id) WHERE status='running';
 CREATE INDEX IF NOT EXISTS idx_schedules_due ON crawl_schedules(enabled,next_at);
+CREATE TABLE IF NOT EXISTS crawl_schedule_profiles (
+    schedule_id INTEGER PRIMARY KEY REFERENCES crawl_schedules(id) ON DELETE CASCADE,
+    mode TEXT NOT NULL CHECK(mode IN ('frozen','default','named')),
+    profile_id INTEGER,
+    frozen_config TEXT,
+    CHECK((mode='named' AND profile_id IS NOT NULL AND profile_id > 0) OR (mode<>'named' AND profile_id IS NULL))
+);
 ";
+
+pub(crate) fn initialize(connection: &mut Connection) -> Result<()> {
+    connection.execute_batch(&format!(
+        "CREATE TABLE IF NOT EXISTS crawl_schedules {SCHEDULE_COLUMNS}"
+    ))?;
+    let has_origin = |connection: &Connection| {
+        connection.query_row(
+            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('crawl_schedules') WHERE name='origin')",
+            [],
+            |row| row.get::<_, bool>(0),
+        )
+    };
+    if !has_origin(connection)? {
+        // SQLite cannot remove the old UNIQUE(domain) constraint in place.
+        // Rebuild only the parent table with the same IDs and name, so existing
+        // outcome rows keep their references and scheduled dates.
+        connection.pragma_update(None, "foreign_keys", false)?;
+        let migrated = (|| -> Result<()> {
+            let tx = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            if !has_origin(&tx)? {
+                tx.execute_batch(&format!(
+                    "CREATE TABLE crawl_schedules_by_origin {SCHEDULE_COLUMNS}"
+                ))?;
+                {
+                    let mut source =
+                        tx.prepare("SELECT id,url FROM crawl_schedules ORDER BY id")?;
+                    let mut target = tx.prepare(
+                        "INSERT INTO crawl_schedules_by_origin
+                         (id,domain,origin,url,options,source_audit_id,interval_hours,enabled,next_at)
+                         SELECT id,domain,?1,url,options,source_audit_id,interval_hours,enabled,next_at
+                         FROM crawl_schedules WHERE id=?2",
+                    )?;
+                    let mut rows = source.query([])?;
+                    while let Some(row) = rows.next()? {
+                        let id: i64 = row.get(0)?;
+                        let url: String = row.get(1)?;
+                        let origin =
+                            profiles::origin(&url).unwrap_or_else(|_| format!("legacy:{id}"));
+                        target.execute(params![origin, id])?;
+                    }
+                }
+                tx.execute_batch(
+                    "DROP TABLE crawl_schedules;
+                     ALTER TABLE crawl_schedules_by_origin RENAME TO crawl_schedules;",
+                )?;
+            }
+            tx.execute_batch(SCHEMA)?;
+            for table in ["crawl_schedule_runs", "crawl_schedule_profiles"] {
+                let mut check = tx.prepare(&format!("PRAGMA foreign_key_check({table})"))?;
+                ensure!(
+                    check.query([])?.next()?.is_none(),
+                    "Could not preserve schedule references"
+                );
+            }
+            tx.commit()?;
+            Ok(())
+        })();
+        connection.pragma_update(None, "foreign_keys", true)?;
+        migrated?;
+    } else {
+        connection.execute_batch(SCHEMA)?;
+    }
+    Ok(())
+}
+
+#[derive(Clone, Copy, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum ProfileMode {
+    Frozen,
+    Default,
+    Named,
+}
+
+#[derive(Clone, Copy)]
+enum Selection {
+    Frozen,
+    Default,
+    Named(i64),
+}
+
+impl Selection {
+    fn requested(mode: ProfileMode, profile_id: Option<i64>) -> Option<Self> {
+        match (mode, profile_id) {
+            (ProfileMode::Frozen, None) => Some(Self::Frozen),
+            (ProfileMode::Default, None) => Some(Self::Default),
+            (ProfileMode::Named, Some(id)) if id > 0 => Some(Self::Named(id)),
+            _ => None,
+        }
+    }
+
+    fn stored(mode: Option<&str>, profile_id: Option<i64>) -> Self {
+        match (mode, profile_id) {
+            (Some("default"), _) => Self::Default,
+            (Some("named"), Some(id)) => Self::Named(id),
+            _ => Self::Frozen,
+        }
+    }
+
+    fn mode(self) -> &'static str {
+        match self {
+            Self::Frozen => "frozen",
+            Self::Default => "default",
+            Self::Named(_) => "named",
+        }
+    }
+
+    fn profile_id(self) -> Option<i64> {
+        match self {
+            Self::Named(id) => Some(id),
+            _ => None,
+        }
+    }
+}
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct Create {
     pub audit_id: String,
     pub interval_hours: i64,
+    pub profile_mode: Option<ProfileMode>,
+    pub profile_id: Option<i64>,
 }
 
 #[derive(Deserialize)]
@@ -54,11 +180,15 @@ pub(crate) struct Create {
 pub(crate) struct Update {
     pub enabled: Option<bool>,
     pub interval_hours: Option<i64>,
+    pub profile_mode: Option<ProfileMode>,
+    pub profile_id: Option<i64>,
 }
 
 pub(crate) struct Claimed {
     pub id: i64,
     pub options: AuditOptions,
+    pub config: Value,
+    pub profile: Option<Value>,
 }
 
 pub(crate) fn now() -> i64 {
@@ -88,42 +218,32 @@ pub(crate) enum CreateOutcome {
     Existing,
     ReportMissing,
     ListReport,
+    ProfileUnavailable,
 }
 
-pub(crate) fn create(store: &Store, request: Create, now: i64) -> Result<CreateOutcome> {
-    ensure!(
-        matches!(request.interval_hours, 24 | 168),
-        "Choose a daily or weekly schedule."
-    );
-    let connection = store.connection()?;
-    let Some((url, profile, mode)) = connection
-        .query_row(
-            "SELECT a.start_url,a.run_json,json_extract(n.result,'$.extras.crawlIndex.scope.mode')
-             FROM audits a JOIN native_audits n USING(audit_id)
-             WHERE a.audit_id=?1 AND a.status='completed'",
-            [&request.audit_id],
-            |row| {
-                Ok((
-                    row.get::<_, String>(0)?,
-                    row.get::<_, Option<String>>(1)?,
-                    row.get::<_, Option<String>>(2)?,
-                ))
-            },
-        )
-        .optional()?
-    else {
-        return Ok(CreateOutcome::ReportMissing);
-    };
-    if mode.as_deref() == Some("list") {
-        return Ok(CreateOutcome::ListReport);
-    }
-    let domain = storage::domain_for_url(&url)?;
-    let profile: Value = serde_json::from_str(profile.as_deref().unwrap_or("{}"))?;
+pub(crate) enum UpdateOutcome {
+    Updated,
+    Missing,
+    ProfileUnavailable,
+}
+
+fn frozen_options(url: String, profile: &Value) -> Result<AuditOptions> {
     let mut options = AuditOptions {
         url,
         crawl: true,
         ..AuditOptions::default()
     };
+    if profile["effectiveOptions"].is_object() {
+        let mut saved: AuditOptions = serde_json::from_value(profile["effectiveOptions"].clone())?;
+        if saved.crawl && saved.seed_urls.is_empty() {
+            saved.url = options.url;
+            saved.save = true;
+            saved
+                .validate()
+                .context("Saved audit settings are invalid")?;
+            return Ok(saved);
+        }
+    }
     if profile["crawl"] == true {
         if let Some(max_pages) = profile["maxPages"].as_f64() {
             options.max_pages = max_pages.ceil() as usize;
@@ -145,16 +265,156 @@ pub(crate) fn create(store: &Store, request: Create, now: i64) -> Result<CreateO
             .map(str::to_owned)
             .collect();
     }
-    options.measure_cwv = profile["measureCwv"] == true;
+    options.measure_cwv = profile["measureCwv"] == true || profile["discoverJavascript"] == true;
+    options.discover_sitemaps = profile["discoverSitemaps"].as_bool();
     options.staging = profile["staging"] == true;
+    options.ignore_crawl_delay = profile["ignoreCrawlDelay"] == true;
     options
         .validate()
         .context("Saved audit settings are invalid")?;
-    let created = connection.execute(
-        "INSERT INTO crawl_schedules(domain,url,options,source_audit_id,interval_hours,next_at)
-         VALUES(?1,?2,?3,?4,?5,?6) ON CONFLICT(domain) DO NOTHING",
+    Ok(options)
+}
+
+struct Resolved {
+    options: AuditOptions,
+    config: Value,
+    provenance: Value,
+}
+
+enum ProfileSettings {
+    Frozen,
+    Ready(Box<Resolved>),
+    Unavailable {
+        name: Option<String>,
+        reason: &'static str,
+    },
+}
+
+fn linked_profile(profile: &Profile, url: &str) -> Result<Option<Resolved>> {
+    if profiles::origin(url)? != profiles::origin(&profile.url)? {
+        return Ok(None);
+    }
+    let mut options = profiles::apply_options(
+        &AuditOptions {
+            url: profile.url.clone(),
+            ..AuditOptions::default()
+        },
+        &profile.options,
+    )?;
+    if !options.crawl || !options.seed_urls.is_empty() {
+        return Ok(None);
+    }
+    options.save = true;
+    let config = profiles::merge_config(
+        &config::default_config(),
+        &profile.config,
+        &json!({}),
+        &options.categories,
+    )?;
+    let provenance = profile.provenance();
+    Ok(Some(Resolved {
+        options,
+        config,
+        provenance,
+    }))
+}
+
+fn profile_settings(
+    connection: &Connection,
+    url: &str,
+    selection: Selection,
+) -> Result<ProfileSettings> {
+    if matches!(selection, Selection::Frozen) {
+        return Ok(ProfileSettings::Frozen);
+    }
+    let Some(profile) = profiles::select(connection, url, selection.profile_id())? else {
+        return Ok(if matches!(selection, Selection::Default) {
+            ProfileSettings::Frozen
+        } else {
+            ProfileSettings::Unavailable {
+                name: None,
+                reason: "The selected crawl profile is no longer available for this site.",
+            }
+        });
+    };
+    Ok(match linked_profile(&profile, url) {
+        Ok(Some(settings)) => ProfileSettings::Ready(Box::new(settings)),
+        Ok(None) => ProfileSettings::Unavailable {
+            name: Some(profile.name),
+            reason: "The selected profile must use a linked website crawl.",
+        },
+        Err(_) => ProfileSettings::Unavailable {
+            name: Some(profile.name),
+            reason: "The selected profile settings are no longer valid for this schedule.",
+        },
+    })
+}
+
+fn frozen_config(raw: Option<&str>) -> Result<Value> {
+    let Some(raw) = raw else {
+        return Ok(config::default_config());
+    };
+    let mut saved: Value = serde_json::from_str(raw)?;
+    if let Some(fields) = saved.as_object_mut() {
+        fields.remove("_runtime");
+    }
+    Ok(config::merge_configs(&config::default_config(), &saved))
+}
+
+pub(crate) fn create(store: &Store, request: Create, now: i64) -> Result<CreateOutcome> {
+    ensure!(
+        matches!(request.interval_hours, 24 | 168),
+        "Choose a daily or weekly schedule."
+    );
+    let Some(mut selection) = Selection::requested(
+        request.profile_mode.unwrap_or(ProfileMode::Default),
+        request.profile_id,
+    ) else {
+        return Ok(CreateOutcome::ProfileUnavailable);
+    };
+    let mut connection = store.connection()?;
+    let tx = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let Some((url, profile, mode, frozen_config)) = tx
+        .query_row(
+            "SELECT a.start_url,a.run_json,json_extract(n.result,'$.extras.crawlIndex.scope.mode'),a.config_json
+             FROM audits a JOIN native_audits n USING(audit_id)
+             WHERE a.audit_id=?1 AND a.status='completed'",
+            [&request.audit_id],
+            |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, Option<String>>(1)?,
+                    row.get::<_, Option<String>>(2)?,
+                    row.get::<_, Option<String>>(3)?,
+                ))
+            },
+        )
+        .optional()?
+    else {
+        return Ok(CreateOutcome::ReportMissing);
+    };
+    if mode.as_deref() == Some("list") {
+        return Ok(CreateOutcome::ListReport);
+    }
+    let domain = storage::domain_for_url(&url)?;
+    let origin = profiles::origin(&url)?;
+    let profile: Value = serde_json::from_str(profile.as_deref().unwrap_or("{}"))?;
+    let options = frozen_options(url, &profile)?;
+    if matches!(
+        profile_settings(&tx, &options.url, selection)?,
+        ProfileSettings::Unavailable { .. }
+    ) {
+        if request.profile_mode.is_some() {
+            return Ok(CreateOutcome::ProfileUnavailable);
+        }
+        selection = Selection::Frozen;
+    }
+    let created = tx.execute(
+        "INSERT INTO crawl_schedules(domain,origin,url,options,source_audit_id,interval_hours,next_at)
+         VALUES(?1,?2,?3,?4,?5,?6,?7) ON CONFLICT(origin) DO NOTHING",
         params![
             domain,
+            origin,
             options.url,
             serde_json::to_string(&options)?,
             request.audit_id,
@@ -162,6 +422,20 @@ pub(crate) fn create(store: &Store, request: Create, now: i64) -> Result<CreateO
             now + request.interval_hours * 3600
         ],
     )?;
+    if created == 1 {
+        let schedule_id = tx.last_insert_rowid();
+        tx.execute(
+            "INSERT INTO crawl_schedule_profiles(schedule_id,mode,profile_id,frozen_config)
+             VALUES(?1,?2,?3,?4)",
+            params![
+                schedule_id,
+                selection.mode(),
+                selection.profile_id(),
+                frozen_config
+            ],
+        )?;
+    }
+    tx.commit()?;
     Ok(if created == 1 {
         CreateOutcome::Created
     } else {
@@ -169,8 +443,39 @@ pub(crate) fn create(store: &Store, request: Create, now: i64) -> Result<CreateO
     })
 }
 
-pub(crate) fn update(store: &Store, id: i64, update: Update, now: i64) -> Result<bool> {
-    let rows = store.connection()?.execute(
+pub(crate) fn update(store: &Store, id: i64, update: Update, now: i64) -> Result<UpdateOutcome> {
+    let selection = match (update.profile_mode, update.profile_id) {
+        (None, None) => None,
+        (Some(mode), id) => match Selection::requested(mode, id) {
+            Some(selection) => Some(selection),
+            None => return Ok(UpdateOutcome::ProfileUnavailable),
+        },
+        _ => return Ok(UpdateOutcome::ProfileUnavailable),
+    };
+    let mut connection = store.connection()?;
+    let tx = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    if let Some(selection) = selection {
+        let Some(url) = tx
+            .query_row("SELECT url FROM crawl_schedules WHERE id=?1", [id], |row| {
+                row.get::<_, String>(0)
+            })
+            .optional()?
+        else {
+            return Ok(UpdateOutcome::Missing);
+        };
+        if matches!(
+            profile_settings(&tx, &url, selection)?,
+            ProfileSettings::Unavailable { .. }
+        ) {
+            return Ok(UpdateOutcome::ProfileUnavailable);
+        }
+        tx.execute(
+            "INSERT INTO crawl_schedule_profiles(schedule_id,mode,profile_id) VALUES(?1,?2,?3)
+             ON CONFLICT(schedule_id) DO UPDATE SET mode=excluded.mode,profile_id=excluded.profile_id",
+            params![id,selection.mode(),selection.profile_id()],
+        )?;
+    }
+    let rows = tx.execute(
         "UPDATE crawl_schedules SET
             next_at=CASE WHEN (enabled=0 AND ?1=1) OR ?2<>interval_hours
                          THEN MAX(?3, COALESCE((SELECT MAX(due_at) FROM crawl_schedule_runs
@@ -181,7 +486,12 @@ pub(crate) fn update(store: &Store, id: i64, update: Update, now: i64) -> Result
          WHERE id=?4",
         params![update.enabled, update.interval_hours, now, id],
     )?;
-    Ok(rows == 1)
+    tx.commit()?;
+    Ok(if rows == 1 {
+        UpdateOutcome::Updated
+    } else {
+        UpdateOutcome::Missing
+    })
 }
 
 /// Called only while holding the workspace audit lock. Old due dates are
@@ -231,35 +541,64 @@ pub(crate) fn claim_due(store: &Store, now: i64) -> Result<Option<Claimed>> {
             params![last_missed + period, id],
         )?;
     }
-    let due = tx
-        .query_row(
-            "SELECT id,next_at,interval_hours*3600,options FROM crawl_schedules
-             WHERE enabled AND next_at<=?1 ORDER BY next_at,id LIMIT 1",
-            [now],
-            |r| {
-                Ok((
-                    r.get::<_, i64>(0)?,
-                    r.get::<_, i64>(1)?,
-                    r.get::<_, i64>(2)?,
-                    r.get::<_, String>(3)?,
-                ))
-            },
-        )
-        .optional()?;
-    let claim = if let Some((schedule_id, due_at, period, options)) = due {
-        let options = serde_json::from_str(&options)?;
-        tx.execute(
-            "INSERT INTO crawl_schedule_runs(schedule_id,due_at,status) VALUES(?1,?2,'running')",
-            params![schedule_id, due_at],
-        )?;
-        let id = tx.last_insert_rowid();
+    let claim = loop {
+        let Some((schedule_id, due_at, period, url, options, mode, profile_id, config)) = tx
+            .query_row(
+                "SELECT s.id,s.next_at,s.interval_hours*3600,s.url,s.options,p.mode,p.profile_id,p.frozen_config
+                 FROM crawl_schedules s LEFT JOIN crawl_schedule_profiles p ON p.schedule_id=s.id
+                 WHERE s.enabled AND s.next_at<=?1 ORDER BY s.next_at,s.id LIMIT 1",
+                [now],
+                |row| {
+                    Ok((
+                        row.get::<_, i64>(0)?,
+                        row.get::<_, i64>(1)?,
+                        row.get::<_, i64>(2)?,
+                        row.get::<_, String>(3)?,
+                        row.get::<_, String>(4)?,
+                        row.get::<_, Option<String>>(5)?,
+                        row.get::<_, Option<i64>>(6)?,
+                        row.get::<_, Option<String>>(7)?,
+                    ))
+                },
+            )
+            .optional()?
+        else {
+            break None;
+        };
+        let selection = Selection::stored(mode.as_deref(), profile_id);
+        let settings = profile_settings(&tx, &url, selection)?;
         tx.execute(
             "UPDATE crawl_schedules SET next_at=?1 WHERE id=?2",
             params![due_at + period, schedule_id],
         )?;
-        Some(Claimed { id, options })
-    } else {
-        None
+        let (options, config, profile) = match settings {
+            ProfileSettings::Ready(resolved) => {
+                (resolved.options, resolved.config, Some(resolved.provenance))
+            }
+            ProfileSettings::Frozen => (
+                serde_json::from_str(&options)?,
+                frozen_config(config.as_deref())?,
+                None,
+            ),
+            ProfileSettings::Unavailable { reason, .. } => {
+                tx.execute(
+                    "INSERT INTO crawl_schedule_runs(schedule_id,due_at,status,finished_at,error)
+                     VALUES(?1,?2,'failed',?3,?4)",
+                    params![schedule_id, due_at, now, reason],
+                )?;
+                continue;
+            }
+        };
+        tx.execute(
+            "INSERT INTO crawl_schedule_runs(schedule_id,due_at,status) VALUES(?1,?2,'running')",
+            params![schedule_id, due_at],
+        )?;
+        break Some(Claimed {
+            id: tx.last_insert_rowid(),
+            options,
+            config,
+            profile,
+        });
     };
     tx.commit()?;
     Ok(claim)
@@ -273,12 +612,17 @@ pub(crate) fn fail_run(store: &Store, id: i64, status: &str, error: &str) -> Res
     Ok(())
 }
 
-pub(crate) fn save_result(store: &Store, id: i64, result: &Value) -> Result<String> {
+pub(crate) fn save_result(
+    store: &Store,
+    id: i64,
+    result: &Value,
+    config: &Value,
+) -> Result<String> {
     let mut conn = store.connection()?;
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let audit_id = storage::id();
-    storage::insert_record(&tx, &audit_id, result, "schedule", None, None)?;
-    let regression = compare(&tx, id, &audit_id, result)?;
+    storage::insert_record(&tx, &audit_id, result, "schedule", None, Some(config))?;
+    let regression = compare(&tx, id, &audit_id, result, config)?;
     let (baseline, delta, rules) = match regression {
         Some((baseline, delta, rules)) => (Some(baseline), Some(delta), Some(rules)),
         None => (None, None, None),
@@ -300,12 +644,13 @@ fn compare(
     id: i64,
     audit_id: &str,
     result: &Value,
+    config: &Value,
 ) -> Result<Option<(String, i64, i64)>> {
     if result["completionState"] != "completed" {
         return Ok(None);
     }
-    let Some((baseline, score, profile)) = conn.query_row(
-        "SELECT a.audit_id,a.overall_score,a.run_json
+    let Some((baseline, score, profile, url, baseline_config)) = conn.query_row(
+        "SELECT a.audit_id,a.overall_score,a.run_json,a.start_url,a.config_json
          FROM crawl_schedule_runs this JOIN crawl_schedules schedule ON schedule.id=this.schedule_id
          JOIN audits a ON a.audit_id=COALESCE((
              SELECT earlier.audit_id FROM crawl_schedule_runs earlier JOIN native_audits n ON n.audit_id=earlier.audit_id
@@ -314,14 +659,28 @@ fn compare(
              ORDER BY earlier.due_at DESC LIMIT 1
          ), schedule.source_audit_id)
          JOIN native_audits n ON n.audit_id=a.audit_id
-         WHERE this.id=?1 AND json_extract(n.result,'$.completionState')='completed'",
+         WHERE this.id=?1 AND json_extract(n.result,'$.completionState')='completed' AND a.source IS NOT 'mcp'",
         [id],
-        |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?, r.get::<_, String>(2)?)),
+        |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?, r.get::<_, Option<String>>(2)?,
+            r.get::<_, String>(3)?, r.get::<_, Option<String>>(4)?)),
     ).optional()? else {
         return Ok(None);
     };
-    let profile: Value = serde_json::from_str(&profile)?;
-    if !storage::compare_run_profiles(&profile, &result["run"]).is_empty() {
+    let profile: Value = serde_json::from_str(profile.as_deref().unwrap_or("null"))?;
+    let baseline_config = frozen_config(baseline_config.as_deref())?;
+    if !profile.is_object()
+        || result["url"] != url
+        || !storage::compare_run_profiles(&profile, &result["run"]).is_empty()
+        || [
+            "crawler",
+            "external_links",
+            "rules",
+            "rule_options",
+            "custom",
+        ]
+        .iter()
+        .any(|key| baseline_config[*key] != config[*key])
+    {
         return Ok(None);
     }
     let observed_regressions = conn.query_row(
@@ -349,7 +708,9 @@ fn compare(
 pub(crate) fn list(store: &Store) -> Result<Vec<Value>> {
     let conn = store.connection()?;
     let mut schedules = conn.prepare(
-        "SELECT id,domain,url,interval_hours,enabled,next_at FROM crawl_schedules ORDER BY domain",
+        "SELECT s.id,s.domain,s.url,s.interval_hours,s.enabled,s.next_at,s.origin,p.mode,p.profile_id
+         FROM crawl_schedules s LEFT JOIN crawl_schedule_profiles p ON p.schedule_id=s.id
+         ORDER BY s.domain,s.origin",
     )?;
     let mut runs = conn.prepare(
         "SELECT due_at,status,missed_count,finished_at,audit_id,baseline_id,score_delta,regressed_rules,error
@@ -358,17 +719,36 @@ pub(crate) fn list(store: &Store) -> Result<Vec<Value>> {
     let mut results = Vec::new();
     let rows = schedules.query_map([], |row| {
         let id = row.get::<_, i64>(0)?;
+        let url: String = row.get(2)?;
+        let mode: Option<String> = row.get(7)?;
+        let selection = Selection::stored(mode.as_deref(), row.get(8)?);
         Ok((
             id,
+            url.clone(),
+            selection,
             json!({
-                "id":id,"domain":row.get::<_,String>(1)?,"url":row.get::<_,String>(2)?,
+                "id":id,"domain":row.get::<_,String>(1)?,"url":url,"sourceUrl":url,"origin":row.get::<_,String>(6)?,
                 "intervalHours":row.get::<_,i64>(3)?,"enabled":row.get::<_,bool>(4)?,
-                "nextAt":date(row.get(5)?),
+                "nextAt":date(row.get(5)?),"profileMode":selection.mode(),"profileId":selection.profile_id(),
+                "profileName":null,"profileAvailable":false,
             }),
         ))
     })?;
     for row in rows {
-        let (id, mut schedule) = row?;
+        let (id, url, selection, mut schedule) = row?;
+        match profile_settings(&conn, &url, selection)? {
+            ProfileSettings::Ready(resolved) => {
+                schedule["url"] = json!(resolved.options.url);
+                schedule["profileName"] = resolved.provenance["name"].clone();
+                schedule["profileAvailable"] = json!(true);
+                schedule["profile"] = resolved.provenance;
+            }
+            ProfileSettings::Unavailable { name, reason } => {
+                schedule["profileName"] = json!(name);
+                schedule["profileError"] = json!(reason);
+            }
+            ProfileSettings::Frozen => {}
+        }
         let outcomes = runs.query_map(params![id, HISTORY_LIMIT], |row| {
             Ok(json!({
                 "dueAt":date(row.get(0)?),"status":row.get::<_,String>(1)?,
@@ -433,18 +813,41 @@ mod tests {
     fn create_daily(store: &Store) -> String {
         let baseline = store.save(&report("pass", 93), "dashboard").unwrap();
         assert!(matches!(
-            create(
-                store,
-                Create {
-                    audit_id: baseline.clone(),
-                    interval_hours: 24
-                },
-                START
-            )
-            .unwrap(),
+            create(store, request(baseline.clone(), 24), START).unwrap(),
             CreateOutcome::Created
         ));
         baseline
+    }
+
+    fn request(audit_id: String, interval_hours: i64) -> Create {
+        Create {
+            audit_id,
+            interval_hours,
+            profile_mode: None,
+            profile_id: None,
+        }
+    }
+
+    fn profile_input(value: Value) -> profiles::ProfileInput {
+        serde_json::from_value(value).unwrap()
+    }
+
+    #[test]
+    fn a_schedule_keeps_sitemap_discovery_from_its_source_report() {
+        let fixture = Fixture::new();
+        let mut baseline = report("pass", 93);
+        baseline["run"]["discoverSitemaps"] = json!(true);
+        baseline["run"]["discoverJavascript"] = json!(true);
+        let audit_id = fixture.store.save(&baseline, "dashboard").unwrap();
+        assert!(matches!(
+            create(&fixture.store, request(audit_id, 24), START).unwrap(),
+            CreateOutcome::Created
+        ));
+        let next = claim_due(&fixture.store, START + 24 * 3600)
+            .unwrap()
+            .unwrap();
+        assert_eq!(next.options.discover_sitemaps, Some(true));
+        assert!(next.options.measure_cwv);
     }
 
     #[test]
@@ -453,15 +856,7 @@ mod tests {
         let store = &fixture.store;
         let seed = create_daily(store);
         assert!(matches!(
-            create(
-                store,
-                Create {
-                    audit_id: seed,
-                    interval_hours: 168
-                },
-                START
-            )
-            .unwrap(),
+            create(store, request(seed, 168), START).unwrap(),
             CreateOutcome::Existing
         ));
         let lease = audit_lock(store).unwrap().unwrap();
@@ -484,27 +879,37 @@ mod tests {
         assert_eq!(rows[0]["runs"][0]["status"], "interrupted");
 
         let id = schedule["id"].as_i64().unwrap();
-        assert!(update(
-            store,
-            id,
-            Update {
-                enabled: Some(false),
-                interval_hours: None
-            },
-            due + 30
-        )
-        .unwrap());
+        assert!(matches!(
+            update(
+                store,
+                id,
+                Update {
+                    enabled: Some(false),
+                    interval_hours: None,
+                    profile_mode: None,
+                    profile_id: None,
+                },
+                due + 30
+            )
+            .unwrap(),
+            UpdateOutcome::Updated
+        ));
         assert!(claim_due(store, due + 3 * DAY).unwrap().is_none());
-        assert!(update(
-            store,
-            id,
-            Update {
-                enabled: Some(true),
-                interval_hours: Some(168)
-            },
-            due + 3 * DAY
-        )
-        .unwrap());
+        assert!(matches!(
+            update(
+                store,
+                id,
+                Update {
+                    enabled: Some(true),
+                    interval_hours: Some(168),
+                    profile_mode: None,
+                    profile_id: None,
+                },
+                due + 3 * DAY
+            )
+            .unwrap(),
+            UpdateOutcome::Updated
+        ));
         let rows = list(store).unwrap();
         assert_eq!(rows[0]["nextAt"], json!(date(Some(due + 10 * DAY))));
         assert_eq!(rows[0]["intervalHours"], 168);
@@ -519,7 +924,7 @@ mod tests {
         let _lease = audit_lock(store).unwrap().unwrap();
         let first = claim_due(store, START + DAY).unwrap().unwrap();
         let affected = report("fail", 81);
-        let id = save_result(store, first.id, &affected).unwrap();
+        let id = save_result(store, first.id, &affected, &first.config).unwrap();
         assert_eq!(store.raw(&id).unwrap()["overallScore"], 81);
         assert_eq!(store.report(&id).unwrap()["audit"]["source"], "schedule");
         let rows = list(store).unwrap();
@@ -528,15 +933,233 @@ mod tests {
         assert_eq!(run["baselineId"], baseline);
         assert_eq!(run["regressedRules"], 1);
         assert_eq!(run["scoreDelta"], -12);
-        assert!(save_result(store, first.id, &affected).is_err());
+        assert!(save_result(store, first.id, &affected, &first.config).is_err());
         assert_eq!(store.list(None, 10, 0).unwrap().len(), 2);
 
         let second = claim_due(store, START + DAY * 2).unwrap().unwrap();
-        let unchanged = save_result(store, second.id, &affected).unwrap();
+        let unchanged = save_result(store, second.id, &affected, &second.config).unwrap();
         let rows = list(store).unwrap();
         let run = &rows[0]["runs"][0];
         assert_eq!(run["auditId"], unchanged);
         assert_eq!(run["baselineId"], id);
         assert_eq!(run["regressedRules"], 0);
+    }
+
+    #[test]
+    fn default_profile_claims_are_immutable_and_follow_edits_on_the_next_run() {
+        let fixture = Fixture::new();
+        let store = &fixture.store;
+        let profile = profiles::create(
+            store,
+            profile_input(json!({
+                "url":"https://example.com/start","name":"Weekday","isDefault":true,
+                "options":{"crawl":true,"maxPages":7,"concurrency":2},
+                "config":{"crawler":{"exclude":["/private/**"]},"rules":{"enable":["core-title-present"]}}
+            })),
+        ).unwrap();
+        let baseline = create_daily(store);
+        assert_eq!(list(store).unwrap()[0]["url"], "https://example.com/start");
+        let pending = claim_due(store, START + DAY).unwrap().unwrap();
+        assert_eq!(pending.options.url, profile.url);
+        assert_eq!(pending.options.max_pages, 7);
+        assert_eq!(pending.options.concurrency, 2);
+        assert_eq!(pending.config["crawler"]["exclude"], json!(["/private/**"]));
+        assert_eq!(pending.profile.as_ref().unwrap()["name"], "Weekday");
+
+        profiles::update(
+            store,
+            profile.id,
+            profile_input(json!({
+                "url":"https://example.com/new-entry","name":"Edited",
+                "options":{"crawl":true,"maxPages":13,"concurrency":4},
+                "config":{"crawler":{"exclude":["/new/**"]}}
+            })),
+        )
+        .unwrap()
+        .unwrap();
+        let mut affected = report("fail", 81);
+        affected["url"] = json!(pending.options.url);
+        affected["run"] = pending.options.profile();
+        let id = save_result(store, pending.id, &affected, &pending.config).unwrap();
+        assert_eq!(
+            store
+                .validation_record(&id)
+                .unwrap()
+                .unwrap()
+                .config
+                .unwrap()["crawler"]["exclude"],
+            json!(["/private/**"])
+        );
+        assert_eq!(store.raw(&baseline).unwrap()["run"]["maxPages"], 10);
+        assert_eq!(
+            list(store).unwrap()[0]["runs"][0]["baselineId"],
+            Value::Null
+        );
+
+        let next = claim_due(store, START + 2 * DAY).unwrap().unwrap();
+        assert_eq!(next.options.url, "https://example.com/new-entry");
+        assert_eq!(next.options.max_pages, 13);
+        assert_eq!(next.config["crawler"]["exclude"], json!(["/new/**"]));
+        assert_eq!(next.profile.unwrap()["name"], "Edited");
+    }
+
+    #[test]
+    fn deleting_a_named_profile_fails_closed_without_stalling_another_origin() {
+        let fixture = Fixture::new();
+        let store = &fixture.store;
+        let profile = profiles::create(
+            store,
+            profile_input(json!({
+                "url":"https://example.com/","name":"Named",
+                "options":{"crawl":true,"maxPages":9}
+            })),
+        )
+        .unwrap();
+        let first = store.save(&report("pass", 93), "dashboard").unwrap();
+        let mut named = request(first, 24);
+        named.profile_mode = Some(ProfileMode::Named);
+        named.profile_id = Some(profile.id);
+        assert!(matches!(
+            create(store, named, START).unwrap(),
+            CreateOutcome::Created
+        ));
+
+        let mut other = report("pass", 93);
+        other["url"] = json!("https://example.com:8443/");
+        let other_id = store.save(&other, "dashboard").unwrap();
+        let mut wrong = request(other_id.clone(), 24);
+        wrong.profile_mode = Some(ProfileMode::Named);
+        wrong.profile_id = Some(profile.id);
+        assert!(matches!(
+            create(store, wrong, START).unwrap(),
+            CreateOutcome::ProfileUnavailable
+        ));
+        assert!(matches!(
+            create(store, request(other_id, 24), START).unwrap(),
+            CreateOutcome::Created
+        ));
+
+        profiles::delete(store, profile.id).unwrap();
+        let next = claim_due(store, START + DAY).unwrap().unwrap();
+        assert_eq!(next.options.url, "https://example.com:8443/");
+        let schedules = list(store).unwrap();
+        let failed = &schedules[0];
+        assert_eq!(failed["profileMode"], "named");
+        assert_eq!(failed["profileId"], profile.id);
+        assert_eq!(failed["profileAvailable"], false);
+        assert_eq!(failed["runs"][0]["status"], "failed");
+        assert_eq!(failed["nextAt"], json!(date(Some(START + 2 * DAY))));
+    }
+
+    #[test]
+    fn an_ineligible_default_cannot_broaden_scope_and_binding_can_be_repaired() {
+        let fixture = Fixture::new();
+        let store = &fixture.store;
+        let profile = profiles::create(
+            store,
+            profile_input(json!({
+                "url":"https://example.com/","name":"Default crawl","isDefault":true,
+                "options":{"crawl":true,"maxPages":7}
+            })),
+        )
+        .unwrap();
+        create_daily(store);
+        profiles::update(
+            store,
+            profile.id,
+            profile_input(json!({
+                "options":{"crawl":false}
+            })),
+        )
+        .unwrap()
+        .unwrap();
+        assert!(claim_due(store, START + DAY).unwrap().is_none());
+        let failed = &list(store).unwrap()[0];
+        assert_eq!(failed["profileMode"], "default");
+        assert_eq!(failed["runs"][0]["status"], "failed");
+        assert_eq!(
+            failed["profileError"],
+            "The selected profile must use a linked website crawl."
+        );
+        let id = failed["id"].as_i64().unwrap();
+        assert!(matches!(
+            update(
+                store,
+                id,
+                Update {
+                    enabled: None,
+                    interval_hours: None,
+                    profile_mode: Some(ProfileMode::Frozen),
+                    profile_id: None,
+                },
+                START + DAY
+            )
+            .unwrap(),
+            UpdateOutcome::Updated
+        ));
+        assert_eq!(list(store).unwrap()[0]["nextAt"], failed["nextAt"]);
+        let next = claim_due(store, START + 2 * DAY).unwrap().unwrap();
+        assert_eq!(next.options.max_pages, 10);
+        assert!(next.profile.is_none());
+    }
+
+    #[test]
+    fn legacy_schedule_migration_preserves_ids_and_keeps_settings_frozen() {
+        let fixture = Fixture::new();
+        let store = &fixture.store;
+        let baseline = store.save(&report("pass", 93), "dashboard").unwrap();
+        let connection = store.connection().unwrap();
+        connection
+            .pragma_update(None, "foreign_keys", false)
+            .unwrap();
+        connection.execute_batch(
+            "DROP TABLE crawl_schedules;
+             CREATE TABLE crawl_schedules (
+                 id INTEGER PRIMARY KEY, domain TEXT NOT NULL UNIQUE, url TEXT NOT NULL,
+                 options TEXT NOT NULL, source_audit_id TEXT REFERENCES audits(audit_id) ON DELETE SET NULL,
+                 interval_hours INTEGER NOT NULL CHECK(interval_hours IN (24,168)),
+                 enabled INTEGER NOT NULL DEFAULT 1,next_at INTEGER NOT NULL);",
+        ).unwrap();
+        connection.execute(
+            "INSERT INTO crawl_schedules VALUES(41,'example.com','https://example.com/',?1,?2,24,1,?3)",
+            params![serde_json::to_string(&AuditOptions{url:"https://example.com/".into(), crawl:true,
+                 max_pages:12,..AuditOptions::default()}).unwrap(), baseline, START + DAY],
+        ).unwrap();
+        connection.execute(
+            "INSERT INTO crawl_schedule_runs(id,schedule_id,due_at,status,audit_id) VALUES(73,41,?1,'completed',?2)",
+            params![START, baseline],
+        ).unwrap();
+        drop(connection);
+        profiles::create(
+            store,
+            profile_input(json!({
+                "url":"https://example.com/new","name":"New default","isDefault":true,
+                "options":{"crawl":true,"maxPages":7}
+            })),
+        )
+        .unwrap();
+        let schedules = list(store).unwrap();
+        assert_eq!(schedules[0]["id"], 41);
+        assert_eq!(schedules[0]["origin"], "https://example.com");
+        assert_eq!(schedules[0]["profileMode"], "frozen");
+        assert_eq!(schedules[0]["runs"][0]["auditId"], baseline);
+        let stored = store.connection().unwrap();
+        assert_eq!(
+            stored
+                .query_row(
+                    "SELECT id FROM crawl_schedule_runs WHERE schedule_id=41",
+                    [],
+                    |row| row.get::<_, i64>(0)
+                )
+                .unwrap(),
+            73
+        );
+        assert!(stored
+            .query_row("PRAGMA foreign_keys", [], |row| row.get::<_, bool>(0))
+            .unwrap());
+        let next = claim_due(store, START + DAY).unwrap().unwrap();
+        assert_eq!(next.options.url, "https://example.com/");
+        assert_eq!(next.options.max_pages, 12);
+        assert!(next.profile.is_none());
     }
 }

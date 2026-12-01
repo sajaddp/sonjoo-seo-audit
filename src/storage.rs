@@ -1,9 +1,12 @@
 //! Persistence for audit measurements, history and comparisons.
 use crate::engine::{self, registry};
+use crate::explorer::architecture::Architecture;
+use crate::reports::professional::{ExportInventory, ExportReport};
+use crate::reports::url_detail::{self, Findings, Inventory, Request, Section};
 use anyhow::{anyhow, ensure, Result};
 use flate2::{read::GzDecoder, write::GzEncoder, Compression};
 use rusqlite::{blob::ZeroBlob, params, Connection, OptionalExtension, MAIN_DB};
-use serde::Serialize;
+use serde::{ser::SerializeMap, Serialize, Serializer};
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 use std::{
@@ -18,6 +21,15 @@ const NATIVE_TEXT_LIMIT: usize = 8 * 1024 * 1024;
 #[derive(Clone)]
 pub struct Store {
     pub path: PathBuf,
+}
+
+pub(crate) struct ValidationRecord {
+    pub number: i64,
+    pub exact: bool,
+    pub source: Option<String>,
+    pub engine_version: Option<String>,
+    pub config: Option<Value>,
+    pub report: Value,
 }
 pub fn home() -> PathBuf {
     std::env::var_os("SONJOO_HOME")
@@ -58,10 +70,11 @@ impl Store {
         Ok(s)
     }
     pub(crate) fn connection(&self) -> Result<Connection> {
-        let c = Connection::open(&self.path)?;
+        let mut c = Connection::open(&self.path)?;
         c.busy_timeout(std::time::Duration::from_millis(500))?;
         c.execute_batch(AUDIT_SCHEMA)?;
-        c.execute_batch(crate::schedule::SCHEMA)?;
+        c.execute_batch(crate::profiles::SCHEMA)?;
+        crate::schedule::initialize(&mut c)?;
         Ok(c)
     }
     pub fn save(&self, result: &Value, source: &str) -> Result<String> {
@@ -122,6 +135,176 @@ impl Store {
         })
     }
 
+    pub(crate) fn audit_run_snapshot(&self, id: &str) -> Result<Option<(String, Value)>> {
+        let connection = self.connection()?;
+        let record = connection
+            .query_row(
+                "SELECT start_url,run_json FROM audits WHERE audit_id=?1",
+                [id],
+                |row| Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?)),
+            )
+            .optional()?;
+        record
+            .map(|(url, run)| {
+                Ok((
+                    url,
+                    run.as_deref()
+                        .map(serde_json::from_str)
+                        .transpose()?
+                        .unwrap_or(Value::Null),
+                ))
+            })
+            .transpose()
+    }
+
+    pub(crate) fn validation_record(&self, id: &str) -> Result<Option<ValidationRecord>> {
+        let connection = self.connection()?;
+        let record = connection.query_row(
+            "SELECT a.id, COALESCE(json_extract(a.extras_json,'$._rulePageRows') = 1, 0),
+                 a.source, a.engine_version, a.config_json,
+                 json_object('url',a.start_url, 'run',json(a.run_json),
+                    'completionState',n.result -> '$.completionState',
+                    'coverage',COALESCE(n.result -> '$.coverage', n.result -> '$.extras.crawlIndex.coverage'),
+                    'page',json_object('responseStatus',n.result -> '$.page.responseStatus',
+                                       'documentUrl',n.result -> '$.page.documentUrl'),
+                    'extras',json_object('crawlIndex',json_remove(n.result -> '$.extras.crawlIndex', '$.links', '$.details'),
+                                         'crawl',json_object('stoppedByDeadline',n.result -> '$.extras.crawl.stoppedByDeadline')))
+             FROM audits a JOIN native_audits n USING(audit_id) WHERE a.audit_id=?1",
+            [id],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?,
+                row.get::<_, Option<String>>(4)?, row.get::<_, String>(5)?)),
+        ).optional()?;
+        record
+            .map(|(number, exact, source, engine_version, config, report)| {
+                let mut report: Value = serde_json::from_str(&report)?;
+                if exact && report["coverage"].is_object() {
+                    report["coverage"]["detail"] = json!("per-page");
+                }
+                Ok(ValidationRecord {
+                    number,
+                    exact,
+                    source,
+                    engine_version,
+                    config: config.map(|raw| serde_json::from_str(&raw)).transpose()?,
+                    report,
+                })
+            })
+            .transpose()
+    }
+
+    /// Older compressed reports kept only the crawl inventory in queryable SQLite JSON.
+    pub(crate) fn archived_validation_coverage(&self, id: &str) -> Result<(Value, Value)> {
+        #[derive(serde::Deserialize)]
+        struct Archive {
+            #[serde(default)]
+            coverage: Value,
+            #[serde(default)]
+            extras: Extras,
+        }
+        #[derive(Default, serde::Deserialize)]
+        struct Extras {
+            #[serde(default)]
+            crawl: Value,
+        }
+        self.read_agent_report(id, |reader| {
+            let report: Archive = serde_json::from_reader(reader)?;
+            Ok((report.coverage, report.extras.crawl))
+        })
+    }
+
+    pub(crate) fn validation_evidence(
+        &self,
+        id: i64,
+        rules: &[&str],
+        url: Option<&str>,
+    ) -> Result<Vec<Value>> {
+        ensure!(
+            !rules.is_empty() || url.is_some(),
+            "A validation target is required"
+        );
+        let connection = self.connection()?;
+        let mut query = String::from(
+            "SELECT rule_id,rule_name,page_url,status,score,substr(message,1,700),weight,reason,advisory,
+                json_object('uncheckedCount',details_json -> '$.uncheckedCount',
+                  'uncheckedTargets',details_json -> '$.uncheckedTargets',
+                  'notCrawledCount',details_json -> '$.notCrawledCount',
+                  'skippedSitemaps',details_json -> '$.skippedSitemaps',
+                  'unmeasuredCount',details_json -> '$.unmeasuredCount',
+                  'couldNotVerifyCount',details_json -> '$.couldNotVerifyCount',
+                  'notChecked',details_json -> '$.notChecked',
+                  'timedOutCount',details_json -> '$.timedOutCount',
+                  'sizeUnknown',details_json -> '$.sizeUnknown',
+                  'reason',details_json -> '$.reason',
+                  'viewportFound',details_json -> '$.viewportFound',
+                  'widthValue',substr(json_extract(details_json,'$.widthValue'),1,80),
+                  'canonicalFound',details_json -> '$.canonicalFound',
+                  'path',CASE WHEN rule_id='crawl-canonical-chain' AND status='pass'
+                         THEN json_array_length(details_json,'$.path') END,
+                  'count',details_json -> '$.count',
+                  'hasHreflang',details_json -> '$.hasHreflang',
+                  'hasCanonical',details_json -> '$.hasCanonical',
+                  'hasLang',details_json -> '$.hasLang',
+                  'hasSelfReference',details_json -> '$.hasSelfReference',
+                  'uncheckedCanonicalUrls',json_array_length(details_json,'$.uncheckedCanonicalUrls'),
+                  'unavailableReturnUrls',json_array_length(details_json,'$.unavailableReturnUrls'),
+                  'timeoutUrls',json_array_length(details_json,'$.timeoutUrls'))
+             FROM audit_results WHERE audit_id=?1",
+        );
+        let mut args = vec![rusqlite::types::Value::Integer(id)];
+        match rules {
+            [] => {}
+            [rule] => {
+                query.push_str(" AND rule_id=?");
+                args.push(rusqlite::types::Value::Text((*rule).into()));
+            }
+            _ => {
+                query.push_str(" AND rule_id IN (SELECT value FROM json_each(?))");
+                args.push(rusqlite::types::Value::Text(serde_json::to_string(rules)?));
+            }
+        }
+        if let Some(url) = url {
+            query.push_str(" AND page_url_hash=? AND page_url=?");
+            let hash = hex::encode(Sha256::digest(url.as_bytes()));
+            args.push(rusqlite::types::Value::Text(hash[..16].into()));
+            args.push(rusqlite::types::Value::Text(url.into()));
+        }
+        query.push_str(" ORDER BY id");
+        let mut statement = connection.prepare(&query)?;
+        let mut rows = statement.query(rusqlite::params_from_iter(args))?;
+        let mut evidence = Vec::new();
+        while let Some(row) = rows.next()? {
+            let mut details: Value = serde_json::from_str(row.get_ref(9)?.as_str()?)?;
+            details["pageUrl"] = json!(row.get_ref(2)?.as_str()?);
+            evidence.push(json!({
+                "ruleId":row.get_ref(0)?.as_str()?, "ruleName":row.get_ref(1)?.as_str()?,
+                "status":row.get_ref(3)?.as_str()?, "score":row.get::<_, i64>(4)?,
+                "message":row.get_ref(5)?.as_str()?, "weight":row.get::<_, Option<i64>>(6)?,
+                "reason":row.get_ref(7)?.as_str_or_null()?, "advisory":row.get::<_, Option<i64>>(8)? == Some(1),
+                "details":details,
+            }));
+        }
+        Ok(evidence)
+    }
+
+    pub(crate) fn validations_for(&self, id: &str) -> Result<Option<Vec<Value>>> {
+        let connection = self.connection()?;
+        if !connection.query_row(
+            "SELECT EXISTS(SELECT 1 FROM audits WHERE audit_id=?1)",
+            [id],
+            |row| row.get::<_, bool>(0),
+        )? {
+            return Ok(None);
+        }
+        let mut statement = connection.prepare(
+            "SELECT audit_id,completed_at,json_extract(extras_json,'$.fixValidation.status') FROM audits
+             WHERE source='validation' AND json_extract(extras_json,'$.fixValidation.baselineAuditId')=?1
+             ORDER BY completed_at DESC,id DESC LIMIT 10",
+        )?;
+        let rows = statement.query_map([id], |row| Ok(json!({"auditId":row.get::<_,String>(0)?,
+            "completedAt":row.get::<_, Option<String>>(1)?.map(|date| iso(&date)), "status":row.get::<_,Option<String>>(2)?})))?;
+        Ok(Some(rows.collect::<rusqlite::Result<Vec<_>>>()?))
+    }
+
     /// Read a saved report without materializing all of its evidence.
     pub fn agent_summary(&self, id: &str) -> Result<Value> {
         self.read_agent_report(id, |reader| crate::reports::agent::read_summary(reader))
@@ -152,11 +335,11 @@ impl Store {
         })
     }
 
-    fn read_agent_report(
+    fn read_agent_report<T>(
         &self,
         id: &str,
-        read: impl FnOnce(&mut dyn std::io::Read) -> Result<Value>,
-    ) -> Result<Value> {
+        read: impl FnOnce(&mut dyn std::io::Read) -> Result<T>,
+    ) -> Result<T> {
         self.with_audit_payload(id, |raw, compressed| match compressed {
             Some(compressed) => read(&mut BufReader::new(GzDecoder::new(compressed))),
             None => read(&mut raw.as_bytes()),
@@ -179,6 +362,29 @@ impl Store {
             row.get_ref(0)?.as_str()?,
             row.get_ref(1)?.as_blob_or_null()?,
         )
+    }
+
+    /// Project a saved report without copying the compressed payload or materializing its rules.
+    pub(crate) fn professional_report(
+        &self,
+        id: &str,
+        rule: Option<&str>,
+        inventory: ExportInventory<'_>,
+    ) -> Result<ExportReport> {
+        let connection = self.connection()?;
+        let mut statement = connection.prepare(
+            "SELECT p.rowid, CASE WHEN p.rowid IS NULL THEN n.result END FROM native_audits n
+             LEFT JOIN native_audit_payloads p USING(audit_id) WHERE n.audit_id=?1",
+        )?;
+        let mut rows = statement.query([id])?;
+        let row = rows.next()?.ok_or(rusqlite::Error::QueryReturnedNoRows)?;
+        if let Some(payload) = row.get::<_, Option<i64>>(0)? {
+            let blob =
+                connection.blob_open(MAIN_DB, "native_audit_payloads", "result", payload, true)?;
+            ExportReport::read(BufReader::new(GzDecoder::new(blob)), rule, inventory)
+        } else {
+            ExportReport::read(row.get_ref(1)?.as_str()?.as_bytes(), rule, inventory)
+        }
     }
 
     pub(crate) fn indexed_rule_pages(
@@ -235,7 +441,7 @@ impl Store {
     pub(crate) fn crawl_inventory(&self, id: &str) -> Result<Option<(Value, Value)>> {
         let c = self.connection()?;
         let row = c.query_row(
-            "SELECT json_extract(result, '$.extras.crawlIndex'), json_extract(result, '$.run') FROM native_audits WHERE audit_id=?1",
+            "SELECT json_remove(json_extract(result, '$.extras.crawlIndex'), '$.details'), json_extract(result, '$.run') FROM native_audits WHERE audit_id=?1",
             [id],
             |r| Ok((r.get::<_, Option<String>>(0)?, r.get::<_, Option<String>>(1)?)),
         ).optional()?;
@@ -248,6 +454,111 @@ impl Store {
             })
             .transpose()
     }
+
+    /// Listing requests need the inventory rows and summary.
+    pub(crate) fn crawl_inventory_listing(&self, id: &str) -> Result<Option<Value>> {
+        let connection = self.connection()?;
+        let listing = connection
+            .query_row(
+                "SELECT json_remove(result -> '$.extras.crawlIndex', '$.links', '$.details')
+                 FROM native_audits WHERE audit_id=?1",
+                [id],
+                |row| row.get::<_, Option<String>>(0),
+            )
+            .optional()?
+            .flatten();
+        listing
+            .map(|listing| Ok(serde_json::from_str(&listing)?))
+            .transpose()
+    }
+
+    pub(crate) fn has_native_audit(&self, id: &str) -> Result<bool> {
+        Ok(self.connection()?.query_row(
+            "SELECT EXISTS(SELECT 1 FROM native_audits WHERE audit_id=?1)",
+            [id],
+            |row| row.get(0),
+        )?)
+    }
+
+    pub(crate) fn crawl_architecture(&self, id: &str) -> Result<Option<Architecture>> {
+        let connection = self.connection()?;
+        let mut statement = connection.prepare(
+            "SELECT n.result, p.rowid,
+                CASE WHEN json_extract(a.extras_json,'$._rulePageRows') = 1
+                     AND json_extract(n.result, '$.coverage.detail') IS NOT 'aggregated'
+                     THEN a.id END
+             FROM native_audits n LEFT JOIN native_audit_payloads p USING(audit_id)
+             LEFT JOIN audits a USING(audit_id) WHERE n.audit_id=?1",
+        )?;
+        let mut rows = statement.query([id])?;
+        let Some(row) = rows.next()? else {
+            return Ok(None);
+        };
+        let indexed = row.get::<_, Option<i64>>(2)?;
+        let raw = row.get_ref(0)?.as_str()?;
+        let graph = if indexed.is_some() {
+            Architecture::from_indexed_json(raw)?
+        } else {
+            Architecture::from_json(raw)?
+        };
+        let Some(mut graph) = graph else {
+            return Ok(None);
+        };
+        if let Some(id) = indexed {
+            let mut query = connection.prepare(
+                "SELECT page_url, details_json FROM audit_results
+                 WHERE audit_id=?1 AND rule_id='links-broken-internal' AND status='fail'
+                   AND COALESCE(advisory, 0)=0 AND details_json IS NOT NULL",
+            )?;
+            let mut findings = query.query([id])?;
+            while let Some(row) = findings.next()? {
+                graph
+                    .apply_indexed_link_row(row.get_ref(0)?.as_str()?, row.get_ref(1)?.as_str()?)?;
+            }
+        }
+        // Large reports retain the inventory in queryable JSON. Earlier
+        // versions did not include scores there, but kept them in the payload.
+        if !graph.scores_recorded() || indexed.is_none() {
+            if let Some(payload) = row.get::<_, Option<i64>>(1)? {
+                let blob = connection.blob_open(
+                    MAIN_DB,
+                    "native_audit_payloads",
+                    "result",
+                    payload,
+                    true,
+                )?;
+                graph.apply_archived_metadata(
+                    BufReader::new(GzDecoder::new(blob)),
+                    indexed.is_none(),
+                )?;
+            }
+        }
+        Ok(Some(graph))
+    }
+
+    pub(crate) fn crawl_url_detail(
+        &self,
+        id: &str,
+        request: Request<'_>,
+    ) -> Result<(Inventory, Findings)> {
+        let connection = self.connection()?;
+        let inventory = crawl_url_inventory(&connection, id, request)?;
+        let findings = if inventory.row.is_none() || !request.wants(Section::Findings) {
+            Findings::default()
+        } else if let Some(findings) = indexed_url_findings(&connection, id, request)? {
+            findings
+        } else {
+            self.read_agent_report(id, |reader| {
+                Ok(url_detail::read(reader, request, false)?.findings)
+            })
+            .and_then(|findings| match findings.next_page(request) {
+                Some(window) => self
+                    .read_agent_report(id, |reader| url_detail::read_page(reader, request, window)),
+                None => Ok(findings),
+            })?
+        };
+        Ok((inventory, findings))
+    }
     pub fn list(&self, domain: Option<&str>, limit: usize, offset: usize) -> Result<Vec<Value>> {
         self.list_filtered(domain, None, None, limit, offset)
     }
@@ -259,7 +570,7 @@ impl Store {
         limit: usize,
         offset: usize,
     ) -> Result<Vec<Value>> {
-        self.list_query(domain, project, since, None, limit, offset)
+        self.list_query(domain, project, since, (None, true), limit, offset)
     }
     pub fn list_with_status(
         &self,
@@ -268,20 +579,30 @@ impl Store {
         limit: usize,
         offset: usize,
     ) -> Result<Vec<Value>> {
-        self.list_query(domain, None, None, status, limit, offset)
+        self.list_query(domain, None, None, (status, true), limit, offset)
+    }
+    pub fn list_ordinary(
+        &self,
+        domain: Option<&str>,
+        status: Option<&str>,
+        limit: usize,
+        offset: usize,
+    ) -> Result<Vec<Value>> {
+        self.list_query(domain, None, None, (status, false), limit, offset)
     }
     fn list_query(
         &self,
         domain: Option<&str>,
         project: Option<&str>,
         since: Option<&str>,
-        status: Option<&str>,
+        filters: (Option<&str>, bool),
         limit: usize,
         offset: usize,
     ) -> Result<Vec<Value>> {
         let c = self.connection()?;
-        let mut q=c.prepare("SELECT id,audit_id,domain,project_name,start_url,overall_score,pages_audited,passed_count,warning_count,failed_count,started_at,completed_at,status,source,engine_version,json_type(extras_json,'$.crawlIndex')='object' FROM audits WHERE (?1 IS NULL OR domain=?1)AND(?2 IS NULL OR project_name=?2)AND(?3 IS NULL OR started_at>=?3)AND(?4 IS NULL OR status=?4)ORDER BY started_at DESC,id DESC LIMIT ?5 OFFSET ?6")?;
-        let rows=q.query_map(params![domain,project,since,status,limit.min(i64::MAX as usize)as i64,offset.min(i64::MAX as usize)as i64],|r|{let mut row=json!({"id":r.get::<_,i64>(0)?,"auditId":r.get::<_,String>(1)?,"domain":r.get::<_,String>(2)?,"projectName":r.get::<_,Option<String>>(3)?,"startUrl":r.get::<_,String>(4)?,"overallScore":r.get::<_,i64>(5)?,"pagesAudited":r.get::<_,i64>(6)?,"passedCount":r.get::<_,i64>(7)?,"warningCount":r.get::<_,i64>(8)?,"failedCount":r.get::<_,i64>(9)?,"startedAt":iso(&r.get::<_,String>(10)?),"completedAt":r.get::<_,Option<String>>(11)?.map(|s|iso(&s)),"status":r.get::<_,String>(12)?,"source":r.get::<_,Option<String>>(13)?,"engineVersion":r.get::<_,Option<String>>(14)?});if r.get::<_,Option<bool>>(15)?.unwrap_or(false){row["hasCrawlInventory"]=json!(true);}Ok(row)})?;
+        let (status, include_validation) = filters;
+        let mut q=c.prepare("SELECT id,audit_id,domain,project_name,start_url,overall_score,pages_audited,passed_count,warning_count,failed_count,started_at,completed_at,status,source,engine_version,json_type(extras_json,'$.crawlIndex')='object' FROM audits WHERE (?1 IS NULL OR domain=?1)AND(?2 IS NULL OR project_name=?2)AND(?3 IS NULL OR started_at>=?3)AND(?4 IS NULL OR status=?4)AND(?7 OR source IS NOT 'validation') ORDER BY started_at DESC,id DESC LIMIT ?5 OFFSET ?6")?;
+        let rows=q.query_map(params![domain,project,since,status,limit.min(i64::MAX as usize)as i64,offset.min(i64::MAX as usize)as i64,include_validation],|r|{let mut row=json!({"id":r.get::<_,i64>(0)?,"auditId":r.get::<_,String>(1)?,"domain":r.get::<_,String>(2)?,"projectName":r.get::<_,Option<String>>(3)?,"startUrl":r.get::<_,String>(4)?,"overallScore":r.get::<_,i64>(5)?,"pagesAudited":r.get::<_,i64>(6)?,"passedCount":r.get::<_,i64>(7)?,"warningCount":r.get::<_,i64>(8)?,"failedCount":r.get::<_,i64>(9)?,"startedAt":iso(&r.get::<_,String>(10)?),"completedAt":r.get::<_,Option<String>>(11)?.map(|s|iso(&s)),"status":r.get::<_,String>(12)?,"source":r.get::<_,Option<String>>(13)?,"engineVersion":r.get::<_,Option<String>>(14)?});if r.get::<_,Option<bool>>(15)?.unwrap_or(false){row["hasCrawlInventory"]=json!(true);}Ok(row)})?;
         Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
     }
     pub fn delete(&self, id: &str) -> Result<bool> {
@@ -353,8 +674,19 @@ impl Store {
         let result = value["result"]
             .as_object_mut()
             .expect("audit result object");
-        for key in ["schemaVersion", "page", "run", "gate", "warnings"] {
+        let extraction = result
+            .remove("page")
+            .and_then(|mut page| page.as_object_mut()?.remove("customExtraction"))
+            .filter(|entries| {
+                entries
+                    .as_array()
+                    .is_some_and(|entries| !entries.is_empty())
+            });
+        for key in ["schemaVersion", "run", "gate", "warnings"] {
             result.remove(key);
+        }
+        if let Some(extraction) = extraction {
+            result.insert("page".into(), json!({"customExtraction": extraction}));
         }
         let mut extras = result
             .get("extras")
@@ -373,7 +705,7 @@ impl Store {
     }
     pub fn domains(&self) -> Result<Vec<Value>> {
         let mut groups: HashMap<String, Vec<Value>> = HashMap::new();
-        for s in self.list_with_status(None, Some("completed"), 1000000, 0)? {
+        for s in self.list_ordinary(None, Some("completed"), 1000000, 0)? {
             groups
                 .entry(s["domain"].as_str().unwrap().into())
                 .or_default()
@@ -406,7 +738,14 @@ impl Store {
         Ok(out)
     }
     pub fn trend(&self, domain: &str, limit: usize) -> Result<Vec<Value>> {
-        let mut out=self.list_with_status(Some(domain),Some("completed"),limit,0)?.into_iter().map(|s|json!({"auditId":s["auditId"],"score":s["overallScore"],"date":s["startedAt"],"engineVersion":s["engineVersion"]})).collect::<Vec<_>>();
+        let mut out = self
+            .list_ordinary(Some(domain), Some("completed"), limit, 0)?
+            .into_iter()
+            .map(|row| {
+                json!({"auditId":row["auditId"],"score":row["overallScore"],
+                "date":row["startedAt"],"engineVersion":row["engineVersion"]})
+            })
+            .collect::<Vec<_>>();
         out.reverse();
         Ok(out)
     }
@@ -432,7 +771,7 @@ impl Store {
                 .list(None, 1000000, 0)?
                 .into_iter()
                 .find(|s| s["auditId"] == id),
-            None=>{let c=self.connection()?;let id:Option<String>=c.query_row("SELECT a.audit_id FROM audits a JOIN audits b ON b.audit_id=?1 WHERE a.domain=b.domain AND a.status='completed' AND a.id!=b.id AND(a.started_at<b.started_at OR(a.started_at=b.started_at AND a.id<b.id))ORDER BY a.started_at DESC,a.id DESC LIMIT 1",[current],|r|r.get(0)).optional()?;self.list(None,1000000,0)?.into_iter().find(|s|id.as_deref()==s["auditId"].as_str())},
+            None=>{let c=self.connection()?;let id:Option<String>=c.query_row("SELECT a.audit_id FROM audits a JOIN audits b ON b.audit_id=?1 WHERE a.domain=b.domain AND a.status='completed' AND a.source IS NOT 'validation' AND a.id!=b.id AND(a.started_at<b.started_at OR(a.started_at=b.started_at AND a.id<b.id))ORDER BY a.started_at DESC,a.id DESC LIMIT 1",[current],|r|r.get(0)).optional()?;self.list(None,1000000,0)?.into_iter().find(|s|id.as_deref()==s["auditId"].as_str())},
         }
         .ok_or_else(|| anyhow!("No earlier audit of this domain"))?;
         let a = self.detail(current)?;
@@ -444,6 +783,161 @@ impl Store {
         Ok(result)
     }
 }
+
+fn crawl_url_inventory(
+    connection: &Connection,
+    id: &str,
+    request: Request<'_>,
+) -> Result<Inventory> {
+    let Some((available, graph, graph_measured, row, evidence, evidence_gzip)) = connection
+        .query_row(
+            "SELECT COALESCE(json_type(result, '$.extras.crawlIndex.rows') = 'array', 0),
+                COALESCE(json_type(result, '$.extras.crawlIndex.links') = 'array', 0),
+                COALESCE(json_extract(result, '$.extras.crawlIndex.coverage.measured') > 0, 0),
+                (SELECT page.value FROM json_each(result, '$.extras.crawlIndex.rows') page
+                 WHERE page.value ->> '$.url' = ?2 LIMIT 1),
+                CASE WHEN ?3 THEN
+                  (SELECT detail.value FROM json_each(result, '$.extras.crawlIndex.details') detail
+                   WHERE detail.key = ?2 AND detail.type = 'object')
+                END,
+                CASE WHEN ?3 THEN
+                  (SELECT evidence FROM native_crawl_url_evidence WHERE audit_id = ?1 AND url = ?2)
+                END
+         FROM native_audits WHERE audit_id = ?1",
+            params![id, request.url, request.section == Section::Overview],
+            |row| {
+                Ok((
+                    row.get(0)?,
+                    row.get(1)?,
+                    row.get(2)?,
+                    row.get::<_, Option<String>>(3)?,
+                    row.get::<_, Option<String>>(4)?,
+                    row.get::<_, Option<Vec<u8>>>(5)?,
+                ))
+            },
+        )
+        .optional()?
+    else {
+        return Ok(Inventory::default());
+    };
+    let mut inventory = Inventory {
+        available,
+        graph,
+        graph_measured,
+        evidence: match (evidence_gzip, evidence) {
+            (Some(data), _) => {
+                serde_json::from_reader(BufReader::new(GzDecoder::new(data.as_slice())))?
+            }
+            (None, Some(data)) => serde_json::from_str(&data)?,
+            (None, None) => Value::Null,
+        },
+        ..Inventory::default()
+    };
+    let Some(row) = row else { return Ok(inventory) };
+    inventory.record_url(&serde_json::from_str(&row)?, request);
+    if graph && (request.wants(Section::Inlinks) || request.wants(Section::Outlinks)) {
+        let mut edges = connection.prepare(
+            "SELECT edge.value, edge.value ->> '$.sourceUrl', edge.value ->> '$.targetUrl'
+             FROM native_audits, json_each(result, '$.extras.crawlIndex.links') edge
+             WHERE audit_id = ?1 AND ((?3 AND edge.value ->> '$.targetUrl' = ?2)
+               OR (?4 AND edge.value ->> '$.sourceUrl' = ?2))",
+        )?;
+        let wants_inlinks = request.wants(Section::Inlinks);
+        let wants_outlinks = request.wants(Section::Outlinks);
+        let mut edges = edges.query(params![id, request.url, wants_inlinks, wants_outlinks])?;
+        while let Some(edge) = edges.next()? {
+            let incoming = wants_inlinks && edge.get_ref(2)?.as_str_or_null()? == Some(request.url);
+            let outgoing =
+                wants_outlinks && edge.get_ref(1)?.as_str_or_null()? == Some(request.url);
+            let include = |links: &url_detail::Links| {
+                links.total >= request.offset && links.items.len() < request.limit
+            };
+            if incoming && include(&inventory.inlinks) || outgoing && include(&inventory.outlinks) {
+                let edge = serde_json::from_str(edge.get_ref(0)?.as_str()?)?;
+                inventory.record_edge(&edge, request);
+            } else {
+                inventory.inlinks.total += usize::from(incoming);
+                inventory.outlinks.total += usize::from(outgoing);
+            }
+        }
+        if !inventory.inlinks.items.is_empty() || !inventory.outlinks.items.is_empty() {
+            let mut urls = connection.prepare(
+                "SELECT page.value ->> '$.url' FROM native_audits,
+                  json_each(result, '$.extras.crawlIndex.rows') page WHERE audit_id = ?1",
+            )?;
+            let mut urls = urls.query([id])?;
+            while let Some(url) = urls.next()? {
+                if let Some(url) = url.get_ref(0)?.as_str_or_null()? {
+                    inventory.known.insert(url.to_owned());
+                }
+            }
+        }
+    }
+    Ok(inventory)
+}
+
+fn indexed_url_findings(
+    connection: &Connection,
+    audit_id: &str,
+    request: Request<'_>,
+) -> Result<Option<Findings>> {
+    let Some(id) = connection
+        .query_row(
+            "SELECT a.id FROM audits a JOIN native_audits n USING(audit_id)
+         WHERE a.audit_id = ?1 AND json_extract(a.extras_json, '$._rulePageRows') = 1
+           AND json_extract(n.result, '$.coverage.detail') IS NOT 'aggregated'",
+            [audit_id],
+            |row| row.get::<_, i64>(0),
+        )
+        .optional()?
+    else {
+        return Ok(None);
+    };
+    let hash = hex::encode(Sha256::digest(request.url.as_bytes()));
+    let hash = &hash[..16];
+    let mut counts = connection.prepare(
+        "SELECT CASE WHEN weight=0 THEN 'not-measured' ELSE status END AS measurement, advisory, COUNT(*)
+         FROM audit_results WHERE audit_id = ?1 AND page_url_hash = ?2 AND page_url = ?3
+         GROUP BY measurement, advisory",
+    )?;
+    let mut counts = counts.query(params![id, hash, request.url])?;
+    let mut findings = Findings::default();
+    while let Some(row) = counts.next()? {
+        findings.add_count(
+            row.get_ref(0)?.as_str()?,
+            row.get::<_, Option<i64>>(1)? == Some(1),
+            row.get(2)?,
+        );
+    }
+    if findings.total > request.offset {
+        let mut issues = connection.prepare(
+            "SELECT category_id, rule_id, rule_name, status, message, details_json, advisory
+             FROM audit_results WHERE audit_id = ?1 AND page_url_hash = ?2 AND page_url = ?3
+               AND status IN ('fail', 'warn') AND weight IS NOT 0
+             ORDER BY CASE WHEN advisory = 1 THEN 2 WHEN status = 'fail' THEN 0 ELSE 1 END,
+                      id LIMIT ?4 OFFSET ?5",
+        )?;
+        let mut rows = issues.query(params![
+            id,
+            hash,
+            request.url,
+            request.limit,
+            request.offset
+        ])?;
+        while let Some(row) = rows.next()? {
+            let details: Value = serde_json::from_str(row.get_ref(5)?.as_str()?)?;
+            let issue = json!({"ruleId":row.get_ref(1)?.as_str()?,"ruleName":row.get_ref(2)?.as_str()?,
+                "status":row.get_ref(3)?.as_str()?,"message":row.get_ref(4)?.as_str()?,
+                "details":details,"advisory":row.get::<_, Option<i64>>(6)? == Some(1)});
+            findings.items.push(url_detail::issue_row(
+                &issue,
+                Some(row.get_ref(0)?.as_str()?),
+            ));
+        }
+    }
+    Ok(Some(findings))
+}
+
 fn summary(n: i64, id: &str, domain: &str, source: &str, result: &Value) -> Value {
     let categories = result["categoryResults"].as_array();
     let count = |key: &str| {
@@ -836,6 +1330,12 @@ CREATE TABLE IF NOT EXISTS native_audit_payloads (
       audit_id TEXT PRIMARY KEY NOT NULL REFERENCES native_audits(audit_id) ON DELETE CASCADE,
       result BLOB NOT NULL
     );
+CREATE TABLE IF NOT EXISTS native_crawl_url_evidence (
+      audit_id TEXT NOT NULL REFERENCES native_audits(audit_id) ON DELETE CASCADE,
+      url TEXT NOT NULL,
+      evidence BLOB NOT NULL,
+      PRIMARY KEY (audit_id, url)
+    ) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS audits (
       id INTEGER PRIMARY KEY,
       audit_id TEXT NOT NULL UNIQUE,
@@ -993,26 +1493,48 @@ impl AuditSource<'_> {
 struct NativeSummary<'a> {
     run: &'a Value,
     completion_state: &'a Value,
+    crawled_pages: &'a Value,
+    coverage: &'a Value,
+    page: Value,
     extras: NativeSummaryExtras<'a>,
 }
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct NativeSummaryExtras<'a> {
+    #[serde(serialize_with = "serialize_crawl_index_summary")]
     crawl_index: &'a Value,
+    link_scores: &'a Value,
+    link_score_summary: &'a Value,
+}
+
+fn serialize_crawl_index_summary<S: Serializer>(
+    index: &Value,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    let Some(fields) = index.as_object() else {
+        return index.serialize(serializer);
+    };
+    let mut map = serializer.serialize_map(Some(
+        fields.len() - usize::from(fields.contains_key("details")),
+    ))?;
+    for (key, value) in fields.iter().filter(|(key, _)| key.as_str() != "details") {
+        map.serialize_entry(key, value)?;
+    }
+    map.end()
 }
 
 enum NativePayload {
     Text(Vec<u8>),
-    Gzip(GzEncoder<BufWriter<File>>),
+    Gzip(Box<GzEncoder<BufWriter<File>>>),
 }
 
 impl NativePayload {
-    fn encoder() -> io::Result<GzEncoder<BufWriter<File>>> {
-        Ok(GzEncoder::new(
+    fn encoder() -> io::Result<Box<GzEncoder<BufWriter<File>>>> {
+        Ok(Box::new(GzEncoder::new(
             BufWriter::new(tempfile::tempfile()?),
             Compression::fast(),
-        ))
+        )))
     }
 }
 
@@ -1067,8 +1589,13 @@ fn insert_saved_audit(
             let raw = serde_json::to_string(&NativeSummary {
                 run: &result["run"],
                 completion_state: &result["completionState"],
+                crawled_pages: &result["crawledPages"],
+                coverage: &result["coverage"],
+                page: json!({"responseStatus":result["page"]["responseStatus"], "documentUrl":result["page"]["documentUrl"]}),
                 extras: NativeSummaryExtras {
                     crawl_index: &result["extras"]["crawlIndex"],
+                    link_scores: &result["extras"]["linkScores"],
+                    link_score_summary: &result["extras"]["linkScoreSummary"],
                 },
             })?;
             (raw, Some(encoder.finish()?.into_inner()?))
@@ -1102,6 +1629,16 @@ fn insert_saved_audit(
             "Audit payload length changed while saving"
         );
         blob.close()?;
+        if let Some(details) = result["extras"]["crawlIndex"]["details"].as_object() {
+            let mut statement = c.prepare(
+                "INSERT INTO native_crawl_url_evidence(audit_id,url,evidence) VALUES (?1,?2,?3)",
+            )?;
+            for (url, evidence) in details {
+                let mut encoder = GzEncoder::new(Vec::new(), Compression::fast());
+                serde_json::to_writer(&mut encoder, evidence)?;
+                statement.execute(params![id, url, encoder.finish()?])?;
+            }
+        }
     }
     Ok(())
 }
@@ -1149,9 +1686,19 @@ fn insert_audit_rows(
         .map(str::to_owned)
         .unwrap_or_else(engine::now);
     // The history list can advertise a crawl without opening the full raw report.
-    let inventory_marker = result["extras"]["crawlIndex"]
-        .is_object()
-        .then_some(r#"{"crawlIndex":{}}"#);
+    let mut history = Map::new();
+    if result["extras"]["crawlIndex"].is_object() {
+        history.insert("crawlIndex".into(), json!({}));
+    }
+    let validation = &result["extras"]["fixValidation"];
+    if source == "validation" && validation.is_object() {
+        history.insert(
+            "fixValidation".into(),
+            json!({"baselineAuditId":validation["baselineAuditId"],
+            "status":validation["outcome"]["status"]}),
+        );
+    }
+    let inventory_marker = (!history.is_empty()).then(|| Value::Object(history).to_string());
     let mut public = config.cloned();
     if let Some(o) = public.as_mut().and_then(Value::as_object_mut) {
         o.remove("_runtime");
@@ -1168,7 +1715,7 @@ fn insert_audit_rows(
         "INSERT INTO audit_results(audit_id,category_id,rule_id,rule_name,page_url,page_url_hash,status,score,message,details_json,weight,reason,advisory)
          VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)",
     )?;
-    let mut exact_rule_pages = true;
+    let mut exact_rule_pages = result["coverage"]["detail"] != "aggregated";
     // Rule rows for the same crawled page are usually consecutive within a category.
     let (mut cached_url, mut page, mut hash) = (None::<String>, String::new(), String::new());
     for (index, category) in categories.iter().enumerate() {
@@ -1187,6 +1734,7 @@ fn insert_audit_rows(
             let same_page = page_url == Some(page.as_str());
             // Only use indexed rows when their storage normalization preserves the raw API fields.
             exact_rule_pages &= same_page
+                && r.get("samplePages").is_none()
                 && r["ruleId"].is_string()
                 && r["status"].is_string()
                 && r["score"].as_i64().is_some()
@@ -1227,8 +1775,11 @@ fn insert_audit_rows(
             [row],
         )?;
     }
+    if source == "validation" {
+        return Ok(());
+    }
     if let Some((previous, before)) = c.query_row(
-        "SELECT a.id,a.overall_score FROM audits a JOIN audits b ON b.id=?2 WHERE a.domain=?1 AND a.status='completed' AND a.id!=b.id AND(a.started_at<b.started_at OR(a.started_at=b.started_at AND a.id<b.id))ORDER BY a.started_at DESC,a.id DESC LIMIT 1",
+        "SELECT a.id,a.overall_score FROM audits a JOIN audits b ON b.id=?2 WHERE a.domain=?1 AND a.status='completed' AND a.source IS NOT 'validation' AND a.id!=b.id AND(a.started_at<b.started_at OR(a.started_at=b.started_at AND a.id<b.id))ORDER BY a.started_at DESC,a.id DESC LIMIT 1",
         params![domain, row],
         |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)),
     ).optional()? {
@@ -1264,12 +1815,15 @@ pub fn transient_detail_with_state(result: Value, id: &str, state: &Value) -> Va
     }
     meta["startedAt"] = state["startedAt"].clone();
     meta["completedAt"] = state["finishedAt"].clone();
-    let mut run = json!({});
+    let mut run = meta["run"]
+        .as_object()
+        .map_or_else(|| json!({}), |_| meta["run"].clone());
     for k in [
         "crawl",
         "maxPages",
         "concurrency",
         "measureCwv",
+        "discoverSitemaps",
         "mobile",
         "simulateInteraction",
         "categories",
@@ -1332,9 +1886,11 @@ pub fn compare_run_profiles(previous: &Value, current: &Value) -> Vec<Value> {
     if !previous.is_object() || !current.is_object() {
         return Vec::new();
     }
-    [
+    let mut changes = [
         ("measureCwv", "Core Web Vitals", true),
         ("crawl", "crawl mode", false),
+        ("discoverSitemaps", "sitemap discovery", true),
+        ("discoverJavascript", "JavaScript URL discovery", true),
         ("mobile", "mobile parity", true),
         ("simulateInteraction", "simulated interaction", true),
         ("categories", "categories", true),
@@ -1346,13 +1902,16 @@ pub fn compare_run_profiles(previous: &Value, current: &Value) -> Vec<Value> {
         ("timeout", "request timeout", false),
         ("maxDuration", "crawl time limit", false),
         ("crawlFilters", "crawl URL filters", false),
+        ("ignoreCrawlDelay", "crawl delay override", false),
         ("staging", "staging mode", true),
         ("ruleOptions", "rule options", true),
     ]
     .into_iter()
     .filter_map(|(key, label, material)| {
         let default = match key {
-            "staging" => json!(false),
+            "staging" | "discoverSitemaps" | "discoverJavascript" | "ignoreCrawlDelay" => {
+                json!(false)
+            }
             "ruleOptions" => json!({}),
             _ => Value::Null,
         };
@@ -1372,7 +1931,66 @@ pub fn compare_run_profiles(previous: &Value, current: &Value) -> Vec<Value> {
         );
         (a != b).then(|| json!({"option":label,"previous":a,"current":b,"material":material}))
     })
-    .collect()
+    .collect::<Vec<_>>();
+    if previous["effectiveOptions"].is_object() && current["effectiveOptions"].is_object() {
+        let before = &previous["effectiveOptions"]["seedUrls"];
+        let after = &current["effectiveOptions"]["seedUrls"];
+        if before != after {
+            let count = |value: &Value| value.as_array().map_or(0, Vec::len);
+            changes.push(
+                json!({"option":"URL list","previous":format!("{} URLs",count(before)),
+                "current":format!("{} URLs",count(after)),"material":true}),
+            );
+        }
+    }
+
+    let defaults = crate::config::default_config();
+    let (a, b) = (&previous["effectiveConfig"], &current["effectiveConfig"]);
+    for (path, label, material) in [
+        ("/crawler/respect_robots", "robots policy", true),
+        ("/crawler/user_agent", "crawler user agent", true),
+        ("/crawler/delay_ms", "crawl request delay", false),
+        (
+            "/crawler/per_host_delay_ms",
+            "per-host request delay",
+            false,
+        ),
+        (
+            "/crawler/per_host_concurrency",
+            "per-host concurrency",
+            false,
+        ),
+        (
+            "/crawler/respect_crawl_delay",
+            "robots crawl delay policy",
+            false,
+        ),
+        ("/crawler/max_retry_after_ms", "maximum retry delay", false),
+        ("/external_links/enabled", "external link checks", true),
+        ("/external_links/timeout_ms", "external link timeout", false),
+        (
+            "/external_links/cache_ttl_days",
+            "external link cache lifetime",
+            false,
+        ),
+        (
+            "/external_links/concurrency",
+            "external link concurrency",
+            false,
+        ),
+        ("/rules/override", "rule overrides", true),
+    ] {
+        let before = a.pointer(path).unwrap_or(&Value::Null);
+        let after = b.pointer(path).unwrap_or(&Value::Null);
+        let default = defaults.pointer(path).unwrap_or(&Value::Null);
+        if before != after
+            && !(before.is_null() && after == default || after.is_null() && before == default)
+        {
+            let short = |value| render("", value).chars().take(240).collect::<String>();
+            changes.push(json!({"option":label,"previous":short(before),"current":short(after),"material":material}));
+        }
+    }
+    changes
 }
 pub fn list_rule_ids(category: Option<&str>) -> Vec<Value> {
     let mut out = registry()
@@ -1519,6 +2137,22 @@ pub fn format_explanation(e: &Value) -> String {
 mod tests {
     use super::*;
     #[test]
+    fn saved_single_page_summary_retains_only_custom_extraction_evidence() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = Store::at(directory.path().join("audits.db")).unwrap();
+        let mut result = audit_for(vec![result_for("pass", "Present", "https://example.com/")]);
+        let extraction = json!([{"name":"Heading","source":"original","status":"matched",
+            "values":["Captured heading"]}]);
+        result["page"] = json!({"title":"Other evidence","customExtraction":extraction});
+        let saved = store.save(&result, "dashboard").unwrap();
+        assert_eq!(
+            store.detail(&saved).unwrap()["result"]["page"],
+            json!({"customExtraction": extraction})
+        );
+        assert_eq!(store.raw(&saved).unwrap()["page"], result["page"]);
+    }
+
+    #[test]
     fn deleting_an_audit_removes_its_report_payload() {
         let path = std::env::temp_dir().join(format!("seo-delete-{}.db", id()));
         let store = Store::at(path.clone()).unwrap();
@@ -1541,19 +2175,56 @@ mod tests {
         result["crawledPages"] = json!(10_000);
         result["run"] = json!({"maxPages":10_000,"crawl":true});
         result["completionState"] = json!("completed");
-        result["extras"]["crawlIndex"] = json!({"scope":{"mode":"crawl"},"rows":[]});
+        let url = "https://example.com/";
+        let evidence = json!({"headings":{"items":[{"level":1,"text":"Home"}]}});
+        result["extras"]["crawlIndex"] = json!({"scope":{"mode":"crawl"},
+            "rows":[{"url":url,"status":200}],"details":{(url):evidence}});
         let audit_id = store.save(&result, "cli").unwrap();
         assert_eq!(store.raw(&audit_id).unwrap(), result);
-        assert_eq!(
-            store.crawl_inventory(&audit_id).unwrap(),
-            Some((
-                result["extras"]["crawlIndex"].clone(),
-                result["run"].clone()
-            ))
-        );
+        let (inventory, run) = store.crawl_inventory(&audit_id).unwrap().unwrap();
+        assert_eq!(inventory["rows"], result["extras"]["crawlIndex"]["rows"]);
+        assert!(inventory.get("details").is_none());
+        assert_eq!(run, result["run"]);
+        let (projection, _) = store
+            .crawl_url_detail(
+                &audit_id,
+                Request {
+                    url,
+                    section: Section::Overview,
+                    offset: 0,
+                    limit: 25,
+                },
+            )
+            .unwrap();
+        assert_eq!(projection.evidence, evidence);
+        let report = store
+            .professional_report(&audit_id, Some("core-title-present"), ExportInventory::All)
+            .unwrap();
+        let issue = report.issue.unwrap();
+        assert_eq!(issue.affected_urls, 1);
+        issue
+            .for_each_row(|row| {
+                assert_eq!(row["pageUrl"], url);
+                assert_eq!(row["message"], "Missing");
+                Ok(())
+            })
+            .unwrap();
+        let exported = report.inventory.unwrap();
+        assert_eq!(exported["rows"][0]["url"], url);
+        assert!(exported.get("details").is_none());
         let db = store.connection().unwrap();
         let summary: String = db.query_row("SELECT json_extract(result,'$.completionState') FROM native_audits WHERE audit_id=?1", [&audit_id], |row| row.get(0)).unwrap();
         assert_eq!(summary, "completed");
+        let compressed_evidence: bool = db
+            .query_row(
+                "SELECT json_type(result,'$.extras.crawlIndex.details') IS NULL
+              AND (SELECT COUNT(*) FROM native_crawl_url_evidence WHERE audit_id=?1)=1
+             FROM native_audits WHERE audit_id=?1",
+                [&audit_id],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert!(compressed_evidence);
         assert!(store.delete(&audit_id).unwrap());
         let remaining: i64 = db
             .query_row("SELECT COUNT(*) FROM native_audit_payloads", [], |row| {
@@ -1561,6 +2232,14 @@ mod tests {
             })
             .unwrap();
         assert_eq!(remaining, 0);
+        let evidence_rows: i64 = db
+            .query_row(
+                "SELECT COUNT(*) FROM native_crawl_url_evidence",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(evidence_rows, 0);
         drop(db);
         let _ = std::fs::remove_file(path);
     }
@@ -1693,6 +2372,78 @@ mod tests {
     fn audit_for(results: Vec<Value>) -> Value {
         json!({"url":"https://example.com/","overallScore":75,"timestamp":"2026-11-23T00:00:00.000Z","crawledPages":results.len(),"categoryResults":[engine::category_result("core",results)],"coverage":{"pages":["https://example.com/"],"detail":"per-page"}})
     }
+
+    #[test]
+    fn validation_evidence_keeps_exact_urls_and_history_excludes_scoped_scores() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = Store::at(directory.path().join("audits.db")).unwrap();
+        let url = "https://example.com/page?q=a%26b";
+        let near = "https://example.com/page?q=ab";
+        let mut failure = result_for("fail", "Original failure", url);
+        failure["details"]["uncheckedTargets"] = json!(2);
+        let mut original = audit_for(vec![failure, result_for("pass", "Other page", near)]);
+        original["run"] = engine::AuditOptions::default().profile();
+        original["page"] = json!({"responseStatus":200,"documentUrl":url});
+        let first = store.save(&original, "dashboard").unwrap();
+        let record = store.validation_record(&first).unwrap().unwrap();
+        assert!(record.exact);
+        assert_eq!(record.report["coverage"], original["coverage"]);
+        assert_eq!(record.report["page"], original["page"]);
+        let rows = store
+            .validation_evidence(record.number, &["core-title-present"], Some(url))
+            .unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0]["details"]["pageUrl"], url);
+        assert_eq!(rows[0]["details"]["uncheckedTargets"], 2);
+
+        let mut validation = audit_for(vec![result_for("pass", "Rechecked", url)]);
+        validation["timestamp"] = json!("2026-11-24T00:00:00.000Z");
+        validation["overallScore"] = json!(100);
+        validation["extras"]["fixValidation"] =
+            json!({"baselineAuditId":first,"outcome":{"status":"resolved"}});
+        let check = store.save(&validation, "validation").unwrap();
+        assert_eq!(
+            store.validations_for(&first).unwrap().unwrap()[0]["auditId"],
+            check
+        );
+        assert_eq!(store.list(None, 1, 0).unwrap()[0]["auditId"], check);
+        assert_eq!(
+            store.list_ordinary(None, Some("completed"), 1, 0).unwrap()[0]["auditId"],
+            first
+        );
+        assert_eq!(store.trend("example.com", 1).unwrap()[0]["auditId"], first);
+        assert_eq!(store.raw(&first).unwrap(), original);
+
+        let mut later = original.clone();
+        later["timestamp"] = json!("2026-11-25T00:00:00.000Z");
+        let latest = store.save(&later, "dashboard").unwrap();
+        assert_eq!(
+            store.compare(&latest, None).unwrap()["previous"]["auditId"],
+            first
+        );
+    }
+
+    #[test]
+    fn older_compressed_validation_baselines_can_recover_archived_coverage() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = Store::at(directory.path().join("audits.db")).unwrap();
+        let mut report = audit_for(vec![result_for(
+            "fail",
+            "Original failure",
+            "https://example.com/",
+        )]);
+        report["crawledPages"] = json!(1_001);
+        report["coverage"]["measured"] = json!(1);
+        report["extras"]["crawl"]["stoppedByDeadline"] = json!(true);
+        let id = store.save(&report, "dashboard").unwrap();
+        store.connection().unwrap().execute(
+            "UPDATE native_audits SET result=json_remove(result,'$.coverage') WHERE audit_id=?1", [&id],
+        ).unwrap();
+        let (coverage, crawl) = store.archived_validation_coverage(&id).unwrap();
+        assert_eq!(coverage, report["coverage"]);
+        assert_eq!(crawl, report["extras"]["crawl"]);
+    }
+
     #[test]
     fn clearing_the_store_removes_saved_data_and_schedule_history() {
         let directory = tempfile::tempdir().unwrap();
@@ -1702,8 +2453,8 @@ mod tests {
         store.save(&result, "cli").unwrap();
         let connection = store.connection().unwrap();
         connection.execute(
-            "INSERT INTO crawl_schedules(id, domain, url, options, source_audit_id, interval_hours, next_at)
-             VALUES (1, 'example.com', 'https://example.com/', '{}', ?1, 24, 0)",
+            "INSERT INTO crawl_schedules(id, domain, origin, url, options, source_audit_id, interval_hours, next_at)
+             VALUES (1, 'example.com', 'https://example.com', 'https://example.com/', '{}', ?1, 24, 0)",
             [&first],
         ).unwrap();
         connection.execute(

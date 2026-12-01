@@ -1,0 +1,414 @@
+import { api, el, table, urlDetailHref } from './core.js';
+import { createArchitectureGraph } from './architecture-graph.js';
+
+const pageSize = 36;
+const number = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
+const quantity = (value) => Number.isFinite(value) ? number.format(value) : 'Unavailable';
+const scopeHash = 'site-architecture';
+const indexabilityNames = {
+  indexable: 'Indexable',
+  noindex: 'Noindex',
+  'robots-blocked': 'Blocked by robots.txt',
+  'canonical-elsewhere': 'Canonical elsewhere',
+  redirect: 'Redirect',
+  'redirect-loop': 'Redirect loop',
+  'http-status': 'HTTP error',
+  'non-html': 'Non-HTML or empty',
+  'not-fetched': 'Not fetched',
+};
+const measurementNames = {
+  measured: 'Measured',
+  'not-fetched': 'Not fetched',
+  'fetch-failed': 'Fetch failed',
+  'redirect-policy-blocked': 'Redirect blocked by crawl policy',
+  filtered: 'Excluded by crawl filters',
+  'robots-blocked': 'Blocked by robots.txt',
+  nofollow: 'Discovered through nofollow links only',
+};
+const issueNames = {
+  broken: 'Broken link targets',
+  orphan: 'Orphan candidates',
+  unmeasured: 'Unmeasured URLs',
+  deep: 'Depth 4 or more',
+  weak: 'Weaker internal links',
+};
+
+function button(name, action, attrs = {}) {
+  return el('button', { type: 'button', onclick: action, ...attrs }, name);
+}
+
+function select(id, label, options) {
+  const control = el('select', { id }, options.map(([value, name]) => el('option', { value }, name)));
+  return [control, el('div', { class: 'field' }, el('label', { for: id }, label), control)];
+}
+
+function status(node) {
+  const { status, finalStatus } = node;
+  if (!Number.isInteger(status)) return Number.isInteger(finalStatus) ? `HTTP ${finalStatus}` : 'Unavailable';
+  return finalStatus && finalStatus !== status ? `HTTP ${status} → ${finalStatus}` : `HTTP ${status}`;
+}
+
+function address(node) {
+  return node.displayUrl || node.url;
+}
+
+function linkedFixes(context, node) {
+  const matches = [];
+  function add(ruleIds, label) {
+    const rule = ruleIds.find((id) => context.architectureFixes?.has(id));
+    if (rule) matches.push(el('a', { href: '#fix-' + rule }, label));
+  }
+  if (node.brokenInlinkCount || node.brokenOutlinkCount) {
+    add(['links-broken-internal'], 'Review broken-link fixes');
+  }
+  if (node.orphanCandidate) {
+    const rules = ['crawl-sitemap-orphan-urls'];
+    if (context.architectureFixes?.get('links-orphan-pages') === 'fail') rules.push('links-orphan-pages');
+    add(rules, 'Review orphan findings');
+  }
+  if (node.depth > 3) add(['links-depth'], 'Review depth findings');
+  return matches;
+}
+
+export function renderArchitecture(host, context) {
+  const endpoint = context.base + '/crawl';
+  const header = el('header', { class: 'report-section-heading architecture-header' },
+    el('div', {}, el('h2', { tabindex: '-1' }, 'Site Architecture Explorer'),
+      el('p', {}, 'See how pages are connected, which links fail, and where important pages may need more links.')),
+    el('a', { class: 'button', href: '#crawl-explorer' }, 'Browse URL inventory'));
+  const overview = el('div', { class: 'architecture-overview', hidden: true });
+  const search = el('input', { id: 'architecture-search', type: 'search', autocomplete: 'off', maxlength: 200,
+    placeholder: 'URL or page title' });
+  const searchBox = el('form', { class: 'architecture-search', role: 'search', 'aria-label': 'Search site architecture' },
+    el('label', { class: 'field', for: search.id }, el('span', {}, 'Search URLs'), search));
+  const [httpClass, httpField] = select('architecture-http', 'HTTP status', [
+    ['', 'Any status'], ['2xx', '2xx Success'], ['3xx', '3xx Redirect'], ['4xx', '4xx Client error'],
+    ['5xx', '5xx Server error'], ['none', 'No HTTP response'],
+  ]);
+  const [indexability, indexField] = select('architecture-indexability', 'Indexability',
+    [['', 'Any outcome'], ...Object.entries(indexabilityNames)]);
+  const [issue, issueField] = select('architecture-issue', 'Finding',
+    [['', 'Any finding'], ...Object.entries(issueNames)]);
+  const [group, groupField] = select('architecture-group', 'URL folder', [['', 'All folders']]);
+  const [depth, depthField] = select('architecture-depth', 'Depth', [['', 'Any depth']]);
+  const extraDepth = el('input', { id: 'architecture-other-depth', type: 'number', min: 0, step: 1, inputmode: 'numeric' });
+  const extraDepthField = el('div', { class: 'field', hidden: true }, el('label', { for: extraDepth.id }, 'Enter another depth'), extraDepth);
+  const filterHint = el('p', { class: 'muted', hidden: true });
+  const filters = el('details', { class: 'architecture-filters' }, el('summary', {}, 'Filters'),
+    el('div', { class: 'architecture-filter-fields' }, groupField, depthField, extraDepthField,
+      httpField, indexField, issueField,
+      button('Clear filters', () => {
+        for (const control of Object.values(fields)) control.value = '';
+        extraDepth.value = '';
+        refreshView();
+      })), filterHint);
+  const hierarchy = button('Crawl depth', () => changeMode('hierarchy'), { 'aria-pressed': 'true' });
+  const network = button('Link network', () => changeMode('network'), { 'aria-pressed': 'false', disabled: true });
+  const modes = el('div', { class: 'architecture-mode', role: 'group', 'aria-label': 'View by' }, hierarchy, network);
+  const controls = el('div', { class: 'architecture-controls panel' }, searchBox, modes, filters);
+  const fields = { statusClass: httpClass, indexability, issue, group, depth };
+  const coverage = el('p', { class: 'architecture-note' });
+  const progress = el('p', { class: 'architecture-status', role: 'status' }, 'Loading site architecture…');
+  const error = el('div', { class: 'architecture-note', hidden: true });
+  const graph = createArchitectureGraph({ onSelect: (url) => selectUrl(url) });
+  const inspector = el('section', { class: 'panel architecture-inspector', 'aria-label': 'URL and links' });
+  const graphPanel = el('div', { class: 'architecture-diagram-panel', hidden: true }, graph.element);
+  const workspace = el('div', { class: 'architecture-workspace', hidden: true }, graphPanel, inspector);
+  const resultsHeading = el('h3', { id: 'architecture-urls-title', tabindex: '-1' }, 'URLs in this view');
+  const resultRows = el('div');
+  const previous = button('Previous URLs', () => changePage(-1));
+  const next = button('Next URLs', () => changePage(1));
+  const pagination = el('nav', { class: 'architecture-actions', 'aria-label': 'Architecture pages' }, previous, next);
+  const results = el('section', { class: 'panel architecture-results', 'aria-labelledby': resultsHeading.id, hidden: true },
+    resultsHeading, resultRows, pagination);
+  const root = el('div', { class: 'architecture-explorer' }, header, overview, controls, coverage, progress, error, workspace, results);
+  host.replaceChildren(root);
+
+  let mode = 'hierarchy';
+  let data;
+  let selectedUrl;
+  let focusedUrl;
+  let offset = 0;
+  let controller;
+  let searchTimer;
+  let renderedHash;
+  let previousRequest;
+  let nodes = new Map();
+  const issueButtons = [
+    ['broken', 'brokenTargets', 'Recorded links to URLs that returned an error'],
+    ['orphan', 'orphanCandidates', 'No incoming links from the pages checked'],
+    ['unmeasured', 'unmeasured', 'Discovered but without a measured page'],
+  ].map(([key, field, description]) => {
+    const count = el('strong');
+    const name = issueNames[key];
+    const control = button([el('span', {}, name), count, el('small', {}, description)], () => {
+      issue.value = issue.value === key ? '' : key;
+      refreshView();
+    }, { 'aria-pressed': 'false', dataset: { finding: key } });
+    overview.append(control);
+    return { key, field, control, count };
+  });
+
+  function setMode(value) {
+    mode = value;
+    hierarchy.setAttribute('aria-pressed', String(mode === 'hierarchy'));
+    network.setAttribute('aria-pressed', String(mode === 'network'));
+  }
+
+  function changeMode(value) {
+    if (value === mode) return;
+    clearTimeout(searchTimer);
+    setMode(value);
+    focusedUrl = value === 'network' ? selectedUrl : undefined;
+    offset = 0;
+    load();
+  }
+
+  function refreshView() {
+    clearTimeout(searchTimer);
+    setMode('hierarchy');
+    focusedUrl = undefined;
+    offset = 0;
+    load();
+  }
+
+  function changePage(step) {
+    offset += step * pageSize;
+    load({ focusResults: true });
+  }
+
+  function explore(url) {
+    clearTimeout(searchTimer);
+    setMode('network');
+    focusedUrl = url;
+    selectedUrl = url;
+    offset = 0;
+    load({ focusGraph: true });
+  }
+
+  function selectUrl(url, focus = false) {
+    if (!nodes.has(url) || url === selectedUrl && !focus) return;
+    selectedUrl = url;
+    graph.select(url);
+    renderInspector();
+    for (const row of resultRows.querySelectorAll('button[data-architecture-url]')) {
+      row.setAttribute('aria-pressed', String(row.dataset.architectureUrl === url));
+    }
+    if (focus) {
+      const heading = inspector.querySelector('h3');
+      heading?.focus({ preventScroll: true });
+      heading?.scrollIntoView({ block: 'nearest' });
+    }
+  }
+
+  function replaceOptions(control, first, options) {
+    const current = control.value;
+    control.replaceChildren(el('option', { value: '' }, first),
+      ...options.map(([value, name]) => el('option', { value }, name)));
+    if (current && !options.some(([value]) => String(value) === current)) control.append(el('option', { value: current }, current));
+    control.value = current;
+  }
+
+  function renderOverview() {
+    const unknown = !data.coverage.graphAvailable;
+    for (const { key, field, control, count } of issueButtons) {
+      count.textContent = key !== 'unmeasured' && unknown ? '—' : quantity(data.summary[field]);
+      control.disabled = key !== 'unmeasured' && unknown;
+      control.setAttribute('aria-pressed', String(key === issue.value));
+    }
+    overview.hidden = false;
+    network.disabled = unknown || nodes.size === 0;
+    if (unknown && mode === 'network') setMode('hierarchy');
+    replaceOptions(group, 'All folders', data.groups.map(({ key, label, count }) => [key, `${label} (${quantity(count)})`]));
+    replaceOptions(depth, 'Any depth', data.depths.map(({ depth, count }) =>
+      [depth ?? 'unknown', `${depth == null ? 'Unknown depth' : depth} (${quantity(count)})`]));
+    extraDepthField.hidden = !(data.depthCount > data.depths.length);
+    filterHint.hidden = !(data.groupCount > data.groups.length);
+    if (!filterHint.hidden) {
+      filterHint.textContent = `Showing ${quantity(data.groups.length)} of ${quantity(data.groupCount)} folders. Search for a folder path to find other URLs.`;
+    }
+    const notes = [];
+    if (unknown) notes.push('No internal-link graph was recorded for this audit. Recorded URL and HTTP data are still available.');
+    else if (data.coverage.limited) notes.push('Crawl coverage is incomplete. Orphan candidates and missing connections reflect only the pages that were checked.');
+    else notes.push('Link relationships and orphan candidates reflect the pages checked in this audit.');
+    if (issue.value === 'broken') notes.push('Showing recorded broken destinations. Explore a URL’s links to see the referring pages.');
+    if (issue.value === 'weak') notes.push('This filter shows indexable pages among the lowest recorded internal link scores for this crawl.');
+    coverage.textContent = notes.join(' ');
+  }
+
+  function relationships(node, incoming) {
+    const own = incoming ? 'targetUrl' : 'sourceUrl';
+    const other = incoming ? 'sourceUrl' : 'targetUrl';
+    const pairs = data.edges.filter((edge) => edge[own] === node.url && nodes.has(edge[other]));
+    const total = data.focused?.url === node.url ? data.focused[incoming ? 'incoming' : 'outgoing'] : null;
+    const entries = pairs.slice(0, 8).map((edge) => {
+      const neighbor = nodes.get(edge[other]);
+      const kinds = [
+        edge.followed ? `${quantity(edge.followed)} followed` : '',
+        edge.nofollow ? `${quantity(edge.nofollow)} nofollow` : '',
+        Number.isInteger(edge.brokenLinkStatus) ? `Recorded link check HTTP ${edge.brokenLinkStatus}` : '',
+      ].filter(Boolean).join(' · ');
+      return el('li', {}, button(address(neighbor), () => selectUrl(neighbor.url, true)),
+        kinds && el('span', { class: 'muted' }, kinds));
+    });
+    const unavailable = !data.coverage.graphAvailable;
+    const description = unavailable ? 'Link evidence is unavailable.'
+      : Number.isFinite(total) ? `${quantity(entries.length)} of ${quantity(total)} recorded connections shown`
+        : entries.length ? 'Recorded connections to URLs in this view' : 'No connections to other URLs in this view';
+    return el('div', { class: 'architecture-relationship' }, el('h4', {}, incoming ? 'Links to this URL' : 'Links from this URL'),
+      el('p', { class: 'muted' }, description), entries.length ? el('ul', {}, entries) : null);
+  }
+
+  function renderInspector() {
+    const node = nodes.get(selectedUrl);
+    if (!node) {
+      inspector.replaceChildren(el('h3', {}, 'URL and links'), el('p', {}, 'Select a URL to see its recorded relationships.'));
+      return;
+    }
+    const measured = measurementNames[node.measurement] ?? 'Unavailable';
+    const count = (value) => data.coverage.graphAvailable ? quantity(value) : 'Unavailable';
+    const score = Number.isFinite(node.linkScore) ? `${quantity(node.linkScore)}/100` : 'Unavailable';
+    const facts = [
+      ['HTTP status', status(node)], ['Indexability', indexabilityNames[node.indexability] ?? 'Unavailable'],
+      ['Depth', quantity(node.depth)], ['Evidence', measured],
+      ['Internal link score', el('span', { title: 'Relative internal link strength in this audit' }, score)],
+      ['Pages linking in', count(node.inlinkCount)], ['Internal destinations', count(node.internalOutlinkCount)],
+    ];
+    const linkCheck = Number.isInteger(node.brokenLinkStatus);
+    if (linkCheck) facts.splice(1, 0, ['Recorded link check', `HTTP ${node.brokenLinkStatus}`]);
+    const notes = [
+      node.brokenInlinkCount > 0 && (linkCheck
+        ? 'A recorded link check observed an error on an incoming link.'
+        : 'A recorded internal link points to this URL and its response was an error.'),
+      node.brokenOutlinkCount > 0 && `This URL links to ${quantity(node.brokenOutlinkCount)} recorded destinations that returned errors.`,
+      node.orphanCandidate && 'Orphan candidate. No incoming links were recorded from the checked pages.',
+      node.inlinkCount === 1 && node.indexability === 'indexable' && node.url !== data.scope.entry
+        && 'One checked page links here. If this URL is important, consider linking to it from another relevant page.',
+      node.depth > 3 && 'This URL was reached after four or more links. Review whether a more prominent page should link here.',
+    ];
+    inspector.replaceChildren(
+      el('h3', { tabindex: '-1' }, 'URL and links'),
+      el('p', { class: 'architecture-inspector-url', title: address(node) }, address(node)),
+      ...(node.queryRedacted ? [el('p', { class: 'muted' }, 'Query withheld')] : []),
+      ...(node.title ? [el('p', { class: 'architecture-inspector-title' }, node.title)] : []),
+      el('dl', { class: 'architecture-facts' }, facts.map(([key, value]) => el('div', {}, el('dt', {}, key), el('dd', {}, value)))),
+      ...notes.filter(Boolean).map((note) => el('p', { class: 'architecture-note' }, note)),
+      el('div', { class: 'architecture-actions' },
+        button('Explore this URL’s links', () => explore(node.url), { disabled: !data.coverage.graphAvailable || focusedUrl === node.url }),
+        el('a', { class: 'button', href: urlDetailHref(node.url, renderedHash ?? scopeHash) }, 'Open URL details')),
+      el('div', { class: 'architecture-relationships' }, relationships(node, true), relationships(node, false)),
+      el('div', { class: 'architecture-actions' }, linkedFixes(context, node)));
+  }
+
+  function renderResults() {
+    const selected = nodes.get(selectedUrl);
+    const rows = [...nodes.values()];
+    const lens = Boolean(focusedUrl) && data.focused?.url === focusedUrl;
+    pagination.hidden = lens || data.matches <= pageSize;
+    previous.disabled = offset === 0;
+    next.disabled = offset + pageSize >= data.matches;
+    resultRows.replaceChildren(
+      ...(lens ? [button('Browse all matching URLs', refreshView)] : []),
+      table(['URL', 'Depth', 'HTTP status', 'Indexability', 'Pages linking in', 'Link score'], rows.map((node) => [
+        button(address(node), () => selectUrl(node.url, true), {
+          class: 'architecture-result-url', 'aria-pressed': String(selected === node), dataset: { architectureUrl: node.url },
+        }), quantity(node.depth), status(node), indexabilityNames[node.indexability] ?? 'Unavailable',
+        data.coverage.graphAvailable ? quantity(node.inlinkCount) : 'Unavailable', quantity(node.linkScore),
+      ]), { label: 'Recorded URL evidence' }));
+  }
+
+  async function load({ focusResults = false, focusGraph = false } = {}) {
+    const params = new URLSearchParams({ view: 'architecture', limit: String(pageSize) });
+    const query = search.value.trim();
+    if (query) params.set('q', query);
+    for (const [key, control] of Object.entries(fields)) if (control.value) params.set(key, control.value);
+    if (focusedUrl) params.set('focus', focusedUrl);
+    if (offset) params.set('offset', offset);
+    const href = `${endpoint}?${params}`;
+    controller?.abort();
+    const current = new AbortController();
+    controller = current;
+    previousRequest = href;
+    workspace.setAttribute('aria-busy', 'true');
+    results.setAttribute('aria-busy', 'true');
+    progress.textContent = 'Loading architecture view…';
+    error.hidden = true;
+    try {
+      const nextData = await api(href, { signal: current.signal });
+      if (current.signal.aborted || !root.isConnected) return;
+      data = nextData;
+      nodes = new Map(data.nodes.map((node) => [node.url, node]));
+      selectedUrl = [selectedUrl, focusedUrl, data.scope.entry].find((url) => nodes.has(url)) ?? nodes.keys().next().value;
+      const lens = Boolean(focusedUrl) && data.focused?.url === focusedUrl;
+      renderOverview();
+      workspace.hidden = results.hidden = !nodes.size;
+      graphPanel.hidden = !nodes.size;
+      graph.update({ mode, nodes: data.nodes, edges: data.edges, focusUrl: focusedUrl, selectedUrl });
+      const count = nodes.size;
+      const connections = data.links?.truncated ? ' Additional connections are available in URL details.' : '';
+      if (!count) progress.textContent = 'No recorded URLs match these filters.';
+      else if (lens && !data.coverage.graphAvailable) progress.textContent = 'Showing the selected URL. Link evidence is unavailable.';
+      else if (lens) progress.textContent = `${quantity(count)} ${count === 1 ? 'URL' : 'URLs'} shown in the link network.${connections}`;
+      else progress.textContent = `Showing ${quantity(offset + 1)}–${quantity(offset + count)} of ${quantity(data.matches)} matching URLs.${connections}`;
+      renderInspector();
+      renderResults();
+      if (focusResults && !host.hidden && count) resultsHeading.focus({ preventScroll: true });
+      if (focusGraph && !host.hidden && selectedUrl) graph.select(selectedUrl, { focus: true });
+    } catch (issue) {
+      if (current.signal.aborted || !root.isConnected) return;
+      previousRequest = undefined;
+      workspace.hidden = results.hidden = true;
+      progress.textContent = '';
+      error.hidden = false;
+      error.replaceChildren(el('p', { role: 'alert' }, issue.message || 'This view could not be loaded.'),
+        button('Retry loading architecture', () => load()),
+        ...(focusedUrl ? [button('Browse all matching URLs', refreshView)] : []));
+    } finally {
+      if (current === controller) {
+        workspace.removeAttribute('aria-busy');
+        results.removeAttribute('aria-busy');
+      }
+    }
+  }
+
+  searchBox.addEventListener('submit', (event) => {
+    event.preventDefault();
+    refreshView();
+  });
+  search.addEventListener('input', () => {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(refreshView, 300);
+  });
+  for (const control of Object.values(fields)) control.addEventListener('change', refreshView);
+  extraDepth.addEventListener('change', () => {
+    if (!extraDepth.value || !extraDepth.reportValidity()) return;
+    const value = String(extraDepth.valueAsNumber);
+    if (![...depth.options].some((option) => option.value === value)) {
+      depth.append(el('option', { value }, value));
+    }
+    depth.value = value;
+    extraDepth.value = '';
+    refreshView();
+  });
+
+  return function openHash(hash) {
+    if (hash !== scopeHash && !hash.startsWith(scopeHash + '?')) return false;
+    if (renderedHash !== hash) {
+      clearTimeout(searchTimer);
+      const params = new URLSearchParams(hash.slice(scopeHash.length + 1));
+      focusedUrl = params.get('url') || undefined;
+      selectedUrl = focusedUrl;
+      search.value = '';
+      extraDepth.value = '';
+      for (const [key, control] of Object.entries(fields)) control.value = key === 'issue' ? params.get('issue') ?? '' : '';
+      offset = 0;
+      setMode(focusedUrl ? 'network' : 'hierarchy');
+      renderedHash = hash;
+      load();
+    } else if (!previousRequest) {
+      renderedHash = hash;
+      load();
+    }
+    return false;
+  };
+}

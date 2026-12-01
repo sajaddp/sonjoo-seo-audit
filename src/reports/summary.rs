@@ -1,6 +1,6 @@
 use super::{array, category_name, category_weight, n, s, severity};
 use serde_json::{json, Value};
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 pub(crate) fn rule_coverage(result: &Value, catalog: usize, selected: Option<usize>) -> Value {
     let mut coverage = RuleCoverage::new(catalog, selected);
@@ -67,7 +67,8 @@ impl RuleCoverage {
 struct Fix {
     severity: u8,
     loss: f64,
-    urls: HashSet<usize>,
+    // URL IDs are shared across fixes. A bit per URL keeps large audits compact.
+    urls: Vec<u64>,
     example: Option<Value>,
 }
 
@@ -138,7 +139,11 @@ impl ReportSummary {
                     id
                 }
             };
-            fix.urls.insert(id);
+            let word = id / u64::BITS as usize;
+            if word >= fix.urls.len() {
+                fix.urls.resize(word + 1, 0);
+            }
+            fix.urls[word] |= 1 << (id % u64::BITS as usize);
         }
     }
 
@@ -175,18 +180,15 @@ impl ReportSummary {
             for (rule, fix) in summary.fixes {
                 let row = fix.example.as_ref().expect("fix retains an example");
                 let rule_name = super::rule_metadata(&rule, "name");
-                let recommendation = [s(&row["details"], "recommendation"), s(&row["details"], "suggestion"), super::fix(&rule)]
-                    .into_iter()
-                    .find(|instruction| !instruction.trim().is_empty())
-                    .map(str::to_owned)
-                    .unwrap_or_else(|| format!("Resolve the condition described in the evidence and rerun the {rule_name} check."));
+                let recommendation = super::suggested_fix(row, &rule, rule_name);
+                let affected: u32 = fix.urls.iter().map(|word| word.count_ones()).sum();
                 queue.push((
                     fix.severity,
-                    fix.urls.len(),
+                    affected,
                     fix.loss * scale,
                     json!({"ruleId":rule,"categoryId":id,"categoryName":category_name(id),
                         "ruleName":rule_name,"status":row["status"],
-                        "affectedUrls":fix.urls.len(),"estimatedPoints":round(fix.loss*scale),
+                        "affectedUrls":affected,"estimatedPoints":round(fix.loss*scale),
                         "evidence":row["message"],"recommendation":recommendation}),
                 ));
             }
@@ -262,21 +264,39 @@ pub(crate) fn prepare(result: &mut Value) {
 }
 
 pub(super) fn coverage_lines(result: &Value) -> Vec<String> {
+    format_coverage_lines(result, false)
+}
+
+pub(super) fn recorded_coverage_lines(result: &Value) -> Vec<String> {
+    format_coverage_lines(result, true)
+}
+
+fn format_coverage_lines(result: &Value, distinguish_missing: bool) -> Vec<String> {
     let coverage = &result["ruleCoverage"];
-    let mut lines = vec![format!(
-        "{} catalog rules · {} selected · {} measured results · {} advisory results · {} not measured",
-        n(coverage,"catalogSize"), n(coverage,"selectedRules"), n(coverage,"measuredResults"),
-        n(coverage,"advisoryResults"), n(coverage,"notMeasuredResults")
-    )];
+    let counts = [
+        ("catalogSize", "catalog rules"),
+        ("selectedRules", "selected"),
+        ("measuredResults", "measured results"),
+        ("advisoryResults", "advisory results"),
+        ("notMeasuredResults", "not measured"),
+    ]
+    .map(|(key, label)| match coverage[key].as_u64() {
+        Some(count) => format!("{count} {label}"),
+        None if distinguish_missing => format!("{label}: Unavailable"),
+        None => format!("0 {label}"),
+    });
+    let mut lines = vec![counts.join(" · ")];
     if coverage["inferred"] == true {
         lines.push("Recorded results are used to infer rule selection for this report.".into());
     }
     if let Some(reasons) = coverage["unmeasuredReasons"].as_object() {
-        lines.extend(
-            reasons
-                .iter()
-                .map(|(reason, count)| format!("{reason}: {count}")),
-        );
+        lines.extend(reasons.iter().map(|(reason, count)| {
+            if distinguish_missing && !count.is_u64() {
+                format!("{reason}: Unavailable")
+            } else {
+                format!("{reason}: {count}")
+            }
+        }));
     }
     lines
 }
@@ -368,6 +388,11 @@ pub(super) fn sections(result: &Value, limit: usize) -> Vec<(&'static str, Vec<S
         ("Rule coverage", coverage_lines(result)),
         ("Audit focus", focus),
     ];
+    let discovery =
+        super::discovery_coverage_lines(&result["coverage"]["discovery"]).collect::<Vec<_>>();
+    if !discovery.is_empty() {
+        result_sections.insert(0, ("URL discovery coverage", discovery));
+    }
     let aeo = aeo_lines(result);
     if !aeo.is_empty() {
         result_sections.push(("Local answer check (AEO)", aeo));

@@ -8,14 +8,15 @@ const reportTitle = (audit) => audit.startUrl || audit.domain || 'Saved audit';
 function renderTable(rows) {
   return table(['Website', 'Date', 'Pages', 'Score'], rows.map((audit) => {
     const time = el('time', { datetime: audit.startedAt }, formatDate(audit.startedAt));
+    const validation = audit.source === 'validation';
     return [
       el('div', {},
-        el('a', { href: reportHref(audit.auditId) }, reportTitle(audit)),
+        el('a', { href: reportHref(audit.auditId) + (validation ? '#fix-validation' : '') }, reportTitle(audit)),
         el('small', { class: 'overview-compact-date muted' }, time.cloneNode(true)),
-        audit.source === 'schedule' && el('span', { class: 'overview-origin muted' }, 'Scheduled crawl')),
+        (validation || audit.source === 'schedule') && el('span', { class: 'overview-origin muted' }, validation ? 'Fix validation' : 'Scheduled crawl')),
       time,
       audit.pagesAudited,
-      el('strong', { class: 'overview-result' }, audit.overallScore == null ? '—' : `${audit.overallScore} / 100`),
+      el('strong', { class: 'overview-result' }, validation ? 'Scoped' : audit.overallScore == null ? '—' : `${audit.overallScore} / 100`),
     ];
   }), { label: 'Recent audit reports' });
 }
@@ -91,7 +92,9 @@ function runCard(host, run) {
   const href = running ? `/activity?${new URLSearchParams({ run: run.runId })}`
     : run.auditId ? reportHref(run.auditId) : `/activity?${new URLSearchParams({ run: run.runId })}`;
   const expired = run.status === 'complete' && !run.auditId && Date.now() - Date.parse(run.finishedAt) >= 15 * 60 * 1000;
-  const label = { running: run.source === 'schedule' ? 'Scheduled crawl running' : 'Audit running',
+  const label = run.source === 'validation' ? {
+    running: 'Validating fixes', complete: 'Validation complete', cancelled: 'Validation cancelled', error: 'Validation inconclusive',
+  }[run.status] : { running: run.source === 'schedule' ? 'Scheduled crawl running' : 'Audit running',
     complete: run.auditId ? 'Report saved' : expired ? 'Temporary report expired' : 'Temporary report ready',
     cancelled: 'Audit cancelled', error: 'Audit failed' }[run.status];
   const progress = run.activity || (run.pages?.completed ? `${run.pages.completed} pages checked` : 'Starting…');
@@ -164,8 +167,10 @@ export function renderHome(main) {
     if (!health.hasChildNodes()) health.append(el('p', { class: 'overview-feedback', role: 'status' }, 'Loading latest audit…'));
     try {
       const rows = await api('/api/audits?limit=6');
+      const audit = rows.find((row) => row.source !== 'validation')
+        ?? (rows.length ? (await api('/api/audits?limit=1&includeValidation=false'))[0] : null);
       if (request !== generation) return;
-      const identity = JSON.stringify(rows);
+      const identity = JSON.stringify([rows, audit]);
       if (identity === latest) return;
       latest = identity;
       if (!rows.length) {
@@ -173,7 +178,13 @@ export function renderHome(main) {
         reports.replaceChildren(emptyState('No saved audits yet', 'New reports appear here when you save an audit.'));
         return;
       }
-      const audit = rows[0];
+      const focus = reports.contains(document.activeElement) ? document.activeElement.getAttribute('href') : null;
+      reports.replaceChildren(renderTable(rows));
+      if (focus) [...reports.querySelectorAll('a')].find((item) => item.getAttribute('href') === focus)?.focus({ preventScroll: true });
+      if (!audit) {
+        health.replaceChildren(quickStart());
+        return;
+      }
       const trend = el('div', { class: 'health-plot' });
       health.replaceChildren(el('div', { class: 'health-current' },
         el('h2', {}, 'Latest saved audit'),
@@ -184,10 +195,6 @@ export function renderHome(main) {
         el('div', { class: 'row health-actions' },
           el('a', { class: 'button health-action', href: reportHref(audit.auditId) }, 'Open report', icon('arrow', 17)),
           (audit.failedCount > 0 || audit.warningCount > 0) && detailLink(reportHref(audit.auditId) + '#fix-queue', 'Review fixes'))), trend);
-      const focus = reports.contains(document.activeElement) ? document.activeElement.getAttribute('href') : null;
-      reports.replaceChildren(renderTable(rows));
-      if (focus) [...reports.querySelectorAll('a')].find((item) => item.getAttribute('href') === focus)?.focus({ preventScroll: true });
-
       try {
         const points = await api(domainTrendPath(audit.domain, 8));
         if (!trend.isConnected) return;

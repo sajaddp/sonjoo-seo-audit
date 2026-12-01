@@ -151,6 +151,13 @@ def main():
             raise RuntimeError(f"Unexpected authentication response: {unauthenticated!r}")
         print(f"Verified authentication and {check_routes(base, token)} HTTP routes.")
 
+        preview = request(base, "/api/extraction/preview", token=token, payload={
+            "rule": {"name": "Page heading", "method": "css", "expression": "main h1", "source": "original"},
+            "html": "<main><h1>Sample product</h1></main>",
+        })
+        if preview["status"] != "matched" or preview["values"] != ["Sample product"]:
+            raise RuntimeError(f"Unexpected extraction preview response: {preview!r}")
+
         started = request(
             base, "/api/runs", token=token,
             payload={"url": target, "save": False, "categories": ["core"]},

@@ -37,6 +37,24 @@ Sonjoo looks for a matching passage on the entry page, using rendered HTML if av
 
 ## Custom search and extraction
 
+### Save extraction rules in the dashboard
+
+Open **Sites**, choose a website under **Crawl profiles**, and create or edit a profile. Open **Custom extraction** and select **Add extraction rule**. Name the value you want to collect, choose a match method, and enter an expression.
+
+| Match method | Example | What it returns |
+| --- | --- | --- |
+| CSS selector | `main h1` | Text, a named attribute, or an HTML fragment from each matching element. |
+| XPath | `//main//time/@datetime` | The selected XPath value. Choose text, a named attribute, or an HTML fragment for element matches. |
+| Regular expression | `SKU: ([A-Z0-9-]+)` | A match in the source HTML. Set capture group to `1` for the SKU or `0` for the entire match. |
+
+Use **Advanced options** to choose original or rendered HTML, change the output, or keep multiple matches. Rendered rules need a successful Chromium capture. Open **Test rule**, paste a sample of the chosen HTML source, and select **Run test**. Sonjoo evaluates the sample locally and shows the values as text. It makes no website request and does not save the sample.
+
+Save the profile and select it for an audit. Site defaults and schedules use the same profile settings. Saved reports keep the rules and results from their original audit. In a crawl report, enable **Custom extraction** under **Crawl** → **Columns**, or open a URL’s extraction details. CSV and Excel inventory downloads include recorded values for the current selection. The JSON report includes extraction results. A missing value means the rule ran without a match. Unavailable source data, invalid rules, execution failures, and output limits are reported separately.
+
+A profile supports up to 16 extraction rules. The sample and each HTML source are limited to 2 MiB for advanced extraction. The inventory, URL details and their exports retain up to 20 matches per rule and URL. Each value is limited to 2 KiB, each rule and URL to 4 KiB, and the audit to 16 MiB of extraction values in those views. XPath uses [XPath 1.0](https://www.w3.org/TR/1999/REC-xpath-19991116/). Regular expressions use ECMAScript syntax.
+
+### Configure extraction and search in the CLI
+
 Use a [CLI project configuration](../../cli/configuration/) to look for a release notice, detect unwanted text, or collect values specific to your site. Add entries to `sonjoo.toml` and adapt the selectors, scope and URL to a site you are authorized to audit. Validate the file, then run the audit with JSON output.
 
 ~~~toml
@@ -52,6 +70,13 @@ scope = "/docs/"
 name = "Documentation headings"
 selector = "main h2"
 multiple = true
+
+[[custom.extract]]
+name = "Product SKU"
+method = "regex"
+expression = 'SKU: ([A-Z0-9-]+)'
+group = 1
+source = "original"
 ~~~
 
 ~~~sh
@@ -61,7 +86,7 @@ sonjoo audit 'https://example.com/docs/' --config ./sonjoo.toml \
 ~~~
 
 - **Search** text, raw HTML, head HTML, body HTML, or text inside matching CSS elements. Use a literal or ECMAScript regular expression and require presence or absence. A selector-only search checks for an element. Scope searches by a path prefix, or by a regular expression when using regex matching. Set `severity` to `warn` or `fail` and `fail_ci = true` if failures should affect a [CI gate](../../guides/ci-gates/).
-- **Extract** the text of selected elements or a named `attribute`. Return the first match by default or set `multiple = true` to collect all matches. The report groups nonempty values by URL.
-- **Read results** in `extras.custom`. Search results include checked, failing, and stopped counts, with up to 50 sample URLs in each failing or stopped list. Regex execution is bounded. Custom searches do not change built-in rule scores and custom extraction does not add crawl targets.
+- **Extract** with `method`, `expression` and optional `source`. For CSS or XPath element matches, `output` accepts `text`, `attribute` or `html`. Set `attribute` for a named attribute. The original `selector` and `attribute` configuration still works. The first matching value is returned by default. Use `multiple = true` to retain more matches within the result limits.
+- **Read results** in the JSON report and in the dashboard. Search results in `extras.custom` include checked, failing, and stopped counts, with up to 50 sample URLs in each failing or stopped list. Custom checks do not change built-in rule scores or add crawl targets.
 
-Custom selectors run against fetched page HTML. They accept CSS selectors and selected extensions, including `:contains()`, `:icontains()`, positional filters such as `:eq()` and `:first`, and `[attr!=value]`. For content inserted only after JavaScript runs, use the [rendering diagnostics](../accessibility-performance-rendering/). Project custom checks use CLI or library configuration rather than a dashboard input. Review extracted data before sharing an export.
+CSS accepts selected legacy extensions, including `:contains()`, `:icontains()`, positional filters such as `:eq()` and `:first`, and `[attr!=value]`. For content inserted after JavaScript runs, use rendered HTML with [Chromium rendering](../accessibility-performance-rendering/). Review extracted data before sharing an export.

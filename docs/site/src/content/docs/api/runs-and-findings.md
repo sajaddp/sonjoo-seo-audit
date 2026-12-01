@@ -22,6 +22,36 @@ Crawl views aggregate results by rule and include a bounded `samplePages` array.
 
 Check `result.completionState`, `result.coverage`, and `result.ruleCoverage` before drawing conclusions. A complete run can contain partial measurement, warnings, or failed rules. If saving fails, the run can complete with a retained report and a `save-failed` status in `state.error.code`. The result view provides its own measurement coverage.
 
+## Query the page inventory
+
+Use `GET /api/audits/:id/crawl` for saved reports or `GET /api/runs/:runId/crawl` for retained results. Rows include URL, status and indexability alongside captured evidence such as title, meta description, headings, link counts and available lab timings. Read a single URL and its links with the `url` parameter.
+
+Use `q` for a case-insensitive substring search across URL, title, meta description, first H1, canonical, and final URL. Combine search with `statusClass`, `canonicalState`, `measurement`, `titleState`, `descriptionState`, `h1State`, `contentType`, `maxDepth`, `minInlinks`, or the existing [crawl filters](../reference/#routes). `statusClass` uses the initial HTTP response. Metadata state filters accept `present`, `missing`, and `unmeasured`. New row fields may be null or absent when the evidence is unavailable. The robots column reports observed unscoped and Googlebot-scoped directives.
+
+For example, `?q=products&statusClass=2xx&titleState=missing&sort=url&order=asc&limit=50&offset=0` finds successful product URLs whose titles were checked and missing. `sort` uses a row field and `order` accepts `asc` or `desc`. Unavailable sort values come last, with the URL breaking ties. `limit` defaults to 25 and accepts up to 200 rows per request. Use `export=inventory` with the same search, filters, and sort to download the whole matching set as CSV.
+
+## Explore site architecture
+
+Use `GET /api/audits/:id/crawl?view=architecture` for a saved crawl or `GET /api/runs/:runId/crawl?view=architecture` for a retained one. The response provides scope and coverage, structural counts, folder and depth groups, and a bounded set of URL nodes and recorded directed edges.
+
+Use `q`, `group`, `depth`, `statusClass`, `indexability` and `issue` to narrow the inventory. The `issue` values are `broken`, `orphan`, `unmeasured`, `deep` and `weak`. `deep` selects recorded depths of four or greater. `weak` uses the audit’s recorded lowest indexable link scores. Use `limit` and `offset` to page through matches. The default node limit is 36 and the maximum is 80. Pass `focus` with an exact inventory URL to get its recorded neighborhood, which can include URLs outside the current filters. Edge counts and coverage are reported separately from the visible nodes.
+
+An edge’s `broken` field uses a recorded page response or a recorded check of that specific link. `brokenLinkStatus`, when present, reports the latter separately. A broken link can point to a destination whose page measurements are still unavailable.
+
+## Inspect one URL
+
+Add `url=<encoded inventory URL>&view=detail` to a saved or retained crawl route to read the inventory row together with captured evidence, page findings, and internal link views. Findings are associated with the exact URL recorded in the audit. Evidence sections identify readings that were measured, unavailable, or left unmeasured. The explorer uses stored observations and never starts a crawl or browser capture.
+
+The response contains `row`, `evidence`, `findings`, `inlinks`, and `outlinks`. `evidence` can be `null` for older or unmeasured rows. When a redirect supplied the destination document, `evidence.documentSourceUrl` points to the request that captured it. Sections report their `state`, `total`, and page of `items`. Findings are ordered by failures, warnings, and advisories.
+
+Use `section=findings`, `section=inlinks`, or `section=outlinks` with `offset` and `limit` to page through one section. The default is 25 rows and the maximum is 100. Request `url` by itself for the original row and links response.
+
+## Validate a fix
+
+Use `GET /api/audits/:id/validation?ruleId=core-title-present` to preview a recheck against a saved audit. Supply `url` to choose one exact recorded URL, with or without a rule ID. The preview includes `scope`, `ruleIds`, `urlCount`, a bounded URL preview, and any coverage limitation known before the recheck. With neither selector, the route returns recent saved validations for that original audit.
+
+Send `POST /api/audits/:id/validation` with a JSON object containing `ruleId`, `url`, or both. The response is the standard accepted run. Poll its `runId` as for any audit. The original audit is preserved. A completed validation report carries `result.extras.fixValidation`, including `baselineAuditId`, `plan`, and `outcome`. The outcome includes status counts and a bounded set of before-and-after observations. When the run cannot collect usable evidence, its state reports an inconclusive validation and the underlying audit error. Reports without exact per-page evidence and MCP reports without retained network policy require a fresh dashboard baseline.
+
 ## Retain, export, and compare
 
 API audits save by default. Use `save: false` for a temporary result. The current or most recent result can be retrieved for up to 15 minutes or until another run starts. Use the saved audit ID when an integration needs a durable result.

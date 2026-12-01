@@ -259,7 +259,10 @@ fn summary(result: &Value, audit_id: &Value) -> Value {
             v[key] = x.clone();
         }
     }
-    if result["coverage"]["attempted"].as_u64().unwrap_or(0) > 0 {
+    let result_coverage = &result["coverage"];
+    if result_coverage["attempted"].as_u64().unwrap_or(0) > 0
+        || result_coverage["discovery"].is_object()
+    {
         let mut coverage = json!({});
         for key in [
             "measured",
@@ -268,7 +271,10 @@ fn summary(result: &Value, audit_id: &Value) -> Value {
             "failed",
             "notFetched",
         ] {
-            coverage[key] = result["coverage"].get(key).cloned().unwrap_or(json!(0));
+            coverage[key] = result_coverage.get(key).cloned().unwrap_or(json!(0));
+        }
+        if let Some(discovery) = reports::agent::discovery_coverage(&result_coverage["discovery"]) {
+            coverage["discovery"] = discovery;
         }
         v["coverage"] = coverage;
     }
@@ -519,6 +525,13 @@ impl Service {
                 if args["render"] == true && !self.options.allow_private {
                     return Ok(fail("render-unavailable","Browser renders are not available over MCP unless the server allows private destinations.",Some("Audit without render, or re-register the server with `sonjoo mcp --allow-private`.")));
                 }
+                if args["discoverSitemaps"] == true && args["crawl"] != true {
+                    return Ok(fail(
+                        "usage",
+                        "discoverSitemaps requires a crawl.",
+                        Some("Pass crawl: true to discover URLs from XML sitemaps."),
+                    ));
+                }
                 let cats = args["categories"]
                     .as_array()
                     .map(|a| {
@@ -658,6 +671,7 @@ impl Service {
                 let opts = AuditOptions {
                     url: url.to_string(),
                     crawl: args["crawl"] == true,
+                    discover_sitemaps: args["discoverSitemaps"].as_bool(),
                     max_pages,
                     categories: cats,
                     measure_cwv: args["render"] == true,
@@ -991,6 +1005,18 @@ mod tests {
         assert_eq!(tools().as_array().unwrap().len(), 10);
         assert!(validate_args("audit_url", &json!({"url":"https://example.com"})).is_ok());
         assert!(validate_args("audit_url", &json!({"url":2})).is_err());
+        for enabled in [true, false] {
+            assert!(validate_args(
+                "audit_url",
+                &json!({"url":"https://example.com","crawl":true,"discoverSitemaps":enabled}),
+            )
+            .is_ok());
+        }
+        assert!(validate_args(
+            "audit_url",
+            &json!({"url":"https://example.com","crawl":true,"discoverSitemaps":"true"}),
+        )
+        .is_err());
         assert!(validate_args(
             "audit_url",
             &json!({"url":"https://example.com","maxpages":1})
@@ -1022,6 +1048,19 @@ mod tests {
         let (pages, duration, warning) = audit_limits(&json!({"maxPages":1001}), &config);
         assert_eq!((pages, duration), (1000, 12));
         assert!(warning.is_some());
+    }
+
+    #[test]
+    fn legacy_summary_reports_only_numeric_discovery_counts() {
+        let result = json!({"coverage":{"discovery":{
+            "eligible":2,"measured":1,"unmeasured":1,
+            "bySource":{"javascript":{"eligible":1,"measured":1,"unmeasured":0},"sitemap":{"eligible":1,"measured":0,"unmeasured":1,"urls":["https://example.test/unmeasured"]}}
+        }}});
+        assert_eq!(
+            summary(&result, &Value::Null)["coverage"]["discovery"],
+            json!({"eligible":2,"measured":1,"unmeasured":1,
+                "bySource":{"javascript":{"eligible":1,"measured":1,"unmeasured":0},"sitemap":{"eligible":1,"measured":0,"unmeasured":1}}})
+        );
     }
 
     #[test]

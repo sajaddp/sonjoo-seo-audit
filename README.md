@@ -31,6 +31,8 @@ sonjoo audit https://example.com/ --no-save --fail-under 0 --format json --outpu
 
 For regression checks, add `--crawl --max-pages 10 --max-duration 120` and set `--fail-under` and `--min-coverage` for your project. A failed gate exits with code 1 and can still produce a valid report. [CI gates](https://sajaddehshiri.ir/sonjoo-seo-audit/guides/ci-gates/) · [Exit codes](https://sajaddehshiri.ir/sonjoo-seo-audit/cli/exit-codes/)
 
+For a website crawl, select **Discover URLs from XML sitemaps** or pass `--discover-sitemaps` to include URLs listed in the site's sitemaps. Enable **Render with Chromium** or pass `--render` to discover links present after JavaScript runs. Crawl Explorer shows the sources and coverage for eligible URLs. [Website crawling](https://sajaddehshiri.ir/sonjoo-seo-audit/features/crawling/)
+
 For scripts, run `sonjoo serve --no-open --port 7360` and follow the [authenticated local HTTP API quickstart](https://sajaddehshiri.ir/sonjoo-seo-audit/api/quickstart/). [CLI commands](https://sajaddehshiri.ir/sonjoo-seo-audit/cli/commands/) · [Rust library](https://sajaddehshiri.ir/sonjoo-seo-audit/rust/embedding/)
 
 ## Use audit reports with an AI assistant

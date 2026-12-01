@@ -19,8 +19,9 @@ Path parameters begin with `:`. Substitute a URL-encoded value when making a req
 | `GET` | `/api/runs/:runId` | Read the state of the current or most recent run. |
 | `GET` | `/api/runs/:runId/result` | Read the retained run's `result` and audit metadata. |
 | `GET` | `/api/runs/:runId/rules/:ruleId/pages` | Page through per-URL evidence for one rule on a retained run. |
-| `GET` | `/api/runs/:runId/export` | Download the retained report. Accepts `format=html\|markdown\|json\|llm`. |
-| `GET` | `/api/runs/:runId/crawl` | Browse a retained crawl's URLs or export CSV. |
+| `GET` | `/api/runs/:runId/export` | Download a retained report or an individual issue. |
+| `POST` | `/api/runs/:runId/export` | Download a branded PDF for a retained report. |
+| `GET` | `/api/runs/:runId/crawl` | Browse a retained crawl's URLs or export its inventory. |
 | `POST` | `/api/runs/:runId/save` | Save a retained result that is still unsaved and return its `auditId`. |
 | `GET` | `/api/events` | Stream progress via server-sent events. |
 | `GET` | `/api/audits` | List saved audits, newest first. Supports `domain`, `status`, `limit`, and `offset`. |
@@ -28,20 +29,42 @@ Path parameters begin with `:`. Substitute a URL-encoded value when making a req
 | `DELETE` | `/api/audits/:id` | Delete a saved audit and its stored report. Returns `204`. |
 | `POST` | `/api/database/clear` | Clear all saved audits, comparisons, crawl schedules, and the retained report. Send `{"confirm":true}` as JSON. Returns `204` on success or `409` while an audit is running. |
 | `GET` | `/api/audits/:id/rules/:ruleId/pages` | Page through per-URL evidence for one rule on a saved audit. |
-| `GET` | `/api/audits/:id/export` | Download the saved report. Accepts `format=html\|markdown\|json\|llm`. |
-| `GET` | `/api/audits/:id/crawl` | Browse a saved crawl's URLs, export CSV, or compare saved crawls. |
+| `GET` | `/api/audits/:id/export` | Download a saved report or an individual issue. |
+| `POST` | `/api/audits/:id/export` | Download a branded PDF for a saved report. |
+| `GET` | `/api/audits/:id/crawl` | Browse or export a saved crawl's URLs, or compare saved crawls. |
+| `GET` | `/api/audits/:id/validation` | Preview a scoped fix recheck or list recent validations for the original audit. |
+| `POST` | `/api/audits/:id/validation` | Start a fix validation with a recorded `ruleId`, `url`, or both. |
 | `GET` | `/api/audits/:id/compare` | Compare reports. Use `against=<auditId>` to choose the baseline. |
 | `GET` | `/api/domains` | List audited domains with current scores and recent movement. |
 | `GET` | `/api/domains/:domain/trend` | Read the domain's score history in chronological order. |
+| `GET` | `/api/profiles` | List named crawl profiles. Use `url` to select one exact website origin. |
+| `POST` | `/api/profiles` | Create a named crawl profile. |
+| `GET` | `/api/profiles/:id` | Read a saved crawl profile. |
+| `PATCH` | `/api/profiles/:id` | Update a saved crawl profile. |
+| `DELETE` | `/api/profiles/:id` | Remove a saved crawl profile. |
+| `POST` | `/api/extraction/preview` | Test one extraction rule against supplied sample HTML. |
 | `GET` | `/api/schedules` | List local crawl schedules and recent outcomes. |
 | `POST` | `/api/schedules` | Schedule from a saved completed website report. Send `auditId` and `intervalHours` of `24` or `168`. Returns `201` with `{ "created": true }`. |
-| `PATCH` | `/api/schedules/:scheduleId` | Send `enabled`, `intervalHours` of `24` or `168`, or both. |
+| `PATCH` | `/api/schedules/:scheduleId` | Update `enabled`, `intervalHours` or the crawl profile binding. |
 
 The rule-pages routes return `total` and `pages`. Their pagination defaults to `limit=100` and `offset=0`. Use `status=issues` for failing or warning evidence excluding advisory rows. Other `status` values leave the results unfiltered, and HTTP rule-pages routes do not use a `url` parameter. For an exact URL filter on per-rule evidence, use [MCP `get_rule_pages`](../../features/mcp-agent-skills/#mcp-tool-capabilities).
 
-Crawl inventory routes default to `limit=25` and `offset=0`. Filter rows with `status`, `indexability`, `canonical`, `path`, `source` or `orphans=true`. Use `url` for a single URL and its links, or set `export` to `urls` or `broken-inlinks` to download the filtered rows as CSV. A saved crawl can be compared using `against=<auditId>` on its crawl route. Comparison requires inventory for both IDs.
+Crawl inventory routes default to `limit=25` and `offset=0`. Filter rows with `status`, `indexability`, `canonical`, `path`, `source` or `orphans=true`. Additional filters include `statusClass`, `canonicalState`, `measurement`, `titleState`, `descriptionState`, `h1State`, `contentType`, `maxDepth` and `minInlinks`. Use `q` to search, `sort` and `order` to change the order, or `url` to read one URL and its links. Add `view=detail` to its request for captured evidence and paginated findings and links. Set `export` to `inventory`, `urls` or `broken-inlinks` for a CSV download. Compare saved crawls with `against=<auditId>`. [Inventory query examples](../runs-and-findings/#query-the-page-inventory) · [URL detail options](../runs-and-findings/#inspect-one-url)
+
+Use `source=sitemap` for sitemap discoveries and `source=javascript` for links made crawlable by rendering. `coverage.discovery` reports eligible, measured, and unmeasured URL counts overall and by discovery source. A URL may appear in multiple source counts.
+
+Add `view=architecture` to get a bounded view of the recorded internal link graph, including folder and depth groups, structural issue counts, and the incoming and outgoing links of an optional focused URL. [Architecture queries](../runs-and-findings/#explore-site-architecture)
 
 The saved-audit list defaults to `limit=50` and `offset=0`. The audit list, crawl inventory and rule-pages routes accept limit values from 1–200 and offsets from 0–1,000,000. The domain trend route returns the most recent scores in chronological order and accepts `limit` from 1–100, with a default of 10. For report shapes and retained results, see [runs and findings](../runs-and-findings/).
+
+## Professional downloads
+
+- Use `GET /api/audits/:id/export?format=xlsx` or `format=pdf` for the whole report. For a retained report use `/api/runs/:runId/export` with the same query. The existing `html`, `markdown`, `json` and `llm` exports remain available.
+- Add `&ruleId=core-title-present` to an XLSX or PDF export to download an individual issue. The export contains the recorded affected URLs, observations and suggested fixes. When an older report retains only samples, the export labels that limitation.
+- Use `GET /api/audits/:id/crawl?export=inventory&format=xlsx&statusClass=2xx`, or the retained crawl route, to export the current selection. The same filters, search and sort apply to all matching rows regardless of pagination. Use `format=pdf` for a printable inventory with the primary page columns.
+- Send `POST` to the report export route with `format=pdf` and an `application/json` body for optional report branding. `agency` and `client` are plain text names of up to 100 characters. `logo` is a base64-encoded static PNG of up to 256 KiB and 2048 × 2048 pixels. The body applies to this download only.
+
+Downloads use recorded data and are generated locally. PDFs require supported local Chromium. The server returns `503` if Chromium is unavailable and `429` if two professional downloads are already active or another PDF is being rendered. The new formats omit private configuration and redact recognized secrets in recorded evidence. Use the existing JSON export for raw analysis inside a trusted environment. [Dashboard reporting formats](../../features/dashboard-reports/#choose-a-report-format)
 
 ## Start request options
 
@@ -52,20 +75,49 @@ Send a JSON object of up to 2 MiB using `Content-Type: application/json`. The si
 | `url` | Absolute HTTP(S) URL without credentials, up to 2,048 bytes. Required unless using `urlList`. |
 | `urlList`, `listFormat` | Up to 1,000 input rows of URL list text with `listFormat: "text"` by default or `"csv"`. Each seed must be an absolute HTTP(S) URL without credentials and at most 2,048 bytes. List mode enables crawl and uses the valid, distinct seeds as its page budget. |
 | `crawl` | Browse linked pages. Defaults to `false`. |
+| `discoverSitemaps` | Add eligible URLs from XML sitemaps. Defaults to `false` and requires a website crawl to enable. |
 | `maxPages` | Crawl page budget. Integer `1–1000`, default `10`. |
 | `concurrency` | Parallel crawl fetch limit. Integer `1–20`, default `3`. |
 | `timeout` | Request timeout in milliseconds. Integer `1000–120000`, default `30000`. |
 | `maxDuration` | Optional crawl collection budget in seconds. Integer `10–3600`. Report processing can continue after collection stops. |
 | `categories` | Array of category IDs. Omitting it or supplying an empty array selects all categories. |
 | `question` | Optional question of 1–500 characters for matching a passage on the entry page. |
-| `measureCwv` | Enable supported browser rendering and lab measurements. If omitted, a `true` value for `mobile` or `simulateInteraction` enables it automatically. Explicit `false` disables browser capture. |
+| `measureCwv` | Enable supported browser rendering and lab measurements. A website crawl also follows eligible links found through rendering. If omitted, a `true` value for `mobile` or `simulateInteraction` enables it automatically. Explicit `false` disables browser capture. |
 | `mobile`, `simulateInteraction` | Mobile emulation and simulated interaction for rendered single-page audits. Each defaults to `false`. Crawl mode clears both flags. |
 | `save` | Save the report in history. Defaults to `true`. |
 | `staging` | Mark the run as a staging audit. Defaults to `false`. |
 | `refresh` | Request refresh where supported. Defaults to `false`. |
 | `ignoreCrawlDelay` | Ignore a declared crawl delay. Defaults to `false`. |
 
-The HTTP server uses the engine's default project configuration and the options sent in the request. The limits here apply to HTTP and can differ from the CLI limits. See [the API quickstart](../quickstart/) for runnable examples.
+Request values override the selected site profile. A profile overrides the engine's application defaults for the local workspace. The limits here apply to HTTP and can differ from the CLI limits. See [the API quickstart](../quickstart/) for runnable examples.
+
+## Crawl profile requests
+
+Create a profile with `url` and `name`. Set `isDefault: true` to use it automatically for the same website origin. Put crawl settings such as `crawl`, `maxPages`, `concurrency`, `timeout`, `measureCwv`, and `categories` in `options`. Store a plain-text same-origin URL list in `options.urlList`. Put supported crawl filters and request settings in `config.crawler`, rule selection in `config.rules`, rule-specific settings in `config.rule_options`, and external-link settings in `config.external_links`. Setting a new default replaces the previous default for that origin. With PATCH, omitted fields are preserved, and a supplied `options` or `config` replaces its previous object.
+
+Store extraction definitions in `config.custom.extract`. Definitions use the same fields as [project configuration](../../features/ai-search-extraction/#configure-extraction-and-search-in-the-cli). Profiles evaluate the original `selector` format as a bounded CSS rule, using the same evaluator as preview. An explicit empty array clears inherited extraction rules.
+
+In `POST /api/runs`, set a top-level `profileId` to select a named profile, or `useSiteProfile: false` to opt out. Without either field, the server uses the default matching the target origin. One-off configuration goes in top-level `config`, and run options may be flat or nested under `options`. A `sourceAuditId` selects the immutable options and configuration from a saved audit of the same website. Saved dashboard reports expose these values as `audit.run.effectiveOptions` and `audit.run.effectiveConfig`.
+
+Schedule create and update requests accept `profileMode: "default"`, `"named"` or `"frozen"`. Supply `profileId` in named mode. Linked profiles resolve on each due run. Frozen schedules reuse captured settings from their source report. [Crawl profiles and scheduling guide](../../features/history-scheduling/#save-crawl-profiles-for-a-site)
+
+## Extraction preview
+
+Send a JSON body with `rule` and `html`. The latter contains a sample of the rule’s selected HTML source. The preview runs locally, without fetching or rendering a URL.
+
+```json
+{
+  "rule": {
+    "name": "Page heading",
+    "method": "css",
+    "expression": "main h1",
+    "source": "original"
+  },
+  "html": "<main><h1>Sample product</h1></main>"
+}
+```
+
+The result includes the rule name, source, status, and recorded values. Status is `matched`, `missing`, `invalid`, `failed`, or `unavailable`. A result may include a diagnostic message or a truncation flag.
 
 ## Errors
 

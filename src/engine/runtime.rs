@@ -148,7 +148,7 @@ pub fn collect_pages_with_journal(
     }
     if opts.crawl {
         progress(
-            json!({"phase":"crawling","pages":{"completed":0,"total":opts.max_pages,"currentUrl":opts.url}}),
+            json!({"phase":"crawling","activity":null,"pages":{"completed":0,"total":opts.max_pages,"currentUrl":opts.url}}),
         );
         let filter = crate::url_filter::UrlFilterOptions::from_crawler_config(&config["crawler"]);
         let options = crate::crawler::CrawlOptions {
@@ -188,6 +188,7 @@ pub fn collect_pages_with_journal(
                 .unwrap_or(crate::AUDIT_USER_AGENT)
                 .into(),
             collect_sitemap: true,
+            discover_sitemaps: opts.sitemap_discovery_enabled(config),
             seed_urls: opts.seed_urls.clone(),
         };
         let browser_options = browser_options(opts, config);
@@ -240,7 +241,10 @@ pub fn collect_pages_with_journal(
             .map(Vec::len)
             .unwrap_or(0);
         let blocked = records.iter().filter(|row| row["blocked"] == true).count();
-        let report = json!({"rateLimitedPages":outcome.report["rateLimitedPages"].as_array().map(Vec::len).unwrap_or(0),"rateLimitedHosts":outcome.report["rateLimitedHosts"],"notFetched":not_fetched+blocked,"abandonedHosts":outcome.report["abandonedHosts"],"stoppedByDeadline":outcome.report["stoppedByDeadline"],"crawlDelayApplied":outcome.report["crawlDelay"]});
+        let mut report = json!({"rateLimitedPages":outcome.report["rateLimitedPages"].as_array().map(Vec::len).unwrap_or(0),"rateLimitedHosts":outcome.report["rateLimitedHosts"],"notFetched":not_fetched+blocked,"abandonedHosts":outcome.report["abandonedHosts"],"stoppedByDeadline":outcome.report["stoppedByDeadline"],"crawlDelayApplied":outcome.report["crawlDelay"]});
+        if let Some(discovery) = outcome.report.get("discovery") {
+            report["discovery"] = discovery.clone();
+        }
         return Ok(Collected {
             pages: outcome.pages,
             attempted: records.len() + not_fetched,
@@ -250,7 +254,9 @@ pub fn collect_pages_with_journal(
             crawl_snapshot: Some(outcome.snapshot),
         });
     }
-    progress(json!({"phase":"auditing","pages":{"completed":0,"total":1,"currentUrl":opts.url}}));
+    progress(
+        json!({"phase":"auditing","activity":"Fetching the entry page…","pages":{"completed":0,"total":1,"currentUrl":opts.url}}),
+    );
     let mut page = fetcher.fetch(url.as_str())?;
     if matches!(page.status, 429 | 503) {
         let requested = crate::context::parse_retry_after(
@@ -272,10 +278,12 @@ pub fn collect_pages_with_journal(
     validate_entry(&context)?;
     context.now = Some(started_at);
     context.collect_tls = true;
+    progress(json!({"activity":"Checking robots.txt…"}));
     let robots = context.fetch_url(url.join("/robots.txt")?.as_str()).ok();
     context.robots_response_status = robots.as_ref().map(|page| page.status);
     context.robots_txt = robots.filter(|p| p.status == 200).map(|p| p.html);
     aborted(&cancel)?;
+    progress(json!({"activity":"Checking sitemap…"}));
     let sitemap = crate::sitemap::fetch_sitemap(
         &context.fetcher,
         url.as_str(),
@@ -558,6 +566,8 @@ fn analyze_contexts_with_rows(
         }
     }
     let mut site = Vec::with_capacity(pages.len().max(page_records.len()));
+    let rendered_discovery = crawl_report["discovery"]["javascript"]["enabled"] == true;
+    let sitemap_discovery = crawl_report["discovery"]["sitemap"]["enabled"] == true;
     for page in &pages {
         let record = records_by_url.get(page.url.as_str());
         let mut sources = record
@@ -570,9 +580,16 @@ fn analyze_contexts_with_rows(
         if sitemap_targets.contains(page.url.as_str()) && !sources.iter().any(|v| v == "sitemap") {
             sources.push(json!("sitemap"));
         }
-        site.push(json!({"url":page.url.as_str(),"title":page.document_title().unwrap_or_default(),"html":page.html,
+        let mut row = json!({"url":page.url.as_str(),"title":page.document_title().unwrap_or_default(),"html":page.html,
             "statusCode":page.status,"headers":page.headers,"redirectChain":page.redirect_chain,"discoverySources":sources,
-            "depth":record.and_then(|row| row["depth"].as_u64()).unwrap_or(0)}));
+            "depth":record.and_then(|row| row["depth"].as_u64()).unwrap_or(0)});
+        if rendered_discovery {
+            row["crawlLinks"] = json!(page.crawl_discovery_anchors().collect::<Vec<_>>());
+        }
+        if site.is_empty() && sitemap_discovery {
+            row["sitemapDiscovery"] = json!(true);
+        }
+        site.push(row);
     }
     for record in &page_records {
         if observed.insert(record["url"].as_str()) {
@@ -602,13 +619,24 @@ fn analyze_contexts_with_rows(
     let rules_override = &config["rules"]["override"];
     let mut rule_coverage = RuleCoverage::new(definitions.len(), Some(active_ids.len()));
     let mut custom = crate::custom::CustomRunner::new(&config["custom"])?;
+    let mut extracted = HashMap::new();
+    let mut last_category_update = None;
     for (i, page) in pages.iter().enumerate() {
         aborted(&cancel)?;
         progress(
-            json!({"activity":null,"pages":{"completed":i,"total":pages.len(),"currentUrl":page.url.as_str()}}),
+            json!({"activity":null,"lastCheckedCategory":null,"pages":{"completed":i,"total":pages.len(),"currentUrl":page.url.as_str()}}),
         );
-        let rows = run_rules(page, opts, &active_rules, cli_progress, &mut progress)?;
-        custom.run_page(page);
+        let rows = run_rules(
+            page,
+            opts,
+            &active_rules,
+            cli_progress,
+            &mut last_category_update,
+            &mut progress,
+        )?;
+        if let Some(fields) = custom.run_page_with_extractions(page) {
+            extracted.insert(page.url.as_str(), fields);
+        }
         let recent = rows
             .iter()
             .rev()
@@ -641,6 +669,7 @@ fn analyze_contexts_with_rows(
             json!({"phase":"auditing","pages":{"completed":i+1,"total":pages.len(),"currentUrl":page.url.as_str()},"categories":values,"recentRules":recent,"activity":null,"lastPageAt":now()}),
         );
     }
+    progress(json!({"activity":"Preparing the report…","lastCheckedCategory":null}));
     if let Some(rule) = active_rules.iter().find(|rule| rule.id == "redirect-loop") {
         for record in page_records
             .iter()
@@ -684,7 +713,23 @@ fn analyze_contexts_with_rows(
     };
     let mut result = json!({"schemaVersion":4,"url":opts.url,"overallScore":if weights>0.{(sum/weights).round()as u64}else{0},"categoryResults":null,"timestamp":now(),"crawledPages":if opts.crawl&&!list_mode&&!page_records.is_empty(){page_records.len()}else{pages.len()},"run":opts.profile(),"coverage":{"pages":covered,"detail":"per-page"},"completionState":if failures>0{"completed-with-gaps"}else{"completed"}});
     result["categoryResults"] = Value::Array(results);
+    if let Some(complete) = pages.iter().find_map(|page| {
+        page.sitemap_inventory
+            .as_deref()?
+            .get("complete")?
+            .as_bool()
+    }) {
+        result["coverage"]["sitemapComplete"] = json!(complete);
+    }
     if opts.crawl {
+        let discovery = crawl_report.get("discovery");
+        result["run"]["discoverSitemaps"] = json!(discovery
+            .and_then(|coverage| coverage["sitemap"]["enabled"].as_bool())
+            .unwrap_or(false));
+        if let Some(discovery) = discovery {
+            result["run"]["discoverJavascript"] = discovery["javascript"]["enabled"].clone();
+            result["coverage"]["discovery"] = discovery.clone();
+        }
         let extras = if stored_analysis {
             json!({})
         } else {
@@ -708,7 +753,7 @@ fn analyze_contexts_with_rows(
         result["coverage"]["notFetched"] = json!(not_fetched);
         result["coverage"]["rateLimited"] = json!(rate_limited);
         if let Some(snapshot) = crawl_snapshot.as_ref() {
-            result["extras"]["crawlIndex"] = crate::explorer::capture(
+            let mut inventory = crate::explorer::capture(
                 opts,
                 &pages,
                 &excluded_pages,
@@ -716,6 +761,31 @@ fn analyze_contexts_with_rows(
                 snapshot,
                 &result["coverage"],
             );
+            if let Some(unavailable) = custom.unavailable_extractions() {
+                let mut aliases = HashMap::new();
+                if let Some(details) = inventory["details"].as_object() {
+                    for (url, detail) in details {
+                        if extracted.contains_key(url.as_str()) {
+                            continue;
+                        }
+                        if let Some(fields) = detail["documentSourceUrl"]
+                            .as_str()
+                            .and_then(|source| extracted.get(source))
+                        {
+                            aliases.insert(url.clone(), custom.copy_extractions(fields));
+                        }
+                    }
+                }
+                if let Some(rows) = inventory["rows"].as_array_mut() {
+                    for row in rows {
+                        let fields = row["url"]
+                            .as_str()
+                            .and_then(|url| extracted.remove(url).or_else(|| aliases.remove(url)));
+                        row["customExtraction"] = fields.unwrap_or_else(|| unavailable.clone());
+                    }
+                }
+            }
+            result["extras"]["crawlIndex"] = inventory;
         }
         let filters = pages.first().map(|p| &p.url_filter_options);
         if let Some(filters) = filters {
@@ -723,6 +793,11 @@ fn analyze_contexts_with_rows(
         }
     } else {
         result["page"] = snapshot(&pages[0]);
+        result["page"]["responseStatus"] = json!(pages[0].status);
+        result["page"]["documentUrl"] = json!(pages[0].document_url());
+        if let Some(fields) = extracted.remove(pages[0].url.as_str()) {
+            result["page"]["customExtraction"] = fields;
+        }
         result.as_object_mut().unwrap().remove("completionState");
     }
     if let Some(external) = external_report {

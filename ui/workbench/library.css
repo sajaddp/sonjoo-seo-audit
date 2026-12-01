@@ -154,6 +154,48 @@
 .lib-form-actions { margin-block-start: 12px; }
 .lib-form-notice { margin: 0; padding: 8px 22px; font-size: .875rem; }
 .lib-new-schedule-form .lib-form-notice { padding: 8px 0 0; }
+.profile-site-picker .profile-field { flex: 1 1 20rem; max-width: 32rem; }
+.profile-site-picker button { align-self: end; }
+.profile-content, .profile-panel > .profile-status { padding: 14px 22px; }
+.profile-panel > .profile-status { padding-block: 9px 0; }
+.profile-status:empty, .profile-error:empty { display: none; }
+.profile-error { color: var(--danger); }
+.profile-list-head, .profile-list-row { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px 20px; }
+.profile-list-head { margin-block-end: 10px; }
+.profile-list-head h3, .profile-editor h3 { margin: 0; overflow-wrap: anywhere; }
+.profile-list { list-style: none; margin: 0; padding: 0; }
+.profile-list-row { border-block-start: 1px solid var(--line); padding-block: 11px; }
+.profile-list-row strong { overflow-wrap: anywhere; }
+.profile-list-row p { margin: 3px 0 0; font-size: .85rem; }
+.profile-default { margin-inline-start: 8px; }
+.profile-editor, .profile-section { display: grid; min-width: 0; gap: 13px; }
+.profile-editor .run-disclosure > summary { min-height: 44px; }
+.profile-grid, .profile-category-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 16px; }
+.profile-field { min-width: 0; }
+.profile-field :is(input, select, textarea) { width: 100%; }
+.profile-field textarea { resize: vertical; }
+.profile-extraction-rules { display: grid; min-width: 0; gap: 8px; }
+.profile-extraction-rules:empty { display: none; }
+.profile-extraction-label { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; overflow-wrap: anywhere; }
+.profile-extraction-label small { font-weight: 500; }
+.profile-extraction-values { display: grid; min-width: 0; max-height: 16rem; gap: 6px; overflow: auto; margin: 0; padding-inline-start: 1.75rem; }
+.profile-extraction-values pre { margin: 0; padding: 6px 9px; background: var(--subtle); white-space: pre-wrap; overflow-wrap: anywhere; }
+.profile-toggles { display: flex; flex-wrap: wrap; gap: 0 16px; }
+.profile-toggles .run-toggle, .profile-category-list .run-toggle { margin: 0; }
+.profile-section p { margin: 0; }
+.profile-category-menu > summary { min-height: 36px; cursor: pointer; }
+.profile-category-menu[open] > summary { margin-block-end: 7px; }
+.schedule-profile-field { max-width: 34rem; margin-block-start: 12px; }
+.schedule-profile-editor { padding-block-end: 5px; }
+.schedule-profile-editor .field { min-width: min(100%, 16rem); }
+.schedule-profile-editor button { align-self: end; }
+
+@media (max-width: 720px) {
+  .profile-content, .profile-panel > .profile-status { padding-inline: 15px; }
+  .profile-grid, .profile-category-list { grid-template-columns: minmax(0, 1fr); }
+  .schedule-profile-controls { grid-row: 3; }
+  .schedule-profile-controls + .lib-run-history { grid-row: 4; }
+}
 
 @media (max-width: 720px) {
   .lib-panel-head, .lib-toolbar, .lib-monitor-description, .lib-monitor-summary, .lib-state, .lib-pagination,

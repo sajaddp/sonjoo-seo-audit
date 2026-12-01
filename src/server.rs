@@ -2,8 +2,10 @@
 use crate::{
     desktop::{self, DESKTOP_CONNECTION_FILE, DESKTOP_STOP_PATH},
     engine::{self, AuditOptions},
-    reports, schedule,
+    explorer::architecture::{Architecture, Query as ArchitectureQuery},
+    profiles, reports, schedule,
     storage::{self, Store},
+    validation::{PrepareError, Prepared, Target},
 };
 use anyhow::Result;
 use axum::{
@@ -18,18 +20,22 @@ use axum::{
     Json, Router,
 };
 use base64::Engine as _;
+use futures_util::StreamExt;
+use reports::professional::{self, pdf::Branding, ExportInventory, ExportReport};
+use reports::url_detail::{self, Findings, Inventory, Section};
+use serde::Deserialize;
 use serde_json::{json, Value};
 use std::{
     convert::Infallible,
     fs::File,
-    io::{BufReader, BufWriter, Seek, Write},
+    io::{self, BufReader, BufWriter, Read, Seek, SeekFrom, Write},
     sync::{
         atomic::{AtomicBool, Ordering},
         Arc, Mutex, MutexGuard,
     },
     time::{Duration, Instant},
 };
-use tokio::sync::{mpsc, watch};
+use tokio::sync::{mpsc, watch, Semaphore};
 use tokio_stream::{wrappers::ReceiverStream, Stream};
 use tokio_util::io::ReaderStream;
 struct StreamLease {
@@ -102,6 +108,10 @@ struct App {
     started: Instant,
     active: Arc<AtomicBool>,
     streams: Arc<std::sync::atomic::AtomicUsize>,
+    export_slots: Arc<Semaphore>,
+    pdf_slot: Arc<Semaphore>,
+    extraction_preview_slots: Arc<Semaphore>,
+    architecture: Arc<Mutex<Option<CachedArchitecture>>>,
     stream_shutdown: watch::Sender<bool>,
     verbose: bool,
     desktop: bool,
@@ -111,6 +121,17 @@ struct Session {
     result: Option<RetainedReport>,
     finished: Option<Instant>,
     cancel: Arc<AtomicBool>,
+}
+
+#[derive(PartialEq, Eq)]
+enum ArchitectureKey {
+    Saved(String),
+    Retained(String),
+}
+
+struct CachedArchitecture {
+    key: ArchitectureKey,
+    graph: Arc<Architecture>,
 }
 impl Session {
     fn expire_result(&mut self) {
@@ -123,13 +144,63 @@ impl Session {
     }
 }
 
+#[derive(Clone)]
 enum RetainedReport {
     Saved(String),
-    Temporary(File),
-    InMemory(Value),
+    Temporary(Arc<Mutex<File>>),
+    InMemory(Arc<Value>),
+}
+
+// Readers have independent positions while the raw report stays in an anonymous file.
+fn retained_reader(file: &Mutex<File>) -> impl Read + '_ {
+    struct Reader<'a> {
+        file: &'a Mutex<File>,
+        offset: u64,
+    }
+    impl Read for Reader<'_> {
+        fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+            let mut file = self
+                .file
+                .lock()
+                .map_err(|_| io::Error::other("Retained report is unavailable"))?;
+            file.seek(SeekFrom::Start(self.offset))?;
+            let bytes = file.read(buffer)?;
+            self.offset += bytes as u64;
+            Ok(bytes)
+        }
+    }
+    BufReader::new(Reader { file, offset: 0 })
+}
+
+#[derive(Deserialize)]
+struct RetainedCrawlListing {
+    extras: Option<RetainedCrawlExtras>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RetainedCrawlExtras {
+    crawl_index: Option<RetainedInventoryRows>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RetainedInventoryRows {
+    rows: Option<Value>,
+    scope: Option<Value>,
+    coverage: Option<Value>,
+    invalid_rows: Option<Value>,
 }
 
 impl RetainedReport {
+    fn architecture(&self, store: &Store) -> Result<Option<Architecture>> {
+        match self {
+            Self::Saved(id) => store.crawl_architecture(id),
+            Self::Temporary(file) => Architecture::read(retained_reader(file)),
+            Self::InMemory(report) => Architecture::from_value(report),
+        }
+    }
+
     fn unsaved(result: Value) -> Self {
         let spool = || -> Result<File> {
             let mut file = tempfile::tempfile()?;
@@ -140,21 +211,97 @@ impl RetainedReport {
             Ok(file)
         };
         match spool() {
-            Ok(file) => Self::Temporary(file),
-            Err(_) => Self::InMemory(result),
+            Ok(file) => Self::Temporary(Arc::new(Mutex::new(file))),
+            Err(_) => Self::InMemory(Arc::new(result)),
         }
     }
 
     fn load(&mut self, store: &Store) -> Result<Value> {
         match self {
             Self::Saved(id) => store.raw(id),
-            Self::Temporary(file) => {
-                file.rewind()?;
-                Ok(serde_json::from_reader(BufReader::new(file))?)
-            }
-            Self::InMemory(result) => Ok(result.clone()),
+            Self::Temporary(file) => Ok(serde_json::from_reader(retained_reader(file))?),
+            Self::InMemory(result) => Ok((**result).clone()),
         }
     }
+
+    fn crawl_listing(&mut self, store: &Store) -> Result<Value> {
+        match self {
+            Self::Saved(id) => Ok(store.crawl_inventory_listing(id)?.unwrap_or(Value::Null)),
+            Self::InMemory(report) => {
+                let inventory = &report["extras"]["crawlIndex"];
+                Ok(inventory_projection(
+                    ["rows", "scope", "coverage", "invalidRows"]
+                        .map(|key| inventory.get(key).cloned()),
+                ))
+            }
+            Self::Temporary(file) => {
+                let listing: RetainedCrawlListing = serde_json::from_reader(retained_reader(file))?;
+                Ok(listing.extras.and_then(|extras| extras.crawl_index).map_or(
+                    Value::Null,
+                    |listing| {
+                        inventory_projection([
+                            listing.rows,
+                            listing.scope,
+                            listing.coverage,
+                            listing.invalid_rows,
+                        ])
+                    },
+                ))
+            }
+        }
+    }
+
+    fn crawl_url_detail(
+        &mut self,
+        store: &Store,
+        request: url_detail::Request<'_>,
+    ) -> Result<(Inventory, Findings)> {
+        match self {
+            Self::Saved(id) => store.crawl_url_detail(id, request),
+            Self::Temporary(file) => {
+                let result = url_detail::read(retained_reader(file), request, true)?;
+                let findings = match result.findings.next_page(request) {
+                    Some(window) if result.inventory.row.is_some() => {
+                        url_detail::read_page(retained_reader(file), request, window)?
+                    }
+                    _ => result.findings,
+                };
+                Ok((result.inventory, findings))
+            }
+            Self::InMemory(report) => {
+                let inventory = Inventory::from_value(&report["extras"]["crawlIndex"], request);
+                let findings = if inventory.row.is_some() && request.wants(Section::Findings) {
+                    Findings::from_value(report, request)
+                } else {
+                    Findings::default()
+                };
+                Ok((inventory, findings))
+            }
+        }
+    }
+
+    fn professional(
+        &self,
+        store: &Store,
+        rule: Option<&str>,
+        inventory: ExportInventory<'_>,
+    ) -> Result<ExportReport> {
+        match self {
+            Self::Saved(id) => store.professional_report(id, rule, inventory),
+            Self::Temporary(file) => ExportReport::read(retained_reader(file), rule, inventory),
+            Self::InMemory(report) => ExportReport::from_value(report, rule, inventory),
+        }
+    }
+}
+
+fn inventory_projection(fields: [Option<Value>; 4]) -> Value {
+    Value::Object(
+        ["rows", "scope", "coverage", "invalidRows"]
+            .into_iter()
+            .zip(fields)
+            .filter_map(|(key, value)| Some((key.into(), value?)))
+            .collect(),
+    )
 }
 fn routes() -> Value {
     let mut routes = json!([
@@ -163,13 +310,22 @@ fn routes() -> Value {
      {"method":"POST","path":"/api/database/clear","purpose":"Clear the local audit database with confirm=true"},
      {"method":"GET","path":"/api/audits","purpose":"List stored audits, newest first"},
      {"method":"GET","path":"/api/audits/:id","purpose":"One stored audit, aggregated to one row per rule"},
+     {"method":"GET","path":"/api/audits/:id/validation","purpose":"List saved fix validations or preview a rule or URL recheck"},
+     {"method":"POST","path":"/api/audits/:id/validation","purpose":"Start a scoped fix validation against a saved audit"},
      {"method":"DELETE","path":"/api/audits/:id","purpose":"Delete one stored audit and everything under it"},
      {"method":"GET","path":"/api/audits/:id/rules/:ruleId/pages","purpose":"Every page one rule ran on, for the per-rule drill-down"},
-     {"method":"GET","path":"/api/audits/:id/export","purpose":"Download an audit as html, markdown, json or llm text"},
+     {"method":"GET","path":"/api/audits/:id/export","purpose":"Download an audit or recorded issue as XLSX or PDF, or a full audit in an existing format"},
+     {"method":"POST","path":"/api/audits/:id/export","purpose":"Download a branded PDF for a saved audit"},
      {"method":"GET","path":"/api/audits/:id/crawl","purpose":"Filter crawl URLs, inspect links, export CSV, or compare against another saved crawl"},
      {"method":"GET","path":"/api/audits/:id/compare","purpose":"Compare an audit with the one before it, or with ?against=<id>"},
      {"method":"GET","path":"/api/domains","purpose":"One row per audited domain: latest score, movement, sparkline"},
      {"method":"GET","path":"/api/domains/:domain/trend","purpose":"A domain's score history, oldest first"},
+     {"method":"POST","path":"/api/extraction/preview","purpose":"Test one extraction rule against a supplied HTML sample"},
+     {"method":"GET","path":"/api/profiles","purpose":"List saved crawl profiles, optionally for an exact site URL"},
+     {"method":"POST","path":"/api/profiles","purpose":"Save a named crawl profile for a website"},
+     {"method":"GET","path":"/api/profiles/:id","purpose":"Read a saved crawl profile"},
+     {"method":"PATCH","path":"/api/profiles/:id","purpose":"Replace the settings of a saved crawl profile"},
+     {"method":"DELETE","path":"/api/profiles/:id","purpose":"Remove a saved crawl profile"},
      {"method":"GET","path":"/api/schedules","purpose":"List local crawl schedules and recent outcomes"},
      {"method":"POST","path":"/api/schedules","purpose":"Schedule a saved site's crawl, daily or weekly"},
      {"method":"PATCH","path":"/api/schedules/:scheduleId","purpose":"Pause, resume or change a saved crawl schedule's cadence"},
@@ -179,7 +335,8 @@ fn routes() -> Value {
      {"method":"GET","path":"/api/runs/:runId","purpose":"The state of a run, current or just finished"},
      {"method":"GET","path":"/api/runs/:runId/result","purpose":"A finished run's detail from memory, for a result that was not saved"},
      {"method":"GET","path":"/api/runs/:runId/rules/:ruleId/pages","purpose":"Every page one rule ran on in a retained report"},
-     {"method":"GET","path":"/api/runs/:runId/export","purpose":"Download an unsaved run as a report"},
+     {"method":"GET","path":"/api/runs/:runId/export","purpose":"Download a retained audit or issue, including XLSX and PDF"},
+     {"method":"POST","path":"/api/runs/:runId/export","purpose":"Download a branded PDF for a retained audit"},
      {"method":"GET","path":"/api/runs/:runId/crawl","purpose":"Inspect or export the crawl from a retained run"},
      {"method":"POST","path":"/api/runs/:runId/save","purpose":"Store a finished run that could not be saved the first time"},
      {"method":"GET","path":"/api/events","purpose":"Live run progress as Server-Sent Events"}
@@ -406,11 +563,12 @@ fn bounded(
     }
     Ok(number as usize)
 }
-const RUN_OPTIONS: [&str; 16] = [
+const RUN_OPTIONS: [&str; 17] = [
     "urlList",
     "listFormat",
     "question",
     "crawl",
+    "discoverSitemaps",
     "maxPages",
     "concurrency",
     "measureCwv",
@@ -505,6 +663,7 @@ fn parse_run_args(body: &Value) -> Result<AuditOptions, Box<Response>> {
     }
     for k in [
         "crawl",
+        "discoverSitemaps",
         "measureCwv",
         "mobile",
         "simulateInteraction",
@@ -571,6 +730,244 @@ fn parse_run_args(body: &Value) -> Result<AuditOptions, Box<Response>> {
         .to_string();
     Ok(opts)
 }
+
+struct DashboardRun {
+    options: AuditOptions,
+    config: Value,
+    site_profile: Option<Value>,
+    replayed_from: Option<String>,
+    scheduled: Option<i64>,
+    validation: Option<Prepared>,
+}
+
+impl DashboardRun {
+    fn new(options: AuditOptions, config: Value) -> Self {
+        Self {
+            options,
+            config,
+            site_profile: None,
+            replayed_from: None,
+            scheduled: None,
+            validation: None,
+        }
+    }
+}
+
+fn resolve_dashboard_run(store: &Store, body: &Value) -> Result<DashboardRun, Box<Response>> {
+    let object = body
+        .as_object()
+        .ok_or_else(|| Box::new(option_error("The request body must be a JSON object.")))?;
+    let use_profile = match object.get("useSiteProfile") {
+        None | Some(Value::Bool(true)) => true,
+        Some(Value::Bool(false)) => false,
+        Some(value) => {
+            return Err(invalid_run_option(
+                "useSiteProfile",
+                json!("true or false"),
+                value,
+            ))
+        }
+    };
+    let profile_id = object
+        .get("profileId")
+        .map(|value| {
+            value.as_i64().filter(|id| *id > 0).ok_or_else(|| {
+                invalid_run_option("profileId", json!("a positive profile ID"), value)
+            })
+        })
+        .transpose()?;
+    let replayed_from = object
+        .get("sourceAuditId")
+        .map(|value| {
+            value.as_str().filter(|id| valid_id(id)).ok_or_else(|| {
+                invalid_run_option("sourceAuditId", json!("a saved audit ID"), value)
+            })
+        })
+        .transpose()?;
+    if replayed_from.is_some() && profile_id.is_some() {
+        return Err(Box::new(option_error(
+            "Choose recorded audit settings or a saved site profile.",
+        )));
+    }
+    if !use_profile && profile_id.is_some() {
+        return Err(Box::new(option_error(
+            "Choose a saved profile or app defaults.",
+        )));
+    }
+    let raw = object
+        .get("options")
+        .and_then(Value::as_object)
+        .unwrap_or(object);
+    let mut overrides = raw.clone();
+    if object.get("options").and_then(Value::as_object).is_none() {
+        for key in [
+            "url",
+            "profileId",
+            "useSiteProfile",
+            "config",
+            "sourceAuditId",
+        ] {
+            overrides.remove(key);
+        }
+    }
+    let clears = ["urlList", "maxDuration", "question"]
+        .into_iter()
+        .filter(|key| overrides.get(*key).is_some_and(Value::is_null))
+        .collect::<Vec<_>>();
+    for key in &clears {
+        overrides.remove(*key);
+    }
+    let input = |options: &serde_json::Map<String, Value>| json!({"url":object.get("url"), "options":options});
+    let requested = parse_run_args(&input(&overrides))?;
+    let origin = profiles::origin(&requested.url).map_err(option_error)?;
+    let single_origin = requested
+        .seed_urls
+        .iter()
+        .all(|url| profiles::origin(url).is_ok_and(|value| value == origin));
+    if profile_id.is_some() && !single_origin {
+        return Err(Box::new(option_error(
+            "A saved profile applies only to URLs from its own website origin.",
+        )));
+    }
+    let profile = if replayed_from.is_none() && use_profile && single_origin {
+        let lookup = match profile_id {
+            Some(id) => store
+                .connection()
+                .and_then(|connection| profiles::select(&connection, &requested.url, Some(id))),
+            None => profiles::default_for(store, &requested.url),
+        };
+        lookup.map_err(|error| {
+            eprintln!("Could not read crawl profiles: {error}");
+            Box::new(fail(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "internal",
+                "Saved crawl profiles could not be read.",
+            ))
+        })?
+    } else {
+        None
+    };
+    if profile_id.is_some() && profile.is_none() {
+        return Err(Box::new(fail(
+            StatusCode::NOT_FOUND,
+            "profile-not-found",
+            "This crawl profile is unavailable for that website.",
+        )));
+    }
+
+    let merge_options = |mut settings: serde_json::Map<String, Value>| {
+        if overrides.contains_key("crawl") && !overrides.contains_key("urlList") {
+            settings.remove("urlList");
+        }
+        if overrides.contains_key("urlList") || overrides.get("crawl") == Some(&Value::Bool(false))
+        {
+            settings.remove("discoverSitemaps");
+        }
+        for key in &clears {
+            settings.remove(*key);
+        }
+        if settings.get("maxDuration").is_some_and(Value::is_null) {
+            settings.remove("maxDuration");
+        }
+        settings.extend(overrides.clone());
+        parse_run_args(&input(&settings))
+    };
+    let empty = json!({});
+    let temporary = object.get("config").unwrap_or(&empty);
+    if let Some(id) = replayed_from {
+        let Some((url, run)) = store.audit_run_snapshot(id).map_err(|error| {
+            eprintln!("Could not read the recorded audit settings: {error}");
+            Box::new(fail(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "internal",
+                "Recorded audit settings could not be read.",
+            ))
+        })?
+        else {
+            return Err(Box::new(fail(
+                StatusCode::NOT_FOUND,
+                "not-found",
+                "The source audit was not found.",
+            )));
+        };
+        if profiles::origin(&url).map_err(option_error)? != origin {
+            return Err(Box::new(option_error(
+                "Recorded audit settings apply only to the same website origin.",
+            )));
+        }
+        let Some(recorded) = run["effectiveOptions"].as_object() else {
+            return Err(Box::new(fail(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "snapshot-unavailable",
+                "This audit does not contain a complete settings snapshot.",
+            )));
+        };
+        let mut config = run["effectiveConfig"].clone();
+        let Some(fields) = config.as_object_mut() else {
+            return Err(Box::new(fail(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "snapshot-unavailable",
+                "This audit does not contain a complete settings snapshot.",
+            )));
+        };
+        fields.remove("_runtime");
+        let mut settings: serde_json::Map<_, _> = recorded
+            .iter()
+            .filter(|(key, value)| RUN_OPTIONS.contains(&key.as_str()) && !value.is_null())
+            .map(|(key, value)| (key.clone(), value.clone()))
+            .collect();
+        if let Some(seeds) = recorded
+            .get("seedUrls")
+            .and_then(Value::as_array)
+            .filter(|seeds| !seeds.is_empty())
+        {
+            let list = seeds
+                .iter()
+                .filter_map(Value::as_str)
+                .collect::<Vec<_>>()
+                .join("\n");
+            settings.insert("urlList".into(), json!(list));
+        }
+        let options = merge_options(settings)?;
+        let replay_crosses_origin = options
+            .seed_urls
+            .iter()
+            .any(|url| !profiles::origin(url).is_ok_and(|value| value == origin));
+        if replay_crosses_origin
+            && (run["siteProfile"].is_object()
+                || recorded.get("seedUrls") != Some(&json!(options.seed_urls)))
+        {
+            return Err(Box::new(option_error(
+                "Recorded site settings cannot be used with a different mixed-origin URL list.",
+            )));
+        }
+        let config = profiles::merge_config(&config, &empty, temporary, &options.categories)
+            .map_err(option_error)?;
+        let mut job = DashboardRun::new(options, config);
+        job.replayed_from = Some(id.into());
+        job.site_profile = run
+            .get("siteProfile")
+            .filter(|value| value.is_object())
+            .cloned();
+        return Ok(job);
+    }
+    let options = if let Some(profile) = &profile {
+        merge_options(profile.options.as_object().cloned().unwrap_or_default())?
+    } else {
+        requested
+    };
+    let config = profiles::merge_config(
+        &crate::config::default_config(),
+        profile.as_ref().map_or(&empty, |profile| &profile.config),
+        temporary,
+        &options.categories,
+    )
+    .map_err(option_error)?;
+    let mut job = DashboardRun::new(options, config);
+    job.site_profile = profile.as_ref().map(profiles::Profile::provenance);
+    Ok(job)
+}
+
 fn field<'a>(q: &'a [(String, String)], key: &str) -> Option<&'a str> {
     q.iter().find(|(k, _)| k == key).map(|(_, v)| v.as_str())
 }
@@ -612,7 +1009,9 @@ fn export(result: Value, format: &str, id: &str) -> Response {
                 "invalid-option",
                 format!("\"{format}\" is not an export format."),
                 None,
-                Some(json!({"option":"format","allowed":["html","markdown","json","llm"]})),
+                Some(
+                    json!({"option":"format","allowed":["html","markdown","json","llm","xlsx","pdf"]}),
+                ),
             );
         }
     };
@@ -637,6 +1036,281 @@ fn export(result: Value, format: &str, id: &str) -> Response {
     }
     response
 }
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ProfessionalFormat {
+    Xlsx,
+    Pdf,
+}
+
+impl ProfessionalFormat {
+    fn parse(value: Option<&str>) -> Option<Self> {
+        match value? {
+            "xlsx" => Some(Self::Xlsx),
+            "pdf" => Some(Self::Pdf),
+            _ => None,
+        }
+    }
+
+    fn download_type(self) -> (&'static str, &'static str) {
+        match self {
+            Self::Xlsx => (
+                "xlsx",
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            ),
+            Self::Pdf => ("pdf", "application/pdf"),
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ExportBranding {
+    agency: Option<String>,
+    client: Option<String>,
+    logo: Option<String>,
+}
+
+async fn professional_branding(req: Request) -> Result<Branding, Box<Response>> {
+    let json_content_type = req
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|value| {
+            value
+                .split(';')
+                .next()
+                .unwrap_or_default()
+                .trim()
+                .eq_ignore_ascii_case("application/json")
+        });
+    if !json_content_type {
+        return Err(Box::new(fail(
+            StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            "unsupported-media-type",
+            "Send PDF branding as application/json.",
+        )));
+    }
+    let bytes = to_bytes(req.into_body(), 360 * 1024).await.map_err(|_| {
+        Box::new(fail(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "payload-too-large",
+            "PDF branding exceeds the upload limit.",
+        ))
+    })?;
+    let input: ExportBranding = serde_json::from_slice(&bytes).map_err(|_| {
+        Box::new(option_error(
+            "Send a JSON object with optional agency, client and logo strings.",
+        ))
+    })?;
+    Branding::new(input.agency, input.client, input.logo)
+        .map_err(|error| Box::new(option_error(error)))
+}
+
+async fn professional_download(
+    app: App,
+    req: Request,
+    id: &str,
+    retained: bool,
+    is_inventory: bool,
+    format: ProfessionalFormat,
+    query: Vec<(String, String)>,
+) -> Response {
+    if !valid_id(id) {
+        return fail(
+            StatusCode::BAD_REQUEST,
+            "invalid-id",
+            "Choose a valid audit or run ID.",
+        );
+    }
+    let rule = field(&query, "ruleId").map(str::to_owned);
+    if rule.as_deref().is_some_and(|id| {
+        id.is_empty()
+            || id.len() > 120
+            || !id
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
+    }) {
+        return option_error("Choose a valid rule ID to export an issue.");
+    }
+    if is_inventory
+        && (field(&query, "export") != Some("inventory")
+            || rule.is_some()
+            || ["against", "url", "view"]
+                .iter()
+                .any(|key| field(&query, key).is_some()))
+    {
+        return option_error("Choose the page inventory and pass its search, sort or filters.");
+    }
+    let branding = if req.method() == "POST" {
+        if format != ProfessionalFormat::Pdf || rule.is_some() {
+            return option_error("Branding is available for the full PDF report.");
+        }
+        match professional_branding(req).await {
+            Ok(value) => value,
+            Err(error) => return *error,
+        }
+    } else {
+        Branding::default()
+    };
+    if format == ProfessionalFormat::Pdf && !crate::browser::available() {
+        return fail(StatusCode::SERVICE_UNAVAILABLE, "browser-unavailable", "PDF export requires a supported local Chromium browser. Install it or choose Excel XLSX.");
+    }
+    let Ok(permit) = app.export_slots.clone().try_acquire_owned() else {
+        return fail(
+            StatusCode::TOO_MANY_REQUESTS,
+            "export-busy",
+            "Two exports are running. Retry after a download finishes.",
+        );
+    };
+    let pdf_permit = if format == ProfessionalFormat::Pdf {
+        match app.pdf_slot.clone().try_acquire_owned() {
+            Ok(permit) => Some(permit),
+            Err(_) => {
+                return fail(
+                    StatusCode::TOO_MANY_REQUESTS,
+                    "export-busy",
+                    "A PDF is being prepared. Retry after it finishes or choose Excel XLSX.",
+                );
+            }
+        }
+    } else {
+        None
+    };
+    let source = if retained {
+        let mut session = app.inner.lock().unwrap();
+        session.expire_result();
+        (session.state["runId"] == id)
+            .then(|| session.result.clone())
+            .flatten()
+    } else {
+        Some(RetainedReport::Saved(id.to_owned()))
+    };
+    let Some(source) = source else {
+        return fail(
+            StatusCode::NOT_FOUND,
+            "not-found",
+            "This audit result is no longer available.",
+        );
+    };
+    let (ext, mime) = format.download_type();
+    let filename = if let Some(rule) = &rule {
+        format!("seo-issue-{id}-{rule}.{ext}")
+    } else if is_inventory {
+        format!("crawl-{id}-inventory.{ext}")
+    } else {
+        format!("seo-report-{id}.{ext}")
+    };
+    let output = tokio::task::spawn_blocking(move || {
+        let _pdf_permit = pdf_permit;
+        let inventory = if is_inventory {
+            crate::explorer::InventoryQuery::parse(|key| field(&query, key))
+                .map(Some)
+                .map_err(|error| Box::new(option_error(error)))?
+        } else {
+            None
+        };
+        let scope = match &inventory {
+            Some(selection) => ExportInventory::Filtered {
+                selection,
+                filters: &query,
+            },
+            None if rule.is_some() || format == ProfessionalFormat::Pdf => ExportInventory::Omit,
+            None => ExportInventory::All,
+        };
+        let report = source
+            .professional(&app.store, rule.as_deref(), scope)
+            .map_err(|error| {
+                if matches!(
+                    error.downcast_ref::<rusqlite::Error>(),
+                    Some(rusqlite::Error::QueryReturnedNoRows)
+                ) {
+                    return Box::new(fail(
+                        StatusCode::NOT_FOUND,
+                        "not-found",
+                        "This audit result is no longer available.",
+                    ));
+                }
+                if app.verbose {
+                    eprintln!("Could not read report export: {error:#}");
+                }
+                Box::new(fail(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "export-error",
+                    "The recorded audit data could not be read.",
+                ))
+            })?;
+        if is_inventory && report.inventory.is_none() {
+            return Err(Box::new(crawl_unavailable()));
+        }
+        if rule.is_some() && report.issue.is_none() {
+            return Err(Box::new(fail(
+                StatusCode::NOT_FOUND,
+                "not-found",
+                "This issue was not recorded in the audit.",
+            )));
+        }
+        let write_file = || -> Result<(File, u64)> {
+            let mut file = tempfile::tempfile()?;
+            {
+                let mut writer = BufWriter::new(&mut file);
+                match format {
+                    ProfessionalFormat::Xlsx => professional::xlsx::write(&report, &mut writer)?,
+                    ProfessionalFormat::Pdf => {
+                        professional::pdf::write(&report, &branding, &mut writer)?
+                    }
+                }
+                writer.flush()?;
+            }
+            let length = file.stream_position()?;
+            file.rewind()?;
+            Ok((file, length))
+        };
+        write_file()
+            .map(|(file, length)| (file, length, permit))
+            .map_err(|error| {
+                if app.verbose {
+                    eprintln!("Could not render report export: {error:#}");
+                }
+                Box::new(fail(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "export-error",
+                    "The export could not be generated. Try again or choose another format.",
+                ))
+            })
+    })
+    .await;
+    let (file, length, permit) = match output {
+        Ok(Ok(value)) => value,
+        Ok(Err(response)) => return *response,
+        Err(_) => {
+            return fail(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "export-error",
+                "The export stopped before a file could be generated.",
+            )
+        }
+    };
+    let stream =
+        ReaderStream::with_capacity(tokio::fs::File::from_std(file), 64 * 1024).map(move |chunk| {
+            let _lease = &permit;
+            chunk
+        });
+    (
+        [
+            (header::CONTENT_TYPE, mime.into()),
+            (header::CONTENT_LENGTH, length.to_string()),
+            (header::CACHE_CONTROL, "private, no-store".into()),
+            (
+                header::CONTENT_DISPOSITION,
+                format!("attachment; filename=\"{filename}\""),
+            ),
+        ],
+        Body::from_stream(stream),
+    )
+        .into_response()
+}
+
 fn notify(app: &App, state: Value) {
     app.sender.send_replace(state);
 }
@@ -670,6 +1344,9 @@ fn clear_local_database(app: &App) -> Response {
     session.state = idle();
     session.result = None;
     session.finished = None;
+    if let Ok(mut cache) = app.architecture.lock() {
+        *cache = None;
+    }
     notify(app, session.state.clone());
     StatusCode::NO_CONTENT.into_response()
 }
@@ -740,6 +1417,136 @@ fn crawl_unavailable() -> Response {
         "No Crawl Explorer data is available for this report.",
     )
 }
+
+fn crawl_url_detail_request(
+    query: &[(String, String)],
+) -> Result<url_detail::Request<'_>, Box<Response>> {
+    let url = field(query, "url")
+        .filter(|url| !url.is_empty())
+        .ok_or_else(|| Box::new(option_error("Choose a URL in this crawl.")))?;
+    let section = match field(query, "section") {
+        None => Section::Overview,
+        Some("findings") => Section::Findings,
+        Some("inlinks") => Section::Inlinks,
+        Some("outlinks") => Section::Outlinks,
+        Some(_) => {
+            return Err(Box::new(option_error(
+                "Choose findings, inlinks or outlinks.",
+            )))
+        }
+    };
+    Ok(url_detail::Request {
+        url,
+        section,
+        offset: bounded(query, "offset", 0, 0, 1_000_000)?,
+        limit: bounded(query, "limit", 25, 1, 100)?,
+    })
+}
+
+fn crawl_url_detail_response(result: Result<(Inventory, Findings)>, section: Section) -> Response {
+    match result {
+        Ok((inventory, _)) if !inventory.available => crawl_unavailable(),
+        Ok((inventory, findings)) => inventory
+            .response(findings, section)
+            .map(good)
+            .unwrap_or_else(|| {
+                fail(
+                    StatusCode::NOT_FOUND,
+                    "not-found",
+                    "That URL is not in this crawl.",
+                )
+            }),
+        Err(_) => fail(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "internal",
+            "This URL's recorded crawl evidence could not be read.",
+        ),
+    }
+}
+
+async fn crawl_architecture(
+    app: App,
+    id: &str,
+    retained: bool,
+    query: Vec<(String, String)>,
+) -> Response {
+    if !valid_id(id) {
+        return option_error("Choose a valid audit or run ID.");
+    }
+    let source = if retained {
+        let mut session = app.inner.lock().unwrap();
+        session.expire_result();
+        if session.state["runId"] != id {
+            return crawl_unavailable();
+        }
+        let Some(report) = session.result.clone() else {
+            return crawl_unavailable();
+        };
+        report
+    } else {
+        RetainedReport::Saved(id.to_owned())
+    };
+    let key = match &source {
+        RetainedReport::Saved(id) => ArchitectureKey::Saved(id.clone()),
+        _ => ArchitectureKey::Retained(id.to_owned()),
+    };
+
+    tokio::task::spawn_blocking(move || {
+        let query = match ArchitectureQuery::parse(|name| field(&query, name)) {
+            Ok(query) => query,
+            Err(error) => return option_error(error),
+        };
+        let load = || -> Result<Option<Arc<Architecture>>> {
+            // Only keep the last viewed immutable graph. Concurrent first
+            // requests share the same projection, outside the session lock.
+            let mut cached = app
+                .architecture
+                .lock()
+                .map_err(|_| anyhow::anyhow!("Architecture cache unavailable"))?;
+            if let Some(view) = cached.as_ref().filter(|view| view.key == key) {
+                if let ArchitectureKey::Saved(id) = &key {
+                    if !app.store.has_native_audit(id)? {
+                        *cached = None;
+                        return Ok(None);
+                    }
+                }
+                return Ok(Some(view.graph.clone()));
+            }
+            *cached = None;
+            let graph = source.architecture(&app.store)?.map(Arc::new);
+            if let Some(graph) = &graph {
+                *cached = Some(CachedArchitecture {
+                    key,
+                    graph: graph.clone(),
+                });
+            }
+            Ok(graph)
+        };
+        match load() {
+            Ok(Some(graph)) => match graph.response(&query) {
+                Some(response) => good(response),
+                None => fail(
+                    StatusCode::NOT_FOUND,
+                    "not-found",
+                    "That URL is not in this crawl.",
+                ),
+            },
+            Ok(None) => crawl_unavailable(),
+            Err(_) => architecture_read_failed(),
+        }
+    })
+    .await
+    .unwrap_or_else(|_| architecture_read_failed())
+}
+
+fn architecture_read_failed() -> Response {
+    fail(
+        StatusCode::INTERNAL_SERVER_ERROR,
+        "internal",
+        "Recorded site architecture could not be read.",
+    )
+}
+
 fn crawl_inventory(inventory: &Value, id: &str, query: &[(String, String)]) -> Response {
     if !inventory["rows"].is_array() {
         return crawl_unavailable();
@@ -755,12 +1562,20 @@ fn crawl_inventory(inventory: &Value, id: &str, query: &[(String, String)]) -> R
                 )
             });
     }
-    let rows = crate::explorer::filtered(inventory, |key| field(query, key));
+    let selection = match crate::explorer::InventoryQuery::parse(|key| field(query, key)) {
+        Ok(selection) => selection,
+        Err(error) => return option_error(error),
+    };
     if let Some(kind) = field(query, "export") {
-        if !matches!(kind, "urls" | "broken-inlinks") {
-            return option_error("Choose urls or broken-inlinks for CSV export.");
-        }
-        return match crate::explorer::csv(inventory, &rows, kind == "broken-inlinks") {
+        use crate::explorer::InventoryExport;
+        let export = match kind {
+            "urls" => InventoryExport::Urls,
+            "inventory" => InventoryExport::Inventory,
+            "broken-inlinks" => InventoryExport::BrokenInlinks,
+            _ => return option_error("Choose inventory, urls or broken-inlinks for CSV export."),
+        };
+        let rows = selection.select(inventory);
+        return match crate::explorer::csv(inventory, &rows, export) {
             Ok(bytes) => (
                 [
                     (header::CONTENT_TYPE, "text/csv; charset=utf-8".to_owned()),
@@ -787,6 +1602,7 @@ fn crawl_inventory(inventory: &Value, id: &str, query: &[(String, String)]) -> R
         Ok(value) => value,
         Err(error) => return *error,
     };
+    let rows = selection.select(inventory);
     let sources = inventory["rows"]
         .as_array()
         .into_iter()
@@ -799,12 +1615,290 @@ fn crawl_inventory(inventory: &Value, id: &str, query: &[(String, String)]) -> R
                 .filter_map(Value::as_str)
         })
         .collect::<std::collections::BTreeSet<_>>();
-    good(
-        json!({"rows":rows.iter().skip(offset).take(limit).collect::<Vec<_>>(),"total":rows.len(),
-        "sources":sources,"scope":inventory["scope"],"coverage":inventory["coverage"],"invalidRows":inventory["invalidRows"]}),
-    )
+    let mut listing = json!({"total":rows.len(),"sources":sources,"scope":inventory["scope"],
+        "coverage":inventory["coverage"],"invalidRows":inventory["invalidRows"]});
+    listing["rows"] = Value::Array(
+        rows.into_iter()
+            .skip(offset)
+            .take(limit)
+            .map(crate::explorer::inventory_listing_row)
+            .collect(),
+    );
+    good(listing)
+}
+
+fn crawl_needs_links(query: &[(String, String)]) -> bool {
+    field(query, "url").is_some() || field(query, "export") == Some("broken-inlinks")
 }
 fn start_run(app: App, opts: AuditOptions) -> Result<Value, Box<Response>> {
+    start_manual_run(
+        app,
+        DashboardRun::new(opts, crate::config::default_config()),
+    )
+}
+
+fn accepted_run(value: Value) -> Response {
+    let mut response = (StatusCode::ACCEPTED, axum::Json(value)).into_response();
+    response.headers_mut().insert(
+        header::LOCATION,
+        HeaderValue::from_static("/api/runs/current"),
+    );
+    response
+}
+
+fn profile_error(error: anyhow::Error) -> Response {
+    if let Some(error) = error.downcast_ref::<rusqlite::Error>() {
+        if matches!(error, rusqlite::Error::SqliteFailure(code, _) if code.code == rusqlite::ErrorCode::ConstraintViolation)
+        {
+            return fail(
+                StatusCode::CONFLICT,
+                "profile-conflict",
+                "A profile with this name already exists for the website.",
+            );
+        }
+        eprintln!("Could not access a crawl profile: {error}");
+        return fail(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "internal",
+            "Saved crawl profiles could not be updated.",
+        );
+    }
+    option_error(error)
+}
+
+async fn dispatch_profiles(
+    app: &App,
+    id: Option<&str>,
+    query: &[(String, String)],
+    req: Request,
+) -> Response {
+    let id = match id.map(str::parse::<i64>).transpose() {
+        Ok(id) if id.is_none_or(|id| id > 0) => id,
+        _ => return option_error("Use a valid crawl profile ID."),
+    };
+    let missing = || {
+        fail(
+            StatusCode::NOT_FOUND,
+            "profile-not-found",
+            "This crawl profile was not found.",
+        )
+    };
+    let store = &app.store;
+    match (req.method().as_str(), id) {
+        ("GET", None) => match profiles::list(store, field(query, "url")) {
+            Ok(rows) => good(json!(rows)),
+            Err(error) => profile_error(error),
+        },
+        ("GET", Some(id)) => match profiles::get(store, id) {
+            Ok(Some(profile)) => good(json!(profile)),
+            Ok(None) => missing(),
+            Err(error) => profile_error(error),
+        },
+        ("DELETE", Some(id)) => match profiles::delete(store, id) {
+            Ok(true) => StatusCode::NO_CONTENT.into_response(),
+            Ok(false) => missing(),
+            Err(error) => profile_error(error),
+        },
+        ("POST", None) | ("PATCH", Some(_)) => {
+            let Json(input) = match Json::<profiles::ProfileInput>::from_request(req, &()).await {
+                Ok(input) => input,
+                Err(error) => return fail(error.status(), "invalid-option", error.body_text()),
+            };
+            if let Some(id) = id {
+                match profiles::update(store, id, input) {
+                    Ok(Some(profile)) => good(json!(profile)),
+                    Ok(None) => missing(),
+                    Err(error) => profile_error(error),
+                }
+            } else {
+                match profiles::create(store, input) {
+                    Ok(profile) => (StatusCode::CREATED, Json(profile)).into_response(),
+                    Err(error) => profile_error(error),
+                }
+            }
+        }
+        _ => StatusCode::METHOD_NOT_ALLOWED.into_response(),
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ExtractionPreview {
+    rule: Value,
+    html: String,
+}
+
+async fn extraction_preview(app: &App, req: Request) -> Response {
+    use crate::custom::{preview_extraction, MAX_EXTRACTION_INPUT_BYTES};
+
+    if !req
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.split(';').next())
+        .is_some_and(|value| value.trim().eq_ignore_ascii_case("application/json"))
+    {
+        return fail(
+            StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            "unsupported-media-type",
+            "Send your extraction rule and sample as application/json.",
+        );
+    }
+    let Ok(slot) = app.extraction_preview_slots.clone().try_acquire_owned() else {
+        return fail(
+            StatusCode::TOO_MANY_REQUESTS,
+            "preview-busy",
+            "Extraction previews are busy. Try again when a preview finishes.",
+        );
+    };
+    // Escaped JSON can take more space than the decoded HTML sample.
+    let max_request_bytes = MAX_EXTRACTION_INPUT_BYTES * 2 + 64 * 1024;
+    let body = tokio::time::timeout(
+        Duration::from_secs(10),
+        to_bytes(req.into_body(), max_request_bytes),
+    )
+    .await;
+    let bytes = match body {
+        Ok(Ok(bytes)) => bytes,
+        Ok(Err(_)) => {
+            return fail(
+                StatusCode::PAYLOAD_TOO_LARGE,
+                "payload-too-large",
+                "The extraction preview request exceeds the upload limit.",
+            );
+        }
+        Err(_) => {
+            return fail(
+                StatusCode::REQUEST_TIMEOUT,
+                "request-timeout",
+                "The extraction preview upload did not finish in time.",
+            );
+        }
+    };
+    let Ok(ExtractionPreview { rule, html }) = serde_json::from_slice(&bytes) else {
+        return option_error("Send a JSON object with one extraction rule and an HTML sample.");
+    };
+    if html.len() > MAX_EXTRACTION_INPUT_BYTES {
+        return fail(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "payload-too-large",
+            "The HTML sample must be at most 2 MiB.",
+        );
+    }
+    match tokio::task::spawn_blocking(move || {
+        let _slot = slot;
+        preview_extraction(&rule, &html)
+    })
+    .await
+    {
+        Ok(values) => {
+            let mut response = good(values);
+            response.headers_mut().insert(
+                header::CACHE_CONTROL,
+                HeaderValue::from_static("private, no-store"),
+            );
+            response
+        }
+        Err(_) => fail(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "preview-failed",
+            "The extraction preview could not finish.",
+        ),
+    }
+}
+
+async fn dispatch_validation(
+    app: App,
+    id: &str,
+    query: &[(String, String)],
+    req: Request,
+) -> Response {
+    let preview = req.method() == axum::http::Method::GET;
+    let target = if preview {
+        Target {
+            rule_id: field(query, "ruleId").map(str::to_owned),
+            url: field(query, "url").map(str::to_owned),
+        }
+    } else {
+        let Json(target) = match Json::<Target>::from_request(req, &()).await {
+            Ok(value) => value,
+            Err(error) => return fail(error.status(), "invalid-option", error.body_text()),
+        };
+        target
+    };
+    if target
+        .rule_id
+        .as_deref()
+        .is_some_and(|rule| rule.is_empty() || rule.len() > 128)
+        || target
+            .url
+            .as_deref()
+            .is_some_and(|url| url.is_empty() || url.len() > 8_192)
+    {
+        return option_error("Choose a rule and URL recorded in this audit.");
+    }
+    let id = id.to_owned();
+    tokio::task::spawn_blocking(move || {
+        let missing = || {
+            fail(
+                StatusCode::NOT_FOUND,
+                "not-found",
+                "The original audit was not found.",
+            )
+        };
+        if preview && target.rule_id.is_none() && target.url.is_none() {
+            return match app.store.validations_for(&id) {
+                Ok(Some(validations)) => good(json!({"validations":validations})),
+                Ok(None) => missing(),
+                Err(_) => fail(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "internal",
+                    "Validation history could not be read.",
+                ),
+            };
+        }
+        let prepared = match Prepared::prepare(&app.store, &id, &target, !preview) {
+            Ok(prepared) => prepared,
+            Err(PrepareError::Missing) => return missing(),
+            Err(PrepareError::Unavailable(message)) => {
+                return fail(
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    "validation-unavailable",
+                    message,
+                )
+            }
+            Err(PrepareError::Internal(error)) => {
+                eprintln!("Could not prepare fix validation: {error}");
+                return fail(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "internal",
+                    "The audit evidence could not be prepared for validation.",
+                );
+            }
+        };
+        if preview {
+            return good(prepared.preview());
+        }
+        let mut job =
+            DashboardRun::new(prepared.plan.options.clone(), prepared.plan.config.clone());
+        job.validation = Some(prepared);
+        match start_manual_run(app, job) {
+            Ok(value) => accepted_run(value),
+            Err(response) => *response,
+        }
+    })
+    .await
+    .unwrap_or_else(|_| {
+        fail(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "internal",
+            "The validation request could not be completed.",
+        )
+    })
+}
+
+fn start_manual_run(app: App, job: DashboardRun) -> Result<Value, Box<Response>> {
+    let opts = &job.options;
     if !opts.categories.is_empty() {
         let valid = engine::categories();
         let ids = valid
@@ -826,6 +1920,8 @@ fn start_run(app: App, opts: AuditOptions) -> Result<Value, Box<Response>> {
         }
     }
     opts.validate().map_err(option_error)?;
+    crate::config::assert_runnable_config(&job.config, None, &opts.categories)
+        .map_err(option_error)?;
     let session = app.inner.lock().unwrap();
     if app.active.load(Ordering::SeqCst) {
         let state = &session.state;
@@ -866,7 +1962,7 @@ fn start_run(app: App, opts: AuditOptions) -> Result<Value, Box<Response>> {
                 "An audit is running in another Sonjoo process.",
             ))
         })?;
-    Ok(launch_run(&app, session, opts, lock, None))
+    Ok(launch_run(&app, session, job, lock))
 }
 
 fn start_due_schedule(app: &App) -> Result<()> {
@@ -879,7 +1975,10 @@ fn start_due_schedule(app: &App) -> Result<()> {
         return Ok(());
     };
     if let Some(claim) = schedule::claim_due(&app.store, schedule::now())? {
-        launch_run(app, session, claim.options, lock, Some(claim.id));
+        let mut job = DashboardRun::new(claim.options, claim.config);
+        job.scheduled = Some(claim.id);
+        job.site_profile = claim.profile;
+        launch_run(app, session, job, lock);
     }
     Ok(())
 }
@@ -887,10 +1986,17 @@ fn start_due_schedule(app: &App) -> Result<()> {
 fn launch_run(
     app: &App,
     mut session: MutexGuard<'_, Session>,
-    opts: AuditOptions,
+    job: DashboardRun,
     lock: std::fs::File,
-    scheduled: Option<i64>,
 ) -> Value {
+    let DashboardRun {
+        options: opts,
+        config,
+        site_profile,
+        replayed_from,
+        scheduled,
+        validation,
+    } = job;
     app.active.store(true, Ordering::SeqCst);
     let run_id = storage::id();
     let cancel = Arc::new(AtomicBool::new(false));
@@ -899,10 +2005,25 @@ fn launch_run(
     s["runId"] = json!(run_id);
     s["url"] = json!(opts.url);
     s["args"] = serde_json::to_value(&opts).unwrap();
+    if let Some(profile) = &site_profile {
+        s["siteProfile"] = profile.clone();
+    }
+    if let Some(id) = &replayed_from {
+        s["sourceAuditId"] = json!(id);
+    }
     if scheduled.is_some() {
         s["source"] = json!("schedule");
     }
+    if let Some(prepared) = &validation {
+        s["source"] = json!("validation");
+        s["baselineAuditId"] = json!(prepared.baseline_id);
+    }
     s["phase"] = json!(if opts.crawl { "crawling" } else { "auditing" });
+    s["activity"] = json!(if opts.seed_urls.is_empty() {
+        "Connecting to the website…"
+    } else {
+        "Preparing the URL list…"
+    });
     s["pages"] = json!({"completed":0,"total":if opts.crawl{0}else{1},"currentUrl":null});
     if opts.crawl {
         s["crawl"] = json!({"crawled":0,"total":0,"discovered":0,"maxPages":opts.max_pages,"currentUrl":"","done":false});
@@ -917,7 +2038,7 @@ fn launch_run(
     drop(session);
     let app = app.clone();
     tokio::task::spawn_blocking(move || {
-        let outcome = engine::audit(&opts, cancel.clone(), |update| {
+        let progress = |update: Value| {
             let mut session = app.inner.lock().unwrap();
             if cancel.load(Ordering::Relaxed) {
                 return;
@@ -933,7 +2054,17 @@ fn launch_run(
                 session.state["firstPageAt"] = json!(engine::now());
             }
             notify(&app, session.state.clone());
-        });
+        };
+        let outcome =
+            engine::audit_configured(&opts, &config, cancel.clone(), progress).map(|mut result| {
+                if let Some(prepared) = validation
+                    .as_ref()
+                    .filter(|_| !cancel.load(Ordering::Relaxed))
+                {
+                    prepared.finish(&mut result);
+                }
+                result
+            });
         let mut session = app.inner.lock().unwrap();
         session.finished = Some(Instant::now());
         session.state["finishedAt"] = json!(engine::now());
@@ -957,11 +2088,24 @@ fn launch_run(
             match outcome {
                 Ok(mut result) => {
                     result["run"]["save"] = json!(opts.save);
-                    result["run"]["enableRules"] = json!([]);
+                    result["run"]["effectiveOptions"] = serde_json::to_value(&opts).unwrap();
+                    result["run"]["effectiveConfig"] = config.clone();
+                    if let Some(profile) = site_profile {
+                        result["run"]["siteProfile"] = profile;
+                    }
+                    if let Some(id) = replayed_from {
+                        result["run"]["sourceAuditId"] = json!(id);
+                    }
                     let saved = if let Some(id) = scheduled {
-                        schedule::save_result(&app.store, id, &result).map(Some)
+                        schedule::save_result(&app.store, id, &result, &config).map(Some)
+                    } else if validation.is_some() {
+                        app.store
+                            .save_with(&result, "validation", None, Some(&config))
+                            .map(Some)
                     } else if opts.save {
-                        app.store.save(&result, "dashboard").map(Some)
+                        app.store
+                            .save_with(&result, "dashboard", None, Some(&config))
+                            .map(Some)
                     } else {
                         Ok(None)
                     };
@@ -988,6 +2132,10 @@ fn launch_run(
                 Err(e) => {
                     session.state["status"] = json!("error");
                     session.state["error"] = crate::errors::classify_message(&e.to_string());
+                    if validation.is_some() {
+                        session.state["validationOutcome"] = json!({"status":"inconclusive",
+                            "reason":session.state["error"]["message"]});
+                    }
                     record_failure(
                         "failed",
                         session.state["error"]["message"]
@@ -1046,6 +2194,7 @@ fn workbench_asset(path: &str) -> Option<(&'static [u8], &'static str)> {
         "/workbench/library.css" => (include_bytes!("../ui/workbench/library.css"), CSS),
         "/workbench/report.css" => (include_bytes!("../ui/workbench/report.css"), CSS),
         "/workbench/investigate.css" => (include_bytes!("../ui/workbench/investigate.css"), CSS),
+        "/workbench/architecture.css" => (include_bytes!("../ui/workbench/architecture.css"), CSS),
         "/workbench/appearance.js" => (include_bytes!("../ui/workbench/appearance.js"), JS),
         "/workbench/app.js" => (include_bytes!("../ui/workbench/app.js"), JS),
         "/workbench/core.js" => (include_bytes!("../ui/workbench/core.js"), JS),
@@ -1053,8 +2202,22 @@ fn workbench_asset(path: &str) -> Option<(&'static [u8], &'static str)> {
         "/workbench/live.js" => (include_bytes!("../ui/workbench/live.js"), JS),
         "/workbench/run.js" => (include_bytes!("../ui/workbench/run.js"), JS),
         "/workbench/library.js" => (include_bytes!("../ui/workbench/library.js"), JS),
+        "/workbench/profiles.js" => (include_bytes!("../ui/workbench/profiles.js"), JS),
+        "/workbench/extraction-profile.js" => {
+            (include_bytes!("../ui/workbench/extraction-profile.js"), JS)
+        }
         "/workbench/report.js" => (include_bytes!("../ui/workbench/report.js"), JS),
         "/workbench/investigate.js" => (include_bytes!("../ui/workbench/investigate.js"), JS),
+        "/workbench/architecture.js" => (include_bytes!("../ui/workbench/architecture.js"), JS),
+        "/workbench/architecture-graph.js" => {
+            (include_bytes!("../ui/workbench/architecture-graph.js"), JS)
+        }
+        "/workbench/inventory.js" => (include_bytes!("../ui/workbench/inventory.js"), JS),
+        "/workbench/extraction-results.js" => {
+            (include_bytes!("../ui/workbench/extraction-results.js"), JS)
+        }
+        "/workbench/url-detail.js" => (include_bytes!("../ui/workbench/url-detail.js"), JS),
+        "/workbench/validation.js" => (include_bytes!("../ui/workbench/validation.js"), JS),
         "/workbench/settings.js" => (include_bytes!("../ui/workbench/settings.js"), JS),
         "/dm-sans.woff2" => (include_bytes!("../ui/fonts/dm-sans.woff2"), "font/woff2"),
         "/bricolage-grotesque.woff2" => (
@@ -1122,6 +2285,35 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
                 HeaderValue::from_str(&allowed.join(", ")).expect("static HTTP methods"),
             );
             return r;
+        }
+        if path == "/api/extraction/preview" {
+            return extraction_preview(&app, req).await;
+        }
+        if let ["api", source @ ("audits" | "runs"), id, section] = seg.as_slice() {
+            if *section == "crawl"
+                && method == "GET"
+                && field(&query, "view") == Some("architecture")
+            {
+                return crawl_architecture(app, id, *source == "runs", query).await;
+            }
+            let format = ProfessionalFormat::parse(field(&query, "format"));
+            if (*section == "export" && (method == "POST" || format.is_some()))
+                || (*section == "crawl" && method == "GET" && format.is_some())
+            {
+                let Some(format) = format else {
+                    return option_error("Choose format=pdf for a branded PDF download.");
+                };
+                return professional_download(
+                    app,
+                    req,
+                    id,
+                    *source == "runs",
+                    *section == "crawl",
+                    format,
+                    query,
+                )
+                .await;
+            }
         }
         if method == "GET" && path == "/api/events" {
             if app.streams.fetch_add(1, Ordering::SeqCst) >= 8 {
@@ -1192,7 +2384,7 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
                 Ok(schedule::CreateOutcome::Existing) => fail(
                     StatusCode::CONFLICT,
                     "schedule-exists",
-                    "This domain already has a schedule. Manage it in Audit history.",
+                    "This website already has a schedule. Manage it in Schedules.",
                 ),
                 Ok(schedule::CreateOutcome::ReportMissing) => fail(
                     StatusCode::NOT_FOUND,
@@ -1202,12 +2394,18 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
                 Ok(schedule::CreateOutcome::ListReport) => {
                     option_error("Open a saved website audit to schedule a linked-page crawl.")
                 }
+                Ok(schedule::CreateOutcome::ProfileUnavailable) => {
+                    option_error("Choose an available linked-page profile for this website or use recorded audit settings.")
+                }
                 Err(error) => fail(
                     StatusCode::INTERNAL_SERVER_ERROR,
                     "internal",
                     error.to_string(),
                 ),
             };
+        }
+        if seg.get(1) == Some(&"profiles") && (seg.len() == 2 || seg.len() == 3) {
+            return dispatch_profiles(&app, seg.get(2).copied(), &query, req).await;
         }
         if seg.len() == 3 && seg[1] == "schedules" && method == "PATCH" {
             let Ok(id) = seg[2].parse::<i64>() else {
@@ -1217,22 +2415,26 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
                 Ok(update) => update,
                 Err(error) => return fail(error.status(), "invalid-option", error.body_text()),
             };
-            if (update.enabled.is_none() && update.interval_hours.is_none())
+            if (update.enabled.is_none()
+                && update.interval_hours.is_none()
+                && update.profile_mode.is_none()
+                && update.profile_id.is_none())
                 || update
                     .interval_hours
                     .is_some_and(|hours| !matches!(hours, 24 | 168))
             {
-                return option_error(
-                    "Choose whether to enable the schedule or set it to daily or weekly.",
-                );
+                return option_error("Choose a schedule state, cadence or crawl profile.");
             }
             return match schedule::update(&app.store, id, update, schedule::now()) {
-                Ok(true) => good(json!({"updated":true})),
-                Ok(false) => fail(
+                Ok(schedule::UpdateOutcome::Updated) => good(json!({"updated":true})),
+                Ok(schedule::UpdateOutcome::Missing) => fail(
                     StatusCode::NOT_FOUND,
                     "not-found",
                     "This schedule was not found.",
                 ),
+                Ok(schedule::UpdateOutcome::ProfileUnavailable) => {
+                    option_error("Choose an available linked-page profile for this website or use recorded audit settings.")
+                }
                 Err(error) => fail(
                     StatusCode::INTERNAL_SERVER_ERROR,
                     "internal",
@@ -1312,19 +2514,12 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
                 }
             }
             strip_keys(&mut value);
-            let opts = match parse_run_args(&value) {
+            let job = match resolve_dashboard_run(&app.store, &value) {
                 Ok(v) => v,
                 Err(e) => return *e,
             };
-            return match start_run(app, opts) {
-                Ok(v) => {
-                    let mut r = (StatusCode::ACCEPTED, axum::Json(v)).into_response();
-                    r.headers_mut().insert(
-                        header::LOCATION,
-                        HeaderValue::from_static("/api/runs/current"),
-                    );
-                    r
-                }
+            return match start_manual_run(app, job) {
+                Ok(v) => accepted_run(v),
                 Err(r) => *r,
             };
         }
@@ -1379,6 +2574,18 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
             let Some(report) = s.result.as_mut() else {
                 return missing_result();
             };
+            if seg.get(3) == Some(&"crawl")
+                && method == "GET"
+                && field(&query, "view") == Some("detail")
+            {
+                return match crawl_url_detail_request(&query) {
+                    Ok(request) => crawl_url_detail_response(
+                        report.crawl_url_detail(&app.store, request),
+                        request.section,
+                    ),
+                    Err(error) => *error,
+                };
+            }
             let saving = seg.get(3) == Some(&"save") && method == "POST";
             if saving && already_saved {
                 return api_error(
@@ -1396,13 +2603,19 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
                     return saved_rule_pages(&app.store, audit_id, seg[4], &query)
                         .unwrap_or_else(|_| missing_result());
                 }
-                if seg.get(3) == Some(&"crawl") {
+                if seg.get(3) == Some(&"crawl") && crawl_needs_links(&query) {
                     return match app.store.crawl_inventory(audit_id) {
                         Ok(Some((inventory, _))) => crawl_inventory(&inventory, id, &query),
                         Ok(None) => crawl_unavailable(),
                         Err(_) => missing_result(),
                     };
                 }
+            }
+            if seg.get(3) == Some(&"crawl") && !crawl_needs_links(&query) {
+                return match report.crawl_listing(&app.store) {
+                    Ok(inventory) => crawl_inventory(&inventory, id, &query),
+                    Err(_) => missing_result(),
+                };
             }
             let result = match report.load(&app.store) {
                 Ok(result) => result,
@@ -1431,7 +2644,15 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
                 return response;
             }
             if saving {
-                return match app.store.save(&result, "dashboard") {
+                let source = if result["extras"]["fixValidation"].is_object() {
+                    "validation"
+                } else {
+                    "dashboard"
+                };
+                let config = result["run"]["effectiveConfig"]
+                    .as_object()
+                    .map(|_| &result["run"]["effectiveConfig"]);
+                return match app.store.save_with(&result, source, None, config) {
                     Ok(audit_id) => {
                         s.state["auditId"] = json!(audit_id);
                         s.result = Some(RetainedReport::Saved(audit_id.clone()));
@@ -1456,7 +2677,13 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
                 Ok(v) => v,
                 Err(e) => return *e,
             };
-            return match app.store.list_with_status(
+            let list = if field(&query, "includeValidation") == Some("false") {
+                Store::list_ordinary
+            } else {
+                Store::list_with_status
+            };
+            return match list(
+                &app.store,
                 field(&query, "domain").filter(|s| !s.is_empty()),
                 field(&query, "status").filter(|s| !s.is_empty()),
                 limit,
@@ -1477,6 +2704,10 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
                     None,
                 );
             }
+            if seg.len() == 4 && seg[3] == "validation" && matches!(method.as_str(), "GET" | "POST")
+            {
+                return dispatch_validation(app, id, &query, req).await;
+            }
             if seg.len() == 6 && seg[3] == "rules" && seg[5] == "pages" && method == "GET" {
                 return match saved_rule_pages(&app.store, id, seg[4], &query) {
                     Ok(response) => response,
@@ -1488,6 +2719,26 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
                 };
             }
             if seg.get(3) == Some(&"crawl") {
+                if method == "GET" && field(&query, "view") == Some("detail") {
+                    return match crawl_url_detail_request(&query) {
+                        Ok(request) => crawl_url_detail_response(
+                            app.store.crawl_url_detail(id, request),
+                            request.section,
+                        ),
+                        Err(error) => *error,
+                    };
+                }
+                if field(&query, "against").is_none() && !crawl_needs_links(&query) {
+                    return match app.store.crawl_inventory_listing(id) {
+                        Ok(Some(inventory)) => crawl_inventory(&inventory, id, &query),
+                        Ok(None) => crawl_unavailable(),
+                        Err(error) => fail(
+                            StatusCode::INTERNAL_SERVER_ERROR,
+                            "internal",
+                            error.to_string(),
+                        ),
+                    };
+                }
                 let (inventory, run) = match app.store.crawl_inventory(id) {
                     Ok(Some(value)) => value,
                     Ok(None) => return crawl_unavailable(),
@@ -1553,7 +2804,14 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
                         }
                     }
                     return match app.store.delete(id) {
-                        Ok(_) => StatusCode::NO_CONTENT.into_response(),
+                        Ok(_) => {
+                            if let Ok(mut cache) = app.architecture.lock() {
+                                if cache.as_ref().is_some_and(|view| matches!(&view.key, ArchitectureKey::Saved(key) if key == id)) {
+                                    *cache = None;
+                                }
+                            }
+                            StatusCode::NO_CONTENT.into_response()
+                        }
                         Err(e) => {
                             fail(StatusCode::INTERNAL_SERVER_ERROR, "internal", e.to_string())
                         }
@@ -1731,6 +2989,10 @@ async fn serve_dashboard(
         started: Instant::now(),
         active: Arc::new(AtomicBool::new(false)),
         streams: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+        export_slots: Arc::new(Semaphore::new(2)),
+        pdf_slot: Arc::new(Semaphore::new(1)),
+        extraction_preview_slots: Arc::new(Semaphore::new(2)),
+        architecture: Arc::new(Mutex::new(None)),
         stream_shutdown: watch::channel(false).0,
         verbose,
         desktop,
@@ -1830,6 +3092,261 @@ async fn serve_dashboard(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn profile_extractions_are_reused_isolated_overridden_and_frozen() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = Store::at(directory.path().join("audits.db")).unwrap();
+        let extraction = json!([{
+            "name":"Offers","method":"css","expression":".offer","output":"text",
+            "source":"original","multiple":true
+        }]);
+        let profile = profiles::create(
+            &store,
+            serde_json::from_value(json!({
+                "url":"https://example.test/","name":"Catalog","isDefault":true,
+                "config":{"custom":{"extract":extraction}}
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+        let initial =
+            resolve_dashboard_run(&store, &json!({"url":"https://example.test/catalog"})).unwrap();
+        assert_eq!(initial.config["custom"]["extract"], extraction);
+        for request in [
+            json!({"url":"https://example.test:8443/catalog"}),
+            json!({"url":"https://example.test/catalog","config":{"custom":{"extract":[]}}}),
+        ] {
+            let run = resolve_dashboard_run(&store, &request).unwrap();
+            assert_eq!(run.config["custom"]["extract"], json!([]));
+        }
+        let legacy = json!([{"name":"Heading","selector":"h1","multiple":true}]);
+        let other = profiles::create(
+            &store,
+            serde_json::from_value(json!({
+                "url":"https://example.test/","name":"Legacy CSS",
+                "config":{"custom":{"extract":legacy}}
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+        let bounded = resolve_dashboard_run(
+            &store,
+            &json!({"url":"https://example.test/catalog","profileId":other.id}),
+        )
+        .unwrap();
+        assert_eq!(other.config["custom"]["extract"], legacy);
+        assert_eq!(bounded.config["custom"]["extract"][0]["method"], "css");
+        assert_eq!(bounded.config["custom"]["extract"][0]["selector"], "h1");
+        let audit_id = store
+            .save(
+                &json!({"url":initial.options.url,"categoryResults":[],"crawledPages":1,
+                    "timestamp":engine::now(),"run":{"effectiveOptions":initial.options,
+                    "effectiveConfig":initial.config,"siteProfile":initial.site_profile}}),
+                "dashboard",
+            )
+            .unwrap();
+        for invalid in [
+            json!({"extract":null}),
+            json!({"search":[]}),
+            json!({"extract":[{"name":"Bad CSS","method":"css","expression":"h2["}]}),
+            json!({"extract":vec![json!({"name":"Legacy","selector":"h1"});
+                                   crate::custom::MAX_EXTRACTION_RULES + 1]}),
+            json!({"extract":[{"name":"Example","selector":"h1"},
+                              {"name":" example ","method":"css","expression":"h2"}]}),
+            json!({"extract":[{"selector":"h1"}]}),
+        ] {
+            let input = serde_json::from_value(json!({"config":{"custom":invalid}})).unwrap();
+            assert!(profiles::update(&store, profile.id, input).is_err());
+        }
+        assert_eq!(
+            profiles::get(&store, profile.id).unwrap().unwrap().config["custom"]["extract"],
+            extraction
+        );
+        profiles::update(
+            &store,
+            profile.id,
+            serde_json::from_value(json!({"config":{"custom":{"extract":[]}}})).unwrap(),
+        )
+        .unwrap();
+        let replay = resolve_dashboard_run(
+            &store,
+            &json!({"url":"https://example.test/catalog","sourceAuditId":audit_id}),
+        )
+        .unwrap();
+        assert_eq!(replay.config["custom"]["extract"], extraction);
+        let next =
+            resolve_dashboard_run(&store, &json!({"url":"https://example.test/catalog"})).unwrap();
+        assert_eq!(next.config["custom"]["extract"], json!([]));
+    }
+
+    #[test]
+    fn profile_selection_and_temporary_overrides_are_origin_scoped() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = Store::at(directory.path().join("audits.db")).unwrap();
+        let profile = profiles::create(
+            &store,
+            serde_json::from_value(json!({
+                "url":"https://example.test/entry","name":"Production","isDefault":true,
+                "options":{"crawl":true,"maxPages":32,"maxDuration":60,"categories":["core"]},
+                "config":{"crawler":{"exclude":["/drafts/**"]},"rules":{"enable":["core-*"]}}
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+
+        let run = resolve_dashboard_run(
+            &store,
+            &json!({"url":"https://example.test/other",
+            "maxPages":7,"maxDuration":null,"config":{"crawler":{"exclude":[]}}}),
+        )
+        .unwrap();
+        assert_eq!(run.options.url, "https://example.test/other");
+        assert!(run.options.crawl);
+        assert_eq!(run.options.max_pages, 7);
+        assert_eq!(run.options.max_duration, None);
+        assert_eq!(run.config["crawler"]["exclude"], json!([]));
+        assert_eq!(run.config["rules"]["enable"], json!(["core-*"]));
+        assert_eq!(run.site_profile.unwrap()["id"], profile.id);
+        assert_eq!(
+            profiles::get(&store, profile.id).unwrap().unwrap().options["maxPages"],
+            32
+        );
+
+        let other =
+            resolve_dashboard_run(&store, &json!({"url":"https://example.test:8443/other"}))
+                .unwrap();
+        assert!(other.site_profile.is_none());
+        assert_eq!(other.options.max_pages, 10);
+        let rejected = resolve_dashboard_run(
+            &store,
+            &json!({"url":"https://example.test:8443/",
+            "profileId":profile.id}),
+        )
+        .err()
+        .unwrap();
+        assert_eq!(rejected.status(), StatusCode::NOT_FOUND);
+        let baseline = resolve_dashboard_run(
+            &store,
+            &json!({"url":"https://example.test/","useSiteProfile":false}),
+        )
+        .unwrap();
+        assert!(!baseline.options.crawl);
+        assert!(baseline.site_profile.is_none());
+    }
+
+    #[test]
+    fn frozen_reruns_replay_snapshots_and_explicit_scope_replaces_saved_lists() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = Store::at(directory.path().join("audits.db")).unwrap();
+        let profile = profiles::create(
+            &store,
+            serde_json::from_value(json!({
+                "url":"https://example.test/","name":"List","isDefault":true,
+                "options":{"urlList":"https://example.test/a\nhttps://example.test/b"},
+                "config":{"crawler":{"include":["/a","/b"]}}
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+        let initial =
+            resolve_dashboard_run(&store, &json!({"url":"https://example.test/"})).unwrap();
+        assert_eq!(initial.options.seed_urls.len(), 2);
+        let one = resolve_dashboard_run(
+            &store,
+            &json!({"url":"https://example.test/a","crawl":false,"urlList":null}),
+        )
+        .unwrap();
+        assert!(one.options.seed_urls.is_empty());
+        assert!(!one.options.crawl);
+        let mixed = resolve_dashboard_run(
+            &store,
+            &json!({"urlList":"https://example.test/a\nhttps://example.test:8443/c"}),
+        )
+        .unwrap();
+        assert!(mixed.site_profile.is_none());
+        assert_eq!(mixed.options.seed_urls.len(), 2);
+
+        let source_report = json!({"url":initial.options.url,"categoryResults":[],"crawledPages":2,
+            "timestamp":engine::now(),"run":{"effectiveOptions":initial.options,"effectiveConfig":initial.config,
+                "siteProfile":initial.site_profile}});
+        let audit_id = store.save(&source_report, "dashboard").unwrap();
+        profiles::update(
+            &store,
+            profile.id,
+            serde_json::from_value(json!({
+                "name":"New scope","options":{"crawl":true,"maxPages":99},
+                "config":{"crawler":{"include":["/new"]}}
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+        let replay = resolve_dashboard_run(
+            &store,
+            &json!({"url":"https://example.test/a","sourceAuditId":audit_id}),
+        )
+        .unwrap();
+        assert_eq!(replay.options.seed_urls.len(), 2);
+        assert_eq!(replay.config["crawler"]["include"], json!(["/a", "/b"]));
+        assert_eq!(replay.site_profile.unwrap()["name"], "List");
+        assert_eq!(store.raw(&audit_id).unwrap(), source_report);
+        let rejected = resolve_dashboard_run(
+            &store,
+            &json!({"sourceAuditId":audit_id,
+            "urlList":"https://example.test/a\nhttps://example.test:8443/c"}),
+        )
+        .err()
+        .unwrap();
+        assert_eq!(rejected.status(), StatusCode::BAD_REQUEST);
+    }
+
+    #[test]
+    fn temporary_reports_and_fix_validation_use_the_captured_profile_settings() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = Store::at(directory.path().join("audits.db")).unwrap();
+        let url = "https://example.test/a";
+        let input = |pattern| {
+            serde_json::from_value(json!({
+                "url":url,"name":"Site crawl","isDefault":true,
+                "options":{"crawl":true,"maxPages":7,"categories":["core"]},
+                "config":{"crawler":{"exclude":[pattern]}}
+            }))
+            .unwrap()
+        };
+        let profile = profiles::create(&store, input("/old/**")).unwrap();
+        let job = resolve_dashboard_run(&store, &json!({"url":url,"save":false})).unwrap();
+        let mut run = job.options.profile();
+        run["effectiveOptions"] = json!(job.options);
+        run["effectiveConfig"] = job.config.clone();
+        run["siteProfile"] = json!(job.site_profile);
+        let title = json!({"ruleId":"core-title-present","status":"fail","score":0,"weight":25,
+            "message":"Title is missing","details":{"pageUrl":url}});
+        let report = json!({"url":url,"timestamp":engine::now(),"overallScore":0,"run":run,
+            "coverage":{"pages":[url],"detail":"per-page"},"crawledPages":1,
+            "extras":{"crawlIndex":{"scope":{"mode":"linked"},"rows":[{"url":url}]}},
+            "categoryResults":[engine::category_result("core",vec![title])]});
+        let state = json!({"args":job.options});
+        let detail = storage::transient_detail_with_state(report.clone(), "local", &state);
+        assert_eq!(detail["audit"]["run"]["siteProfile"]["id"], profile.id);
+        assert_eq!(
+            detail["audit"]["run"]["effectiveConfig"]["crawler"]["exclude"],
+            json!(["/old/**"])
+        );
+        let id = store
+            .save_with(&report, "dashboard", None, Some(&job.config))
+            .unwrap();
+        profiles::update(&store, profile.id, input("/new/**")).unwrap();
+        let target = Target {
+            rule_id: Some("core-title-present".into()),
+            url: Some(url.into()),
+        };
+        let prepared = Prepared::prepare(&store, &id, &target, true).ok().unwrap();
+        assert_eq!(
+            prepared.plan.config["crawler"]["exclude"],
+            json!(["/old/**"])
+        );
+        assert_eq!(store.raw(&id).unwrap(), report);
+    }
     #[test]
     fn tokens_and_ids() {
         assert!(constant_token("abc", "abc"));
@@ -1861,6 +3378,10 @@ mod interface_tests {
             started: Instant::now(),
             active: Arc::new(AtomicBool::new(false)),
             streams: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+            export_slots: Arc::new(Semaphore::new(2)),
+            pdf_slot: Arc::new(Semaphore::new(1)),
+            extraction_preview_slots: Arc::new(Semaphore::new(2)),
+            architecture: Arc::new(Mutex::new(None)),
             stream_shutdown: watch::channel(false).0,
             verbose: false,
             desktop: false,
@@ -1874,14 +3395,87 @@ mod interface_tests {
             .body(Body::empty())
             .unwrap()
     }
+
+    #[tokio::test]
+    async fn extraction_preview_uses_authentication_validated_rules_and_bounded_samples() {
+        let app = app();
+        let path = "/api/extraction/preview";
+        let sample = json!({
+            "rule":{"name":"Titles","method":"css","expression":"h2",
+                "source":"rendered","output":"text","multiple":true},
+            "html":"<main><h2>One</h2><h2>Two</h2><script>window.payload = 'unused'</script></main>"
+        });
+        let preview = |body: &Value| {
+            let mut req = request(path);
+            *req.method_mut() = axum::http::Method::POST;
+            req.headers_mut().insert(
+                header::CONTENT_TYPE,
+                HeaderValue::from_static("application/json"),
+            );
+            *req.body_mut() = Body::from(body.to_string());
+            req
+        };
+        for (remove_token, bad_origin, expected) in [(true, false, 401), (false, true, 403)] {
+            let mut req = preview(&sample);
+            if remove_token {
+                req.headers_mut().remove("x-sonjoo-token");
+            }
+            if bad_origin {
+                req.headers_mut().insert(
+                    header::ORIGIN,
+                    HeaderValue::from_static("https://unrelated.test"),
+                );
+            }
+            assert_eq!(dispatch_inner(app.clone(), req).await.status(), expected);
+        }
+        assert_eq!(
+            dispatch_inner(app.clone(), request(path)).await.status(),
+            StatusCode::METHOD_NOT_ALLOWED
+        );
+        let response = dispatch_inner(app.clone(), preview(&sample)).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(
+            response.headers()[header::CACHE_CONTROL],
+            "private, no-store"
+        );
+        let result: Value =
+            serde_json::from_slice(&to_bytes(response.into_body(), 8192).await.unwrap()).unwrap();
+        assert_eq!(result["source"], "rendered");
+        assert_eq!(result["status"], "matched");
+        assert_eq!(result["values"], json!(["One", "Two"]));
+        let mut invalid = sample.clone();
+        invalid["rule"]["expression"] = json!("h2[");
+        let result = dispatch_inner(app.clone(), preview(&invalid)).await;
+        let value: Value =
+            serde_json::from_slice(&to_bytes(result.into_body(), 8192).await.unwrap()).unwrap();
+        assert_eq!(value["status"], "invalid");
+        assert_eq!(
+            dispatch_inner(
+                app.clone(),
+                preview(&json!({"rule":sample["rule"],"url":"https://unrelated.test"}))
+            )
+            .await
+            .status(),
+            StatusCode::BAD_REQUEST
+        );
+        let html = "a".repeat(crate::custom::MAX_EXTRACTION_INPUT_BYTES + 1);
+        assert_eq!(
+            dispatch_inner(app, preview(&json!({"rule":sample["rule"],"html":html})))
+                .await
+                .status(),
+            StatusCode::PAYLOAD_TOO_LARGE
+        );
+    }
     #[test]
     fn nested_run_args_retain_top_level_url_and_types() {
-        let opts=parse_run_args(&json!({"url":"https://example.com","ignored":"top-level ignored when nested","options":{"crawl":true,"maxPages":3}})).unwrap();
+        let opts=parse_run_args(&json!({"url":"https://example.com","ignored":"top-level ignored when nested","options":{"crawl":true,"maxPages":3,"discoverSitemaps":true}})).unwrap();
         assert_eq!(opts.url, "https://example.com/");
         assert!(opts.crawl);
         assert_eq!(opts.max_pages, 3);
+        assert_eq!(opts.discover_sitemaps, Some(true));
         for v in [
             json!({"url":"https://example.com","maxPages":"3"}),
+            json!({"url":"https://example.com","discoverSitemaps":"true"}),
             json!({"url":"https://example.com","maxDuration":9}),
             json!({"url":"https://example.com","categories":[1]}),
             json!({"url":"https://example.com","maxpages":3}),
@@ -1926,6 +3520,428 @@ mod interface_tests {
             serde_json::from_slice(&to_bytes(r.into_body(), 65536).await.unwrap()).unwrap();
         assert_eq!(v, json!({"run":null}));
     }
+
+    #[tokio::test]
+    async fn architecture_routes_match_saved_archived_and_retained_evidence() {
+        let app = app();
+        let entry = "https://example.test/";
+        let old_page = "https://example.test/shop/old?token=private";
+        let report = json!({
+            "url":entry,"timestamp":engine::now(),"overallScore":90,"crawledPages":1_001,
+            "coverage":{"attempted":3,"measured":2,"notFetched":1,"detail":"per-page"},
+            "categoryResults":[{"categoryId":"links","results":[{
+                "ruleId":"links-broken-internal","status":"fail","score":0,"message":"Broken",
+                "details":{"pageUrl":entry,"brokenLinks":[{"href":"https://example.test/blog/unfetched","statusCode":410}]},
+            }]}],
+            "extras":{
+                "crawlIndex":{
+                    "scope":{"mode":"linked","entry":entry},
+                    "rows":[{"url":entry,"depth":0,"status":200},
+                        {"url":old_page,"depth":1,"status":410},
+                        {"url":"https://example.test/blog/unfetched","depth":2}],
+                    "links":[{"sourceUrl":entry,"targetUrl":old_page,"linkType":"follow"},
+                        {"sourceUrl":entry,"targetUrl":"https://example.test/blog/unfetched","linkType":"follow"}],
+                    "details":{"ignored":{"privateBody":"not for the graph"}},
+                },
+                "linkScores":{entry:91.4},"linkScoreSummary":{"lowestIndexable":[{"url":entry}]},
+            },
+        });
+        let saved = app.store.save(&report, "cli").unwrap();
+        let db = rusqlite::Connection::open(&app.store.path).unwrap();
+        db.execute(
+            "UPDATE native_audits SET result=json_remove(result,
+            '$.extras.linkScores', '$.extras.linkScoreSummary') WHERE audit_id=?1",
+            [&saved],
+        )
+        .unwrap();
+        let retained = storage::id();
+        {
+            let mut session = app.inner.lock().unwrap();
+            session.state["runId"] = json!(retained);
+            session.result = Some(RetainedReport::unsaved(report));
+        }
+        let saved_path = format!("/api/audits/{saved}/crawl?view=architecture");
+        let retained_path = format!("/api/runs/{retained}/crawl?view=architecture");
+        let mut responses = Vec::new();
+        for path in [&saved_path, &retained_path] {
+            let response = dispatch_inner(app.clone(), request(path)).await;
+            assert_eq!(response.status(), StatusCode::OK);
+            let body = to_bytes(response.into_body(), 65_536).await.unwrap();
+            let view: Value = serde_json::from_slice(&body).unwrap();
+            assert_eq!(view["nodes"][0]["linkScore"], 91.4);
+            assert_eq!(
+                view["nodes"][1]["displayUrl"],
+                "https://example.test/shop/old"
+            );
+            assert_eq!(view["summary"]["brokenTargets"], 2);
+            assert_eq!(view["nodes"][2]["measurement"], "not-fetched");
+            assert!(view["nodes"][2]["status"].is_null());
+            assert_eq!(view["nodes"][2]["brokenLinkStatus"], 410);
+            assert_eq!(view["summary"]["weakPages"], 1);
+            assert!(view["details"].is_null());
+            responses.push(view);
+        }
+        assert_eq!(responses[0], responses[1]);
+        db.execute("UPDATE audits SET extras_json=json_remove(extras_json,'$._rulePageRows') WHERE audit_id=?1",[&saved]).unwrap();
+        let legacy = dispatch_inner(app.clone(), request(&saved_path)).await;
+        let bytes = to_bytes(legacy.into_body(), 65_536).await.unwrap();
+        assert_eq!(
+            serde_json::from_slice::<Value>(&bytes).unwrap(),
+            responses[0]
+        );
+        let query = format!("{saved_path}&limit=81");
+        assert_eq!(
+            dispatch_inner(app.clone(), request(&query)).await.status(),
+            StatusCode::BAD_REQUEST
+        );
+        assert_eq!(
+            dispatch_inner(app.clone(), request(&saved_path))
+                .await
+                .status(),
+            StatusCode::OK
+        );
+        app.store.delete(&saved).unwrap();
+        assert_eq!(
+            dispatch_inner(app.clone(), request(&saved_path))
+                .await
+                .status(),
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(
+            dispatch_inner(app.clone(), request(&retained_path))
+                .await
+                .status(),
+            StatusCode::OK
+        );
+        app.inner.lock().unwrap().finished = Some(Instant::now() - Duration::from_secs(901));
+        assert_eq!(
+            dispatch_inner(app, request(&retained_path)).await.status(),
+            StatusCode::NOT_FOUND
+        );
+    }
+
+    #[tokio::test]
+    async fn inventory_routes_paginate_sort_filter_and_export_saved_and_retained_rows() {
+        let app = app();
+        let total = 10_000;
+        let row_url = |i| format!("https://example.com/p/{i}");
+        let rows: Vec<_> = (0..total).map(|i| json!({
+            "url": row_url(i), "title": if i % 2 == 0 { "Project Index" } else { "Article" },
+            "status": if i % 2 == 0 { 200 } else { 404 }, "finalStatus": if i % 2 == 0 { 200 } else { 404 },
+            "wordCount": i, "sources":["link"]
+        })).collect();
+        let edges: Vec<_> = (0..total * 3)
+            .map(|i| {
+                json!({
+                    "sourceUrl": row_url(i % total), "targetUrl": row_url((i + 1) % total),
+                    "anchor":"Next page", "linkType":"follow"
+                })
+            })
+            .collect();
+        let result = json!({
+            "url": "https://example.com/", "timestamp":engine::now(), "overallScore":65,
+            "crawledPages":total, "categoryResults":[],
+            "extras":{"crawlIndex":{"rows":rows,"links":edges,"scope":{"mode":"linked"},"coverage":{"measured":total}}}
+        });
+        let saved = app.store.save(&result, "cli").unwrap();
+        let projected = app.store.crawl_inventory_listing(&saved).unwrap().unwrap();
+        assert!(projected.get("links").is_none());
+        assert_eq!(projected["rows"].as_array().unwrap().len(), total);
+        let retained = storage::id();
+        {
+            let mut session = app.inner.lock().unwrap();
+            session.state["runId"] = json!(retained);
+            session.result = Some(RetainedReport::unsaved(result));
+        }
+        let saved_url = format!("/api/audits/{saved}/crawl");
+        let retained_url = format!("/api/runs/{retained}/crawl");
+        for endpoint in [&saved_url, &retained_url] {
+            let response = dispatch_inner(
+                app.clone(),
+                request(&format!(
+                    "{endpoint}?q=INDEX&statusClass=2xx&sort=wordCount&order=desc&offset=2&limit=2"
+                )),
+            )
+            .await;
+            assert_eq!(response.status(), StatusCode::OK);
+            let page: Value =
+                serde_json::from_slice(&to_bytes(response.into_body(), 65536).await.unwrap())
+                    .unwrap();
+            assert_eq!(page["total"], 5000);
+            assert_eq!(page["rows"].as_array().unwrap().len(), 2);
+            assert_eq!(page["rows"][0]["url"], row_url(9994));
+            assert_eq!(page["rows"][1]["url"], row_url(9992));
+            assert!(page.get("links").is_none());
+            assert_eq!(page["coverage"]["measured"], total);
+
+            let response = dispatch_inner(app.clone(), request(&format!(
+                "{endpoint}?export=inventory&q=/p/999&statusClass=2xx&sort=wordCount&order=desc&limit=1"
+            ))).await;
+            assert_eq!(response.status(), StatusCode::OK);
+            assert!(response.headers()[header::CONTENT_TYPE]
+                .to_str()
+                .unwrap()
+                .starts_with("text/csv"));
+            let bytes = to_bytes(response.into_body(), 65536).await.unwrap();
+            let mut csv = csv::Reader::from_reader(bytes.as_ref());
+            assert!(csv
+                .headers()
+                .unwrap()
+                .iter()
+                .any(|header| header == "wordCount"));
+            let urls: Vec<_> = csv
+                .records()
+                .map(|row| row.unwrap()[0].to_owned())
+                .collect();
+            assert_eq!(urls, [9998, 9996, 9994, 9992, 9990].map(row_url));
+
+            let response = dispatch_inner(app.clone(), request(&format!(
+                "{endpoint}?export=inventory&format=xlsx&q=/p/999&statusClass=2xx&sort=wordCount&order=desc&offset=2&limit=1"
+            ))).await;
+            assert_eq!(response.status(), StatusCode::OK);
+            assert_eq!(
+                response.headers()[header::CONTENT_TYPE],
+                ProfessionalFormat::Xlsx.download_type().1
+            );
+            assert_eq!(
+                response.headers()[header::CACHE_CONTROL],
+                "private, no-store"
+            );
+            let length = response.headers()[header::CONTENT_LENGTH]
+                .to_str()
+                .unwrap()
+                .parse::<usize>()
+                .unwrap();
+            let bytes = to_bytes(response.into_body(), 65_536).await.unwrap();
+            assert_eq!(length, bytes.len());
+            let mut workbook = zip::ZipArchive::new(io::Cursor::new(bytes)).unwrap();
+            let mut sheet = String::new();
+            workbook
+                .by_name("xl/worksheets/sheet2.xml")
+                .unwrap()
+                .read_to_string(&mut sheet)
+                .unwrap();
+            let offsets: Vec<_> = urls.iter().map(|url| sheet.find(url).unwrap()).collect();
+            assert!(offsets.windows(2).all(|pair| pair[0] < pair[1]));
+            assert!(!sheet.contains(&row_url(9991)));
+        }
+        let detail = dispatch_inner(
+            app.clone(),
+            request(&format!(
+                "{saved_url}?url=https%3A%2F%2Fexample.com%2Fp%2F0"
+            )),
+        )
+        .await;
+        let detail: Value =
+            serde_json::from_slice(&to_bytes(detail.into_body(), 65536).await.unwrap()).unwrap();
+        assert_eq!(detail["inlinks"].as_array().unwrap().len(), 3);
+        let invalid = dispatch_inner(app, request(&format!("{saved_url}?sort=unsupported"))).await;
+        assert_eq!(invalid.status(), StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn url_detail_is_exact_bounded_and_consistent_across_retained_and_saved_reports() {
+        async fn get(app: &App, path: &str, status: StatusCode) -> Value {
+            let response = dispatch_inner(app.clone(), request(path)).await;
+            assert_eq!(response.status(), status, "{path}");
+            serde_json::from_slice(&to_bytes(response.into_body(), 65_536).await.unwrap()).unwrap()
+        }
+
+        let app = app();
+        let page = "https://example.com/p?key=\"&p=1";
+        let near = "https://example.com/p?key=\"&p=11";
+        let missing = "https://example.com/unobserved";
+        let query = url::form_urlencoded::Serializer::new(String::new())
+            .append_pair("url", page)
+            .finish();
+        let missing_query = format!(
+            "url={}",
+            url::form_urlencoded::byte_serialize(missing.as_bytes()).collect::<String>()
+        );
+        let rule = |url, id, status, message| {
+            json!({
+                "ruleId":id, "status":status, "score":50, "message":message,
+                "details":{"pageUrl":url}
+            })
+        };
+        let mut title = rule(
+            page,
+            "core-title-present",
+            "fail",
+            "Selected title is missing",
+        );
+        title["details"]["authorization"] = json!("never send this");
+        title["details"]["clipped"] = json!("a".repeat(3_000));
+        let address = format!("https://example.com/{}?asset=original", "a".repeat(300));
+        title["details"]["affected"] = json!([
+            {"href":address,"status":404},
+            {"src":format!("/assets/{}", "b".repeat(1_100))},
+            {"targetUrl":"https://username:password@example.com/"},
+            {"resourceUrl":"javascript:bad()"},
+            {"href":"/unmodified/path?cost=2&status=available"}
+        ]);
+        let mut advisory = rule(page, "links-broken-internal", "warn", "Selected advisory");
+        advisory["advisory"] = json!(true);
+        advisory["details"]["suggestion"] = json!("Verify the affected links.");
+        let rules = vec![
+            advisory,
+            rule(page, "core-description-present", "warn", "Selected warning"),
+            title,
+            rule(near, "core-title-present", "fail", "Other page evidence"),
+            rule(page, "core-h1-present", "pass", "One H1"),
+            rule(page, "core-title-length", "fail", "Selected second failure"),
+            rule(page, "cwv-lcp", "not-measured", "No browser measurement"),
+        ];
+        let result = json!({"url":"https://example.com/","timestamp":engine::now(),"overallScore":65,
+            "crawledPages":2,"coverage":{"detail":"per-page"},
+            "categoryResults":[engine::category_result("core", rules)],
+            "extras":{"crawlIndex":{"rows":[{"url":page,"status":200,"internalOutlinkCount":2},
+                {"url":near,"status":200},{"url":missing,"measurement":"not-fetched"}],
+                "links":[{"sourceUrl":near,"targetUrl":page,"anchor":"First"},
+                    {"sourceUrl":near,"targetUrl":page,"anchor":"Second"},
+                    {"sourceUrl":near,"targetUrl":missing,"anchor":"Discovered"},
+                    {"sourceUrl":page,"targetUrl":near,"anchor":"First outbound"},
+                    {"sourceUrl":page,"targetUrl":"https://example.com/outside","anchor":"Second outbound"}],
+                "coverage":{"measured":2},"details":{(page):{"marker":"selected"},(near):{"marker":"neighbor"}}}}
+        });
+        let saved = app.store.save(&result, "cli").unwrap();
+        let saved_endpoint = format!("/api/audits/{saved}/crawl");
+        let legacy = get(&app, &format!("{saved_endpoint}?{query}"), StatusCode::OK).await;
+        assert!(legacy.get("findings").is_none());
+        assert_eq!(legacy["outlinks"].as_array().unwrap().len(), 2);
+
+        let mut base = None;
+        for retained in [
+            None,
+            Some(RetainedReport::Saved(saved.clone())),
+            Some(RetainedReport::unsaved(result.clone())),
+            Some(RetainedReport::InMemory(Arc::new(result.clone()))),
+        ] {
+            let endpoint = if let Some(retained) = retained {
+                let mut session = app.inner.lock().unwrap();
+                session.state["runId"] = json!("retained-detail");
+                session.result = Some(retained);
+                "/api/runs/retained-detail/crawl"
+            } else {
+                &saved_endpoint
+            };
+            let detail = get(
+                &app,
+                &format!("{endpoint}?{query}&view=detail&limit=1"),
+                StatusCode::OK,
+            )
+            .await;
+            assert_eq!(detail["row"]["url"], page);
+            assert_eq!(detail["evidence"]["marker"], "selected");
+            assert_eq!(detail["findings"]["state"], "measured");
+            assert_eq!(
+                detail["findings"]["counts"],
+                json!({"passed":1,"failed":2,"warnings":1,"advisory":1,"unmeasured":1})
+            );
+            assert_eq!(detail["findings"]["total"], 4);
+            assert_eq!(
+                detail["findings"]["items"][0]["message"],
+                "Selected title is missing"
+            );
+            let technical = &detail["findings"]["items"][0]["details"];
+            assert!(technical.get("authorization").is_none());
+            assert_eq!(technical["clipped"].as_str().unwrap().len(), 220);
+            assert_eq!(technical["affected"][0]["href"], address);
+            assert_eq!(technical["affected"][1], json!({}));
+            assert_eq!(technical["affected"][2], json!({}));
+            assert_eq!(technical["affected"][3], json!({}));
+            assert_eq!(
+                technical["affected"][4]["href"],
+                "/unmodified/path?cost=2&status=available"
+            );
+            assert_eq!(detail["inlinks"]["total"], 2);
+            assert_eq!(detail["inlinks"]["items"][0]["sourceKnown"], true);
+            assert_eq!(detail["outlinks"]["items"][0]["targetKnown"], true);
+            let outbound = get(
+                &app,
+                &format!("{endpoint}?{query}&view=detail&section=outlinks&offset=1&limit=1"),
+                StatusCode::OK,
+            )
+            .await;
+            assert_eq!(outbound["items"][0]["targetKnown"], false);
+            let findings = get(
+                &app,
+                &format!("{endpoint}?{query}&view=detail&section=findings&offset=1&limit=3"),
+                StatusCode::OK,
+            )
+            .await;
+            assert_eq!(
+                findings["items"][2]["recommendation"],
+                "Verify the affected links."
+            );
+            assert_eq!(findings["items"][0]["message"], "Selected second failure");
+            assert_eq!(findings["items"][1]["message"], "Selected warning");
+            assert_eq!(findings["items"][2]["advisory"], true);
+            let unmeasured = get(
+                &app,
+                &format!("{endpoint}?{missing_query}&view=detail"),
+                StatusCode::OK,
+            )
+            .await;
+            assert!(unmeasured["evidence"].is_null());
+            assert_eq!(unmeasured["findings"]["state"], "unmeasured");
+            assert_eq!(unmeasured["inlinks"]["state"], "measured");
+            assert_eq!(unmeasured["outlinks"]["state"], "unmeasured");
+            if let Some(expected) = &base {
+                assert_eq!(&detail, expected);
+            } else {
+                base = Some(detail);
+            }
+        }
+        let bad = get(
+            &app,
+            &format!("{saved_endpoint}?{query}&view=detail&limit=101"),
+            StatusCode::BAD_REQUEST,
+        )
+        .await;
+        assert_eq!(bad["error"]["details"]["option"], "limit");
+        assert_eq!(
+            get(
+                &app,
+                &format!("{saved_endpoint}?url=https%3A%2F%2Fexample.com%2Funknown&view=detail"),
+                StatusCode::NOT_FOUND
+            )
+            .await["error"]["code"],
+            "not-found"
+        );
+
+        let mut old = result;
+        old["extras"]["crawlIndex"]
+            .as_object_mut()
+            .unwrap()
+            .remove("details");
+        let historical = app.store.save(&old, "cli").unwrap();
+        app.store.connection().unwrap().execute(
+            "UPDATE audits SET extras_json=json_remove(extras_json, '$._rulePageRows') WHERE audit_id=?1",
+            [&historical],
+        ).unwrap();
+        let historical_findings = get(
+            &app,
+            &format!("/api/audits/{historical}/crawl?{query}&view=detail&section=findings&offset=2&limit=1"),
+            StatusCode::OK,
+        ).await;
+        assert_eq!(
+            historical_findings["items"][0]["message"],
+            "Selected warning"
+        );
+        old["coverage"]["detail"] = json!("aggregated");
+        let aggregate = app.store.save(&old, "cli").unwrap();
+        let legacy = get(
+            &app,
+            &format!("/api/audits/{aggregate}/crawl?{query}&view=detail"),
+            StatusCode::OK,
+        )
+        .await;
+        assert!(legacy["evidence"].is_null());
+        assert_eq!(legacy["findings"]["state"], "unavailable");
+        assert_eq!(legacy["findings"]["total"], 0);
+    }
+
     #[tokio::test]
     async fn event_stream_cap_and_disconnect_cleanup() {
         let app = app();

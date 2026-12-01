@@ -1,0 +1,395 @@
+import { el, icon, safeAddress, siteArchitectureHref, table } from './core.js';
+import { extractionEvidence } from './extraction-results.js';
+import { fixValidationAction } from './validation.js';
+
+const counts = new Intl.NumberFormat();
+const decimals = new Intl.NumberFormat(undefined, { maximumFractionDigits: 3 });
+const pageSize = 25;
+
+const list = (value) => Array.isArray(value) ? value : [];
+const count = (value) => Number.isFinite(value) ? counts.format(value) : null;
+const time = (value) => Number.isFinite(value) ? `${decimals.format(value)} ms` : null;
+const measurement = (value) => value === '' ? 'Missing' : value;
+
+function missing(text = 'Unavailable') {
+  return el('span', { class: 'url-detail-unavailable' }, text);
+}
+
+function pairs(values, className = '') {
+  return el('dl', { class: `url-detail-facts ${className}` }, values.map(([label, value]) =>
+    el('div', {}, el('dt', {}, label), el('dd', {}, value ?? missing()))));
+}
+
+function address(value, label) {
+  if (!value) return null;
+  const href = safeAddress(value);
+  return href ? el('a', { class: 'investigation-address', href, target: '_blank', rel: 'noopener noreferrer' }, label ?? value)
+    : el('span', { class: 'investigation-address' }, label ?? value);
+}
+
+function observedAddress(entry, field = 'url') {
+  const value = entry?.[field];
+  if (!value) return null;
+  return entry.queryRedacted
+    ? el('span', { class: 'url-detail-redacted' }, el('span', { class: 'investigation-address' }, value),
+      el('small', { class: 'muted' }, 'Query withheld'))
+    : address(value);
+}
+
+function disclosure(title, content, { open = false, size, className = '' } = {}) {
+  const body = el('div', { class: 'investigation-disclosure-body url-detail-disclosure-body' });
+  const panel = el('details', { open, class: `investigation-disclosure ${className}` },
+    el('summary', {}, el('span', {}, title),
+      size != null && el('span', { class: 'investigation-count' }, count(size)), icon('chevronDown', 15)), body);
+  if (open) body.append(content());
+  else panel.addEventListener('toggle', function mount() {
+    if (!panel.open) return;
+    body.append(content());
+    panel.removeEventListener('toggle', mount);
+  });
+  return panel;
+}
+
+function observation(section) {
+  if (Array.isArray(section)) return { state: 'measured', items: section, total: section.length };
+  return section ?? { state: 'unavailable', items: [], total: 0 };
+}
+
+function sectionMessage(section, empty) {
+  if (section.state === 'unavailable') return 'This evidence is unavailable in this report.';
+  if (section.state === 'unmeasured') return 'This evidence was not measured for this URL.';
+  return empty;
+}
+
+function pagedSection(initial, render, { label, empty, load, start = 0, limit = pageSize } = {}) {
+  const content = el('div', { class: 'url-detail-page-content', tabindex: '-1' });
+  const status = el('p', { class: 'url-detail-page-status', role: 'status' });
+  const previous = el('button', { type: 'button', onclick: () => change(Math.max(start, offset - limit)) }, 'Previous');
+  const next = el('button', { type: 'button', onclick: () => change(offset + list(current.items).length) }, 'Next');
+  const navigation = el('nav', { class: 'url-detail-pagination', 'aria-label': `${label} pages`, hidden: true },
+    previous, status, next);
+  const failure = el('div', { class: 'row url-detail-page-failure', hidden: true });
+  const errorMessage = el('p', { role: 'status' });
+  const retry = el('button', { type: 'button' }, 'Retry');
+  failure.append(errorMessage, retry);
+  const surface = el('div', { class: 'url-detail-paged-section' }, content, navigation, failure);
+  let offset = start;
+  let current = initial;
+  let pending = false;
+
+  function show() {
+    const values = list(current.items);
+    const total = current.total ?? values.length;
+    const canPage = Boolean(load && current.state === 'measured' && total > 0);
+    content.replaceChildren(values.length ? render(values) : el('p', { class: 'url-detail-note' }, sectionMessage(current, empty)));
+    navigation.hidden = !canPage || (offset === start && offset + values.length >= total);
+    previous.disabled = offset <= start;
+    next.disabled = !values.length || offset + values.length >= total;
+    status.textContent = total && values.length ? `${count(offset + 1)}–${count(offset + values.length)} of ${count(total)}` : '';
+  }
+
+  async function change(to) {
+    if (pending || !load) return;
+    pending = true;
+    const focused = document.activeElement;
+    navigation.setAttribute('aria-busy', 'true');
+    status.textContent = 'Loading…';
+    failure.hidden = true;
+    try {
+      const result = to === start ? initial : await load(to, limit);
+      if (!surface.isConnected) return;
+      current = observation(result);
+      offset = to;
+      show();
+      if ((focused === next && next.disabled || focused === previous && previous.disabled || focused === retry)
+          && (document.activeElement === focused || document.activeElement === document.body)) content.focus();
+    } catch (error) {
+      if (!surface.isConnected) return;
+      const values = list(current.items);
+      status.textContent = values.length ? `${count(offset + 1)}–${count(offset + values.length)} of ${count(current.total)}` : '';
+      errorMessage.textContent = error.message || 'This part of the report could not be loaded.';
+      retry.onclick = () => change(to);
+      failure.hidden = false;
+    } finally {
+      pending = false;
+      navigation.removeAttribute('aria-busy');
+    }
+  }
+
+  show();
+  return surface;
+}
+
+function recordedTable(data, columns, renderRow, label, empty) {
+  const captured = list(data?.items);
+  if (!data || data.state) {
+    return el('p', { class: 'url-detail-note' }, sectionMessage(observation(data), empty));
+  }
+  const load = (offset, limit) => ({
+    state: 'measured', total: captured.length, items: captured.slice(offset, offset + limit),
+  });
+  const view = pagedSection(load(0, pageSize), (values) => table(columns, values.map(renderRow), { label }), { label, empty, load });
+  if (data.truncated) {
+    view.append(el('p', { class: 'url-detail-note' },
+      `This report retains ${count(captured.length)}${Number.isFinite(data.total) ? ` of ${data.totalIsLowerBound ? 'at least ' : ''}${count(data.total)}` : ''} recorded entries.`));
+  }
+  return view;
+}
+
+function affectedResources(details, url) {
+  const urls = new Map();
+  const fields = ['url', 'href', 'src', 'targetUrl', 'resourceUrl', 'imageUrl', 'scriptUrl', 'assetUrl'];
+  const walk = (value, depth) => {
+    if (urls.size >= 8 || !value || depth > 3 || typeof value !== 'object') return;
+    if (Array.isArray(value)) {
+      for (const item of value.slice(0, 12)) walk(item, depth + 1);
+      return;
+    }
+    for (const field of fields) {
+      const candidate = value[field];
+      if (typeof candidate !== 'string' || !/^(?:https?:\/\/|\/)/i.test(candidate)) continue;
+      try {
+        const href = safeAddress(new URL(candidate, url).href);
+        if (href && href !== url && urls.size < 8) urls.set(href, value.statusCode ?? value.status);
+      } catch {
+        // Keep malformed resource addresses in the recorded technical evidence.
+      }
+    }
+    for (const part of Object.values(value).slice(0, 30)) walk(part, depth + 1);
+  };
+  walk(details, 0);
+  return [...urls];
+}
+
+function renderIssue(issue, row, ruleHref, context) {
+  const advisory = issue.advisory || issue.status === 'advisory';
+  const failed = issue.status === 'fail';
+  const outcome = advisory ? 'Advisory' : failed ? 'Failed' : issue.status === 'warn' ? 'Warning' : 'Finding';
+  const destination = ruleHref?.(issue);
+  const name = issue.ruleName || issue.ruleId || 'Finding';
+  const hasEvidence = issue.details && Object.keys(issue.details).some((key) => key !== 'pageUrl');
+  const item = el('li', { class: 'url-detail-issue' },
+    el('div', { class: 'url-detail-issue-head' }, el('h4', {}, name),
+      el('span', { class: `pill ${advisory ? '' : failed ? 'danger' : 'warning'}` }, outcome)),
+    issue.message && el('p', {}, issue.message),
+    issue.recommendation && el('p', { class: 'url-detail-recommendation' },
+      el('strong', {}, 'Suggested fix'), ' ', issue.recommendation));
+  const resources = affectedResources(issue.details, row.finalUrl ?? row.url);
+  if (resources.length) {
+    item.append(el('div', { class: 'url-detail-issue-resources' },
+      el('h5', {}, 'Affected resources'), el('ul', {}, resources.map(([href, status]) =>
+        el('li', {}, address(href), Number.isInteger(status) && el('span', { class: 'muted' }, `HTTP ${status}`))))));
+  }
+  const actions = el('div', { class: 'url-detail-issue-actions' });
+  if (destination) {
+    const label = destination.startsWith('#fix-') ? 'Open in Fix queue' : 'Open rule evidence';
+    actions.append(el('a', { class: 'url-detail-inspect', href: destination, 'aria-label': `${label} for ${name}` }, label));
+  }
+  if (!advisory && context?.base && issue.ruleId && (failed || issue.status === 'warn')) {
+    const query = new URLSearchParams({ format: 'xlsx', ruleId: issue.ruleId });
+    actions.append(el('a', { class: 'url-detail-inspect', href: `${context.base}/export?${query}`,
+      'aria-label': `Download issue workbook for ${name}` }, 'Download issue workbook'));
+  }
+  if (actions.childElementCount) item.append(actions);
+  if (context && !advisory) {
+    const validate = fixValidationAction(context, { ruleId: issue.ruleId, url: row.url }, 'Validate fix', `Validate fix for ${name}`);
+    if (validate) item.append(validate);
+  }
+  if (hasEvidence) item.append(disclosure('Technical evidence', () => {
+    const json = JSON.stringify(issue.details, null, 2);
+    return el('pre', { class: 'url-detail-technical', tabindex: '0', 'aria-label': `Technical evidence for ${name}` },
+      json.length > 20000 ? json.slice(0, 20000) + '\nFull evidence is available in the report JSON.' : json);
+  }, { className: 'url-detail-issue-evidence' }));
+  return item;
+}
+
+function findingsSection(section, { row, ruleHref, loadSection, context }) {
+  const { counts: measured = {}, total, items = [] } = section;
+  const title = el('h3', { id: 'crawl-url-findings-title' }, 'SEO issues');
+  const root = el('section', { class: 'url-detail-section', 'aria-labelledby': title.id }, title);
+  if (section.state !== 'measured') {
+    root.append(el('p', { class: 'url-detail-note' }, sectionMessage(section)));
+    return root;
+  }
+  const metrics = [
+    ['Failed', measured.failed], ['Warnings', measured.warnings], ['Advisory', measured.advisory],
+    ['Passed', measured.passed], ['Not measured', measured.unmeasured],
+  ].filter(([, value]) => Number.isFinite(value));
+  if (metrics.length) root.append(pairs(metrics.map(([label, value]) => [label, count(value)]), 'url-detail-issue-counts'));
+  if (!items.length) {
+    root.append(el('p', { class: 'url-detail-note' }, total ? 'Issue evidence is unavailable.' : 'No issues were recorded on this URL.'));
+    return root;
+  }
+  const render = (values) => el('ul', { class: 'url-detail-issues' }, values.map((issue) =>
+    renderIssue(issue, row, ruleHref, context)));
+  const previewSize = Math.min(3, items.length);
+  root.append(render(items.slice(0, previewSize)));
+  if (total > previewSize) {
+    const initial = { ...section, items: items.slice(previewSize) };
+    const load = loadSection && ((offset, limit) => loadSection('findings', offset, limit));
+    root.append(disclosure('More issues', () => pagedSection(initial, render, {
+      label: 'More SEO issues', empty: 'No additional issue evidence was recorded.', load,
+      start: previewSize, limit: initial.items.length || pageSize,
+    }), { size: total - previewSize }));
+  }
+  return root;
+}
+
+function linkSection(kind, section, { urlHref, loadSection, distinctOutlinks }) {
+  const incoming = kind === 'inlinks';
+  const label = incoming ? 'Internal inlinks' : 'Internal outlinks';
+  const column = incoming ? 'Source URL' : 'Target URL';
+  const render = (values) => table([column, 'Anchor text', 'Type'], values.map((link) => {
+    const value = incoming ? link.sourceUrl : link.targetUrl;
+    const known = incoming ? link.sourceKnown : link.targetKnown;
+    const inspect = known === true && value && urlHref?.(value);
+    return [el('div', { class: 'url-detail-link-cell' }, address(value),
+      inspect && el('a', { class: 'url-detail-inspect', href: inspect, dataset: { relatedUrl: value },
+        'aria-label': `Inspect URL ${value}` }, 'Inspect URL')),
+    link.anchor || null, link.source === 'javascript' ? `${link.linkType} (JavaScript)` : link.linkType];
+  }), { label });
+  const load = loadSection && ((offset, limit) => loadSection(kind, offset, limit));
+  return disclosure(label, () => el('div', {},
+    !incoming && distinctOutlinks != null && section.total !== distinctOutlinks && el('p', { class: 'url-detail-note' },
+      `Distinct internal destinations in the inventory: ${count(distinctOutlinks)}.`),
+    pagedSection(section, render, { label, empty: 'No links were recorded.', load })),
+  { size: section.state === 'measured' ? section.total : undefined, open: Boolean(section.items?.length) });
+}
+
+function responses(row, response) {
+  const redirects = Array.isArray(response?.redirects) ? response.redirects : null;
+  const headers = Array.isArray(response?.headers) ? response.headers : null;
+  return el('div', { class: 'url-detail-subsections' },
+    pairs([['Initial HTTP status', row.status], ['Final HTTP status', row.finalStatus], ['Content type', row.contentType],
+      ['Response time', time(row.responseTimeMs)], ['Redirect hops', count(row.redirectCount)],
+      ['robots.txt HTTP status', response?.robotsStatus]], 'url-detail-facts-bordered'),
+    response?.redirectLoop && el('p', { class: 'investigation-notice investigation-problem' }, 'A redirect loop was recorded.'),
+    el('section', { class: 'url-detail-subsection' }, el('h3', {}, 'Redirect chain'),
+      redirects?.length ? table(['URL', 'HTTP status'], redirects.map((hop) => [observedAddress(hop), hop.status]), { label: 'Redirect chain' })
+        : el('p', { class: 'url-detail-note' }, redirects || row.redirectCount === 0 ? 'No redirects were recorded.'
+          : 'Redirect evidence is unavailable in this report.'),
+      response?.redirectsTruncated && el('p', { class: 'url-detail-note' }, 'The stored redirect chain is partial.')),
+    el('section', { class: 'url-detail-subsection' }, el('h3', {}, 'Response headers'),
+      headers?.length ? table(['Header', 'Value'], headers.map(({ name, value }) => [name, value]), { label: 'Response headers' })
+        : el('p', { class: 'url-detail-note' }, headers ? 'No response headers were recorded for display.'
+          : 'Response headers are unavailable in this report.'),
+      response?.headersTruncated && el('p', { class: 'url-detail-note' }, 'Some recorded headers could not be retained.')));
+}
+
+function headingEvidence(row, headings) {
+  return el('div', { class: 'url-detail-subsections' }, headings?.items && el('p', { class: 'url-detail-note' }, 'Recorded from the original HTML.'), pairs([
+    ['First H1', measurement(row.h1)], ['H1 count', count(row.h1Count)], ['Word count', count(row.wordCount)],
+  ], 'url-detail-facts-bordered'), recordedTable(headings, ['Level', 'Heading'], (entry) => [
+    entry.level ? `H${entry.level}` : null, measurement(entry.text),
+  ], 'Headings', 'No headings were recorded.'));
+}
+
+function schemaEvidence(data, state) {
+  if (!data) return el('p', { class: 'url-detail-note' }, sectionMessage({ state }));
+  return el('div', { class: 'url-detail-subsections' }, el('p', { class: 'url-detail-note' }, 'Recorded from the original HTML.'), pairs([
+    ['JSON-LD scripts', count(data.jsonLdScripts)], ['Parsed JSON-LD scripts', count(data.validJsonLdScripts)],
+    ['Invalid JSON-LD scripts', count(data.invalidJsonLdScripts)], ['Unchecked JSON-LD scripts', count(data.unmeasuredJsonLdScripts)],
+    ['Schema types', Array.isArray(data.types) ? data.types.join(', ') || 'None found' : null],
+    ['Microdata items', count(data.microdataItems)], ['RDFa items', count(data.rdfaItems)],
+  ], 'url-detail-facts-bordered'),
+  data.typesTruncated && el('p', { class: 'url-detail-note' }, 'The report retains a partial list of schema types.'));
+}
+
+function resourcesEvidence(data, markupState, browserState) {
+  return el('div', { class: 'url-detail-subsections' },
+    el('section', { class: 'url-detail-subsection' }, el('h3', {}, 'Declared in page markup'),
+      recordedTable(data?.declared ?? { state: markupState }, ['Resource', 'Type'], (entry) => [observedAddress(entry), entry.type],
+        'Declared resources', 'No resources were declared in the recorded markup.')),
+    el('section', { class: 'url-detail-subsection' }, el('h3', {}, 'Observed by Chromium'),
+      recordedTable(data?.observed ?? { state: browserState }, ['Resource', 'Type', 'HTTP status', 'Content-Length', 'Content type'], (entry) => [
+        observedAddress(entry), entry.type, entry.status ?? (entry.failed ? 'Request failed' : null),
+        Number.isFinite(entry.sizeBytes) ? `${count(entry.sizeBytes)} B` : null, entry.contentType,
+      ], 'Observed resources', 'No resource requests were recorded.')));
+}
+
+function performanceEvidence(row, data, state) {
+  data ??= {};
+  const values = [
+    ['Largest Contentful Paint', time(data.lcpMs ?? row.lcpMs)], ['Cumulative Layout Shift',
+      Number.isFinite(data.cls ?? row.cls) ? decimals.format(data.cls ?? row.cls) : null],
+    ['Interaction to Next Paint', data.inpSynthetic && Number.isFinite(data.inpMs) ? `${time(data.inpMs)} (synthetic interaction)` : time(data.inpMs ?? row.inpMs)],
+    ['First Contentful Paint', time(data.fcpMs)], ['Time to First Byte', time(data.ttfbMs)], ['Total Blocking Time', time(data.tbtMs)],
+    ['LCP resource', observedAddress({ url: data.lcpResourceUrl, queryRedacted: data.lcpResourceQueryRedacted })],
+    ['LCP candidate type', data.lcpCandidateType],
+  ];
+  if (!values.some(([, value]) => value != null)) {
+    return el('p', { class: 'url-detail-note' },
+      state === 'unmeasured' ? 'Browser performance was not measured for this URL.' : 'Performance metrics are unavailable in this report.');
+  }
+  return el('div', { class: 'url-detail-subsections' },
+    el('p', { class: 'url-detail-note' }, 'Lab measurements from the recorded browser run.'),
+    pairs(values, 'url-detail-facts-bordered'));
+}
+
+export function renderUrlDetail(host, payload, options = {}) {
+  const { evidence } = payload;
+  const response = evidence?.response;
+  const row = { ...payload.row,
+    status: payload.row.status ?? response?.redirects?.[0]?.status,
+    indexability: response?.redirectLoop ? 'redirect-loop' : payload.row.indexability,
+  };
+  const { coverage, renderStatus, renderIndexability, sourceLabel, measurementLabel, canonicalLabel } = options;
+  const title = el('h2', { id: 'crawl-url-title', tabindex: '-1' }, row.url);
+  const open = safeAddress(row.url);
+  const documentSource = evidence?.documentSourceUrl;
+  const sourceHref = documentSource && options.urlHref?.(documentSource);
+  const header = el('header', { class: 'url-detail-header' }, title,
+    el('div', { class: 'url-detail-meta' }, renderStatus?.(row), renderIndexability?.(row),
+      options.context?.architectureAvailable && el('a', {
+        class: 'url-detail-inspect', href: siteArchitectureHref({ url: row.url }),
+      }, 'View in Site Architecture'),
+      open && el('a', { class: 'url-detail-inspect', href: open, target: '_blank', rel: 'noopener noreferrer' }, 'Open URL')));
+  const notices = [
+    row.orphanCandidate && el('p', { class: 'investigation-notice' },
+      'Orphan candidate. No inlinks were recorded from the checked pages.',
+      Number.isFinite(coverage?.measured) ? ` Pages checked: ${count(coverage.measured)}.` : ''),
+    row.error && el('p', { class: 'investigation-notice investigation-problem' }, 'Fetch error: ', row.error),
+    sourceHref && el('div', { class: 'investigation-notice' },
+      'The document was captured by following a redirect. ',
+      el('a', { class: 'url-detail-inspect', href: sourceHref, dataset: { relatedUrl: documentSource } }, 'Inspect the redirect source')),
+  ];
+  const facts = pairs([
+    ['Title', measurement(row.title)], ['Meta description', measurement(row.metaDescription)],
+    ['Final URL', row.finalUrl === row.url ? 'Same as requested' : address(row.finalUrl)],
+    ['Canonical URL', row.canonicalState === 'missing' ? 'Missing' : address(row.canonical)],
+    ['Discovery source', sourceLabel?.(row) || null], ['Crawl depth', count(row.depth)], ['Inlinking pages', count(row.inlinkCount)],
+    ['Discovery measurement', measurementLabel?.(row.measurement) ?? row.measurement],
+  ], 'url-detail-summary');
+  const external = evidence?.externalLinks;
+  const extractions = list(row.customExtraction);
+  const recheck = options.context && payload.findings?.total > 0
+    && fixValidationAction(options.context, { url: row.url }, 'Re-audit this URL');
+  const markupState = row.measurement && row.measurement !== 'measured' && row.h1Count == null ? 'unmeasured' : 'unavailable';
+  const browserState = row.rendered || evidence?.resources?.observed || documentSource ? 'unavailable'
+    : evidence || markupState === 'unmeasured' || row.rendered === false ? 'unmeasured' : 'unavailable';
+  const advanced = el('div', { class: 'url-detail-sections' },
+    disclosure('HTTP response and redirects', () => responses(row, response)),
+    disclosure('Indexability and directives', () => pairs([
+      ['Indexability', renderIndexability?.(row)], ['Canonical status', canonicalLabel?.(row.canonicalState)],
+      ['Robots directives', Array.isArray(row.robotsDirectives) ? row.robotsDirectives.join(', ') || 'None observed' : null],
+      ['Rendered HTML', row.rendered ? 'Captured' : browserState === 'unmeasured' ? 'Unmeasured' : null],
+    ], 'url-detail-facts-bordered')),
+    disclosure('Headings', () => headingEvidence(row, evidence?.headings ?? { state: markupState }), { size: evidence?.headings?.total }),
+    disclosure('Structured data', () => schemaEvidence(evidence?.structuredData, markupState)),
+    extractions.length && disclosure('Custom extraction', () => extractionEvidence(extractions), { size: extractions.length }),
+    el('div', { id: 'crawl-url-links', class: 'url-detail-sections' },
+      linkSection('inlinks', observation(payload.inlinks), options),
+      linkSection('outlinks', observation(payload.outlinks), { ...options, distinctOutlinks: row.internalOutlinkCount }),
+      disclosure('External links', () => el('div', {},
+        Number.isFinite(row.externalOutlinkCount) && el('p', { class: 'url-detail-note' },
+          `Distinct external destinations in the original HTML: ${count(row.externalOutlinkCount)}.`),
+        recordedTable(external ?? { state: markupState }, ['Target URL', 'Anchor text', 'Type'], (entry) => [
+          observedAddress(entry), entry.anchor || null, entry.nofollow ? 'Nofollow' : 'Follow',
+        ], 'External links', 'No external links were recorded.')), { size: external?.total })),
+    disclosure('Page resources', () => resourcesEvidence(evidence?.resources, markupState, browserState)),
+    disclosure('Performance', () => performanceEvidence(row, evidence?.performance, browserState)));
+  host.replaceChildren(
+    el('section', { class: 'url-detail', 'aria-labelledby': title.id }, header, ...notices, facts,
+      recheck, findingsSection(observation(payload.findings), { ...options, row }), advanced));
+  return title;
+}

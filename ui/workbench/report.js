@@ -1,4 +1,6 @@
-import { api, el, emptyState, formatDate, getInfo, pageHeader, reportHref, safeAddress } from './core.js';
+import { api, el, emptyState, formatDate, getInfo, pageHeader, reportHref, safeAddress, siteArchitectureHref, urlDetailHref, urlDetailRoute } from './core.js';
+import { fixValidationAction, renderFixValidation } from './validation.js';
+import { extractionEvidence } from './extraction-results.js';
 
 const statusLabels = {
   fail: 'Failed',
@@ -25,6 +27,11 @@ const button = (text, action, className = 'button') =>
 const ruleStatus = (row) => row.advisory && row.status !== 'not-measured' ? 'advisory' : row.status;
 const findingHash = (id) => '#finding-' + encodeURIComponent(id);
 const fixHash = (id) => '#fix-' + encodeURIComponent(id);
+const architectureIssues = {
+  'links-broken-internal': 'broken',
+  'crawl-sitemap-orphan-urls': 'orphan',
+  'links-depth': 'deep',
+};
 
 function statusChip(status) {
   return el('span', { class: 'report-chip', 'data-tone': status }, statusLabels[status] ?? status ?? '—');
@@ -73,22 +80,101 @@ function consumeCompletion() {
 function rerunLink({ base, result, audit, retained }) {
   const run = { ...audit?.run, ...result.run };
   const query = new URLSearchParams({ url: result.url ?? audit?.startUrl ?? '', save: String(run.save ?? !retained) });
-  for (const key of ['crawl', 'maxPages', 'concurrency', 'timeout', 'maxDuration', 'mobile', 'simulateInteraction', 'question']) {
+  if (!retained && audit?.auditId && audit.run?.effectiveOptions) query.set('fromAudit', audit.auditId);
+  for (const key of ['crawl', 'discoverSitemaps', 'maxPages', 'concurrency', 'timeout', 'maxDuration', 'mobile', 'simulateInteraction', 'question']) {
     if (run[key] != null) query.set(key, run[key]);
   }
-  if (typeof run.measureCwv === 'boolean') query.set('render', run.measureCwv);
+  if (run.discoverJavascript === true || typeof run.measureCwv === 'boolean') {
+    query.set('render', run.discoverJavascript === true || run.measureCwv);
+  }
   if (result.extras?.crawlIndex?.scope?.mode === 'list') query.set('fromList', base);
   return link('/run?' + query, 'Audit again', 'button');
 }
 
+function brandingDialog(context, restoreFocus) {
+  const agency = el('input', { id: 'pdf-agency', type: 'text', maxlength: 100 });
+  const client = el('input', { id: 'pdf-client', type: 'text', maxlength: 100 });
+  const logo = el('input', { id: 'pdf-logo', type: 'file', accept: 'image/png,.png', 'aria-describedby': 'pdf-logo-hint' });
+  const feedback = el('p', { class: 'report-feedback', role: 'status' });
+  const download = el('button', { type: 'submit', class: 'button primary' }, 'Download PDF');
+  const close = button('Cancel', () => dialog.close());
+  const field = (label, input) => el('div', { class: 'field' }, el('label', { for: input.id }, label), input);
+  const form = el('form', { class: 'report-branding-form' },
+    field('Agency name', agency), field('Client name', client), field('Agency logo', logo),
+    el('p', { id: 'pdf-logo-hint', class: 'muted' }, 'PNG, up to 256 KB. Branding applies to this download.'),
+    feedback, el('div', { class: 'row' }, download, close));
+  const dialog = el('dialog', { class: 'panel report-branding', 'aria-labelledby': 'report-branding-title' },
+    el('h2', { id: 'report-branding-title' }, 'Brand the PDF report'), form);
+  dialog.addEventListener('close', () => restoreFocus.focus());
+  dialog.addEventListener('cancel', (event) => { if (download.disabled) event.preventDefault(); });
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const file = logo.files[0];
+    if (file?.size > 256 * 1024) {
+      feedback.textContent = 'Choose a PNG logo no larger than 256 KB.';
+      logo.focus();
+      return;
+    }
+    download.disabled = close.disabled = true;
+    feedback.textContent = 'Preparing PDF…';
+    try {
+      const body = { agency: agency.value, client: client.value };
+      if (file) {
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        let binary = '';
+        for (const byte of bytes) binary += String.fromCharCode(byte);
+        body.logo = btoa(binary);
+      }
+      const response = await fetch(`${context.base}/export?format=pdf`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+      });
+      if (!response.ok) {
+        const error = await response.json().catch(() => null);
+        throw new Error(error?.error?.message ?? 'Could not generate the PDF. Try again.');
+      }
+      const url = URL.createObjectURL(await response.blob());
+      const filename = response.headers.get('Content-Disposition')?.match(/filename="([a-z0-9.-]+)"/i)?.[1];
+      const attachment = el('a', { href: url, download: filename ?? 'seo-report.pdf' });
+      form.append(attachment);
+      attachment.click();
+      attachment.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      form.reset();
+      feedback.textContent = '';
+      dialog.close();
+    } catch (error) {
+      feedback.textContent = error.message || 'Could not generate the PDF. Try again.';
+    } finally {
+      download.disabled = close.disabled = false;
+    }
+  });
+  return dialog;
+}
+
 function reportTools(context) {
   const actions = el('div', { class: 'row report-tools' }, rerunLink(context));
-  const exports = el('details', { class: 'report-downloads' }, el('summary', { class: 'button' }, 'Export report'));
+  const toggle = el('summary', { class: 'button' }, 'Export report');
+  const exports = el('details', { class: 'report-downloads' }, toggle);
   const formats = el('ul', { class: 'report-download-menu' });
-  for (const [title, format] of [['Offline HTML', 'html'], ['JSON', 'json'], ['Markdown', 'markdown'], ['AI-readable text', 'llm']]) {
+  function addFormat(title, format) {
     const anchor = link(`${context.base}/export?format=${format}`, title);
-    anchor.addEventListener('click', () => { exports.open = false; });
+    anchor.addEventListener('click', () => { exports.open = false; toggle.focus(); });
     formats.append(el('li', {}, anchor));
+  }
+  addFormat('Excel workbook', 'xlsx');
+  if (context.pdfAvailable) {
+    addFormat('Client PDF', 'pdf');
+    const branding = brandingDialog(context, toggle);
+    actions.append(branding);
+    formats.append(el('li', {}, button('Branded PDF…', () => {
+      exports.open = false;
+      branding.showModal();
+    }, 'report-download-action')));
+  } else {
+    formats.append(el('li', { class: 'report-download-hint' }, 'PDF requires Chromium'));
+  }
+  for (const [title, format] of [['Offline HTML', 'html'], ['JSON', 'json'], ['Markdown', 'markdown'], ['AI-readable text', 'llm']]) {
+    addFormat(title, format);
   }
   exports.append(formats);
   exports.addEventListener('keydown', (event) => {
@@ -119,6 +205,7 @@ function reportTools(context) {
         save.focus();
       }
     }, 'button primary');
+    save.id = 'save-audit-report';
     actions.prepend(save);
     actions.append(feedback);
   }
@@ -126,7 +213,6 @@ function reportTools(context) {
 }
 
 function scheduleControl(context) {
-  const run = { ...context.audit?.run, ...context.result.run };
   const cadence = el('select', { name: 'intervalHours', id: 'report-schedule-interval' },
     el('option', { value: '24' }, 'Daily'), el('option', { value: '168' }, 'Weekly'));
   const status = el('p', { role: 'status', class: 'report-inline-status' });
@@ -149,9 +235,7 @@ function scheduleControl(context) {
     }
   }, 'button primary');
   const schedule = disclosure('Schedule this crawl',
-    el('p', {}, run.crawl
-      ? 'Sonjoo uses this crawl as the template. Keep Sonjoo open at the scheduled time.'
-      : 'Scheduled crawls follow up to 10 pages on this site. Keep Sonjoo open at the scheduled time.'),
+    el('p', {}, 'The schedule follows an available linked-page default or starts with settings from this audit. Keep Sonjoo open at the scheduled time.'),
     el('div', { class: 'report-schedule-controls' },
       el('label', { class: 'field', for: 'report-schedule-interval' }, el('span', {}, 'Repeat'), cadence),
       create, link('/schedules', 'Manage schedules')), status);
@@ -291,18 +375,24 @@ function reportSummary(host, context, entries, fixes) {
   const categories = (run.categories ?? []).map((id) => context.categoryNames.get(id) ?? id).join(', ');
   const setup = descriptionList([
     ['Scope', scope === 'list' ? 'URL list' : typeof run.crawl === 'boolean' ? run.crawl ? 'Linked pages' : 'Single page' : null],
+    ['Crawl profile', run.siteProfile?.name],
     ['Page limit', run.crawl ? run.maxPages : null], ['Request timeout', run.timeout ? `${run.timeout} ms` : null],
     ['Crawl time limit', run.maxDuration ? `${run.maxDuration} s` : null],
     ['Page source', typeof run.measureCwv === 'boolean' ? run.measureCwv ? 'Chromium render' : 'HTTP response' : null],
+    ['Sitemap discovery', run.discoverSitemaps ? 'Enabled' : null],
+    ['JavaScript URL discovery', run.discoverJavascript ? 'Enabled' : null],
     ['Mobile parity', run.mobile ? 'Enabled' : null], ['Interaction simulation', run.simulateInteraction ? 'Enabled' : null],
     ['Staging mode', run.staging ? 'Enabled' : null], ['Categories', categories],
   ], 'report-small-facts');
   host.append(overview, body);
   if (setup.childElementCount) host.append(disclosure('Audit setup', setup));
+  if (result.page?.customExtraction?.length) {
+    host.append(disclosure('Custom extraction', extractionEvidence(result.page.customExtraction)));
+  }
   const answer = answerBlock(result.extras?.aeo);
   if (answer) host.append(answer);
-  if (!context.retained && scope !== 'list' && context.id) host.append(scheduleControl(context));
-  if (context.justCompleted && !context.saveFailed && result.completionState !== 'completed-with-gaps') {
+  if (!context.retained && scope !== 'list' && context.id && !result.extras?.fixValidation) host.append(scheduleControl(context));
+  if (context.justCompleted && !context.saveFailed && result.completionState !== 'completed-with-gaps' && !result.extras?.fixValidation) {
     host.append(el('aside', { class: 'report-support muted', 'aria-label': 'Voluntary support' },
       'If Sonjoo saved you time on an audit for your site or a client, you can ',
       link('/donate', 'make a voluntary donation'), ' to support its development.'));
@@ -380,7 +470,14 @@ function structuredEvidence(details) {
   return evidence;
 }
 
-function evidencePages(context, entry) {
+function inspectPageLink(context, entry, url, fixQueue) {
+  if (!context.result.extras?.crawlIndex?.available || !safeAddress(url)) return null;
+  const from = (fixQueue ? 'fix-' : 'finding-') + entry.id;
+  return el('a', { href: urlDetailHref(url, from), class: 'report-inspect-url',
+    'aria-label': `Inspect URL ${url}` }, 'Inspect URL');
+}
+
+function evidencePages(context, entry, fixQueue) {
   const { row } = entry;
   const wrapper = el('section', { class: 'report-evidence-pages' });
   if (!row.totalPages && !row.samplePages?.length && !row.details?.pageUrl) return wrapper;
@@ -413,7 +510,8 @@ function evidencePages(context, entry) {
     pages.replaceChildren();
     for (const page of results) {
       if (!page.pageUrl) continue;
-      const item = el('li', {}, el('div', {}, address(page.pageUrl), statusChip(ruleStatus(page))));
+      const item = el('li', {}, el('div', {}, address(page.pageUrl), statusChip(ruleStatus(page)),
+        inspectPageLink(context, entry, page.pageUrl, fixQueue)));
       if (page.message) item.append(el('p', { class: 'muted' }, page.message));
       const evidence = structuredEvidence(page.details);
       if (evidence.childElementCount) item.append(evidence);
@@ -521,6 +619,12 @@ function issueDetails(context, entry, fix, fixQueue) {
     el('div', { class: 'row report-issue-meta' }, statusChip(entry.status),
       el('span', { class: 'muted' }, entry.categoryName), el('code', {}, entry.id)));
   const { row } = entry;
+  const architectureIssue = architectureIssues[entry.id];
+  let architectureFilter = architectureIssue ? { issue: architectureIssue } : null;
+  if (entry.id === 'links-orphan-pages') {
+    if (row.details?.pageUrl) architectureFilter = { url: row.details.pageUrl };
+    else if (entry.status === 'fail') architectureFilter = { issue: 'orphan' };
+  }
   const examplePage = (row.measuredPages ?? row.totalPages) > 1 ? row.details?.pageUrl : null;
   const message = fix?.evidence ?? row.message ?? entry.metadata?.description;
   const brokenLinkFix = entry.id === 'links-broken-internal' && entry.status === 'fail'
@@ -533,7 +637,8 @@ function issueDetails(context, entry, fix, fixQueue) {
   ], 'report-small-facts');
   if (metadata.childElementCount) panel.append(metadata);
   const observation = examplePage ? el('section', { class: 'report-example' },
-    el('h4', {}, 'Evidence from one checked page'), address(examplePage)) : panel;
+    el('h4', {}, 'Evidence from one checked page'), el('div', { class: 'row' },
+      address(examplePage), inspectPageLink(context, entry, examplePage, fixQueue))) : panel;
   if (message) observation.append(el('p', { class: 'report-issue-message' }, message));
   if (row.reason) {
     observation.append(el('p', { class: 'muted' }, reasons[row.reason] ?? row.reason.replaceAll('-', ' ')));
@@ -554,13 +659,26 @@ function issueDetails(context, entry, fix, fixQueue) {
   if (recommendation && entry.status !== 'pass') {
     panel.append(el('section', { class: 'report-recommendation' }, el('h4', {}, 'Suggested fix'), el('p', {}, recommendation)));
   }
+  if (['fail', 'warn'].includes(entry.status)) {
+    const downloadIssue = (title, format) => link(`${context.base}/export?${new URLSearchParams({ format, ruleId: entry.id })}`, title);
+    const exports = el('details', { class: 'report-downloads' }, el('summary', { class: 'button' }, 'Export issue'),
+      el('ul', { class: 'report-download-menu' }, el('li', {}, downloadIssue('Issue Excel workbook', 'xlsx')),
+        context.pdfAvailable && el('li', {}, downloadIssue('Issue PDF', 'pdf'))));
+    panel.append(exports);
+  }
   if (fixQueue && fix) {
+    const validate = fixValidationAction(context, { ruleId: entry.id });
+    if (validate) panel.append(validate);
     panel.append(el('div', { class: 'row' }, link(findingHash(entry.id), 'Review finding evidence', 'button')));
     panel.append(copyBrief(context, fix, examplePage, recommendation));
   } else {
     panel.append(el('div', { class: 'row' }, link(findingHash(entry.id), 'Link to this finding')));
   }
-  const pages = evidencePages(context, entry);
+  if (context.architectureAvailable && architectureFilter && ['fail', 'warn'].includes(entry.status)) {
+    panel.append(el('div', { class: 'row' },
+      link(siteArchitectureHref(architectureFilter), 'View in Site Architecture', 'button')));
+  }
+  const pages = evidencePages(context, entry, fixQueue);
   if (pages.childElementCount) panel.append(pages);
   return { panel, heading };
 }
@@ -753,13 +871,14 @@ function issueWorkspace(host, context, entries, fixes, fixQueue) {
     }
     if (position === -1) return false;
     const nextOffset = Math.floor(position / pageSize) * pageSize;
-    if (selected !== ruleId || offset !== nextOffset || wasMissing) {
+    const changed = selected !== ruleId || offset !== nextOffset || wasMissing;
+    if (changed) {
       offset = nextOffset;
       selected = ruleId;
       renderList();
     }
     workbench.setAttribute('data-detail-active', '');
-    if (focus && selectedHeading) {
+    if (focus && selectedHeading && (changed || !inspector.contains(document.activeElement))) {
       selectedHeading.focus({ preventScroll: true });
       (narrow.matches ? back : selectedHeading).scrollIntoView({
         block: narrow.matches ? 'start' : 'nearest',
@@ -770,8 +889,10 @@ function issueWorkspace(host, context, entries, fixes, fixQueue) {
 }
 
 function decodeHash() {
+  const raw = location.hash.slice(1);
+  if (raw.startsWith('crawl-url=') || raw.startsWith('site-architecture?')) return raw;
   try {
-    return decodeURIComponent(location.hash.slice(1));
+    return decodeURIComponent(raw);
   } catch {
     return '';
   }
@@ -780,10 +901,12 @@ function decodeHash() {
 function reportSection(hash) {
   if (['', 'report', 'report-overview'].includes(hash)) return ['report', ''];
   if (hash === 'fix-queue') return ['fix-queue', ''];
+  if (hash === 'fix-validation') return ['fix-validation', ''];
   if (hash.startsWith('fix-')) return ['fix-queue', hash.slice(4)];
   if (hash === 'report-findings') return ['report-findings', ''];
   if (hash.startsWith('finding-')) return ['report-findings', hash.slice(8)];
   if (['crawl-explorer', 'crawl-comparison'].includes(hash) || hash.startsWith('crawl-url=')) return ['crawl-explorer', ''];
+  if (hash === 'site-architecture' || hash.startsWith('site-architecture?')) return ['site-architecture', ''];
   if (hash === 'audit-comparison') return ['audit-comparison', ''];
   return [null, ''];
 }
@@ -815,11 +938,14 @@ export async function renderReport(main, route) {
   main.removeAttribute('aria-busy');
   const context = {
     ...payload, ...route, base,
+    architectureAvailable: payload.result.extras?.crawlIndex?.available === true,
+    pdfAvailable: info?.capabilities?.browserRender === true,
     ruleMetadata: payload.ruleMetadata ?? {},
     categoryNames: new Map((info?.categories ?? []).map(({ id: categoryId, name }) => [categoryId, name])),
     justCompleted: consumeCompletion(),
   };
   const page = el('div', { class: 'report-page', id: 'report' });
+  const validation = context.result.extras?.fixValidation;
   const domain = context.audit?.domain;
   const historyUrl = domain ? '/history?' + new URLSearchParams({ domain }) : '/history';
   const breadcrumb = el('nav', { class: 'report-breadcrumb', 'aria-label': 'Report location' },
@@ -830,9 +956,10 @@ export async function renderReport(main, route) {
   header.classList.add('report-header');
   const meta = el('div', { class: 'report-record' });
   const state = retained ? context.saveFailed ? 'Automatic save failed' : 'Temporary report'
-    : context.audit?.source === 'schedule' ? 'Scheduled crawl' : 'Saved report';
+    : validation ? 'Fix validation' : context.audit?.source === 'schedule' ? 'Scheduled crawl' : 'Saved report';
   const date = context.audit?.completedAt ?? context.result.timestamp;
   meta.append(el('span', { class: 'report-chip', 'data-tone': context.saveFailed ? 'warn' : 'record' }, state));
+  if (validation) meta.append(el('span', {}, 'Score covers the selected checks.'));
   if (date && Number.isFinite(Date.parse(date))) meta.append(el('time', { datetime: date }, formatDate(date)));
   if (context.result.completionState === 'completed-with-gaps') meta.append(el('span', {
     class: 'report-chip', 'data-tone': 'warn',
@@ -846,14 +973,21 @@ export async function renderReport(main, route) {
   const fixes = (context.result.reportSummary?.fixQueue ?? []).map((fix) => ({
     ...fix, categoryName: categoriesByRule.get(fix.ruleId) ?? fix.categoryName,
   }));
+  const fixRules = new Set(fixes.map(({ ruleId }) => ruleId));
+  context.architectureFixes = new Map(fixes.map(({ ruleId, status }) => [ruleId, status]));
+  const findingRules = new Set(entries.map(({ id: ruleId }) => ruleId));
+  context.ruleHref = ({ ruleId }) => fixRules.has(ruleId) ? fixHash(ruleId)
+    : findingRules.has(ruleId) ? findingHash(ruleId) : null;
   const nav = el('nav', { class: 'report-nav', 'aria-label': 'Report sections' });
   const body = el('div', { class: 'report-body' });
   const sections = new Map();
   const tabs = [
     ['report', 'Summary'],
+    ['fix-validation', 'Validation', null, !validation],
     ['fix-queue', 'Fix queue', fixes.length],
     ['report-findings', 'Findings'],
     ['crawl-explorer', 'Crawl', null, !context.result.extras?.crawlIndex?.available],
+    ['site-architecture', 'Architecture', null, !context.architectureAvailable],
     ['audit-comparison', 'Compare', null, retained],
   ];
   for (const [key, title, count, unavailable] of tabs) {
@@ -869,21 +1003,32 @@ export async function renderReport(main, route) {
   page.append(nav, body);
   main.replaceChildren(page);
   let activeSection;
+  let urlOpener;
 
   async function loadModule(section, key, focus) {
     const { host } = section;
-    const pending = el('p', { class: 'route-loading', role: 'status' }, key === 'crawl-explorer'
-      ? 'Loading crawl inventory…' : 'Loading comparisons…');
+    const titles = { 'crawl-explorer': 'Crawl Explorer', 'site-architecture': 'Site Architecture Explorer', 'audit-comparison': 'Compare audits' };
+    const loading = { 'crawl-explorer': 'Loading crawl inventory…', 'site-architecture': 'Loading site architecture…', 'audit-comparison': 'Loading comparisons…' };
+    const pending = el('p', { class: 'route-loading', role: 'status' }, loading[key]);
     host.replaceChildren(pending);
     host.setAttribute('aria-busy', 'true');
     try {
-      const module = await import('./investigate.js');
-      if (key === 'crawl-explorer') section.openHash = await module.renderInventory(host, context);
-      else await module.renderComparison(host, context);
+      if (key === 'site-architecture') {
+        const { renderArchitecture } = await import('./architecture.js');
+        section.openHash = renderArchitecture(host, context);
+      } else {
+        const module = await import('./investigate.js');
+        if (key === 'crawl-explorer') section.openHash = module.renderInventory(host, context);
+        else await module.renderComparison(host, context);
+      }
       if (pending.isConnected) pending.remove();
-      if (focus && activeSection === key && host.contains(document.activeElement)) moveFocus(section, decodeHash());
+      if (activeSection === key) {
+        const keepFocus = focus && host.contains(document.activeElement);
+        const hash = decodeHash();
+        if (!section.openHash?.(hash, keepFocus) && keepFocus) moveFocus(section, hash);
+      }
     } catch (error) {
-      host.replaceChildren(sectionHeading(key === 'crawl-explorer' ? 'Crawl Explorer' : 'Compare audits'));
+      host.replaceChildren(sectionHeading(titles[key]));
       showError(host, error.message || 'This view could not be loaded.');
       host.append(button('Retry', () => loadModule(section, key, true)));
     } finally {
@@ -892,10 +1037,13 @@ export async function renderReport(main, route) {
   }
 
   function show(hash, focus = false) {
+    if (!hash && validation) hash = 'fix-validation';
     const [requested, ruleId] = reportSection(hash);
     if (!requested && activeSection) return;
     const key = sections.has(requested) ? requested : 'report';
     const target = sections.get(key);
+    const restoreOpener = focus && activeSection === 'crawl-explorer' && urlOpener?.from === hash
+      && urlOpener.element.isConnected;
     activeSection = key;
     for (const [id, section] of sections) {
       section.host.hidden = id !== key;
@@ -905,13 +1053,28 @@ export async function renderReport(main, route) {
     if (!target.mounted) {
       target.mounted = true;
       if (key === 'report') reportSummary(target.host, context, entries, fixes);
+      else if (key === 'fix-validation') renderFixValidation(target.host, context);
       else if (['fix-queue', 'report-findings'].includes(key)) {
         target.select = issueWorkspace(target.host, context, entries, fixes, key === 'fix-queue');
       } else {
         loadModule(target, key, focus);
       }
     }
-    if (target.select?.(ruleId, focus)) return;
+    if (target.select?.(ruleId, focus && !restoreOpener)) {
+      if (restoreOpener) {
+        urlOpener.element.focus({ preventScroll: true });
+        urlOpener.element.scrollIntoView({ block: 'center' });
+        urlOpener = undefined;
+      }
+      return;
+    }
+    if (restoreOpener && key === 'site-architecture') {
+      target.openHash?.(hash, false);
+      urlOpener.element.focus({ preventScroll: true });
+      urlOpener.element.scrollIntoView({ block: 'center' });
+      urlOpener = undefined;
+      return;
+    }
     if (focus) moveFocus(target, hash);
   }
 
@@ -928,8 +1091,14 @@ export async function renderReport(main, route) {
 
   page.addEventListener('click', (event) => {
     const anchor = event.target.closest('a[href^="#"]');
+    const destination = anchor && urlDetailRoute(anchor.hash);
+    if (destination?.from && !event.defaultPrevented && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey
+      && ['fix-queue', 'report-findings', 'site-architecture'].includes(activeSection)) {
+      urlOpener = { from: destination.from, element: anchor };
+    }
     if (anchor?.hash === location.hash) show(decodeHash(), true);
   });
   window.addEventListener('hashchange', () => show(decodeHash(), true));
-  show(decodeHash(), Boolean(location.hash) && Boolean(reportSection(decodeHash())[0]));
+  const initialHash = decodeHash() || (validation ? 'fix-validation' : '');
+  show(initialHash, Boolean(initialHash) && Boolean(reportSection(initialHash)[0]));
 }

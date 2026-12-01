@@ -1,5 +1,6 @@
 import { api, el, emptyState, formatDate, getInfo, icon, pageHeader, reportHref, table } from './core.js';
 import { announceRun, subscribeRun } from './live.js';
+import { auditConfigurationFields, loadCrawlProfiles, normalizeWebsiteAddress, profileHref, profileLabel, profileRendering, profileScope } from './profiles.js';
 
 const MAX_BODY_BYTES = 2 * 1024 * 1024;
 const RETENTION_MS = 15 * 60 * 1000;
@@ -11,21 +12,6 @@ const modes = [
   ['list', 'URL list', 'Paste URLs or import CSV.'],
 ];
 
-function normalizeAddress(value) {
-  value = value.trim();
-  if (!value || /^[/?#]|[\t\r\n\\]/u.test(value)) return '';
-  const explicit = /^[a-z][a-z\d+.-]*:\/\//i.test(value);
-  const authority = value.split(/[/?#]/, 1)[0];
-  if (!explicit && !authority.includes('.') && !authority.startsWith('[') && !/^localhost(?::\d+)?$/i.test(authority)) return '';
-  try {
-    const url = new URL(explicit ? value : `https://${value}`);
-    if (!['http:', 'https:'].includes(url.protocol) || !url.hostname || url.username || url.password) return '';
-    return url.href;
-  } catch {
-    return '';
-  }
-}
-
 function activityHref(id, openReport = false) {
   if (!id) return '/activity';
   const query = new URLSearchParams({ run: id });
@@ -33,9 +19,13 @@ function activityHref(id, openReport = false) {
   return `/activity?${query}`;
 }
 
+function completedReportHref(run) {
+  return reportHref(run.auditId ?? run.runId, !run.auditId) + (run.source === 'validation' ? '#fix-validation' : '');
+}
+
 function rememberCompletedReport(run, path) {
   if (run.source === 'schedule') return;
-  try { sessionStorage.setItem('sonjoo-completed-report', path); } catch { /* Optional display state. */ }
+  try { sessionStorage.setItem('sonjoo-completed-report', path.split('#')[0]); } catch { /* Optional display state. */ }
 }
 
 function setupHref(id) {
@@ -97,24 +87,41 @@ export function renderSetup(main, { url }) {
   const query = url.searchParams;
   const replayId = query.get('resumeRun');
   const listSource = query.get('fromList');
+  const sourceAuditId = query.get('fromAudit');
+  const restoreAudit = runIdPattern.test(sourceAuditId ?? '');
   const restoreRun = runIdPattern.test(replayId ?? '');
   const restoreList = listSourcePattern.test(listSource ?? '');
   const requestedMode = query.get('mode');
+  const requestedProfile = query.get('profileId');
   let mode = restoreList ? 'list' : modes.some(([id]) => id === requestedMode) ? requestedMode
     : query.get('crawl') === 'false' ? 'single' : 'crawl';
   let capabilities;
   let wantsChromium = query.get('render') === 'true';
   let findingInfo = true;
-  let restoring = restoreList || restoreRun;
+  let restoring = restoreList || restoreRun || restoreAudit;
   let activeRun = null;
   let starting = false;
   let invalidInput;
+  let selectedProfile;
+  let frozenProfile;
+  let profileRows = [];
+  let profileOrigin;
+  let profileTimer;
+  let profileSerial = 0;
+  let profileLoading = false;
+  let profileFailed = false;
+  const manual = new Set();
 
   const targetUrl = el('input', { id: 'audit-address', type: 'text', inputmode: 'url', autocomplete: 'url',
     autocapitalize: 'none', spellcheck: 'false', placeholder: 'example.com', maxlength: 2048 });
   targetUrl.value = query.get('url') ?? '';
   if (restoreList || (restoreRun && !targetUrl.value)) targetUrl.placeholder = 'https://example.com';
   const targetField = labelInput('Website URL', targetUrl, 'Enter a domain or the full address of a page.');
+  const profileSelect = el('select', { id: 'audit-profile' }, el('option', { value: '' }, 'Application defaults'));
+  const profileLink = el('a', { hidden: true }, 'Manage profiles for this site');
+  const profileStatus = el('p', { class: 'run-hint profile-status', role: 'status' });
+  const profileControls = el('div', { class: 'run-profile-controls', hidden: true },
+    labelInput('Crawl profile', profileSelect, 'Changes apply to this audit.'), profileLink, profileStatus);
   const textarea = el('textarea', { id: 'audit-urls', rows: 5, spellcheck: 'false',
     placeholder: 'https://example.com/about\nhttps://example.com/pricing' });
   const file = el('input', { id: 'audit-csv', type: 'file', accept: '.csv,text/csv' });
@@ -127,6 +134,7 @@ export function renderSetup(main, { url }) {
     'aria-label': label, onClick: (event) => {
       if (event.currentTarget.getAttribute('aria-disabled') === 'true') return;
       maxPages.stepUp(direction);
+        manual.add('maxPages');
       sync();
     } }, sign);
   const decrease = step(-1, 'Decrease page limit', '−');
@@ -146,16 +154,21 @@ export function renderSetup(main, { url }) {
         return el('label', { class: 'run-mode' }, radio, icon(`scope-${id}`, 34), el('strong', {}, name),
           el('small', { id: `audit-mode-${id}-hint` }, description));
       })),
-    targetField, listFields, limitField);
+    targetField, profileControls, listFields, limitField);
 
   const chromium = toggle('Render with Chromium', 'audit-render', 'Include JavaScript-rendered content and browser measurements.');
+  const chromiumHint = chromium.label.querySelector('small');
   const browserHelp = el('p', { class: 'run-hint', role: 'status' }, 'Checking Chromium availability…');
   chromium.input.disabled = true;
+  chromium.input.checked = wantsChromium;
   const mobile = toggle('Mobile parity', 'audit-mobile', 'Compare the rendered mobile page with desktop.');
   const interaction = toggle('Simulate interaction', 'audit-interaction', 'Collect interaction measurements for this page.');
   mobile.input.checked = query.get('mobile') === 'true';
   interaction.input.checked = query.get('simulateInteraction') === 'true';
   const extras = el('div', { class: 'run-browser-options' }, mobile.label, interaction.label);
+  const sitemaps = toggle('Discover URLs from XML sitemaps', 'audit-discover-sitemaps',
+    'Include eligible URLs listed in the site’s sitemaps.');
+  sitemaps.input.checked = query.get('discoverSitemaps') === 'true';
   const question = el('input', { id: 'audit-question', type: 'text', maxlength: 500, placeholder: 'What is the return policy?' });
   question.value = query.get('question') ?? '';
   const questionSection = disclosure('Local answer check', labelInput('Question', question,
@@ -176,15 +189,20 @@ export function renderSetup(main, { url }) {
   if (Number.isInteger(requestedLimit) && requestedLimit >= 1 && requestedLimit <= 1000) maxPages.value = requestedLimit;
   networkSection.open = ['timeout', 'concurrency', 'maxDuration'].some((key) => query.has(key));
 
+  const advancedSlot = el('div', { class: 'run-profile-advanced' });
   const options = el('details', { class: 'panel run-panel run-options run-disclosure',
-    open: matchMedia('(min-width: 821px)').matches || questionSection.open || networkSection.open || wantsChromium },
+    open: matchMedia('(min-width: 821px)').matches || questionSection.open || networkSection.open || wantsChromium || sitemaps.input.checked },
     el('summary', {}, el('span', {}, 'Checks and collection')),
-    el('div', { class: 'run-browser' }, chromium.label, browserHelp, extras), questionSection, networkSection);
+    el('div', { class: 'run-browser' }, chromium.label, browserHelp, extras, sitemaps.label), questionSection, networkSection, advancedSlot);
 
   const save = toggle('Save report to history', 'audit-save', 'Saved reports support comparisons and recurring crawls.');
   save.input.checked = query.get('save') !== 'false';
   const scopeSummary = el('span');
   const collectionSummary = el('span');
+  const ruleSummary = el('span');
+  const profileSummary = el('span');
+  const extractionSummary = el('span');
+  const extractionPlan = term('Custom extraction', extractionSummary);
   const submit = el('button', { type: 'submit', class: 'button primary run-submit', id: 'run-audit' }, 'Run audit');
   const fieldError = statusMessage('run-feedback run-error', 'alert');
   fieldError.id = 'audit-input-error';
@@ -193,7 +211,8 @@ export function renderSetup(main, { url }) {
   const activeNotice = statusMessage('run-feedback run-notice', 'status');
   const review = el('aside', { class: 'panel run-review', 'aria-labelledby': 'audit-review-title' },
     el('h2', { id: 'audit-review-title' }, 'Run plan'),
-    el('dl', { class: 'run-plan' }, term('Scope', scopeSummary), term('Collection', collectionSummary), term('Rules', 'All categories')),
+    el('dl', { class: 'run-plan' }, term('Scope', scopeSummary), term('Collection', collectionSummary),
+      term('Rules', ruleSummary), term('Crawl profile', profileSummary), extractionPlan),
     save.label, el('p', { class: 'run-temporary run-hint' }, 'An unsaved report stays available for up to 15 minutes or until another audit starts.'),
     fieldError, submit);
   const form = el('form', { class: 'run-setup', id: 'audit-setup' }, targetPanel, options, review);
@@ -201,14 +220,130 @@ export function renderSetup(main, { url }) {
   main.append(pageHeader({ title: 'New audit', description: 'Set the scope and choose the evidence to collect.' }),
     activeNotice, infoError, restoreError, form);
 
+  const controls = new Map([
+    [maxPages, 'maxPages'], [concurrency, 'concurrency'], [timeout, 'timeout'], [maxDuration, 'maxDuration'],
+    [textarea, 'urlList'], [file, 'urlList'], [question, 'question'], [save.input, 'save'], [chromium.input, 'measureCwv'],
+    [sitemaps.input, 'discoverSitemaps'], [mobile.input, 'mobile'], [interaction.input, 'simulateInteraction'],
+  ]);
+  const requestOverrides = new Map([
+    ['maxPages', 'maxPages'], ['concurrency', 'concurrency'], ['timeout', 'timeout'], ['maxDuration', 'maxDuration'],
+    ['question', 'question'], ['save', 'save'], ['render', 'measureCwv'], ['discoverSitemaps', 'discoverSitemaps'],
+    ['mobile', 'mobile'], ['simulateInteraction', 'simulateInteraction'], ['mode', 'mode'], ['crawl', 'mode'],
+  ]);
+  if (!restoreAudit) {
+    for (const [parameter, key] of requestOverrides) if (query.has(parameter)) manual.add(key);
+  }
+  const initialMode = mode;
+  let configuration;
+  function showConfiguration(config, categories) {
+    configuration = auditConfigurationFields(config, categories, { temporary: true, change: sync });
+    advancedSlot.replaceChildren(...configuration.sections);
+  }
+  showConfiguration();
+
+  function applyProfile(profile, { reset = false } = {}) {
+    if (reset) {
+      manual.clear();
+      file.value = '';
+    }
+    selectedProfile = profile;
+    const values = profile?.options ?? {};
+    const apply = (key, write) => { if (!manual.has(key)) write(values[key]); };
+    apply('mode', () => {
+      mode = profile ? profileScope(values) : initialMode;
+      form.querySelector(`input[name="audit-mode"][value="${mode}"]`).checked = true;
+    });
+    for (const [field, key, initial] of [[maxPages, 'maxPages', 10], [concurrency, 'concurrency', 3],
+      [timeout, 'timeout', 30000], [maxDuration, 'maxDuration', ''], [question, 'question', ''], [textarea, 'urlList', '']]) {
+      apply(key, (value) => { field.value = value ?? initial; });
+    }
+    for (const [field, key, initial] of [[sitemaps.input, 'discoverSitemaps', false],
+      [mobile.input, 'mobile', false], [interaction.input, 'simulateInteraction', false], [save.input, 'save', true]]) {
+      apply(key, (value) => { field.checked = value ?? initial; });
+    }
+    apply('measureCwv', () => {
+      wantsChromium = profileRendering(values);
+      chromium.input.checked = wantsChromium && (findingInfo || !chromium.input.disabled);
+      if (!findingInfo) setMessage(infoError, wantsChromium && chromium.input.disabled ? 'Chromium rendering is unavailable. This audit will use HTTP responses.' : '');
+    });
+    showConfiguration(profile?.config, values.categories);
+    if (profileRendering(values) || sitemaps.input.checked) options.open = true;
+    sync();
+  }
+
+  function chooseProfile() {
+    profileFailed = false;
+    profileStatus.textContent = '';
+    const candidate = profileSelect.value === 'recorded' ? frozenProfile : profileRows.find((profile) => String(profile.id) === profileSelect.value);
+    applyProfile(candidate, { reset: true });
+  }
+  profileSelect.onchange = chooseProfile;
+
+  function loadProfiles(immediate = false) {
+    if (restoreRun || restoreList && !restoreAudit) return;
+    const website = normalizeWebsiteAddress(targetUrl.value);
+    const origin = website && new URL(website).origin;
+    if (profileOrigin === origin) return;
+    profileOrigin = origin;
+    const token = ++profileSerial;
+    clearTimeout(profileTimer);
+    profileRows = [];
+    profileLoading = Boolean(origin);
+    profileFailed = false;
+    profileControls.hidden = !origin;
+    profileLink.hidden = !origin;
+    if (website) profileLink.href = profileHref(website);
+    profileSelect.replaceChildren(el('option', { value: '' }, 'Application defaults'));
+    if (frozenProfile?.origin === origin) profileSelect.add(new Option(frozenProfile.name, 'recorded'));
+    profileSelect.disabled = profileLoading;
+    profileStatus.textContent = origin ? 'Checking for saved crawl profiles…' : '';
+    if (selectedProfile && selectedProfile.origin !== origin) applyProfile();
+    sync();
+    if (!origin) return;
+    const load = async () => {
+      try {
+        const found = await loadCrawlProfiles(website);
+        if (token !== profileSerial) return;
+        profileRows = found;
+        for (const profile of found) profileSelect.add(new Option(profileLabel(profile), String(profile.id)));
+        const explicit = requestedProfile && normalizeWebsiteAddress(query.get('url') ?? '')
+          && new URL(normalizeWebsiteAddress(query.get('url'))).origin === origin;
+        const picked = selectedProfile?.sourceAuditId ? selectedProfile
+          : explicit ? found.find((profile) => String(profile.id) === requestedProfile)
+            : found.find(({ isDefault }) => isDefault);
+        profileSelect.value = picked?.sourceAuditId ? 'recorded' : picked ? String(picked.id) : '';
+        profileStatus.textContent = explicit && !picked
+          ? 'The requested profile is unavailable. Select another profile or run with application defaults.'
+          : picked ? '' : found.length ? 'This site has no default profile.' : 'No crawl profiles saved for this site.';
+        applyProfile(picked);
+      } catch {
+        if (token !== profileSerial) return;
+        profileFailed = !selectedProfile?.sourceAuditId;
+        if (selectedProfile?.sourceAuditId) profileSelect.value = 'recorded';
+        profileStatus.textContent = 'Crawl profiles could not be loaded. Change the website URL or retry.';
+        const retry = el('button', { type: 'button', class: 'button lib-small-button', onclick: () => { profileOrigin = undefined; loadProfiles(true); } }, 'Retry profiles');
+        profileStatus.append(' ', retry);
+      } finally {
+        if (token === profileSerial) {
+          profileLoading = false;
+          profileSelect.disabled = false;
+          sync();
+        }
+      }
+    };
+    if (immediate) load();
+    else profileTimer = setTimeout(load, 220);
+  }
+
   function sync() {
     const listing = mode === 'list';
     const crawling = mode !== 'single';
+    const discoverLinks = mode === 'crawl';
     const fileSelected = listing && Boolean(file.files[0]);
     const rendering = chromium.input.checked && !chromium.input.disabled;
-    targetField.hidden = listing;
+    targetField.hidden = listing && !profileOrigin;
     listFields.hidden = !listing;
-    targetUrl.disabled = listing;
+    targetUrl.disabled = targetField.hidden || restoring;
     textarea.disabled = !listing || fileSelected || restoring;
     file.disabled = !listing || restoring;
     removeFile.hidden = !fileSelected;
@@ -219,12 +354,26 @@ export function renderSetup(main, { url }) {
     mobile.label.hidden = crawling || capabilities?.mobileParity !== true;
     interaction.label.hidden = crawling || capabilities?.simulateInteraction !== true;
     extras.hidden = !rendering || (mobile.label.hidden && interaction.label.hidden);
+    chromiumHint.textContent = discoverLinks ? 'Follow links added by JavaScript and collect browser measurements.'
+      : 'Include JavaScript-rendered content and browser measurements.';
+    sitemaps.label.hidden = !discoverLinks;
+    sitemaps.input.disabled = !discoverLinks;
     const lines = textarea.value.split(/\r?\n/).filter((line) => line.trim()).length;
     scopeSummary.textContent = listing ? (fileSelected ? 'URLs from CSV' : lines ? `${lines} URL ${lines === 1 ? 'entry' : 'entries'}` : 'URL list')
       : mode === 'single' ? 'One page' : `Up to ${maxPages.value || '—'} pages`;
-    collectionSummary.textContent = rendering ? 'Chromium rendering' : 'HTTP responses';
+    const collection = rendering ? 'Chromium rendering' : 'HTTP responses';
+    collectionSummary.textContent = discoverLinks && sitemaps.input.checked ? `${collection}, XML sitemaps` : collection;
+    const categories = configuration?.categories().length ?? 0;
+    const narrowed = selectedProfile?.config?.rules?.enable?.some((pattern) => pattern !== '*')
+      || selectedProfile?.config?.rules?.disable?.length || configuration?.changed().rules;
+    ruleSummary.textContent = categories ? `${categories} selected ${categories === 1 ? 'category' : 'categories'}`
+      : narrowed ? 'Selected rule patterns' : 'All categories';
+    profileSummary.textContent = selectedProfile?.name ?? 'Application defaults';
+    const extractionCount = selectedProfile?.config?.custom?.extract?.length ?? 0;
+    extractionPlan.hidden = extractionCount === 0;
+    extractionSummary.textContent = `${extractionCount} ${extractionCount === 1 ? 'rule' : 'rules'}`;
     review.querySelector('.run-temporary').hidden = save.input.checked;
-    submit.disabled = starting || restoring || Boolean(activeRun) || (findingInfo && wantsChromium);
+    submit.disabled = starting || restoring || profileLoading || profileFailed || Boolean(activeRun) || (findingInfo && wantsChromium);
     submit.textContent = starting ? 'Starting…' : 'Run audit';
   }
 
@@ -259,15 +408,22 @@ export function renderSetup(main, { url }) {
 
   removeFile.addEventListener('click', () => {
     file.value = '';
+    manual.add('urlList');
     sync();
     textarea.focus();
   });
   form.addEventListener('change', (event) => {
-    if (event.target.name === 'audit-mode') mode = event.target.value;
+    if (event.target.name === 'audit-mode') {
+      mode = event.target.value;
+      manual.add('mode');
+    }
     sync();
   });
-  form.addEventListener('input', () => {
+  form.addEventListener('input', (event) => {
     if (!fieldError.hidden) showError('');
+    if (controls.has(event.target)) manual.add(controls.get(event.target));
+    if (event.target === chromium.input) wantsChromium = chromium.input.checked;
+    if (event.target === targetUrl) loadProfiles();
     sync();
   });
 
@@ -277,7 +433,7 @@ export function renderSetup(main, { url }) {
     showError('');
     const listMode = mode === 'list';
     const upload = listMode ? file.files[0] : null;
-    const normalized = listMode ? '' : normalizeAddress(targetUrl.value);
+    const normalized = listMode ? '' : normalizeWebsiteAddress(targetUrl.value);
     if (!listMode && (!normalized || normalized.length > 2048)) {
       showError('Enter an HTTP or HTTPS address of up to 2,048 characters.', targetUrl);
       return;
@@ -305,15 +461,28 @@ export function renderSetup(main, { url }) {
     const measureCwv = !chromium.input.disabled && chromium.input.checked;
     const settings = { crawl: mode !== 'single', measureCwv, save: save.input.checked,
       timeout: timeout.valueAsNumber || 30000 };
+    if (selectedProfile?.sourceAuditId) settings.sourceAuditId = selectedProfile.sourceAuditId;
+    else if (selectedProfile) settings.profileId = selectedProfile.id;
+    else settings.useSiteProfile = false;
     if (question.value.trim()) settings.question = question.value.trim();
-    if (mode === 'crawl') settings.maxPages = maxPages.valueAsNumber;
+    else if (selectedProfile?.options.question) settings.question = null;
+    if (mode !== 'list' && selectedProfile?.options.urlList) settings.urlList = null;
+    if (mode === 'crawl') {
+      settings.maxPages = maxPages.valueAsNumber;
+      settings.discoverSitemaps = sitemaps.input.checked;
+    }
     if (settings.crawl) {
       settings.concurrency = concurrency.valueAsNumber || 3;
       if (maxDuration.value) settings.maxDuration = maxDuration.valueAsNumber;
+      else if (selectedProfile?.options.maxDuration) settings.maxDuration = null;
     } else if (measureCwv) {
       if (!mobile.label.hidden) settings.mobile = mobile.input.checked;
       if (!interaction.label.hidden) settings.simulateInteraction = interaction.input.checked;
     }
+    const configPatch = configuration.changed();
+    if (Object.keys(configPatch).length) settings.config = configPatch;
+    const categories = configuration.categories();
+    if (categories.length || selectedProfile?.options.categories?.length) settings.categories = categories;
     try {
       if (listMode) {
         settings.urlList = upload ? await upload.text() : textarea.value;
@@ -369,6 +538,8 @@ export function renderSetup(main, { url }) {
     interaction.input.checked = args.simulateInteraction === true;
     save.input.checked = args.save !== false;
     wantsChromium = args.measureCwv === true;
+    sitemaps.input.checked = args.discoverSitemaps === true;
+    if (sitemaps.input.checked) options.open = true;
   }
 
   async function loadOptions() {
@@ -383,6 +554,7 @@ export function renderSetup(main, { url }) {
       browserHelp.textContent = 'Chromium is unavailable. HTTP checks are ready to run.';
       setMessage(infoError, wantsChromium && chromium.input.disabled ? 'Chromium rendering is unavailable.' : '');
     } catch {
+      chromium.input.checked = false;
       browserHelp.textContent = 'Chromium availability could not be determined.';
       const retry = el('button', { type: 'button', class: 'button' }, 'Retry loading settings');
       retry.addEventListener('click', () => { retry.disabled = true; loadOptions(); });
@@ -395,7 +567,16 @@ export function renderSetup(main, { url }) {
 
   sync();
   if (restoring) {
-    const restore = restoreRun ? api(`/api/runs/${encodeURIComponent(replayId)}`).then(fillFromRun)
+    const restore = restoreAudit ? api(`/api/audits/${encodeURIComponent(sourceAuditId)}`).then(({ audit, result }) => {
+      const settings = audit?.run?.effectiveOptions;
+      if (!settings) throw new Error('This audit does not contain recorded settings.');
+      targetUrl.value = settings.url ?? audit.startUrl ?? result.url;
+      const origin = new URL(targetUrl.value).origin;
+      const options = { ...settings, urlList: settings.seedUrls?.length ? settings.seedUrls.join('\n') : settings.urlList };
+      frozenProfile = { sourceAuditId, origin, name: 'Recorded audit settings', options,
+        config: audit.run.effectiveConfig };
+      applyProfile(frozenProfile);
+    }) : restoreRun ? api(`/api/runs/${encodeURIComponent(replayId)}`).then(fillFromRun)
       : api(`${listSource}/crawl?limit=1`).then(({ scope }) => {
         if (!Array.isArray(scope?.seeds)) throw new Error('The previous URL list could not be restored.');
         textarea.value = scope.seeds.join('\n');
@@ -403,26 +584,37 @@ export function renderSetup(main, { url }) {
     restore.catch(() => setMessage(restoreError, 'The previous scope could not be restored. Enter the target again.')).finally(() => {
       restoring = false;
       loadOptions();
+      if (restoreAudit) loadProfiles(true);
     });
-  } else loadOptions();
+  } else {
+    loadOptions();
+    loadProfiles(true);
+  }
 }
+
+const preparingReport = 'Preparing the report…';
 
 function displayProgress(run) {
   if (run.activity) return run.activity;
   if (run.phase === 'crawling') {
     if (run.crawlEvent?.event === 'waiting') {
       const seconds = Math.ceil((run.crawlEvent.waitMs ?? 0) / 1000);
-      return `Waiting ${seconds}s before retrying HTTP ${run.crawlEvent.status}.`;
+      return `Retry scheduled in ${seconds}s after HTTP ${run.crawlEvent.status}.`;
     }
     return 'Collecting URLs and fetching pages…';
   }
-  return run.pages?.total ? `Checked ${run.pages.completed ?? 0} of ${run.pages.total} pages.` : 'Preparing audit checks…';
+  return 'Running SEO checks…';
 }
 
 const terminal = {
   complete: ['Audit complete', 'Report ready'],
   cancelled: ['Audit cancelled', 'Cancelled'],
   error: ['Audit failed', 'Failed'],
+};
+const validationTerminal = {
+  complete: ['Validation complete', 'Report ready'],
+  cancelled: ['Validation cancelled', 'Cancelled'],
+  error: ['Validation inconclusive', 'Inconclusive'],
 };
 
 export function renderActivity(main, { url }) {
@@ -438,13 +630,17 @@ export function renderActivity(main, { url }) {
   let identity = '';
   let latestChecks = '';
   let stateRevision = 0;
+  let elapsedTimer;
 
   const heading = el('h2', { id: 'activity-heading', tabindex: '-1' });
   const tag = el('span', { class: 'pill activity-tag' });
   const address = el('p', { class: 'activity-url' });
   const message = el('p', { class: 'activity-message', role: 'status', tabindex: '-1' }, 'Loading audit activity…');
+  const elapsed = el('span', { class: 'activity-elapsed', hidden: true });
   const currentPage = el('p', { class: 'run-hint activity-page' });
+  const counts = el('p', { class: 'run-hint activity-counts' });
   const meter = el('progress', { class: 'activity-meter', 'aria-label': 'Pages checked' });
+  const scan = el('div', { class: 'activity-scan', 'aria-hidden': 'true' });
   const phaseTrail = el('ol', { class: 'activity-phases', 'aria-label': 'Audit stages' });
   const targetValue = el('span');
   const seenValue = el('span');
@@ -463,13 +659,24 @@ export function renderActivity(main, { url }) {
   const reopen = buttonLink('Reopen audit setup', '/run');
   const cancel = el('button', { type: 'button', class: 'button danger' }, 'Cancel audit');
   const activityCard = el('section', { class: 'panel run-panel activity-card', 'aria-labelledby': 'activity-heading' },
-    el('header', {}, heading, tag), address, phaseTrail, message, meter, currentPage, feedback,
+    el('header', {}, heading, tag), address, phaseTrail,
+    el('div', { class: 'activity-stage' }, message, elapsed), currentPage, meter, scan, counts, feedback,
     el('div', { class: 'activity-actions' }, openReport, reopen, cancel));
   const activity = el('div', { class: 'activity-grid' }, activityCard, detailPanel, checks);
   activity.hidden = true;
   const statePanel = el('div', { class: 'activity-empty', role: 'status' }, 'Loading audit activity…');
   main.append(pageHeader({ title: 'Activity', description: 'Track the current audit and open its results.' }),
     statePanel, activity);
+
+  function updateElapsed() {
+    const started = Date.parse(run?.startedAt);
+    elapsed.hidden = !Number.isFinite(started) || run?.status !== 'running';
+    if (elapsed.hidden) return;
+    const seconds = Math.max(0, Math.floor((Date.now() - started) / 1000));
+    const minutes = Math.floor(seconds / 60);
+    const text = `${minutes}:${String(seconds % 60).padStart(2, '0')} elapsed`;
+    if (elapsed.textContent !== text) elapsed.textContent = text;
+  }
 
   function renderEmpty(title, explanation, action = buttonLink('Start a new audit', '/run', true)) {
     const recoverFocus = statePanel.contains(document.activeElement);
@@ -489,9 +696,13 @@ export function renderActivity(main, { url }) {
     const previous = run;
     run = next;
     const active = run.status === 'running';
+    const finalizing = active && run.activity === preparingReport;
     const done = run.status === 'complete';
-    const name = active ? ['Audit in progress', 'Live'] : done && expired ? ['Audit complete', 'Report expired']
-      : (terminal[run.status] ?? ['Audit activity', run.status]);
+    const validation = run.source === 'validation';
+    const destinations = validation ? validationTerminal : terminal;
+    const name = active ? [validation ? 'Validating fixes' : 'Audit in progress', 'Live']
+      : done && expired ? [destinations.complete[0], 'Report expired']
+        : (destinations[run.status] ?? ['Audit activity', run.status]);
     const messageText = active ? (cancellation ? 'Cancelling audit…' : displayProgress(run))
       : expired ? 'The temporary report is no longer available.'
       : run.error?.message ?? (done ? (run.auditId ? 'The report is saved in audit history.'
@@ -504,13 +715,19 @@ export function renderActivity(main, { url }) {
     if (tag.textContent !== name[1]) tag.textContent = name[1];
     if (address.textContent !== (run.url ?? '')) address.textContent = run.url ?? '';
     if (message.textContent !== messageText) message.textContent = messageText;
+    updateElapsed();
+    if (active && elapsedTimer === undefined) elapsedTimer = setInterval(updateElapsed, 1000);
+    if (!active && elapsedTimer !== undefined) {
+      clearInterval(elapsedTimer);
+      elapsedTimer = undefined;
+    }
     if (recoverFocus) heading.focus();
 
     const phases = run.args?.crawl ? ['Collect pages', 'Run checks', 'Report'] : ['Run checks', 'Report'];
-    const trail = [run.runId, run.phase, run.status].join('|');
+    const trail = [run.runId, run.phase, run.status, finalizing].join('|');
     if (identity !== trail) {
       identity = trail;
-      const phaseIndex = done ? phases.length - 1 : run.phase === 'crawling' ? 0 : phases.length - 2;
+      const phaseIndex = done || finalizing ? phases.length - 1 : run.phase === 'crawling' ? 0 : phases.length - 2;
       phaseTrail.replaceChildren(...phases.map((label, index) => {
         const item = el('li', {}, label);
         if ((active || done) && index === phaseIndex) item.setAttribute('aria-current', 'step');
@@ -518,23 +735,35 @@ export function renderActivity(main, { url }) {
         return item;
       }));
     }
-    const currentUrl = active ? (run.phase === 'crawling' ? run.crawl?.currentUrl : run.pages?.currentUrl) : '';
-    currentPage.textContent = currentUrl || '';
-    currentPage.hidden = !currentUrl;
-    meter.hidden = !active || run.phase !== 'auditing' || !(run.pages?.total > 0);
+    const currentUrl = active && !finalizing ? (run.phase === 'crawling' ? run.crawl?.currentUrl : run.pages?.currentUrl) : '';
+    currentPage.textContent = currentUrl && currentUrl !== run.url ? currentUrl : '';
+    currentPage.hidden = !currentPage.textContent;
+    const collecting = run.phase === 'crawling';
+    const total = run.pages?.total ?? 0;
+    const completed = run.pages?.completed ?? 0;
+    const cancelling = cancellation || run.activity?.startsWith('Cancelling');
+    meter.hidden = !active || collecting || cancelling || !(total > 0 && (completed > 0 || run.lastCheckedCategory));
+    scan.hidden = !active || !meter.hidden;
+    scan.classList.toggle('is-cancelling', !!cancelling);
     if (!meter.hidden) {
-      meter.max = run.pages.total;
-      meter.value = run.pages.completed ?? 0;
+      meter.max = total;
+      meter.value = completed;
     }
-    targetValue.textContent = run.source === 'schedule' ? 'Scheduled crawl' : 'Manual audit';
+    counts.hidden = !active || (collecting ? !run.crawl : !total);
+    counts.textContent = collecting
+      ? `${run.crawl?.discovered ?? 0} URLs found · ${run.crawl?.crawled ?? 0} pages fetched`
+      : `${completed} of ${total} pages checked${run.lastCheckedCategory ? ` · Last checked: ${run.lastCheckedCategory}` : ''}`;
+    targetValue.textContent = validation ? 'Fix validation' : run.source === 'schedule' ? 'Scheduled crawl' : 'Manual audit';
     seenValue.textContent = run.crawl?.discovered ?? '—';
     checkedValue.textContent = run.pages?.completed ?? '—';
     startValue.textContent = run.startedAt ? formatDate(run.startedAt) : '—';
     endValue.textContent = run.finishedAt ? formatDate(run.finishedAt) : '—';
     reopen.hidden = active;
-    reopen.href = setupHref(run.runId);
+    reopen.href = validation && run.baselineAuditId ? reportHref(run.baselineAuditId) + '#fix-queue' : setupHref(run.runId);
+    reopen.textContent = validation && run.baselineAuditId ? 'Open original audit' : 'Reopen audit setup';
     openReport.hidden = !done || expired;
-    if (done) openReport.href = reportHref(run.auditId ?? run.runId, !run.auditId);
+    if (done) openReport.href = completedReportHref(run);
+    openReport.textContent = validation ? 'Open validation report' : 'Open report';
     const losingCancel = document.activeElement === cancel && !active;
     cancel.hidden = !active;
     if (!active) {
@@ -543,7 +772,7 @@ export function renderActivity(main, { url }) {
       if (losingCancel) reopen.focus();
     } else if (previous?.runId !== run.runId) setMessage(feedback, '');
     cancel.disabled = cancellation || run.activity?.startsWith('Cancelling');
-    cancel.textContent = cancel.disabled ? 'Cancelling…' : 'Cancel audit';
+    cancel.textContent = cancel.disabled ? 'Cancelling…' : (validation ? 'Cancel validation' : 'Cancel audit');
 
     const recent = run.recentRules?.slice(-10).reverse() ?? [];
     const snapshot = JSON.stringify(recent);
@@ -587,7 +816,7 @@ export function renderActivity(main, { url }) {
     if (openOnCompletion && next.status === 'complete' && !expired) {
       if (!openingReport) {
         openingReport = true;
-        const path = reportHref(next.auditId ?? next.runId, !next.auditId);
+        const path = completedReportHref(next);
         rememberCompletedReport(next, path);
         location.replace(path);
       }
@@ -636,5 +865,12 @@ export function renderActivity(main, { url }) {
     return;
   }
   subscribeRun(consume);
+  window.addEventListener('pagehide', () => {
+    clearInterval(elapsedTimer);
+    elapsedTimer = undefined;
+  });
+  window.addEventListener('pageshow', () => {
+    if (run?.status === 'running' && elapsedTimer === undefined) displayRun(run);
+  });
   fetchActivity();
 }

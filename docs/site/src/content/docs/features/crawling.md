@@ -20,7 +20,11 @@ List mode accepts up to 1,000 input rows. In plain text, put one URL on each non
 
 A linked crawl queues eligible internal links and same-host HTML canonical targets. Discovery uses the effective entry hostname after a successful entry redirect. Sonjoo records crawl depth, link, canonical, and redirect discovery where available. It does not queue links marked `nofollow` or URLs excluded by the crawl policy. Common image, document, archive, script, or stylesheet URLs are not queued as pages; individual rules can still inspect relevant resources.
 
-An XML sitemap is collected as a separate source of evidence. A URL can appear in the inventory as a sitemap candidate even if it was never fetched as an audit page. To audit a specific set of sitemap entries directly, supply them as a fixed URL list. See [sitemap checks](../technical-seo/#robotstxt-and-xml-sitemaps).
+In **Website crawl**, select **Discover URLs from XML sitemaps**, or use `--discover-sitemaps` with `sonjoo audit --crawl` or `sonjoo crawl`. Sonjoo follows sitemap declarations in `robots.txt` and tries `/sitemap.xml` when no sitemap is declared. It reads XML URL sets, sitemap indexes and gzip-compressed sitemaps. Discovery is limited to the effective site's origin, up to 10 root documents, 10 child documents, and 50,000 sitemap entries. Sitemap-only URLs start at depth 0. With discovery off, the existing sitemap checks still collect separate evidence for the audit. [Sitemap checks](../technical-seo/#robotstxt-and-xml-sitemaps)
+
+Enable **Render with Chromium** or add `--render` to discover additional HTML anchors after JavaScript runs. Sonjoo compares normalized URLs from the original response and rendered document, resolves relative links against the document base, and admits newly available links to the same crawl queue. Links obey the robots and path policy and stay within the effective origin. A render failure leaves original link discovery available. Browser actions such as clicking, scrolling or submitting a form are outside link discovery.
+
+The two options are independent and off by default. Page and URL-list audits keep their fixed scope. In Crawl Explorer, filter by **Sitemap** or **JavaScript link** to see evidence for each URL. An eligible URL can have both sources. A crawl limit or a failed fetch can leave a discovered URL unmeasured, and missing sitemap documents or failed render captures can leave discovery coverage incomplete.
 
 Set CLI discovery options in the `[crawler]` block of `sonjoo.toml`.
 
@@ -45,7 +49,7 @@ For an authorized staging crawl, `--staging` disables robots-based crawl exclusi
 
 ## Resume collection or reevaluate a snapshot
 
-`sonjoo crawl` stores a crawl ID, fetched snapshots, and the discovered queue. Resume using that ID from the original directory or supply the same output directory. A resumed run keeps the original start URL and saved crawl settings. You may keep or increase the page limit. Completed fetches are reused, so a resumed crawl can contain pages fetched at different times.
+`sonjoo crawl` stores a crawl ID, fetched snapshots, and the discovered queue. Resume using that ID from the original directory or supply the same output directory. A resumed run keeps the original start URL and saved crawl settings, including discovery sources and rendering. You may keep or increase the page limit. Completed fetches are reused, so a resumed crawl can contain pages fetched at different times.
 
 Run `sonjoo analyze <crawl-id>` or `sonjoo analyze --latest` from the storage directory to reevaluate saved pages using the current analysis configuration. Analysis reuses the saved HTML and does not run Chromium. Enabled rules can still make auxiliary requests, such as external link probes. Some crawl-wide evidence is specific to a live audit. Use a fresh `sonjoo audit` for new page content, rendering, or a new crawl graph. `analyze --no-save` controls history for the generated audit and leaves the stored crawl available.
 

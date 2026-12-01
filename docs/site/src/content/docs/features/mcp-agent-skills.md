@@ -15,7 +15,7 @@ The local server supports the `2026-07-28` protocol and legacy handshakes for `2
 
 | Tool | What it does | Inputs and scope |
 | --- | --- | --- |
-| `audit_url` | Queues a page audit or bounded crawl and returns its run ID. | Supply `url`; optional fields include `crawl`, `maxPages`, `maxDurationS`, `categories`, `respectCrawlDelay`, `render`, `save`, and `waitS` (up to 25 seconds). |
+| `audit_url` | Queues a page audit or bounded crawl and returns its run ID. | Supply `url`. Optional fields include `crawl`, `discoverSitemaps`, `maxPages`, `maxDurationS`, `categories`, `respectCrawlDelay`, `render`, `save`, and `waitS` (up to 25 seconds). |
 | `audit_status` | Reports run state, errors, and the summary on completion. | Supply `runId` and poll with a delay and a client-side deadline. |
 | `cancel_run` | Requests cancellation of the specified active run. | Supply `runId` and read the subsequent state to confirm the outcome. |
 | `list_audits` | Lists saved local audits. | Optional domain filter and `limit` of 1–100 (default 20). Use the returned `auditId` to reopen the report. |
@@ -33,6 +33,8 @@ For one-off work pass `save: false` and use `runId` to read the most recent comp
 ## Bound requests and choose when to render
 
 MCP accepts at most one active audit per server process. The effective crawl page count is clipped to 1–1,000 pages. With `maxPages` omitted it uses the project configuration (10 by default). `maxDurationS` accepts 1–86,400 seconds and falls back to a positive configured duration or 3,600 seconds. Set both bounds explicitly for unattended tasks. The crawl collection deadline is separate from the client's polling deadline. The `audit_url` schema does not include a URL list or a local answer question. To use those modes, [choose another interface](../).
+
+With `crawl: true`, pass `discoverSitemaps: true` to include eligible URLs from XML sitemaps. Omit it to use `crawler.discover_sitemaps` from the project configuration, which defaults to `false`. If rendering is available under the server's network policy, `render: true` also follows eligible links found through Chromium. The completed crawl summary reports measured and unmeasured discovery counts by source.
 
 By default, MCP allows public network destinations and blocks browser rendering. For a trusted local fixture, `--allow-host` can allow the exact host and port for HTTP requests. It does not enable browser rendering. Prefer running Chromium checks in the local CLI and sharing the resulting export. Read the [MCP rendering and network policy](../../ai/mcp/#local-urls-and-browser-rendering) before granting broader access with `--allow-private`.
 

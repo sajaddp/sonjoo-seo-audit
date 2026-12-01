@@ -410,7 +410,9 @@
           "externalLinks": 0,
           "images": 0,
           "textRatio": 96.2
-        }
+        },
+        "responseStatus": 200,
+        "documentUrl": "http://fixture.test/missing-type-html"
       },
       "run": {
         "crawl": false,
@@ -431,7 +433,8 @@
         "pages": [
           "http://fixture.test/missing-type-html"
         ],
-        "detail": "per-page"
+        "detail": "per-page",
+        "sitemapComplete": false
       },
       "gate": {
         "failUnder": 0,
@@ -525,7 +528,9 @@
           "externalLinks": 0,
           "images": 0,
           "textRatio": 96.8
-        }
+        },
+        "responseStatus": 200,
+        "documentUrl": "http://fixture.test/missing-type-nonascii-tag-boundary"
       },
       "run": {
         "crawl": false,
@@ -546,7 +551,8 @@
         "pages": [
           "http://fixture.test/missing-type-nonascii-tag-boundary"
         ],
-        "detail": "per-page"
+        "detail": "per-page",
+        "sitemapComplete": false
       },
       "gate": {
         "failUnder": 0,
@@ -668,7 +674,9 @@
           "externalLinks": 0,
           "images": 0,
           "textRatio": 96.2
-        }
+        },
+        "responseStatus": 200,
+        "documentUrl": "http://fixture.test/missing-type-uppercase-html"
       },
       "run": {
         "crawl": false,
@@ -689,7 +697,8 @@
         "pages": [
           "http://fixture.test/missing-type-uppercase-html"
         ],
-        "detail": "per-page"
+        "detail": "per-page",
+        "sitemapComplete": false
       },
       "gate": {
         "failUnder": 0,
@@ -783,7 +792,9 @@
           "externalLinks": 0,
           "images": 0,
           "textRatio": 96.2
-        }
+        },
+        "responseStatus": 200,
+        "documentUrl": "http://fixture.test/recover-429-missing-retry-after"
       },
       "run": {
         "crawl": false,
@@ -804,7 +815,8 @@
         "pages": [
           "http://fixture.test/recover-429-missing-retry-after"
         ],
-        "detail": "per-page"
+        "detail": "per-page",
+        "sitemapComplete": false
       },
       "gate": {
         "failUnder": 0,
@@ -898,7 +910,9 @@
           "externalLinks": 0,
           "images": 0,
           "textRatio": 96.2
-        }
+        },
+        "responseStatus": 200,
+        "documentUrl": "http://fixture.test/recover-429-zero-retry-after"
       },
       "run": {
         "crawl": false,
@@ -919,7 +933,8 @@
         "pages": [
           "http://fixture.test/recover-429-zero-retry-after"
         ],
-        "detail": "per-page"
+        "detail": "per-page",
+        "sitemapComplete": false
       },
       "gate": {
         "failUnder": 0,
@@ -1013,7 +1028,9 @@
           "externalLinks": 0,
           "images": 0,
           "textRatio": 96.2
-        }
+        },
+        "responseStatus": 200,
+        "documentUrl": "http://fixture.test/recover-503-missing-retry-after"
       },
       "run": {
         "crawl": false,
@@ -1034,7 +1051,8 @@
         "pages": [
           "http://fixture.test/recover-503-missing-retry-after"
         ],
-        "detail": "per-page"
+        "detail": "per-page",
+        "sitemapComplete": false
       },
       "gate": {
         "failUnder": 0,
@@ -1128,7 +1146,9 @@
           "externalLinks": 0,
           "images": 0,
           "textRatio": 96.2
-        }
+        },
+        "responseStatus": 200,
+        "documentUrl": "http://fixture.test/recover-503-zero-retry-after"
       },
       "run": {
         "crawl": false,
@@ -1149,7 +1169,8 @@
         "pages": [
           "http://fixture.test/recover-503-zero-retry-after"
         ],
-        "detail": "per-page"
+        "detail": "per-page",
+        "sitemapComplete": false
       },
       "gate": {
         "failUnder": 0,
@@ -1317,7 +1338,9 @@
           "externalLinks": 0,
           "images": 0,
           "textRatio": 96.2
-        }
+        },
+        "responseStatus": 200,
+        "documentUrl": "http://fixture.test/uppercase-html-type"
       },
       "run": {
         "crawl": false,
@@ -1338,7 +1361,8 @@
         "pages": [
           "http://fixture.test/uppercase-html-type"
         ],
-        "detail": "per-page"
+        "detail": "per-page",
+        "sitemapComplete": false
       },
       "gate": {
         "failUnder": 0,

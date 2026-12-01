@@ -1,0 +1,253 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdir } from 'node:fs/promises';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chromium } from 'playwright';
+
+const {
+  BASE_URL: base, TARGET_URL: target, CHROMIUM_PATH: chromiumPath,
+  ARCHITECTURE_DATABASE: database, ARCHITECTURE_PYTHON: python, ARCHITECTURE_SCREENSHOTS: screenshots,
+} = process.env;
+assert(base && target && database, 'Start the dashboard and its fixture with an isolated audit store');
+const origin = new URL(target).origin;
+const url = (path) => new URL('/architecture-' + path, origin).href;
+const entry = url('home');
+const guide = url('guides/start');
+const topic = url('guides/topic');
+const deep = url('guides/deep');
+const catalog = url('shop/catalog');
+const preview = url('shop/preview');
+const broken = url('missing/expired');
+const queued = url('guides/queued');
+const orphan = url('guides/lost');
+const browser = await chromium.launch({ executablePath: chromiumPath, args: ['--no-sandbox'] });
+
+try {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, colorScheme: 'light', reducedMotion: 'reduce' });
+  await context.addInitScript({ path: fileURLToPath(new URL('../../assets/browser/axe.min.js', import.meta.url)) });
+  const page = await context.newPage();
+  page.setDefaultTimeout(15000);
+  const errors = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  const main = page.locator('main');
+  const heading = main.getByRole('heading', { name: 'Site Architecture Explorer', exact: true });
+  const graph = main.getByRole('region', { name: 'Site architecture map' });
+  const zoomControls = main.getByRole('group', { name: 'Map zoom controls' });
+  const inspector = main.getByRole('region', { name: 'URL and links' });
+  const results = main.getByRole('region', { name: 'URLs in this view' });
+  const search = main.getByLabel('Search URLs');
+  const nodes = graph.locator('[data-architecture-url]');
+  const graphNode = (exactUrl) => graph.locator(`button[data-architecture-url=${JSON.stringify(exactUrl)}]`);
+  const onlyGraphNode = (exactUrl) => graphNode(exactUrl).and(graph.locator('button[data-architecture-url]:only-of-type'));
+  const fact = (name, value) => inspector.locator('.architecture-facts > div')
+    .filter({ has: page.getByText(name, { exact: true }) }).getByText(value, { exact: true });
+
+  async function json(path) {
+    const response = await page.request.get(base + path);
+    assert(response.ok(), `${path}: ${response.status()} ${await response.text()}`);
+    return response.json();
+  }
+  const architecture = (record, options = {}) => json(`/api${record}/crawl?${new URLSearchParams({ view: 'architecture', ...options })}`);
+  async function start(options) {
+    const response = await page.request.post(base + '/api/runs', { data: options });
+    assert.equal(response.status(), 202, await response.text());
+    const { runId } = await response.json();
+    for (let attempt = 0; attempt < 160; attempt++) {
+      const state = await json('/api/runs/' + runId);
+      if (state.status === 'complete') return state;
+      assert.equal(state.status, 'running', JSON.stringify(state));
+      await new Promise((resolve) => setTimeout(resolve, 125));
+    }
+    assert.fail('The architecture fixture audit did not finish');
+  }
+  const capture = async (name) => {
+    if (!screenshots) return;
+    await mkdir(screenshots, { recursive: true });
+    await page.screenshot({ path: join(screenshots, `${name}.png`) });
+  };
+  const accessibility = async () => {
+    const violations = await page.evaluate(async () => (await window.axe.run('.architecture-explorer', {
+      runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'] },
+    })).violations.map(({ id, nodes: failures }) => [id, ...failures.map((failure) => failure.target)]));
+    assert.deepEqual(violations, []);
+  };
+  const requestCount = async () => Number(await (await page.request.get(`${origin}/_fixture/architecture-requests`)).text());
+
+  await page.goto(base);
+  const crawl = await start({ url: entry, crawl: true, maxPages: 12, categories: ['core', 'links'], save: true });
+  const saved = `/audits/${crawl.auditId}`;
+  const capturedRequests = await requestCount();
+  const overview = await architecture(saved);
+  const byUrl = new Map(overview.nodes.map((node) => [node.url, node]));
+  assert.equal(overview.coverage.graphAvailable, true);
+  assert.equal(overview.summary.brokenTargets, 1);
+  assert.equal(byUrl.get(deep).depth, 3);
+  assert.equal(byUrl.get(preview).indexability, 'noindex');
+  assert.equal(byUrl.get(broken).finalStatus, 410);
+  assert.equal(byUrl.get(broken).brokenInlinkCount, 1);
+  assert.equal(byUrl.get(queued).finalStatus ?? null, null);
+  assert.equal(byUrl.get(queued).brokenInlinkCount, 0);
+  assert(Number.isFinite(byUrl.get(topic).linkScore));
+  assert.deepEqual(await architecture(`/runs/${crawl.runId}`), overview, 'Saved and retained route projections match');
+  assert.deepEqual((await architecture(saved, { issue: 'broken' })).nodes.map((node) => node.url), [broken]);
+  assert.deepEqual((await architecture(saved, { indexability: 'noindex' })).nodes.map((node) => node.url), [preview]);
+  assert.deepEqual((await architecture(saved, { depth: '3' })).nodes.map((node) => node.url), [deep]);
+  const focus = await architecture(saved, { focus: topic });
+  const toTopic = focus.edges.filter((edge) => edge.targetUrl === topic);
+  assert(toTopic.some((edge) => edge.sourceUrl === guide));
+  assert(toTopic.some((edge) => edge.sourceUrl === catalog));
+  assert(focus.edges.some((edge) => edge.sourceUrl === topic && edge.targetUrl === deep));
+  assert.equal((await page.request.get(base + `/api${saved}/crawl?view=architecture&limit=400`)).status(), 400);
+
+  await page.goto(base + saved + '#crawl-explorer');
+  await main.getByRole('link', { name: 'Architecture', exact: true }).click();
+  await heading.waitFor();
+  await graphNode(entry).waitFor();
+  assert.equal(await main.getByRole('button', { name: 'Crawl depth', exact: true }).getAttribute('aria-pressed'), 'true');
+  const zoom = zoomControls.getByLabel('Map zoom');
+  const initialZoom = await zoom.textContent();
+  await zoomControls.getByRole('button', { name: 'Zoom in', exact: true }).press('Enter');
+  assert.notEqual(await zoom.textContent(), initialZoom);
+  await zoomControls.getByRole('button', { name: 'Fit map to view', exact: true }).click();
+  await accessibility();
+  assert.doesNotMatch(await inspector.textContent(), /\bfalse\b|\[object /);
+  await capture('desktop-depth');
+
+  await main.getByText('Filters', { exact: true }).click();
+  await main.getByLabel('URL folder', { exact: true }).selectOption('/architecture-guides');
+  await main.getByRole('combobox', { name: 'Depth', exact: true }).selectOption('3');
+  await page.waitForFunction(() => document.querySelectorAll('.architecture-map-viewport [data-architecture-url]').length === 1);
+  await graphNode(deep).waitFor();
+  await main.getByRole('button', { name: 'Clear filters', exact: true }).click();
+  await graphNode(entry).waitFor();
+  await main.getByText('Filters', { exact: true }).click();
+
+  await search.fill('Topic guide');
+  await page.waitForFunction(() => document.querySelectorAll('.architecture-map-viewport [data-architecture-url]').length === 1);
+  await graphNode(topic).waitFor();
+  assert.equal(await nodes.count(), 1);
+  await graphNode(topic).press('Enter');
+  await inspector.getByRole('button', { name: 'Explore this URL’s links', exact: true }).click();
+  await graphNode(guide).waitFor();
+  assert.equal(await main.getByRole('button', { name: 'Link network', exact: true }).getAttribute('aria-pressed'), 'true');
+  await graph.getByText('Links to the selected URL', { exact: true }).waitFor();
+  await graph.getByText('Links in both directions', { exact: true }).waitFor();
+  await graph.getByText('Links from the selected URL', { exact: true }).waitFor();
+  await graphNode(topic).focus();
+  await graphNode(topic).press('ArrowRight');
+  assert.notEqual(await page.evaluate(() => document.activeElement?.dataset.architectureUrl), topic);
+  await graphNode(topic).press('Enter');
+  const topicHash = '#site-architecture?' + new URLSearchParams({ url: topic });
+  await search.evaluate((input, hash) => {
+    input.value = 'Guide';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    location.hash = hash;
+  }, topicHash);
+  const openDetail = inspector.getByRole('link', { name: 'Open URL details', exact: true });
+  await openDetail.and(page.locator('a[href*="from=site-architecture%3F"]')).waitFor();
+  await page.waitForTimeout(350); // Give the interrupted search its original debounce window.
+  assert.equal(await main.getByRole('button', { name: 'Link network', exact: true }).getAttribute('aria-pressed'), 'true');
+  await openDetail.click();
+  await page.waitForURL(/#crawl-url=/);
+  await main.getByRole('heading', { name: topic, exact: true }).waitFor();
+  await main.getByRole('link', { name: /Back to (Site )?Architecture/i }).click();
+  assert(page.url().endsWith(topicHash));
+  assert(await openDetail.evaluate((link) => document.activeElement === link), 'Back restores focus to the URL details link');
+  await heading.waitFor();
+  await graphNode(topic).waitFor();
+  await capture('desktop-network');
+
+  await page.goto(base + saved + '#site-architecture');
+  await graphNode(entry).waitFor();
+  await page.goto(base + saved + '#site-architecture?issue=broken');
+  await onlyGraphNode(broken).waitFor();
+  await page.goBack();
+  await graphNode(entry).waitFor();
+  await page.goto(base + saved + '#site-architecture?issue=broken');
+  await onlyGraphNode(broken).waitFor();
+  assert.equal(await nodes.count(), 1);
+  await graphNode(broken).press('Enter');
+  await fact('HTTP status', 'HTTP 410').waitFor();
+  await inspector.getByRole('link', { name: 'Review broken-link fixes', exact: true }).click();
+  await page.waitForURL(/#fix-links-broken-internal$/);
+  assert.equal(await requestCount(), capturedRequests, 'Browsing a recorded graph never contacts the audited site');
+
+  const limited = await start({ url: guide, crawl: true, maxPages: 1, discoverSitemaps: false, categories: ['links'], save: true });
+  const limitedRecord = `/audits/${limited.auditId}`;
+  const limitedGraph = await architecture(limitedRecord, { issue: 'broken' });
+  const [unfetchedTarget] = limitedGraph.nodes;
+  assert.equal(limitedGraph.summary.brokenTargets, 1);
+  assert.equal(unfetchedTarget.url, broken);
+  assert.equal(unfetchedTarget.brokenLinkStatus, 410);
+  assert.equal(unfetchedTarget.status ?? null, null);
+  assert.notEqual(unfetchedTarget.measurement, 'measured');
+  const limitedFocus = await architecture(limitedRecord, { focus: broken });
+  assert(limitedFocus.edges.some((edge) => edge.sourceUrl === guide && edge.targetUrl === broken && edge.broken
+    && edge.brokenLinkStatus === 410));
+  assert.deepEqual(await architecture(`/runs/${limited.runId}`, { issue: 'broken' }), limitedGraph);
+  await page.goto(base + limitedRecord + '#fix-links-broken-internal');
+  await main.getByRole('link', { name: 'View in Site Architecture', exact: true }).click();
+  await graphNode(broken).waitFor();
+  await fact('Recorded link check', 'HTTP 410').waitFor();
+  await fact('HTTP status', 'Unavailable').waitFor();
+  await fact('Evidence', 'Not fetched').waitFor();
+
+  const warnings = await start({ url: entry, crawl: true, maxPages: 20, discoverSitemaps: false, categories: ['links'], save: true });
+  const warnedRecord = `/audits/${warnings.auditId}`;
+  const warningReport = await json('/api' + warnedRecord);
+  const sparse = warningReport.result.categoryResults.flatMap((category) => category.results)
+    .find((finding) => (finding.ruleId ?? finding.id) === 'links-orphan-pages');
+  assert.equal(sparse.status, 'warn');
+  const sparsePage = sparse.details.pageUrl;
+  assert(sparsePage);
+  await page.goto(base + warnedRecord + '#fix-links-orphan-pages');
+  await main.getByRole('link', { name: 'View in Site Architecture', exact: true }).click();
+  await page.waitForURL((address) => new URLSearchParams(address.hash.split('?')[1]).get('url') === sparsePage);
+  await graphNode(sparsePage).waitFor();
+
+  const temporary = await start({ urlList: [entry, guide, orphan].join('\n'), categories: ['core'], save: false });
+  const transient = `/runs/${temporary.runId}`;
+  const candidates = await architecture(transient, { issue: 'orphan' });
+  assert(candidates.nodes.some((node) => node.url === orphan && node.orphanCandidate));
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(base + transient + '#site-architecture');
+  await main.getByRole('button', { name: /^Orphan candidates/ }).click();
+  await results.getByRole('button', { name: orphan, exact: true }).waitFor();
+  await accessibility();
+  assert(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1));
+  await graph.scrollIntoViewIfNeeded();
+  await capture('mobile-candidates');
+
+  const seed = fileURLToPath(new URL('./seed-architecture.py', import.meta.url));
+  const scale = JSON.parse(execFileSync(python ?? 'python3', [seed, database, origin], { encoding: 'utf8' }));
+  const legacy = `/audits/${scale.legacyId}`;
+  const legacyGraph = await architecture(legacy, { focus: scale.entry });
+  assert.equal(legacyGraph.coverage.graphAvailable, false);
+  assert.deepEqual(legacyGraph.edges, []);
+  await page.goto(base + legacy + '#site-architecture?' + new URLSearchParams({ url: scale.entry }));
+  await main.getByRole('status').filter({ hasText: /^Showing the selected URL\. Link evidence is unavailable\.$/ }).waitFor();
+  assert.equal(await main.getByRole('button', { name: 'Link network', exact: true }).isDisabled(), true);
+
+  const archive = `/audits/${scale.auditId}`;
+  const large = await architecture(archive, { focus: scale.entry });
+  assert.equal(large.summary.urls, scale.count);
+  assert.equal(large.focused.outgoing, scale.fanout);
+  assert(large.nodes.length <= 80 && large.edges.length < 400);
+  assert.equal((await architecture(archive, { q: 'Scale final marker' })).nodes[0].url, scale.last);
+  await page.goto(base + archive + '#site-architecture');
+  await main.getByRole('button', { name: 'Next URLs', exact: true }).click();
+  await main.getByRole('button', { name: 'Previous URLs', exact: true }).and(page.locator(':enabled')).waitFor();
+  await search.fill('Scale final marker');
+  await graphNode(scale.last).waitFor();
+  assert.equal(await nodes.count(), 1);
+  await graphNode(scale.last).press('Enter');
+  await inspector.getByText('This URL was reached after four or more links.', { exact: false }).waitFor();
+  await inspector.getByRole('button', { name: 'Explore this URL’s links', exact: true }).click();
+  await graphNode(scale.entry).waitFor();
+  assert(await nodes.count() <= 80);
+  assert.deepEqual(errors, [], 'No application errors during the architecture workflow');
+  console.log('Playwright verified saved and temporary architecture, directional links, coverage gaps, URL/issue navigation, accessibility and 10,000-URL browsing.');
+} finally {
+  await browser.close();
+}
