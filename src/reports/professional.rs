@@ -98,6 +98,7 @@ impl ExportReport {
                 "url",
                 "timestamp",
                 "overallScore",
+                "scoringVersion",
                 "crawledPages",
                 "completionState",
                 "coverage",
@@ -202,6 +203,7 @@ impl ExportReport {
                 "scoreCap",
             ],
         );
+        header["scoringVersion"] = json!(super::scoring_version(result));
         header["categoryResults"] = Value::Array(
             array(result, "categoryResults")
                 .iter()

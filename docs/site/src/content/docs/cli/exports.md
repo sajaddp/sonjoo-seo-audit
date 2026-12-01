@@ -26,11 +26,13 @@ Specify the output file whenever you set an explicit format and want a file. `--
 ## Read live and saved JSON
 
 - `sonjoo audit <url> --format json` returns the live report directly. Read `categoryResults`, `ruleCoverage`, `reportSummary`, and `gate` at the top level. Crawl reports also contain page `coverage`.
-- `sonjoo analyze <crawl-id> --json` returns an analysis of stored pages. Its direct export leaves out the live run profile and live completion state. Use the detailed saved report if you need the persisted audit metadata.
+- `sonjoo analyze <crawl-id> --json` returns an analysis of stored pages and includes `scoringVersion` at the top level. Use the detailed saved report if you need the persisted audit metadata and run profile.
 - `sonjoo report <audit-id> --format json` returns saved-audit metadata and an inner `result` object. Look for findings under `result.categoryResults`.
 - `sonjoo report --list --format json` returns audit summaries. Use their `auditId` to load a detailed report.
 
 When processing JSON, check for an error object before reading findings. Keep `ruleId`, `status`, `message`, and the URL from `details.pageUrl` when available. For aggregated crawl findings, inspect the [coverage and drill-down evidence](../../guides/reports-and-coverage/).
+
+Use `run.scoringVersion` when comparing scores from live or saved audits. In model 9, the `eeat` and `geo` category and rule scores are JSON `null`. A report that selects either category and has no scored results also has `overallScore: null`. Read the advisory status and evidence to interpret these checks. Earlier scores remain recorded under the model that produced them. [Scoring and evidence](../../features/dashboard-reports/#understand-scores-and-score-caps)
 
 To see both shapes locally, start the [fixture](../../start/first-audit/#read-the-title-finding). Run these commands from an empty directory. They save one audit in an isolated history, read it back, and produce a separate HTML report.
 

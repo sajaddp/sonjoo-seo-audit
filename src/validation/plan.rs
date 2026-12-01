@@ -122,8 +122,8 @@ fn row_url(row: &Value) -> Option<&str> {
         .filter(|_| row.get("samplePages").is_none())
 }
 
-fn measured(row: &Value) -> bool {
-    row["weight"].as_f64() != Some(0.)
+pub(super) fn measured(row: &Value) -> bool {
+    (row["advisory"] == true || row["weight"].as_f64().is_none_or(|weight| weight > 0.))
         && row["notMeasured"] != true
         && matches!(row["status"].as_str(), Some("fail" | "warn" | "pass"))
 }
@@ -290,7 +290,11 @@ pub(crate) fn build(
         .collect::<BTreeSet<_>>()
         .into_iter()
         .collect();
-    let profile_comparable = profile["scoringVersion"] == engine::SCORING_VERSION
+    let comparable_model = matches!(
+        profile["scoringVersion"].as_u64(),
+        Some(engine::PRIOR_SCORING_VERSION | engine::SCORING_VERSION)
+    );
+    let profile_comparable = comparable_model
         && profile["crawl"].is_boolean()
         && profile["measureCwv"].is_boolean()
         && profile["mobile"].is_boolean()

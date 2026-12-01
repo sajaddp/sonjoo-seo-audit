@@ -4,12 +4,13 @@
   "contracts": [
     {
       "rule_id": "geo-semantic-html",
-      "behavior": "Record distinct HTML semantic element types present in the document and compare with the local semantic-richness bands.",
+      "behavior": "Inventory selected semantic HTML element types present in the document.",
       "page_types": "Pages served as HTML.",
       "prerequisites": "HTML source was collected.",
       "kinds": [
         "objective",
-        "heuristic"
+        "heuristic",
+        "advisory"
       ],
       "sources": [
         {
@@ -17,6 +18,12 @@
           "section": "Sections",
           "reviewed": "2026-11-26",
           "basis": "observation"
+        },
+        {
+          "url": "https://developers.google.com/search/docs/fundamentals/ai-optimization-guide",
+          "section": "How to optimize your website for generative AI in Google Search",
+          "reviewed": "2026-12-01",
+          "basis": "recommendation"
         }
       ],
       "evidence": "Distinct count, found tags and per-tag count.",
@@ -30,16 +37,11 @@
           ]
         },
         "defect": {
-          "outcomes": [
-            "warn",
-            "fail"
-          ]
+          "exemption": "This class of input has no separate outcome in the advisory contract. The named scenarios cover the observable states."
         },
         "boundary": {
           "outcomes": [
-            "pass",
-            "warn",
-            "fail"
+            "pass"
           ]
         },
         "not-applicable": {
@@ -49,16 +51,12 @@
           "exemption": "The required source is provided directly in each offline fixture; source-fetch failure does not produce a page on this execution path."
         }
       },
-      "policy": "A Sonjoo extraction-readiness heuristic counts 13 selected semantic types: less than 3 fails, 3–4 warns and at least 5 passes. Different page roles may legitimately need fewer; no AI extraction efficacy is inferred.",
-      "binary_defect_statuses": [
-        "warn",
-        "fail"
-      ],
+      "policy": "Distinct type and element counts are descriptive. Element choice depends on the page and its content. No minimum count or quality bands apply.",
       "review": {
-        "content_digest": "0d485f74300eb6bd26f3d475725a36bf1ac932eceb729ee87e55ed6a7e54036d",
-        "reviewer": "Technical contract reviewer",
-        "date": "2026-11-26",
-        "note": "Independent counts bracket the three and five distinct-element thresholds. Repeated Article elements supply the same semantic type.",
+        "content_digest": "e043c2aaf311e0ccdced28e297e3a6d64cc9f6a7eeddecf61d2ef52999da2d06",
+        "reviewer": "Independent E-E-A-T and GEO audit agent",
+        "date": "2026-12-01",
+        "note": "Raw distinct and repeated element counts replace unsupported quality bands. Former thresholds and the zero case remain covered.",
         "case_ids": [
           "geo-semantic-html.distinct-2",
           "geo-semantic-html.distinct-3",
@@ -74,12 +72,13 @@
     },
     {
       "rule_id": "geo-content-structure",
-      "behavior": "Measure positive source-structure signals in a document, including a main-region landmark, a heading sequence, sufficient paragraph prose, and lists or tables.",
+      "behavior": "Inventory heading sequence, main and article elements, paragraph text, lists and tables.",
       "page_types": "Pages served as HTML.",
       "prerequisites": "HTML source was collected.",
       "kinds": [
         "objective",
-        "heuristic"
+        "heuristic",
+        "advisory"
       ],
       "sources": [
         {
@@ -87,9 +86,21 @@
           "section": "Sections",
           "reviewed": "2026-11-26",
           "basis": "observation"
+        },
+        {
+          "url": "https://developers.google.com/search/docs/fundamentals/ai-optimization-guide",
+          "section": "How to optimize your website for generative AI in Google Search",
+          "reviewed": "2026-12-01",
+          "basis": "recommendation"
+        },
+        {
+          "url": "https://www.w3.org/WAI/tutorials/page-structure/headings/",
+          "section": "Heading ranks",
+          "reviewed": "2026-12-01",
+          "basis": "recommendation"
         }
       ],
-      "evidence": "Signal count and each concrete observation.",
+      "evidence": "Heading sequence and distinct levels, main and article counts, paragraph word count, and list and table presence.",
       "required_modes": [
         "context"
       ],
@@ -100,15 +111,11 @@
           ]
         },
         "defect": {
-          "outcomes": [
-            "warn",
-            "fail"
-          ]
+          "exemption": "This class of input has no separate outcome in the advisory contract. The named scenarios cover the observable states."
         },
         "boundary": {
           "outcomes": [
-            "pass",
-            "warn"
+            "pass"
           ]
         },
         "not-applicable": {
@@ -118,16 +125,12 @@
           "exemption": "The required source is provided directly in each offline fixture; source-fetch failure does not produce a page on this execution path."
         }
       },
-      "policy": "Count four local structural signals, including at least 30 paragraph words and at least two distinct heading levels with an authored h1/h2 first and no jumps when descending. Four pass, three warn, below three fail. No ranking or citation prediction.",
-      "binary_defect_statuses": [
-        "warn",
-        "fail"
-      ],
+      "policy": "Report observed structure even when counts are zero. Page purpose guides structure. No paragraph length, combination of elements, or heading count determines success for AI Search.",
       "review": {
-        "content_digest": "d8be843596b599e231abd608419b37550040aaa1a56953ce1f5fc804e15c0138",
-        "reviewer": "Technical contract reviewer",
-        "date": "2026-11-26",
-        "note": "Source fixtures isolate the main region, prose threshold, list signal, and authored heading order. The same set of levels in reverse starts with a deeper heading and does not satisfy the editorial sequence.",
+        "content_digest": "4f020e0fefc85de6dcd60fb47ca6acdf4cbf7b8b21f8716f26843683b46de426",
+        "reviewer": "Independent E-E-A-T and GEO audit agent",
+        "date": "2026-12-01",
+        "note": "Explicit heading order and word counts replace a composite. Missing lists, short prose and different heading ranks are observed without an extraction grade.",
         "case_ids": [
           "geo-content-structure.four-signals",
           "geo-content-structure.no-list",
@@ -141,13 +144,14 @@
     },
     {
       "rule_id": "geo-ai-bot-access",
-      "behavior": "Use live local robots.txt observations and RFC 9309 product-specific path precedence to classify access per published crawler token.",
+      "behavior": "Evaluate the fetched robots rules for each probed crawler product and the audited URL.",
       "page_types": "Pages served as HTML.",
       "prerequisites": "HTML source was collected.",
       "kinds": [
         "objective",
         "heuristic",
-        "conditional"
+        "conditional",
+        "advisory"
       ],
       "sources": [
         {
@@ -160,6 +164,24 @@
           "url": "https://developers.openai.com/api/docs/bots",
           "section": "OpenAI crawler overview",
           "reviewed": "2026-11-26",
+          "basis": "observation"
+        },
+        {
+          "url": "https://developers.google.com/search/docs/fundamentals/ai-optimization-guide",
+          "section": "How to optimize your website for generative AI in Google Search",
+          "reviewed": "2026-12-01",
+          "basis": "recommendation"
+        },
+        {
+          "url": "https://developer.amazon.com/docs/amazonbot/amazonbot",
+          "section": "Amazon web crawlers and user-agents",
+          "reviewed": "2026-12-01",
+          "basis": "observation"
+        },
+        {
+          "url": "https://support.apple.com/en-us/119829#extended",
+          "section": "About Applebot-Extended",
+          "reviewed": "2026-12-01",
           "basis": "observation"
         }
       ],
@@ -175,8 +197,8 @@
         },
         "defect": {
           "outcomes": [
-            "warn",
-            "fail"
+            "fail",
+            "warn"
           ]
         },
         "boundary": {
@@ -191,16 +213,12 @@
           ]
         }
       },
-      "policy": "Sonjoo passes when search crawlers may fetch the URL, warns if some are blocked, and fails if all are blocked. Training-specific decisions are reported without penalty. No crawler access decision proves indexing, citation, or private controls.",
-      "binary_defect_statuses": [
-        "warn",
-        "fail"
-      ],
+      "policy": "Report generic robots matching by crawler product and purpose. Provider-specific usage policies and fallback rules can differ. This is diagnostic evidence about recorded directives, with no inference about indexing, serving or citations.",
       "review": {
-        "content_digest": "d97e2c4647ad4890e5cc398b4e55977f38bb785959dc89603d554509a8537c02",
-        "reviewer": "Technical contract reviewer",
-        "date": "2026-11-26",
-        "note": "Loopback robots responses isolate group precedence, training opt-out, full search access, complete blocking, missing policy, and unavailable data.",
+        "content_digest": "8b2d88f202ef98c12362fe98e671e05a7a5c0fdc76e8bbf28d9245524efb2ada",
+        "reviewer": "Independent E-E-A-T and GEO audit agent",
+        "date": "2026-12-01",
+        "note": "REP path allow and disallow behavior remains covered per product. The contract limits status to generic matching evidence.",
         "case_ids": [
           "geo-ai-bot-access.all-search-allowed",
           "geo-ai-bot-access.all-search-blocked",
@@ -213,7 +231,7 @@
     },
     {
       "rule_id": "geo-llms-txt",
-      "behavior": "Check whether the origin publishes llms.txt with a leading Markdown title and identify broken explicit references or HTML fallbacks.",
+      "behavior": "Probe for the optional llms.txt proposal at the origin and advertised references.",
       "page_types": "Pages served as HTML.",
       "prerequisites": "HTML source was collected.",
       "kinds": [
@@ -227,6 +245,12 @@
           "url": "https://llmstxt.org/#format",
           "section": "Format",
           "reviewed": "2026-11-26",
+          "basis": "recommendation"
+        },
+        {
+          "url": "https://developers.google.com/search/docs/fundamentals/ai-optimization-guide",
+          "section": "How to optimize your website for generative AI in Google Search",
+          "reviewed": "2026-12-01",
           "basis": "recommendation"
         }
       ],
@@ -249,7 +273,9 @@
           "exemption": "The rule has no numeric threshold and the meaningful categorical branches are covered by the named scenarios."
         },
         "not-applicable": {
-          "exemption": "The rule measures an observable property even when the signal is absent."
+          "outcomes": [
+            "not-measured"
+          ]
         },
         "unavailable": {
           "outcomes": [
@@ -257,12 +283,12 @@
           ]
         }
       },
-      "policy": "Sonjoo treats the draft publishing convention as advisory. A valid root representation passes; absent, invalid or contradictory targets warn; unavailable collection stays unmeasured.",
+      "policy": "Probe the proposed Markdown H1 pattern and inspect authored references. A broken explicit reference remains diagnostic. An absent, unadvertised file is outside the check. The pattern establishes a title observation, with no full format or provider conformance assessment.",
       "review": {
-        "content_digest": "46b17974d97d47cd9744e28542617cf99a31b035f82bbada931e8ca48369385f",
-        "reviewer": "Technical contract reviewer",
-        "date": "2026-11-26",
-        "note": "The local cases apply the draft leading Markdown title convention and distinguish HTML fallback, absence, unreachable evidence, and broken references.",
+        "content_digest": "51be127d6339251fd867819fef272c9981468d369ef1687312a6f28e0b8d7b10",
+        "reviewer": "Independent E-E-A-T and GEO audit agent",
+        "date": "2026-12-01",
+        "note": "Markdown title pattern, authored broken reference, empty optional scope and unavailable probes have distinct evidence.",
         "case_ids": [
           "geo-llms-txt.broken-explicit-reference",
           "geo-llms-txt.html-fallback",
@@ -281,7 +307,8 @@
       "kinds": [
         "objective",
         "heuristic",
-        "conditional"
+        "conditional",
+        "advisory"
       ],
       "sources": [
         {
@@ -304,8 +331,8 @@
         },
         "defect": {
           "outcomes": [
-            "warn",
-            "fail"
+            "fail",
+            "warn"
           ]
         },
         "boundary": {
@@ -323,15 +350,11 @@
         }
       },
       "policy": "Fail a mismatch in name/headline, warn a mismatch in author, and do not measure ambiguous primary entities or when evidence cannot be compared.",
-      "binary_defect_statuses": [
-        "warn",
-        "fail"
-      ],
       "review": {
-        "content_digest": "a7d964ec435366e3da08777a6e7eccd905a5d720aed296f6e26377c89de308e0",
-        "reviewer": "Technical contract reviewer",
-        "date": "2026-11-26",
-        "note": "Exact headline and author controls establish distinct HTML content mismatches. Unlike absence, the two authored Article candidates provide valid data while leaving the chosen primary entity ambiguous.",
+        "content_digest": "af4d3b766bfa8b1c98acdf5e8ffa69083fd639661afac63b41117e7c76b0eed0",
+        "reviewer": "Independent E-E-A-T and GEO audit agent",
+        "date": "2026-12-01",
+        "note": "The mutate-and-restore fixture still verifies a visible headline discrepancy, separate from search eligibility or readiness.",
         "case_ids": [
           "geo-schema-drift.actual-render",
           "geo-schema-drift.aligned",
@@ -346,13 +369,14 @@
     },
     {
       "rule_id": "geo-content-signals",
-      "behavior": "Recognize optional robots Content-Signal key/value tokens and compare ai-train=yes with effective training-crawler access to the audited URL.",
+      "behavior": "Record optional Content-Signal preference declarations and their syntax.",
       "page_types": "Pages served as HTML.",
       "prerequisites": "HTML source was collected.",
       "kinds": [
         "objective",
         "heuristic",
-        "conditional"
+        "conditional",
+        "advisory"
       ],
       "sources": [
         {
@@ -366,9 +390,21 @@
           "section": "Protocol definition",
           "reviewed": "2026-11-26",
           "basis": "requirement"
+        },
+        {
+          "url": "https://contentsignals.org/",
+          "section": "The Content Signals Policy",
+          "reviewed": "2026-12-01",
+          "basis": "observation"
+        },
+        {
+          "url": "https://developers.cloudflare.com/bots/additional-configurations/managed-robots-txt/#content-use-signal",
+          "section": "Content use signal",
+          "reviewed": "2026-12-01",
+          "basis": "observation"
         }
       ],
-      "evidence": "Observed parsed keys, invalid/conflicting tokens, and blocked training names.",
+      "evidence": "Content-use keys and values by declaration, syntax errors, and separately observed training crawler access.",
       "required_modes": [
         "context"
       ],
@@ -384,11 +420,13 @@
           ]
         },
         "boundary": {
-          "exemption": "The rule has no numeric threshold and the meaningful categorical branches are covered by the named scenarios."
+          "outcomes": [
+            "pass"
+          ]
         },
         "not-applicable": {
           "outcomes": [
-            "pass"
+            "not-measured"
           ]
         },
         "unavailable": {
@@ -397,35 +435,43 @@
           ]
         }
       },
-      "policy": "Sonjoo accepts search, ai-input and ai-train with yes/no. Conflicting or unknown entries and selected crawler access contradictions warn. Absence is valid, and policy extension adoption is independent of REP.",
-      "binary_defect_statuses": [
-        "warn"
-      ],
+      "policy": "Content-Signal describes use preferences independently of crawl access. Known keys have documented values. Unknown extensions remain observable without an assumed validity verdict.",
       "review": {
-        "content_digest": "3aa04ce12f95ee9b9955cbdee13bff4086d0f2e63e6176343c78e6416952a402",
-        "reviewer": "Technical contract reviewer",
-        "date": "2026-11-26",
-        "note": "The Cloudflare extension supplies the token vocabulary. REP group precedence independently establishes whether the training permission conflicts with an observed Disallow.",
+        "content_digest": "72b875c282afd6dff3c7aa941d8c88d52047956942505ca270922b251ef39edb",
+        "reviewer": "Independent E-E-A-T and GEO audit agent",
+        "date": "2026-12-01",
+        "note": "Declared preferences and crawl access remain separate. Managed use values, unknown extensions, invalid values and distinct groups have explicit fixture coverage.",
         "case_ids": [
           "geo-content-signals.conflicting-tokens",
           "geo-content-signals.consistent",
           "geo-content-signals.contradiction",
           "geo-content-signals.invalid-token",
+          "geo-content-signals.managed-use",
           "geo-content-signals.ordinary-robots",
           "geo-content-signals.robots-unavailable",
-          "geo-content-signals.specific-allow"
+          "geo-content-signals.separate-groups",
+          "geo-content-signals.specific-allow",
+          "geo-content-signals.unknown-extension"
         ]
       }
     },
     {
       "rule_id": "geo-noai-signals",
-      "behavior": "Report unique, recognized noai and noimageai tokens in authored robots meta and X-Robots-Tag declarations.",
+      "behavior": "Inventory recognized noai and noimageai tokens in probed robots declarations.",
       "page_types": "Pages served as HTML.",
       "prerequisites": "HTML source was collected.",
       "kinds": [
-        "heuristic"
+        "heuristic",
+        "advisory"
       ],
-      "sources": [],
+      "sources": [
+        {
+          "url": "https://developers.google.com/search/docs/crawling-indexing/robots-meta-tag",
+          "section": "Valid indexing and serving rules",
+          "reviewed": "2026-12-01",
+          "basis": "observation"
+        }
+      ],
       "evidence": "Normalized optional token inventory and order of discovery.",
       "required_modes": [
         "context"
@@ -441,22 +487,25 @@
         },
         "boundary": {
           "outcomes": [
-            "pass"
+            "pass",
+            "not-measured"
           ]
         },
         "not-applicable": {
-          "exemption": "The rule measures an observable property even when the signal is absent."
+          "outcomes": [
+            "not-measured"
+          ]
         },
         "unavailable": {
           "exemption": "The required source is provided directly in each offline fixture; source-fetch failure does not produce a page on this execution path."
         }
       },
-      "policy": "This Sonjoo inventory covers the opt-out convention even if a given crawler does not honor it; either presence or absence is informational and passes.",
+      "policy": "Record exact declarations for manual review of provider support and scope. No preference from these tokens can be observed if they are absent.",
       "review": {
-        "content_digest": "d5d573f9842b19bb5bf2adb4dcd08ebcde570058b64f9f4764cbd12aa07c7be7",
-        "reviewer": "Technical contract reviewer",
-        "date": "2026-11-26",
-        "note": "An exact-token fixture distinguishes declarations, duplicates, and lookalike strings. The result records an opt-out convention with provider adoption outside scope.",
+        "content_digest": "ed4bf17f453eb26bb972f030afc20b62cfcd35853aa122d029da9d874da02672",
+        "reviewer": "Independent E-E-A-T and GEO audit agent",
+        "date": "2026-12-01",
+        "note": "Exact opt-out token, duplicate and lookalike controls remain independent of provider support.",
         "case_ids": [
           "geo-noai-signals.declared",
           "geo-noai-signals.deduplicated",
@@ -467,13 +516,14 @@
     },
     {
       "rule_id": "geo-agents-md",
-      "behavior": "Probe the customary AGENTS.md paths for a text Markdown representation; distinguish a fallback page, absence and unavailable collection.",
+      "behavior": "Probe selected paths for optional AGENTS.md text.",
       "page_types": "Pages served as HTML.",
       "prerequisites": "HTML source was collected.",
       "kinds": [
         "objective",
         "heuristic",
-        "conditional"
+        "conditional",
+        "advisory"
       ],
       "sources": [
         {
@@ -481,6 +531,12 @@
           "section": "AGENTS.md convention",
           "reviewed": "2026-11-26",
           "basis": "observation"
+        },
+        {
+          "url": "https://developers.google.com/search/docs/fundamentals/ai-optimization-guide",
+          "section": "How to optimize your website for generative AI in Google Search",
+          "reviewed": "2026-12-01",
+          "basis": "recommendation"
         }
       ],
       "evidence": "Observed usable route or attempted paths, with repair guidance.",
@@ -494,15 +550,15 @@
           ]
         },
         "defect": {
-          "outcomes": [
-            "warn"
-          ]
+          "exemption": "This class of input has no separate outcome in the advisory contract. The named scenarios cover the observable states."
         },
         "boundary": {
           "exemption": "The rule has no numeric threshold and the meaningful categorical branches are covered by the named scenarios."
         },
         "not-applicable": {
-          "exemption": "The rule measures an observable property even when the signal is absent."
+          "outcomes": [
+            "not-measured"
+          ]
         },
         "unavailable": {
           "outcomes": [
@@ -510,19 +566,18 @@
           ]
         }
       },
-      "policy": "Sonjoo checks three conventional web locations as an optional discoverability heuristic; this is not a search or protocol requirement.",
-      "binary_defect_statuses": [
-        "warn"
-      ],
+      "policy": "AGENTS.md is a convention for coding project instructions. Text can use any format permitted by the convention, and the probed paths are only discovery hints. HTML fallbacks and missing text provide no evidence that the site intended to publish it.",
       "review": {
-        "content_digest": "af4078d52856e32b253aa560f11544119ec2c876f8dbee600dec6070ee428f3c",
-        "reviewer": "Technical contract reviewer",
-        "date": "2026-11-26",
-        "note": "The fixture uses local conventional routes and distinguishes a Markdown publication from HTML fallback, absence, and unavailable collection.",
+        "content_digest": "56fa908217df779e9f3efa30dc90f5ab5465745a242886bf839f6c5b1e3e4914",
+        "reviewer": "Independent E-E-A-T and GEO audit agent",
+        "date": "2026-12-01",
+        "note": "Heading-free instructions are observable. HTML fallback, no file and denied collection have distinct evidence.",
         "case_ids": [
           "geo-agents-md.absent",
+          "geo-agents-md.access-denied",
           "geo-agents-md.customary-path",
           "geo-agents-md.fallback",
+          "geo-agents-md.heading-free",
           "geo-agents-md.temporarily-unavailable",
           "geo-agents-md.well-known-path"
         ]
@@ -530,13 +585,14 @@
     },
     {
       "rule_id": "geo-well-known",
-      "behavior": "Look for a usable JSON agent manifest object at selected .well-known routes and distinguish an older plugin manifest.",
+      "behavior": "Record response evidence and JSON objects at selected optional agent integration paths.",
       "page_types": "Pages served as HTML.",
       "prerequisites": "HTML source was collected.",
       "kinds": [
         "objective",
         "heuristic",
-        "conditional"
+        "conditional",
+        "advisory"
       ],
       "sources": [
         {
@@ -544,6 +600,24 @@
           "section": "Agent Card",
           "reviewed": "2026-11-26",
           "basis": "observation"
+        },
+        {
+          "url": "https://a2a-protocol.org/latest/specification/#82-discovery-mechanisms",
+          "section": "Discovery mechanisms",
+          "reviewed": "2026-12-01",
+          "basis": "observation"
+        },
+        {
+          "url": "https://www.iana.org/assignments/well-known-uris/well-known-uris.xhtml",
+          "section": "Well-Known URIs registry",
+          "reviewed": "2026-12-01",
+          "basis": "observation"
+        },
+        {
+          "url": "https://developers.google.com/search/docs/fundamentals/ai-optimization-guide",
+          "section": "How to optimize your website for generative AI in Google Search",
+          "reviewed": "2026-12-01",
+          "basis": "recommendation"
         }
       ],
       "evidence": "Observed manifest paths, legacy location or attempted unresolved endpoints.",
@@ -557,15 +631,17 @@
           ]
         },
         "defect": {
-          "outcomes": [
-            "warn"
-          ]
+          "exemption": "This class of input has no separate outcome in the advisory contract. The named scenarios cover the observable states."
         },
         "boundary": {
-          "exemption": "The rule has no numeric threshold and the meaningful categorical branches are covered by the named scenarios."
+          "outcomes": [
+            "pass"
+          ]
         },
         "not-applicable": {
-          "exemption": "The rule measures an observable property even when the signal is absent."
+          "outcomes": [
+            "not-measured"
+          ]
         },
         "unavailable": {
           "outcomes": [
@@ -573,17 +649,15 @@
           ]
         }
       },
-      "policy": "Sonjoo probes common or proposed discovery locations. A nonempty JSON object is a publication signal, not proof of full agent card schema conformance or implementation.",
-      "binary_defect_statuses": [
-        "warn"
-      ],
+      "policy": "An observed object is a candidate for manual protocol validation. A2A supports several discovery mechanisms. Absence at the probed paths provides no evidence of a required integration.",
       "review": {
-        "content_digest": "7510e81e7c7028eb6aa20113254b001a3edef299e729775cf377eb5ef2127555",
-        "reviewer": "Technical contract reviewer",
-        "date": "2026-11-26",
-        "note": "The controlled manifests distinguish currently observed publication, a legacy route, a wrong response representation, and unavailable evidence.",
+        "content_digest": "f5f6178f11955e0f59d51d972ec9232bb854ab00d94aeafba9648603d8ee5190",
+        "reviewer": "Independent E-E-A-T and GEO audit agent",
+        "date": "2026-12-01",
+        "note": "JSON object candidates, non-object payloads, legacy endpoints and denied collection are recorded without a conformance claim.",
         "case_ids": [
           "geo-well-known.absent",
+          "geo-well-known.access-denied",
           "geo-well-known.invalid-json-content",
           "geo-well-known.legacy-only",
           "geo-well-known.published-card",
@@ -593,19 +667,26 @@
     },
     {
       "rule_id": "geo-rsl-license",
-      "behavior": "Observe License declarations in robots.txt and check whether the declared target serves a non-HTML license-shaped representation.",
+      "behavior": "Record optional robots License declarations and probe their advertised targets.",
       "page_types": "Pages served as HTML.",
       "prerequisites": "HTML source was collected.",
       "kinds": [
         "objective",
         "heuristic",
-        "conditional"
+        "conditional",
+        "advisory"
       ],
       "sources": [
         {
           "url": "https://rslstandard.org/rsl",
           "section": "RSL 1.0 Specification, License in robots.txt",
           "reviewed": "2026-11-26",
+          "basis": "requirement"
+        },
+        {
+          "url": "https://rslstandard.org/rsl#_4-4-1-syntax",
+          "section": "Robots.txt License directive syntax and scope",
+          "reviewed": "2026-12-01",
           "basis": "requirement"
         }
       ],
@@ -630,7 +711,7 @@
         },
         "not-applicable": {
           "outcomes": [
-            "pass"
+            "not-measured"
           ]
         },
         "unavailable": {
@@ -639,18 +720,16 @@
           ]
         }
       },
-      "policy": "Sonjoo accepts a returned non-HTML license-shaped file as a publication signal. It does not evaluate the legal force or validate the full XML license grammar.",
-      "binary_defect_statuses": [
-        "warn"
-      ],
+      "policy": "RSL uses an absolute URL identifying a license resource. Probe results describe publication evidence, with license semantics and applicability requiring separate review.",
       "review": {
-        "content_digest": "667eacd11afb5237f2ffb0d3809d214fb8e0e6ecba4712a63214f358c315f645",
-        "reviewer": "Technical contract reviewer",
-        "date": "2026-11-26",
-        "note": "The local robots License field identifies the exact representation returned by the target. The fixture establishes publication and distinguishes HTML fallback.",
+        "content_digest": "10baea2cd1ccf1acfade8c63e3498b0758e1fb324033d023d1000daa79a97cfd",
+        "reviewer": "Independent E-E-A-T and GEO audit agent",
+        "date": "2026-12-01",
+        "note": "RSL absolute syntax is independently tested, including a relative declaration whose target must not be fetched.",
         "case_ids": [
           "geo-rsl-license.html-fallback",
           "geo-rsl-license.no-license",
+          "geo-rsl-license.relative-license",
           "geo-rsl-license.resolves",
           "geo-rsl-license.robots-missing",
           "geo-rsl-license.target-unavailable"
@@ -659,13 +738,14 @@
     },
     {
       "rule_id": "geo-markdown-response",
-      "behavior": "Detect a usable Markdown representation through Accept negotiation or an explicit conventional sibling.",
+      "behavior": "Detect optional Markdown through HTTP content negotiation or the conventional origin index.md probe.",
       "page_types": "Pages served as HTML.",
       "prerequisites": "HTML source was collected.",
       "kinds": [
         "objective",
         "heuristic",
-        "conditional"
+        "conditional",
+        "advisory"
       ],
       "sources": [
         {
@@ -679,6 +759,12 @@
           "section": "Registration of text/markdown",
           "reviewed": "2026-11-26",
           "basis": "observation"
+        },
+        {
+          "url": "https://developers.google.com/search/docs/fundamentals/ai-optimization-guide",
+          "section": "How to optimize your website for generative AI in Google Search",
+          "reviewed": "2026-12-01",
+          "basis": "recommendation"
         }
       ],
       "evidence": "Negotiated/sibling diagnostic, HTTP status and observed representation method.",
@@ -692,15 +778,15 @@
           ]
         },
         "defect": {
-          "outcomes": [
-            "warn"
-          ]
+          "exemption": "This class of input has no separate outcome in the advisory contract. The named scenarios cover the observable states."
         },
         "boundary": {
           "exemption": "The rule has no numeric threshold and the meaningful categorical branches are covered by the named scenarios."
         },
         "not-applicable": {
-          "exemption": "This root response rule always tests the two optional publication mechanisms."
+          "outcomes": [
+            "not-measured"
+          ]
         },
         "unavailable": {
           "outcomes": [
@@ -708,33 +794,32 @@
           ]
         }
       },
-      "policy": "Sonjoo recognizes nonempty text/markdown responses, selected legacy plain-text headings and a conventional .md fallback. An unrelated representation cannot satisfy either branch.",
-      "binary_defect_statuses": [
-        "warn"
-      ],
+      "policy": "A negotiated representation requires a Markdown media type. A conventional alternate path is only a discovery heuristic. Missing or unrelated responses provide no Markdown evidence.",
       "review": {
-        "content_digest": "695a018c23328edd9acdbae2c64355cd2bc55950a9e45d0df511fcb322a602e9",
-        "reviewer": "Technical contract reviewer",
-        "date": "2026-11-26",
-        "note": "The server varies content by Accept and independently exposes a root Markdown sibling. JSON responses and failed sibling collection are separately labeled.",
+        "content_digest": "a5116459a8277b2c53a0aba7abf8f13ebee4841f84557909207525b7ca340436",
+        "reviewer": "Independent E-E-A-T and GEO audit agent",
+        "date": "2026-12-01",
+        "note": "Negotiated media type and conventional root alternate remain distinct. A plain-text heading lookalike is inapplicable.",
         "case_ids": [
           "geo-markdown-response.alternate-unavailable",
           "geo-markdown-response.json-fallback",
           "geo-markdown-response.negotiated",
           "geo-markdown-response.no-alternate",
+          "geo-markdown-response.plain-text-lookalike",
           "geo-markdown-response.sibling"
         ]
       }
     },
     {
       "rule_id": "geo-markdown-page",
-      "behavior": "Detect a usable Markdown representation through Accept negotiation or an explicit conventional sibling.",
+      "behavior": "Detect optional Markdown through HTTP content negotiation or a conventional sibling probe for a non-root page.",
       "page_types": "Pages served as HTML.",
       "prerequisites": "HTML source was collected.",
       "kinds": [
         "objective",
         "heuristic",
-        "conditional"
+        "conditional",
+        "advisory"
       ],
       "sources": [
         {
@@ -748,6 +833,12 @@
           "section": "Registration of text/markdown",
           "reviewed": "2026-11-26",
           "basis": "observation"
+        },
+        {
+          "url": "https://developers.google.com/search/docs/fundamentals/ai-optimization-guide",
+          "section": "How to optimize your website for generative AI in Google Search",
+          "reviewed": "2026-12-01",
+          "basis": "recommendation"
         }
       ],
       "evidence": "Negotiated/sibling diagnostic, HTTP status and observed representation method.",
@@ -761,16 +852,14 @@
           ]
         },
         "defect": {
-          "outcomes": [
-            "warn"
-          ]
+          "exemption": "This class of input has no separate outcome in the advisory contract. The named scenarios cover the observable states."
         },
         "boundary": {
           "exemption": "The rule has no numeric threshold and the meaningful categorical branches are covered by the named scenarios."
         },
         "not-applicable": {
           "outcomes": [
-            "pass"
+            "not-measured"
           ]
         },
         "unavailable": {
@@ -779,15 +868,12 @@
           ]
         }
       },
-      "policy": "Sonjoo recognizes nonempty text/markdown responses, selected legacy plain-text headings and a conventional .md fallback. An unrelated representation cannot satisfy either branch.",
-      "binary_defect_statuses": [
-        "warn"
-      ],
+      "policy": "A negotiated representation requires a Markdown media type. A conventional alternate path is only a discovery heuristic. The root probe belongs to geo-markdown-response.",
       "review": {
-        "content_digest": "28806c3ff550689cbf6eb10c5bb30fa2640d105ca3e4b3351e87289bf3fe7e58",
-        "reviewer": "Technical contract reviewer",
-        "date": "2026-11-26",
-        "note": "The non-root page exposes an explicit negotiation response or a conventional sibling. Root ownership and unavailable alternate representations exercise scope and collection.",
+        "content_digest": "196c0c2139b4f7f6096865326cb202ee497edf55d1f3582be2a757de730cbfb9",
+        "reviewer": "Independent E-E-A-T and GEO audit agent",
+        "date": "2026-12-01",
+        "note": "Page and sibling probes preserve representation evidence and distinguish no alternate, unknown collection and root scope.",
         "case_ids": [
           "geo-markdown-page.alternate-unavailable",
           "geo-markdown-page.json-fallback",
@@ -800,13 +886,14 @@
     },
     {
       "rule_id": "geo-pay-per-crawl",
-      "behavior": "Inspect harvested HTTP 402 status and explicit payment terms header or payment link relation. Leave responses of other statuses outside the challenge check.",
+      "behavior": "Record HTTP 402 and any observed payment-related metadata.",
       "page_types": "Pages served as HTML.",
       "prerequisites": "HTML source was collected.",
       "kinds": [
         "objective",
         "heuristic",
-        "conditional"
+        "conditional",
+        "advisory"
       ],
       "sources": [
         {
@@ -819,6 +906,12 @@
           "url": "https://blog.cloudflare.com/introducing-pay-per-crawl/",
           "section": "Introducing pay per crawl: crawl pricing headers",
           "reviewed": "2026-11-26",
+          "basis": "observation"
+        },
+        {
+          "url": "https://www.iana.org/assignments/link-relations/link-relations.xhtml",
+          "section": "payment link relation type",
+          "reviewed": "2026-12-01",
           "basis": "observation"
         }
       ],
@@ -834,35 +927,33 @@
           ]
         },
         "defect": {
-          "outcomes": [
-            "warn"
-          ]
+          "exemption": "This class of input has no separate outcome in the advisory contract. The named scenarios cover the observable states."
         },
         "boundary": {
-          "exemption": "The rule has no numeric threshold and the meaningful categorical branches are covered by the named scenarios."
+          "outcomes": [
+            "pass"
+          ]
         },
         "not-applicable": {
           "outcomes": [
-            "pass"
+            "not-measured"
           ]
         },
         "unavailable": {
           "exemption": "The required source is provided directly in each offline fixture; source-fetch failure does not produce a page on this execution path."
         }
       },
-      "policy": "Warn on observed 402 without explicit recognized terms. The check only inventories declaration signals and does not make a payment or verify any challenge.",
-      "binary_defect_statuses": [
-        "warn"
-      ],
+      "policy": "HTTP 402 is reserved and specifies no interoperable payment challenge. Published header names and a payment link are observations about the response. Other response statuses are outside the check.",
       "review": {
-        "content_digest": "1ba867773ed350da9fabd08540deccf931f3a14319a7305577cdd66ddcef027a",
-        "reviewer": "Technical contract reviewer",
-        "date": "2026-11-26",
-        "note": "RFC 9110 reserves 402. The local cases specifically test observed terms headers and links, unrelated URLs, and an ordinary successful response.",
+        "content_digest": "92133a6666040aaa13afba15f36a54275daea0f2d7df549fd72ad07c448bccaf",
+        "reviewer": "Independent E-E-A-T and GEO audit agent",
+        "date": "2026-12-01",
+        "note": "The status and observed payment metadata remain separate. A quoted Link title does not establish a payment relation.",
         "case_ids": [
           "geo-pay-per-crawl.explicit-relation",
           "geo-pay-per-crawl.no-terms",
           "geo-pay-per-crawl.ordinary-response",
+          "geo-pay-per-crawl.quoted-title",
           "geo-pay-per-crawl.terms-header",
           "geo-pay-per-crawl.unrelated-url"
         ]
@@ -894,7 +985,7 @@
       "case_id": "geo-semantic-html.many-distinct",
       "rule_id": "geo-semantic-html",
       "intent": "healthy",
-      "scenario": "Five different authored semantic elements include main, article and footer.",
+      "scenario": "Record 5 distinct semantic element types without assigning a quality band.",
       "mode": "context",
       "prerequisites": "HTML source was collected.",
       "expected": {
@@ -905,7 +996,7 @@
           "/details/elementCounts/main": 1,
           "/details/elementCounts/article": 1
         },
-        "advisory": false
+        "advisory": true
       },
       "input": {
         "html": "<!DOCTYPE html><html lang=\"en\"><head><meta charset=utf-8><title>Garden field notes</title></head><body><main>Notes</main><article>Survey</article><header>Header</header><footer>Footer</footer><nav>Navigation</nav><div>Repeated nonsemantic wrapper</div><div>Repeated nonsemantic wrapper</div><div>Repeated nonsemantic wrapper</div></body></html>"
@@ -914,18 +1005,22 @@
     {
       "case_id": "geo-semantic-html.none",
       "rule_id": "geo-semantic-html",
-      "intent": "defect",
-      "scenario": "Div wrappers alone provide no checked semantic signals.",
+      "intent": "boundary",
+      "scenario": "Record 0 distinct semantic element types without assigning a quality band.",
       "mode": "context",
       "prerequisites": "HTML source was collected.",
       "expected": {
-        "status": "fail",
+        "status": "pass",
         "evidence": {
           "/details/pageUrl": "https://example.test/",
           "/details/foundCount": 0,
           "/details/found": []
         },
-        "advisory": false
+        "advisory": true,
+        "report": {
+          "/overallScore": null,
+          "/categoryResults/0/score": null
+        }
       },
       "input": {
         "html": "<!DOCTYPE html><html lang=\"en\"><head><meta charset=utf-8><title>Garden field notes</title></head><body><div>Repeated nonsemantic wrapper</div><div>Repeated nonsemantic wrapper</div><div>Repeated nonsemantic wrapper</div></body></html>"
@@ -934,17 +1029,17 @@
     {
       "case_id": "geo-semantic-html.few",
       "rule_id": "geo-semantic-html",
-      "intent": "defect",
-      "scenario": "Three genuine tags provide moderate structure, below the recommended local target.",
+      "intent": "boundary",
+      "scenario": "Record 3 distinct semantic element types without assigning a quality band.",
       "mode": "context",
       "prerequisites": "HTML source was collected.",
       "expected": {
-        "status": "warn",
+        "status": "pass",
         "evidence": {
           "/details/pageUrl": "https://example.test/",
           "/details/foundCount": 3
         },
-        "advisory": false
+        "advisory": true
       },
       "input": {
         "html": "<!DOCTYPE html><html lang=\"en\"><head><meta charset=utf-8><title>Garden field notes</title></head><body><main>Notes</main><article>Survey</article><header>Header</header><div>Repeated nonsemantic wrapper</div><div>Repeated nonsemantic wrapper</div><div>Repeated nonsemantic wrapper</div></body></html>"
@@ -954,17 +1049,17 @@
       "case_id": "geo-semantic-html.distinct-2",
       "rule_id": "geo-semantic-html",
       "intent": "boundary",
-      "scenario": "Exactly 2 distinct eligible element types cross the count boundaries.",
+      "scenario": "Record 2 distinct semantic element types without assigning a quality band.",
       "mode": "context",
       "prerequisites": "HTML source was collected.",
       "expected": {
-        "status": "fail",
+        "status": "pass",
         "evidence": {
           "/details/pageUrl": "https://example.test/",
           "/details/foundCount": 2,
           "/details/totalSemanticChecked": 13
         },
-        "advisory": false
+        "advisory": true
       },
       "input": {
         "html": "<!DOCTYPE html><html lang=\"en\"><head><meta charset=utf-8><title>Garden field notes</title></head><body><main>Notes</main><article>Survey</article><div>Repeated nonsemantic wrapper</div><div>Repeated nonsemantic wrapper</div><div>Repeated nonsemantic wrapper</div></body></html>"
@@ -974,17 +1069,17 @@
       "case_id": "geo-semantic-html.distinct-3",
       "rule_id": "geo-semantic-html",
       "intent": "boundary",
-      "scenario": "Exactly 3 distinct eligible element types cross the count boundaries.",
+      "scenario": "Record 3 distinct semantic element types without assigning a quality band.",
       "mode": "context",
       "prerequisites": "HTML source was collected.",
       "expected": {
-        "status": "warn",
+        "status": "pass",
         "evidence": {
           "/details/pageUrl": "https://example.test/",
           "/details/foundCount": 3,
           "/details/totalSemanticChecked": 13
         },
-        "advisory": false
+        "advisory": true
       },
       "input": {
         "html": "<!DOCTYPE html><html lang=\"en\"><head><meta charset=utf-8><title>Garden field notes</title></head><body><main>Notes</main><article>Survey</article><header>Header</header><div>Repeated nonsemantic wrapper</div><div>Repeated nonsemantic wrapper</div><div>Repeated nonsemantic wrapper</div></body></html>"
@@ -994,17 +1089,17 @@
       "case_id": "geo-semantic-html.distinct-4",
       "rule_id": "geo-semantic-html",
       "intent": "boundary",
-      "scenario": "Exactly 4 distinct eligible element types cross the count boundaries.",
+      "scenario": "Record 4 distinct semantic element types without assigning a quality band.",
       "mode": "context",
       "prerequisites": "HTML source was collected.",
       "expected": {
-        "status": "warn",
+        "status": "pass",
         "evidence": {
           "/details/pageUrl": "https://example.test/",
           "/details/foundCount": 4,
           "/details/totalSemanticChecked": 13
         },
-        "advisory": false
+        "advisory": true
       },
       "input": {
         "html": "<!DOCTYPE html><html lang=\"en\"><head><meta charset=utf-8><title>Garden field notes</title></head><body><main>Notes</main><article>Survey</article><header>Header</header><footer>Footer</footer><div>Repeated nonsemantic wrapper</div><div>Repeated nonsemantic wrapper</div><div>Repeated nonsemantic wrapper</div></body></html>"
@@ -1014,7 +1109,7 @@
       "case_id": "geo-semantic-html.distinct-5",
       "rule_id": "geo-semantic-html",
       "intent": "boundary",
-      "scenario": "Exactly 5 distinct eligible element types cross the count boundaries.",
+      "scenario": "Record 5 distinct semantic element types without assigning a quality band.",
       "mode": "context",
       "prerequisites": "HTML source was collected.",
       "expected": {
@@ -1024,7 +1119,7 @@
           "/details/foundCount": 5,
           "/details/totalSemanticChecked": 13
         },
-        "advisory": false
+        "advisory": true
       },
       "input": {
         "html": "<!DOCTYPE html><html lang=\"en\"><head><meta charset=utf-8><title>Garden field notes</title></head><body><main>Notes</main><article>Survey</article><header>Header</header><footer>Footer</footer><nav>Navigation</nav><div>Repeated nonsemantic wrapper</div><div>Repeated nonsemantic wrapper</div><div>Repeated nonsemantic wrapper</div></body></html>"
@@ -1034,7 +1129,7 @@
       "case_id": "geo-semantic-html.distinct-6",
       "rule_id": "geo-semantic-html",
       "intent": "boundary",
-      "scenario": "Exactly 6 distinct eligible element types cross the count boundaries.",
+      "scenario": "Record 6 distinct semantic element types without assigning a quality band.",
       "mode": "context",
       "prerequisites": "HTML source was collected.",
       "expected": {
@@ -1044,7 +1139,7 @@
           "/details/foundCount": 6,
           "/details/totalSemanticChecked": 13
         },
-        "advisory": false
+        "advisory": true
       },
       "input": {
         "html": "<!DOCTYPE html><html lang=\"en\"><head><meta charset=utf-8><title>Garden field notes</title></head><body><main>Notes</main><article>Survey</article><header>Header</header><footer>Footer</footer><nav>Navigation</nav><aside>Aside</aside><div>Repeated nonsemantic wrapper</div><div>Repeated nonsemantic wrapper</div><div>Repeated nonsemantic wrapper</div></body></html>"
@@ -1053,18 +1148,18 @@
     {
       "case_id": "geo-semantic-html.duplicates-not-distinct",
       "rule_id": "geo-semantic-html",
-      "intent": "defect",
-      "scenario": "Repeating the same semantic type cannot satisfy a variety criterion.",
+      "intent": "boundary",
+      "scenario": "Six article elements are counted as one distinct semantic element type.",
       "mode": "context",
       "prerequisites": "HTML source was collected.",
       "expected": {
-        "status": "fail",
+        "status": "pass",
         "evidence": {
           "/details/pageUrl": "https://example.test/",
           "/details/foundCount": 1,
           "/details/elementCounts/article": 6
         },
-        "advisory": false
+        "advisory": true
       },
       "input": {
         "html": "<!DOCTYPE html><html lang=\"en\"><head><meta charset=utf-8><title>Garden field notes</title></head><body><article>Notes</article><article>Notes</article><article>Notes</article><article>Notes</article><article>Notes</article><article>Notes</article></body></html>"
@@ -1074,23 +1169,27 @@
       "case_id": "geo-content-structure.four-signals",
       "rule_id": "geo-content-structure",
       "intent": "healthy",
-      "scenario": "A main region contains h1 and h2, prose over 30 words and a list.",
+      "scenario": "Record the main element, heading sequence, paragraph words and a list.",
       "mode": "context",
       "prerequisites": "HTML source was collected.",
       "expected": {
         "status": "pass",
         "evidence": {
           "/details/pageUrl": "https://example.test/",
-          "/details/signalCount": 4,
           "/details/headingLevels": [
             1,
             2
           ],
           "/details/paragraphWordCount": 31,
           "/details/hasLists": true,
-          "/details/hasTables": false
+          "/details/hasTables": false,
+          "/details/headingOrder": [
+            1,
+            2
+          ],
+          "/details/mainLandmarkCount": 1
         },
-        "advisory": false
+        "advisory": true
       },
       "input": {
         "html": "<!DOCTYPE html><html lang=\"en\"><head><meta charset=utf-8><title>Garden field notes</title></head><body><main><h1>Pond report</h1><h2>Methods</h2><p>Amber blue crab drifts east from green hills into jade kelp lagoons, moving near oyster pools; quick river snails turn under veils while xenial yellow wrens zigzag. Fresh water carries fine</p><ul><li>Newts</li></ul></main></body></html>"
@@ -1099,21 +1198,24 @@
     {
       "case_id": "geo-content-structure.out-of-order-heading",
       "rule_id": "geo-content-structure",
-      "intent": "defect",
-      "scenario": "The page starts with H3 and then moves to H1, so two levels exist without a meaningful authored heading hierarchy.",
+      "intent": "boundary",
+      "scenario": "Keep the authored heading sequence for review, including a third-level heading before the first-level heading.",
       "mode": "context",
       "prerequisites": "HTML source was collected.",
       "expected": {
-        "status": "warn",
+        "status": "pass",
         "evidence": {
           "/details/pageUrl": "https://example.test/",
-          "/details/signalCount": 3,
           "/details/headingLevels": [
             1,
             3
+          ],
+          "/details/headingOrder": [
+            3,
+            1
           ]
         },
-        "advisory": false
+        "advisory": true
       },
       "input": {
         "html": "<!DOCTYPE html><html lang=\"en\"><head><meta charset=utf-8><title>Garden field notes</title></head><body><main><h3>Methods</h3><h1>Pond report</h1><p>Amber blue crab drifts east from green hills into jade kelp lagoons, moving near oyster pools; quick river snails turn under veils while xenial yellow wrens zigzag. Fresh water carries fine</p><ul><li>Newts</li></ul></main></body></html>"
@@ -1122,19 +1224,22 @@
     {
       "case_id": "geo-content-structure.no-list",
       "rule_id": "geo-content-structure",
-      "intent": "defect",
-      "scenario": "Prose and headings remain but no structurally marked list or table is present.",
+      "intent": "boundary",
+      "scenario": "Record a page with no lists or tables as valid inventory evidence.",
       "mode": "context",
       "prerequisites": "HTML source was collected.",
       "expected": {
-        "status": "warn",
+        "status": "pass",
         "evidence": {
           "/details/pageUrl": "https://example.test/",
-          "/details/signalCount": 3,
           "/details/hasLists": false,
-          "/details/hasTables": false
+          "/details/hasTables": false,
+          "/details/headingOrder": [
+            1,
+            2
+          ]
         },
-        "advisory": false
+        "advisory": true
       },
       "input": {
         "html": "<!DOCTYPE html><html lang=\"en\"><head><meta charset=utf-8><title>Garden field notes</title></head><body><main><h1>Pond report</h1><h2>Methods</h2><p>Amber blue crab drifts east from green hills into jade kelp lagoons, moving near oyster pools; quick river snails turn under veils while xenial yellow wrens zigzag. Fresh water carries fine sand along the bank;</p></main></body></html>"
@@ -1143,19 +1248,19 @@
     {
       "case_id": "geo-content-structure.two-signals",
       "rule_id": "geo-content-structure",
-      "intent": "defect",
-      "scenario": "Only main and paragraph prose remain, below the local structure minimum.",
+      "intent": "boundary",
+      "scenario": "Record structure on a page without headings.",
       "mode": "context",
       "prerequisites": "HTML source was collected.",
       "expected": {
-        "status": "fail",
+        "status": "pass",
         "evidence": {
           "/details/pageUrl": "https://example.test/",
-          "/details/signalCount": 2,
           "/details/headingLevels": [],
-          "/details/paragraphWordCount": 35
+          "/details/paragraphWordCount": 35,
+          "/details/headingOrder": []
         },
-        "advisory": false
+        "advisory": true
       },
       "input": {
         "html": "<!DOCTYPE html><html lang=\"en\"><head><meta charset=utf-8><title>Garden field notes</title></head><body><main><p>Amber blue crab drifts east from green hills into jade kelp lagoons, moving near oyster pools; quick river snails turn under veils while xenial yellow wrens zigzag. Fresh water carries fine sand along the bank;</p></main></body></html>"
@@ -1165,17 +1270,20 @@
       "case_id": "geo-content-structure.paragraph-words-29",
       "rule_id": "geo-content-structure",
       "intent": "boundary",
-      "scenario": "Exactly 29 paragraph words exercise the minimum prose signal.",
+      "scenario": "Record 29 words without a minimum prose requirement.",
       "mode": "context",
       "prerequisites": "HTML source was collected.",
       "expected": {
-        "status": "warn",
+        "status": "pass",
         "evidence": {
           "/details/pageUrl": "https://example.test/",
           "/details/paragraphWordCount": 29,
-          "/details/signalCount": 3
+          "/details/headingOrder": [
+            1,
+            2
+          ]
         },
-        "advisory": false
+        "advisory": true
       },
       "input": {
         "html": "<!DOCTYPE html><html lang=\"en\"><head><meta charset=utf-8><title>Garden field notes</title></head><body><main><h1>Pond report</h1><h2>Methods</h2><p>Amber blue crab drifts east from green hills into jade kelp lagoons, moving near oyster pools; quick river snails turn under veils while xenial yellow wrens zigzag. Fresh water</p><ul><li>Newts</li></ul></main></body></html>"
@@ -1185,7 +1293,7 @@
       "case_id": "geo-content-structure.paragraph-words-30",
       "rule_id": "geo-content-structure",
       "intent": "boundary",
-      "scenario": "Exactly 30 paragraph words exercise the minimum prose signal.",
+      "scenario": "Record 30 words without a minimum prose requirement.",
       "mode": "context",
       "prerequisites": "HTML source was collected.",
       "expected": {
@@ -1193,9 +1301,12 @@
         "evidence": {
           "/details/pageUrl": "https://example.test/",
           "/details/paragraphWordCount": 30,
-          "/details/signalCount": 4
+          "/details/headingOrder": [
+            1,
+            2
+          ]
         },
-        "advisory": false
+        "advisory": true
       },
       "input": {
         "html": "<!DOCTYPE html><html lang=\"en\"><head><meta charset=utf-8><title>Garden field notes</title></head><body><main><h1>Pond report</h1><h2>Methods</h2><p>Amber blue crab drifts east from green hills into jade kelp lagoons, moving near oyster pools; quick river snails turn under veils while xenial yellow wrens zigzag. Fresh water carries</p><ul><li>Newts</li></ul></main></body></html>"
@@ -1205,7 +1316,7 @@
       "case_id": "geo-content-structure.paragraph-words-31",
       "rule_id": "geo-content-structure",
       "intent": "boundary",
-      "scenario": "Exactly 31 paragraph words exercise the minimum prose signal.",
+      "scenario": "Record 31 words without a minimum prose requirement.",
       "mode": "context",
       "prerequisites": "HTML source was collected.",
       "expected": {
@@ -1213,9 +1324,12 @@
         "evidence": {
           "/details/pageUrl": "https://example.test/",
           "/details/paragraphWordCount": 31,
-          "/details/signalCount": 4
+          "/details/headingOrder": [
+            1,
+            2
+          ]
         },
-        "advisory": false
+        "advisory": true
       },
       "input": {
         "html": "<!DOCTYPE html><html lang=\"en\"><head><meta charset=utf-8><title>Garden field notes</title></head><body><main><h1>Pond report</h1><h2>Methods</h2><p>Amber blue crab drifts east from green hills into jade kelp lagoons, moving near oyster pools; quick river snails turn under veils while xenial yellow wrens zigzag. Fresh water carries fine</p><ul><li>Newts</li></ul></main></body></html>"
@@ -1236,7 +1350,7 @@
           "/details/evaluatedUrl": "{{url}}",
           "/details/access/0/state": "allowed"
         },
-        "advisory": false,
+        "advisory": true,
         "requests": {
           "/robots.txt": {
             "min": 1
@@ -1273,7 +1387,7 @@
       "case_id": "geo-ai-bot-access.training-opt-out",
       "rule_id": "geo-ai-bot-access",
       "intent": "healthy",
-      "scenario": "GPTBot alone cannot access notes, so the search policy remains healthy.",
+      "scenario": "A training crawler restriction leaves search crawler access observations unchanged.",
       "mode": "http",
       "prerequisites": "HTML source was collected.",
       "expected": {
@@ -1282,8 +1396,7 @@
           "/details/pageUrl": "{{url}}",
           "/details/robotsStatus": 200
         },
-        "advisory": false,
-        "message_contains": "Search crawlers are allowed",
+        "advisory": true,
         "requests": {
           "/robots.txt": {
             "min": 1
@@ -1331,7 +1444,7 @@
           "/details/access/0/state": "blocked",
           "/details/access/0/directive": "Disallow: /notes"
         },
-        "advisory": false
+        "advisory": true
       },
       "input": {
         "route": "/notes",
@@ -1375,7 +1488,7 @@
           "/details/access/0/state": "allowed",
           "/details/access/0/directive": "Allow: /notes"
         },
-        "advisory": false
+        "advisory": true
       },
       "input": {
         "route": "/notes",
@@ -1417,7 +1530,7 @@
           "/details/robotsStatus": 404,
           "/details/evaluatedUrl": "{{url}}"
         },
-        "advisory": false
+        "advisory": true
       },
       "fixture": "plain-net"
     },
@@ -1435,7 +1548,7 @@
           "/details/robotsStatus": 503,
           "/details/access/0/state": "unavailable"
         },
-        "advisory": false,
+        "advisory": true,
         "reason": "could-not-verify"
       },
       "input": {
@@ -1480,7 +1593,7 @@
         "evidence": {
           "/details/pageUrl": "{{url}}",
           "/details/informational": true,
-          "/details/direct/state": "valid",
+          "/details/direct/state": "title-detected",
           "/details/direct/httpStatus": 200,
           "/details/referenceCount": 0
         },
@@ -1562,17 +1675,18 @@
     {
       "case_id": "geo-llms-txt.html-fallback",
       "rule_id": "geo-llms-txt",
-      "intent": "defect",
+      "intent": "not-applicable",
       "scenario": "The path serves a general HTML fallback rather than a metadata file.",
       "mode": "http",
       "prerequisites": "HTML source was collected.",
       "expected": {
-        "status": "warn",
+        "status": "not-measured",
         "evidence": {
           "/details/pageUrl": "{{url}}",
           "/details/direct/state": "html-fallback"
         },
-        "advisory": true
+        "advisory": true,
+        "reason": "not-applicable"
       },
       "input": {
         "route": "/",
@@ -1603,18 +1717,19 @@
     {
       "case_id": "geo-llms-txt.missing",
       "rule_id": "geo-llms-txt",
-      "intent": "defect",
+      "intent": "not-applicable",
       "scenario": "The robots-less site has no proposed publication file at the root.",
       "mode": "http",
       "prerequisites": "HTML source was collected.",
       "expected": {
-        "status": "warn",
+        "status": "not-measured",
         "evidence": {
           "/details/pageUrl": "{{url}}",
           "/details/direct/state": "missing",
           "/details/direct/httpStatus": 404
         },
-        "advisory": true
+        "advisory": true,
+        "reason": "not-applicable"
       },
       "fixture": "plain-net"
     },
@@ -1629,7 +1744,7 @@
         "status": "warn",
         "evidence": {
           "/details/pageUrl": "{{url}}",
-          "/details/direct/state": "valid",
+          "/details/direct/state": "title-detected",
           "/details/references/0/state": "missing",
           "/details/references/0/reference": "/docs/llms.txt",
           "/details/checkedReferences": 1
@@ -1733,7 +1848,7 @@
           ],
           "/details/driftFields": []
         },
-        "advisory": false
+        "advisory": true
       },
       "input": {
         "html": "<!DOCTYPE html><html lang=\"en\"><head><title>Garden field notes</title><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"Article\",\"@id\":\"#report\",\"headline\":\"Restoring a Water Garden\",\"author\":{\"@type\":\"Person\",\"name\":\"Mina Rahimi\"}}</script></head><body><main><h1>Restoring a Water Garden</h1><p>By Mina Rahimi.</p></main></body></html>"
@@ -1763,7 +1878,7 @@
             }
           ]
         },
-        "advisory": false
+        "advisory": true
       },
       "input": {
         "html": "<!DOCTYPE html><html lang=\"en\"><head><title>Garden field notes</title><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"Article\",\"@id\":\"#report\",\"headline\":\"Removing a Woodland Stream\",\"author\":{\"@type\":\"Person\",\"name\":\"Mina Rahimi\"}}</script></head><body><main><h1>Restoring a Water Garden</h1><p>By Mina Rahimi.</p></main></body></html>"
@@ -1792,7 +1907,7 @@
           ],
           "/details/driftFields": []
         },
-        "advisory": false
+        "advisory": true
       },
       "input": {
         "html": "<!DOCTYPE html><html lang=\"en\"><head><title>Garden field notes</title><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"Article\",\"@id\":\"#report\",\"headline\":\"Restoring a Water Garden\",\"author\":{\"@type\":\"Person\",\"name\":\"Mina Rahimi\"}}</script></head><body><main><h1>Restoring a Water Garden</h1><p>By Mina Rahimi.</p></main></body></html>"
@@ -1821,7 +1936,7 @@
             }
           ]
         },
-        "advisory": false
+        "advisory": true
       },
       "input": {
         "html": "<!DOCTYPE html><html lang=\"en\"><head><title>Garden field notes</title><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"Article\",\"@id\":\"#report\",\"headline\":\"Restoring a Water Garden\",\"author\":{\"@type\":\"Person\",\"name\":\"Bahar Rahimi\"}}</script></head><body><main><h1>Restoring a Water Garden</h1><p>By Mina Rahimi.</p></main></body></html>"
@@ -1845,7 +1960,7 @@
           ],
           "/details/driftFields": []
         },
-        "advisory": false
+        "advisory": true
       },
       "input": {
         "route": "/",
@@ -1877,7 +1992,7 @@
           "/details/jsonLdCount": 0,
           "/details/parsedSchemas": 0
         },
-        "advisory": false,
+        "advisory": true,
         "reason": "not-applicable"
       },
       "fixture": "plain"
@@ -1896,7 +2011,7 @@
           "/details/jsonLdCount": 1,
           "/details/parsedSchemas": 2
         },
-        "advisory": false,
+        "advisory": true,
         "reason": "not-applicable"
       },
       "input": {
@@ -1917,7 +2032,7 @@
           "/details/primaryEntityType": "Article",
           "/details/totalChecks": 2
         },
-        "advisory": false,
+        "advisory": true,
         "reason": "could-not-verify"
       },
       "input": {
@@ -1945,7 +2060,7 @@
           ],
           "/details/errors": []
         },
-        "advisory": false
+        "advisory": true
       },
       "input": {
         "url": "https://example.test/notes",
@@ -1971,7 +2086,7 @@
           "/details/blockedTrainingBots": [],
           "/details/errors": []
         },
-        "advisory": false
+        "advisory": true
       },
       "input": {
         "url": "https://example.test/notes",
@@ -1982,12 +2097,12 @@
     {
       "case_id": "geo-content-signals.contradiction",
       "rule_id": "geo-content-signals",
-      "intent": "defect",
-      "scenario": "The declared permission conflicts with effective path-specific training crawl restriction.",
+      "intent": "boundary",
+      "scenario": "Content-use preference and a different crawl access decision are recorded as distinct evidence.",
       "mode": "context",
       "prerequisites": "HTML source was collected.",
       "expected": {
-        "status": "warn",
+        "status": "pass",
         "evidence": {
           "/details/pageUrl": "https://example.test/notes",
           "/details/present": true,
@@ -1999,8 +2114,7 @@
           ],
           "/details/errors": []
         },
-        "advisory": false,
-        "message_contains": "GPTBot"
+        "advisory": true
       },
       "input": {
         "url": "https://example.test/notes",
@@ -2012,7 +2126,7 @@
       "case_id": "geo-content-signals.invalid-token",
       "rule_id": "geo-content-signals",
       "intent": "defect",
-      "scenario": "An unknown directive key cannot be converted into a supported policy value.",
+      "scenario": "A recognized search preference has a value outside the documented yes/no choices.",
       "mode": "context",
       "prerequisites": "HTML source was collected.",
       "expected": {
@@ -2022,15 +2136,15 @@
           "/details/present": true,
           "/details/signals": {},
           "/details/errors": [
-            "unknown key image"
+            "search=maybe"
           ]
         },
-        "advisory": false
+        "advisory": true
       },
       "input": {
         "url": "https://example.test/notes",
         "html": "<!DOCTYPE html><html lang=\"en\"><head><meta charset=utf-8><title>Garden field notes</title></head><body><main><p>Dragonflies travel between pools.</p></main></body></html>",
-        "robots_txt": "User-agent: *\nDisallow:\nContent-Signal: image=yes\n"
+        "robots_txt": "User-agent: *\nDisallow:\nContent-Signal: search=maybe\n"
       }
     },
     {
@@ -2046,10 +2160,10 @@
           "/details/pageUrl": "https://example.test/notes",
           "/details/present": true,
           "/details/errors": [
-            "conflicting values for ai-train"
+            "conflicting values for ai-train on line 3"
           ]
         },
-        "advisory": false
+        "advisory": true
       },
       "input": {
         "url": "https://example.test/notes",
@@ -2065,13 +2179,14 @@
       "mode": "context",
       "prerequisites": "HTML source was collected.",
       "expected": {
-        "status": "pass",
+        "status": "not-measured",
         "evidence": {
           "/details/pageUrl": "https://example.test/notes",
           "/details/present": false,
           "/details/signals": {}
         },
-        "advisory": false
+        "advisory": true,
+        "reason": "not-applicable"
       },
       "input": {
         "url": "https://example.test/notes",
@@ -2090,9 +2205,9 @@
         "status": "not-measured",
         "evidence": {
           "/details/pageUrl": "https://example.test/",
-          "/details/reason": "robotsTxtContent missing"
+          "/details/robotsStatus": null
         },
-        "advisory": false,
+        "advisory": true,
         "reason": "could-not-verify"
       },
       "fixture": "plain"
@@ -2113,7 +2228,7 @@
             "noimageai"
           ]
         },
-        "advisory": false
+        "advisory": true
       },
       "input": {
         "html": "<!DOCTYPE html><html lang=\"en\"><head><meta name=robots content=\"noai, noimageai\"></head><body><main><p>Dragonflies travel between pools.</p></main></body></html>"
@@ -2135,7 +2250,7 @@
             "noimageai"
           ]
         },
-        "advisory": false
+        "advisory": true
       },
       "input": {
         "headers": {
@@ -2152,12 +2267,13 @@
       "mode": "context",
       "prerequisites": "HTML source was collected.",
       "expected": {
-        "status": "pass",
+        "status": "not-measured",
         "evidence": {
           "/details/pageUrl": "https://example.test/",
           "/details/directives": []
         },
-        "advisory": false
+        "advisory": true,
+        "reason": "not-applicable"
       },
       "input": {
         "html": "<!DOCTYPE html><html lang=\"en\"><head><meta name=robots content=\"x-noai\"></head><body><main><p>Dragonflies travel between pools.</p></main></body></html>"
@@ -2166,17 +2282,18 @@
     {
       "case_id": "geo-noai-signals.empty",
       "rule_id": "geo-noai-signals",
-      "intent": "healthy",
+      "intent": "not-applicable",
       "scenario": "No preference was declared via either observed transport.",
       "mode": "context",
       "prerequisites": "HTML source was collected.",
       "expected": {
-        "status": "pass",
+        "status": "not-measured",
         "evidence": {
           "/details/pageUrl": "https://example.test/",
           "/details/directives": []
         },
-        "advisory": false
+        "advisory": true,
+        "reason": "not-applicable"
       },
       "fixture": "plain"
     },
@@ -2193,7 +2310,7 @@
           "/details/pageUrl": "{{url}}",
           "/details/path": "/AGENTS.md"
         },
-        "advisory": false,
+        "advisory": true,
         "requests": {
           "/AGENTS.md": {
             "min": 1
@@ -2239,7 +2356,7 @@
           "/details/pageUrl": "{{url}}",
           "/details/path": "/.well-known/AGENTS.md"
         },
-        "advisory": false
+        "advisory": true
       },
       "input": {
         "route": "/",
@@ -2270,18 +2387,20 @@
     {
       "case_id": "geo-agents-md.fallback",
       "rule_id": "geo-agents-md",
-      "intent": "defect",
+      "intent": "not-applicable",
       "scenario": "A default HTML route matches the path but does not provide instructions.",
       "mode": "http",
       "prerequisites": "HTML source was collected.",
       "expected": {
-        "status": "warn",
+        "status": "not-measured",
         "evidence": {
           "/details/pageUrl": "{{url}}",
-          "/details/path": "/AGENTS.md"
+          "/details/htmlFallbacks": [
+            "/AGENTS.md"
+          ]
         },
-        "advisory": false,
-        "message_contains": "HTML document"
+        "advisory": true,
+        "reason": "not-applicable"
       },
       "input": {
         "route": "/",
@@ -2312,21 +2431,23 @@
     {
       "case_id": "geo-agents-md.absent",
       "rule_id": "geo-agents-md",
-      "intent": "defect",
+      "intent": "not-applicable",
       "scenario": "All three optional probe routes return definitive absence.",
       "mode": "http",
       "prerequisites": "HTML source was collected.",
       "expected": {
-        "status": "warn",
+        "status": "not-measured",
         "evidence": {
           "/details/pageUrl": "{{url}}",
           "/details/paths": [
             "/AGENTS.md",
             "/.well-known/AGENTS.md",
             "/docs/AGENTS.md"
-          ]
+          ],
+          "/details/htmlFallbacks": []
         },
-        "advisory": false
+        "advisory": true,
+        "reason": "not-applicable"
       },
       "fixture": "plain-net"
     },
@@ -2347,7 +2468,7 @@
             "/docs/AGENTS.md"
           ]
         },
-        "advisory": false,
+        "advisory": true,
         "reason": "could-not-verify"
       },
       "input": {
@@ -2395,7 +2516,7 @@
             "/.well-known/agent-card.json"
           ]
         },
-        "advisory": false,
+        "advisory": true,
         "requests": {
           "/.well-known/agent-card.json": {
             "min": 1
@@ -2431,20 +2552,19 @@
     {
       "case_id": "geo-well-known.legacy-only",
       "rule_id": "geo-well-known",
-      "intent": "defect",
+      "intent": "boundary",
       "scenario": "A legacy plugin JSON object exists without a discovered current agent manifest.",
       "mode": "http",
       "prerequisites": "HTML source was collected.",
       "expected": {
-        "status": "warn",
+        "status": "pass",
         "evidence": {
           "/details/pageUrl": "{{url}}",
           "/details/found": [
             "/.well-known/ai-plugin.json"
           ]
         },
-        "advisory": false,
-        "message_contains": "legacy"
+        "advisory": true
       },
       "input": {
         "route": "/",
@@ -2475,17 +2595,21 @@
     {
       "case_id": "geo-well-known.invalid-json-content",
       "rule_id": "geo-well-known",
-      "intent": "defect",
+      "intent": "not-applicable",
       "scenario": "An integer JSON payload does not describe an agent manifest.",
       "mode": "http",
       "prerequisites": "HTML source was collected.",
       "expected": {
-        "status": "warn",
+        "status": "not-measured",
         "evidence": {
           "/details/pageUrl": "{{url}}",
-          "/details/found": []
+          "/details/found": [],
+          "/details/unrecognizedPayloads": [
+            "/.well-known/agent-card.json"
+          ]
         },
-        "advisory": false
+        "advisory": true,
+        "reason": "not-applicable"
       },
       "input": {
         "route": "/",
@@ -2516,17 +2640,20 @@
     {
       "case_id": "geo-well-known.absent",
       "rule_id": "geo-well-known",
-      "intent": "defect",
+      "intent": "not-applicable",
       "scenario": "No configured manifestation route provides a publication signal.",
       "mode": "http",
       "prerequisites": "HTML source was collected.",
       "expected": {
-        "status": "warn",
+        "status": "not-measured",
         "evidence": {
           "/details/pageUrl": "{{url}}",
-          "/details/found": []
+          "/details/found": [],
+          "/details/unavailable": [],
+          "/details/unrecognizedPayloads": []
         },
-        "advisory": false
+        "advisory": true,
+        "reason": "not-applicable"
       },
       "fixture": "plain-net"
     },
@@ -2544,10 +2671,11 @@
           "/details/paths": [
             "/.well-known/mcp.json",
             "/.well-known/agent-card.json",
-            "/.well-known/agent.json"
+            "/.well-known/agent.json",
+            "/.well-known/ai-plugin.json"
           ]
         },
-        "advisory": false,
+        "advisory": true,
         "reason": "could-not-verify"
       },
       "input": {
@@ -2595,7 +2723,7 @@
             "{{origin}}/rights.xml"
           ]
         },
-        "advisory": false,
+        "advisory": true,
         "requests": {
           "/rights.xml": {
             "min": 1
@@ -2653,7 +2781,7 @@
             "{{origin}}/rights.xml"
           ]
         },
-        "advisory": false,
+        "advisory": true,
         "requests": {
           "/rights.xml": {
             "min": 1
@@ -2711,7 +2839,7 @@
             "{{origin}}/rights.xml"
           ]
         },
-        "advisory": false,
+        "advisory": true,
         "reason": "could-not-verify"
       },
       "input": {
@@ -2764,11 +2892,12 @@
       "expected": {
         "status": "not-measured",
         "evidence": {
-          "/details/pageUrl": "{{url}}"
+          "/details/pageUrl": "{{url}}",
+          "/details/robotsStatus": null
         },
-        "advisory": false,
+        "advisory": true,
         "reason": "could-not-verify",
-        "message_contains": "robots.txt was not fetched"
+        "message_contains": "Could not check robots.txt for License"
       },
       "fixture": "plain"
     },
@@ -2780,12 +2909,13 @@
       "mode": "http",
       "prerequisites": "HTML source was collected.",
       "expected": {
-        "status": "pass",
+        "status": "not-measured",
         "evidence": {
           "/details/pageUrl": "{{url}}",
           "/details/urls": []
         },
-        "advisory": false
+        "advisory": true,
+        "reason": "not-applicable"
       },
       "input": {
         "route": "/",
@@ -2826,7 +2956,7 @@
           "/details/pageUrl": "{{url}}",
           "/details/via": "accept"
         },
-        "advisory": false,
+        "advisory": true,
         "requests": {
           "/": {
             "min": 2
@@ -2863,7 +2993,7 @@
           "/details/pageUrl": "{{url}}",
           "/details/via": "index.md"
         },
-        "advisory": false,
+        "advisory": true,
         "requests": {
           "/index.md": {
             "min": 1
@@ -2899,19 +3029,20 @@
     {
       "case_id": "geo-markdown-response.no-alternate",
       "rule_id": "geo-markdown-response",
-      "intent": "defect",
+      "intent": "not-applicable",
       "scenario": "Initial and negotiated responses are HTML and the parallel file is absent.",
       "mode": "http",
       "prerequisites": "HTML source was collected.",
       "expected": {
-        "status": "warn",
+        "status": "not-measured",
         "evidence": {
           "/details/pageUrl": "{{url}}",
           "/details/negotiatedStatus": 200,
           "/details/alternateStatus": 404,
           "/details/alternateUrl": "{{origin}}/index.md"
         },
-        "advisory": false
+        "advisory": true,
+        "reason": "not-applicable"
       },
       "input": {
         "route": "/",
@@ -2932,18 +3063,19 @@
     {
       "case_id": "geo-markdown-response.json-fallback",
       "rule_id": "geo-markdown-response",
-      "intent": "defect",
+      "intent": "not-applicable",
       "scenario": "A JSON API at the filename is unrelated to the Markdown representation.",
       "mode": "http",
       "prerequisites": "HTML source was collected.",
       "expected": {
-        "status": "warn",
+        "status": "not-measured",
         "evidence": {
           "/details/pageUrl": "{{url}}",
           "/details/negotiatedStatus": 200,
           "/details/alternateStatus": 200
         },
-        "advisory": false
+        "advisory": true,
+        "reason": "not-applicable"
       },
       "input": {
         "route": "/",
@@ -2985,7 +3117,7 @@
           "/details/negotiatedStatus": 200,
           "/details/alternateStatus": 503
         },
-        "advisory": false,
+        "advisory": true,
         "reason": "could-not-verify"
       },
       "input": {
@@ -3031,7 +3163,7 @@
           "/details/pageUrl": "{{url}}",
           "/details/via": "accept"
         },
-        "advisory": false,
+        "advisory": true,
         "requests": {
           "/pond": {
             "min": 2
@@ -3068,7 +3200,7 @@
           "/details/pageUrl": "{{url}}",
           "/details/via": "sibling"
         },
-        "advisory": false,
+        "advisory": true,
         "requests": {
           "/pond.md": {
             "min": 1
@@ -3104,19 +3236,20 @@
     {
       "case_id": "geo-markdown-page.no-alternate",
       "rule_id": "geo-markdown-page",
-      "intent": "defect",
+      "intent": "not-applicable",
       "scenario": "Initial and negotiated responses are HTML and the parallel file is absent.",
       "mode": "http",
       "prerequisites": "HTML source was collected.",
       "expected": {
-        "status": "warn",
+        "status": "not-measured",
         "evidence": {
           "/details/pageUrl": "{{url}}",
           "/details/negotiatedStatus": 200,
           "/details/alternateStatus": 404,
           "/details/alternateUrl": "{{origin}}/pond.md"
         },
-        "advisory": false
+        "advisory": true,
+        "reason": "not-applicable"
       },
       "input": {
         "route": "/pond",
@@ -3137,18 +3270,19 @@
     {
       "case_id": "geo-markdown-page.json-fallback",
       "rule_id": "geo-markdown-page",
-      "intent": "defect",
+      "intent": "not-applicable",
       "scenario": "A JSON API at the filename is unrelated to the Markdown representation.",
       "mode": "http",
       "prerequisites": "HTML source was collected.",
       "expected": {
-        "status": "warn",
+        "status": "not-measured",
         "evidence": {
           "/details/pageUrl": "{{url}}",
           "/details/negotiatedStatus": 200,
           "/details/alternateStatus": 200
         },
-        "advisory": false
+        "advisory": true,
+        "reason": "not-applicable"
       },
       "input": {
         "route": "/pond",
@@ -3190,7 +3324,7 @@
           "/details/negotiatedStatus": 200,
           "/details/alternateStatus": 503
         },
-        "advisory": false,
+        "advisory": true,
         "reason": "could-not-verify"
       },
       "input": {
@@ -3231,12 +3365,13 @@
       "mode": "http",
       "prerequisites": "HTML source was collected.",
       "expected": {
-        "status": "pass",
+        "status": "not-measured",
         "evidence": {
           "/details/pageUrl": "{{url}}",
           "/details/root": true
         },
-        "advisory": false
+        "advisory": true,
+        "reason": "not-applicable"
       },
       "fixture": "plain-net"
     },
@@ -3254,7 +3389,7 @@
           "/details/statusCode": 402,
           "/details/terms": true
         },
-        "advisory": false,
+        "advisory": true,
         "requests": {
           "/paid": {
             "min": 1
@@ -3294,18 +3429,19 @@
     {
       "case_id": "geo-pay-per-crawl.no-terms",
       "rule_id": "geo-pay-per-crawl",
-      "intent": "defect",
+      "intent": "boundary",
       "scenario": "An observed 402 response provides no recognized payment terms.",
       "mode": "crawl",
       "prerequisites": "HTML source was collected.",
       "expected": {
-        "status": "warn",
+        "status": "pass",
         "evidence": {
           "/details/pageUrl": "{{origin}}/paid",
           "/details/statusCode": 402,
-          "/details/terms": false
+          "/details/terms": false,
+          "/details/observedHeaders": []
         },
-        "advisory": false,
+        "advisory": true,
         "requests": {
           "/paid": {
             "min": 1
@@ -3350,9 +3486,10 @@
         "evidence": {
           "/details/pageUrl": "https://example.test/",
           "/details/statusCode": 402,
-          "/details/terms": true
+          "/details/terms": true,
+          "/details/paymentLink": true
         },
-        "advisory": false
+        "advisory": true
       },
       "input": {
         "status": 402,
@@ -3365,18 +3502,19 @@
     {
       "case_id": "geo-pay-per-crawl.unrelated-url",
       "rule_id": "geo-pay-per-crawl",
-      "intent": "defect",
+      "intent": "boundary",
       "scenario": "The word payment in a linked privacy policy URL is not a payment relation.",
       "mode": "context",
       "prerequisites": "HTML source was collected.",
       "expected": {
-        "status": "warn",
+        "status": "pass",
         "evidence": {
           "/details/pageUrl": "https://example.test/",
           "/details/statusCode": 402,
-          "/details/terms": false
+          "/details/terms": false,
+          "/details/paymentLink": false
         },
-        "advisory": false
+        "advisory": true
       },
       "input": {
         "status": 402,
@@ -3394,15 +3532,376 @@
       "mode": "context",
       "prerequisites": "HTML source was collected.",
       "expected": {
-        "status": "pass",
+        "status": "not-measured",
         "evidence": {
           "/details/pageUrl": "https://example.test/",
           "/details/statusCode": 200,
           "/details/terms": false
         },
-        "advisory": false
+        "advisory": true,
+        "reason": "not-applicable"
       },
       "fixture": "plain"
+    },
+    {
+      "case_id": "geo-content-signals.separate-groups",
+      "rule_id": "geo-content-signals",
+      "intent": "boundary",
+      "scenario": "Different declarations are retained separately without a false conflict.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/notes",
+          "/details/present": true,
+          "/details/signals": {},
+          "/details/errors": [],
+          "/details/declarations/0/signals/ai-train": "no",
+          "/details/declarations/1/signals/ai-train": "yes"
+        },
+        "advisory": true
+      },
+      "input": {
+        "url": "https://example.test/notes",
+        "html": "<!DOCTYPE html><html lang=\"en\"><head><meta charset=utf-8><title>Garden field notes</title></head><body><main><p>Dragonflies travel between pools.</p></main></body></html>",
+        "robots_txt": "User-agent: *\nDisallow:\nContent-Signal: ai-train=no\n\nUser-agent: GPTBot\nDisallow:\nContent-Signal: ai-train=yes\n"
+      }
+    },
+    {
+      "case_id": "geo-rsl-license.relative-license",
+      "rule_id": "geo-rsl-license",
+      "intent": "defect",
+      "scenario": "RSL robots.txt License syntax requires an absolute URL. The relative value is retained and never probed.",
+      "mode": "http",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/pageUrl": "{{url}}",
+          "/details/urls": [
+            "/rights.xml"
+          ],
+          "/details/invalidUrls": [
+            "/rights.xml"
+          ]
+        },
+        "advisory": true,
+        "requests": {
+          "/rights.xml": {
+            "max": 0
+          }
+        }
+      },
+      "input": {
+        "route": "/",
+        "routes": {
+          "/": {
+            "status": 200,
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ],
+            "body": "<!DOCTYPE html><html lang=\"en\"><head><meta charset=utf-8><title>Garden field notes</title></head><body><main><p>Dragonflies travel between pools.</p></main></body></html>"
+          },
+          "/robots.txt": {
+            "status": 200,
+            "headers": [
+              [
+                "Content-Type",
+                "text/plain"
+              ]
+            ],
+            "body": "User-agent: *\nDisallow:\nLicense: /rights.xml\n"
+          },
+          "/rights.xml": {
+            "status": 200,
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ],
+            "body": "<!DOCTYPE html><html lang=\"en\"><head><meta charset=utf-8><title>Garden field notes</title></head><body><main><p>Dragonflies travel between pools.</p></main></body></html>"
+          }
+        }
+      }
+    },
+    {
+      "case_id": "geo-agents-md.heading-free",
+      "rule_id": "geo-agents-md",
+      "intent": "healthy",
+      "scenario": "Coding-project instructions can be plain text with no Markdown heading.",
+      "mode": "http",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/pageUrl": "{{url}}",
+          "/details/path": "/AGENTS.md"
+        },
+        "advisory": true,
+        "requests": {
+          "/AGENTS.md": {
+            "min": 1
+          }
+        }
+      },
+      "input": {
+        "route": "/",
+        "routes": {
+          "/": {
+            "status": 200,
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ],
+            "body": "<!DOCTYPE html><html lang=\"en\"><head><meta charset=utf-8><title>Garden field notes</title></head><body><main><p>Dragonflies travel between pools.</p></main></body></html>"
+          },
+          "/AGENTS.md": {
+            "status": 200,
+            "headers": [
+              [
+                "Content-Type",
+                "text/plain"
+              ]
+            ],
+            "body": "Run project tests before submitting edits.\n"
+          }
+        }
+      }
+    },
+    {
+      "case_id": "geo-agents-md.access-denied",
+      "rule_id": "geo-agents-md",
+      "intent": "unavailable",
+      "scenario": "A 403 cannot establish absence of the optional file.",
+      "mode": "http",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "not-measured",
+        "evidence": {
+          "/details/pageUrl": "{{url}}",
+          "/details/paths": [
+            "/AGENTS.md",
+            "/.well-known/AGENTS.md",
+            "/docs/AGENTS.md"
+          ]
+        },
+        "advisory": true,
+        "reason": "could-not-verify"
+      },
+      "input": {
+        "route": "/",
+        "routes": {
+          "/": {
+            "status": 200,
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ],
+            "body": "<!DOCTYPE html><html lang=\"en\"><head><meta charset=utf-8><title>Garden field notes</title></head><body><main><p>Dragonflies travel between pools.</p></main></body></html>"
+          },
+          "/AGENTS.md": {
+            "status": 403,
+            "headers": [
+              [
+                "Content-Type",
+                "text/plain"
+              ],
+              [
+                "Retry-After",
+                "0"
+              ]
+            ],
+            "body": "Try later"
+          }
+        }
+      }
+    },
+    {
+      "case_id": "geo-well-known.access-denied",
+      "rule_id": "geo-well-known",
+      "intent": "unavailable",
+      "scenario": "A 403 cannot establish absence of an agent card at the probed path.",
+      "mode": "http",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "not-measured",
+        "evidence": {
+          "/details/pageUrl": "{{url}}",
+          "/details/paths": [
+            "/.well-known/mcp.json",
+            "/.well-known/agent-card.json",
+            "/.well-known/agent.json",
+            "/.well-known/ai-plugin.json"
+          ],
+          "/details/unavailable": [
+            "/.well-known/agent-card.json"
+          ]
+        },
+        "advisory": true,
+        "reason": "could-not-verify"
+      },
+      "input": {
+        "route": "/",
+        "routes": {
+          "/": {
+            "status": 200,
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ],
+            "body": "<!DOCTYPE html><html lang=\"en\"><head><meta charset=utf-8><title>Garden field notes</title></head><body><main><p>Dragonflies travel between pools.</p></main></body></html>"
+          },
+          "/.well-known/agent-card.json": {
+            "status": 403,
+            "headers": [
+              [
+                "Content-Type",
+                "text/plain"
+              ],
+              [
+                "Retry-After",
+                "0"
+              ]
+            ],
+            "body": "Unavailable"
+          }
+        }
+      }
+    },
+    {
+      "case_id": "geo-markdown-response.plain-text-lookalike",
+      "rule_id": "geo-markdown-response",
+      "intent": "not-applicable",
+      "scenario": "HTTP 200 with a heading-shaped plain-text response does not constitute text/markdown negotiation.",
+      "mode": "http",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "not-measured",
+        "evidence": {
+          "/details/pageUrl": "{{url}}",
+          "/details/negotiatedStatus": 200,
+          "/details/alternateStatus": 404,
+          "/details/alternateUrl": "{{origin}}/index.md"
+        },
+        "advisory": true,
+        "reason": "not-applicable"
+      },
+      "input": {
+        "route": "/notes",
+        "routes": {
+          "/": {
+            "status": 200,
+            "headers": [
+              [
+                "Content-Type",
+                "text/plain"
+              ]
+            ],
+            "body": "# Looks like Markdown in an ordinary plain-text response\n"
+          },
+          "/notes": {
+            "status": 200,
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ],
+            "body": "<!DOCTYPE html><html lang=\"en\"><head><meta charset=utf-8><title>Garden field notes</title></head><body><main><p>Dragonflies travel between pools.</p></main></body></html>"
+          }
+        }
+      }
+    },
+    {
+      "case_id": "geo-content-signals.managed-use",
+      "rule_id": "geo-content-signals",
+      "intent": "boundary",
+      "scenario": "Managed robots.txt can declare an experimental reference use preference. The recognized values are preserved.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/notes",
+          "/details/present": true,
+          "/details/signals": {
+            "search": "yes",
+            "ai-train": "no",
+            "use": "reference"
+          },
+          "/details/errors": []
+        },
+        "advisory": true
+      },
+      "input": {
+        "url": "https://example.test/notes",
+        "html": "<!DOCTYPE html><html lang=\"en\"><head><meta charset=utf-8><title>Garden field notes</title></head><body><main><p>Dragonflies travel between pools.</p></main></body></html>",
+        "robots_txt": "User-agent: *\nDisallow:\nContent-Signal: search=yes, ai-train=no, use=reference\n"
+      }
+    },
+    {
+      "case_id": "geo-content-signals.unknown-extension",
+      "rule_id": "geo-content-signals",
+      "intent": "boundary",
+      "scenario": "An unrecognized extension remains visible without a syntax verdict.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/notes",
+          "/details/present": true,
+          "/details/signals": {
+            "search": "yes"
+          },
+          "/details/errors": [],
+          "/details/unrecognizedKeys": [
+            "example-use"
+          ]
+        },
+        "advisory": true
+      },
+      "input": {
+        "url": "https://example.test/notes",
+        "html": "<!DOCTYPE html><html lang=\"en\"><head><meta charset=utf-8><title>Garden field notes</title></head><body><main><p>Dragonflies travel between pools.</p></main></body></html>",
+        "robots_txt": "User-agent: *\nDisallow:\nContent-Signal: search=yes, example-use=analytical\n"
+      }
+    },
+    {
+      "case_id": "geo-pay-per-crawl.quoted-title",
+      "rule_id": "geo-pay-per-crawl",
+      "intent": "boundary",
+      "scenario": "The Link relation is privacy-policy. A payment lookalike inside a quoted title parameter does not declare a payment relation.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/",
+          "/details/statusCode": 402,
+          "/details/terms": false,
+          "/details/paymentLink": false
+        },
+        "advisory": true
+      },
+      "input": {
+        "status": 402,
+        "headers": {
+          "link": "<https://example.test/privacy>; rel=\"privacy-policy\"; title=\"use these metadata; rel=payment; illustrative title\""
+        },
+        "html": "<!DOCTYPE html><html lang=\"en\"><head><meta charset=utf-8><title>Garden field notes</title></head><body><main><p>Dragonflies travel between pools.</p></main></body></html>"
+      }
     }
   ]
 }

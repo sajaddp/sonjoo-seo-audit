@@ -2,7 +2,7 @@
 name = "sonjoo"
 version = "1.2.0"
 edition = "2021"
-description = "Local website audits for technical SEO and AI search readiness"
+description = "Local website audits for technical SEO, trust evidence, and AI search signals"
 license = "MIT"
 repository = "https://github.com/sajaddp/sonjoo-seo-audit"
 

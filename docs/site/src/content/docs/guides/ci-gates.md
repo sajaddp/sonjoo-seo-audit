@@ -16,6 +16,8 @@ sonjoo audit https://example.com/ --crawl --max-pages 25 --max-duration 120 \
 
 Choose thresholds based on the scope you actually measure. Inspect [page and rule coverage](../reports-and-coverage/#what-does-coverage-mean) before raising a threshold.
 
+A run with `overallScore: null` reports `gate.scoreGateApplied: false`. Coverage requirements and explicitly configured required-rule checks still run. Select a scored category alongside E-E-A-T or GEO when the workflow requires a numeric score. [Scoring and evidence](../../features/dashboard-reports/#understand-scores-and-score-caps)
+
 The [local fixture](../../start/first-audit/#read-the-title-finding) has a crawl branch with three pages. This example requires Sonjoo to measure every attempted page and writes the coverage evidence to JSON.
 
 <!-- docs-test:coverage-gate -->

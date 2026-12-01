@@ -1,4 +1,4 @@
-import { api, el, emptyState, formatDate, getInfo, pageHeader, reportHref, safeAddress, siteArchitectureHref, urlDetailHref, urlDetailRoute } from './core.js';
+import { api, el, emptyState, formatDate, getInfo, pageHeader, reportHref, safeAddress, scoringModelLabel, siteArchitectureHref, urlDetailHref, urlDetailRoute } from './core.js';
 import { fixValidationAction, renderFixValidation } from './validation.js';
 import { extractionEvidence } from './extraction-results.js';
 
@@ -324,12 +324,14 @@ function reportSummary(host, context, entries, fixes) {
   const pages = result.coverage?.measured ?? result.crawledPages ?? audit?.pagesAudited;
   const count = (status) => entries.filter((entry) => entry.status === status).length;
   const score = result.overallScore;
+  const measured = Number.isFinite(score);
   const status = result.completionState === 'completed-with-gaps' ? 'Completed with gaps' : null;
   const overview = el('section', { class: 'report-snapshot panel' }, el('h2', { tabindex: '-1' }, 'Summary'));
   const scoreLine = el('div', { class: 'report-score-main' },
     el('div', {}, el('span', { class: 'report-fact-label' }, 'Audit score'),
-      el('strong', { class: 'report-score' }, score ?? '—'), el('span', { class: 'muted' }, ' / 100')));
-  if (Number.isFinite(score)) {
+      measured ? el('strong', { class: 'report-score' }, score) : el('strong', {}, 'No score'),
+      measured && el('span', { class: 'muted' }, ' / 100')));
+  if (measured) {
     const meter = el('meter', { min: '0', max: '100', value: score, 'aria-label': 'Audit score' });
     scoreLine.append(meter);
   }
@@ -362,9 +364,17 @@ function reportSummary(host, context, entries, fixes) {
   if (coverage) components.append(coverage);
   const focusAreas = result.reportSummary?.focusAreas ?? [];
   if (focusAreas.length) {
+    const focus = focusAreas.map((area) => {
+      if (Number.isFinite(area.score)) return [area.name, `${area.score}/100 (legacy)`];
+      if (area.state === 'not-selected') return [area.name, 'Not selected'];
+      if (area.state !== 'evidence-only') return [area.name, 'Not measured'];
+      const finding = entries.find((entry) => entry.categoryId === area.categoryId);
+      return [area.name, finding
+        ? el('a', { href: findingHash(finding.id), 'aria-label': `Evidence only. Review ${area.name} findings` }, 'Evidence only')
+        : 'Evidence only'];
+    });
     components.append(el('section', { class: 'report-summary-block' }, el('h3', {}, 'Focus areas'),
-      descriptionList(focusAreas.map((area) => [area.name, area.state === 'measured'
-        ? `${area.score}/100` : area.state === 'not-selected' ? 'Not selected' : 'Not measured']), 'report-small-facts')));
+      descriptionList(focus, 'report-small-facts')));
   }
   const cap = capBlock(context);
   if (cap) components.append(cap);
@@ -513,6 +523,7 @@ function evidencePages(context, entry, fixQueue) {
       const item = el('li', {}, el('div', {}, address(page.pageUrl), statusChip(ruleStatus(page)),
         inspectPageLink(context, entry, page.pageUrl, fixQueue)));
       if (page.message) item.append(el('p', { class: 'muted' }, page.message));
+      if (page.reason) item.append(el('p', { class: 'muted' }, reasons[page.reason] ?? page.reason.replaceAll('-', ' ')));
       const evidence = structuredEvidence(page.details);
       if (evidence.childElementCount) item.append(evidence);
       pages.append(item);
@@ -553,7 +564,7 @@ function evidencePages(context, entry, fixQueue) {
   }
 
   const samples = row.samplePages?.length ? row.samplePages
-    : row.details?.pageUrl ? [{ pageUrl: row.details.pageUrl, status: row.status, advisory: row.advisory }] : [];
+    : row.details?.pageUrl ? [{ pageUrl: row.details.pageUrl, status: row.status, advisory: row.advisory, reason: row.reason }] : [];
   renderPages(samples);
   if (samples.length) status.textContent = samples.length < (row.totalPages ?? samples.length)
     ? `${samples.length} example ${samples.length === 1 ? 'page' : 'pages'}` : 'Page results';
@@ -619,6 +630,7 @@ function issueDetails(context, entry, fix, fixQueue) {
     el('div', { class: 'row report-issue-meta' }, statusChip(entry.status),
       el('span', { class: 'muted' }, entry.categoryName), el('code', {}, entry.id)));
   const { row } = entry;
+  const evidenceOnly = context.evidenceCategories.has(entry.categoryId);
   const architectureIssue = architectureIssues[entry.id];
   let architectureFilter = architectureIssue ? { issue: architectureIssue } : null;
   if (entry.id === 'links-orphan-pages') {
@@ -630,11 +642,13 @@ function issueDetails(context, entry, fix, fixQueue) {
   const brokenLinkFix = entry.id === 'links-broken-internal' && entry.status === 'fail'
     ? 'Update each source link to a working internal URL, or restore the missing target. Rerun the same audit to verify the fix.' : '';
   const recommendation = row.details?.recommendation || row.details?.suggestion
-    || brokenLinkFix || fix?.recommendation || entry.metadata?.fix;
-  const metadata = descriptionList([
+    || brokenLinkFix || fix?.recommendation || (!evidenceOnly && entry.metadata?.fix);
+  const scoreMetadata = [
     ['Affected pages', fix?.affectedUrls ?? row.affectedPages], ['Pages measured', row.measuredPages],
     ['Estimated points', fix?.estimatedPoints],
-  ], 'report-small-facts');
+  ];
+  const metadata = descriptionList(evidenceOnly ? [['Pages with observations', row.measuredPages]] : scoreMetadata,
+    'report-small-facts');
   if (metadata.childElementCount) panel.append(metadata);
   const observation = examplePage ? el('section', { class: 'report-example' },
     el('h4', {}, 'Evidence from one checked page'), el('div', { class: 'row' },
@@ -656,8 +670,9 @@ function issueDetails(context, entry, fix, fixQueue) {
     observation.append(technical);
   }
   if (observation !== panel) panel.append(observation);
-  if (recommendation && entry.status !== 'pass') {
-    panel.append(el('section', { class: 'report-recommendation' }, el('h4', {}, 'Suggested fix'), el('p', {}, recommendation)));
+  if (recommendation && entry.status !== 'pass' && (!evidenceOnly || row.reason !== 'not-applicable')) {
+    panel.append(el('section', { class: 'report-recommendation' },
+      el('h4', {}, evidenceOnly ? 'Guidance' : 'Suggested fix'), el('p', {}, recommendation)));
   }
   if (['fail', 'warn'].includes(entry.status)) {
     const downloadIssue = (title, format) => link(`${context.base}/export?${new URLSearchParams({ format, ruleId: entry.id })}`, title);
@@ -718,6 +733,8 @@ function issueWorkspace(host, context, entries, fixes, fixQueue) {
     ['issues', 'Issues only'], ['all', 'All rules'], ['fail', 'Failures'], ['warn', 'Warnings'],
     ['pass', 'Passed'], ['not-measured', 'Not measured'], ['advisory', 'Advisory'],
   ].map(([value, name]) => el('option', { value }, name)));
+  const defaultStatus = context.evidenceCategories.size && !Number.isFinite(context.result.overallScore) ? 'all' : 'issues';
+  status.value = defaultStatus;
   const filter = el('section', { class: 'report-issue-filter', 'aria-label': 'Filter findings' });
   let offset = 0;
   let selected = '';
@@ -736,7 +753,7 @@ function issueWorkspace(host, context, entries, fixes, fixQueue) {
   const clear = button('Reset filters', () => {
     search.value = '';
     category.value = '';
-    status.value = 'issues';
+    status.value = defaultStatus;
     applyFilters();
     search.focus();
   });
@@ -759,7 +776,7 @@ function issueWorkspace(host, context, entries, fixes, fixQueue) {
       && (!category.value || entry.categoryId === category.value)
       && (status.value === 'all' || (status.value === 'issues'
         ? ['fail', 'warn'].includes(entry.status) : entry.status === status.value)));
-    clear.disabled = !query && !category.value && status.value === 'issues';
+    clear.disabled = !query && !category.value && status.value === defaultStatus;
   }
 
   function renderList() {
@@ -941,7 +958,13 @@ export async function renderReport(main, route) {
     architectureAvailable: payload.result.extras?.crawlIndex?.available === true,
     pdfAvailable: info?.capabilities?.browserRender === true,
     ruleMetadata: payload.ruleMetadata ?? {},
-    categoryNames: new Map((info?.categories ?? []).map(({ id: categoryId, name }) => [categoryId, name])),
+    categoryNames: new Map([
+      ...(info?.categories ?? []).map(({ id: categoryId, name }) => [categoryId, name]),
+      ...(payload.result.categoryResults ?? []).filter(({ categoryName }) => categoryName)
+        .map(({ categoryId, categoryName }) => [categoryId, categoryName]),
+    ]),
+    evidenceCategories: new Set((payload.result.reportSummary?.focusAreas ?? [])
+      .filter(({ state }) => state === 'evidence-only').map(({ categoryId }) => categoryId)),
     justCompleted: consumeCompletion(),
   };
   const page = el('div', { class: 'report-page', id: 'report' });
@@ -959,7 +982,10 @@ export async function renderReport(main, route) {
     : validation ? 'Fix validation' : context.audit?.source === 'schedule' ? 'Scheduled crawl' : 'Saved report';
   const date = context.audit?.completedAt ?? context.result.timestamp;
   meta.append(el('span', { class: 'report-chip', 'data-tone': context.saveFailed ? 'warn' : 'record' }, state));
-  if (validation) meta.append(el('span', {}, 'Score covers the selected checks.'));
+  const scoringVersion = context.result.run?.scoringVersion ?? context.result.scoringVersion
+    ?? context.audit?.run?.scoringVersion ?? context.audit?.scoringVersion;
+  meta.append(el('span', {}, scoringModelLabel(scoringVersion)));
+  if (validation && Number.isFinite(context.result.overallScore)) meta.append(el('span', {}, 'Score covers the selected checks.'));
   if (date && Number.isFinite(Date.parse(date))) meta.append(el('time', { datetime: date }, formatDate(date)));
   if (context.result.completionState === 'completed-with-gaps') meta.append(el('span', {
     class: 'report-chip', 'data-tone': 'warn',

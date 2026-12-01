@@ -46,6 +46,17 @@ pub fn run_filtered(ctx: &Context, categories: &[String]) -> Vec<Value> {
         results.extend(geo::run(ctx));
     }
     results.retain(|rule| ctx.rule_enabled(rule["ruleId"].as_str().unwrap_or("")));
+    for row in &mut results {
+        let category = row["ruleId"]
+            .as_str()
+            .and_then(|id| id.split_once('-'))
+            .map(|(category, _)| category);
+        if category.is_some_and(crate::engine::is_evidence_category) {
+            row["advisory"] = json!(true);
+            row["weight"] = json!(0);
+            row["score"] = Value::Null;
+        }
+    }
     results
 }
 fn re(pattern: &str) -> Regex {

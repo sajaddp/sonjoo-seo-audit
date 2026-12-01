@@ -649,6 +649,9 @@ fn compare(
     if result["completionState"] != "completed" {
         return Ok(None);
     }
+    let Some(current_score) = result["overallScore"].as_i64() else {
+        return Ok(None);
+    };
     let Some((baseline, score, profile, url, baseline_config)) = conn.query_row(
         "SELECT a.audit_id,a.overall_score,a.run_json,a.start_url,a.config_json
          FROM crawl_schedule_runs this JOIN crawl_schedules schedule ON schedule.id=this.schedule_id
@@ -668,7 +671,8 @@ fn compare(
     };
     let profile: Value = serde_json::from_str(profile.as_deref().unwrap_or("null"))?;
     let baseline_config = frozen_config(baseline_config.as_deref())?;
-    if !profile.is_object()
+    if score == storage::UNAVAILABLE_SCORE
+        || !profile.is_object()
         || result["url"] != url
         || !storage::compare_run_profiles(&profile, &result["run"]).is_empty()
         || [
@@ -700,7 +704,7 @@ fn compare(
     )?;
     Ok(Some((
         baseline,
-        result["overallScore"].as_i64().unwrap_or_default() - score,
+        current_score - score,
         observed_regressions,
     )))
 }

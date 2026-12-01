@@ -113,6 +113,12 @@ to make CI pass. Any contract change needs a documented rationale and review.
 Use original fixtures or existing fixtures whose provenance permits reuse;
 retain applicable notices.
 
+In scoring model 9, the E-E-A-T and GEO contracts assert advisory status,
+zero weight and a null score for each result. Their cases still assert the
+observed status, exact evidence, and prerequisites for the result. See the
+[E-E-A-T and GEO evidence review](EEAT_GEO_EVIDENCE_REVIEW.md) for the model
+change and source rationale.
+
 ## 5. Case model and coverage requirements
 
 Use typed Rust deserialization for the fixture schema (existing Serde support).

@@ -644,6 +644,7 @@ fn analyze_contexts_with_rows(
             .rev()
             .map(|(rule, row)| json!({
                 "ruleId": rule.id, "ruleName": rule.name, "status": row["status"], "message": row["message"],
+                "advisory": row["advisory"] == true,
             }))
             .collect::<Vec<_>>();
         for (rule, row) in rows {
@@ -692,11 +693,12 @@ fn analyze_contexts_with_rows(
         }
     }
     let mut results = Vec::with_capacity(cats.len());
+    let includes_evidence = cats.iter().any(|cat| is_evidence_category(cat.id));
     let (mut sum, mut weights) = (0., 0.);
     for cat in cats {
         let rows = by_category.remove(cat.id).unwrap_or_default();
         let score = scores.remove(cat.id).unwrap_or_default();
-        if score.has_scored_results() {
+        if cat.weight > 0 && score.has_scored_results() {
             let weight = cat.weight as f64;
             sum += weight * score.score() as f64;
             weights += weight;
@@ -711,7 +713,12 @@ fn analyze_contexts_with_rows(
     } else {
         pages.iter().map(|p| p.url.as_str()).collect::<Vec<_>>()
     };
-    let mut result = json!({"schemaVersion":4,"url":opts.url,"overallScore":if weights>0.{(sum/weights).round()as u64}else{0},"categoryResults":null,"timestamp":now(),"crawledPages":if opts.crawl&&!list_mode&&!page_records.is_empty(){page_records.len()}else{pages.len()},"run":opts.profile(),"coverage":{"pages":covered,"detail":"per-page"},"completionState":if failures>0{"completed-with-gaps"}else{"completed"}});
+    let overall_score = if weights > 0. {
+        Some((sum / weights).round() as u64)
+    } else {
+        (!includes_evidence).then_some(0)
+    };
+    let mut result = json!({"schemaVersion":4,"url":opts.url,"overallScore":overall_score,"categoryResults":null,"timestamp":now(),"crawledPages":if opts.crawl&&!list_mode&&!page_records.is_empty(){page_records.len()}else{pages.len()},"run":opts.profile(),"coverage":{"pages":covered,"detail":"per-page"},"completionState":if failures>0{"completed-with-gaps"}else{"completed"}});
     result["categoryResults"] = Value::Array(results);
     if let Some(complete) = pages.iter().find_map(|page| {
         page.sitemap_inventory

@@ -30,6 +30,7 @@ const targets = new Map([
   ...pages.map(({ source, slug }) => [source, `${siteBase}/contribute/${slug}/`]),
   ['AGENT_SKILLS.md#verify-the-package-in-a-client', `${siteBase}/ai/agent-skills/#verify-the-package-in-a-client`],
   ['todo.md', `${repository}/blob/main/docs/todo.md`],
+  ['EEAT_GEO_EVIDENCE_REVIEW.md', `${repository}/blob/main/docs/EEAT_GEO_EVIDENCE_REVIEW.md`],
   ['../tests/fixtures/rule_validation/README.md', `${repository}/blob/main/tests/fixtures/rule_validation/README.md`],
   ['../tests/fixtures/crawl_benchmark/baselines/', `${repository}/tree/main/tests/fixtures/crawl_benchmark/baselines`],
 ]);

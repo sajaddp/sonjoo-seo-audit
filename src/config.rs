@@ -1022,7 +1022,8 @@ impl GateFindings {
         };
         rule.first_message
             .get_or_insert_with(|| row["message"].clone());
-        let unmeasured = row["status"] == "not-measured" || row["weight"].as_f64() == Some(0.);
+        let unmeasured = row["status"] == "not-measured"
+            || (row["advisory"] != true && row["weight"].as_f64() == Some(0.));
         let reason = row.get("reason");
         rule.has_measured_or_reason |= !unmeasured || reason.is_some();
         if unmeasured
@@ -1085,7 +1086,7 @@ fn finish_result_gate(
     failed: Vec<Value>,
     unevaluated: Vec<Value>,
 ) -> Value {
-    let score = result["overallScore"].as_f64().unwrap_or(0.);
+    let score = result["overallScore"].as_f64();
     let fail_under =
         fail_under.unwrap_or_else(|| config["ci"]["fail_under"].as_f64().unwrap_or(70.));
     let min_coverage =
@@ -1102,7 +1103,7 @@ fn finish_result_gate(
     }
     let failed_custom:Vec<_>=result["extras"]["custom"]["searches"].as_array().into_iter().flatten().filter(|search|crate::custom::js_truthy(&search["failCi"])&&(search["failing"].as_u64().unwrap_or(0)>0||search["checked"].as_u64().unwrap_or(0)==0||search["stopped"].as_u64().unwrap_or(0)>0)).map(|search|json!({"name":search["name"],"failing":search["failing"],"checked":search["checked"],"stopped":search["stopped"]})).collect();
     let exit = usize::from(
-        score < fail_under
+        score.is_some_and(|score| score < fail_under)
             || !failed.is_empty()
             || !unevaluated.is_empty()
             || coverage_gate
@@ -1110,7 +1111,10 @@ fn finish_result_gate(
                 .is_some_and(|gate| gate["passed"] == false)
             || !failed_custom.is_empty(),
     );
-    let mut gate = json!({"failUnder":js_number(fail_under),"score":js_number(score),"failedCiRules":failed,"unevaluated":unevaluated,"exitCode":exit});
+    let mut gate = json!({"failUnder":js_number(fail_under),"score":score.map(js_number),"failedCiRules":failed,"unevaluated":unevaluated,"exitCode":exit});
+    if score.is_none() {
+        gate["scoreGateApplied"] = json!(false);
+    }
     if let Some(coverage) = coverage_gate {
         gate["coverage"] = coverage
     }
@@ -1161,12 +1165,39 @@ fn finish_result_gate(
                 gate["coverage"]["measured"], gate["coverage"]["attempted"]
             ));
         }
-        parts.push(if score < fail_under {
-            format!("score {score} is below fail-under {fail_under}")
-        } else {
-            format!("score {score} passed fail-under {fail_under}")
-        });
+        if let Some(score) = score {
+            parts.push(if score < fail_under {
+                format!("score {score} is below fail-under {fail_under}")
+            } else {
+                format!("score {score} passed fail-under {fail_under}")
+            });
+        }
         gate["reason"] = json!(parts.join("; "));
     }
     gate
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn evidence_only_audit_skips_score_gate_and_keeps_explicit_rule_gate() {
+        let config = json!({"rules":{"override":{"eeat-about-page":{"fail_ci":true}}}});
+        let result = |status| {
+            json!({"overallScore":null,"categoryResults":[{"results":[
+                {"ruleId":"eeat-about-page","status":status,"score":null,"weight":0,
+                    "advisory":true,"message":"About link checked","details":{"pageUrl":"https://example.com/"}}
+            ]}]})
+        };
+        let gate = result_gate(&result("pass"), &config, None, None);
+        assert!(gate["score"].is_null());
+        assert_eq!(gate["scoreGateApplied"], false);
+        assert_eq!(gate["exitCode"], 0);
+        assert_eq!(gate["unevaluated"], json!([]));
+        let gate = result_gate(&result("fail"), &config, None, None);
+        assert_eq!(gate["exitCode"], 1);
+        assert_eq!(gate["failedCiRules"][0]["ruleId"], "eeat-about-page");
+        assert_eq!(gate["unevaluated"], json!([]));
+    }
 }

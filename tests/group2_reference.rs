@@ -152,6 +152,96 @@ fn ai_policy_training_opt_out_does_not_penalize() {
 }
 
 #[test]
+fn scoped_content_signals_and_crawler_permissions_are_independent() {
+    let id = "geo-content-signals";
+    let mut ctx = context_for("https://example.com/page", "<main>Page</main>", id);
+    ctx.robots_txt = Some(
+        "User-agent: GPTBot\nDisallow: /\nContent-Signal: ai-train=yes, use=reference\n\n\
+         User-agent: *\nContent-Signal: ai-train=no, image=yes\n"
+            .to_owned(),
+    );
+    let row = group2::run_filtered(&ctx, &["geo".into()]).pop().unwrap();
+    assert_eq!(row["status"], "pass");
+    assert_eq!(row["advisory"], true);
+    assert!(row["score"].is_null());
+    assert_eq!(row["details"]["errors"], json!([]));
+    assert_eq!(row["details"]["unrecognizedKeys"], json!(["image"]));
+    assert_eq!(row["details"]["signals"], json!({"use":"reference"}));
+    assert_eq!(row["details"]["blockedTrainingBots"], json!(["GPTBot"]));
+    assert_eq!(
+        row["details"]["declarations"][0]["signals"]["ai-train"],
+        "yes"
+    );
+    assert_eq!(
+        row["details"]["declarations"][1]["signals"]["ai-train"],
+        "no"
+    );
+}
+
+#[test]
+fn semantic_html_counts_do_not_rate_simple_or_element_rich_pages() {
+    for (html, count) in [
+        ("<main><h1>One topic</h1><p>A short page.</p></main>", 1),
+        ("<header></header><main><article><section><aside></aside></section></article></main><footer></footer>", 6),
+    ] {
+        let markup = result(html, "geo-semantic-html");
+        assert_eq!(markup["status"], "pass");
+        assert_eq!(markup["details"]["foundCount"], count);
+        assert_eq!(markup["weight"], 0);
+        assert!(markup["score"].is_null());
+        assert!(markup["details"].get("missingRecommended").is_none());
+    }
+    let row = result(
+        "<main><h1>One topic</h1><p>A short page.</p></main>",
+        "geo-content-structure",
+    );
+    assert_eq!(row["status"], "pass");
+    assert!(row["score"].is_null());
+    assert_eq!(row["details"]["headingLevels"], json!([1]));
+    assert_eq!(row["details"]["paragraphWordCount"], 3);
+    assert_eq!(row["details"]["hasLists"], false);
+    assert!(row["details"].get("missingSignals").is_none());
+}
+
+#[test]
+fn incidental_map_embeds_do_not_establish_a_physical_address() {
+    let row = result(
+        "<iframe src='https://www.google.com/maps/embed'></iframe>",
+        "eeat-physical-address",
+    );
+    assert_eq!(row["status"], "not-measured");
+    assert_eq!(row["details"]["hasAddress"], false);
+    assert_eq!(row["details"]["hasGoogleMaps"], true);
+}
+
+#[test]
+fn payment_relation_is_read_only_from_a_link_relation_parameter() {
+    let id = "geo-pay-per-crawl";
+    let mut ctx = context_for("https://example.com/page", "<main>Page</main>", id);
+    ctx.status = 402;
+    for (header, expected) in [
+        (
+            r#"<https://example.com/privacy>; rel=privacy-policy; title="metadata; rel=payment; illustration""#,
+            false,
+        ),
+        (
+            r#"<https://example.com/pay?example=1;rel=payment>; rel=alternate"#,
+            false,
+        ),
+        (
+            r#"<https://example.com/about>; rel=help, <https://example.com/pay>; rel="alternate payment""#,
+            true,
+        ),
+    ] {
+        ctx.headers.insert("link".to_owned(), header.to_owned());
+        let row = group2::run_filtered(&ctx, &["geo".into()]).pop().unwrap();
+        assert_eq!(row["details"]["paymentLink"], expected);
+        assert_eq!(row["details"]["terms"], expected);
+        assert!(row["score"].is_null());
+    }
+}
+
+#[test]
 fn matches_pinned_reference_rule_goldens() {
     let fixture: Value = serde_json::from_str(include_str!("fixtures/group2-golden.json")).unwrap();
     let mut failures = vec![];

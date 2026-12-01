@@ -1,4 +1,4 @@
-import { api, domainTrendPath, el, emptyState, formatDate, icon, pageHeader, reportHref, safeAddress } from './core.js';
+import { api, domainTrendPath, el, emptyState, formatDate, icon, latestModelHistory, pageHeader, reportHref, safeAddress, scoringModelLabel } from './core.js';
 import { subscribeRun } from './live.js';
 import { loadCrawlProfiles, profileHref, profileLabel, renderCrawlProfiles } from './profiles.js';
 
@@ -45,7 +45,7 @@ function pill(label, tone) {
 function score(value) {
   return Number.isFinite(value)
     ? el('span', { class: 'lib-score' }, el('strong', {}, value), el('small', {}, ' / 100'))
-    : '—';
+    : 'No score';
 }
 
 function labeled(name, control) {
@@ -89,12 +89,16 @@ function scheduleState(schedule) {
 }
 
 function siteRows(domains, schedules) {
-  return domains.map(({ domain, latest, auditCount, scoreDelta }) => {
+  return domains.map(({ domain, latest, auditCount, scoreDelta, scoringModelChanged }) => {
     const report = latest?.auditId ? reportHref(latest.auditId) : null;
-    const delta = Number.isFinite(scoreDelta) && report
-      ? localLink(report + '#audit-comparison', `${magnitude(scoreDelta)} points`, 'lib-subtle-link',
-        { 'aria-label': `${magnitude(scoreDelta)} points difference. Compare audit scope for ${domain}.` })
-      : el('span', { class: 'muted' }, 'No comparison');
+    let delta = el('span', { class: 'muted' }, 'No comparison');
+    if (report && scoringModelChanged) {
+      delta = localLink(report + '#audit-comparison', 'Scoring model changed', 'lib-subtle-link');
+    } else if (report && Number.isFinite(scoreDelta)) {
+      const change = magnitude(scoreDelta);
+      delta = localLink(report + '#audit-comparison', `${change} points`, 'lib-subtle-link',
+        { 'aria-label': `${change} points difference. Compare audit scope for ${domain}.` });
+    }
     const target = safeAddress(latest?.startUrl);
     const monitored = schedules?.get(websiteOrigin(target));
     const monitoring = schedules ? scheduleState(monitored) : null;
@@ -105,7 +109,7 @@ function siteRows(domains, schedules) {
     const manageProfiles = target ? localLink(profileHref(target), 'Crawl profiles', 'lib-subtle-link',
       { 'aria-label': `Crawl profiles for ${domain}` }) : null;
     const latestScore = report ? localLink(report, score(latest.overallScore), 'lib-score-link',
-      { 'aria-label': `${Number.isFinite(latest.overallScore) ? `${latest.overallScore} / 100, ` : ''}latest report for ${domain}` }) : '—';
+      { 'aria-label': `${Number.isFinite(latest.overallScore) ? `${latest.overallScore} / 100` : 'No score'}, latest report for ${domain}` }) : '—';
     return [
       siteName(domain, [
         el('div', { class: 'lib-meta' }, 'Last audited ', date(latest?.startedAt)),
@@ -113,7 +117,8 @@ function siteRows(domains, schedules) {
         el('div', { class: 'lib-site-compact' }, el('small', { class: 'lib-meta' }, count(auditCount, 'report')),
           schedule?.cloneNode(true), newAudit?.cloneNode(true)),
       ]),
-      el('div', {}, latestScore, el('div', { class: 'lib-site-compact lib-site-difference' }, delta.cloneNode(true))),
+      el('div', {}, latestScore, latest && el('span', { class: 'lib-meta' }, scoringModelLabel(latest.scoringVersion)),
+        el('div', { class: 'lib-site-compact lib-site-difference' }, delta.cloneNode(true))),
       delta,
       el('span', { class: 'lib-number' }, auditCount),
       schedule ?? '—',
@@ -221,7 +226,7 @@ function reportRows(reports) {
             el('div', {}, `Results: ${failures}, ${warnings}`)))),
       date(row.startedAt),
       row.source === 'validation' ? el('span', { class: 'muted', title: 'The result covers the selected checks.' }, 'Scoped')
-        : score(row.overallScore),
+        : el('div', {}, score(row.overallScore), el('span', { class: 'lib-meta' }, scoringModelLabel(row.scoringVersion))),
       Number.isFinite(row.pagesAudited) ? el('span', { class: 'lib-number' }, row.pagesAudited) : '—',
       el('div', { class: 'lib-rule-counts' },
         pill(failures, row.failedCount ? 'negative' : 'neutral'),
@@ -331,25 +336,38 @@ export async function renderLibrary(main, { url }) {
     trend.replaceChildren(loading('Loading score history…'));
     try {
       const recorded = await api(domainTrendPath(domain, 100));
-      const points = recorded.filter(({ date, score }) => Number.isFinite(Date.parse(date)) && Number.isFinite(score));
-      if (!points.length) {
+      if (!recorded.length) {
         trend.replaceChildren(el('p', { class: 'lib-state muted' }, 'No completed audits with a recorded score.'));
         return;
       }
-      const latest = points.at(-1);
-      const previous = points.at(-2);
+      const latest = recorded.at(-1);
+      const previous = recorded.at(-2);
+      const points = latestModelHistory(recorded).filter(({ date, score }) => Number.isFinite(Date.parse(date)) && Number.isFinite(score));
+      const modelChanged = previous && (previous.scoringVersion ?? null) !== (latest.scoringVersion ?? null);
+      let difference;
+      if (previous && !modelChanged && Number.isFinite(latest.score) && Number.isFinite(previous.score)) {
+        const comparison = await api(`/api${reportHref(latest.auditId)}/compare?` + new URLSearchParams({ against: previous.auditId }))
+          .catch(() => null);
+        difference = comparison?.scoreDelta;
+      }
       const detail = el('div', { class: 'lib-trend-details' },
-        el('div', {}, el('span', { class: 'lib-meta' }, 'Latest score'), score(latest.score)),
-        previous ? el('div', {}, el('span', { class: 'lib-meta' }, 'Difference from previous audit'),
-          el('strong', {}, `${magnitude(latest.score - previous.score)} points`)) : null,
+        el('div', {}, el('span', { class: 'lib-meta' }, 'Latest score'), score(latest.score),
+          el('span', { class: 'lib-meta' }, scoringModelLabel(latest.scoringVersion))),
+        Number.isFinite(difference) && el('div', {}, el('span', { class: 'lib-meta' }, 'Difference from previous audit'),
+          el('strong', {}, `${magnitude(difference)} points`)),
+        modelChanged && el('p', { class: 'muted' }, 'Scoring model changed since the previous audit.'),
         previous ? localLink(`${reportHref(latest.auditId)}#audit-comparison`, 'Compare last two audits', 'button lib-small-button') :
           localLink(reportHref(latest.auditId), 'Open latest report', 'button lib-small-button'));
-      const records = points.slice().reverse().map((point) => [
-        localLink(reportHref(point.auditId), date(point.date), 'lib-strong-link'), score(point.score), point.engineVersion || '—',
+      const records = recorded.filter((point) => Number.isFinite(point.score)).reverse().map((point) => [
+        localLink(reportHref(point.auditId), date(point.date), 'lib-strong-link'), score(point.score),
+        scoringModelLabel(point.scoringVersion), point.engineVersion || '—',
       ]);
-      trend.replaceChildren(detail, scoreChart(points),
-        el('details', { class: 'lib-history-detail' }, el('summary', {}, `View ${count(points.length, 'recorded score')}`),
-          gridTable('Recorded scores', [['Date and time'], ['Score'], ['Engine version']], records)));
+      trend.replaceChildren(detail, points.length ? scoreChart(points)
+        : el('p', { class: 'lib-state muted' }, 'No recorded scores for the latest scoring model.'));
+      if (records.length) {
+        trend.append(el('details', { class: 'lib-history-detail' }, el('summary', {}, `View ${count(records.length, 'recorded score')}`),
+          gridTable('Recorded scores', [['Date and time'], ['Score'], ['Scoring model'], ['Engine version']], records)));
+      }
     } catch (error) {
       trend.replaceChildren(errorPanel('Could not load score history.', error, loadTrend));
     } finally {

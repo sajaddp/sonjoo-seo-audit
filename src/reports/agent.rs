@@ -53,11 +53,12 @@ pub(crate) fn output_schema() -> Value {
     json!({
         "type": "object",
         "additionalProperties": false,
-        "required": ["schemaVersion","score","pages","completionState","coverage","ruleCoverage",
+        "required": ["schemaVersion","score","scoringVersion","pages","completionState","coverage","ruleCoverage",
             "scoreCapped","gateExitCode","findings","omittedFindings"],
         "properties": {
             "schemaVersion":{"enum":[1]},
             "score":{"type":["number","null"]},
+            "scoringVersion":{"type":["integer","null"],"minimum":0},
             "pages":{"type":["integer","null"],"minimum":0},
             "completionState":{"enum":["completed","completed-with-gaps",null]},
             "coverage":object(pages),
@@ -187,6 +188,7 @@ fn project(result: &Value, report_summary: &Value) -> Value {
     json!({
         "schemaVersion": 1,
         "score": result["overallScore"].as_f64(),
+        "scoringVersion": super::scoring_version(result),
         "pages": result["crawledPages"].as_u64(),
         "completionState": completion,
         "coverage": coverage,
@@ -448,6 +450,7 @@ impl<'de> Visitor<'de> for ReportReader<'_, '_> {
                 }
                 "overallScore" | "crawledPages" | "completionState" | "coverage"
                 | "ruleCoverage" | "scoreCap" | "gate" | "run" | "reportSummary"
+                | "scoringVersion"
                     if !matches!(self.mode, ReadMode::Evidence) =>
                 {
                     header[&key] = map.next_value()?;

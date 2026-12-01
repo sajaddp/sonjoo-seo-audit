@@ -31,8 +31,11 @@ pub(crate) fn write(report: &ExportReport, writer: impl Write + Send) -> Result<
         issue_rows(&mut workbook, issue)?;
     } else {
         if report.header["scope"]["kind"] != "inventory" {
-            categories(&mut workbook, &report.header["categoryResults"])?;
+            categories(&mut workbook, &report.header)?;
             issues(&mut workbook, &report.header["reportSummary"]["fixQueue"])?;
+            if let Some(observations) = report.header["reportSummary"]["focusEvidence"].as_array() {
+                evidence(&mut workbook, observations)?;
+            }
         }
         if let Some(inventory) = &report.inventory {
             pages(&mut workbook, &inventory["rows"])?;
@@ -84,11 +87,19 @@ fn summary(workbook: &mut Workbook, report: &ExportReport) -> Result<()> {
             "Configured maximum",
         )?;
     }
+    let overall = &header["overallScore"];
     table.metric(
         "Overall score",
-        (&header["overallScore"]).into(),
-        "Score for the entire recorded audit, from 0 to 100",
+        if overall.is_number() {
+            overall.into()
+        } else {
+            super::super::score_label(header).into()
+        },
+        "Recorded audit score for scored checks",
     )?;
+    if header["scoringVersion"].is_number() {
+        table.metric("Scoring model", (&header["scoringVersion"]).into(), "")?;
+    }
     let completion = match header["completionState"].as_str() {
         Some("completed-with-gaps") => "Completed with gaps",
         Some("completed") => "Completed",
@@ -286,7 +297,7 @@ fn filter_name(name: &str) -> &str {
     }
 }
 
-fn categories(workbook: &mut Workbook, source: &Value) -> Result<()> {
+fn categories(workbook: &mut Workbook, header: &Value) -> Result<()> {
     let mut table = Table::new(
         workbook,
         "Categories",
@@ -298,19 +309,23 @@ fn categories(workbook: &mut Workbook, source: &Value) -> Result<()> {
             ("Warnings", 12),
             ("Failed", 12),
             ("Unmeasured", 15),
+            ("Scoring", 16),
         ],
         1,
     )?;
-    for category in source.as_array().into_iter().flatten() {
+    for category in header["categoryResults"].as_array().into_iter().flatten() {
         let id = category["categoryId"].as_str().unwrap_or_default();
         let name = category["categoryName"]
             .as_str()
             .unwrap_or_else(|| super::super::category_name(id));
         let scored = crate::engine::category_has_scored_results(category);
+        let legacy_focus = crate::engine::is_evidence_category(id)
+            && category["score"].is_number()
+            && !super::super::legacy_focus_score_unmeasured(category);
         table.write([
             name.into(),
             id.into(),
-            if scored {
+            if scored || legacy_focus {
                 (&category["score"]).into()
             } else {
                 Cell::Blank
@@ -319,6 +334,41 @@ fn categories(workbook: &mut Workbook, source: &Value) -> Result<()> {
             (&category["warnCount"]).into(),
             (&category["failCount"]).into(),
             (&category["notMeasuredCount"]).into(),
+            if super::super::is_evidence_only_category(header, category) {
+                "Evidence only".into()
+            } else if legacy_focus {
+                "Legacy model".into()
+            } else {
+                Cell::Blank
+            },
+        ])?;
+    }
+    table.filter()
+}
+
+fn evidence(workbook: &mut Workbook, observations: &[Value]) -> Result<()> {
+    let mut table = Table::new(
+        workbook,
+        "E-E-A-T and GEO evidence",
+        [
+            ("Rule ID", 36),
+            ("Outcome", 16),
+            ("Observations", 16),
+            ("Not measured", 16),
+            ("Example observation", 65),
+            ("Example URL", 48),
+        ],
+        1,
+    )?;
+    table.wrap_columns(&[4, 5]);
+    for row in observations {
+        table.write([
+            (&row["ruleId"]).into(),
+            (&row["status"]).into(),
+            (&row["observedCount"]).into(),
+            (&row["notMeasuredCount"]).into(),
+            (&row["message"]).into(),
+            (&row["pageUrl"]).into(),
         ])?;
     }
     table.filter()

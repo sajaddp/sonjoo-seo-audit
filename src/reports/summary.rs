@@ -1,4 +1,7 @@
-use super::{array, category_name, category_weight, n, s, severity};
+use super::{
+    array, category_name, is_evidence_only_category, n, recorded_category_weight, s,
+    scoring_version, severity,
+};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -41,7 +44,7 @@ impl RuleCoverage {
                 self.ids.insert(id.to_owned());
             }
         }
-        if row["status"] == "not-measured" || row["weight"] == 0 {
+        if row["status"] == "not-measured" || (row["advisory"] != true && row["weight"] == 0) {
             let reason = row["reason"].as_str().unwrap_or("unspecified");
             if let Some(count) = self.reasons.get_mut(reason) {
                 *count += 1;
@@ -78,6 +81,35 @@ struct CategorySummary {
     weight: f64,
     loss: f64,
     fixes: BTreeMap<String, Fix>,
+    observations: BTreeMap<String, Observation>,
+}
+
+#[derive(Default)]
+struct Observation {
+    observed: usize,
+    unmeasured: usize,
+    example: Option<Value>,
+}
+
+impl Observation {
+    fn record(&mut self, row: &Value) {
+        let status = s(row, "status");
+        let measured = status != "not-measured";
+        self.observed += usize::from(measured);
+        self.unmeasured += usize::from(!measured);
+        // Keep one representative observation per rule, preferring collected evidence.
+        let priority = |status| (status == "not-measured", severity(status));
+        if self
+            .example
+            .as_ref()
+            .is_none_or(|example| priority(status) < priority(s(example, "status")))
+        {
+            self.example = Some(json!({
+                "ruleId":row["ruleId"],"status":status,"message":row["message"],"pageUrl":row["details"]["pageUrl"],
+                "details":evidence_lines(&row["details"]),
+            }));
+        }
+    }
 }
 
 #[derive(Default)]
@@ -104,6 +136,21 @@ impl ReportSummary {
         let category = &mut self.categories[category_index];
         let advisory = row["advisory"] == true;
         category.has_non_advisory |= !advisory;
+        let rule = s(row, "ruleId");
+        if advisory
+            && matches!(rule.split_once('-'), Some(("eeat" | "geo", _)))
+            && row["score"].is_null()
+        {
+            if let Some(observation) = category.observations.get_mut(rule) {
+                observation.record(row);
+            } else {
+                category
+                    .observations
+                    .entry(rule.to_owned())
+                    .or_default()
+                    .record(row);
+            }
+        }
         if advisory || row["status"] == "not-measured" || row["weight"] == 0 {
             return;
         }
@@ -119,7 +166,6 @@ impl ReportSummary {
         if row["overridden"]["priority"] == "ignore" {
             return;
         }
-        let rule = s(row, "ruleId");
         let fix = match category.fixes.get_mut(rule) {
             Some(fix) => fix,
             None => category.fixes.entry(rule.to_owned()).or_default(),
@@ -149,12 +195,12 @@ impl ReportSummary {
 
     pub(crate) fn finish(self, result: &Value, row_count: impl Fn(usize) -> usize) -> Value {
         let categories = array(result, "categoryResults");
-        let scoring_version = n(&result["run"], "scoringVersion");
+        let scoring_version = scoring_version(result).unwrap_or(0);
         let weights = categories
             .iter()
             .enumerate()
             .filter(|&(index, category)| {
-                if scoring_version >= crate::engine::SCORING_VERSION {
+                if scoring_version >= crate::engine::PRIOR_SCORING_VERSION {
                     return crate::engine::category_has_scored_results(category);
                 }
                 (row_count(index) == 0 && scoring_version < crate::engine::ADVISORY_SCORING_VERSION)
@@ -163,14 +209,29 @@ impl ReportSummary {
                         .get(index)
                         .is_some_and(|c| c.has_non_advisory)
             })
-            .map(|(_, category)| category_weight(s(category, "categoryId")))
+            .map(|(_, category)| {
+                recorded_category_weight(s(category, "categoryId"), scoring_version)
+            })
             .sum::<f64>();
         let mut queue = Vec::new();
         let mut losses = Vec::new();
+        let mut evidence = Vec::new();
         for (category, summary) in categories.iter().zip(self.categories) {
             let id = s(category, "categoryId");
+            if is_evidence_only_category(result, category) {
+                evidence.extend(summary.observations.into_iter().filter_map(
+                    |(rule, observation)| {
+                        let mut row = observation.example?;
+                        row["categoryId"] = json!(id);
+                        row["ruleName"] = json!(super::rule_metadata(&rule, "name"));
+                        row["observedCount"] = json!(observation.observed);
+                        row["notMeasuredCount"] = json!(observation.unmeasured);
+                        Some(row)
+                    },
+                ));
+            }
             let scale = if summary.weight > 0. && weights > 0. {
-                category_weight(id) / weights / summary.weight
+                recorded_category_weight(id, scoring_version) / weights / summary.weight
             } else {
                 0.
             };
@@ -205,20 +266,37 @@ impl ReportSummary {
                 .unwrap_or(0.)
                 .total_cmp(&a["estimatedPoints"].as_f64().unwrap_or(0.))
         });
-        let focus: Vec<_> = ["eeat", "geo"].into_iter().map(|id| {
-            let selected = categories.iter().enumerate().find(|(_, c)| s(c, "categoryId") == id);
-            json!({"categoryId":id,"name":category_name(id),
-                "score":selected.map(|(_, c)| c).filter(|c| n(c,"passCount")+n(c,"warnCount")+n(c,"failCount")>0).map(|c| n(c,"score")),
+        let focus: Vec<_> = ["eeat", "geo"]
+            .into_iter()
+            .map(|id| {
+                let selected = categories
+                    .iter()
+                    .enumerate()
+                    .find(|(_, c)| s(c, "categoryId") == id);
+                json!({"categoryId":id,"name":category_name(id),
+                "score":selected.and_then(|(_, c)| scored_focus(c)),
                 "state":match selected {
-                    Some((_, c)) if n(c,"passCount")+n(c,"warnCount")+n(c,"failCount")>0 => "measured",
+                    Some((_, c)) if is_evidence_only_category(result, c) => "evidence-only",
+                    Some((_, c)) if scored_focus(c).is_some() => "measured",
                     Some((index, _)) if row_count(index) > 0 => "not-measured",
                     _ => "not-selected",
                 }})
-        }).collect();
-        json!({"focusAreas":focus,
+            })
+            .collect();
+        let mut summary = json!({"focusAreas":focus,
             "fixQueue":queue.into_iter().map(|(_,_,_,row)|row).collect::<Vec<_>>(),
-            "lostPointsByCategory":losses,"scoreCapped":result["scoreCap"].is_object()})
+            "lostPointsByCategory":losses,"scoreCapped":result["scoreCap"].is_object()});
+        if !evidence.is_empty() {
+            summary["focusEvidence"] = json!(evidence);
+        }
+        summary
     }
+}
+
+fn scored_focus(category: &Value) -> Option<u64> {
+    (n(category, "passCount") + n(category, "warnCount") + n(category, "failCount") > 0)
+        .then(|| category["score"].as_u64())
+        .flatten()
 }
 
 fn round(points: f64) -> f64 {
@@ -349,7 +427,8 @@ pub(super) fn sections(result: &Value, limit: usize) -> Vec<(&'static str, Vec<S
         .iter()
         .map(|area| {
             let state = match s(area, "state") {
-                "measured" => format!("{}/100", n(area, "score")),
+                "measured" => format!("{}/100 (legacy model)", n(area, "score")),
+                "evidence-only" => "Evidence only".into(),
                 "not-measured" => "Not measured".into(),
                 _ => "Not selected".into(),
             };
@@ -397,22 +476,24 @@ pub(super) fn sections(result: &Value, limit: usize) -> Vec<(&'static str, Vec<S
     if !aeo.is_empty() {
         result_sections.push(("Local answer check (AEO)", aeo));
     }
-    result_sections.extend([
-        ("Fix queue", queue),
-        (
-            "Estimated points lost by category",
-            array(summary, "lostPointsByCategory")
-                .iter()
-                .map(|row| {
-                    format!(
-                        "{} · {} points",
-                        s(row, "categoryName"),
-                        row["estimatedPoints"]
-                    )
-                })
-                .collect(),
-        ),
-    ]);
+    if !result["overallScore"].is_null() || super::score_label(result) != "Evidence only" {
+        result_sections.extend([
+            ("Fix queue", queue),
+            (
+                "Estimated points lost by category",
+                array(summary, "lostPointsByCategory")
+                    .iter()
+                    .map(|row| {
+                        format!(
+                            "{} · {} points",
+                            s(row, "categoryName"),
+                            row["estimatedPoints"]
+                        )
+                    })
+                    .collect(),
+            ),
+        ]);
+    }
     result_sections
 }
 
@@ -474,6 +555,29 @@ pub(super) fn evidence_lines(details: &Value) -> Vec<String> {
 
 pub(super) fn focus_evidence(result: &Value, limit: usize) -> Vec<String> {
     let mut evidence = Vec::new();
+    if let Some(rows) = result["reportSummary"]["focusEvidence"].as_array() {
+        for row in rows.iter().take(limit) {
+            let status = s(row, "status");
+            let label = if status == "not-measured" {
+                "Not measured".to_owned()
+            } else {
+                format!("{status} (advisory)")
+            };
+            evidence.push(format!(
+                "{} · {} · {}",
+                s(row, "ruleId"),
+                label,
+                s(row, "message"),
+            ));
+            evidence.extend(
+                array(row, "details")
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_owned),
+            );
+        }
+        return evidence;
+    }
     let mut shown = 0;
     for category in array(result, "categoryResults") {
         if !matches!(s(category, "categoryId"), "eeat" | "geo") {

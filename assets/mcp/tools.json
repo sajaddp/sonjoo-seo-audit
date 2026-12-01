@@ -677,6 +677,9 @@
                 ]
               },
               "details": {},
+              "reason": {
+                "type": "string"
+              },
               "advisory": {
                 "type": "boolean"
               },

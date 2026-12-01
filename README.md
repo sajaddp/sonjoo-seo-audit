@@ -83,7 +83,7 @@ These exports are a saved Sonjoo 0.1.0 crawl of a synthetic four-page site on lo
 - **Crawlability and indexability.** Inspect HTTP statuses, redirects, sitemaps, `robots.txt`, `noindex`, and canonicals.
 - **On-page SEO and internal links.** Check titles, descriptions, headings, structured data, and broken links. Trace broken URLs to their source pages and review orphan-page candidates within the crawl's coverage.
 - **Accessibility and page experience.** Inspect available page evidence. Install Chromium to add rendered-page checks and lab performance measurements.
-- **Observable AI search signals.** Inspect crawler access by provider and purpose, page-level E-E-A-T signals, and local answer passage matching (AEO). Verify actual indexing, rankings, and AI citations separately.
+- **Observable trust and AI search evidence.** Inspect crawler access by provider and purpose, page-level E-E-A-T observations, and local answer passage matching (AEO). E-E-A-T and GEO findings are advisory in scoring model 9. Verify actual indexing, rankings, and citations through provider data.
 
 Browse [Sonjoo features](https://sajaddehshiri.ir/sonjoo-seo-audit/features/) for supported workflows and their prerequisites. The [audit rule catalog](https://sajaddehshiri.ir/sonjoo-seo-audit/features/rules/) describes 398 rules across 20 categories. Run `sonjoo explain --list` to check the installed version's catalog. Read [findings and coverage](https://sajaddehshiri.ir/sonjoo-seo-audit/guides/reports-and-coverage/) to see why a rule was unmeasured, and see [rule validation](https://sajaddehshiri.ir/sonjoo-seo-audit/contribute/rule-validation/) and the [crawl benchmark](https://sajaddehshiri.ir/sonjoo-seo-audit/contribute/crawl-benchmark/) for reproducible evidence.
 

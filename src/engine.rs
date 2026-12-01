@@ -26,7 +26,13 @@ pub(crate) fn readable_key(key: &str) -> String {
 }
 
 pub(crate) const ADVISORY_SCORING_VERSION: u64 = 7;
-pub(crate) const SCORING_VERSION: u64 = 8;
+pub(crate) const PRIOR_SCORING_VERSION: u64 = 8;
+pub(crate) const EVIDENCE_SCORING_VERSION: u64 = 9;
+pub(crate) const SCORING_VERSION: u64 = EVIDENCE_SCORING_VERSION;
+
+pub(crate) fn is_evidence_category(id: &str) -> bool {
+    matches!(id, "eeat" | "geo")
+}
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -319,12 +325,16 @@ impl CategoryScore {
 
     fn record(&mut self, row: &Value) {
         let status = row["status"].as_str().unwrap_or("not-measured");
-        if status == "not-measured" || row["weight"] == 0 {
+        if status == "not-measured" {
             self.not_measured += 1;
             return;
         }
         if row["advisory"] == true {
             self.advisory += 1;
+            return;
+        }
+        if row["weight"] == 0 {
+            self.not_measured += 1;
             return;
         }
         let row_weight = row["weight"].as_f64().unwrap_or(1.);
@@ -358,8 +368,9 @@ impl CategoryScore {
     }
 
     fn into_report(self, id: &str, results: Option<Vec<Value>>) -> Value {
+        let score = (!is_evidence_category(id)).then(|| self.score());
         let mut report = json!({
-            "categoryId": id, "score": self.score(), "passCount": self.passed,
+            "categoryId": id, "score": score, "passCount": self.passed,
             "warnCount": self.warned, "failCount": self.failed, "notMeasuredCount": self.not_measured,
         });
         if let Some(results) = results {
@@ -767,12 +778,26 @@ mod tests {
                 .len(),
             398
         );
+        let evidence_rules = rs
+            .iter()
+            .filter(|row| row["category"].as_str().is_some_and(is_evidence_category))
+            .collect::<Vec<_>>();
+        assert_eq!(evidence_rules.len(), 29);
+        assert!(evidence_rules
+            .iter()
+            .all(|row| row["weight"] == 0 && row["advisory"] == true));
+        let categories = categories();
+        let (evidence, scored): (Vec<_>, Vec<_>) = categories
+            .iter()
+            .partition(|row| row["id"].as_str().is_some_and(is_evidence_category));
+        assert_eq!(evidence.len(), 2);
+        assert!(evidence.iter().all(|row| row["weight"] == 0));
         assert_eq!(
-            categories()
+            scored
                 .iter()
-                .map(|c| c["weight"].as_u64().unwrap())
+                .map(|row| row["weight"].as_u64().unwrap())
                 .sum::<u64>(),
-            100
+            95
         );
     }
     #[test]
@@ -789,6 +814,68 @@ mod tests {
         assert_eq!(r["score"], 25);
         assert_eq!(r["notMeasuredCount"], 1);
         assert_eq!(r["advisoryCount"], 1);
+    }
+
+    #[test]
+    fn evidence_categories_preserve_findings_without_changing_scores() {
+        let url = "https://example.com/";
+        let html = format!(
+            "<title>Field notes</title><main><h1>Field notes</h1><p>{}</p></main>",
+            "The field journal follows the seasonal growth of seedlings. ".repeat(80)
+        );
+        for crawl in [false, true] {
+            let run = |categories| {
+                let opts = AuditOptions {
+                    url: url.into(),
+                    crawl,
+                    categories,
+                    ..Default::default()
+                };
+                let mut config = crate::config::default_config();
+                config["external_links"]["enabled"] = json!(false);
+                config["rules"]["enable"] = json!([
+                    "content-word-count",
+                    "eeat-affiliate-disclosure",
+                    "eeat-author-byline",
+                    "eeat-trust-signals",
+                    "eeat-ymyl-detection",
+                    "geo-content-structure",
+                    "geo-semantic-html",
+                ]);
+                let collected = Collected {
+                    pages: vec![Context::from_html(url, &html)],
+                    attempted: 1,
+                    page_records: if crawl {
+                        vec![json!({"url":url,"depth":0,"statusCode":200})]
+                    } else {
+                        Vec::new()
+                    },
+                    ..Default::default()
+                };
+                analyze_contexts_configured(&opts, &config, collected, Arc::default(), |_| {})
+                    .unwrap()
+            };
+            let scored = run(vec!["content".into()]);
+            let with_evidence = run(vec!["content".into(), "eeat".into(), "geo".into()]);
+            assert!(scored["overallScore"].is_number());
+            assert_eq!(with_evidence["overallScore"], scored["overallScore"]);
+            let evidence = run(vec!["eeat".into(), "geo".into()]);
+            assert_eq!(evidence["run"]["scoringVersion"], 9);
+            assert_eq!(evidence["overallScore"], Value::Null);
+            assert_eq!(evidence["ruleCoverage"]["measuredResults"], 0);
+            for category in evidence["categoryResults"].as_array().unwrap() {
+                assert_eq!(category["score"], Value::Null);
+                assert_eq!(category["passCount"], 0);
+                assert_eq!(category["warnCount"], 0);
+                assert_eq!(category["failCount"], 0);
+                assert_eq!(category["advisoryCount"], 2);
+                for row in category["results"].as_array().unwrap() {
+                    assert_eq!(row["advisory"], true);
+                    assert_eq!(row["weight"], 0);
+                    assert_eq!(row["score"], Value::Null);
+                }
+            }
+        }
     }
     #[test]
     fn robots_specific_allow() {

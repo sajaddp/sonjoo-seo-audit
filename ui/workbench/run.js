@@ -779,12 +779,15 @@ export function renderActivity(main, { url }) {
     checks.hidden = !recent.length;
     if (recent.length && snapshot !== latestChecks) {
       latestChecks = snapshot;
-      const outcomes = { fail: 'Failed', warn: 'Warning', pass: 'Passed', 'not-measured': 'Not measured' };
-      checksContent.replaceChildren(table(['Check', 'Outcome', 'Observation'], recent.map((record) => [
-        record.ruleName ?? record.ruleId,
-        el('span', { class: 'pill activity-check-status', 'data-outcome': record.status }, outcomes[record.status] ?? record.status),
-        record.message ?? '—',
-      ]), { label: 'Recent rule results' }));
+      const outcomes = { fail: 'Failed', warn: 'Warning', pass: 'Passed', 'not-measured': 'Not measured', advisory: 'Advisory' };
+      checksContent.replaceChildren(table(['Check', 'Outcome', 'Observation'], recent.map((record) => {
+        const status = record.advisory && record.status !== 'not-measured' ? 'advisory' : record.status;
+        return [
+          record.ruleName ?? record.ruleId,
+          el('span', { class: 'pill activity-check-status', 'data-outcome': status }, outcomes[status] ?? status),
+          record.message ?? '—',
+        ];
+      }), { label: 'Recent rule results' }));
     }
   }
 

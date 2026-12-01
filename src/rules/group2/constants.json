@@ -1372,12 +1372,14 @@
         "Google-Extended",
         "DuckAssistBot",
         "MistralAI-User",
-        "Amazonbot",
+        "Amzn-SearchBot",
+        "Amzn-User",
         "Applebot",
         "YouBot"
       ],
       "training": [
         "GPTBot",
+        "Amazonbot",
         "Google-CloudVertexBot",
         "Applebot-Extended",
         "meta-externalagent",

@@ -3,26 +3,28 @@ title: E-E-A-T, AI search signals, and custom extraction
 description: Inspect observable trust and AI crawler signals, test an answer passage locally, and configure custom searches and page extraction.
 ---
 
-Sonjoo can inspect visible trust evidence and crawler-facing signals, match a visitor question against a page, and run project-specific searches or extraction. Each capability reports the evidence it observed during the audit.
+Sonjoo can inspect visible trust evidence and crawler-facing signals, match a visitor question against a page, and run project-specific searches or extraction. Each capability reports the evidence it observed during the audit. Scoring model 9 reports E-E-A-T and GEO as advisory evidence. Those observations carry no points and remain available by rule ID and URL.
 
 ## E-E-A-T and trust evidence
 
-The [E-E-A-T category](../rules/eeat/) looks for evidence related to experience, expertise, authoritativeness, and trustworthiness. Examples include author bylines and credentials, citations, dates, editorial policies, disclosures, About and Contact links, physical addresses, and business contact consistency. Some checks look for signals on sensitive topics or use crawl context to compare a business's visible name, address, and phone.
+The E-E-A-T Evidence category looks for bylines, credential text, citations, dates, editorial policies, disclosures, About and Contact links, physical addresses, and business contact consistency. The YMYL rule uses English keyword matches to flag possible sensitive topics for editorial review. A crawl can also compare recorded business names, addresses, and phone numbers. [E-E-A-T rule catalog](../rules/eeat/) · [Google's E-E-A-T and YMYL guidance](https://developers.google.com/search/docs/fundamentals/creating-helpful-content#eat)
 
 Select `--categories eeat` in a CLI audit to isolate these findings, or use the dashboard's category findings after a normal audit. Review the excerpts and links before drawing editorial conclusions. A byline, citation, or structured address is an observable signal. It does not verify credentials, fact-check content, or report a search engine's assessment. See [author expertise](../rules/eeat/#eeat-author-expertise), [citations](../rules/eeat/#eeat-citations), and [name, address, and phone consistency](../rules/eeat/#eeat-nap-consistency).
 
 ## Observable AI search signals
 
-The [AI Search Readiness category](../rules/geo/) inspects public website signals that can affect how some automated systems discover or read content. Run `sonjoo audit 'https://example.com/' --categories geo --no-save --format json`, or inspect the category in a dashboard report.
+AI Search Evidence (GEO) records public directives, markup and optional representations. Run `sonjoo audit 'https://example.com/' --categories geo --no-save --format json`, or inspect the category in a dashboard report. [GEO rule catalog](../rules/geo/)
 
 | Capability | Evidence Sonjoo checks | Rule examples |
 | --- | --- | --- |
 | Crawler directives | Evaluates the fetched `robots.txt` for the audited URL and distinguishes known search, training, and user-request purposes. Also checks selected content-use directives and meta or response signals. | [AI bot access](../rules/geo/#geo-ai-bot-access), [Content-Signal](../rules/geo/#geo-content-signals), [no-AI signals](../rules/geo/#geo-noai-signals) |
-| Content structure and consistency | Looks for semantic HTML and text structure and compares supported structured-data claims with visible content. | [Semantic HTML](../rules/geo/#geo-semantic-html), [structured data drift](../rules/geo/#geo-schema-drift) |
-| Machine-readable discovery | Checks for `llms.txt` as an advisory signal, `AGENTS.md`, selected well-known agent manifests, and Markdown content negotiation or a neighboring Markdown file. | [llms.txt](../rules/geo/#geo-llms-txt), [AGENTS.md](../rules/geo/#geo-agents-md), [agent manifests](../rules/geo/#geo-well-known), [Markdown page](../rules/geo/#geo-markdown-page) |
+| Content structure and consistency | Inventories semantic elements, headings, paragraphs, lists and tables. Compares selected structured-data claims with visible content. | [Semantic HTML](../rules/geo/#geo-semantic-html), [structured data drift](../rules/geo/#geo-schema-drift) |
+| Optional representations and discovery | Probes for `llms.txt`, `AGENTS.md`, selected well-known endpoints, and Markdown content negotiation or a neighboring Markdown file. | [llms.txt](../rules/geo/#geo-llms-txt), [AGENTS.md](../rules/geo/#geo-agents-md), [agent manifests](../rules/geo/#geo-well-known), [Markdown page](../rules/geo/#geo-markdown-page) |
 | Rights and payment signals | Looks for an advertised RSL license or payment terms on an observed HTTP 402 pay-for-crawl response. | [RSL license](../rules/geo/#geo-rsl-license), [pay-per-crawl signals](../rules/geo/#geo-pay-per-crawl) |
 
-These checks read directives and probe for files or responses. They do not impersonate the listed crawlers, verify policy enforcement, transact payments, or measure actual inclusion or citations. The HTTP 402 check depends on response evidence available to rule evaluation. A failed entry URL can end the audit before that rule runs. Discovery file formats vary across services. Google does not require special AI files or markup for its AI Search features. See [Google's AI Search guidance](https://developers.google.com/search/docs/appearance/ai-features) and [OpenAI crawler purposes](https://developers.openai.com/api/docs/bots).
+Review crawler findings by provider and purpose. A robots decision describes the recorded policy for that crawler and URL. Search, training, and user-initiated access have different purposes. Optional files and protocols apply where a site publishes them or intends to support them. The HTTP 402 check needs a recorded challenge. A failed entry URL can end the audit before that rule runs. [OpenAI crawler purposes](https://developers.openai.com/api/docs/bots) · [Robots Exclusion Protocol](https://www.rfc-editor.org/rfc/rfc9309.html) · [HTTP 402](https://www.rfc-editor.org/rfc/rfc9110.html#section-15.5.3)
+
+Google documents index and snippet eligibility for its AI Search features and uses the same SEO fundamentals as Search. Use provider reports to verify actual indexing, AI visibility, or citations. [Google's guide to optimizing for generative AI in Search](https://developers.google.com/search/docs/fundamentals/ai-optimization-guide) · [Google's generative AI performance reports](https://developers.google.com/search/blog/2026/06/gen-ai-performance-reports) · [Bing AI Performance](https://www.bing.com/webmasters/help/ai-performance-9f8e7d6c)
 
 ## Local answer passage check
 

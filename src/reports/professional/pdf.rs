@@ -385,8 +385,13 @@ fn write_report(out: &mut impl Write, metadata: &Value) -> Result<()> {
     metric(
         out,
         "Audit score",
-        score.as_deref().unwrap_or("Unavailable"),
+        score
+            .as_deref()
+            .unwrap_or_else(|| super::super::score_label(metadata)),
     )?;
+    if let Some(version) = metadata["scoringVersion"].as_u64() {
+        metric(out, "Scoring model", &version.to_string())?;
+    }
     if let Some(measured) = metadata["coverage"]["measured"].as_u64() {
         metric(out, "Pages measured", &measured.to_string())?;
     } else {
@@ -465,10 +470,14 @@ fn write_report(out: &mut impl Write, metadata: &Value) -> Result<()> {
                 .unwrap_or_else(|| category_name(id));
             let counts = ["passCount", "failCount", "warnCount"].map(|key| category[key].as_u64());
             let assessed = counts.iter().flatten().any(|&count| count > 0);
-            let score = match (category["score"].as_u64(), assessed) {
-                (Some(value), true) => format!("{value}/100"),
-                (_, false) if counts == [Some(0); 3] => "Not measured".to_owned(),
-                _ => "Unavailable".to_owned(),
+            let score = if crate::engine::is_evidence_category(id) {
+                super::super::category_score_label(metadata, category)
+            } else {
+                match (category["score"].as_u64(), assessed) {
+                    (Some(value), true) => format!("{value}/100"),
+                    (_, false) if counts == [Some(0); 3] => "Not measured".to_owned(),
+                    _ => "Unavailable".to_owned(),
+                }
             };
             write!(
                 out,
@@ -481,6 +490,21 @@ fn write_report(out: &mut impl Write, metadata: &Value) -> Result<()> {
             )?;
         }
         write!(out, "</tbody></table></section>")?;
+    }
+    let evidence = array(&metadata["reportSummary"], "focusEvidence");
+    if !evidence.is_empty() {
+        write!(out, "<section><h2>E-E-A-T and GEO evidence</h2><p>Advisory checks with one example per rule.</p>")?;
+        for row in evidence {
+            write!(
+                out,
+                "<article class=\"finding\"><h3><bdi>{}</bdi></h3><p class=\"finding-meta\">{} · {} observations · {} not measured</p>",
+                xml(s(row, "ruleName")), xml(s(row, "status")), row["observedCount"], row["notMeasuredCount"]
+            )?;
+            text_paragraph(out, "Example observation", s(row, "message"))?;
+            text_paragraph(out, "Example URL", s(row, "pageUrl"))?;
+            write!(out, "</article>")?;
+        }
+        write!(out, "</section>")?;
     }
     Ok(())
 }

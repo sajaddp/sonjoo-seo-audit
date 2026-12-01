@@ -9,7 +9,8 @@
       "prerequisites": "HTML source was collected.",
       "kinds": [
         "objective",
-        "heuristic"
+        "heuristic",
+        "advisory"
       ],
       "sources": [
         {
@@ -45,14 +46,11 @@
         }
       },
       "policy": "Sonjoo recommends identifiable about pages; link detection does not verify the page identity or contents.",
-      "binary_defect_statuses": [
-        "warn"
-      ],
       "review": {
-        "content_digest": "49171d29e9c3b2f59b89940e65619a149775df0ea56cfbcaa9ed048a6fca1222",
-        "reviewer": "Independent images, links and security implementation agent",
-        "date": "2026-11-26",
-        "note": "Search Central's Who guidance supports attribution discoverability. Relative and same-origin absolute destinations establish the intended behavior and a rival off-site About link is a separate negative control.",
+        "content_digest": "e6e6efbb18746924dc6034edf9b4fe659768ca1fcab4787659db57c51e8f35f8",
+        "reviewer": "Independent E-E-A-T and GEO audit agent",
+        "date": "2026-12-01",
+        "note": "Same-origin and external link controls preserve attribution discoverability evidence. Absence and presence are advisory.",
         "case_ids": [
           "eeat-about-page.absolute-in-body",
           "eeat-about-page.no-about",
@@ -63,13 +61,14 @@
     },
     {
       "rule_id": "eeat-affiliate-disclosure",
-      "behavior": "Look for possible commercial affiliate markers and disclosure language in the audited page; a heuristic alert prompts review where disclosure isn't observed.",
+      "behavior": "Record possible commercial markers and disclosure language.",
       "page_types": "Pages served as HTML.",
       "prerequisites": "HTML source was collected.",
       "kinds": [
         "objective",
         "heuristic",
-        "conditional"
+        "conditional",
+        "advisory"
       ],
       "sources": [
         {
@@ -99,22 +98,19 @@
         },
         "not-applicable": {
           "outcomes": [
-            "pass"
+            "not-measured"
           ]
         },
         "unavailable": {
           "exemption": "The required source is provided directly in each offline fixture; source-fetch failure does not produce a page on this execution path."
         }
       },
-      "policy": "Recognizable link parameters, network domains and sponsored markup are possible affiliate signals. A declared potential commission is a detectable indicator, not proof of compliance or commercial relationships.",
-      "binary_defect_statuses": [
-        "warn"
-      ],
+      "policy": "Publisher markup and language are heuristic indicators of a possible material connection. An ordinary reference without either signal is outside the check. Review the actual relationship and disclosure in context.",
       "review": {
-        "content_digest": "b86b5ac94990db5bd63013622514d9313ea50ee8065aeb0775b3d5227c962ca2",
-        "reviewer": "Independent images, links and security implementation agent",
-        "date": "2026-11-26",
-        "note": "FTC material-connection disclosure guidance supplies the observation basis. The examples isolate a visible commission disclosure from the same independently labeled affiliate URL marker, avoiding legal conclusions.",
+        "content_digest": "4c88d589234bfa91aa7f4e9233dbbeb4e092391fd785e9d3e9775afa64bcb7b3",
+        "reviewer": "Independent E-E-A-T and GEO audit agent",
+        "date": "2026-12-01",
+        "note": "A clean reference is inapplicable. Candidate commercial markers and disclosed or undisclosed wording remain covered without a legal compliance judgment.",
         "case_ids": [
           "eeat-affiliate-disclosure.ordinary-reference",
           "eeat-affiliate-disclosure.undisclosed-marker",
@@ -130,7 +126,8 @@
       "kinds": [
         "objective",
         "heuristic",
-        "conditional"
+        "conditional",
+        "advisory"
       ],
       "sources": [
         {
@@ -168,14 +165,11 @@
         }
       },
       "policy": "Sonjoo warns if articles and guides have no observable byline; the signal does not verify authorship.",
-      "binary_defect_statuses": [
-        "warn"
-      ],
       "review": {
-        "content_digest": "5b3d269df204992b381fe966ff78f60e3d2210dfc137d6e0ae6471e9253d9212",
-        "reviewer": "Independent images, links and security implementation agent",
-        "date": "2026-11-26",
-        "note": "Search Central recommends bylines when readers expect attribution. The markup and Unicode byline supply actual author evidence, with missing and irrelevant-page controls.",
+        "content_digest": "ce02537fa287911952a8b5fc30a4ee2b90bd1ba3575a9f054560eaf3e0cccef1",
+        "reviewer": "Independent E-E-A-T and GEO audit agent",
+        "date": "2026-12-01",
+        "note": "Visible or declared attribution and page type remain testable. Unrelated pages remain inapplicable.",
         "case_ids": [
           "eeat-author-byline.no-article",
           "eeat-author-byline.no-byline",
@@ -191,7 +185,8 @@
       "kinds": [
         "objective",
         "heuristic",
-        "conditional"
+        "conditional",
+        "advisory"
       ],
       "sources": [
         {
@@ -236,10 +231,10 @@
       },
       "policy": "A credential string or declared professional role can support the observable signal. Verified expertise requires external/manual review and cannot be inferred from page metadata.",
       "review": {
-        "content_digest": "6d4eefd371111326912349f00744f09a3ee68459228320b7ebc932d72439b88d",
-        "reviewer": "Independent images, links and security implementation agent",
-        "date": "2026-11-26",
-        "note": "The Google Who and E-E-A-T guidance supports collecting authored credentials as signals. A Schema.org job title supplies positive evidence; an author name alone is correctly routed to manual review.",
+        "content_digest": "9108bc2be4d49404c616f07542574fb0461160d71b0985c9bd9d3b2915ed1725",
+        "reviewer": "Independent E-E-A-T and GEO audit agent",
+        "date": "2026-12-01",
+        "note": "Credentials and roles are recorded claims. Byline and unrelated page controls exercise manual review and applicability.",
         "case_ids": [
           "eeat-author-expertise.declared-job-title",
           "eeat-author-expertise.outside-editorial",
@@ -255,7 +250,8 @@
       "kinds": [
         "objective",
         "heuristic",
-        "conditional"
+        "conditional",
+        "advisory"
       ],
       "sources": [
         {
@@ -294,10 +290,10 @@
       },
       "policy": "Sonjoo recognizes configured domain classes such as education and government. Link/domain presence does not establish whether claims are substantiated.",
       "review": {
-        "content_digest": "27f06687ab5e14997f8fb8634fb99b51daf98cb56c7bb289bb9698577463d0b0",
-        "reviewer": "Independent images, links and security implementation agent",
-        "date": "2026-11-26",
-        "note": "The isolated government citation and a navigation-only link support the editorial-body boundary. Missing qualifying citations preserve explicit manual-review uncertainty.",
+        "content_digest": "0e89e0887aa9ad410a667309285f9bd7948248cb3b9c569e397466faa65880e5",
+        "reviewer": "Independent E-E-A-T and GEO audit agent",
+        "date": "2026-12-01",
+        "note": "The fixtures preserve candidate destinations, negative controls and manual review. Destination classes have no source-quality score.",
         "case_ids": [
           "eeat-citations.government-reference",
           "eeat-citations.nav-is-not-a-source",
@@ -308,12 +304,13 @@
     },
     {
       "rule_id": "eeat-contact-page",
-      "behavior": "Identify discoverable contact navigation or the presence of multiple basic local contact methods.",
+      "behavior": "Record recognizable contact navigation and detected contact methods.",
       "page_types": "Pages served as HTML.",
       "prerequisites": "HTML source was collected.",
       "kinds": [
         "objective",
-        "heuristic"
+        "heuristic",
+        "advisory"
       ],
       "sources": [
         {
@@ -351,15 +348,12 @@
           "exemption": "The required source is provided directly in each offline fixture; source-fetch failure does not produce a page on this execution path."
         }
       },
-      "policy": "Sonjoo passes a recognizable contact link or two or more contact methods, and warns when zero or one method is present without contact navigation. It does not verify response or accuracy.",
-      "binary_defect_statuses": [
-        "warn"
-      ],
+      "policy": "A link or any detected method is reported as evidence. Missing evidence is a prompt to review how appropriate contact information could be made discoverable, considering page and site purpose.",
       "review": {
-        "content_digest": "ec54450ab52e995af8c82e88e2d82858b50ce44a3ae6dcd8a3c534f7a7c07884",
-        "reviewer": "Independent images, links and security implementation agent",
-        "date": "2026-11-26",
-        "note": "The Sonjoo policy is discoverability of authored methods. The dedicated Contact route and zero-to-two contact-method threshold fixtures do not claim that contact details are verified.",
+        "content_digest": "af32e88634e354963bdd619b073d9d2f07396426698246231b871ef002b1a308",
+        "reviewer": "Independent E-E-A-T and GEO audit agent",
+        "date": "2026-12-01",
+        "note": "Contact navigation and zero, one and several methods are observed without a numeric quality threshold.",
         "case_ids": [
           "eeat-contact-page.methods-0",
           "eeat-contact-page.methods-1",
@@ -377,7 +371,8 @@
       "kinds": [
         "objective",
         "heuristic",
-        "conditional"
+        "conditional",
+        "advisory"
       ],
       "sources": [
         {
@@ -415,14 +410,11 @@
         }
       },
       "policy": "Sonjoo warns when measured editorial content has modification metadata only or no publication indicator. This rule reports presence and date-agreement checks consistency.",
-      "binary_defect_statuses": [
-        "warn"
-      ],
       "review": {
-        "content_digest": "f5fbaa721cd6dc8d99eb6f6201e2fe7e6c8ad68f40f65ef491927c8b78df6757",
-        "reviewer": "Independent images, links and security implementation agent",
-        "date": "2026-11-26",
-        "note": "Google's byline guidance distinguishes visible article dates from unrelated timing metadata. The fixture asserts a leap-day publication marker and uses HTTP Last-Modified and footer metadata as negative controls.",
+        "content_digest": "b05d8282c7bab708efad051893a6a31987999f4abcea072b106203a02f8f6119",
+        "reviewer": "Independent E-E-A-T and GEO audit agent",
+        "date": "2026-12-01",
+        "note": "Article publication evidence remains distinct from modification timestamps and unrelated chrome.",
         "case_ids": [
           "eeat-content-dates.authored-time",
           "eeat-content-dates.cache-modified-only",
@@ -433,13 +425,14 @@
     },
     {
       "rule_id": "eeat-disclaimers",
-      "behavior": "Report observable disclaimer language where topic keyword proxies classify a page as sensitive; accept generic disclosures as a preliminary signal.",
+      "behavior": "Record disclaimer language on pages with sensitive-topic keyword matches.",
       "page_types": "Pages served as HTML.",
       "prerequisites": "HTML source was collected.",
       "kinds": [
         "objective",
         "heuristic",
-        "conditional"
+        "conditional",
+        "advisory"
       ],
       "sources": [
         {
@@ -469,22 +462,19 @@
         },
         "not-applicable": {
           "outcomes": [
-            "pass"
+            "not-measured"
           ]
         },
         "unavailable": {
           "exemption": "The required source is provided directly in each offline fixture; source-fetch failure does not produce a page on this execution path."
         }
       },
-      "policy": "Sonjoo uses the same topic thresholds as eeat-ymyl-detection and warns when a sensitive topic has no detectable disclaimer; topical keywords and disclaimer wording do not establish actual risk or legal/medical sufficiency.",
-      "binary_defect_statuses": [
-        "warn"
-      ],
+      "policy": "Keyword matches prompt editorial review. A disclaimer or its absence does not establish adequacy or a legal requirement. An unrelated page is outside the topic check.",
       "review": {
-        "content_digest": "a142347f664d65c22567df65647642330bb86d3c49e3534d539e545e2d9dfa3b",
-        "reviewer": "Independent images, links and security implementation agent",
-        "date": "2026-11-26",
-        "note": "The category-specific and generic disclaimer controls are separate from topic classification. Omission on a sensitive example and a non-sensitive page exercise the scoped local recommendation without legal or medical sufficiency claims.",
+        "content_digest": "19826a6dda285dae6e1dc04e6501345e5b70c3c0174ddbae57cf07164509ba2b",
+        "reviewer": "Independent E-E-A-T and GEO audit agent",
+        "date": "2026-12-01",
+        "note": "Candidate topic matches and actual disclaimer wording remain observable. An unrelated page is inapplicable and the generic phrasing fixture avoids compliance judgments.",
         "case_ids": [
           "eeat-disclaimers.generic-only",
           "eeat-disclaimers.medical-copy",
@@ -495,19 +485,26 @@
     },
     {
       "rule_id": "eeat-editorial-policy",
-      "behavior": "Discover a linked editorial policy or observable reviewing and correction signals on article-oriented pages.",
+      "behavior": "Record linked editorial policy and observable reviewing or correction signals.",
       "page_types": "Pages served as HTML.",
       "prerequisites": "HTML source was collected.",
       "kinds": [
         "objective",
         "heuristic",
-        "conditional"
+        "conditional",
+        "advisory"
       ],
       "sources": [
         {
           "url": "https://developers.google.com/search/docs/fundamentals/creating-helpful-content#who-how-why",
           "section": "Ask Who, How, and Why about your content",
           "reviewed": "2026-11-26",
+          "basis": "recommendation"
+        },
+        {
+          "url": "https://developers.google.com/search/docs/fundamentals/creating-helpful-content#eat",
+          "section": "Get to know E-E-A-T and the quality rater guidelines",
+          "reviewed": "2026-12-01",
           "basis": "recommendation"
         }
       ],
@@ -531,22 +528,19 @@
         },
         "not-applicable": {
           "outcomes": [
-            "pass"
+            "not-measured"
           ]
         },
         "unavailable": {
           "exemption": "The required source is provided directly in each offline fixture; source-fetch failure does not produce a page on this execution path."
         }
       },
-      "policy": "Recommend an editorial policy on content sites. A linked policy or visible proxy is evidence of disclosure, not verification of adherence.",
-      "binary_defect_statuses": [
-        "warn"
-      ],
+      "policy": "A linked policy or visible proxy supplies evidence to review on article-oriented pages. General pages without this context have no applicable policy observation.",
       "review": {
-        "content_digest": "f02dd2595a9fc8f754be833adc23d87357a3266852cbbe616770fb011f881f35",
-        "reviewer": "Independent images, links and security implementation agent",
-        "date": "2026-11-26",
-        "note": "The explicit Sonjoo editorial-signal policy is consistent with Search Central's How guidance. Authored policy navigation, missing signal and outside-scope cases maintain an observable claim.",
+        "content_digest": "150c6d4cf8c6be7a3e00f734339d3fe6a2eddc08d475ab531b70a55a77d1a037",
+        "reviewer": "Independent E-E-A-T and GEO audit agent",
+        "date": "2026-12-01",
+        "note": "Linked policy and absence remain observable on relevant article pages. Unrelated pages without policy evidence are inapplicable.",
         "case_ids": [
           "eeat-editorial-policy.article-no-policy",
           "eeat-editorial-policy.editorial-nav",
@@ -556,13 +550,14 @@
     },
     {
       "rule_id": "eeat-physical-address",
-      "behavior": "Detect geographic business address signals, including structured postal components, and warn when apparent business pages identify no address.",
+      "behavior": "Record possible local business address evidence.",
       "page_types": "Pages served as HTML.",
       "prerequisites": "HTML source was collected.",
       "kinds": [
         "objective",
         "heuristic",
-        "conditional"
+        "conditional",
+        "advisory"
       ],
       "sources": [
         {
@@ -595,28 +590,26 @@
         },
         "not-applicable": {
           "outcomes": [
-            "pass"
+            "not-measured"
           ]
         },
         "unavailable": {
           "exemption": "The required source is provided directly in each offline fixture; source-fetch failure does not produce a page on this execution path."
         }
       },
-      "policy": "Two or more nonempty structured address components can supply local evidence. DOM and map-embed signals are proxies only. No standalone business address recommendation applies to a general page.",
-      "binary_defect_statuses": [
-        "warn"
-      ],
+      "policy": "Two or more populated postal address components are a local recognition heuristic. A map link is recorded separately as a candidate. Absent address evidence is relevant only on pages that declare a recognized local business type.",
       "review": {
-        "content_digest": "a4ea92567e39513c71a81e4ec2678a33ca4831bd92c1988d8103a8cc4962ff35",
-        "reviewer": "Independent images, links and security implementation agent",
-        "date": "2026-11-26",
-        "note": "Google LocalBusiness markup supports a structured postal address as an authored signal. The fixture tests one, two and three separately authored nonempty components, plus absence on commerce and on general pages.",
+        "content_digest": "e4c2f59337b3ecf48bd9bdadaaa26a567f0f18f9ec221e8d0f5f3e062bec91da",
+        "reviewer": "Independent E-E-A-T and GEO audit agent",
+        "date": "2026-12-01",
+        "note": "Structured components retain their recognition boundary. The local-business and generic commerce controls distinguish applicable absence from inapplicability.",
         "case_ids": [
           "eeat-physical-address.address-unpublished",
           "eeat-physical-address.components-1",
           "eeat-physical-address.components-2",
           "eeat-physical-address.components-3",
           "eeat-physical-address.general-page",
+          "eeat-physical-address.local-type-address-unpublished",
           "eeat-physical-address.structured-address"
         ]
       }
@@ -627,7 +620,8 @@
       "page_types": "Pages served as HTML.",
       "prerequisites": "HTML source was collected.",
       "kinds": [
-        "heuristic"
+        "heuristic",
+        "advisory"
       ],
       "sources": [],
       "evidence": "Privacy href, location and observed footer presence.",
@@ -656,14 +650,11 @@
         }
       },
       "policy": "Sonjoo recommends visibly linking a privacy policy, especially in the footer. The check covers discoverability and does not evaluate the policy, its jurisdiction or legal adequacy.",
-      "binary_defect_statuses": [
-        "warn"
-      ],
       "review": {
-        "content_digest": "340a78c47f2bb59fefb941899bffa4a78a1a2ef004054cfc17b883ecb3f6cbba",
-        "reviewer": "Independent images, links and security implementation agent",
-        "date": "2026-11-26",
-        "note": "The explicit Sonjoo policy concerns navigation only. The positive fixture exposes the authored footer URL and a separate terms link does not substitute for the privacy signal.",
+        "content_digest": "abca3b38cb416db963b9c4d527a2582c73c00a619d3cf57561c7760ff3d14cf5",
+        "reviewer": "Independent E-E-A-T and GEO audit agent",
+        "date": "2026-12-01",
+        "note": "Link discoverability remains observable, with policy adequacy outside the audited evidence.",
         "case_ids": [
           "eeat-privacy-policy.footer-link",
           "eeat-privacy-policy.unrelated-legal"
@@ -672,12 +663,13 @@
     },
     {
       "rule_id": "eeat-terms-of-service",
-      "behavior": "Find recognizable terms links and recommend them on pages showing commerce, membership, or user-content signals.",
+      "behavior": "Record detectable terms links and flag their absence on apparent commerce, membership, or user-content pages for review.",
       "page_types": "Pages served as HTML.",
       "prerequisites": "HTML source was collected.",
       "kinds": [
         "heuristic",
-        "conditional"
+        "conditional",
+        "advisory"
       ],
       "sources": [],
       "evidence": "Terms href, placement and relevant site classification.",
@@ -700,22 +692,19 @@
         },
         "not-applicable": {
           "outcomes": [
-            "pass"
+            "not-measured"
           ]
         },
         "unavailable": {
           "exemption": "The required source is provided directly in each offline fixture; source-fetch failure does not produce a page on this execution path."
         }
       },
-      "policy": "Sonjoo warns on apparent commerce, SaaS/membership or user-generated content without terms navigation. Other site types may pass without terms; the check does not determine contractual effect.",
-      "binary_defect_statuses": [
-        "warn"
-      ],
+      "policy": "The rule uses page-level site-type proxies. An ordinary blog without terms has no applicable terms observation. Any obligation or effect needs a separate evaluation.",
       "review": {
-        "content_digest": "03d556eb74bc42d87745f3192b4609b26057518ab4836c99f651fde9cbdfb3e5",
-        "reviewer": "Independent images, links and security implementation agent",
-        "date": "2026-11-26",
-        "note": "The contract scopes the recommendation to identifiable site signals instead of legal effect. The visible footer link, apparent commerce without terms, and ordinary blog isolate the relevant scenarios.",
+        "content_digest": "9fe1e07e7ecdbaafa490a3b91b8258d13b3e57c476ea55403d300d319def6553",
+        "reviewer": "Independent E-E-A-T and GEO audit agent",
+        "date": "2026-12-01",
+        "note": "Terms-link presence and commerce context are observable. The ordinary blog fixture is inapplicable.",
         "case_ids": [
           "eeat-terms-of-service.footer-link",
           "eeat-terms-of-service.ordinary-blog",
@@ -725,12 +714,13 @@
     },
     {
       "rule_id": "eeat-trust-signals",
-      "behavior": "Report detected claim or markup kinds such as review markers; report no signal without assigning an unverifiable negative judgment.",
+      "behavior": "Inventory candidate trust claims or markup and report the case where none was found.",
       "page_types": "Pages served as HTML.",
       "prerequisites": "HTML source was collected.",
       "kinds": [
         "objective",
-        "heuristic"
+        "heuristic",
+        "advisory"
       ],
       "sources": [
         {
@@ -755,7 +745,7 @@
         },
         "boundary": {
           "outcomes": [
-            "pass"
+            "warn"
           ]
         },
         "not-applicable": {
@@ -765,12 +755,12 @@
           "exemption": "The required source is provided directly in each offline fixture; source-fetch failure does not produce a page on this execution path."
         }
       },
-      "policy": "Sonjoo counts observed signal types and always passes. The signal inventory does not verify testimonials, certification or trustworthiness.",
+      "policy": "Recorded markers such as review markup require contextual verification. A zero count provides no positive evidence and the check assigns no trust rating.",
       "review": {
-        "content_digest": "8dbfe322858ae0cf462b99cfe543a4bf30af19d27aa5f6c2d794449054e6fb89",
-        "reviewer": "Independent images, links and security implementation agent",
-        "date": "2026-11-26",
-        "note": "A declared rating and an unrelated article isolate positive and empty evidence. Both are scored under existing local policy, with no assertion that the publisher or rating was externally verified.",
+        "content_digest": "bca0c13fb2161deb5803996198e0352e66e6e86baf2884aac4c3733a3d8d388e",
+        "reviewer": "Independent E-E-A-T and GEO audit agent",
+        "date": "2026-12-01",
+        "note": "Review markup is a candidate. Zero detected markers have a zero-count observation and no score.",
         "case_ids": [
           "eeat-trust-signals.rating-markup",
           "eeat-trust-signals.zero-signals"
@@ -779,12 +769,13 @@
     },
     {
       "rule_id": "eeat-ymyl-detection",
-      "behavior": "Classify observed sensitive-topic terms in title, description and primary body as an editorial-review proxy; expose threshold and confidence for positive observations.",
+      "behavior": "Report candidate sensitive topics from English keyword counts in title, description and primary text.",
       "page_types": "Pages served as HTML.",
       "prerequisites": "HTML source was collected.",
       "kinds": [
         "objective",
-        "heuristic"
+        "heuristic",
+        "advisory"
       ],
       "sources": [
         {
@@ -794,7 +785,7 @@
           "basis": "recommendation"
         }
       ],
-      "evidence": "Topic, match count, threshold, and confidence.",
+      "evidence": "Per-topic matches and detector thresholds, candidate topic labels and manual-review guidance.",
       "required_modes": [
         "context"
       ],
@@ -819,19 +810,13 @@
           "exemption": "The required source is provided directly in each offline fixture; source-fetch failure does not produce a page on this execution path."
         }
       },
-      "policy": "English keyword occurrence thresholds, including repeated terms, are 5 health, 4 financial, 4 legal, 3 safety, 3 news. Confidence is high for 2 or more topics or 15 terms, medium for a single topic with at least 8 terms, and low for other positives. Every state is informational and passes.",
+      "policy": "The local screen counts English keyword occurrences, including repeats. Thresholds for review are 5 health, 4 financial, 4 legal, 3 safety, and 3 news matches. These counts are detector settings, with no calibrated confidence or content-quality score.",
       "review": {
-        "content_digest": "9d2cda29c92c6d04a4728b5d2f5137f32e0efdcb2c84cf61f68db3b39965188d",
-        "reviewer": "Independent images, links and security implementation agent",
-        "date": "2026-11-26",
-        "note": "Search Central's topic guidance is distinct from the local regex policy. The cases independently enumerate each topic boundary, low/medium/high count transitions and the two-topic positive control, and the expected evidence includes the observed classifications.",
+        "content_digest": "cec0cfe8979287b50dbc402c257f03ed6ce7d8fcbb9d4f562af11de5d29ea019",
+        "reviewer": "Independent E-E-A-T and GEO audit agent",
+        "date": "2026-12-01",
+        "note": "All topic boundaries and former confidence transitions retain candidate labels and raw counts, without claiming detection confidence.",
         "case_ids": [
-          "eeat-ymyl-detection.confidence-count-14",
-          "eeat-ymyl-detection.confidence-count-15",
-          "eeat-ymyl-detection.confidence-count-16",
-          "eeat-ymyl-detection.confidence-count-7",
-          "eeat-ymyl-detection.confidence-count-8",
-          "eeat-ymyl-detection.confidence-count-9",
           "eeat-ymyl-detection.financial-terms-3",
           "eeat-ymyl-detection.financial-terms-4",
           "eeat-ymyl-detection.financial-terms-5",
@@ -846,6 +831,12 @@
           "eeat-ymyl-detection.news-terms-2",
           "eeat-ymyl-detection.news-terms-3",
           "eeat-ymyl-detection.news-terms-4",
+          "eeat-ymyl-detection.raw-match-count-14",
+          "eeat-ymyl-detection.raw-match-count-15",
+          "eeat-ymyl-detection.raw-match-count-16",
+          "eeat-ymyl-detection.raw-match-count-7",
+          "eeat-ymyl-detection.raw-match-count-8",
+          "eeat-ymyl-detection.raw-match-count-9",
           "eeat-ymyl-detection.safety-terms-2",
           "eeat-ymyl-detection.safety-terms-3",
           "eeat-ymyl-detection.safety-terms-4",
@@ -855,13 +846,14 @@
     },
     {
       "rule_id": "eeat-geo-meta",
-      "behavior": "Inventory conventional geo metadata when recognized local-business structured data is present.",
+      "behavior": "Record the presence of legacy geo.region, geo.placename, geo.position and icbm metadata.",
       "page_types": "Pages served as HTML.",
       "prerequisites": "HTML source was collected.",
       "kinds": [
         "objective",
         "heuristic",
-        "conditional"
+        "conditional",
+        "advisory"
       ],
       "sources": [
         {
@@ -869,6 +861,12 @@
           "section": "LocalBusiness",
           "reviewed": "2026-11-26",
           "basis": "recommendation"
+        },
+        {
+          "url": "https://developers.google.com/search/docs/specialty/international/managing-multi-regional-sites",
+          "section": "Google ignores locational meta tags",
+          "reviewed": "2026-12-01",
+          "basis": "observation"
         }
       ],
       "evidence": "Business-applicable flag and exact observed meta names.",
@@ -882,31 +880,26 @@
           ]
         },
         "defect": {
-          "outcomes": [
-            "warn"
-          ]
+          "exemption": "This class of input has no separate outcome in the advisory contract. The named scenarios cover the observable states."
         },
         "boundary": {
           "exemption": "The rule has no numeric threshold and the meaningful categorical branches are covered by the named scenarios."
         },
         "not-applicable": {
           "outcomes": [
-            "pass"
+            "not-measured"
           ]
         },
         "unavailable": {
           "exemption": "The required source is provided directly in each offline fixture; source-fetch failure does not produce a page on this execution path."
         }
       },
-      "policy": "Sonjoo collects geo.region, geo.placename, geo.position or icbm as optional local publishing signals and warns if none is present with a local schema. The tags are not a Google ranking requirement.",
-      "binary_defect_statuses": [
-        "warn"
-      ],
+      "policy": "These tags are optional authored metadata. Google ignores them for location targeting. Their absence does not imply a missing requirement for a local page.",
       "review": {
-        "content_digest": "c35c3421ad9d3486556485078835bba75bfe729fad71c5a0d3dd0b919964f5b1",
-        "reviewer": "Independent images, links and security implementation agent",
-        "date": "2026-11-26",
-        "note": "The contract distinguishes Site Audit geo metadata policy from Google's LocalBusiness markup guidance. The recognized local business fixture, matched meta name and general-page control exercise that limited claim.",
+        "content_digest": "1c9bc9151b41d154863898fca957aab35cbcc8a9280720c480508466a2d7a151",
+        "reviewer": "Independent E-E-A-T and GEO audit agent",
+        "date": "2026-12-01",
+        "note": "Location tags remain observable as legacy metadata. Google documents ignoring them, and the local fixture without a tag is inapplicable.",
         "case_ids": [
           "eeat-geo-meta.geo-region",
           "eeat-geo-meta.no-geo-meta",
@@ -922,7 +915,8 @@
       "kinds": [
         "objective",
         "heuristic",
-        "conditional"
+        "conditional",
+        "advisory"
       ],
       "sources": [
         {
@@ -962,15 +956,12 @@
           ]
         }
       },
-      "policy": "Sonjoo strips phone punctuation and optional North American leading 1 when followed by 10 digits, preserves other international digits, collapses non-letter separators within names and addresses, and warns about competing values. A shared name does not prove identical legal identity.",
-      "binary_defect_statuses": [
-        "warn"
-      ],
+      "policy": "Sonjoo strips phone punctuation and an optional North American leading 1 when followed by 10 digits, and normalizes name and address separators across recorded rows. Differences under the same name are candidates for review, given branches or departments that legitimately use different values.",
       "review": {
-        "content_digest": "0982ec7433cb06c155e36b8ee78226669827808e49cbf157f2edbdd9237389ce",
-        "reviewer": "Independent images, links and security implementation agent",
-        "date": "2026-11-26",
-        "note": "The crawl isolates observed organization phone/address inconsistencies without seeking external identity verification. Separately formatted identical numbers and Persian-script names and numbers are concrete controls.",
+        "content_digest": "c4990ce9b2ef4167b437f7eb2cabad7035907b6f3a9f14c2210244521541e81c",
+        "reviewer": "Independent E-E-A-T and GEO audit agent",
+        "date": "2026-12-01",
+        "note": "Normalized schema identities and cross-page variation remain observable with scope and manual review limitations.",
         "case_ids": [
           "eeat-nap-consistency.different-address",
           "eeat-nap-consistency.different-phone",
@@ -1018,7 +1009,7 @@
           "/details/links/0/href": "/about",
           "/details/links/0/location": "navigation"
         },
-        "advisory": false
+        "advisory": true
       },
       "fixture": "garden-nav"
     },
@@ -1037,7 +1028,7 @@
           "/details/inNavigation": false,
           "/details/links/0/href": "https://example.test/about"
         },
-        "advisory": false
+        "advisory": true
       },
       "input": {
         "url": "https://example.test/notes",
@@ -1057,8 +1048,8 @@
           "/details/pageUrl": "https://example.test/notes",
           "/details/hasAboutPage": false
         },
-        "advisory": false,
-        "message_contains": "No about page link"
+        "advisory": true,
+        "message_contains": "No About page link"
       },
       "fixture": "plain-article"
     },
@@ -1075,7 +1066,7 @@
           "/details/pageUrl": "https://example.test/notes",
           "/details/hasAboutPage": false
         },
-        "advisory": false
+        "advisory": true
       },
       "input": {
         "url": "https://example.test/notes",
@@ -1097,7 +1088,7 @@
           "/details/hasDisclosure": true,
           "/details/affiliateLinks/0/type": "url-param"
         },
-        "advisory": false
+        "advisory": true
       },
       "input": {
         "url": "https://example.test/notes",
@@ -1119,8 +1110,8 @@
           "/details/affiliateLinkCount": 1,
           "/details/affiliateLinks/0/href": "https://merchant.example/item?affiliate=pond"
         },
-        "advisory": false,
-        "message_contains": "without disclosure"
+        "advisory": true,
+        "message_contains": "no recognized disclosure"
       },
       "input": {
         "url": "https://example.test/notes",
@@ -1135,13 +1126,14 @@
       "mode": "context",
       "prerequisites": "HTML source was collected.",
       "expected": {
-        "status": "pass",
+        "status": "not-measured",
         "evidence": {
           "/details/pageUrl": "https://example.test/notes",
           "/details/hasAffiliateLinks": false,
           "/details/hasDisclosure": false
         },
-        "advisory": false
+        "advisory": true,
+        "reason": "not-applicable"
       },
       "input": {
         "url": "https://example.test/notes",
@@ -1164,7 +1156,7 @@
             "Byline element (.byline): \"نویسنده: مینا می‌رود\""
           ]
         },
-        "advisory": false
+        "advisory": true
       },
       "input": {
         "url": "https://example.test/notes",
@@ -1185,8 +1177,8 @@
           "/details/pageType": "article",
           "/details/signals": []
         },
-        "advisory": false,
-        "message_contains": "No author byline"
+        "advisory": true,
+        "message_contains": "No author attribution detected"
       },
       "fixture": "plain-article"
     },
@@ -1203,7 +1195,7 @@
           "/details/pageUrl": "https://example.test/",
           "/details/pageType": "home"
         },
-        "advisory": false,
+        "advisory": true,
         "reason": "not-applicable"
       },
       "fixture": "plain"
@@ -1223,7 +1215,7 @@
           "/details/signals/0": "Schema.org jobTitle: Freshwater ecologist",
           "/details/credentials": []
         },
-        "advisory": false
+        "advisory": true
       },
       "input": {
         "url": "https://example.test/notes",
@@ -1245,9 +1237,9 @@
           "/details/credentials": [],
           "/details/hasAuthorBio": false
         },
-        "advisory": false,
+        "advisory": true,
         "reason": "manual-review",
-        "message_contains": "needs manual review"
+        "message_contains": "Review the author"
       },
       "input": {
         "url": "https://example.test/notes",
@@ -1267,7 +1259,7 @@
           "/details/pageUrl": "https://example.test/",
           "/details/pageType": "home"
         },
-        "advisory": false,
+        "advisory": true,
         "reason": "not-applicable"
       },
       "fixture": "plain"
@@ -1288,7 +1280,7 @@
           "/details/sources/0/url": "https://www.usgs.gov/wetlands",
           "/details/sources/0/label": "USGS field guide"
         },
-        "advisory": false
+        "advisory": true
       },
       "input": {
         "url": "https://example.test/notes",
@@ -1310,7 +1302,7 @@
           "/details/citationCount": 0,
           "/details/sources": []
         },
-        "advisory": false,
+        "advisory": true,
         "reason": "manual-review"
       },
       "input": {
@@ -1332,7 +1324,7 @@
           "/details/citationCount": 0,
           "/details/sources": []
         },
-        "advisory": false,
+        "advisory": true,
         "reason": "manual-review"
       },
       "fixture": "plain-article"
@@ -1350,7 +1342,7 @@
           "/details/pageUrl": "https://example.test/notes",
           "/details/pageType": "general"
         },
-        "advisory": false,
+        "advisory": true,
         "reason": "not-applicable"
       },
       "fixture": "garden-nav"
@@ -1369,7 +1361,7 @@
           "/details/hasContactPage": true,
           "/details/links/0/href": "/contact"
         },
-        "advisory": false
+        "advisory": true
       },
       "fixture": "garden-nav"
     },
@@ -1387,7 +1379,7 @@
           "/details/hasContactPage": false,
           "/details/contactMethods": []
         },
-        "advisory": false
+        "advisory": true
       },
       "fixture": "plain"
     },
@@ -1405,7 +1397,7 @@
           "/details/hasContactPage": false,
           "/details/contactMethods": []
         },
-        "advisory": false
+        "advisory": true
       },
       "input": {
         "html": "<!DOCTYPE html><html lang=\"en\"><head><meta charset=utf-8><title>Garden field notes</title></head><body><main></main></body></html>"
@@ -1415,11 +1407,11 @@
       "case_id": "eeat-contact-page.methods-1",
       "rule_id": "eeat-contact-page",
       "intent": "boundary",
-      "scenario": "The page has 1 direct mechanisms and no dedicated contact link.",
+      "scenario": "The observed contact method remains evidence without a minimum count.",
       "mode": "context",
       "prerequisites": "HTML source was collected.",
       "expected": {
-        "status": "warn",
+        "status": "pass",
         "evidence": {
           "/details/pageUrl": "https://example.test/",
           "/details/hasContactPage": false,
@@ -1427,7 +1419,7 @@
             "email"
           ]
         },
-        "advisory": false
+        "advisory": true
       },
       "input": {
         "html": "<!DOCTYPE html><html lang=\"en\"><head><meta charset=utf-8><title>Garden field notes</title></head><body><main><a href=\"mailto:nadia@example.test\">Mail us</a></main></body></html>"
@@ -1450,7 +1442,7 @@
             "phone"
           ]
         },
-        "advisory": false
+        "advisory": true
       },
       "input": {
         "html": "<!DOCTYPE html><html lang=\"en\"><head><meta charset=utf-8><title>Garden field notes</title></head><body><main><a href=\"mailto:nadia@example.test\">Mail us</a><a href=\"tel:+12125550101\">Call us</a></main></body></html>"
@@ -1471,7 +1463,7 @@
           "/details/signals/0/type": "HTML time element",
           "/details/signals/0/value": "2024-02-29"
         },
-        "advisory": false
+        "advisory": true
       },
       "input": {
         "url": "https://example.test/notes",
@@ -1492,7 +1484,7 @@
           "/details/pageType": "article",
           "/details/signals/0/type": "Last-Modified header"
         },
-        "advisory": false,
+        "advisory": true,
         "message_contains": "No publication date evidence"
       },
       "input": {
@@ -1516,7 +1508,7 @@
           "/details/pageUrl": "https://example.test/notes",
           "/details/signals": []
         },
-        "advisory": false
+        "advisory": true
       },
       "input": {
         "url": "https://example.test/notes",
@@ -1536,7 +1528,7 @@
           "/details/pageUrl": "https://example.test/",
           "/details/pageType": "home"
         },
-        "advisory": false,
+        "advisory": true,
         "reason": "not-applicable"
       },
       "fixture": "plain"
@@ -1558,7 +1550,7 @@
           ],
           "/details/disclaimers/0/type": "medical"
         },
-        "advisory": false
+        "advisory": true
       },
       "input": {
         "url": "https://example.test/notes",
@@ -1569,7 +1561,7 @@
       "case_id": "eeat-disclaimers.generic-only",
       "rule_id": "eeat-disclaimers",
       "intent": "healthy",
-      "scenario": "A generic disclaimer supplies an observable signal, with recommendation to add topic-specific wording.",
+      "scenario": "A generic disclaimer is recorded as candidate wording for manual review.",
       "mode": "context",
       "prerequisites": "HTML source was collected.",
       "expected": {
@@ -1582,8 +1574,8 @@
           ],
           "/details/disclaimers/0/type": "general"
         },
-        "advisory": false,
-        "message_contains": "may need category-specific disclaimer"
+        "advisory": true,
+        "message_contains": "Candidate disclaimer wording"
       },
       "input": {
         "url": "https://example.test/notes",
@@ -1607,8 +1599,8 @@
           ],
           "/details/disclaimers": []
         },
-        "advisory": false,
-        "message_contains": "without appropriate disclaimers"
+        "advisory": true,
+        "message_contains": "No disclaimer wording detected"
       },
       "input": {
         "url": "https://example.test/notes",
@@ -1623,13 +1615,14 @@
       "mode": "context",
       "prerequisites": "HTML source was collected.",
       "expected": {
-        "status": "pass",
+        "status": "not-measured",
         "evidence": {
           "/details/pageUrl": "https://example.test/notes",
           "/details/isYMYL": false,
           "/details/disclaimers": []
         },
-        "advisory": false
+        "advisory": true,
+        "reason": "not-applicable"
       },
       "fixture": "plain-article"
     },
@@ -1647,7 +1640,7 @@
           "/details/hasEditorialPolicy": true,
           "/details/links/0/href": "/editorial-policy"
         },
-        "advisory": false
+        "advisory": true
       },
       "input": {
         "url": "https://example.test/notes",
@@ -1669,7 +1662,7 @@
           "/details/signals": [],
           "/details/isContentSite": true
         },
-        "advisory": false
+        "advisory": true
       },
       "fixture": "plain-article"
     },
@@ -1681,14 +1674,15 @@
       "mode": "context",
       "prerequisites": "HTML source was collected.",
       "expected": {
-        "status": "pass",
+        "status": "not-measured",
         "evidence": {
           "/details/pageUrl": "https://example.test/",
           "/details/hasEditorialPolicy": false,
           "/details/signals": [],
           "/details/isContentSite": false
         },
-        "advisory": false
+        "advisory": true,
+        "reason": "not-applicable"
       },
       "fixture": "plain"
     },
@@ -1707,25 +1701,26 @@
           "/details/hasSchemaMarkup": true,
           "/details/addresses/0/value": "8 Sample Lane, Example Creek"
         },
-        "advisory": false
+        "advisory": true
       },
       "fixture": "local"
     },
     {
       "case_id": "eeat-physical-address.address-unpublished",
       "rule_id": "eeat-physical-address",
-      "intent": "defect",
-      "scenario": "The markup looks like a store but does not identify a physical location.",
+      "intent": "not-applicable",
+      "scenario": "A page has generic commercial signals but no recognized local-business schema.",
       "mode": "context",
       "prerequisites": "HTML source was collected.",
       "expected": {
-        "status": "warn",
+        "status": "not-measured",
         "evidence": {
           "/details/pageUrl": "https://example.test/",
           "/details/hasAddress": false,
-          "/details/isBusinessSite": true
+          "/details/isBusinessSite": false
         },
-        "advisory": false
+        "advisory": true,
+        "reason": "not-applicable"
       },
       "fixture": "shop"
     },
@@ -1742,7 +1737,7 @@
           "/details/pageUrl": "https://example.test/",
           "/details/hasAddress": false
         },
-        "advisory": false
+        "advisory": true
       },
       "input": {
         "html": "<!DOCTYPE html><html lang=\"en\"><head><title>Garden field notes</title><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"LocalBusiness\",\"name\":\"Pond Nursery\",\"telephone\":\"+1-212-555-0101\",\"address\":{\"@type\":\"PostalAddress\",\"streetAddress\":\"8 Sample Lane\",\"addressLocality\":\" \",\"addressRegion\":\" \"}}</script></head><body><main><h1>Garden field notes</h1><p>Dragonflies travel between pools.</p></main></body></html>"
@@ -1761,7 +1756,7 @@
           "/details/pageUrl": "https://example.test/",
           "/details/hasAddress": true
         },
-        "advisory": false
+        "advisory": true
       },
       "input": {
         "html": "<!DOCTYPE html><html lang=\"en\"><head><title>Garden field notes</title><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"LocalBusiness\",\"name\":\"Pond Nursery\",\"telephone\":\"+1-212-555-0101\",\"address\":{\"@type\":\"PostalAddress\",\"streetAddress\":\"8 Sample Lane\",\"addressLocality\":\"Example Creek\",\"addressRegion\":\" \"}}</script></head><body><main><h1>Garden field notes</h1><p>Dragonflies travel between pools.</p></main></body></html>"
@@ -1780,7 +1775,7 @@
           "/details/pageUrl": "https://example.test/",
           "/details/hasAddress": true
         },
-        "advisory": false
+        "advisory": true
       },
       "input": {
         "html": "<!DOCTYPE html><html lang=\"en\"><head><title>Garden field notes</title><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"LocalBusiness\",\"name\":\"Pond Nursery\",\"telephone\":\"+1-212-555-0101\",\"address\":{\"@type\":\"PostalAddress\",\"streetAddress\":\"8 Sample Lane\",\"addressLocality\":\"Example Creek\",\"addressRegion\":\"NY\"}}</script></head><body><main><h1>Garden field notes</h1><p>Dragonflies travel between pools.</p></main></body></html>"
@@ -1794,13 +1789,14 @@
       "mode": "context",
       "prerequisites": "HTML source was collected.",
       "expected": {
-        "status": "pass",
+        "status": "not-measured",
         "evidence": {
           "/details/pageUrl": "https://example.test/notes",
           "/details/hasAddress": false,
           "/details/isBusinessSite": false
         },
-        "advisory": false
+        "advisory": true,
+        "reason": "not-applicable"
       },
       "fixture": "plain-article"
     },
@@ -1819,7 +1815,7 @@
           "/details/inFooter": true,
           "/details/links/0/href": "/privacy"
         },
-        "advisory": false
+        "advisory": true
       },
       "fixture": "garden-nav"
     },
@@ -1836,7 +1832,7 @@
           "/details/pageUrl": "https://example.test/",
           "/details/hasPrivacyPolicy": false
         },
-        "advisory": false,
+        "advisory": true,
         "message_contains": "No privacy policy link"
       },
       "input": {
@@ -1858,7 +1854,7 @@
           "/details/inFooter": true,
           "/details/links/0/href": "/terms"
         },
-        "advisory": false
+        "advisory": true
       },
       "fixture": "garden-nav"
     },
@@ -1876,7 +1872,7 @@
           "/details/hasTermsOfService": false,
           "/details/siteType": "e-commerce"
         },
-        "advisory": false
+        "advisory": true
       },
       "fixture": "shop"
     },
@@ -1888,12 +1884,13 @@
       "mode": "context",
       "prerequisites": "HTML source was collected.",
       "expected": {
-        "status": "pass",
+        "status": "not-measured",
         "evidence": {
           "/details/pageUrl": "https://example.test/notes",
           "/details/hasTermsOfService": false
         },
-        "advisory": false
+        "advisory": true,
+        "reason": "not-applicable"
       },
       "fixture": "plain-article"
     },
@@ -1914,7 +1911,7 @@
           ],
           "/details/signals/reviews/0": "Schema.org Review/Rating markup"
         },
-        "advisory": false
+        "advisory": true
       },
       "input": {
         "html": "<!DOCTYPE html><html lang=\"en\"><head><title>Garden field notes</title><script type=\"application/ld+json\">{\"@type\":\"AggregateRating\",\"ratingValue\":4.5,\"reviewCount\":8}</script></head><body><main><h1>Garden field notes</h1><p>Dragonflies travel between pools.</p></main></body></html>"
@@ -1928,14 +1925,18 @@
       "mode": "context",
       "prerequisites": "HTML source was collected.",
       "expected": {
-        "status": "pass",
+        "status": "warn",
         "evidence": {
           "/details/pageUrl": "https://example.test/notes",
           "/details/signalCount": 0,
           "/details/signalTypes": []
         },
-        "advisory": false,
-        "message_contains": "No trust signals"
+        "advisory": true,
+        "message_contains": "No candidate trust signals",
+        "report": {
+          "/overallScore": null,
+          "/categoryResults/0/score": null
+        }
       },
       "fixture": "plain-article"
     },
@@ -1955,7 +1956,8 @@
             "Health & Medical"
           ]
         },
-        "advisory": false
+        "advisory": true,
+        "message_contains": "Candidate YMYL topics"
       },
       "input": {
         "url": "https://example.test/notes",
@@ -1975,9 +1977,10 @@
           "/details/pageUrl": "https://example.test/notes",
           "/details/isYMYL": false,
           "/details/categories": [],
-          "/details/confidence": "none"
+          "/details/categoryDetails/health/matches": 0,
+          "/details/categoryDetails/health/threshold": 5
         },
-        "advisory": false
+        "advisory": true
       },
       "fixture": "plain-article"
     },
@@ -1993,10 +1996,9 @@
         "evidence": {
           "/details/pageUrl": "https://example.test/notes",
           "/details/isYMYL": false,
-          "/details/categories": [],
-          "/details/confidence": "none"
+          "/details/categories": []
         },
-        "advisory": false
+        "advisory": true
       },
       "input": {
         "url": "https://example.test/notes",
@@ -2018,11 +2020,10 @@
           "/details/categories": [
             "Health & Medical"
           ],
-          "/details/confidence": "low",
           "/details/categoryDetails/health/matches": 5,
           "/details/categoryDetails/health/threshold": 5
         },
-        "advisory": false
+        "advisory": true
       },
       "input": {
         "url": "https://example.test/notes",
@@ -2044,11 +2045,10 @@
           "/details/categories": [
             "Health & Medical"
           ],
-          "/details/confidence": "low",
           "/details/categoryDetails/health/matches": 6,
           "/details/categoryDetails/health/threshold": 5
         },
-        "advisory": false
+        "advisory": true
       },
       "input": {
         "url": "https://example.test/notes",
@@ -2067,10 +2067,9 @@
         "evidence": {
           "/details/pageUrl": "https://example.test/notes",
           "/details/isYMYL": false,
-          "/details/categories": [],
-          "/details/confidence": "none"
+          "/details/categories": []
         },
-        "advisory": false
+        "advisory": true
       },
       "input": {
         "url": "https://example.test/notes",
@@ -2092,11 +2091,10 @@
           "/details/categories": [
             "Financial"
           ],
-          "/details/confidence": "low",
           "/details/categoryDetails/financial/matches": 4,
           "/details/categoryDetails/financial/threshold": 4
         },
-        "advisory": false
+        "advisory": true
       },
       "input": {
         "url": "https://example.test/notes",
@@ -2118,11 +2116,10 @@
           "/details/categories": [
             "Financial"
           ],
-          "/details/confidence": "low",
           "/details/categoryDetails/financial/matches": 5,
           "/details/categoryDetails/financial/threshold": 4
         },
-        "advisory": false
+        "advisory": true
       },
       "input": {
         "url": "https://example.test/notes",
@@ -2141,10 +2138,9 @@
         "evidence": {
           "/details/pageUrl": "https://example.test/notes",
           "/details/isYMYL": false,
-          "/details/categories": [],
-          "/details/confidence": "none"
+          "/details/categories": []
         },
-        "advisory": false
+        "advisory": true
       },
       "input": {
         "url": "https://example.test/notes",
@@ -2166,11 +2162,10 @@
           "/details/categories": [
             "Legal"
           ],
-          "/details/confidence": "low",
           "/details/categoryDetails/legal/matches": 4,
           "/details/categoryDetails/legal/threshold": 4
         },
-        "advisory": false
+        "advisory": true
       },
       "input": {
         "url": "https://example.test/notes",
@@ -2192,11 +2187,10 @@
           "/details/categories": [
             "Legal"
           ],
-          "/details/confidence": "low",
           "/details/categoryDetails/legal/matches": 5,
           "/details/categoryDetails/legal/threshold": 4
         },
-        "advisory": false
+        "advisory": true
       },
       "input": {
         "url": "https://example.test/notes",
@@ -2215,10 +2209,9 @@
         "evidence": {
           "/details/pageUrl": "https://example.test/notes",
           "/details/isYMYL": false,
-          "/details/categories": [],
-          "/details/confidence": "none"
+          "/details/categories": []
         },
-        "advisory": false
+        "advisory": true
       },
       "input": {
         "url": "https://example.test/notes",
@@ -2240,11 +2233,10 @@
           "/details/categories": [
             "Safety & Security"
           ],
-          "/details/confidence": "low",
           "/details/categoryDetails/safety/matches": 3,
           "/details/categoryDetails/safety/threshold": 3
         },
-        "advisory": false
+        "advisory": true
       },
       "input": {
         "url": "https://example.test/notes",
@@ -2266,11 +2258,10 @@
           "/details/categories": [
             "Safety & Security"
           ],
-          "/details/confidence": "low",
           "/details/categoryDetails/safety/matches": 4,
           "/details/categoryDetails/safety/threshold": 3
         },
-        "advisory": false
+        "advisory": true
       },
       "input": {
         "url": "https://example.test/notes",
@@ -2289,10 +2280,9 @@
         "evidence": {
           "/details/pageUrl": "https://example.test/notes",
           "/details/isYMYL": false,
-          "/details/categories": [],
-          "/details/confidence": "none"
+          "/details/categories": []
         },
-        "advisory": false
+        "advisory": true
       },
       "input": {
         "url": "https://example.test/notes",
@@ -2314,11 +2304,10 @@
           "/details/categories": [
             "News & Current Events"
           ],
-          "/details/confidence": "low",
           "/details/categoryDetails/news/matches": 3,
           "/details/categoryDetails/news/threshold": 3
         },
-        "advisory": false
+        "advisory": true
       },
       "input": {
         "url": "https://example.test/notes",
@@ -2340,11 +2329,10 @@
           "/details/categories": [
             "News & Current Events"
           ],
-          "/details/confidence": "low",
           "/details/categoryDetails/news/matches": 4,
           "/details/categoryDetails/news/threshold": 3
         },
-        "advisory": false
+        "advisory": true
       },
       "input": {
         "url": "https://example.test/notes",
@@ -2352,10 +2340,10 @@
       }
     },
     {
-      "case_id": "eeat-ymyl-detection.confidence-count-7",
+      "case_id": "eeat-ymyl-detection.raw-match-count-7",
       "rule_id": "eeat-ymyl-detection",
       "intent": "boundary",
-      "scenario": "7 matches in one category probe confidence transitions at 8 and 15.",
+      "scenario": "7 health keyword matches are retained as a raw count for editorial review.",
       "mode": "context",
       "prerequisites": "HTML source was collected.",
       "expected": {
@@ -2366,10 +2354,9 @@
           "/details/categories": [
             "Health & Medical"
           ],
-          "/details/confidence": "low",
           "/details/categoryDetails/health/matches": 7
         },
-        "advisory": false
+        "advisory": true
       },
       "input": {
         "url": "https://example.test/notes",
@@ -2377,10 +2364,10 @@
       }
     },
     {
-      "case_id": "eeat-ymyl-detection.confidence-count-8",
+      "case_id": "eeat-ymyl-detection.raw-match-count-8",
       "rule_id": "eeat-ymyl-detection",
       "intent": "boundary",
-      "scenario": "8 matches in one category probe confidence transitions at 8 and 15.",
+      "scenario": "8 health keyword matches are retained as a raw count for editorial review.",
       "mode": "context",
       "prerequisites": "HTML source was collected.",
       "expected": {
@@ -2391,10 +2378,9 @@
           "/details/categories": [
             "Health & Medical"
           ],
-          "/details/confidence": "medium",
           "/details/categoryDetails/health/matches": 8
         },
-        "advisory": false
+        "advisory": true
       },
       "input": {
         "url": "https://example.test/notes",
@@ -2402,10 +2388,10 @@
       }
     },
     {
-      "case_id": "eeat-ymyl-detection.confidence-count-9",
+      "case_id": "eeat-ymyl-detection.raw-match-count-9",
       "rule_id": "eeat-ymyl-detection",
       "intent": "boundary",
-      "scenario": "9 matches in one category probe confidence transitions at 8 and 15.",
+      "scenario": "9 health keyword matches are retained as a raw count for editorial review.",
       "mode": "context",
       "prerequisites": "HTML source was collected.",
       "expected": {
@@ -2416,10 +2402,9 @@
           "/details/categories": [
             "Health & Medical"
           ],
-          "/details/confidence": "medium",
           "/details/categoryDetails/health/matches": 9
         },
-        "advisory": false
+        "advisory": true
       },
       "input": {
         "url": "https://example.test/notes",
@@ -2427,10 +2412,10 @@
       }
     },
     {
-      "case_id": "eeat-ymyl-detection.confidence-count-14",
+      "case_id": "eeat-ymyl-detection.raw-match-count-14",
       "rule_id": "eeat-ymyl-detection",
       "intent": "boundary",
-      "scenario": "14 matches in one category probe confidence transitions at 8 and 15.",
+      "scenario": "14 health keyword matches are retained as a raw count for editorial review.",
       "mode": "context",
       "prerequisites": "HTML source was collected.",
       "expected": {
@@ -2441,10 +2426,9 @@
           "/details/categories": [
             "Health & Medical"
           ],
-          "/details/confidence": "medium",
           "/details/categoryDetails/health/matches": 14
         },
-        "advisory": false
+        "advisory": true
       },
       "input": {
         "url": "https://example.test/notes",
@@ -2452,10 +2436,10 @@
       }
     },
     {
-      "case_id": "eeat-ymyl-detection.confidence-count-15",
+      "case_id": "eeat-ymyl-detection.raw-match-count-15",
       "rule_id": "eeat-ymyl-detection",
       "intent": "boundary",
-      "scenario": "15 matches in one category probe confidence transitions at 8 and 15.",
+      "scenario": "15 health keyword matches are retained as a raw count for editorial review.",
       "mode": "context",
       "prerequisites": "HTML source was collected.",
       "expected": {
@@ -2466,10 +2450,9 @@
           "/details/categories": [
             "Health & Medical"
           ],
-          "/details/confidence": "high",
           "/details/categoryDetails/health/matches": 15
         },
-        "advisory": false
+        "advisory": true
       },
       "input": {
         "url": "https://example.test/notes",
@@ -2477,10 +2460,10 @@
       }
     },
     {
-      "case_id": "eeat-ymyl-detection.confidence-count-16",
+      "case_id": "eeat-ymyl-detection.raw-match-count-16",
       "rule_id": "eeat-ymyl-detection",
       "intent": "boundary",
-      "scenario": "16 matches in one category probe confidence transitions at 8 and 15.",
+      "scenario": "16 health keyword matches are retained as a raw count for editorial review.",
       "mode": "context",
       "prerequisites": "HTML source was collected.",
       "expected": {
@@ -2491,10 +2474,9 @@
           "/details/categories": [
             "Health & Medical"
           ],
-          "/details/confidence": "high",
           "/details/categoryDetails/health/matches": 16
         },
-        "advisory": false
+        "advisory": true
       },
       "input": {
         "url": "https://example.test/notes",
@@ -2516,10 +2498,9 @@
           "/details/categories": [
             "Health & Medical",
             "Financial"
-          ],
-          "/details/confidence": "high"
+          ]
         },
-        "advisory": false
+        "advisory": true
       },
       "input": {
         "url": "https://example.test/notes",
@@ -2542,7 +2523,7 @@
             "geo.region"
           ]
         },
-        "advisory": false
+        "advisory": true
       },
       "input": {
         "html": "<!DOCTYPE html><html lang=\"en\"><head><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"LocalBusiness\",\"name\":\"Pond Nursery\",\"telephone\":\"+1-212-555-0101\",\"address\":{\"@type\":\"PostalAddress\",\"streetAddress\":\"8 Sample Lane\",\"addressLocality\":\"Example Creek\"}}</script><meta name=\"Geo.Region\" content=\"US-NY\"></head><body><main><p>Dragonflies travel between pools.</p></main></body></html>"
@@ -2551,18 +2532,19 @@
     {
       "case_id": "eeat-geo-meta.no-geo-meta",
       "rule_id": "eeat-geo-meta",
-      "intent": "defect",
-      "scenario": "The business metadata exists but no listed geo meta name is observed.",
+      "intent": "not-applicable",
+      "scenario": "Local-business markup is present without any optional legacy location tags.",
       "mode": "context",
       "prerequisites": "HTML source was collected.",
       "expected": {
-        "status": "warn",
+        "status": "not-measured",
         "evidence": {
           "/details/pageUrl": "https://example.test/",
           "/details/local": true,
           "/details/present": []
         },
-        "advisory": false
+        "advisory": true,
+        "reason": "not-applicable"
       },
       "fixture": "local"
     },
@@ -2574,13 +2556,14 @@
       "mode": "context",
       "prerequisites": "HTML source was collected.",
       "expected": {
-        "status": "pass",
+        "status": "not-measured",
         "evidence": {
           "/details/pageUrl": "https://example.test/notes",
           "/details/local": false,
           "/details/present": []
         },
-        "advisory": false
+        "advisory": true,
+        "reason": "not-applicable"
       },
       "fixture": "plain-article"
     },
@@ -2597,7 +2580,7 @@
           "/details/pageUrl": "{{url}}",
           "/details/issues": []
         },
-        "advisory": false,
+        "advisory": true,
         "requests": {
           "/other": {
             "min": 1
@@ -2642,7 +2625,7 @@
           "/details/pageUrl": "{{url}}",
           "/details/issues": []
         },
-        "advisory": false
+        "advisory": true
       },
       "input": {
         "routes": {
@@ -2684,7 +2667,7 @@
             "انجمن می‌رود has 2 addresses"
           ]
         },
-        "advisory": false
+        "advisory": true
       },
       "input": {
         "routes": {
@@ -2726,7 +2709,7 @@
             "Pond Nursery has 2 phone numbers"
           ]
         },
-        "advisory": false
+        "advisory": true
       },
       "input": {
         "routes": {
@@ -2765,7 +2748,7 @@
         "evidence": {
           "/details/pageUrl": "{{url}}"
         },
-        "advisory": false,
+        "advisory": true,
         "reason": "not-applicable",
         "message_contains": "No structured data"
       },
@@ -2806,10 +2789,30 @@
         "evidence": {
           "/details/pageUrl": "{{url}}"
         },
-        "advisory": false,
+        "advisory": true,
         "reason": "needs-crawl"
       },
       "fixture": "local"
+    },
+    {
+      "case_id": "eeat-physical-address.local-type-address-unpublished",
+      "rule_id": "eeat-physical-address",
+      "intent": "defect",
+      "scenario": "The page declares a LocalBusiness and has no observable address.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/",
+          "/details/hasAddress": false,
+          "/details/isBusinessSite": true
+        },
+        "advisory": true
+      },
+      "input": {
+        "html": "<!DOCTYPE html><html lang=\"en\"><head><meta charset=utf-8><title>Garden field notes</title><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"LocalBusiness\",\"name\":\"Pond Society\"}</script></head><body><main><button class=\"add-to-cart\">Add to Cart</button></main></body></html>"
+      }
     }
   ]
 }

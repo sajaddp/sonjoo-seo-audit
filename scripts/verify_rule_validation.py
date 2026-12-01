@@ -436,7 +436,11 @@ def verify_result(case_id, row, case, browser):
                and actual.get('advisory', False) is expected['advisory'],
                f'{label}: passing assertion disagrees with its status, reason or advisory flag')
         weight = actual.get('weight')
-        if actual['status'] == 'not-measured':
+        if case['rule_id'].startswith(('eeat-', 'geo-')):
+            ensure(expected['advisory'] and type(weight) is int and weight == 0
+                   and 'score' in actual and actual['score'] is None,
+                   f'{label}: E-E-A-T and GEO evidence must be advisory with zero weight and no score')
+        elif actual['status'] == 'not-measured':
             ensure(type(weight) is int and weight == 0,
                    f'{label}: unmeasured result must have zero weight')
         else:

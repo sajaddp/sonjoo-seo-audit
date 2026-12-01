@@ -13,13 +13,13 @@
       "focusAreas": [
         {
           "categoryId": "eeat",
-          "name": "E-E-A-T Signals",
+          "name": "E-E-A-T Evidence",
           "score": null,
           "state": "not-selected"
         },
         {
           "categoryId": "geo",
-          "name": "AI Search Readiness (GEO)",
+          "name": "AI Search Evidence (GEO)",
           "score": null,
           "state": "not-selected"
         }
@@ -422,7 +422,7 @@
         "mobile": false,
         "simulateInteraction": false,
         "categories": [],
-        "scoringVersion": 8,
+        "scoringVersion": 9,
         "enableRules": [
           "core-title-present"
         ],
@@ -540,7 +540,7 @@
         "mobile": false,
         "simulateInteraction": false,
         "categories": [],
-        "scoringVersion": 8,
+        "scoringVersion": 9,
         "enableRules": [
           "core-title-present"
         ],
@@ -686,7 +686,7 @@
         "mobile": false,
         "simulateInteraction": false,
         "categories": [],
-        "scoringVersion": 8,
+        "scoringVersion": 9,
         "enableRules": [
           "core-title-present"
         ],
@@ -804,7 +804,7 @@
         "mobile": false,
         "simulateInteraction": false,
         "categories": [],
-        "scoringVersion": 8,
+        "scoringVersion": 9,
         "enableRules": [
           "core-title-present"
         ],
@@ -922,7 +922,7 @@
         "mobile": false,
         "simulateInteraction": false,
         "categories": [],
-        "scoringVersion": 8,
+        "scoringVersion": 9,
         "enableRules": [
           "core-title-present"
         ],
@@ -1040,7 +1040,7 @@
         "mobile": false,
         "simulateInteraction": false,
         "categories": [],
-        "scoringVersion": 8,
+        "scoringVersion": 9,
         "enableRules": [
           "core-title-present"
         ],
@@ -1158,7 +1158,7 @@
         "mobile": false,
         "simulateInteraction": false,
         "categories": [],
-        "scoringVersion": 8,
+        "scoringVersion": 9,
         "enableRules": [
           "core-title-present"
         ],
@@ -1350,7 +1350,7 @@
         "mobile": false,
         "simulateInteraction": false,
         "categories": [],
-        "scoringVersion": 8,
+        "scoringVersion": 9,
         "enableRules": [
           "core-title-present"
         ],
