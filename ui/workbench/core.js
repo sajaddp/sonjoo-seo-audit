@@ -50,6 +50,9 @@ const iconPaths = {
   chevronDown: 'm6 9 6 6 6-6',
   download: 'M12 3v12 m-5-5 5 5 5-5 M4 17v4h16v-4',
   clock: 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20z M12 6v6l4 2',
+  'scope-single': 'M5 21 4.5 3.5Q10 2 15 3l4 5-.5 13Q12 22 5 21Z M15 3l-.5 6 4.5-1 M8 13l7-.6M8 17l5.5-.3',
+  'scope-crawl': 'M9 3l6.5-.5-.4 6-6 .2Z M12 9v4 M5 16v-2q7-2 14-1v2.5 M2 16l6-.3-.3 5.8-5.5-.1Z M16 16l6.3-.6-.3 6.1-5.9.4Z',
+  'scope-list': 'M3.5 6h2m4 .2 11-.6 M3.5 12l2-.1m4 .3 10.5-.5 M3.5 18l2 .2m4-.2 11 .2',
 };
 
 export function icon(name, size = 20) {

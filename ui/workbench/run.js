@@ -1,4 +1,4 @@
-import { api, el, emptyState, formatDate, getInfo, pageHeader, reportHref, table } from './core.js';
+import { api, el, emptyState, formatDate, getInfo, icon, pageHeader, reportHref, table } from './core.js';
 import { announceRun, subscribeRun } from './live.js';
 
 const MAX_BODY_BYTES = 2 * 1024 * 1024;
@@ -143,7 +143,7 @@ export function renderSetup(main, { url }) {
         const radio = el('input', { type: 'radio', name: 'audit-mode', value: id,
           'aria-label': name, 'aria-describedby': `audit-mode-${id}-hint` });
         radio.checked = mode === id;
-        return el('label', { class: 'run-mode' }, radio, el('strong', {}, name),
+        return el('label', { class: 'run-mode' }, radio, icon(`scope-${id}`, 34), el('strong', {}, name),
           el('small', { id: `audit-mode-${id}-hint` }, description));
       })),
     targetField, listFields, limitField);

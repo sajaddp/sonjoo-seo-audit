@@ -19,6 +19,9 @@
 .run-target .run-field { margin-block-start: 18px; }
 .run-target > .run-field:last-child { max-width: 330px; }
 .run-review .run-toggle { margin-block-start: 12px; }
+
+.run-review > h2 { --marker-width: 3.2rem; --marker-height: 4px; }
+
 .run-sr-only {
   position: absolute;
   inline-size: 1px;
@@ -39,19 +42,23 @@
 }
 
 .run-mode {
-  position: relative;
   display: grid;
-  grid-template: auto auto / 16px minmax(0, 1fr);
-  align-items: center;
-  align-content: start;
-  column-gap: 8px;
-  row-gap: 2px;
+  grid-template: "diagram title radio" auto "diagram description radio" 1fr / 36px minmax(0, 1fr) 16px;
+  align-items: start;
+  gap: 3px 9px;
   min-width: 0;
   min-height: 78px;
   padding: 12px 10px;
   border: 1px solid var(--line);
   border-radius: 9px;
   cursor: pointer;
+}
+
+.run-mode > svg {
+  grid-area: diagram;
+  align-self: center;
+  color: var(--muted);
+  stroke-width: 1.4;
 }
 
 .run-mode input, .run-toggle input {
@@ -61,10 +68,12 @@
   accent-color: var(--accent);
 }
 
-.run-mode strong { line-height: 1.22; font-size: .9rem; }
-.run-mode small { grid-column: 2; color: var(--muted); line-height: 1.33; }
+.run-mode input { grid-area: radio; margin-block-start: 1px; }
+.run-mode strong { grid-area: title; line-height: 1.22; font-size: .9rem; }
+.run-mode small { grid-area: description; color: var(--muted); line-height: 1.33; }
 .run-mode:hover { background: var(--subtle); }
 .run-mode:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
+.run-mode:has(input:checked) > svg { color: var(--accent); }
 .run-mode:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 3px; }
 .run-mode input:focus-visible { outline: 0; }
 .run-field { min-width: 0; display: grid; gap: 5px; }
@@ -144,6 +153,7 @@ details.run-options > summary { grid-template-columns: minmax(0, 1fr) 9px; min-h
   --activity-muted: var(--navy-muted);
   --activity-line: var(--navy-line);
   --activity-highlight: var(--blue-on-navy);
+  --marker-ink: var(--activity-highlight);
   grid-column: 1;
   grid-row: 1;
   background: var(--navy);
@@ -159,7 +169,7 @@ details.run-options > summary { grid-template-columns: minmax(0, 1fr) 9px; min-h
 .activity-grid[data-run-status='cancelled'] .activity-tag { color: #3d392b; background: #eadbac; }
 .activity-phases { display: flex; flex-wrap: wrap; list-style: none; gap: 8px 6px; padding: 0 0 13px; margin: 0; border-block-end: 1px solid var(--activity-line); }
 .activity-phases li { display: inline-flex; min-height: 30px; align-items: center; padding: 4px 10px; border: 1px solid transparent; border-radius: 6px; font-size: .81rem; line-height: 1.3; color: var(--activity-muted); }
-.activity-phases [aria-current] { border-color: var(--activity-highlight); color: var(--activity-highlight); }
+.activity-phases [aria-current] { border-color: var(--activity-highlight); border-radius: 8px 11px 9px 10px; color: var(--activity-highlight); }
 .activity-phases [data-finished] { color: var(--activity-text); }
 .activity-message { margin: 15px 0 5px; color: var(--activity-text); font-weight: 650; overflow-wrap: anywhere; }
 .activity-meter { appearance: none; width: 100%; height: 8px; border: 0; border-radius: 6px; overflow: hidden; background: var(--activity-line); color: var(--activity-highlight); }
@@ -201,6 +211,13 @@ details.run-options > summary { grid-template-columns: minmax(0, 1fr) 9px; min-h
   .run-modes, .run-browser-options, .run-crawl-fields { grid-template-columns: minmax(0, 1fr); }
   .run-crawl-fields { row-gap: 8px; }
   .run-browser-options { row-gap: 4px; }
-  .run-mode { padding: 9px 10px; }
+  .route-content:has(> .run-setup) > .page-header .page-description { font-size: .91rem; text-wrap: pretty; }
+  .run-target .run-field { margin-block-start: 13px; }
+  :is(.run-target, .run-review) > h2 { margin-block-end: 11px; }
+  .run-modes { gap: 6px; }
+  .run-mode { padding: 7px 10px; }
+  details.run-options > summary { min-height: 46px; }
+  .run-review .run-plan > div { padding-block: 7px; }
   .run-review .run-toggle { margin-block-start: 9px; }
+  .run-submit { margin-block-start: 8px; }
 }

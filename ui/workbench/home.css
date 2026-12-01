@@ -4,7 +4,7 @@
   margin: 0 0 22px;
   padding: 3px 8px;
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--board-corners);
   background: var(--surface);
 }
 .overview-counts > div { padding: 11px 16px; }
@@ -14,6 +14,7 @@
 .overview-counts dd { margin: 3px 0 0; font: 730 1.8rem/1.15 var(--display); font-variant-numeric: tabular-nums; }
 .overview-board { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(235px, 1fr); align-items: stretch; gap: 18px; }
 .health-panel {
+  --marker-ink: var(--blue-on-navy);
   display: grid;
   grid-template-columns: minmax(0, .66fr) minmax(0, 1fr);
   align-items: center;
@@ -22,7 +23,7 @@
   gap: 19px;
   padding: 23px;
   overflow: clip;
-  border-radius: 13px;
+  border-radius: var(--board-corners);
   background: var(--navy);
   color: var(--navy-ink);
 }
@@ -45,7 +46,7 @@
 .plot-rule { stroke: var(--navy-line); stroke-width: 1; }
 .plot-point { fill: var(--blue-on-navy); stroke: var(--navy); stroke-width: 1; }
 .health-empty { grid-column: 1 / -1; max-width: 550px; }
-.health-empty .empty-icon { display: inline-grid; place-items: center; width: 45px; height: 45px; margin-block-end: 13px; border-radius: 9px; background: var(--navy-panel); color: var(--blue-on-navy); }
+.health-empty .empty-icon { display: inline-grid; place-items: center; width: 45px; height: 45px; margin-block-end: 13px; border: 1px solid var(--navy-line); border-radius: 51% 47% 48% 54%; background: var(--navy-panel); color: var(--blue-on-navy); }
 .health-empty h2 { font-size: 1.8rem; }
 .health-empty p { margin-block: 8px 13px; color: var(--navy-muted); }
 .health-first-form { display: flex; align-items: end; gap: 8px; margin-block-end: 10px; }
@@ -105,6 +106,6 @@
 .donation-methods { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 15px; align-items: start; }
 .wallet { padding: 18px; }
 .wallet h2 { margin-block-end: 6px; }
-.wallet-address { padding: 10px 12px; border-radius: 6px; background: var(--subtle); overflow-wrap: anywhere; }
+.wallet-address { padding: 10px 12px; border: 1px dashed var(--control); border-radius: 5px 7px 6px 8px; background: var(--subtle); overflow-wrap: anywhere; }
 .wallet details summary { min-height: 36px; font-weight: 650; }
 @media (max-width: 860px) { .donation-methods { grid-template-columns: minmax(0, 1fr); } }
