@@ -184,6 +184,11 @@ function renderIssue(issue, row, ruleHref, context) {
     const label = destination.startsWith('#fix-') ? 'Open in Fix queue' : 'Open rule evidence';
     actions.append(el('a', { class: 'url-detail-inspect', href: destination, 'aria-label': `${label} for ${name}` }, label));
   }
+  if (!advisory && context?.base && issue.ruleId && (failed || issue.status === 'warn')) {
+    const query = new URLSearchParams({ format: 'xlsx', ruleId: issue.ruleId });
+    actions.append(el('a', { class: 'url-detail-inspect', href: `${context.base}/export?${query}`,
+      'aria-label': `Download issue workbook for ${name}` }, 'Download issue workbook'));
+  }
   if (actions.childElementCount) item.append(actions);
   if (context && !advisory) {
     const validate = fixValidationAction(context, { ruleId: issue.ruleId, url: row.url }, 'Validate fix', `Validate fix for ${name}`);

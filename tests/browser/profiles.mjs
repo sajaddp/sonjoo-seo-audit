@@ -251,7 +251,9 @@ try {
     execFileSync(process.env.PROFILE_TEST_PYTHON ?? 'python3', ['-c', [
       'import sqlite3, sys, time',
       'with sqlite3.connect(sys.argv[1]) as db:',
-      '    result = db.execute("UPDATE crawl_schedules SET next_at=? WHERE id=?", (int(time.time()), int(sys.argv[2])))',
+      '    schedule = int(sys.argv[2])',
+      '    due = db.execute("SELECT COALESCE(MAX(due_at)+1,?) FROM crawl_schedule_runs WHERE schedule_id=?", (int(time.time())-2, schedule)).fetchone()[0]',
+      '    result = db.execute("UPDATE crawl_schedules SET next_at=? WHERE id=?", (due, schedule))',
       '    assert result.rowcount == 1',
     ].join('\n'), database, String(schedule.id)]);
     const deadline = Date.now() + 45000;

@@ -1,0 +1,806 @@
+//! Printable views of the recorded audit. Chromium only receives Sonjoo-authored HTML.
+use super::{ExportIssue, ExportReport};
+use crate::reports::{array, category_name, coverage, discovery_coverage_lines, s, summary, xml};
+use anyhow::{bail, Context, Result};
+use base64::{engine::general_purpose::STANDARD, Engine as _};
+use serde_json::Value;
+use std::{
+    fs::File,
+    io::{BufWriter, Write},
+};
+
+const MAX_LOGO_BYTES: usize = 256 * 1024;
+const MAX_LOGO_DIMENSION: u32 = 2048;
+// Chromium repeats table fragmentation work across pages. Bound each printed table.
+const INVENTORY_ROWS_PER_TABLE: usize = 100;
+
+#[derive(Default)]
+pub(crate) struct Branding {
+    agency: Option<String>,
+    client: Option<String>,
+    logo: Option<String>,
+}
+
+impl Branding {
+    pub(crate) fn new(
+        agency: Option<String>,
+        client: Option<String>,
+        logo_png_base64: Option<String>,
+    ) -> Result<Self> {
+        fn name(value: Option<String>) -> Result<Option<String>> {
+            let Some(value) = value.as_deref().map(str::trim).filter(|v| !v.is_empty()) else {
+                return Ok(None);
+            };
+            if value.chars().count() > 100 || value.chars().any(char::is_control) {
+                bail!("Branding names must be at most 100 characters and on one line");
+            }
+            Ok(Some(value.to_owned()))
+        }
+        let logo = logo_png_base64.as_deref().map(validate_logo).transpose()?;
+        Ok(Self {
+            agency: name(agency)?,
+            client: name(client)?,
+            logo,
+        })
+    }
+}
+
+fn validate_logo(value: &str) -> Result<String> {
+    if value.len() > MAX_LOGO_BYTES.div_ceil(3) * 4 {
+        bail!("The PNG logo must be at most 256 KiB");
+    }
+    let decoded = STANDARD
+        .decode(value)
+        .context("The logo must be a base64-encoded PNG")?;
+    if decoded.len() > MAX_LOGO_BYTES {
+        bail!("The PNG logo must be at most 256 KiB");
+    }
+    if decoded.len() < 33 || !decoded.starts_with(b"\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR") {
+        bail!("The logo must be a PNG image");
+    }
+    let width = u32::from_be_bytes(decoded[16..20].try_into()?);
+    let height = u32::from_be_bytes(decoded[20..24].try_into()?);
+    if !(1..=MAX_LOGO_DIMENSION).contains(&width) || !(1..=MAX_LOGO_DIMENSION).contains(&height) {
+        bail!("The PNG logo can be at most 2048 × 2048 pixels");
+    }
+    let mut remaining = &decoded[8..];
+    let mut image_data = false;
+    while let Some(header) = remaining.get(..8) {
+        let length = usize::try_from(u32::from_be_bytes(header[..4].try_into()?))?;
+        let chunk = remaining
+            .get(..length.saturating_add(12))
+            .context("The PNG logo is incomplete")?;
+        let end = chunk.len() - 4;
+        let mut crc = flate2::Crc::new();
+        crc.update(&chunk[4..end]);
+        if crc.sum() != u32::from_be_bytes(chunk[end..].try_into()?) {
+            bail!("The PNG logo is damaged");
+        }
+        remaining = &remaining[chunk.len()..];
+        match &header[4..] {
+            b"acTL" => bail!("The PNG logo must be a static image"),
+            b"IDAT" => image_data |= length > 0,
+            b"IEND" if image_data && length == 0 && remaining.is_empty() => {
+                return Ok(STANDARD.encode(decoded));
+            }
+            _ => {}
+        }
+    }
+    bail!("The PNG logo is incomplete")
+}
+
+const PRINT_STYLE: &str = r#"
+@page {
+  size: A4;
+  margin: 15mm 15mm 19mm;
+  @bottom-left { content: 'Sonjoo'; color: #495e73; font: 8pt Arial, sans-serif; }
+  @bottom-right { content: counter(page) ' / ' counter(pages); color: #495e73; font: 8pt Arial, sans-serif; }
+}
+@page inventory {
+  size: A4 landscape;
+  margin: 14mm 15mm 17mm;
+  @bottom-left { content: 'Sonjoo'; color: #495e73; font: 8pt Arial, sans-serif; }
+  @bottom-right { content: counter(page) ' / ' counter(pages); color: #495e73; font: 8pt Arial, sans-serif; }
+}
+*, *::before, *::after { box-sizing: border-box; }
+body { margin: 0; color: var(--color-ink); background: white; font: 10pt/1.48 'DM Sans', 'Noto Sans', Arial, sans-serif; print-color-adjust: exact; overflow-wrap: anywhere; }
+body.inventory { page: inventory; }
+header { padding: 5mm 6mm 6mm; margin-bottom: 6mm; border-top: 1.1mm solid var(--color-gold); background: var(--color-night); color: white; }
+.header-brand { display: flex; align-items: center; gap: 3mm; min-height: 7mm; font-size: 11pt; font-weight: 700; }
+.header-brand img.sonjoo { width: 7mm; height: 7mm; border-radius: 1.4mm; padding: .8mm; background: white; }
+.agency-logo { margin-inline-start: auto; max-width: 40mm; max-height: 12mm; object-fit: contain; background: white; padding: 1.1mm; }
+.prepared { margin: 1.5mm 0 0; color: var(--color-night-muted); }
+header p { margin: 2mm 0 0; }
+.target { color: white; font-size: 11pt; }
+.recorded { color: var(--color-night-muted); font-size: 9pt; }
+h1, h2, h3 { margin: 0; line-height: 1.22; break-after: avoid; }
+h1 { margin-top: 5mm; font-size: 29pt; letter-spacing: -.024em; }
+h2 { margin: 6mm 0 2mm; font-size: 17pt; letter-spacing: -.015em; }
+h3 { margin: 0 0 1mm; font-size: 12pt; }
+p { margin: 0 0 2mm; orphans: 2; widows: 2; }
+ul { margin: 1mm 0 2mm; padding-inline-start: 5mm; }
+li { margin-bottom: .8mm; }
+.metrics { margin: 3mm 0; display: flex; gap: 3mm; break-inside: avoid; }
+.metrics div { flex: 1; background: var(--color-soft); padding: 3mm 4mm; border: .25mm solid var(--color-line); }
+.metrics dt { color: var(--color-muted); font-size: 8.5pt; }
+.metrics dd { margin: .6mm 0 0; font-size: 17pt; font-weight: 700; line-height: 1.2; }
+.note { border: .25mm solid var(--color-line); background: var(--color-soft); padding: 2.5mm 3mm; break-inside: avoid; }
+.section-note, .muted, .finding-meta { color: var(--color-muted); }
+.finding { border-top: .25mm solid var(--color-line); margin-top: 2mm; padding: 2.75mm 0 1mm; break-inside: avoid; }
+.finding-meta { font-size: 8.5pt; margin-bottom: 1.4mm; break-after: avoid; }
+.badge { display: inline-block; font-weight: 700; margin-inline-end: 2mm; padding: .3mm 1.3mm; color: var(--color-ink); background: var(--color-soft); }
+.badge.fail { background: var(--color-fail-bg); color: var(--color-fail); }
+.badge.warn { background: var(--color-warn-bg); color: var(--color-warn); }
+.issue-evidence { border-top: .25mm solid var(--color-line); padding: 1.45mm 0 1.2mm; font-size: 9pt; line-height: 1.32; }
+.issue-evidence p { margin: 0 0 .65mm; }
+.issue-url { break-after: avoid; }
+.recommendation { white-space: pre-wrap; }
+.recommendation strong { margin-inline-end: 1mm; }
+pre { margin: 0; color: var(--color-muted); font: 8pt/1.24 ui-monospace, 'Noto Sans Mono', monospace; white-space: pre-wrap; overflow-wrap: anywhere; unicode-bidi: isolate; }
+table { border-collapse: collapse; table-layout: fixed; width: 100%; }
+thead { display: table-header-group; }
+th { text-align: start; }
+thead th { background: var(--color-night); color: white; }
+th, td { padding: 1.4mm 1.8mm; vertical-align: top; border-bottom: .25mm solid var(--color-line); }
+tr { break-inside: avoid; }
+tbody tr:nth-child(even) { background: var(--color-soft); }
+.inventory table + table { break-before: page; }
+.inventory th, .inventory td { font-size: 8.5pt; line-height: 1.28; padding: 1mm 1.5mm; }
+.inventory th:nth-child(1) { width: 28%; }
+.inventory th:nth-child(2) { width: 8%; }
+.inventory th:nth-child(3), .inventory th:nth-child(4), .inventory th:nth-child(5) { width: 12%; }
+.inventory th:nth-child(6) { width: 28%; }
+bdi { unicode-bidi: isolate; }
+"#;
+
+pub(crate) fn write(report: &ExportReport, branding: &Branding, writer: impl Write) -> Result<()> {
+    let directory = tempfile::tempdir()?;
+    let path = directory.path().join("report.html");
+    {
+        let mut html = BufWriter::new(File::create(&path)?);
+        write_document(report, branding, &mut html)?;
+        html.flush()?;
+    }
+    crate::browser::print_local_html(&path, writer)
+}
+
+fn write_document(report: &ExportReport, branding: &Branding, out: &mut impl Write) -> Result<()> {
+    let metadata = &report.header;
+    let kind = s(&metadata["scope"], "kind");
+    let (title, body_class) = match kind {
+        "inventory" => ("Page inventory", "inventory"),
+        "issue" => ("SEO issue report", "issue"),
+        _ => ("SEO audit report", "report"),
+    };
+    let theme = include_str!("../../../assets/report/theme.css");
+    let font = STANDARD.encode(include_bytes!("../../../ui/fonts/dm-sans.woff2"));
+    let mark = STANDARD.encode(include_bytes!("../../../ui/images/sonjoo-mark.png"));
+    write!(
+        out,
+        r#"<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; font-src data:; img-src data:; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer"><title>{title} | Sonjoo</title><style>
+@font-face{{font-family:'DM Sans';src:url('data:font/woff2;base64,{font}') format('woff2');font-weight:400 700}}
+{theme}{PRINT_STYLE}</style></head><body class="{body_class}"><header>
+<div class="header-brand"><img class="sonjoo" src="data:image/png;base64,{mark}" alt="">Sonjoo"#
+    )?;
+    if let Some(logo) = &branding.logo {
+        write!(
+            out,
+            r#"<img class="agency-logo" src="data:image/png;base64,{logo}" alt="Agency logo">"#
+        )?;
+    }
+    write!(out, "</div><h1>{title}</h1>")?;
+    for (label, value) in [
+        ("Prepared by", &branding.agency),
+        ("Prepared for", &branding.client),
+    ] {
+        if let Some(value) = value {
+            write!(
+                out,
+                "<p class=\"prepared\">{label} <bdi>{}</bdi></p>",
+                xml(value)
+            )?;
+        }
+    }
+    write!(
+        out,
+        "<p class=\"target\"><bdi dir=\"ltr\">{}</bdi></p>",
+        xml(s(metadata, "url"))
+    )?;
+    let recorded = report_timestamp(s(metadata, "timestamp"));
+    let mode = match s(&metadata["scope"], "mode") {
+        "single" => "Single page audit",
+        "linked" => "Website crawl",
+        "list" => "URL list audit",
+        _ => "Audit scope unavailable",
+    };
+    write!(
+        out,
+        "<p class=\"recorded\">{mode} · {}</p></header><main>",
+        xml(&recorded)
+    )?;
+    match kind {
+        "inventory" => write_inventory(
+            out,
+            metadata,
+            report.inventory.as_ref().context("No recorded inventory")?,
+        )?,
+        "issue" => write_issue(
+            out,
+            metadata,
+            report.issue.as_ref().context("No recorded issue")?,
+        )?,
+        _ => write_report(out, metadata)?,
+    }
+    write!(out, "</main></body></html>")?;
+    Ok(())
+}
+
+fn report_timestamp(stamp: &str) -> String {
+    if let Ok(value) = chrono::DateTime::parse_from_rfc3339(stamp) {
+        return value
+            .with_timezone(&chrono::Utc)
+            .format("Recorded %e %b %Y, %H:%M UTC")
+            .to_string();
+    }
+    if stamp.is_empty() {
+        "Recording date unavailable".to_owned()
+    } else {
+        format!("Recorded {stamp}")
+    }
+}
+
+fn displayed(value: &Value) -> String {
+    match value {
+        Value::Null => "Unavailable".to_owned(),
+        Value::String(value) if value.is_empty() => "Unavailable".to_owned(),
+        Value::String(value) => value.clone(),
+        Value::Array(values) if values.is_empty() => "Unavailable".to_owned(),
+        Value::Array(values) => values.iter().map(displayed).collect::<Vec<_>>().join(", "),
+        _ => value.to_string(),
+    }
+}
+
+fn metric(out: &mut impl Write, name: &str, value: &str) -> Result<()> {
+    write!(out, "<div><dt>{name}</dt><dd>{}</dd></div>", xml(value))?;
+    Ok(())
+}
+
+fn write_coverage(out: &mut impl Write, metadata: &Value) -> Result<()> {
+    write!(out, "<section><h2>Scope and measurement coverage</h2><ul>")?;
+    let scope = &metadata["scope"];
+    if let Some(limit) = scope["pageLimit"]
+        .as_u64()
+        .filter(|_| scope["mode"] == "linked")
+    {
+        write!(
+            out,
+            "<li>Configured crawl limit of up to {limit} pages.</li>"
+        )?;
+    }
+    if scope["rendered"] == true {
+        write!(out, "<li>Browser rendering was requested. Recorded measurement coverage determines which checks could run.</li>")?;
+    }
+    if scope["fixValidation"] == true {
+        write!(
+            out,
+            "<li>Fix validation: the score applies to the selected checks.</li>"
+        )?;
+    }
+    if let Some(line) = coverage(metadata) {
+        write!(out, "<li>{}</li>", xml(&line))?;
+    }
+    let discovery = &metadata["coverage"]["discovery"];
+    let discovery_counts = [
+        ("eligible", "eligible URLs"),
+        ("measured", "measured"),
+        ("unmeasured", "unmeasured"),
+    ]
+    .into_iter()
+    .filter_map(|(key, label)| {
+        discovery[key]
+            .as_u64()
+            .map(|count| format!("{count} {label}"))
+    })
+    .collect::<Vec<_>>();
+    if !discovery_counts.is_empty() {
+        write!(
+            out,
+            "<li>URL discovery · {}</li>",
+            discovery_counts.join(" · ")
+        )?;
+    }
+    for line in discovery_coverage_lines(discovery) {
+        write!(out, "<li>{}</li>", xml(&line))?;
+    }
+    if metadata["ruleCoverage"].is_object() {
+        for line in summary::recorded_coverage_lines(metadata) {
+            write!(out, "<li>{}</li>", xml(&line))?;
+        }
+    } else {
+        write!(
+            out,
+            "<li>Rule coverage was unavailable in the recorded audit.</li>"
+        )?;
+    }
+    if metadata["completionState"] == "completed-with-gaps" {
+        write!(out, "<li>The run completed with coverage gaps. Findings describe the pages Sonjoo was able to measure.</li>")?;
+    }
+    if metadata["coverage"]["detail"] == "aggregated" {
+        write!(
+            out,
+            "<li>This audit retained aggregate totals and sampled observations.</li>"
+        )?;
+    }
+    if metadata["redactedFields"]
+        .as_u64()
+        .is_some_and(|count| count > 0)
+    {
+        write!(
+            out,
+            "<li>Recognized credentials and sensitive fields are redacted in this export.</li>"
+        )?;
+    }
+    write!(
+        out,
+        "<li>Findings describe the audited scope at the recorded time.</li></ul></section>"
+    )?;
+    Ok(())
+}
+
+fn badge(out: &mut impl Write, status: &str) -> Result<()> {
+    let (class, label) = match status {
+        "fail" => ("fail", "Failed"),
+        "warn" => ("warn", "Warning"),
+        "pass" => ("", "Passed"),
+        "not-measured" => ("", "Not measured"),
+        _ => ("", "Unavailable"),
+    };
+    write!(out, "<span class=\"badge {class}\">{label}</span>")?;
+    Ok(())
+}
+
+fn text_paragraph(out: &mut impl Write, label: &str, text: &str) -> Result<()> {
+    if !text.is_empty() {
+        write!(
+            out,
+            "<p class=\"recommendation\"><strong>{label}</strong> <bdi>{}</bdi></p>",
+            xml(text)
+        )?;
+    }
+    Ok(())
+}
+
+fn write_report(out: &mut impl Write, metadata: &Value) -> Result<()> {
+    let findings = metadata["reportSummary"]["fixQueue"].as_array();
+    let queue = findings.map(Vec::as_slice).unwrap_or_default();
+    write!(
+        out,
+        "<section><h2>Executive summary</h2><dl class=\"metrics\">"
+    )?;
+    let score = metadata["overallScore"]
+        .as_u64()
+        .map(|score| format!("{score}/100"));
+    metric(
+        out,
+        "Audit score",
+        score.as_deref().unwrap_or("Unavailable"),
+    )?;
+    if let Some(measured) = metadata["coverage"]["measured"].as_u64() {
+        metric(out, "Pages measured", &measured.to_string())?;
+    } else {
+        metric(out, "Pages reported", &displayed(&metadata["crawledPages"]))?;
+    }
+    let issue_count = findings.map(|items| items.len().to_string());
+    metric(
+        out,
+        "Prioritized issues",
+        issue_count.as_deref().unwrap_or("Unavailable"),
+    )?;
+    write!(out, "</dl>")?;
+    if let Some(first) = queue
+        .first()
+        .filter(|first| !s(first, "ruleName").is_empty())
+    {
+        let failed = queue.iter().filter(|item| item["status"] == "fail").count();
+        let warnings = queue.iter().filter(|item| item["status"] == "warn").count();
+        write!(out, "<p>{failed} failed checks and {warnings} warnings in the fix queue. Start with <strong><bdi>{}</bdi></strong>.</p>", xml(s(first, "ruleName")))?;
+    }
+    if metadata["reportSummary"]["scoreCapped"] == true {
+        write!(
+            out,
+            "<p class=\"note\">A score limit applies to this audit. {}</p>",
+            xml(s(&metadata["scoreCap"]["caps"][0], "reason"))
+        )?;
+    }
+    write!(out, "</section>")?;
+    write_coverage(out, metadata)?;
+    write!(out, "<section><h2>Prioritized findings</h2>")?;
+    if findings.is_none() {
+        write!(
+            out,
+            "<p>Prioritized findings are unavailable for this recorded audit.</p>"
+        )?;
+    } else if queue.is_empty() {
+        write!(
+            out,
+            "<p>The recorded fix queue contains no prioritized findings for this scope.</p>"
+        )?;
+    } else {
+        write!(out, "<p class=\"section-note\">Review the findings in order of severity, affected URLs and estimated score impact.</p>")?;
+    }
+    for finding in queue {
+        let name = finding["ruleName"]
+            .as_str()
+            .filter(|name| !name.is_empty())
+            .unwrap_or_else(|| s(finding, "ruleId"));
+        write!(
+            out,
+            "<article class=\"finding\"><h3><bdi>{}</bdi></h3><p class=\"finding-meta\">",
+            xml(name)
+        )?;
+        badge(out, s(finding, "status"))?;
+        if let Some(urls) = finding["affectedUrls"].as_u64() {
+            write!(out, "{urls} affected URLs")?;
+        } else {
+            write!(out, "Affected URL count unavailable")?;
+        }
+        if finding["estimatedPoints"].is_number() {
+            write!(out, " · {} estimated points", finding["estimatedPoints"])?;
+        }
+        write!(out, "</p>")?;
+        text_paragraph(out, "Recorded observation", s(finding, "evidence"))?;
+        text_paragraph(out, "Recommended fix", s(finding, "recommendation"))?;
+        write!(out, "</article>")?;
+    }
+    write!(out, "</section>")?;
+    let categories = array(metadata, "categoryResults");
+    if !categories.is_empty() {
+        write!(out, "<section><h2>Scores by category</h2><table><thead><tr><th>Category</th><th>Score</th><th>Failed</th><th>Warnings</th><th>Not measured</th></tr></thead><tbody>")?;
+        for category in categories {
+            let id = s(category, "categoryId");
+            let name = category["categoryName"]
+                .as_str()
+                .unwrap_or_else(|| category_name(id));
+            let counts = ["passCount", "failCount", "warnCount"].map(|key| category[key].as_u64());
+            let assessed = counts.iter().flatten().any(|&count| count > 0);
+            let score = match (category["score"].as_u64(), assessed) {
+                (Some(value), true) => format!("{value}/100"),
+                (_, false) if counts == [Some(0); 3] => "Not measured".to_owned(),
+                _ => "Unavailable".to_owned(),
+            };
+            write!(
+                out,
+                "<tr><th scope=\"row\">{}</th><td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>",
+                xml(name),
+                xml(&score),
+                xml(&displayed(&category["failCount"])),
+                xml(&displayed(&category["warnCount"])),
+                xml(&displayed(&category["notMeasuredCount"]))
+            )?;
+        }
+        write!(out, "</tbody></table></section>")?;
+    }
+    Ok(())
+}
+
+fn write_inventory(out: &mut impl Write, metadata: &Value, inventory: &Value) -> Result<()> {
+    let items = array(inventory, "rows");
+    let selected = inventory["selected"].as_u64().unwrap_or(items.len() as u64);
+    let total = inventory["total"].as_u64().unwrap_or(selected);
+    write!(out, "<section><h2>Export selection</h2><p>{selected} of {total} recorded URLs are included.</p>")?;
+    if let Some(filters) = metadata["scope"]["filters"]
+        .as_object()
+        .filter(|filters| !filters.is_empty())
+    {
+        write!(out, "<ul class=\"section-note\">")?;
+        for (key, value) in filters {
+            let name = match key.as_str() {
+                "q" => "Search",
+                "status" => "HTTP status",
+                "statusClass" => "HTTP response class",
+                "indexability" => "Indexability",
+                "source" => "Discovery source",
+                "path" => "URL path",
+                "canonical" => "Canonical URL",
+                "canonicalState" => "Canonical state",
+                "contentType" => "Content type",
+                "titleState" => "Title",
+                "descriptionState" => "Meta description",
+                "h1State" => "Primary heading",
+                "measurement" => "Measurement coverage",
+                "maxDepth" => "Maximum depth",
+                "minInlinks" => "Minimum inlinks",
+                "orphans" => "Orphan candidates",
+                "sort" => "Sort by",
+                "order" | "direction" => "Sort direction",
+                _ => key,
+            };
+            write!(
+                out,
+                "<li>{} <bdi>{}</bdi></li>",
+                xml(name),
+                xml(&displayed(value))
+            )?;
+        }
+        write!(out, "</ul>")?;
+    }
+    write!(out, "</section>")?;
+    write_coverage(out, metadata)?;
+    if items.is_empty() {
+        write!(
+            out,
+            "<p class=\"note\">No recorded URLs match this selection.</p>"
+        )?;
+        return Ok(());
+    }
+    write!(out, "<section><h2>Recorded pages</h2>")?;
+    for batch in items.chunks(INVENTORY_ROWS_PER_TABLE) {
+        write!(out, "<table><thead><tr><th>Page URL</th><th>HTTP</th><th>Measurement</th><th>Indexability</th><th>Discovered via</th><th>Title</th></tr></thead><tbody>")?;
+        for row in batch {
+            write!(out, "<tr>")?;
+            for key in [
+                "url",
+                "status",
+                "measurement",
+                "indexability",
+                "sources",
+                "title",
+            ] {
+                let value = match (key, &row[key]) {
+                    ("title", Value::String(title)) if title.is_empty() => "Missing".to_owned(),
+                    ("measurement" | "indexability", Value::String(status)) => {
+                        status.replace('-', " ")
+                    }
+                    _ => displayed(&row[key]),
+                };
+                write!(out, "<td><bdi>{}</bdi></td>", xml(&value))?;
+            }
+            write!(out, "</tr>")?;
+        }
+        write!(out, "</tbody></table>")?;
+    }
+    write!(out, "</section>")?;
+    Ok(())
+}
+
+fn write_issue(out: &mut impl Write, metadata: &Value, issue: &ExportIssue) -> Result<()> {
+    let finding = &issue.summary;
+    let id = s(finding, "ruleId");
+    let name = finding["ruleName"]
+        .as_str()
+        .filter(|name| !name.is_empty())
+        .unwrap_or(id);
+    write!(
+        out,
+        "<section><h2><bdi>{}</bdi></h2><p class=\"finding-meta\">",
+        xml(name)
+    )?;
+    badge(out, s(finding, "status"))?;
+    write!(out, "<bdi>{}</bdi></p><dl class=\"metrics\">", xml(id))?;
+    metric(
+        out,
+        "Recorded affected URLs",
+        &issue.affected_urls.to_string(),
+    )?;
+    metric(
+        out,
+        "Recorded evidence rows",
+        &issue.evidence_rows.to_string(),
+    )?;
+    write!(out, "</dl>")?;
+    text_paragraph(out, "Recorded observation", s(finding, "evidence"))?;
+    text_paragraph(out, "Recommended fix", s(finding, "recommendation"))?;
+    match issue.coverage {
+        "samples" => write!(out, "<p class=\"note\">The issue summary reports {} affected URLs. The export contains every evidence row still recorded for this issue. Older aggregate records may retain only examples.</p>",
+            xml(&displayed(&finding["affectedUrls"])))?,
+        "unavailable" => write!(out, "<p class=\"note\">Detailed evidence was unavailable in this recorded audit.</p>")?,
+        _ => {}
+    }
+    write!(out, "</section>")?;
+    write_coverage(out, metadata)?;
+    if issue.evidence_rows > 0 {
+        write!(out, "<section><h2>Affected URLs and evidence</h2>")?;
+        issue.for_each_row(|row| {
+            let url = row["pageUrl"]
+                .as_str()
+                .filter(|url| !url.is_empty())
+                .unwrap_or("Audit-level observation");
+            write!(
+                out,
+                "<article class=\"issue-evidence\"><p class=\"issue-url\">"
+            )?;
+            badge(out, s(row, "status"))?;
+            write!(
+                out,
+                "<strong><bdi dir=\"ltr\">{}</bdi></strong></p>",
+                xml(url)
+            )?;
+            text_paragraph(out, "Observation", s(row, "message"))?;
+            let recommendation = s(row, "recommendation");
+            if recommendation != s(finding, "recommendation") {
+                text_paragraph(out, "Recommended fix", recommendation)?;
+            }
+            if !row["details"].is_null() {
+                let details = serde_json::to_string(&row["details"])?;
+                write!(
+                    out,
+                    "<pre dir=\"ltr\" aria-label=\"Recorded technical evidence\">{}</pre>",
+                    xml(&details)
+                )?;
+            }
+            write!(out, "</article>")?;
+            Ok(())
+        })?;
+        write!(out, "</section>")?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::reports::professional::ExportInventory;
+    use serde_json::json;
+
+    const HOST: &str = "https://example.test/";
+
+    fn write_html(report: &ExportReport, branding: &Branding) -> String {
+        let mut html = Vec::new();
+        write_document(report, branding, &mut html).unwrap();
+        String::from_utf8(html).unwrap()
+    }
+
+    #[test]
+    fn validates_static_png_branding_and_rejects_non_raster_input() {
+        let png = include_bytes!("../../../ui/images/sonjoo-mark.png");
+        let logo = STANDARD.encode(png);
+        let branded =
+            Branding::new(Some("  Agency  ".to_owned()), None, Some(logo.clone())).unwrap();
+        assert_eq!(branded.agency.as_deref(), Some("Agency"));
+        assert_eq!(branded.logo.as_deref(), Some(logo.as_str()));
+        for invalid in [
+            STANDARD.encode("<svg onload='alert(1)'/>"),
+            STANDARD.encode(&png[..33]),
+            STANDARD.encode(vec![0; MAX_LOGO_BYTES + 2]),
+            format!("data:image/png;base64,{logo}"),
+        ] {
+            assert!(validate_logo(&invalid).is_err());
+        }
+        let mut oversized = png.to_vec();
+        oversized[16..20].copy_from_slice(&2049u32.to_be_bytes());
+        assert!(validate_logo(&STANDARD.encode(oversized)).is_err());
+        assert!(Branding::new(None, Some("two\nlines".to_owned()), None).is_err());
+    }
+
+    #[test]
+    fn report_escapes_branding_and_includes_ranked_fixes_and_coverage() {
+        let report = ExportReport {
+            header: json!({
+                "url": HOST,
+                "timestamp": "2026-12-01T10:12:34Z",
+                "overallScore": 52,
+                "crawledPages": 2,
+                "scope": {"kind": "report", "mode": "linked", "pageLimit": 10},
+                "coverage": {"attempted": 3, "measured": 2, "notFetched": 1, "discovery":{"eligible":4,"measured":2,"unmeasured":2}},
+                "ruleCoverage": {"catalogSize": 398, "selectedRules": 40, "measuredResults": 36, "notMeasuredResults": 4},
+                "reportSummary": {"fixQueue": [
+                    {"ruleName": "Title Tag Present", "status": "fail", "affectedUrls": 2, "evidence": "Contains <script>example()</script>", "recommendation": "Write a concise title"},
+                    {"ruleName": "Title Tag Length", "status": "warn", "affectedUrls": 1, "recommendation": "Shorten the title"}
+                ]},
+                "categoryResults": [{"categoryId": "core", "warnCount": 1, "failCount": 2, "passCount": 4, "score": 52}]
+            }),
+            inventory: None,
+            issue: None,
+        };
+        let branding =
+            Branding::new(Some("Bright <Studio>".into()), Some("مشتری".into()), None).unwrap();
+        let html = write_html(&report, &branding);
+        for expected in [
+            "Executive summary",
+            "52/100",
+            "Measured 2 of 3 pages",
+            "URL discovery · 4 eligible URLs · 2 measured · 2 unmeasured",
+            "Bright &lt;Studio&gt;",
+            "مشتری",
+            "Write a concise title",
+            "&lt;script&gt;",
+            "script-src 'none'",
+        ] {
+            assert!(html.contains(expected), "missing {expected}");
+        }
+        assert!(!html.contains("<script>"));
+        assert!(html.find("Title Tag Present").unwrap() < html.find("Title Tag Length").unwrap());
+        assert!(!html.contains("estimated points"));
+    }
+
+    #[test]
+    fn historical_report_with_unavailable_issues_does_not_claim_zero() {
+        let mut report = ExportReport {
+            header: json!({"url":HOST,"scope":{"kind":"report"},"ruleCoverage":{"selectedRules":0,"measuredResults":11},"categoryResults":[{"categoryName":"Core checks","score":0}]}),
+            inventory: None,
+            issue: None,
+        };
+        let html = write_html(&report, &Branding::default());
+        assert!(html.contains("<dt>Prioritized issues</dt><dd>Unavailable</dd>"));
+        assert!(html.contains("Prioritized findings are unavailable for this recorded audit"));
+        assert!(html.contains("<th scope=\"row\">Core checks</th><td>Unavailable</td>"));
+        assert!(html.contains("catalog rules: Unavailable · 0 selected · 11 measured results · advisory results: Unavailable · not measured: Unavailable"));
+        report.header["reportSummary"] = json!({"fixQueue":[]});
+        let html = write_html(&report, &Branding::default());
+        assert!(html.contains("<dt>Prioritized issues</dt><dd>0</dd>"));
+        assert!(html.contains("The recorded fix queue contains no prioritized findings"));
+    }
+
+    #[test]
+    fn filtered_inventory_pdf_uses_export_order_and_matching_counts() {
+        let report = ExportReport {
+            header: json!({"url": HOST, "scope": {"kind":"inventory", "mode":"linked","filters":{"q":"safe","measurement":"measured"}}}),
+            inventory: Some(json!({
+                "total": 8, "selected": 2,
+                "rows": [
+                    {"url":"https://example.test/safe-z", "status":200, "title":"& Unicode گروه"},
+                    {"url":"https://example.test/safe-a", "status":200, "title":"Another page"}
+                ]
+            })),
+            issue: None,
+        };
+        let html = write_html(&report, &Branding::default());
+        assert!(html.contains("2 of 8 recorded URLs"));
+        assert!(html.contains("Search <bdi>safe"));
+        assert!(html.contains("&amp; Unicode گروه"));
+        assert!(html.find("safe-z").unwrap() < html.find("safe-a").unwrap());
+    }
+
+    #[test]
+    fn inventory_print_tables_keep_every_row_in_order_across_page_batches() {
+        let total = INVENTORY_ROWS_PER_TABLE * 2 + 1;
+        let rows = (0..total)
+            .map(|index| json!({"url":format!("{HOST}page-{index:04}"),"status":200}))
+            .collect::<Vec<_>>();
+        let report = ExportReport {
+            header: json!({"url":HOST,"scope":{"kind":"inventory","mode":"linked"}}),
+            inventory: Some(json!({"total":total,"selected":total,"rows":rows})),
+            issue: None,
+        };
+        let html = write_html(&report, &Branding::default());
+        assert_eq!(html.matches("<table>").count(), 3);
+        let mut last_position = 0;
+        for index in 0..total {
+            let url = format!("{HOST}page-{index:04}");
+            assert_eq!(html.matches(&url).count(), 1);
+            let position = html.find(&url).unwrap();
+            assert!(position > last_position);
+            last_position = position;
+        }
+    }
+
+    #[test]
+    fn issue_pdf_prints_every_recorded_row_without_turning_evidence_into_html() {
+        let report = ExportReport::from_value(
+            &json!({"url":HOST,"timestamp":"\"><script>timestamp()</script>","run":{"crawl":true},"coverage":{"detail":"per-page"},"categoryResults":[{
+                "categoryId":"core","results":[
+                    {"ruleId":"core-title-present","status":"fail","score":0,"weight":25,"message":"One","details":{"pageUrl":"https://example.test/first","snippet":"<img src=x onerror=probe()>","authorization":"secret"}},
+                    {"ruleId":"core-title-present","status":"warn","score":50,"weight":25,"message":"Additional observation <svg/onload=probe()>","details":{"pageUrl":"https://example.test/first"}},
+                    {"ruleId":"core-title-present","status":"fail","score":0,"weight":25,"message":"Two","details":{"pageUrl":"https://example.test/second"}},
+                    {"ruleId":"core-title-present","status":"pass","score":100,"weight":25,"message":"Exclude me","details":{"pageUrl":"https://example.test/healthy"}}
+                ]
+            }]}),
+            Some("core-title-present"),
+            ExportInventory::Omit,
+        ).unwrap();
+        let html = write_html(&report, &Branding::default());
+        assert_eq!(html.matches("class=\"issue-evidence\"").count(), 3);
+        assert!(html.contains("<dt>Recorded affected URLs</dt><dd>2</dd>"));
+        assert!(html.contains("https://example.test/first"));
+        assert!(html.contains("https://example.test/second"));
+        assert!(html.contains("&lt;img src=x onerror=probe()&gt;"));
+        assert!(html.contains("&lt;svg/onload=probe()&gt;"));
+        assert!(html.contains("&lt;script&gt;timestamp()&lt;/script&gt;"));
+        assert!(!html.contains("<script>"));
+        assert!(html.contains("[redacted]"));
+        assert!(!html.contains("secret"));
+        assert!(!html.contains("Exclude me"));
+    }
+}

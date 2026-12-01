@@ -19,20 +19,22 @@ use axum::{
     Json, Router,
 };
 use base64::Engine as _;
+use futures_util::StreamExt;
+use reports::professional::{self, pdf::Branding, ExportInventory, ExportReport};
 use reports::url_detail::{self, Findings, Inventory, Section};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::{
     convert::Infallible,
     fs::File,
-    io::{BufReader, BufWriter, Seek, Write},
+    io::{self, BufReader, BufWriter, Read, Seek, SeekFrom, Write},
     sync::{
         atomic::{AtomicBool, Ordering},
         Arc, Mutex, MutexGuard,
     },
     time::{Duration, Instant},
 };
-use tokio::sync::{mpsc, watch};
+use tokio::sync::{mpsc, watch, Semaphore};
 use tokio_stream::{wrappers::ReceiverStream, Stream};
 use tokio_util::io::ReaderStream;
 struct StreamLease {
@@ -105,6 +107,8 @@ struct App {
     started: Instant,
     active: Arc<AtomicBool>,
     streams: Arc<std::sync::atomic::AtomicUsize>,
+    export_slots: Arc<Semaphore>,
+    pdf_slot: Arc<Semaphore>,
     stream_shutdown: watch::Sender<bool>,
     verbose: bool,
     desktop: bool,
@@ -126,10 +130,32 @@ impl Session {
     }
 }
 
+#[derive(Clone)]
 enum RetainedReport {
     Saved(String),
-    Temporary(File),
-    InMemory(Value),
+    Temporary(Arc<Mutex<File>>),
+    InMemory(Arc<Value>),
+}
+
+// Readers have independent positions while the raw report stays in an anonymous file.
+fn retained_reader(file: &Mutex<File>) -> impl Read + '_ {
+    struct Reader<'a> {
+        file: &'a Mutex<File>,
+        offset: u64,
+    }
+    impl Read for Reader<'_> {
+        fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+            let mut file = self
+                .file
+                .lock()
+                .map_err(|_| io::Error::other("Retained report is unavailable"))?;
+            file.seek(SeekFrom::Start(self.offset))?;
+            let bytes = file.read(buffer)?;
+            self.offset += bytes as u64;
+            Ok(bytes)
+        }
+    }
+    BufReader::new(Reader { file, offset: 0 })
 }
 
 #[derive(Deserialize)]
@@ -163,19 +189,16 @@ impl RetainedReport {
             Ok(file)
         };
         match spool() {
-            Ok(file) => Self::Temporary(file),
-            Err(_) => Self::InMemory(result),
+            Ok(file) => Self::Temporary(Arc::new(Mutex::new(file))),
+            Err(_) => Self::InMemory(Arc::new(result)),
         }
     }
 
     fn load(&mut self, store: &Store) -> Result<Value> {
         match self {
             Self::Saved(id) => store.raw(id),
-            Self::Temporary(file) => {
-                file.rewind()?;
-                Ok(serde_json::from_reader(BufReader::new(file))?)
-            }
-            Self::InMemory(result) => Ok(result.clone()),
+            Self::Temporary(file) => Ok(serde_json::from_reader(retained_reader(file))?),
+            Self::InMemory(result) => Ok((**result).clone()),
         }
     }
 
@@ -190,8 +213,7 @@ impl RetainedReport {
                 ))
             }
             Self::Temporary(file) => {
-                file.rewind()?;
-                let listing: RetainedCrawlListing = serde_json::from_reader(BufReader::new(file))?;
+                let listing: RetainedCrawlListing = serde_json::from_reader(retained_reader(file))?;
                 Ok(listing.extras.and_then(|extras| extras.crawl_index).map_or(
                     Value::Null,
                     |listing| {
@@ -215,12 +237,10 @@ impl RetainedReport {
         match self {
             Self::Saved(id) => store.crawl_url_detail(id, request),
             Self::Temporary(file) => {
-                file.rewind()?;
-                let result = url_detail::read(BufReader::new(&mut *file), request, true)?;
+                let result = url_detail::read(retained_reader(file), request, true)?;
                 let findings = match result.findings.next_page(request) {
                     Some(window) if result.inventory.row.is_some() => {
-                        file.rewind()?;
-                        url_detail::read_page(BufReader::new(file), request, window)?
+                        url_detail::read_page(retained_reader(file), request, window)?
                     }
                     _ => result.findings,
                 };
@@ -235,6 +255,19 @@ impl RetainedReport {
                 };
                 Ok((inventory, findings))
             }
+        }
+    }
+
+    fn professional(
+        &self,
+        store: &Store,
+        rule: Option<&str>,
+        inventory: ExportInventory<'_>,
+    ) -> Result<ExportReport> {
+        match self {
+            Self::Saved(id) => store.professional_report(id, rule, inventory),
+            Self::Temporary(file) => ExportReport::read(retained_reader(file), rule, inventory),
+            Self::InMemory(report) => ExportReport::from_value(report, rule, inventory),
         }
     }
 }
@@ -259,7 +292,8 @@ fn routes() -> Value {
      {"method":"POST","path":"/api/audits/:id/validation","purpose":"Start a scoped fix validation against a saved audit"},
      {"method":"DELETE","path":"/api/audits/:id","purpose":"Delete one stored audit and everything under it"},
      {"method":"GET","path":"/api/audits/:id/rules/:ruleId/pages","purpose":"Every page one rule ran on, for the per-rule drill-down"},
-     {"method":"GET","path":"/api/audits/:id/export","purpose":"Download an audit as html, markdown, json or llm text"},
+     {"method":"GET","path":"/api/audits/:id/export","purpose":"Download an audit or recorded issue as XLSX or PDF, or a full audit in an existing format"},
+     {"method":"POST","path":"/api/audits/:id/export","purpose":"Download a branded PDF for a saved audit"},
      {"method":"GET","path":"/api/audits/:id/crawl","purpose":"Filter crawl URLs, inspect links, export CSV, or compare against another saved crawl"},
      {"method":"GET","path":"/api/audits/:id/compare","purpose":"Compare an audit with the one before it, or with ?against=<id>"},
      {"method":"GET","path":"/api/domains","purpose":"One row per audited domain: latest score, movement, sparkline"},
@@ -278,7 +312,8 @@ fn routes() -> Value {
      {"method":"GET","path":"/api/runs/:runId","purpose":"The state of a run, current or just finished"},
      {"method":"GET","path":"/api/runs/:runId/result","purpose":"A finished run's detail from memory, for a result that was not saved"},
      {"method":"GET","path":"/api/runs/:runId/rules/:ruleId/pages","purpose":"Every page one rule ran on in a retained report"},
-     {"method":"GET","path":"/api/runs/:runId/export","purpose":"Download an unsaved run as a report"},
+     {"method":"GET","path":"/api/runs/:runId/export","purpose":"Download a retained audit or issue, including XLSX and PDF"},
+     {"method":"POST","path":"/api/runs/:runId/export","purpose":"Download a branded PDF for a retained audit"},
      {"method":"GET","path":"/api/runs/:runId/crawl","purpose":"Inspect or export the crawl from a retained run"},
      {"method":"POST","path":"/api/runs/:runId/save","purpose":"Store a finished run that could not be saved the first time"},
      {"method":"GET","path":"/api/events","purpose":"Live run progress as Server-Sent Events"}
@@ -951,7 +986,9 @@ fn export(result: Value, format: &str, id: &str) -> Response {
                 "invalid-option",
                 format!("\"{format}\" is not an export format."),
                 None,
-                Some(json!({"option":"format","allowed":["html","markdown","json","llm"]})),
+                Some(
+                    json!({"option":"format","allowed":["html","markdown","json","llm","xlsx","pdf"]}),
+                ),
             );
         }
     };
@@ -976,6 +1013,281 @@ fn export(result: Value, format: &str, id: &str) -> Response {
     }
     response
 }
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ProfessionalFormat {
+    Xlsx,
+    Pdf,
+}
+
+impl ProfessionalFormat {
+    fn parse(value: Option<&str>) -> Option<Self> {
+        match value? {
+            "xlsx" => Some(Self::Xlsx),
+            "pdf" => Some(Self::Pdf),
+            _ => None,
+        }
+    }
+
+    fn download_type(self) -> (&'static str, &'static str) {
+        match self {
+            Self::Xlsx => (
+                "xlsx",
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            ),
+            Self::Pdf => ("pdf", "application/pdf"),
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ExportBranding {
+    agency: Option<String>,
+    client: Option<String>,
+    logo: Option<String>,
+}
+
+async fn professional_branding(req: Request) -> Result<Branding, Box<Response>> {
+    let json_content_type = req
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|value| {
+            value
+                .split(';')
+                .next()
+                .unwrap_or_default()
+                .trim()
+                .eq_ignore_ascii_case("application/json")
+        });
+    if !json_content_type {
+        return Err(Box::new(fail(
+            StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            "unsupported-media-type",
+            "Send PDF branding as application/json.",
+        )));
+    }
+    let bytes = to_bytes(req.into_body(), 360 * 1024).await.map_err(|_| {
+        Box::new(fail(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "payload-too-large",
+            "PDF branding exceeds the upload limit.",
+        ))
+    })?;
+    let input: ExportBranding = serde_json::from_slice(&bytes).map_err(|_| {
+        Box::new(option_error(
+            "Send a JSON object with optional agency, client and logo strings.",
+        ))
+    })?;
+    Branding::new(input.agency, input.client, input.logo)
+        .map_err(|error| Box::new(option_error(error)))
+}
+
+async fn professional_download(
+    app: App,
+    req: Request,
+    id: &str,
+    retained: bool,
+    is_inventory: bool,
+    format: ProfessionalFormat,
+    query: Vec<(String, String)>,
+) -> Response {
+    if !valid_id(id) {
+        return fail(
+            StatusCode::BAD_REQUEST,
+            "invalid-id",
+            "Choose a valid audit or run ID.",
+        );
+    }
+    let rule = field(&query, "ruleId").map(str::to_owned);
+    if rule.as_deref().is_some_and(|id| {
+        id.is_empty()
+            || id.len() > 120
+            || !id
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
+    }) {
+        return option_error("Choose a valid rule ID to export an issue.");
+    }
+    if is_inventory
+        && (field(&query, "export") != Some("inventory")
+            || rule.is_some()
+            || ["against", "url", "view"]
+                .iter()
+                .any(|key| field(&query, key).is_some()))
+    {
+        return option_error("Choose the page inventory and pass its search, sort or filters.");
+    }
+    let branding = if req.method() == "POST" {
+        if format != ProfessionalFormat::Pdf || rule.is_some() {
+            return option_error("Branding is available for the full PDF report.");
+        }
+        match professional_branding(req).await {
+            Ok(value) => value,
+            Err(error) => return *error,
+        }
+    } else {
+        Branding::default()
+    };
+    if format == ProfessionalFormat::Pdf && !crate::browser::available() {
+        return fail(StatusCode::SERVICE_UNAVAILABLE, "browser-unavailable", "PDF export requires a supported local Chromium browser. Install it or choose Excel XLSX.");
+    }
+    let Ok(permit) = app.export_slots.clone().try_acquire_owned() else {
+        return fail(
+            StatusCode::TOO_MANY_REQUESTS,
+            "export-busy",
+            "Two exports are running. Retry after a download finishes.",
+        );
+    };
+    let pdf_permit = if format == ProfessionalFormat::Pdf {
+        match app.pdf_slot.clone().try_acquire_owned() {
+            Ok(permit) => Some(permit),
+            Err(_) => {
+                return fail(
+                    StatusCode::TOO_MANY_REQUESTS,
+                    "export-busy",
+                    "A PDF is being prepared. Retry after it finishes or choose Excel XLSX.",
+                );
+            }
+        }
+    } else {
+        None
+    };
+    let source = if retained {
+        let mut session = app.inner.lock().unwrap();
+        session.expire_result();
+        (session.state["runId"] == id)
+            .then(|| session.result.clone())
+            .flatten()
+    } else {
+        Some(RetainedReport::Saved(id.to_owned()))
+    };
+    let Some(source) = source else {
+        return fail(
+            StatusCode::NOT_FOUND,
+            "not-found",
+            "This audit result is no longer available.",
+        );
+    };
+    let (ext, mime) = format.download_type();
+    let filename = if let Some(rule) = &rule {
+        format!("seo-issue-{id}-{rule}.{ext}")
+    } else if is_inventory {
+        format!("crawl-{id}-inventory.{ext}")
+    } else {
+        format!("seo-report-{id}.{ext}")
+    };
+    let output = tokio::task::spawn_blocking(move || {
+        let _pdf_permit = pdf_permit;
+        let inventory = if is_inventory {
+            crate::explorer::InventoryQuery::parse(|key| field(&query, key))
+                .map(Some)
+                .map_err(|error| Box::new(option_error(error)))?
+        } else {
+            None
+        };
+        let scope = match &inventory {
+            Some(selection) => ExportInventory::Filtered {
+                selection,
+                filters: &query,
+            },
+            None if rule.is_some() || format == ProfessionalFormat::Pdf => ExportInventory::Omit,
+            None => ExportInventory::All,
+        };
+        let report = source
+            .professional(&app.store, rule.as_deref(), scope)
+            .map_err(|error| {
+                if matches!(
+                    error.downcast_ref::<rusqlite::Error>(),
+                    Some(rusqlite::Error::QueryReturnedNoRows)
+                ) {
+                    return Box::new(fail(
+                        StatusCode::NOT_FOUND,
+                        "not-found",
+                        "This audit result is no longer available.",
+                    ));
+                }
+                if app.verbose {
+                    eprintln!("Could not read report export: {error:#}");
+                }
+                Box::new(fail(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "export-error",
+                    "The recorded audit data could not be read.",
+                ))
+            })?;
+        if is_inventory && report.inventory.is_none() {
+            return Err(Box::new(crawl_unavailable()));
+        }
+        if rule.is_some() && report.issue.is_none() {
+            return Err(Box::new(fail(
+                StatusCode::NOT_FOUND,
+                "not-found",
+                "This issue was not recorded in the audit.",
+            )));
+        }
+        let write_file = || -> Result<(File, u64)> {
+            let mut file = tempfile::tempfile()?;
+            {
+                let mut writer = BufWriter::new(&mut file);
+                match format {
+                    ProfessionalFormat::Xlsx => professional::xlsx::write(&report, &mut writer)?,
+                    ProfessionalFormat::Pdf => {
+                        professional::pdf::write(&report, &branding, &mut writer)?
+                    }
+                }
+                writer.flush()?;
+            }
+            let length = file.stream_position()?;
+            file.rewind()?;
+            Ok((file, length))
+        };
+        write_file()
+            .map(|(file, length)| (file, length, permit))
+            .map_err(|error| {
+                if app.verbose {
+                    eprintln!("Could not render report export: {error:#}");
+                }
+                Box::new(fail(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "export-error",
+                    "The export could not be generated. Try again or choose another format.",
+                ))
+            })
+    })
+    .await;
+    let (file, length, permit) = match output {
+        Ok(Ok(value)) => value,
+        Ok(Err(response)) => return *response,
+        Err(_) => {
+            return fail(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "export-error",
+                "The export stopped before a file could be generated.",
+            )
+        }
+    };
+    let stream =
+        ReaderStream::with_capacity(tokio::fs::File::from_std(file), 64 * 1024).map(move |chunk| {
+            let _lease = &permit;
+            chunk
+        });
+    (
+        [
+            (header::CONTENT_TYPE, mime.into()),
+            (header::CONTENT_LENGTH, length.to_string()),
+            (header::CACHE_CONTROL, "private, no-store".into()),
+            (
+                header::CONTENT_DISPOSITION,
+                format!("attachment; filename=\"{filename}\""),
+            ),
+        ],
+        Body::from_stream(stream),
+    )
+        .into_response()
+}
+
 fn notify(app: &App, state: Value) {
     app.sender.send_replace(state);
 }
@@ -1768,6 +2080,26 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
             );
             return r;
         }
+        if let ["api", source @ ("audits" | "runs"), id, section] = seg.as_slice() {
+            let format = ProfessionalFormat::parse(field(&query, "format"));
+            if (*section == "export" && (method == "POST" || format.is_some()))
+                || (*section == "crawl" && method == "GET" && format.is_some())
+            {
+                let Some(format) = format else {
+                    return option_error("Choose format=pdf for a branded PDF download.");
+                };
+                return professional_download(
+                    app,
+                    req,
+                    id,
+                    *source == "runs",
+                    *section == "crawl",
+                    format,
+                    query,
+                )
+                .await;
+            }
+        }
         if method == "GET" && path == "/api/events" {
             if app.streams.fetch_add(1, Ordering::SeqCst) >= 8 {
                 app.streams.fetch_sub(1, Ordering::SeqCst);
@@ -2435,6 +2767,8 @@ async fn serve_dashboard(
         started: Instant::now(),
         active: Arc::new(AtomicBool::new(false)),
         streams: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+        export_slots: Arc::new(Semaphore::new(2)),
+        pdf_slot: Arc::new(Semaphore::new(1)),
         stream_shutdown: watch::channel(false).0,
         verbose,
         desktop,
@@ -2733,6 +3067,8 @@ mod interface_tests {
             started: Instant::now(),
             active: Arc::new(AtomicBool::new(false)),
             streams: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+            export_slots: Arc::new(Semaphore::new(2)),
+            pdf_slot: Arc::new(Semaphore::new(1)),
             stream_shutdown: watch::channel(false).0,
             verbose: false,
             desktop: false,
@@ -2828,13 +3164,15 @@ mod interface_tests {
         let projected = app.store.crawl_inventory_listing(&saved).unwrap().unwrap();
         assert!(projected.get("links").is_none());
         assert_eq!(projected["rows"].as_array().unwrap().len(), total);
+        let retained = storage::id();
         {
             let mut session = app.inner.lock().unwrap();
-            session.state["runId"] = json!("retained-inventory");
+            session.state["runId"] = json!(retained);
             session.result = Some(RetainedReport::unsaved(result));
         }
         let saved_url = format!("/api/audits/{saved}/crawl");
-        for endpoint in [&saved_url, "/api/runs/retained-inventory/crawl"] {
+        let retained_url = format!("/api/runs/{retained}/crawl");
+        for endpoint in [&saved_url, &retained_url] {
             let response = dispatch_inner(
                 app.clone(),
                 request(&format!(
@@ -2873,6 +3211,36 @@ mod interface_tests {
                 .map(|row| row.unwrap()[0].to_owned())
                 .collect();
             assert_eq!(urls, [9998, 9996, 9994, 9992, 9990].map(row_url));
+
+            let response = dispatch_inner(app.clone(), request(&format!(
+                "{endpoint}?export=inventory&format=xlsx&q=/p/999&statusClass=2xx&sort=wordCount&order=desc&offset=2&limit=1"
+            ))).await;
+            assert_eq!(response.status(), StatusCode::OK);
+            assert_eq!(
+                response.headers()[header::CONTENT_TYPE],
+                ProfessionalFormat::Xlsx.download_type().1
+            );
+            assert_eq!(
+                response.headers()[header::CACHE_CONTROL],
+                "private, no-store"
+            );
+            let length = response.headers()[header::CONTENT_LENGTH]
+                .to_str()
+                .unwrap()
+                .parse::<usize>()
+                .unwrap();
+            let bytes = to_bytes(response.into_body(), 65_536).await.unwrap();
+            assert_eq!(length, bytes.len());
+            let mut workbook = zip::ZipArchive::new(io::Cursor::new(bytes)).unwrap();
+            let mut sheet = String::new();
+            workbook
+                .by_name("xl/worksheets/sheet2.xml")
+                .unwrap()
+                .read_to_string(&mut sheet)
+                .unwrap();
+            let offsets: Vec<_> = urls.iter().map(|url| sheet.find(url).unwrap()).collect();
+            assert!(offsets.windows(2).all(|pair| pair[0] < pair[1]));
+            assert!(!sheet.contains(&row_url(9991)));
         }
         let detail = dispatch_inner(
             app.clone(),
@@ -2964,7 +3332,7 @@ mod interface_tests {
             None,
             Some(RetainedReport::Saved(saved.clone())),
             Some(RetainedReport::unsaved(result.clone())),
-            Some(RetainedReport::InMemory(result.clone())),
+            Some(RetainedReport::InMemory(Arc::new(result.clone()))),
         ] {
             let endpoint = if let Some(retained) = retained {
                 let mut session = app.inner.lock().unwrap();

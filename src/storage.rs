@@ -1,5 +1,6 @@
 //! Persistence for audit measurements, history and comparisons.
 use crate::engine::{self, registry};
+use crate::reports::professional::{ExportInventory, ExportReport};
 use crate::reports::url_detail::{self, Findings, Inventory, Request, Section};
 use anyhow::{anyhow, ensure, Result};
 use flate2::{read::GzDecoder, write::GzEncoder, Compression};
@@ -360,6 +361,29 @@ impl Store {
             row.get_ref(0)?.as_str()?,
             row.get_ref(1)?.as_blob_or_null()?,
         )
+    }
+
+    /// Project a saved report without copying the compressed payload or materializing its rules.
+    pub(crate) fn professional_report(
+        &self,
+        id: &str,
+        rule: Option<&str>,
+        inventory: ExportInventory<'_>,
+    ) -> Result<ExportReport> {
+        let connection = self.connection()?;
+        let mut statement = connection.prepare(
+            "SELECT p.rowid, CASE WHEN p.rowid IS NULL THEN n.result END FROM native_audits n
+             LEFT JOIN native_audit_payloads p USING(audit_id) WHERE n.audit_id=?1",
+        )?;
+        let mut rows = statement.query([id])?;
+        let row = rows.next()?.ok_or(rusqlite::Error::QueryReturnedNoRows)?;
+        if let Some(payload) = row.get::<_, Option<i64>>(0)? {
+            let blob =
+                connection.blob_open(MAIN_DB, "native_audit_payloads", "result", payload, true)?;
+            ExportReport::read(BufReader::new(GzDecoder::new(blob)), rule, inventory)
+        } else {
+            ExportReport::read(row.get_ref(1)?.as_str()?.as_bytes(), rule, inventory)
+        }
     }
 
     pub(crate) fn indexed_rule_pages(
@@ -1423,15 +1447,15 @@ fn serialize_crawl_index_summary<S: Serializer>(
 
 enum NativePayload {
     Text(Vec<u8>),
-    Gzip(GzEncoder<BufWriter<File>>),
+    Gzip(Box<GzEncoder<BufWriter<File>>>),
 }
 
 impl NativePayload {
-    fn encoder() -> io::Result<GzEncoder<BufWriter<File>>> {
-        Ok(GzEncoder::new(
+    fn encoder() -> io::Result<Box<GzEncoder<BufWriter<File>>>> {
+        Ok(Box::new(GzEncoder::new(
             BufWriter::new(tempfile::tempfile()?),
             Compression::fast(),
-        ))
+        )))
     }
 }
 
@@ -2075,6 +2099,21 @@ mod tests {
             )
             .unwrap();
         assert_eq!(projection.evidence, evidence);
+        let report = store
+            .professional_report(&audit_id, Some("core-title-present"), ExportInventory::All)
+            .unwrap();
+        let issue = report.issue.unwrap();
+        assert_eq!(issue.affected_urls, 1);
+        issue
+            .for_each_row(|row| {
+                assert_eq!(row["pageUrl"], url);
+                assert_eq!(row["message"], "Missing");
+                Ok(())
+            })
+            .unwrap();
+        let exported = report.inventory.unwrap();
+        assert_eq!(exported["rows"][0]["url"], url);
+        assert!(exported.get("details").is_none());
         let db = store.connection().unwrap();
         let summary: String = db.query_row("SELECT json_extract(result,'$.completionState') FROM native_audits WHERE audit_id=?1", [&audit_id], |row| row.get(0)).unwrap();
         assert_eq!(summary, "completed");

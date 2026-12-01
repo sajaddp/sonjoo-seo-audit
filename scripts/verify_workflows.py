@@ -377,6 +377,12 @@ def main():
                     env=profile_env, check=True, timeout=180,
                 )
                 checks.append('Browser crawl profiles: exact site origins, persistence, one-off overrides, frozen replay, scheduled profile runs, keyboard, mobile, and accessibility')
+                subprocess.run(
+                    ['node', 'tests/browser/exports.mjs'], cwd=ROOT,
+                    env=dict(pw_env, EXPORT_ARTIFACTS=str((args.output / 'professional-exports').resolve())),
+                    check=True, timeout=180,
+                )
+                checks.append('Browser professional exports: saved and retained XLSX, client and branded PDF, issue evidence, filtered inventory, mobile and keyboard')
             report={'ok':True,'checks':checks};(args.output/'workflows.json').write_text(json.dumps(report,indent=2)+'\n');print(json.dumps(report),flush=True)
         finally:
             for p in reversed(processes):

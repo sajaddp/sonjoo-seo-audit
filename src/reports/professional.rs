@@ -1,0 +1,905 @@
+//! Projections of recorded reports for local, shareable downloads.
+
+use super::{agent, array, category_name, rule_metadata, s, severity, status, suggested_fix};
+use crate::explorer::{self, InventoryQuery};
+use anyhow::Result;
+use regex::Regex;
+use serde_json::{json, Map, Value};
+use std::{
+    collections::{HashMap, HashSet},
+    io::{BufRead, BufReader, BufWriter, Read, Write},
+    sync::LazyLock,
+};
+use tempfile::NamedTempFile;
+
+pub(crate) mod pdf;
+pub(crate) mod xlsx;
+
+pub(crate) enum ExportInventory<'a> {
+    Omit,
+    All,
+    Filtered {
+        selection: &'a InventoryQuery<'a>,
+        filters: &'a [(String, String)],
+    },
+}
+
+pub(crate) struct ExportReport {
+    /// Audit identity, scope, coverage, category scores and ranked fixes, without raw options.
+    pub header: Value,
+    /// A scope and coverage summary and the public inventory columns, in display order.
+    pub inventory: Option<Value>,
+    pub issue: Option<ExportIssue>,
+}
+
+pub(crate) struct ExportIssue {
+    pub summary: Value,
+    /// Whether the recorded evidence contains exact page results, samples, or no page data.
+    pub coverage: &'static str,
+    /// Distinct recorded URLs before redaction. More than one result can describe one URL.
+    pub affected_urls: usize,
+    pub evidence_rows: usize,
+    fallback_url: Option<String>,
+    rows: NamedTempFile,
+}
+
+impl ExportIssue {
+    pub(crate) fn for_each_row(&self, mut visit: impl FnMut(&Value) -> Result<()>) -> Result<()> {
+        let mut reader = BufReader::new(self.rows.reopen()?);
+        let mut line = Vec::new();
+        while reader.read_until(b'\n', &mut line)? > 0 {
+            let mut row: Value = serde_json::from_slice(&line)?;
+            if let Some(url) = self
+                .fallback_url
+                .as_ref()
+                .filter(|_| row["pageUrl"].is_null())
+            {
+                row["pageUrl"] = json!(url);
+            }
+            visit(&row)?;
+            line.clear();
+        }
+        Ok(())
+    }
+}
+
+impl ExportReport {
+    pub(crate) fn read(
+        reader: impl Read,
+        rule: Option<&str>,
+        inventory: ExportInventory<'_>,
+    ) -> Result<Self> {
+        let mut issue = rule.map(IssueRows::new).transpose()?;
+        let projection = agent::read_export(
+            reader,
+            !matches!(inventory, ExportInventory::Omit),
+            matches!(inventory, ExportInventory::Filtered { .. }),
+            &mut |row| match issue.as_mut() {
+                Some(issue) => issue.record(row),
+                None => Ok(()),
+            },
+        )?;
+        Self::project(&projection, inventory, issue)
+    }
+
+    pub(crate) fn from_value(
+        result: &Value,
+        rule: Option<&str>,
+        inventory: ExportInventory<'_>,
+    ) -> Result<Self> {
+        let result = result
+            .get("result")
+            .filter(|report| report["categoryResults"].is_array())
+            .unwrap_or(result);
+        let mut issue = rule.map(IssueRows::new).transpose()?;
+        let mut report = pick(
+            result,
+            &[
+                "url",
+                "timestamp",
+                "overallScore",
+                "crawledPages",
+                "completionState",
+                "coverage",
+                "ruleCoverage",
+                "reportSummary",
+                "scoreCap",
+                "run",
+                "page",
+            ],
+        );
+        let categories = array(result, "categoryResults");
+        report["categoryResults"] = Value::Array(
+            categories
+                .iter()
+                .map(|cat| pick(cat, CATEGORY_FIELDS))
+                .collect(),
+        );
+        if !matches!(inventory, ExportInventory::Omit) {
+            let index = &result["extras"]["crawlIndex"];
+            if index["rows"].is_array() {
+                report["extras"]["crawlIndex"] = pick(index, &["rows", "scope", "coverage"]);
+            }
+        } else if let Some(scope) = result.pointer("/extras/crawlIndex/scope") {
+            report["extras"]["crawlIndex"]["scope"] = scope.clone();
+        }
+        if result["extras"]["fixValidation"].is_object() {
+            report["extras"]["hasFixValidation"] = json!(true);
+        }
+        if !matches!(inventory, ExportInventory::Filtered { .. }) {
+            let mut summary = super::summary::ReportSummary::default();
+            let mut coverage =
+                super::summary::RuleCoverage::new(crate::engine::registry().len(), None);
+            let need_summary = !report["reportSummary"]["fixQueue"].is_array();
+            let need_coverage = !report["ruleCoverage"].is_object();
+            let mut aggregated = report["coverage"]["detail"] == "aggregated";
+            for (index, category) in categories.iter().enumerate() {
+                for row in array(category, "results") {
+                    aggregated |= row["samplePages"].is_array();
+                    if need_summary && !aggregated {
+                        summary.record_optional_url(index, row, result["url"].as_str());
+                    }
+                    if need_coverage && !aggregated {
+                        coverage.record(row);
+                    }
+                    if let Some(issue) = &mut issue {
+                        issue.record(row)?;
+                    }
+                }
+            }
+            if aggregated {
+                report["coverage"]["detail"] = json!("aggregated");
+            }
+            if need_summary && !aggregated {
+                report["reportSummary"] =
+                    summary.finish(&report, |index| array(&categories[index], "results").len());
+            }
+            if need_coverage && !aggregated {
+                report["ruleCoverage"] = coverage.finish();
+            }
+        }
+        Self::project(&report, inventory, issue)
+    }
+
+    fn project(
+        result: &Value,
+        scope: ExportInventory<'_>,
+        issue: Option<IssueRows<'_>>,
+    ) -> Result<Self> {
+        let crawl = &result["extras"]["crawlIndex"];
+        let mut redactions = Redactions::default();
+        let mode = crawl["scope"]["mode"]
+            .as_str()
+            .filter(|mode| matches!(*mode, "linked" | "list"))
+            .or_else(|| {
+                if result["run"]["crawl"] == true {
+                    Some(
+                        if result["run"]["effectiveOptions"]["seedUrls"]
+                            .as_array()
+                            .is_some_and(|seeds| !seeds.is_empty())
+                        {
+                            "list"
+                        } else {
+                            "linked"
+                        },
+                    )
+                } else if result["run"]["crawl"] == false {
+                    Some("single")
+                } else {
+                    None
+                }
+            });
+        let mut header = pick(
+            result,
+            &[
+                "url",
+                "timestamp",
+                "overallScore",
+                "crawledPages",
+                "completionState",
+                "ruleCoverage",
+                "reportSummary",
+                "scoreCap",
+            ],
+        );
+        header["categoryResults"] = Value::Array(
+            array(result, "categoryResults")
+                .iter()
+                .map(|cat| {
+                    let mut category = pick(cat, CATEGORY_FIELDS);
+                    if category["categoryName"].as_str().is_none_or(str::is_empty) {
+                        category["categoryName"] = json!(category_name(s(cat, "categoryId")));
+                    }
+                    category
+                })
+                .collect(),
+        );
+        header["coverage"] = coverage(&result["coverage"]);
+        header["scope"] = json!({
+            "kind":if issue.is_some() { "issue" } else if matches!(scope, ExportInventory::Filtered { .. }) { "inventory" } else { "report" },
+            "mode":mode,"pageLimit":result["run"]["maxPages"],"rendered":result["run"]["measureCwv"],
+        });
+        if result["extras"]["hasFixValidation"] == true {
+            header["scope"]["fixValidation"] = json!(true);
+        }
+        if let ExportInventory::Filtered { filters, .. } = &scope {
+            let mut applied = Map::new();
+            for (key, value) in *filters {
+                if FILTER_FIELDS.contains(&key.as_str()) {
+                    applied.entry(key.clone()).or_insert_with(|| json!(value));
+                }
+            }
+            applied.retain(|_, value| value != "");
+            header["scope"]["filters"] = Value::Object(applied);
+        }
+        header = redactions.value(&header);
+        let rows = array(crawl, "rows");
+        let inventory = match scope {
+            ExportInventory::Omit => None,
+            ExportInventory::All if crawl["rows"].is_array() => Some(project_inventory(
+                crawl,
+                rows.iter(),
+                rows.len(),
+                &mut redactions,
+            )),
+            ExportInventory::All if mode == Some("single") && result["page"].is_object() => {
+                let page = single_page(result);
+                let source = json!({
+                    "scope":{"entry":result["url"],"mode":"single"},
+                    "coverage":{"attempted":1,"measured":1},
+                });
+                Some(project_inventory(&source, [&page], 1, &mut redactions))
+            }
+            ExportInventory::Filtered { selection, .. } if crawl["rows"].is_array() => Some(
+                project_inventory(crawl, selection.select(crawl), rows.len(), &mut redactions),
+            ),
+            _ => None,
+        };
+        let issue = issue
+            .map(|issue| issue.finish(result, mode, &mut redactions))
+            .transpose()?
+            .flatten();
+        header["redactedFields"] = json!(redactions.count);
+        Ok(Self {
+            header,
+            inventory,
+            issue,
+        })
+    }
+}
+
+const CATEGORY_FIELDS: &[&str] = &[
+    "categoryId",
+    "categoryName",
+    "score",
+    "passCount",
+    "failCount",
+    "warnCount",
+    "advisoryCount",
+    "notMeasuredCount",
+];
+
+const FILTER_FIELDS: &[&str] = &[
+    "q",
+    "status",
+    "statusClass",
+    "indexability",
+    "canonical",
+    "canonicalState",
+    "path",
+    "source",
+    "orphans",
+    "measurement",
+    "contentType",
+    "titleState",
+    "descriptionState",
+    "h1State",
+    "maxDepth",
+    "minInlinks",
+    "sort",
+    "order",
+    "direction",
+];
+
+fn pick(source: &Value, keys: &[&str]) -> Value {
+    Value::Object(
+        keys.iter()
+            .filter_map(|&key| source.get(key).map(|value| (key.to_owned(), value.clone())))
+            .collect(),
+    )
+}
+
+fn coverage(source: &Value) -> Value {
+    let mut coverage = pick(
+        source,
+        &[
+            "attempted",
+            "measured",
+            "failed",
+            "notFetched",
+            "rateLimited",
+            "detail",
+            "sitemapComplete",
+        ],
+    );
+    let discovery = &source["discovery"];
+    if discovery.is_object() {
+        let counts = &["eligible", "measured", "unmeasured"];
+        coverage["discovery"] = pick(discovery, counts);
+        coverage["discovery"]["bySource"] = json!({
+            "sitemap":pick(&discovery["bySource"]["sitemap"], counts),
+            "javascript":pick(&discovery["bySource"]["javascript"], counts),
+        });
+        coverage["discovery"]["sitemap"] = pick(
+            &discovery["sitemap"],
+            &["enabled", "complete", "documentsAttempted"],
+        );
+        coverage["discovery"]["javascript"] = pick(
+            &discovery["javascript"],
+            &[
+                "enabled",
+                "pagesEligible",
+                "pagesRendered",
+                "pagesUnmeasured",
+            ],
+        );
+    }
+    coverage
+}
+
+pub(crate) fn inventory_columns() -> impl Iterator<Item = &'static str> {
+    explorer::columns(true)
+}
+
+fn project_inventory<'a>(
+    source: &Value,
+    selected: impl IntoIterator<Item = &'a Value>,
+    total: usize,
+    redactions: &mut Redactions,
+) -> Value {
+    let rows = selected
+        .into_iter()
+        .map(|row| {
+            let mut projection = Map::new();
+            for key in inventory_columns() {
+                if key == "measurement" {
+                    projection.insert(key.into(), json!(explorer::measurement(row)));
+                } else if let Some(value) = row.get(key) {
+                    projection.insert(key.into(), redactions.value(value));
+                }
+            }
+            Value::Object(projection)
+        })
+        .collect::<Vec<_>>();
+    json!({
+        "total":total,"selected":rows.len(),"rows":rows,
+        "scope":redactions.value(&pick(&source["scope"], &["entry", "mode"])),
+        "coverage":coverage(&source["coverage"]),
+    })
+}
+
+fn single_page(result: &Value) -> Value {
+    let page = &result["page"];
+    let headings = array(page, "headings");
+    let h1 = headings
+        .iter()
+        .filter(|heading| heading["level"] == 1)
+        .collect::<Vec<_>>();
+    json!({
+        "url":result["url"],"finalStatus":page["responseStatus"],"finalUrl":page["documentUrl"],
+        "canonical":page["canonical"],"title":page["title"],"metaDescription":page["description"],
+        "h1":h1.first().map(|heading| &heading["text"]),
+        "h1Count":(page["headings"].is_array() && headings.len() < 60).then_some(h1.len()),
+        "wordCount":page["metrics"]["wordCount"],"internalOutlinkCount":page["metrics"]["internalLinks"],
+        "externalOutlinkCount":page["metrics"]["externalLinks"],"measurement":"measured",
+    })
+}
+
+struct IssueRows<'a> {
+    id: &'a str,
+    rows: BufWriter<NamedTempFile>,
+    urls: HashSet<String>,
+    row_count: usize,
+    summary: Option<Value>,
+    missing_urls: bool,
+    has_samples: bool,
+    redactions: Redactions,
+}
+
+impl<'a> IssueRows<'a> {
+    fn new(id: &'a str) -> Result<Self> {
+        Ok(Self {
+            id,
+            rows: BufWriter::new(NamedTempFile::new()?),
+            urls: HashSet::new(),
+            row_count: 0,
+            summary: None,
+            missing_urls: false,
+            has_samples: false,
+            redactions: Redactions::default(),
+        })
+    }
+
+    fn record(&mut self, row: &Value) -> Result<()> {
+        if row["ruleId"] != self.id {
+            return Ok(());
+        }
+        let rule_name = row["ruleName"]
+            .as_str()
+            .filter(|name| !name.is_empty())
+            .unwrap_or_else(|| {
+                let known = rule_metadata(self.id, "name");
+                if known.is_empty() {
+                    self.id
+                } else {
+                    known
+                }
+            });
+        let outcome = status(row);
+        if self
+            .summary
+            .as_ref()
+            .is_none_or(|summary| severity(outcome) < severity(s(summary, "status")))
+        {
+            self.summary = Some(json!({
+                "ruleId":self.id,"ruleName":rule_name,"status":outcome,
+                "evidence":row["message"],"recommendation":suggested_fix(row, self.id, rule_name),
+                "affectedUrls":row["affectedPages"],
+            }));
+        }
+        if !adverse(row, outcome) {
+            return Ok(());
+        }
+        let url = row["details"]["pageUrl"].as_str();
+        self.add_row(row, url, rule_name)?;
+        if let Some(samples) = row["samplePages"].as_array() {
+            self.has_samples = true;
+            for sample in samples {
+                let sample_url = sample["pageUrl"].as_str();
+                let sample_outcome = status(sample);
+                let repeated_example = sample_url == url
+                    && sample_outcome == outcome
+                    && sample["message"] == row["message"]
+                    && (sample["details"].is_null() || sample["details"] == row["details"]);
+                if sample_url.is_some() && adverse(sample, sample_outcome) && !repeated_example {
+                    self.add_row(sample, sample_url, rule_name)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn add_row(&mut self, row: &Value, url: Option<&str>, rule_name: &str) -> Result<()> {
+        let url = url.filter(|url| !url.is_empty());
+        if let Some(url) = url {
+            self.urls.insert(url.to_owned());
+        } else {
+            self.missing_urls = true;
+        }
+        let projected = self.redactions.value(&json!({
+            "pageUrl":url,"status":status(row),"score":row["score"],"message":row["message"],
+            "details":row["details"],"recommendation":suggested_fix(row, self.id, rule_name),
+        }));
+        serde_json::to_writer(&mut self.rows, &projected)?;
+        self.rows.write_all(b"\n")?;
+        self.row_count += 1;
+        Ok(())
+    }
+
+    fn finish(
+        mut self,
+        result: &Value,
+        mode: Option<&str>,
+        redactions: &mut Redactions,
+    ) -> Result<Option<ExportIssue>> {
+        let stored_fix = array(&result["reportSummary"], "fixQueue")
+            .iter()
+            .find(|fix| fix["ruleId"] == self.id);
+        let observation = self.summary.take();
+        let summary_only = observation.is_none();
+        let Some(mut summary) = stored_fix.cloned().or_else(|| observation.clone()) else {
+            return Ok(None);
+        };
+        let historical = result["coverage"]["detail"] == "aggregated" || self.has_samples;
+        let exact_single =
+            mode == Some("single") || (mode.is_none() && result["crawledPages"] == 1);
+        let fallback_url = if self.missing_urls && exact_single && !historical {
+            result["url"].as_str().filter(|url| !url.is_empty())
+        } else {
+            None
+        };
+        if let Some(url) = fallback_url {
+            self.urls.insert(url.to_owned());
+        }
+        let legacy_affected = observation
+            .as_ref()
+            .and_then(|row| row["affectedUrls"].as_u64());
+        if let Some(count) = legacy_affected.filter(|_| historical) {
+            summary["affectedUrls"] = json!(count);
+        } else if !historical && !summary_only || summary["affectedUrls"].is_null() {
+            summary["affectedUrls"] = json!(self.urls.len());
+        }
+        let coverage = if historical || summary_only || self.missing_urls && fallback_url.is_none()
+        {
+            if self.urls.is_empty() {
+                "unavailable"
+            } else {
+                "samples"
+            }
+        } else {
+            "per-page"
+        };
+        redactions.count += self.redactions.count;
+        Ok(Some(ExportIssue {
+            summary: redactions.value(&summary),
+            coverage,
+            affected_urls: self.urls.len(),
+            evidence_rows: self.row_count,
+            fallback_url: fallback_url.map(|url| redactions.text(url)),
+            rows: self.rows.into_inner()?,
+        }))
+    }
+}
+
+fn adverse(row: &Value, outcome: &str) -> bool {
+    matches!(outcome, "fail" | "warn") && row["advisory"] != true
+}
+
+#[derive(Default)]
+struct Redactions {
+    count: usize,
+}
+
+impl Redactions {
+    fn value(&mut self, value: &Value) -> Value {
+        match value {
+            Value::String(value) => self.text(value).into(),
+            Value::Array(values) => {
+                Value::Array(values.iter().map(|value| self.value(value)).collect())
+            }
+            Value::Object(object) => {
+                let sensitive_pair = ["header", "name", "key"].into_iter().any(|key| {
+                    object
+                        .get(key)
+                        .and_then(Value::as_str)
+                        .is_some_and(sensitive_key)
+                });
+                let mut projected = Map::with_capacity(object.len());
+                let mut collisions = HashMap::new();
+                for (key, value) in object {
+                    let value = if sensitive_key(key) || sensitive_pair && key == "value" {
+                        self.count += usize::from(!value.is_null());
+                        if value.is_null() {
+                            Value::Null
+                        } else {
+                            json!("[redacted]")
+                        }
+                    } else {
+                        self.value(value)
+                    };
+                    let name = self.text(key);
+                    if projected.contains_key(&name) {
+                        // Distinct recorded URLs can become identical after masking their credentials.
+                        let index = collisions.entry(name.clone()).or_insert(1);
+                        loop {
+                            *index += 1;
+                            let candidate = format!("{name} (record {index})");
+                            if !projected.contains_key(&candidate)
+                                && !object.contains_key(&candidate)
+                            {
+                                projected.insert(candidate, value);
+                                break;
+                            }
+                        }
+                    } else {
+                        projected.insert(name, value);
+                    }
+                }
+                Value::Object(projected)
+            }
+            value => value.clone(),
+        }
+    }
+
+    fn text(&mut self, value: &str) -> String {
+        static URLS: LazyLock<Regex> =
+            LazyLock::new(|| Regex::new(r#"(?i)(?:https?://|//)[^\s"'<>]+"#).unwrap());
+        static PARAMETER: LazyLock<Regex> = LazyLock::new(|| {
+            Regex::new(r#"(^|[?#]|&(?:amp;)?)([\w%+.-]+)=([^\s"'<>&#]*)"#).unwrap()
+        });
+        static HEADER: LazyLock<Regex> = LazyLock::new(|| {
+            Regex::new(
+                r"(?i)\b((?:proxy-)?authorization|set-cookie|cookie|x-api-key):[ \t]*[^\r\n]+",
+            )
+            .unwrap()
+        });
+        let urls = URLS.replace_all(value, |parts: &regex::Captures<'_>| {
+            let url = &parts[0];
+            let authority_start = url.find("//").map_or(0, |position| position + 2);
+            let end = url[authority_start..]
+                .find(['/', '?', '#'])
+                .map_or(url.len(), |position| authority_start + position);
+            if let Some(position) = url[authority_start..end].rfind('@') {
+                self.count += 1;
+                format!(
+                    "{}{}",
+                    &url[..authority_start],
+                    &url[authority_start + position + 1..]
+                )
+            } else {
+                url.to_owned()
+            }
+        });
+        let parameters = PARAMETER.replace_all(&urls, |parts: &regex::Captures<'_>| {
+            let key = url::form_urlencoded::parse(parts[2].as_bytes())
+                .next()
+                .map(|(key, _)| key);
+            if key.as_deref().is_some_and(|key| {
+                sensitive_key(key)
+                    || matches!(
+                        key.to_ascii_lowercase().as_str(),
+                        "email" | "otp" | "verification_code"
+                    )
+            }) {
+                self.count += 1;
+                format!("{}{}=[redacted]", &parts[1], &parts[2])
+            } else {
+                parts[0].to_owned()
+            }
+        });
+        HEADER
+            .replace_all(&parameters, |parts: &regex::Captures<'_>| {
+                self.count += 1;
+                format!("{}: [redacted]", &parts[1])
+            })
+            .into_owned()
+    }
+}
+
+fn sensitive_key(key: &str) -> bool {
+    let key = key
+        .bytes()
+        .filter(u8::is_ascii_alphanumeric)
+        .map(|byte| byte.to_ascii_lowercase() as char)
+        .collect::<String>();
+    matches!(
+        key.as_str(),
+        "authorization"
+            | "proxyauthorization"
+            | "cookie"
+            | "setcookie"
+            | "cookies"
+            | "password"
+            | "passwd"
+            | "credential"
+            | "credentials"
+            | "apikey"
+            | "xapikey"
+            | "secret"
+            | "clientsecret"
+            | "token"
+            | "authtoken"
+            | "accesstoken"
+            | "refreshtoken"
+            | "idtoken"
+            | "sessionid"
+            | "sessiontoken"
+            | "session"
+            | "jwt"
+            | "signature"
+            | "sig"
+            | "keypairid"
+            | "awsaccesskeyid"
+            | "xamzsignature"
+            | "xamzcredential"
+            | "xamzsecuritytoken"
+            | "xgoogsignature"
+            | "xgoogcredential"
+            | "xgoogsecuritytoken"
+            | "csrf"
+            | "xsrf"
+            | "rawhtml"
+            | "html"
+            | "body"
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn signed_urls_are_masked_in_values_and_keys_without_losing_evidence() {
+        let input = json!({
+            "path":"/asset?sig=azure-private&X-Goog-Signature=google-private&amp;X-Amz-Security-Token=aws-private",
+            "query":"token=search-private",
+            "resources": {
+                "https://example.test/asset?token=first-private": 200,
+                "https://example.test/asset?token=second-private": 403,
+            }
+        });
+        let output = Redactions::default().value(&input);
+        assert!(!output.to_string().contains("-private"));
+        assert_eq!(
+            output["path"],
+            "/asset?sig=[redacted]&X-Goog-Signature=[redacted]&amp;X-Amz-Security-Token=[redacted]"
+        );
+        assert_eq!(
+            output["resources"]["https://example.test/asset?token=[redacted]"],
+            200
+        );
+        assert_eq!(
+            output["resources"]["https://example.test/asset?token=[redacted] (record 2)"],
+            403
+        );
+    }
+
+    #[test]
+    fn inventory_reuses_raw_filtering_before_sanitizing_selected_values() {
+        let report = json!({
+            "url":"https://demo.test/", "timestamp":"2026-11-30T12:00:00Z", "overallScore":87,
+            "run":{"crawl":true,"maxPages":10,"effectiveConfig":{"password":"never-export-config"}},
+            "categoryResults":[{"categoryId":"core","score":87,"results":[]}],
+            "coverage":{"attempted":3,"measured":2,"notFetched":1},
+            "extras":{"crawlIndex":{
+                "scope":{"entry":"https://demo.test/","mode":"list","seeds":["https://private-seed.test/"]},
+                "coverage":{"attempted":3,"measured":2},
+                "rows":[
+                    {"url":"https://demo.test/a?id=1&token=secret-a","status":200,"wordCount":8,"title":"=SUM(A1:A5)"},
+                    {"url":"https://demo.test/b?id=2&token=secret-b","status":200,"wordCount":9},
+                    {"url":"https://demo.test/c?id=3","status":null,"measurement":"not-fetched"},
+                ],
+                "details":{"https://demo.test/":{"private":"never-export-graph"}},
+            }},
+        });
+        let filters = vec![
+            ("q".into(), "/a?id=1&token=secret-a".into()),
+            ("offset".into(), "10".into()),
+        ];
+        let selection = InventoryQuery::parse(|name| {
+            filters
+                .iter()
+                .find(|(key, _)| key == name)
+                .map(|(_, value): &(String, String)| value.as_str())
+        })
+        .unwrap();
+        let filtered = || ExportInventory::Filtered {
+            selection: &selection,
+            filters: &filters,
+        };
+        let exported = ExportReport::read(
+            serde_json::to_vec(&report).unwrap().as_slice(),
+            None,
+            filtered(),
+        )
+        .unwrap();
+        let in_memory = ExportReport::from_value(&report, None, filtered()).unwrap();
+        assert_eq!(exported.header, in_memory.header);
+        assert_eq!(exported.inventory, in_memory.inventory);
+        assert_eq!(exported.header["scope"]["mode"], "list");
+        assert_eq!(exported.header["scope"]["kind"], "inventory");
+        assert!(exported.header["scope"]["filters"]["offset"].is_null());
+        assert_eq!(
+            exported.header["scope"]["filters"]["q"],
+            "/a?id=1&token=[redacted]"
+        );
+        let inventory = exported.inventory.unwrap();
+        assert_eq!(inventory["total"], 3);
+        assert_eq!(inventory["selected"], 1);
+        assert_eq!(
+            inventory["rows"][0]["url"],
+            "https://demo.test/a?id=1&token=[redacted]"
+        );
+        assert_eq!(inventory["rows"][0]["title"], "=SUM(A1:A5)");
+        let combined = format!("{} {inventory}", exported.header);
+        for secret in [
+            "secret-a",
+            "secret-b",
+            "never-export-config",
+            "never-export-graph",
+            "private-seed",
+        ] {
+            assert!(
+                !combined.contains(secret),
+                "{secret} was included in export data"
+            );
+        }
+        let pdf = ExportReport::read(
+            serde_json::to_vec(&report).unwrap().as_slice(),
+            None,
+            ExportInventory::Omit,
+        )
+        .unwrap();
+        assert_eq!(pdf.header["scope"]["mode"], "list");
+        assert!(pdf.inventory.is_none());
+    }
+
+    #[test]
+    fn exact_issue_exports_every_recorded_row_without_overwriting_duplicate_urls() {
+        let rule = "core-title-present";
+        let result = |i| {
+            json!({"ruleId":rule,"status":"fail","score":0,"weight":1,
+            "message":format!("Finding {i}: https://user:private@example.test/a?token=hidden"),
+            "details":{"pageUrl":format!("https://example.test/a/{i}"),"value":i,
+                       "recommendation":format!("Fix page {i}"),"authorization":"private-info"}})
+        };
+        let mut rows = (0..10_000).map(result).collect::<Vec<_>>();
+        let mut duplicate = result(9_999);
+        duplicate["details"]["value"] = json!("Second recorded observation");
+        rows.push(duplicate);
+        rows.push(json!({"ruleId":rule,"status":"fail","weight":0,"details":{"pageUrl":"https://example.test/zero-weight"}}));
+        rows.push(json!({"ruleId":rule,"status":"fail","advisory":true,"details":{"pageUrl":"https://example.test/advisory"}}));
+        rows.push(json!({"ruleId":rule,"status":"warn","overridden":{"priority":"ignore"},"details":{"pageUrl":"https://example.test/ignored"}}));
+        let report = json!({"url":"https://example.test/","run":{"crawl":true},"coverage":{"detail":"per-page"},
+         "categoryResults":[{"categoryId":"core","results":rows}]});
+        let bytes = serde_json::to_vec(&json!({"result":report})).unwrap();
+        let export =
+            ExportReport::read(bytes.as_slice(), Some(rule), ExportInventory::Omit).unwrap();
+        let issue = export.issue.unwrap();
+        assert_eq!(issue.summary["affectedUrls"], 10_001);
+        assert_eq!(issue.affected_urls, 10_001);
+        assert_eq!(issue.evidence_rows, 10_002);
+        assert_eq!(issue.coverage, "per-page");
+        let mut count = 0;
+        issue
+            .for_each_row(|row| {
+                if count == 0 {
+                    assert_eq!(row["pageUrl"], "https://example.test/a/0");
+                    assert_eq!(
+                        row["message"],
+                        "Finding 0: https://example.test/a?token=[redacted]"
+                    );
+                    assert_eq!(row["details"]["authorization"], "[redacted]");
+                    assert_eq!(row["recommendation"], "Fix page 0");
+                }
+                if count == 10_000 {
+                    assert_eq!(row["pageUrl"], "https://example.test/a/9999");
+                    assert_eq!(row["details"]["value"], "Second recorded observation");
+                }
+                if count == 10_001 {
+                    assert_eq!(row["pageUrl"], "https://example.test/ignored");
+                }
+                count += 1;
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(count, 10_002);
+        assert!(export.header["redactedFields"].as_u64().unwrap() > 0);
+        assert!(!export.header.to_string().contains("private-info"));
+    }
+
+    #[test]
+    fn legacy_issue_samples_are_never_claimed_to_be_complete() {
+        let report = json!({ "url":"https://example.test/", "coverage":{"detail":"aggregated"},
+            "crawledPages":10, "categoryResults":[{"categoryId":"core","results":[
+                {"ruleId":"core-title-present","status":"fail","message":"Missing title","affectedPages":7,
+                "details":{"pageUrl":"https://example.test/a","found":false},"samplePages":[
+                    {"pageUrl":"https://example.test/a","status":"fail","message":"Missing title"},
+                    {"pageUrl":"https://example.test/a","status":"fail","message":"Missing title","details":{"title":"Distinct archived observation"}},
+                    {"pageUrl":"https://example.test/b","status":"warn","message":"Title warning"},
+                    {"pageUrl":"https://example.test/c","status":"pass","message":"Has a title"},
+                ]},
+                {"ruleId":"core-description-present","status":"pass","message":"Has description"},
+            ]}]
+        });
+        let export =
+            |rule| ExportReport::from_value(&report, Some(rule), ExportInventory::Omit).unwrap();
+        let issue = export("core-title-present").issue.unwrap();
+        assert_eq!(issue.coverage, "samples");
+        assert_eq!(issue.summary["affectedUrls"], 7);
+        assert_eq!(issue.affected_urls, 2);
+        assert_eq!(issue.evidence_rows, 3);
+        let mut distinct = false;
+        issue
+            .for_each_row(|row| {
+                distinct |= row["details"]["title"] == "Distinct archived observation";
+                Ok(())
+            })
+            .unwrap();
+        assert!(distinct);
+        assert!(export("not-in-the-report").issue.is_none());
+        let no_issues = export("core-description-present").issue.unwrap();
+        assert_eq!(no_issues.evidence_rows, 0);
+        assert_eq!(no_issues.summary["status"], "pass");
+    }
+}

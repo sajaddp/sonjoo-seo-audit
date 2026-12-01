@@ -7,11 +7,11 @@
   status and orphan candidates with filters and URL drill-down. Keep large
   graphs responsive through bounded views, and distinguish unmeasured URLs
   from confirmed issues.
-- [ ] Add client-ready PDF export using the existing HTML report and supported
-  rendering infrastructure. Allow an optional agency logo, client name and
-  report branding. Include the executive summary, prioritized findings,
-  affected URLs, evidence, recommended fixes and coverage limitations. Keep
-  exports local and verify print layout and pagination.
+- [x] Add client-ready PDF and filterable Excel exports for saved and retained
+  audits, filtered page inventories, and individual issues. Include executive
+  summaries, prioritized findings, coverage limits, and optional agency and
+  client branding in the report PDF. Export all recorded issue URLs, evidence,
+  and recommended fixes, with explicit limitations for historical samples.
 - [ ] Extend existing custom extraction with XPath and regular-expression
   capture groups alongside CSS selectors. Support original and rendered HTML
   when available, named extracted fields, multiple matches, explicit missing

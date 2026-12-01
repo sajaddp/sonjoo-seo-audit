@@ -63,11 +63,17 @@ Completed validations appear in **Reports** alongside the original audit. Their 
 
 | Format | Where to get it | What it provides |
 | --- | --- | --- |
+| Excel (XLSX) | **Export report**, URL inventory **Export**, or **Export issue** | Filterable sheets with frozen headers, recorded measurements and issue evidence. A full crawl workbook includes the page inventory. |
+| PDF | **Export report**, URL inventory **Export**, or **Export issue** | A client-ready executive report, printable inventory, or issue brief with recorded evidence. Requires local Chromium. |
 | HTML | Dashboard and HTTP **Export report**, or CLI `--format html` | A standalone human-readable report suitable for offline review. |
 | Markdown | Dashboard, HTTP or CLI `--format markdown` | Findings and recommendations suitable for an issue or handoff. |
 | JSON | Dashboard, HTTP or CLI `--format json` | Structured categories, coverage and recorded details for automation. Includes a CLI gate result when recorded. |
 | AI-readable text | Dashboard, HTTP or CLI `--format llm`; MCP can return bounded excerpts | Prioritized text for review by a person or agent. Use JSON or per-rule results when full evidence is required. |
 | Console | CLI `--format console` | Terminal-oriented output. |
+
+Choose **Client PDF** for a ready-to-share audit summary with prioritized fixes and coverage limitations. **Branded PDF…** lets you add an agency name, a client name and a PNG logo for that copy. The export runs on your machine, and the branding does not change the stored report.
+
+In **URL inventory**, Excel and PDF downloads use the current search, filters and sort across the full selection, including rows on other pages. Choose Excel for the complete analysis columns or PDF for the primary page columns. In a failed or warning finding, **Export issue** uses the entire recorded issue across the audit. It includes all available affected URL evidence and labels gaps or historical samples. Professional downloads exclude private configuration and redact recognizable secrets in recorded evidence. Review client-facing files before sharing. [Professional download routes](../../api/reference/#professional-downloads)
 | Crawl CSV | **Crawl Explorer** or its HTTP route | The filtered page inventory, URL rows, or broken-link inlinks. |
 
 Exporting a file and saving to audit history are independent. A live CLI audit returns the result directly. A saved report read via `sonjoo report <audit-id> --format json` wraps it under `result`, along with audit metadata. Export an unsaved dashboard result while it remains available or choose **Save report**. Review any export before sharing because it can contain private URLs and page evidence. [CLI formats and JSON shapes](../../cli/exports/) · [History retention and comparison](../history-scheduling/)

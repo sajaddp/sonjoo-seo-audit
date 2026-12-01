@@ -19,8 +19,9 @@ Path parameters begin with `:`. Substitute a URL-encoded value when making a req
 | `GET` | `/api/runs/:runId` | Read the state of the current or most recent run. |
 | `GET` | `/api/runs/:runId/result` | Read the retained run's `result` and audit metadata. |
 | `GET` | `/api/runs/:runId/rules/:ruleId/pages` | Page through per-URL evidence for one rule on a retained run. |
-| `GET` | `/api/runs/:runId/export` | Download the retained report. Accepts `format=html\|markdown\|json\|llm`. |
-| `GET` | `/api/runs/:runId/crawl` | Browse a retained crawl's URLs or export CSV. |
+| `GET` | `/api/runs/:runId/export` | Download a retained report or an individual issue. |
+| `POST` | `/api/runs/:runId/export` | Download a branded PDF for a retained report. |
+| `GET` | `/api/runs/:runId/crawl` | Browse a retained crawl's URLs or export its inventory. |
 | `POST` | `/api/runs/:runId/save` | Save a retained result that is still unsaved and return its `auditId`. |
 | `GET` | `/api/events` | Stream progress via server-sent events. |
 | `GET` | `/api/audits` | List saved audits, newest first. Supports `domain`, `status`, `limit`, and `offset`. |
@@ -28,8 +29,9 @@ Path parameters begin with `:`. Substitute a URL-encoded value when making a req
 | `DELETE` | `/api/audits/:id` | Delete a saved audit and its stored report. Returns `204`. |
 | `POST` | `/api/database/clear` | Clear all saved audits, comparisons, crawl schedules, and the retained report. Send `{"confirm":true}` as JSON. Returns `204` on success or `409` while an audit is running. |
 | `GET` | `/api/audits/:id/rules/:ruleId/pages` | Page through per-URL evidence for one rule on a saved audit. |
-| `GET` | `/api/audits/:id/export` | Download the saved report. Accepts `format=html\|markdown\|json\|llm`. |
-| `GET` | `/api/audits/:id/crawl` | Browse a saved crawl's URLs, export CSV, or compare saved crawls. |
+| `GET` | `/api/audits/:id/export` | Download a saved report or an individual issue. |
+| `POST` | `/api/audits/:id/export` | Download a branded PDF for a saved report. |
+| `GET` | `/api/audits/:id/crawl` | Browse or export a saved crawl's URLs, or compare saved crawls. |
 | `GET` | `/api/audits/:id/validation` | Preview a scoped fix recheck or list recent validations for the original audit. |
 | `POST` | `/api/audits/:id/validation` | Start a fix validation with a recorded `ruleId`, `url`, or both. |
 | `GET` | `/api/audits/:id/compare` | Compare reports. Use `against=<auditId>` to choose the baseline. |
@@ -51,6 +53,15 @@ Crawl inventory routes default to `limit=25` and `offset=0`. Filter rows with `s
 Use `source=sitemap` for sitemap discoveries and `source=javascript` for links made crawlable by rendering. `coverage.discovery` reports eligible, measured, and unmeasured URL counts overall and by discovery source. A URL may appear in multiple source counts.
 
 The saved-audit list defaults to `limit=50` and `offset=0`. The audit list, crawl inventory and rule-pages routes accept limit values from 1–200 and offsets from 0–1,000,000. The domain trend route returns the most recent scores in chronological order and accepts `limit` from 1–100, with a default of 10. For report shapes and retained results, see [runs and findings](../runs-and-findings/).
+
+## Professional downloads
+
+- Use `GET /api/audits/:id/export?format=xlsx` or `format=pdf` for the whole report. For a retained report use `/api/runs/:runId/export` with the same query. The existing `html`, `markdown`, `json` and `llm` exports remain available.
+- Add `&ruleId=core-title-present` to an XLSX or PDF export to download an individual issue. The export contains the recorded affected URLs, observations and suggested fixes. When an older report retains only samples, the export labels that limitation.
+- Use `GET /api/audits/:id/crawl?export=inventory&format=xlsx&statusClass=2xx`, or the retained crawl route, to export the current selection. The same filters, search and sort apply to all matching rows regardless of pagination. Use `format=pdf` for a printable inventory with the primary page columns.
+- Send `POST` to the report export route with `format=pdf` and an `application/json` body for optional report branding. `agency` and `client` are plain text names of up to 100 characters. `logo` is a base64-encoded static PNG of up to 256 KiB and 2048 × 2048 pixels. The body applies to this download only.
+
+Downloads use recorded data and are generated locally. PDFs require supported local Chromium. The server returns `503` if Chromium is unavailable and `429` if two professional downloads are already active or another PDF is being rendered. The new formats omit private configuration and redact recognized secrets in recorded evidence. Use the existing JSON export for raw analysis inside a trusted environment. [Dashboard reporting formats](../../features/dashboard-reports/#choose-a-report-format)
 
 ## Start request options
 

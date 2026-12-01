@@ -9,7 +9,7 @@ use std::{
     fs,
     io::{ErrorKind, Write},
     net::{IpAddr, SocketAddr, TcpListener, TcpStream},
-    path::PathBuf,
+    path::{Path, PathBuf},
     process::{Child, Command, Stdio},
     sync::{
         atomic::{AtomicBool, Ordering},
@@ -292,7 +292,7 @@ struct Cdp<'a> {
     waiting: HashSet<u64>,
     session: String,
     sessions: HashSet<String>,
-    fetcher: &'a Fetcher,
+    fetcher: Option<&'a Fetcher>,
     cancel: Arc<AtomicBool>,
     deadline: Instant,
     requests: HashMap<String, Value>,
@@ -311,6 +311,14 @@ impl<'a> Cdp<'a> {
     fn new(
         endpoint: &str,
         fetcher: &'a Fetcher,
+        cancel: Arc<AtomicBool>,
+        timeout_ms: u64,
+    ) -> Result<Self> {
+        Self::connect(endpoint, Some(fetcher), cancel, timeout_ms)
+    }
+    fn connect(
+        endpoint: &str,
+        fetcher: Option<&'a Fetcher>,
         cancel: Arc<AtomicBool>,
         timeout_ms: u64,
     ) -> Result<Self> {
@@ -384,6 +392,26 @@ impl<'a> Cdp<'a> {
         let s = self.session.clone();
         self.call(method, params, Some(&s))
     }
+    fn attach_page(&mut self, context: &str) -> Result<()> {
+        let target = self.call(
+            "Target.createTarget",
+            json!({"url":"about:blank","browserContextId":context,"background":false}),
+            None,
+        )?;
+        let target = target["targetId"]
+            .as_str()
+            .ok_or_else(|| anyhow!("Chromium returned no page target"))?;
+        let attached = self.call(
+            "Target.attachToTarget",
+            json!({"targetId":target,"flatten":true}),
+            None,
+        )?;
+        self.session = attached["sessionId"]
+            .as_str()
+            .ok_or_else(|| anyhow!("Chromium returned no target session"))?
+            .to_string();
+        Ok(())
+    }
     fn eval(&mut self, expression: &str, await_promise: bool) -> Result<Value> {
         let r=self.page("Runtime.evaluate",json!({"expression":expression,"awaitPromise":await_promise,"returnByValue":true,"userGesture":true,"timeout":15000}))?;
         if let Some(e) = r.get("exceptionDetails") {
@@ -431,7 +459,7 @@ impl<'a> Cdp<'a> {
         let session = event["sessionId"].as_str().unwrap_or("").to_string();
         match method {
             "Fetch.requestPaused" => self.fulfill(p, &session)?,
-            "Target.attachedToTarget" => {
+            "Target.attachedToTarget" if self.fetcher.is_some() => {
                 let child = p["sessionId"].as_str().unwrap_or("").to_string();
                 self.sessions.insert(child.clone());
                 self.notify(
@@ -587,6 +615,13 @@ impl<'a> Cdp<'a> {
         let id = p["requestId"]
             .as_str()
             .ok_or_else(|| anyhow!("Paused request has no ID"))?;
+        let Some(fetcher) = self.fetcher else {
+            return self.notify(
+                "Fetch.failRequest",
+                json!({"requestId":id,"errorReason":"BlockedByClient"}),
+                session,
+            );
+        };
         let request = &p["request"];
         let url = request["url"].as_str().unwrap_or("");
         let method = request["method"].as_str().unwrap_or("GET");
@@ -616,7 +651,7 @@ impl<'a> Cdp<'a> {
         let main_document = (resource_type == "document" || p["resourceType"] == "Document")
             && session == self.session
             && self.main_frame.as_deref().is_none_or(|id| id == frame);
-        if main_document && !self.fetcher.crawl_navigation_allowed(url) {
+        if main_document && !fetcher.crawl_navigation_allowed(url) {
             self.notify(
                 "Fetch.failRequest",
                 json!({"requestId":id,"errorReason":"BlockedByClient"}),
@@ -708,7 +743,7 @@ impl<'a> Cdp<'a> {
                 self.deadline
                     .saturating_duration_since(Instant::now())
                     .as_millis()
-                    .min(self.fetcher.timeout_ms as u128) as u64,
+                    .min(fetcher.timeout_ms as u128) as u64,
             ),
             retry_rate_limits: false,
             private_origin: self.private_origin.clone(),
@@ -716,7 +751,7 @@ impl<'a> Cdp<'a> {
             memoize: false,
             ..RequestOptions::default()
         };
-        match self.fetcher.request(url, opts) {
+        match fetcher.request(url, opts) {
             Ok(response) => {
                 let status = response.status;
                 if resource_type == "other"
@@ -872,6 +907,80 @@ pub fn probe() -> Result<()> {
     c.call("Browser.getVersion", json!({}), None)?;
     Ok(())
 }
+
+/// Print a Sonjoo-authored document from a private file, without an audit transport.
+pub(crate) fn print_local_html(path: &Path, mut output: impl Write) -> Result<()> {
+    let url = url::Url::from_file_path(path)
+        .map_err(|_| anyhow!("Could not open the temporary PDF report document"))?;
+    let cancel = Arc::new(AtomicBool::new(false));
+    let executable = discover_executable().map_err(|_| {
+        anyhow!("PDF export requires local Chromium. Install Chromium or set SONJOO_CHROMIUM.")
+    })?;
+    let options = BrowserOptions {
+        executable: Some(executable),
+        ..BrowserOptions::default()
+    };
+    let (_browser, endpoint) = Chrome::launch(&options, &cancel)?;
+    let mut c = Cdp::connect(&endpoint, None, cancel, 120_000)?;
+    let context = c.call(
+        "Target.createBrowserContext",
+        json!({"disposeOnDetach":true}),
+        None,
+    )?;
+    let context = context["browserContextId"]
+        .as_str()
+        .ok_or_else(|| anyhow!("Chromium returned no browser context"))?;
+    c.attach_page(context)?;
+    c.page("Page.enable", json!({}))?;
+    c.page("Network.enable", json!({}))?;
+    c.page(
+        "Network.setBlockedURLs",
+        json!({"urls":["http://*","https://*","ws://*","wss://*","ftp://*"]}),
+    )?;
+    c.page(
+        "Emulation.setScriptExecutionDisabled",
+        json!({"value":true}),
+    )?;
+    c.loaded = false;
+    let navigation = c.page("Page.navigate", json!({"url":url.as_str()}))?;
+    if let Some(error) = navigation["errorText"].as_str() {
+        bail!("Chromium could not read the temporary PDF report document ({error})");
+    }
+    while !c.loaded {
+        c.pump()?;
+    }
+    let frame = c.page("Page.getFrameTree", json!({}))?;
+    if frame["frameTree"]["frame"]["url"].as_str() != Some(url.as_str())
+        || c.eval("document.fonts.ready.then(() => document.readyState)", true)? != "complete"
+    {
+        bail!("Chromium did not finish loading the PDF report document");
+    }
+    let response = c.page(
+        "Page.printToPDF",
+        json!({"preferCSSPageSize":true,"printBackground":true,"displayHeaderFooter":false,
+            "transferMode":"ReturnAsStream","generateTaggedPDF":true,"generateDocumentOutline":true}),
+    )?;
+    let handle = response["stream"]
+        .as_str()
+        .ok_or_else(|| anyhow!("Chromium did not return a PDF stream"))?;
+    loop {
+        let chunk = c.page("IO.read", json!({"handle":handle,"size":256*1024}))?;
+        let data = chunk["data"]
+            .as_str()
+            .ok_or_else(|| anyhow!("Chromium returned invalid PDF data"))?;
+        if chunk["base64Encoded"] == true {
+            output.write_all(&STANDARD.decode(data)?)?;
+        } else {
+            output.write_all(data.as_bytes())?;
+        }
+        if chunk["eof"] == true {
+            break;
+        }
+    }
+    c.page("IO.close", json!({"handle":handle}))?;
+    Ok(())
+}
+
 fn capture(
     endpoint: &str,
     url: &str,
@@ -905,23 +1014,7 @@ fn capture(
         .ok_or_else(|| anyhow!("Chromium returned no browser context"))?
         .to_string();
     let result = (|| {
-        let target = c.call(
-            "Target.createTarget",
-            json!({"url":"about:blank","browserContextId":context,"background":false}),
-            None,
-        )?;
-        let target = target["targetId"]
-            .as_str()
-            .ok_or_else(|| anyhow!("Chromium returned no page target"))?;
-        let attached = c.call(
-            "Target.attachToTarget",
-            json!({"targetId":target,"flatten":true}),
-            None,
-        )?;
-        c.session = attached["sessionId"]
-            .as_str()
-            .ok_or_else(|| anyhow!("Chromium returned no target session"))?
-            .to_string();
+        c.attach_page(&context)?;
         c.page("Page.enable", json!({}))?;
         c.page("Runtime.enable", json!({}))?;
         c.page("Log.enable", json!({}))?;
@@ -1325,6 +1418,35 @@ fn unused_css(total: usize, mut ranges: Vec<(usize, usize)>) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[ignore = "requires a Chromium executable"]
+    fn pdf_stream_prints_local_html_without_network_requests() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let directory = tempfile::tempdir().unwrap();
+        let document = directory.path().join("print preview.html");
+        fs::write(
+            &document,
+            format!(
+                "<!doctype html><meta charset=utf-8><title>Offline SEO report</title>\
+                 <h1>SEO report</h1><p>آزمون</p>\
+                 <img src=\"http://{address}/probe-image\">\
+                 <script>fetch('http://{address}/probe-script')</script>"
+            ),
+        )
+        .unwrap();
+        let mut bytes = Vec::new();
+        print_local_html(&document, &mut bytes).unwrap();
+        assert!(bytes.starts_with(b"%PDF-"));
+        assert!(bytes.windows(5).any(|window| window == b"%%EOF"));
+        assert!(
+            matches!(listener.accept(), Err(error) if error.kind() == ErrorKind::WouldBlock),
+            "a local PDF document tried to access a network resource"
+        );
+    }
+
     #[test]
     fn coverage_nested_ranges_match_reference() {
         let f = json!([{"ranges":[{"startOffset":0,"endOffset":100,"count":1},{"startOffset":20,"endOffset":80,"count":0},{"startOffset":40,"endOffset":50,"count":1}]}]);

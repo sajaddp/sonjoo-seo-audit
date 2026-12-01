@@ -2,7 +2,7 @@
 use super::{array, registry, s, summary};
 use anyhow::{bail, Result};
 use serde::de::{DeserializeSeed, Error, IgnoredAny, MapAccess, SeqAccess, Visitor};
-use serde::Deserializer;
+use serde::{Deserialize, Deserializer};
 use serde_json::{json, Value};
 use std::{fmt, io::Read};
 
@@ -199,18 +199,9 @@ fn project(result: &Value, report_summary: &Value) -> Value {
 }
 
 pub fn read_summary(reader: impl Read) -> Result<Value> {
-    let (mut header, scan) = read_report(reader, None)?;
-    if !header["ruleCoverage"].is_object() {
-        header["ruleCoverage"] = scan.coverage.finish();
-    }
-    let computed;
-    let fixes = if header["reportSummary"]["fixQueue"].is_array() {
-        &header["reportSummary"]
-    } else {
-        computed = scan.summary.finish(&header, |index| scan.counts[index]);
-        &computed
-    };
-    Ok(project(&header, fixes))
+    let (mut header, scan) = read_report(reader, ReadMode::Summary, &mut |_| Ok(()))?;
+    scan.finish(&mut header, false);
+    Ok(project(&header, &header["reportSummary"]))
 }
 
 pub struct EvidenceFilter<'a> {
@@ -229,7 +220,10 @@ pub fn read_evidence(reader: impl Read, filter: EvidenceFilter<'_>) -> Result<Va
         pages: Vec::new(),
         remaining: EVIDENCE_BYTES - 256,
     };
-    read_report(reader, Some(&mut evidence))?;
+    read_report(reader, ReadMode::Evidence, &mut |row| {
+        evidence.record(row);
+        Ok(())
+    })?;
     Ok(json!({
         "total": evidence.total,
         "truncated": evidence.total > evidence.pages.len(),
@@ -276,17 +270,17 @@ struct Evidence<'a> {
 }
 
 impl Evidence<'_> {
-    fn record(&mut self, row: Value) {
+    fn record(&mut self, row: &Value) {
         if row["ruleId"] == self.filter.rule
             && self
                 .filter
                 .url
                 .is_none_or(|url| row["details"]["pageUrl"] == url)
-            && super::rule_page_matches_status(&row, self.filter.status)
+            && super::rule_page_matches_status(row, self.filter.status)
         {
             self.total += 1;
             if self.pages.len() < self.filter.limit && self.remaining > 0 {
-                let row = super::rule_page_row(&row);
+                let row = super::rule_page_row(row);
                 if fits(&row, &mut self.remaining) {
                     self.pages.push(row);
                 }
@@ -299,21 +293,100 @@ struct SummaryScan {
     summary: summary::ReportSummary,
     coverage: summary::RuleCoverage,
     counts: Vec<usize>,
+    aggregated: bool,
 }
+
+impl SummaryScan {
+    fn finish(self, header: &mut Value, export: bool) {
+        // A sample row cannot stand in for every page result when exporting old archives.
+        if export && (self.aggregated || header["coverage"]["detail"] == "aggregated") {
+            header["coverage"]["detail"] = json!("aggregated");
+            return;
+        }
+        if !header["ruleCoverage"].is_object() {
+            header["ruleCoverage"] = self.coverage.finish();
+        }
+        if !header["reportSummary"]["fixQueue"].is_array() {
+            header["reportSummary"] = self.summary.finish(header, |index| self.counts[index]);
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+enum ReadMode {
+    Summary,
+    Evidence,
+    Export {
+        inventory: bool,
+        inventory_only: bool,
+    },
+}
+
+impl ReadMode {
+    fn summarizes(self) -> bool {
+        matches!(
+            self,
+            Self::Summary
+                | Self::Export {
+                    inventory_only: false,
+                    ..
+                }
+        )
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ExportExtras<T> {
+    crawl_index: Option<ExportCrawlIndex<T>>,
+    fix_validation: Option<IgnoredAny>,
+}
+
+#[derive(Deserialize)]
+struct ExportCrawlIndex<T> {
+    rows: Option<T>,
+    scope: Option<Value>,
+    coverage: Option<Value>,
+}
+
+pub(super) fn read_export(
+    reader: impl Read,
+    inventory: bool,
+    inventory_only: bool,
+    visit: &mut impl FnMut(&Value) -> Result<()>,
+) -> Result<Value> {
+    let (mut header, scan) = read_report(
+        reader,
+        ReadMode::Export {
+            inventory,
+            inventory_only,
+        },
+        visit,
+    )?;
+    if !inventory_only {
+        scan.finish(&mut header, true);
+    }
+    Ok(header)
+}
+
+type RowVisitor<'a> = dyn FnMut(&Value) -> Result<()> + 'a;
 
 fn read_report(
     reader: impl Read,
-    evidence: Option<&mut Evidence<'_>>,
+    mode: ReadMode,
+    visit: &mut RowVisitor<'_>,
 ) -> Result<(Value, SummaryScan)> {
     let mut scan = SummaryScan {
         summary: summary::ReportSummary::default(),
         coverage: summary::RuleCoverage::new(registry().len(), None),
         counts: Vec::new(),
+        aggregated: false,
     };
     let mut parser = serde_json::Deserializer::from_reader(reader);
     let header = ReportReader {
         scan: &mut scan,
-        evidence,
+        mode,
+        visit,
         allow_wrapper: true,
     }
     .deserialize(&mut parser)?;
@@ -326,7 +399,8 @@ fn read_report(
 
 struct ReportReader<'a, 'b> {
     scan: &'a mut SummaryScan,
-    evidence: Option<&'a mut Evidence<'b>>,
+    mode: ReadMode,
+    visit: &'a mut RowVisitor<'b>,
     allow_wrapper: bool,
 }
 
@@ -345,7 +419,7 @@ impl<'de> Visitor<'de> for ReportReader<'_, '_> {
         formatter.write_str("a Sonjoo audit report")
     }
 
-    fn visit_map<M: MapAccess<'de>>(mut self, mut map: M) -> Result<Value, M::Error> {
+    fn visit_map<M: MapAccess<'de>>(self, mut map: M) -> Result<Value, M::Error> {
         let mut header = json!({});
         let mut wrapped = None;
         while let Some(key) = map.next_key::<String>()? {
@@ -357,7 +431,8 @@ impl<'de> Visitor<'de> for ReportReader<'_, '_> {
                     // A saved report wraps the actual audit inside result.
                     wrapped = Some(map.next_value_seed(ReportReader {
                         scan: self.scan,
-                        evidence: self.evidence.as_deref_mut(),
+                        mode: self.mode,
+                        visit: self.visit,
                         allow_wrapper: false,
                     })?);
                 }
@@ -367,14 +442,64 @@ impl<'de> Visitor<'de> for ReportReader<'_, '_> {
                     }
                     header[&key] = json!(map.next_value_seed(CategoryReader {
                         scan: self.scan,
-                        evidence: self.evidence.as_deref_mut(),
+                        mode: self.mode,
+                        visit: self.visit,
                     })?);
                 }
                 "overallScore" | "crawledPages" | "completionState" | "coverage"
                 | "ruleCoverage" | "scoreCap" | "gate" | "run" | "reportSummary"
-                    if self.evidence.is_none() =>
+                    if !matches!(self.mode, ReadMode::Evidence) =>
                 {
                     header[&key] = map.next_value()?;
+                }
+                "url" | "timestamp" if matches!(self.mode, ReadMode::Export { .. }) => {
+                    header[&key] = map.next_value()?;
+                }
+                "page"
+                    if matches!(
+                        self.mode,
+                        ReadMode::Export {
+                            inventory: true,
+                            ..
+                        }
+                    ) =>
+                {
+                    header[&key] = map.next_value()?;
+                }
+                "extras" if matches!(self.mode, ReadMode::Export { .. }) => {
+                    if matches!(
+                        self.mode,
+                        ReadMode::Export {
+                            inventory: true,
+                            ..
+                        }
+                    ) {
+                        let extras: Option<ExportExtras<Value>> = map.next_value()?;
+                        if extras
+                            .as_ref()
+                            .is_some_and(|extras| extras.fix_validation.is_some())
+                        {
+                            header["extras"]["hasFixValidation"] = json!(true);
+                        }
+                        if let Some(inventory) = extras.and_then(|extras| extras.crawl_index) {
+                            header["extras"]["crawlIndex"] = json!({
+                                "rows":inventory.rows,"scope":inventory.scope,"coverage":inventory.coverage
+                            });
+                        }
+                    } else {
+                        let extras: Option<ExportExtras<IgnoredAny>> = map.next_value()?;
+                        if extras
+                            .as_ref()
+                            .is_some_and(|extras| extras.fix_validation.is_some())
+                        {
+                            header["extras"]["hasFixValidation"] = json!(true);
+                        }
+                        if let Some(inventory) = extras.and_then(|extras| extras.crawl_index) {
+                            header["extras"]["crawlIndex"] = json!({
+                                "scope":inventory.scope,"coverage":inventory.coverage
+                            });
+                        }
+                    }
                 }
                 _ => {
                     map.next_value::<IgnoredAny>()?;
@@ -387,7 +512,8 @@ impl<'de> Visitor<'de> for ReportReader<'_, '_> {
 
 struct CategoryReader<'a, 'b> {
     scan: &'a mut SummaryScan,
-    evidence: Option<&'a mut Evidence<'b>>,
+    mode: ReadMode,
+    visit: &'a mut RowVisitor<'b>,
 }
 
 impl<'de> DeserializeSeed<'de> for CategoryReader<'_, '_> {
@@ -405,12 +531,13 @@ impl<'de> Visitor<'de> for CategoryReader<'_, '_> {
         formatter.write_str("audit categories")
     }
 
-    fn visit_seq<S: SeqAccess<'de>>(mut self, mut input: S) -> Result<Self::Value, S::Error> {
+    fn visit_seq<S: SeqAccess<'de>>(self, mut input: S) -> Result<Self::Value, S::Error> {
         let mut categories = Vec::new();
         while let Some(category) = input.next_element_seed(Category {
             index: categories.len(),
             scan: self.scan,
-            evidence: self.evidence.as_deref_mut(),
+            mode: self.mode,
+            visit: self.visit,
         })? {
             categories.push(category);
         }
@@ -421,7 +548,8 @@ impl<'de> Visitor<'de> for CategoryReader<'_, '_> {
 struct Category<'a, 'b> {
     index: usize,
     scan: &'a mut SummaryScan,
-    evidence: Option<&'a mut Evidence<'b>>,
+    mode: ReadMode,
+    visit: &'a mut RowVisitor<'b>,
 }
 
 impl<'de> DeserializeSeed<'de> for Category<'_, '_> {
@@ -439,19 +567,33 @@ impl<'de> Visitor<'de> for Category<'_, '_> {
         formatter.write_str("an audit category")
     }
 
-    fn visit_map<M: MapAccess<'de>>(mut self, mut map: M) -> Result<Value, M::Error> {
+    fn visit_map<M: MapAccess<'de>>(self, mut map: M) -> Result<Value, M::Error> {
         let mut category = json!({});
         let mut count = 0;
         while let Some(key) = map.next_key::<String>()? {
             match key.as_str() {
-                "results" => {
+                "results"
+                    if !matches!(
+                        self.mode,
+                        ReadMode::Export {
+                            inventory_only: true,
+                            ..
+                        }
+                    ) =>
+                {
                     count = map.next_value_seed(Rows {
                         index: self.index,
                         scan: self.scan,
-                        evidence: self.evidence.as_deref_mut(),
+                        mode: self.mode,
+                        visit: self.visit,
                     })?;
                 }
                 "categoryId" | "passCount" | "warnCount" | "failCount" => {
+                    category[&key] = map.next_value()?;
+                }
+                "categoryName" | "score" | "advisoryCount" | "notMeasuredCount"
+                    if matches!(self.mode, ReadMode::Export { .. }) =>
+                {
                     category[&key] = map.next_value()?;
                 }
                 _ => {
@@ -467,7 +609,8 @@ impl<'de> Visitor<'de> for Category<'_, '_> {
 struct Rows<'a, 'b> {
     index: usize,
     scan: &'a mut SummaryScan,
-    evidence: Option<&'a mut Evidence<'b>>,
+    mode: ReadMode,
+    visit: &'a mut RowVisitor<'b>,
 }
 
 impl<'de> DeserializeSeed<'de> for Rows<'_, '_> {
@@ -485,17 +628,17 @@ impl<'de> Visitor<'de> for Rows<'_, '_> {
         formatter.write_str("audit rule results")
     }
 
-    fn visit_seq<S: SeqAccess<'de>>(mut self, mut input: S) -> Result<usize, S::Error> {
+    fn visit_seq<S: SeqAccess<'de>>(self, mut input: S) -> Result<usize, S::Error> {
         let mut count = 0;
         while let Some(row) = input.next_element::<Value>()? {
             count += 1;
-            if let Some(evidence) = self.evidence.as_deref_mut() {
-                evidence.record(row);
-            } else {
+            if self.mode.summarizes() {
                 // Older single-page reports can omit pageUrl.
                 self.scan.summary.record(self.index, &row, "");
                 self.scan.coverage.record(&row);
+                self.scan.aggregated |= row["samplePages"].is_array();
             }
+            (self.visit)(&row).map_err(S::Error::custom)?;
         }
         Ok(count)
     }

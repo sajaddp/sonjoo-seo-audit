@@ -804,7 +804,7 @@ fn status_class(status: Option<u64>) -> &'static str {
     }
 }
 
-fn measurement(row: &Value) -> &str {
+pub(crate) fn measurement(row: &Value) -> &str {
     row["measurement"].as_str().unwrap_or_else(|| {
         if [row["finalStatus"].as_u64(), row["status"].as_u64()]
             .into_iter()
@@ -925,7 +925,7 @@ const SEO_COLUMNS: [&str; 18] = [
     "error",
 ];
 
-fn columns(comprehensive: bool) -> impl Iterator<Item = &'static str> {
+pub(crate) fn columns(comprehensive: bool) -> impl Iterator<Item = &'static str> {
     COLUMNS
         .into_iter()
         .chain(comprehensive.then_some(SEO_COLUMNS).into_iter().flatten())

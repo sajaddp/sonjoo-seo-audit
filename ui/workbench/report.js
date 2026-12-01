@@ -85,14 +85,90 @@ function rerunLink({ base, result, audit, retained }) {
   return link('/run?' + query, 'Audit again', 'button');
 }
 
+function brandingDialog(context, restoreFocus) {
+  const agency = el('input', { id: 'pdf-agency', type: 'text', maxlength: 100 });
+  const client = el('input', { id: 'pdf-client', type: 'text', maxlength: 100 });
+  const logo = el('input', { id: 'pdf-logo', type: 'file', accept: 'image/png,.png', 'aria-describedby': 'pdf-logo-hint' });
+  const feedback = el('p', { class: 'report-feedback', role: 'status' });
+  const download = el('button', { type: 'submit', class: 'button primary' }, 'Download PDF');
+  const close = button('Cancel', () => dialog.close());
+  const field = (label, input) => el('div', { class: 'field' }, el('label', { for: input.id }, label), input);
+  const form = el('form', { class: 'report-branding-form' },
+    field('Agency name', agency), field('Client name', client), field('Agency logo', logo),
+    el('p', { id: 'pdf-logo-hint', class: 'muted' }, 'PNG, up to 256 KB. Branding applies to this download.'),
+    feedback, el('div', { class: 'row' }, download, close));
+  const dialog = el('dialog', { class: 'panel report-branding', 'aria-labelledby': 'report-branding-title' },
+    el('h2', { id: 'report-branding-title' }, 'Brand the PDF report'), form);
+  dialog.addEventListener('close', () => restoreFocus.focus());
+  dialog.addEventListener('cancel', (event) => { if (download.disabled) event.preventDefault(); });
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const file = logo.files[0];
+    if (file?.size > 256 * 1024) {
+      feedback.textContent = 'Choose a PNG logo no larger than 256 KB.';
+      logo.focus();
+      return;
+    }
+    download.disabled = close.disabled = true;
+    feedback.textContent = 'Preparing PDF…';
+    try {
+      const body = { agency: agency.value, client: client.value };
+      if (file) {
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        let binary = '';
+        for (const byte of bytes) binary += String.fromCharCode(byte);
+        body.logo = btoa(binary);
+      }
+      const response = await fetch(`${context.base}/export?format=pdf`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+      });
+      if (!response.ok) {
+        const error = await response.json().catch(() => null);
+        throw new Error(error?.error?.message ?? 'Could not generate the PDF. Try again.');
+      }
+      const url = URL.createObjectURL(await response.blob());
+      const filename = response.headers.get('Content-Disposition')?.match(/filename="([a-z0-9.-]+)"/i)?.[1];
+      const attachment = el('a', { href: url, download: filename ?? 'seo-report.pdf' });
+      form.append(attachment);
+      attachment.click();
+      attachment.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      form.reset();
+      feedback.textContent = '';
+      dialog.close();
+    } catch (error) {
+      feedback.textContent = error.message || 'Could not generate the PDF. Try again.';
+    } finally {
+      download.disabled = close.disabled = false;
+    }
+  });
+  return dialog;
+}
+
 function reportTools(context) {
   const actions = el('div', { class: 'row report-tools' }, rerunLink(context));
-  const exports = el('details', { class: 'report-downloads' }, el('summary', { class: 'button' }, 'Export report'));
+  const toggle = el('summary', { class: 'button' }, 'Export report');
+  const exports = el('details', { class: 'report-downloads' }, toggle);
   const formats = el('ul', { class: 'report-download-menu' });
-  for (const [title, format] of [['Offline HTML', 'html'], ['JSON', 'json'], ['Markdown', 'markdown'], ['AI-readable text', 'llm']]) {
+  function addFormat(title, format) {
     const anchor = link(`${context.base}/export?format=${format}`, title);
-    anchor.addEventListener('click', () => { exports.open = false; });
+    anchor.addEventListener('click', () => { exports.open = false; toggle.focus(); });
     formats.append(el('li', {}, anchor));
+  }
+  addFormat('Excel workbook', 'xlsx');
+  if (context.pdfAvailable) {
+    addFormat('Client PDF', 'pdf');
+    const branding = brandingDialog(context, toggle);
+    actions.append(branding);
+    formats.append(el('li', {}, button('Branded PDF…', () => {
+      exports.open = false;
+      branding.showModal();
+    }, 'report-download-action')));
+  } else {
+    formats.append(el('li', { class: 'report-download-hint' }, 'PDF requires Chromium'));
+  }
+  for (const [title, format] of [['Offline HTML', 'html'], ['JSON', 'json'], ['Markdown', 'markdown'], ['AI-readable text', 'llm']]) {
+    addFormat(title, format);
   }
   exports.append(formats);
   exports.addEventListener('keydown', (event) => {
@@ -568,6 +644,13 @@ function issueDetails(context, entry, fix, fixQueue) {
   if (recommendation && entry.status !== 'pass') {
     panel.append(el('section', { class: 'report-recommendation' }, el('h4', {}, 'Suggested fix'), el('p', {}, recommendation)));
   }
+  if (['fail', 'warn'].includes(entry.status)) {
+    const downloadIssue = (title, format) => link(`${context.base}/export?${new URLSearchParams({ format, ruleId: entry.id })}`, title);
+    const exports = el('details', { class: 'report-downloads' }, el('summary', { class: 'button' }, 'Export issue'),
+      el('ul', { class: 'report-download-menu' }, el('li', {}, downloadIssue('Issue Excel workbook', 'xlsx')),
+        context.pdfAvailable && el('li', {}, downloadIssue('Issue PDF', 'pdf'))));
+    panel.append(exports);
+  }
   if (fixQueue && fix) {
     const validate = fixValidationAction(context, { ruleId: entry.id });
     if (validate) panel.append(validate);
@@ -835,6 +918,7 @@ export async function renderReport(main, route) {
   main.removeAttribute('aria-busy');
   const context = {
     ...payload, ...route, base,
+    pdfAvailable: info?.capabilities?.browserRender === true,
     ruleMetadata: payload.ruleMetadata ?? {},
     categoryNames: new Map((info?.categories ?? []).map(({ id: categoryId, name }) => [categoryId, name])),
     justCompleted: consumeCompletion(),

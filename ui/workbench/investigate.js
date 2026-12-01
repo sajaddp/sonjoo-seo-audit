@@ -259,8 +259,11 @@ export function renderInventory(host, context) {
     el('a', { id: 'crawl-urls-csv', class: 'investigation-download' }, icon('download', 16), 'URL rows CSV'),
     el('a', { id: 'crawl-broken-csv', class: 'investigation-download' }, icon('download', 16), 'Broken-link inlinks CSV'),
   ];
+  const inventoryExcel = el('a', { class: 'investigation-download' }, 'Page inventory XLSX');
+  const inventoryPdf = context.pdfAvailable ? el('a', { class: 'investigation-download' }, 'Page inventory PDF') : null;
   const exports = el('details', { id: 'crawl-exports', class: 'inventory-exports', hidden: true },
-    el('summary', {}, icon('download', 16), 'Export'), el('div', { class: 'investigation-downloads' }, downloads));
+    el('summary', {}, icon('download', 16), 'Export'),
+    el('div', { class: 'investigation-downloads' }, inventoryExcel, inventoryPdf, downloads));
   const grid = createInventoryTable({
     renderUrl: inventoryUrl, renderStatus: httpStatus, renderIndexability: indexability,
     sourceLabel: discovery, measurementLabel: (value) => discoveryMeasurements[value], onSort(key, direction) {
@@ -408,6 +411,14 @@ export function renderInventory(host, context) {
       const query = new URLSearchParams(applied);
       query.set('export', kind);
       downloads[i].href = `${endpoint}?${query}`;
+    }
+    const exportQuery = new URLSearchParams(applied);
+    exportQuery.set('export', 'inventory');
+    exportQuery.set('format', 'xlsx');
+    inventoryExcel.href = `${endpoint}?${exportQuery}`;
+    if (inventoryPdf) {
+      exportQuery.set('format', 'pdf');
+      inventoryPdf.href = `${endpoint}?${exportQuery}`;
     }
     exports.hidden = !rows.length;
     renderActiveFilters();
