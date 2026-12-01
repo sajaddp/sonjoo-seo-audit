@@ -7,6 +7,7 @@ from urllib.parse import urlsplit
 from xml.sax.saxutils import escape
 import argparse
 import gzip
+import json
 
 COPY = ' '.join(['Search engines need accessible pages with clear titles, helpful descriptions and useful content. This guide explains practical website auditing with concrete evidence, accurate measurements and repeatable checks. Readers can review technical findings and decide which improvements matter for their own websites.'] * 8)
 TITLE = '<title>A Practical Guide to Website SEO Auditing</title>'
@@ -28,7 +29,6 @@ def page(port, path):
         <script type="application/ld+json">{{"@context":"https://schema.org","@type":"Product","name":"Example plan"}}</script>
         </head><body><main><h1>Example plan</h1><p>{COPY}</p><button>Add to Cart</button></main></body></html>'''
     if path == '/rich':
-        import json
         schema=json.dumps({'@context':'https://schema.org','@type':'Article','headline':'A practical audit guide','author':{'@type':'Person','name':'Sajad Dehshiri'},'datePublished':'2026-01-01','image':origin+'/image.png'})
         head+=f'<meta property="og:title" content="Website audit guide"><meta property="og:description" content="Practical website audits with evidence"><meta property="og:url" content="{origin}/rich"><meta property="og:type" content="article"><meta property="og:image" content="{origin}/image.png"><meta name="twitter:card" content="summary_large_image"><script type="application/ld+json">{schema}</script><link rel="alternate" hreflang="en" href="{origin}/healthy">'
         return f'<!doctype html><html lang="en"><head>{head}</head><body><header><nav><a href="/healthy">Guide</a></nav></header><main><h1>A practical audit guide</h1><p>{COPY}</p><img src="/image.png" alt="Website audit overview" width="800" height="600" loading="lazy"><form><label for="email">Email address</label><input id="email" type="email" autocomplete="email"><button type="submit">Subscribe</button></form></main><footer><a href="/privacy">Privacy policy</a><a href="/about">About us</a><a href="/contact">Contact</a></footer></body></html>'
@@ -54,6 +54,8 @@ class FixtureServer(ThreadingHTTPServer):
     def __init__(self, address, discovery=False):
         self.llms_requests = 0
         self.detail_requests = 0
+        self.validation_phase = 'original'
+        self.validation_requests = {}
         self.request_lock = Lock()
         self.discovery = discovery
         super().__init__(address, Handler)
@@ -182,8 +184,52 @@ def detail_response(path, query, origin):
     return 200, {'Set-Cookie': 'session=fixture-cookie-private; HttpOnly'}, body
 
 
+def validation_response(path, query, origin, phase):
+    root = '/fix-validation'
+    linked_pages = [
+        (f'{root}/missing?edition=guide%26notes&rev=1', 'Editorial guide'),
+        (f'{root}/duplicate-a', 'First relationship page'),
+        (f'{root}/duplicate-b', 'Second relationship page'),
+        (f'{root}/other', 'Unaffected page'),
+    ]
+    titles = {
+        root: 'A practical index of editing resources',
+        f'{root}/missing': '' if phase == 'original' else 'A field guide to editing search snippets',
+        f'{root}/duplicate-a': 'Practical editorial reference resources' if phase == 'original' else 'Editorial reference for content teams',
+        f'{root}/duplicate-b': 'Practical editorial reference resources' if phase == 'original' else 'Search reference for technical editors',
+        f'{root}/other': 'A reference for unaffected site sections',
+    }
+    if path not in titles:
+        return 404, 'Unknown fixture URL'
+    links = ''.join(f'<a href="{escape(url)}">{label}</a>' for url, label in linked_pages
+                    if path == root and (phase != 'gap' or not url.endswith('/duplicate-b')))
+    address = f'{origin}{path}' + (f'?{query}' if query else '')
+    title = f'<title>{titles[path]}</title>' if titles[path] else ''
+    body = f'''<!doctype html><html lang="en"><head><meta charset="utf-8">{title}
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <link rel="canonical" href="{escape(address)}"><link rel="icon" href="/image.png">
+        <meta name="description" content="A practical editing reference for site owners who want to improve search snippets with repeatable checks, documented evidence, and useful examples.">
+        </head><body><main><h1>Editorial reference and measurement</h1><p>{COPY}</p>{links}</main></body></html>'''
+    return 200, body
+
+
 class Handler(BaseHTTPRequestHandler):
     protocol_version='HTTP/1.1'
+    def do_POST(self):
+        control = '/_fixture/fix-validation/'
+        path = urlsplit(self.path).path
+        phase = path.removeprefix(control)
+        if not path.startswith(control) or phase not in ('original', 'gap', 'repaired'):
+            self.send_error(404)
+            return
+        self.rfile.read(int(self.headers.get('Content-Length', 0)))
+        with self.server.request_lock:
+            self.server.validation_phase = phase
+            if phase == 'original':
+                self.server.validation_requests.clear()
+        self.send_response(204)
+        self.end_headers()
+
     def do_HEAD(self): self.do_GET(head=True)
     def do_GET(self, head=False):
         address = urlsplit(self.path)
@@ -218,6 +264,16 @@ class Handler(BaseHTTPRequestHandler):
             content_type = 'text/plain'
             with self.server.request_lock:
                 body = str(self.server.detail_requests)
+        elif path == '/_fixture/fix-validation/requests':
+            content_type = 'application/json'
+            with self.server.request_lock:
+                body = json.dumps(self.server.validation_requests)
+        elif path == '/fix-validation' or path.startswith('/fix-validation/'):
+            request = f'{self.command} {path}' + (f'?{address.query}' if address.query else '')
+            with self.server.request_lock:
+                phase = self.server.validation_phase
+                self.server.validation_requests[request] = self.server.validation_requests.get(request, 0) + 1
+            status, body = validation_response(path, address.query, f'http://127.0.0.1:{self.server.server_port}', phase)
         elif path == '/healthy' and address.query == 'remove-title=1':
             body = page(self.server.server_port, path).replace(TITLE, '', 1)
         elif path == '/sitemap.xml': content_type='application/xml'; body=f'<?xml version="1.0" encoding="utf-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>http://127.0.0.1:{self.server.server_port}/healthy</loc></url></urlset>'

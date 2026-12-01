@@ -330,6 +330,11 @@ def main():
                     env=dict(pw_env, URL_DETAIL_SCREENSHOTS=str(args.output.resolve())), check=True, timeout=180,
                 )
                 checks.append('Browser URL detail: saved and retained reports, exact variants, graph and evidence, Fix queue, no website replay, mobile, keyboard, and accessibility')
+                subprocess.run(
+                    ['node', 'tests/browser/validation.mjs'], cwd=ROOT,
+                    env=dict(pw_env, VALIDATION_SCREENSHOTS=str(args.output.resolve())), check=True, timeout=180,
+                )
+                checks.append('Browser fix validation: exact URL re-audit, linked scope, coverage loss, original evidence, saved history, keyboard, mobile, and accessibility')
                 workspace_home = pathlib.Path(tmp) / 'workspace'
                 workspace_home.mkdir()
                 workspace_port = port()

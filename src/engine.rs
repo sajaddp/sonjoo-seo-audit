@@ -246,6 +246,9 @@ impl AuditOptions {
         if self.staging {
             profile["staging"] = json!(true);
         }
+        if self.ignore_crawl_delay {
+            profile["ignoreCrawlDelay"] = json!(true);
+        }
         if let Some(question) = &self.question {
             profile["question"] = json!(question);
         }

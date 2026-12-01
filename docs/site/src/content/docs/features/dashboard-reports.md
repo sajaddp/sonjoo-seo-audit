@@ -47,6 +47,16 @@ Each issue shows its observation and any recorded suggested fix. Expand **Techni
 
 The explorer reads stored evidence from the audit. A recorded zero means the observation found none. Missing, unavailable, and unmeasured values have their own labels. Headings, structured data, external links, and declared resources come from the original HTML. Browser-observed resources and lab metrics are available when the audit captured them. Large evidence lists show the retained sample or offer pagination. Older reports may contain less evidence. [URL detail API](../../api/runs-and-findings/#inspect-one-url)
 
+## Validate a fix
+
+After making a correction, open **Validate fix** in the original report’s **Fix queue**. In the URL explorer, use **Re-audit this URL** or open the validation control for one issue. Save a temporary report first to keep its original evidence. Review the proposed scope, then choose **Start validation**.
+
+Sonjoo rechecks the affected URLs for rules that can run independently. Rules that compare pages or rely on the internal link graph repeat the original linked crawl within its configured limits. A rule that needs wider evidence stays inconclusive when the original scope or the recheck cannot provide that evidence.
+
+The **Validation** tab shows both observations and links to the original and new reports. A comparable warning or failure followed by a pass is **Resolved**. The same severity is **Persistent**, a failure that becomes a warning is **Improved**, and a warning that becomes a failure is **Regressed**. An issue that appears in comparable new evidence is **Newly detected**. Missing measurements, changed document identity, or incomplete required coverage can make a result **Inconclusive**.
+
+Completed validations appear in **Reports** alongside the original audit. Their scores cover the selected checks. Site trends and automatic comparisons use ordinary audits. If the run could not collect any usable evidence, **Activity** explains the inconclusive result and links back to the original audit. [Fix validation API](../../api/runs-and-findings/#validate-a-fix)
+
 ## Choose a report format
 
 | Format | Where to get it | What it provides |

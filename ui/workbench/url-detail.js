@@ -1,4 +1,5 @@
 import { el, icon, safeAddress, table } from './core.js';
+import { fixValidationAction } from './validation.js';
 
 const counts = new Intl.NumberFormat();
 const decimals = new Intl.NumberFormat(undefined, { maximumFractionDigits: 3 });
@@ -159,7 +160,7 @@ function affectedResources(details, url) {
   return [...urls];
 }
 
-function renderIssue(issue, url, ruleHref) {
+function renderIssue(issue, row, ruleHref, context) {
   const advisory = issue.advisory || issue.status === 'advisory';
   const failed = issue.status === 'fail';
   const outcome = advisory ? 'Advisory' : failed ? 'Failed' : issue.status === 'warn' ? 'Warning' : 'Finding';
@@ -172,7 +173,7 @@ function renderIssue(issue, url, ruleHref) {
     issue.message && el('p', {}, issue.message),
     issue.recommendation && el('p', { class: 'url-detail-recommendation' },
       el('strong', {}, 'Suggested fix'), ' ', issue.recommendation));
-  const resources = affectedResources(issue.details, url);
+  const resources = affectedResources(issue.details, row.finalUrl ?? row.url);
   if (resources.length) {
     item.append(el('div', { class: 'url-detail-issue-resources' },
       el('h5', {}, 'Affected resources'), el('ul', {}, resources.map(([href, status]) =>
@@ -184,6 +185,10 @@ function renderIssue(issue, url, ruleHref) {
     actions.append(el('a', { class: 'url-detail-inspect', href: destination, 'aria-label': `${label} for ${name}` }, label));
   }
   if (actions.childElementCount) item.append(actions);
+  if (context && !advisory) {
+    const validate = fixValidationAction(context, { ruleId: issue.ruleId, url: row.url }, 'Validate fix', `Validate fix for ${name}`);
+    if (validate) item.append(validate);
+  }
   if (hasEvidence) item.append(disclosure('Technical evidence', () => {
     const json = JSON.stringify(issue.details, null, 2);
     return el('pre', { class: 'url-detail-technical', tabindex: '0', 'aria-label': `Technical evidence for ${name}` },
@@ -192,7 +197,7 @@ function renderIssue(issue, url, ruleHref) {
   return item;
 }
 
-function findingsSection(section, { row, ruleHref, loadSection }) {
+function findingsSection(section, { row, ruleHref, loadSection, context }) {
   const { counts: measured = {}, total, items = [] } = section;
   const title = el('h3', { id: 'crawl-url-findings-title' }, 'SEO issues');
   const root = el('section', { class: 'url-detail-section', 'aria-labelledby': title.id }, title);
@@ -210,7 +215,7 @@ function findingsSection(section, { row, ruleHref, loadSection }) {
     return root;
   }
   const render = (values) => el('ul', { class: 'url-detail-issues' }, values.map((issue) =>
-    renderIssue(issue, row.finalUrl ?? row.url, ruleHref)));
+    renderIssue(issue, row, ruleHref, context)));
   const previewSize = Math.min(3, items.length);
   root.append(render(items.slice(0, previewSize)));
   if (total > previewSize) {
@@ -347,6 +352,8 @@ export function renderUrlDetail(host, payload, options = {}) {
     ['Discovery measurement', measurementLabel?.(row.measurement) ?? row.measurement],
   ], 'url-detail-summary');
   const external = evidence?.externalLinks;
+  const recheck = options.context && payload.findings?.total > 0
+    && fixValidationAction(options.context, { url: row.url }, 'Re-audit this URL');
   const markupState = row.measurement && row.measurement !== 'measured' && row.h1Count == null ? 'unmeasured' : 'unavailable';
   const browserState = row.rendered || evidence?.resources?.observed || documentSource ? 'unavailable'
     : evidence || markupState === 'unmeasured' || row.rendered === false ? 'unmeasured' : 'unavailable';
@@ -372,6 +379,6 @@ export function renderUrlDetail(host, payload, options = {}) {
     disclosure('Performance', () => performanceEvidence(row, evidence?.performance, browserState)));
   host.replaceChildren(
     el('section', { class: 'url-detail', 'aria-labelledby': title.id }, header, ...notices, facts,
-      findingsSection(observation(payload.findings), { ...options, row }), advanced));
+      recheck, findingsSection(observation(payload.findings), { ...options, row }), advanced));
   return title;
 }

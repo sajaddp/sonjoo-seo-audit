@@ -30,6 +30,8 @@ Path parameters begin with `:`. Substitute a URL-encoded value when making a req
 | `GET` | `/api/audits/:id/rules/:ruleId/pages` | Page through per-URL evidence for one rule on a saved audit. |
 | `GET` | `/api/audits/:id/export` | Download the saved report. Accepts `format=html\|markdown\|json\|llm`. |
 | `GET` | `/api/audits/:id/crawl` | Browse a saved crawl's URLs, export CSV, or compare saved crawls. |
+| `GET` | `/api/audits/:id/validation` | Preview a scoped fix recheck or list recent validations for the original audit. |
+| `POST` | `/api/audits/:id/validation` | Start a fix validation with a recorded `ruleId`, `url`, or both. |
 | `GET` | `/api/audits/:id/compare` | Compare reports. Use `against=<auditId>` to choose the baseline. |
 | `GET` | `/api/domains` | List audited domains with current scores and recent movement. |
 | `GET` | `/api/domains/:domain/trend` | Read the domain's score history in chronological order. |

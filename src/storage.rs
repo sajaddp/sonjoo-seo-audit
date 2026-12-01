@@ -20,6 +20,15 @@ const NATIVE_TEXT_LIMIT: usize = 8 * 1024 * 1024;
 pub struct Store {
     pub path: PathBuf,
 }
+
+pub(crate) struct ValidationRecord {
+    pub number: i64,
+    pub exact: bool,
+    pub source: Option<String>,
+    pub engine_version: Option<String>,
+    pub config: Option<Value>,
+    pub report: Value,
+}
 pub fn home() -> PathBuf {
     std::env::var_os("SONJOO_HOME")
         .map(PathBuf::from)
@@ -121,6 +130,154 @@ impl Store {
             )))?),
             None => Ok(serde_json::from_str(raw)?),
         })
+    }
+
+    pub(crate) fn validation_record(&self, id: &str) -> Result<Option<ValidationRecord>> {
+        let connection = self.connection()?;
+        let record = connection.query_row(
+            "SELECT a.id, COALESCE(json_extract(a.extras_json,'$._rulePageRows') = 1, 0),
+                 a.source, a.engine_version, a.config_json,
+                 json_object('url',a.start_url, 'run',json(a.run_json),
+                    'completionState',n.result -> '$.completionState',
+                    'coverage',COALESCE(n.result -> '$.coverage', n.result -> '$.extras.crawlIndex.coverage'),
+                    'page',json_object('responseStatus',n.result -> '$.page.responseStatus',
+                                       'documentUrl',n.result -> '$.page.documentUrl'),
+                    'extras',json_object('crawlIndex',json_remove(n.result -> '$.extras.crawlIndex', '$.links', '$.details'),
+                                         'crawl',json_object('stoppedByDeadline',n.result -> '$.extras.crawl.stoppedByDeadline')))
+             FROM audits a JOIN native_audits n USING(audit_id) WHERE a.audit_id=?1",
+            [id],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?,
+                row.get::<_, Option<String>>(4)?, row.get::<_, String>(5)?)),
+        ).optional()?;
+        record
+            .map(|(number, exact, source, engine_version, config, report)| {
+                let mut report: Value = serde_json::from_str(&report)?;
+                if exact && report["coverage"].is_object() {
+                    report["coverage"]["detail"] = json!("per-page");
+                }
+                Ok(ValidationRecord {
+                    number,
+                    exact,
+                    source,
+                    engine_version,
+                    config: config.map(|raw| serde_json::from_str(&raw)).transpose()?,
+                    report,
+                })
+            })
+            .transpose()
+    }
+
+    /// Older compressed reports kept only the crawl inventory in queryable SQLite JSON.
+    pub(crate) fn archived_validation_coverage(&self, id: &str) -> Result<(Value, Value)> {
+        #[derive(serde::Deserialize)]
+        struct Archive {
+            #[serde(default)]
+            coverage: Value,
+            #[serde(default)]
+            extras: Extras,
+        }
+        #[derive(Default, serde::Deserialize)]
+        struct Extras {
+            #[serde(default)]
+            crawl: Value,
+        }
+        self.read_agent_report(id, |reader| {
+            let report: Archive = serde_json::from_reader(reader)?;
+            Ok((report.coverage, report.extras.crawl))
+        })
+    }
+
+    pub(crate) fn validation_evidence(
+        &self,
+        id: i64,
+        rules: &[&str],
+        url: Option<&str>,
+    ) -> Result<Vec<Value>> {
+        ensure!(
+            !rules.is_empty() || url.is_some(),
+            "A validation target is required"
+        );
+        let connection = self.connection()?;
+        let mut query = String::from(
+            "SELECT rule_id,rule_name,page_url,status,score,substr(message,1,700),weight,reason,advisory,
+                json_object('uncheckedCount',details_json -> '$.uncheckedCount',
+                  'uncheckedTargets',details_json -> '$.uncheckedTargets',
+                  'notCrawledCount',details_json -> '$.notCrawledCount',
+                  'skippedSitemaps',details_json -> '$.skippedSitemaps',
+                  'unmeasuredCount',details_json -> '$.unmeasuredCount',
+                  'couldNotVerifyCount',details_json -> '$.couldNotVerifyCount',
+                  'notChecked',details_json -> '$.notChecked',
+                  'timedOutCount',details_json -> '$.timedOutCount',
+                  'sizeUnknown',details_json -> '$.sizeUnknown',
+                  'reason',details_json -> '$.reason',
+                  'viewportFound',details_json -> '$.viewportFound',
+                  'widthValue',substr(json_extract(details_json,'$.widthValue'),1,80),
+                  'canonicalFound',details_json -> '$.canonicalFound',
+                  'path',CASE WHEN rule_id='crawl-canonical-chain' AND status='pass'
+                         THEN json_array_length(details_json,'$.path') END,
+                  'count',details_json -> '$.count',
+                  'hasHreflang',details_json -> '$.hasHreflang',
+                  'hasCanonical',details_json -> '$.hasCanonical',
+                  'hasLang',details_json -> '$.hasLang',
+                  'hasSelfReference',details_json -> '$.hasSelfReference',
+                  'uncheckedCanonicalUrls',json_array_length(details_json,'$.uncheckedCanonicalUrls'),
+                  'unavailableReturnUrls',json_array_length(details_json,'$.unavailableReturnUrls'),
+                  'timeoutUrls',json_array_length(details_json,'$.timeoutUrls'))
+             FROM audit_results WHERE audit_id=?1",
+        );
+        let mut args = vec![rusqlite::types::Value::Integer(id)];
+        match rules {
+            [] => {}
+            [rule] => {
+                query.push_str(" AND rule_id=?");
+                args.push(rusqlite::types::Value::Text((*rule).into()));
+            }
+            _ => {
+                query.push_str(" AND rule_id IN (SELECT value FROM json_each(?))");
+                args.push(rusqlite::types::Value::Text(serde_json::to_string(rules)?));
+            }
+        }
+        if let Some(url) = url {
+            query.push_str(" AND page_url_hash=? AND page_url=?");
+            let hash = hex::encode(Sha256::digest(url.as_bytes()));
+            args.push(rusqlite::types::Value::Text(hash[..16].into()));
+            args.push(rusqlite::types::Value::Text(url.into()));
+        }
+        query.push_str(" ORDER BY id");
+        let mut statement = connection.prepare(&query)?;
+        let mut rows = statement.query(rusqlite::params_from_iter(args))?;
+        let mut evidence = Vec::new();
+        while let Some(row) = rows.next()? {
+            let mut details: Value = serde_json::from_str(row.get_ref(9)?.as_str()?)?;
+            details["pageUrl"] = json!(row.get_ref(2)?.as_str()?);
+            evidence.push(json!({
+                "ruleId":row.get_ref(0)?.as_str()?, "ruleName":row.get_ref(1)?.as_str()?,
+                "status":row.get_ref(3)?.as_str()?, "score":row.get::<_, i64>(4)?,
+                "message":row.get_ref(5)?.as_str()?, "weight":row.get::<_, Option<i64>>(6)?,
+                "reason":row.get_ref(7)?.as_str_or_null()?, "advisory":row.get::<_, Option<i64>>(8)? == Some(1),
+                "details":details,
+            }));
+        }
+        Ok(evidence)
+    }
+
+    pub(crate) fn validations_for(&self, id: &str) -> Result<Option<Vec<Value>>> {
+        let connection = self.connection()?;
+        if !connection.query_row(
+            "SELECT EXISTS(SELECT 1 FROM audits WHERE audit_id=?1)",
+            [id],
+            |row| row.get::<_, bool>(0),
+        )? {
+            return Ok(None);
+        }
+        let mut statement = connection.prepare(
+            "SELECT audit_id,completed_at,json_extract(extras_json,'$.fixValidation.status') FROM audits
+             WHERE source='validation' AND json_extract(extras_json,'$.fixValidation.baselineAuditId')=?1
+             ORDER BY completed_at DESC,id DESC LIMIT 10",
+        )?;
+        let rows = statement.query_map([id], |row| Ok(json!({"auditId":row.get::<_,String>(0)?,
+            "completedAt":row.get::<_, Option<String>>(1)?.map(|date| iso(&date)), "status":row.get::<_,Option<String>>(2)?})))?;
+        Ok(Some(rows.collect::<rusqlite::Result<Vec<_>>>()?))
     }
 
     /// Read a saved report without materializing all of its evidence.
@@ -301,7 +458,7 @@ impl Store {
         limit: usize,
         offset: usize,
     ) -> Result<Vec<Value>> {
-        self.list_query(domain, project, since, None, limit, offset)
+        self.list_query(domain, project, since, (None, true), limit, offset)
     }
     pub fn list_with_status(
         &self,
@@ -310,20 +467,30 @@ impl Store {
         limit: usize,
         offset: usize,
     ) -> Result<Vec<Value>> {
-        self.list_query(domain, None, None, status, limit, offset)
+        self.list_query(domain, None, None, (status, true), limit, offset)
+    }
+    pub fn list_ordinary(
+        &self,
+        domain: Option<&str>,
+        status: Option<&str>,
+        limit: usize,
+        offset: usize,
+    ) -> Result<Vec<Value>> {
+        self.list_query(domain, None, None, (status, false), limit, offset)
     }
     fn list_query(
         &self,
         domain: Option<&str>,
         project: Option<&str>,
         since: Option<&str>,
-        status: Option<&str>,
+        filters: (Option<&str>, bool),
         limit: usize,
         offset: usize,
     ) -> Result<Vec<Value>> {
         let c = self.connection()?;
-        let mut q=c.prepare("SELECT id,audit_id,domain,project_name,start_url,overall_score,pages_audited,passed_count,warning_count,failed_count,started_at,completed_at,status,source,engine_version,json_type(extras_json,'$.crawlIndex')='object' FROM audits WHERE (?1 IS NULL OR domain=?1)AND(?2 IS NULL OR project_name=?2)AND(?3 IS NULL OR started_at>=?3)AND(?4 IS NULL OR status=?4)ORDER BY started_at DESC,id DESC LIMIT ?5 OFFSET ?6")?;
-        let rows=q.query_map(params![domain,project,since,status,limit.min(i64::MAX as usize)as i64,offset.min(i64::MAX as usize)as i64],|r|{let mut row=json!({"id":r.get::<_,i64>(0)?,"auditId":r.get::<_,String>(1)?,"domain":r.get::<_,String>(2)?,"projectName":r.get::<_,Option<String>>(3)?,"startUrl":r.get::<_,String>(4)?,"overallScore":r.get::<_,i64>(5)?,"pagesAudited":r.get::<_,i64>(6)?,"passedCount":r.get::<_,i64>(7)?,"warningCount":r.get::<_,i64>(8)?,"failedCount":r.get::<_,i64>(9)?,"startedAt":iso(&r.get::<_,String>(10)?),"completedAt":r.get::<_,Option<String>>(11)?.map(|s|iso(&s)),"status":r.get::<_,String>(12)?,"source":r.get::<_,Option<String>>(13)?,"engineVersion":r.get::<_,Option<String>>(14)?});if r.get::<_,Option<bool>>(15)?.unwrap_or(false){row["hasCrawlInventory"]=json!(true);}Ok(row)})?;
+        let (status, include_validation) = filters;
+        let mut q=c.prepare("SELECT id,audit_id,domain,project_name,start_url,overall_score,pages_audited,passed_count,warning_count,failed_count,started_at,completed_at,status,source,engine_version,json_type(extras_json,'$.crawlIndex')='object' FROM audits WHERE (?1 IS NULL OR domain=?1)AND(?2 IS NULL OR project_name=?2)AND(?3 IS NULL OR started_at>=?3)AND(?4 IS NULL OR status=?4)AND(?7 OR source IS NOT 'validation') ORDER BY started_at DESC,id DESC LIMIT ?5 OFFSET ?6")?;
+        let rows=q.query_map(params![domain,project,since,status,limit.min(i64::MAX as usize)as i64,offset.min(i64::MAX as usize)as i64,include_validation],|r|{let mut row=json!({"id":r.get::<_,i64>(0)?,"auditId":r.get::<_,String>(1)?,"domain":r.get::<_,String>(2)?,"projectName":r.get::<_,Option<String>>(3)?,"startUrl":r.get::<_,String>(4)?,"overallScore":r.get::<_,i64>(5)?,"pagesAudited":r.get::<_,i64>(6)?,"passedCount":r.get::<_,i64>(7)?,"warningCount":r.get::<_,i64>(8)?,"failedCount":r.get::<_,i64>(9)?,"startedAt":iso(&r.get::<_,String>(10)?),"completedAt":r.get::<_,Option<String>>(11)?.map(|s|iso(&s)),"status":r.get::<_,String>(12)?,"source":r.get::<_,Option<String>>(13)?,"engineVersion":r.get::<_,Option<String>>(14)?});if r.get::<_,Option<bool>>(15)?.unwrap_or(false){row["hasCrawlInventory"]=json!(true);}Ok(row)})?;
         Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
     }
     pub fn delete(&self, id: &str) -> Result<bool> {
@@ -415,7 +582,7 @@ impl Store {
     }
     pub fn domains(&self) -> Result<Vec<Value>> {
         let mut groups: HashMap<String, Vec<Value>> = HashMap::new();
-        for s in self.list_with_status(None, Some("completed"), 1000000, 0)? {
+        for s in self.list_ordinary(None, Some("completed"), 1000000, 0)? {
             groups
                 .entry(s["domain"].as_str().unwrap().into())
                 .or_default()
@@ -448,7 +615,14 @@ impl Store {
         Ok(out)
     }
     pub fn trend(&self, domain: &str, limit: usize) -> Result<Vec<Value>> {
-        let mut out=self.list_with_status(Some(domain),Some("completed"),limit,0)?.into_iter().map(|s|json!({"auditId":s["auditId"],"score":s["overallScore"],"date":s["startedAt"],"engineVersion":s["engineVersion"]})).collect::<Vec<_>>();
+        let mut out = self
+            .list_ordinary(Some(domain), Some("completed"), limit, 0)?
+            .into_iter()
+            .map(|row| {
+                json!({"auditId":row["auditId"],"score":row["overallScore"],
+                "date":row["startedAt"],"engineVersion":row["engineVersion"]})
+            })
+            .collect::<Vec<_>>();
         out.reverse();
         Ok(out)
     }
@@ -474,7 +648,7 @@ impl Store {
                 .list(None, 1000000, 0)?
                 .into_iter()
                 .find(|s| s["auditId"] == id),
-            None=>{let c=self.connection()?;let id:Option<String>=c.query_row("SELECT a.audit_id FROM audits a JOIN audits b ON b.audit_id=?1 WHERE a.domain=b.domain AND a.status='completed' AND a.id!=b.id AND(a.started_at<b.started_at OR(a.started_at=b.started_at AND a.id<b.id))ORDER BY a.started_at DESC,a.id DESC LIMIT 1",[current],|r|r.get(0)).optional()?;self.list(None,1000000,0)?.into_iter().find(|s|id.as_deref()==s["auditId"].as_str())},
+            None=>{let c=self.connection()?;let id:Option<String>=c.query_row("SELECT a.audit_id FROM audits a JOIN audits b ON b.audit_id=?1 WHERE a.domain=b.domain AND a.status='completed' AND a.source IS NOT 'validation' AND a.id!=b.id AND(a.started_at<b.started_at OR(a.started_at=b.started_at AND a.id<b.id))ORDER BY a.started_at DESC,a.id DESC LIMIT 1",[current],|r|r.get(0)).optional()?;self.list(None,1000000,0)?.into_iter().find(|s|id.as_deref()==s["auditId"].as_str())},
         }
         .ok_or_else(|| anyhow!("No earlier audit of this domain"))?;
         let a = self.detail(current)?;
@@ -1196,6 +1370,8 @@ impl AuditSource<'_> {
 struct NativeSummary<'a> {
     run: &'a Value,
     completion_state: &'a Value,
+    coverage: &'a Value,
+    page: Value,
     extras: NativeSummaryExtras<'a>,
 }
 
@@ -1287,6 +1463,8 @@ fn insert_saved_audit(
             let raw = serde_json::to_string(&NativeSummary {
                 run: &result["run"],
                 completion_state: &result["completionState"],
+                coverage: &result["coverage"],
+                page: json!({"responseStatus":result["page"]["responseStatus"], "documentUrl":result["page"]["documentUrl"]}),
                 extras: NativeSummaryExtras {
                     crawl_index: &result["extras"]["crawlIndex"],
                 },
@@ -1379,9 +1557,19 @@ fn insert_audit_rows(
         .map(str::to_owned)
         .unwrap_or_else(engine::now);
     // The history list can advertise a crawl without opening the full raw report.
-    let inventory_marker = result["extras"]["crawlIndex"]
-        .is_object()
-        .then_some(r#"{"crawlIndex":{}}"#);
+    let mut history = Map::new();
+    if result["extras"]["crawlIndex"].is_object() {
+        history.insert("crawlIndex".into(), json!({}));
+    }
+    let validation = &result["extras"]["fixValidation"];
+    if source == "validation" && validation.is_object() {
+        history.insert(
+            "fixValidation".into(),
+            json!({"baselineAuditId":validation["baselineAuditId"],
+            "status":validation["outcome"]["status"]}),
+        );
+    }
+    let inventory_marker = (!history.is_empty()).then(|| Value::Object(history).to_string());
     let mut public = config.cloned();
     if let Some(o) = public.as_mut().and_then(Value::as_object_mut) {
         o.remove("_runtime");
@@ -1458,8 +1646,11 @@ fn insert_audit_rows(
             [row],
         )?;
     }
+    if source == "validation" {
+        return Ok(());
+    }
     if let Some((previous, before)) = c.query_row(
-        "SELECT a.id,a.overall_score FROM audits a JOIN audits b ON b.id=?2 WHERE a.domain=?1 AND a.status='completed' AND a.id!=b.id AND(a.started_at<b.started_at OR(a.started_at=b.started_at AND a.id<b.id))ORDER BY a.started_at DESC,a.id DESC LIMIT 1",
+        "SELECT a.id,a.overall_score FROM audits a JOIN audits b ON b.id=?2 WHERE a.domain=?1 AND a.status='completed' AND a.source IS NOT 'validation' AND a.id!=b.id AND(a.started_at<b.started_at OR(a.started_at=b.started_at AND a.id<b.id))ORDER BY a.started_at DESC,a.id DESC LIMIT 1",
         params![domain, row],
         |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)),
     ).optional()? {
@@ -1957,6 +2148,78 @@ mod tests {
     fn audit_for(results: Vec<Value>) -> Value {
         json!({"url":"https://example.com/","overallScore":75,"timestamp":"2026-11-23T00:00:00.000Z","crawledPages":results.len(),"categoryResults":[engine::category_result("core",results)],"coverage":{"pages":["https://example.com/"],"detail":"per-page"}})
     }
+
+    #[test]
+    fn validation_evidence_keeps_exact_urls_and_history_excludes_scoped_scores() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = Store::at(directory.path().join("audits.db")).unwrap();
+        let url = "https://example.com/page?q=a%26b";
+        let near = "https://example.com/page?q=ab";
+        let mut failure = result_for("fail", "Original failure", url);
+        failure["details"]["uncheckedTargets"] = json!(2);
+        let mut original = audit_for(vec![failure, result_for("pass", "Other page", near)]);
+        original["run"] = engine::AuditOptions::default().profile();
+        original["page"] = json!({"responseStatus":200,"documentUrl":url});
+        let first = store.save(&original, "dashboard").unwrap();
+        let record = store.validation_record(&first).unwrap().unwrap();
+        assert!(record.exact);
+        assert_eq!(record.report["coverage"], original["coverage"]);
+        assert_eq!(record.report["page"], original["page"]);
+        let rows = store
+            .validation_evidence(record.number, &["core-title-present"], Some(url))
+            .unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0]["details"]["pageUrl"], url);
+        assert_eq!(rows[0]["details"]["uncheckedTargets"], 2);
+
+        let mut validation = audit_for(vec![result_for("pass", "Rechecked", url)]);
+        validation["timestamp"] = json!("2026-11-24T00:00:00.000Z");
+        validation["overallScore"] = json!(100);
+        validation["extras"]["fixValidation"] =
+            json!({"baselineAuditId":first,"outcome":{"status":"resolved"}});
+        let check = store.save(&validation, "validation").unwrap();
+        assert_eq!(
+            store.validations_for(&first).unwrap().unwrap()[0]["auditId"],
+            check
+        );
+        assert_eq!(store.list(None, 1, 0).unwrap()[0]["auditId"], check);
+        assert_eq!(
+            store.list_ordinary(None, Some("completed"), 1, 0).unwrap()[0]["auditId"],
+            first
+        );
+        assert_eq!(store.trend("example.com", 1).unwrap()[0]["auditId"], first);
+        assert_eq!(store.raw(&first).unwrap(), original);
+
+        let mut later = original.clone();
+        later["timestamp"] = json!("2026-11-25T00:00:00.000Z");
+        let latest = store.save(&later, "dashboard").unwrap();
+        assert_eq!(
+            store.compare(&latest, None).unwrap()["previous"]["auditId"],
+            first
+        );
+    }
+
+    #[test]
+    fn older_compressed_validation_baselines_can_recover_archived_coverage() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = Store::at(directory.path().join("audits.db")).unwrap();
+        let mut report = audit_for(vec![result_for(
+            "fail",
+            "Original failure",
+            "https://example.com/",
+        )]);
+        report["crawledPages"] = json!(1_001);
+        report["coverage"]["measured"] = json!(1);
+        report["extras"]["crawl"]["stoppedByDeadline"] = json!(true);
+        let id = store.save(&report, "dashboard").unwrap();
+        store.connection().unwrap().execute(
+            "UPDATE native_audits SET result=json_remove(result,'$.coverage') WHERE audit_id=?1", [&id],
+        ).unwrap();
+        let (coverage, crawl) = store.archived_validation_coverage(&id).unwrap();
+        assert_eq!(coverage, report["coverage"]);
+        assert_eq!(crawl, report["extras"]["crawl"]);
+    }
+
     #[test]
     fn clearing_the_store_removes_saved_data_and_schedule_history() {
         let directory = tempfile::tempdir().unwrap();

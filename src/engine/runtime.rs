@@ -697,6 +697,14 @@ fn analyze_contexts_with_rows(
     };
     let mut result = json!({"schemaVersion":4,"url":opts.url,"overallScore":if weights>0.{(sum/weights).round()as u64}else{0},"categoryResults":null,"timestamp":now(),"crawledPages":if opts.crawl&&!list_mode&&!page_records.is_empty(){page_records.len()}else{pages.len()},"run":opts.profile(),"coverage":{"pages":covered,"detail":"per-page"},"completionState":if failures>0{"completed-with-gaps"}else{"completed"}});
     result["categoryResults"] = Value::Array(results);
+    if let Some(complete) = pages.iter().find_map(|page| {
+        page.sitemap_inventory
+            .as_deref()?
+            .get("complete")?
+            .as_bool()
+    }) {
+        result["coverage"]["sitemapComplete"] = json!(complete);
+    }
     if opts.crawl {
         let discovery = crawl_report.get("discovery");
         result["run"]["discoverSitemaps"] = json!(discovery
@@ -744,6 +752,8 @@ fn analyze_contexts_with_rows(
         }
     } else {
         result["page"] = snapshot(&pages[0]);
+        result["page"]["responseStatus"] = json!(pages[0].status);
+        result["page"]["documentUrl"] = json!(pages[0].document_url());
         result.as_object_mut().unwrap().remove("completionState");
     }
     if let Some(external) = external_report {

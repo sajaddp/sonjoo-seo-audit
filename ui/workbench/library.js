@@ -2,7 +2,7 @@ import { api, domainTrendPath, el, emptyState, formatDate, icon, pageHeader, rep
 import { subscribeRun } from './live.js';
 
 const PAGE_SIZE = 25;
-const SOURCES = { cli: 'CLI', dashboard: 'Dashboard', schedule: 'Scheduled', mcp: 'MCP' };
+const SOURCES = { cli: 'CLI', dashboard: 'Dashboard', schedule: 'Scheduled', mcp: 'MCP', validation: 'Fix validation' };
 const OUTCOMES = {
   running: 'Running', completed: 'Completed', failed: 'Failed', cancelled: 'Cancelled',
   interrupted: 'Interrupted', missed: 'Missed',
@@ -201,14 +201,16 @@ function reportRows(reports) {
     const failures = count(row.failedCount ?? 0, 'failure');
     const warnings = count(row.warningCount ?? 0, 'warning');
     const source = SOURCES[row.source] || row.source || 'Unknown';
+    const href = reportHref(row.auditId) + (row.source === 'validation' ? '#fix-validation' : '');
     return [
       el('div', { class: 'lib-identity lib-report-identity' }, el('span', { class: 'lib-site-icon', 'aria-hidden': 'true' }, icon('reports', 17)),
-        el('div', {}, localLink(reportHref(row.auditId), row.startUrl || row.domain || row.auditId, 'lib-strong-link'),
+        el('div', {}, localLink(href, row.startUrl || row.domain || row.auditId, 'lib-strong-link'),
           row.projectName && el('div', { class: 'lib-meta' }, row.projectName),
           el('div', { class: 'lib-meta lib-archive-compact' }, `${pages} · ${source}`,
             el('div', {}, `Results: ${failures}, ${warnings}`)))),
       date(row.startedAt),
-      score(row.overallScore),
+      row.source === 'validation' ? el('span', { class: 'muted', title: 'The result covers the selected checks.' }, 'Scoped')
+        : score(row.overallScore),
       Number.isFinite(row.pagesAudited) ? el('span', { class: 'lib-number' }, row.pagesAudited) : '—',
       el('div', { class: 'lib-rule-counts' },
         pill(failures, row.failedCount ? 'negative' : 'neutral'),

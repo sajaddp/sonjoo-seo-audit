@@ -4,6 +4,7 @@ use crate::{
     engine::{self, AuditOptions},
     reports, schedule,
     storage::{self, Store},
+    validation::{PrepareError, Prepared, Target},
 };
 use anyhow::Result;
 use axum::{
@@ -254,6 +255,8 @@ fn routes() -> Value {
      {"method":"POST","path":"/api/database/clear","purpose":"Clear the local audit database with confirm=true"},
      {"method":"GET","path":"/api/audits","purpose":"List stored audits, newest first"},
      {"method":"GET","path":"/api/audits/:id","purpose":"One stored audit, aggregated to one row per rule"},
+     {"method":"GET","path":"/api/audits/:id/validation","purpose":"List saved fix validations or preview a rule or URL recheck"},
+     {"method":"POST","path":"/api/audits/:id/validation","purpose":"Start a scoped fix validation against a saved audit"},
      {"method":"DELETE","path":"/api/audits/:id","purpose":"Delete one stored audit and everything under it"},
      {"method":"GET","path":"/api/audits/:id/rules/:ruleId/pages","purpose":"Every page one rule ran on, for the per-rule drill-down"},
      {"method":"GET","path":"/api/audits/:id/export","purpose":"Download an audit as html, markdown, json or llm text"},
@@ -964,6 +967,110 @@ fn crawl_needs_links(query: &[(String, String)]) -> bool {
     field(query, "url").is_some() || field(query, "export") == Some("broken-inlinks")
 }
 fn start_run(app: App, opts: AuditOptions) -> Result<Value, Box<Response>> {
+    start_manual_run(app, opts, None)
+}
+
+fn accepted_run(value: Value) -> Response {
+    let mut response = (StatusCode::ACCEPTED, axum::Json(value)).into_response();
+    response.headers_mut().insert(
+        header::LOCATION,
+        HeaderValue::from_static("/api/runs/current"),
+    );
+    response
+}
+
+async fn dispatch_validation(
+    app: App,
+    id: &str,
+    query: &[(String, String)],
+    req: Request,
+) -> Response {
+    let preview = req.method() == axum::http::Method::GET;
+    let target = if preview {
+        Target {
+            rule_id: field(query, "ruleId").map(str::to_owned),
+            url: field(query, "url").map(str::to_owned),
+        }
+    } else {
+        let Json(target) = match Json::<Target>::from_request(req, &()).await {
+            Ok(value) => value,
+            Err(error) => return fail(error.status(), "invalid-option", error.body_text()),
+        };
+        target
+    };
+    if target
+        .rule_id
+        .as_deref()
+        .is_some_and(|rule| rule.is_empty() || rule.len() > 128)
+        || target
+            .url
+            .as_deref()
+            .is_some_and(|url| url.is_empty() || url.len() > 8_192)
+    {
+        return option_error("Choose a rule and URL recorded in this audit.");
+    }
+    let id = id.to_owned();
+    tokio::task::spawn_blocking(move || {
+        let missing = || {
+            fail(
+                StatusCode::NOT_FOUND,
+                "not-found",
+                "The original audit was not found.",
+            )
+        };
+        if preview && target.rule_id.is_none() && target.url.is_none() {
+            return match app.store.validations_for(&id) {
+                Ok(Some(validations)) => good(json!({"validations":validations})),
+                Ok(None) => missing(),
+                Err(_) => fail(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "internal",
+                    "Validation history could not be read.",
+                ),
+            };
+        }
+        let prepared = match Prepared::prepare(&app.store, &id, &target, !preview) {
+            Ok(prepared) => prepared,
+            Err(PrepareError::Missing) => return missing(),
+            Err(PrepareError::Unavailable(message)) => {
+                return fail(
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    "validation-unavailable",
+                    message,
+                )
+            }
+            Err(PrepareError::Internal(error)) => {
+                eprintln!("Could not prepare fix validation: {error}");
+                return fail(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "internal",
+                    "The audit evidence could not be prepared for validation.",
+                );
+            }
+        };
+        if preview {
+            return good(prepared.preview());
+        }
+        match start_manual_run(app, prepared.plan.options.clone(), Some(prepared)) {
+            Ok(value) => accepted_run(value),
+            Err(response) => *response,
+        }
+    })
+    .await
+    .unwrap_or_else(|_| {
+        fail(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "internal",
+            "The validation request could not be completed.",
+        )
+    })
+}
+
+fn start_manual_run(
+    app: App,
+    opts: AuditOptions,
+    validation: Option<Prepared>,
+) -> Result<Value, Box<Response>> {
     if !opts.categories.is_empty() {
         let valid = engine::categories();
         let ids = valid
@@ -1025,7 +1132,7 @@ fn start_run(app: App, opts: AuditOptions) -> Result<Value, Box<Response>> {
                 "An audit is running in another Sonjoo process.",
             ))
         })?;
-    Ok(launch_run(&app, session, opts, lock, None))
+    Ok(launch_run(&app, session, opts, lock, None, validation))
 }
 
 fn start_due_schedule(app: &App) -> Result<()> {
@@ -1038,7 +1145,7 @@ fn start_due_schedule(app: &App) -> Result<()> {
         return Ok(());
     };
     if let Some(claim) = schedule::claim_due(&app.store, schedule::now())? {
-        launch_run(app, session, claim.options, lock, Some(claim.id));
+        launch_run(app, session, claim.options, lock, Some(claim.id), None);
     }
     Ok(())
 }
@@ -1049,6 +1156,7 @@ fn launch_run(
     opts: AuditOptions,
     lock: std::fs::File,
     scheduled: Option<i64>,
+    validation: Option<Prepared>,
 ) -> Value {
     app.active.store(true, Ordering::SeqCst);
     let run_id = storage::id();
@@ -1060,6 +1168,10 @@ fn launch_run(
     s["args"] = serde_json::to_value(&opts).unwrap();
     if scheduled.is_some() {
         s["source"] = json!("schedule");
+    }
+    if let Some(prepared) = &validation {
+        s["source"] = json!("validation");
+        s["baselineAuditId"] = json!(prepared.baseline_id);
     }
     s["phase"] = json!(if opts.crawl { "crawling" } else { "auditing" });
     s["pages"] = json!({"completed":0,"total":if opts.crawl{0}else{1},"currentUrl":null});
@@ -1076,7 +1188,7 @@ fn launch_run(
     drop(session);
     let app = app.clone();
     tokio::task::spawn_blocking(move || {
-        let outcome = engine::audit(&opts, cancel.clone(), |update| {
+        let progress = |update: Value| {
             let mut session = app.inner.lock().unwrap();
             if cancel.load(Ordering::Relaxed) {
                 return;
@@ -1092,7 +1204,19 @@ fn launch_run(
                 session.state["firstPageAt"] = json!(engine::now());
             }
             notify(&app, session.state.clone());
-        });
+        };
+        let outcome = if let Some(prepared) = &validation {
+            engine::audit_configured(&opts, &prepared.plan.config, cancel.clone(), progress).map(
+                |mut result| {
+                    if !cancel.load(Ordering::Relaxed) {
+                        prepared.finish(&mut result);
+                    }
+                    result
+                },
+            )
+        } else {
+            engine::audit(&opts, cancel.clone(), progress)
+        };
         let mut session = app.inner.lock().unwrap();
         session.finished = Some(Instant::now());
         session.state["finishedAt"] = json!(engine::now());
@@ -1116,9 +1240,15 @@ fn launch_run(
             match outcome {
                 Ok(mut result) => {
                     result["run"]["save"] = json!(opts.save);
-                    result["run"]["enableRules"] = json!([]);
+                    if validation.is_none() {
+                        result["run"]["enableRules"] = json!([]);
+                    }
                     let saved = if let Some(id) = scheduled {
                         schedule::save_result(&app.store, id, &result).map(Some)
+                    } else if let Some(prepared) = &validation {
+                        app.store
+                            .save_with(&result, "validation", None, Some(&prepared.plan.config))
+                            .map(Some)
                     } else if opts.save {
                         app.store.save(&result, "dashboard").map(Some)
                     } else {
@@ -1147,6 +1277,10 @@ fn launch_run(
                 Err(e) => {
                     session.state["status"] = json!("error");
                     session.state["error"] = crate::errors::classify_message(&e.to_string());
+                    if validation.is_some() {
+                        session.state["validationOutcome"] = json!({"status":"inconclusive",
+                            "reason":session.state["error"]["message"]});
+                    }
                     record_failure(
                         "failed",
                         session.state["error"]["message"]
@@ -1216,6 +1350,7 @@ fn workbench_asset(path: &str) -> Option<(&'static [u8], &'static str)> {
         "/workbench/investigate.js" => (include_bytes!("../ui/workbench/investigate.js"), JS),
         "/workbench/inventory.js" => (include_bytes!("../ui/workbench/inventory.js"), JS),
         "/workbench/url-detail.js" => (include_bytes!("../ui/workbench/url-detail.js"), JS),
+        "/workbench/validation.js" => (include_bytes!("../ui/workbench/validation.js"), JS),
         "/workbench/settings.js" => (include_bytes!("../ui/workbench/settings.js"), JS),
         "/dm-sans.woff2" => (include_bytes!("../ui/fonts/dm-sans.woff2"), "font/woff2"),
         "/bricolage-grotesque.woff2" => (
@@ -1478,14 +1613,7 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
                 Err(e) => return *e,
             };
             return match start_run(app, opts) {
-                Ok(v) => {
-                    let mut r = (StatusCode::ACCEPTED, axum::Json(v)).into_response();
-                    r.headers_mut().insert(
-                        header::LOCATION,
-                        HeaderValue::from_static("/api/runs/current"),
-                    );
-                    r
-                }
+                Ok(v) => accepted_run(v),
                 Err(r) => *r,
             };
         }
@@ -1610,7 +1738,12 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
                 return response;
             }
             if saving {
-                return match app.store.save(&result, "dashboard") {
+                let source = if result["extras"]["fixValidation"].is_object() {
+                    "validation"
+                } else {
+                    "dashboard"
+                };
+                return match app.store.save(&result, source) {
                     Ok(audit_id) => {
                         s.state["auditId"] = json!(audit_id);
                         s.result = Some(RetainedReport::Saved(audit_id.clone()));
@@ -1635,7 +1768,13 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
                 Ok(v) => v,
                 Err(e) => return *e,
             };
-            return match app.store.list_with_status(
+            let list = if field(&query, "includeValidation") == Some("false") {
+                Store::list_ordinary
+            } else {
+                Store::list_with_status
+            };
+            return match list(
+                &app.store,
                 field(&query, "domain").filter(|s| !s.is_empty()),
                 field(&query, "status").filter(|s| !s.is_empty()),
                 limit,
@@ -1655,6 +1794,10 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
                     Some("Audit ids look like 2026-09-03-a1b2c3. GET /api/audits lists them."),
                     None,
                 );
+            }
+            if seg.len() == 4 && seg[3] == "validation" && matches!(method.as_str(), "GET" | "POST")
+            {
+                return dispatch_validation(app, id, &query, req).await;
             }
             if seg.len() == 6 && seg[3] == "rules" && seg[5] == "pages" && method == "GET" {
                 return match saved_rule_pages(&app.store, id, seg[4], &query) {

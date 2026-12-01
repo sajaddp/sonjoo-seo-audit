@@ -1681,7 +1681,7 @@ fn compare_command(
     let domain = url.host_str().unwrap_or("").trim_start_matches("www.");
     let s = Store::open()?;
     let current = s
-        .list_with_status(Some(domain), Some("completed"), 1, 0)?
+        .list_ordinary(Some(domain), Some("completed"), 1, 0)?
         .into_iter()
         .next()
         .ok_or_else(|| {

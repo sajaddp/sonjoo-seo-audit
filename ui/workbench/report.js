@@ -1,4 +1,5 @@
 import { api, el, emptyState, formatDate, getInfo, pageHeader, reportHref, safeAddress, urlDetailHref, urlDetailRoute } from './core.js';
+import { fixValidationAction, renderFixValidation } from './validation.js';
 
 const statusLabels = {
   fail: 'Failed',
@@ -121,6 +122,7 @@ function reportTools(context) {
         save.focus();
       }
     }, 'button primary');
+    save.id = 'save-audit-report';
     actions.prepend(save);
     actions.append(feedback);
   }
@@ -305,8 +307,8 @@ function reportSummary(host, context, entries, fixes) {
   if (setup.childElementCount) host.append(disclosure('Audit setup', setup));
   const answer = answerBlock(result.extras?.aeo);
   if (answer) host.append(answer);
-  if (!context.retained && scope !== 'list' && context.id) host.append(scheduleControl(context));
-  if (context.justCompleted && !context.saveFailed && result.completionState !== 'completed-with-gaps') {
+  if (!context.retained && scope !== 'list' && context.id && !result.extras?.fixValidation) host.append(scheduleControl(context));
+  if (context.justCompleted && !context.saveFailed && result.completionState !== 'completed-with-gaps' && !result.extras?.fixValidation) {
     host.append(el('aside', { class: 'report-support muted', 'aria-label': 'Voluntary support' },
       'If Sonjoo saved you time on an audit for your site or a client, you can ',
       link('/donate', 'make a voluntary donation'), ' to support its development.'));
@@ -568,6 +570,8 @@ function issueDetails(context, entry, fix, fixQueue) {
     panel.append(el('section', { class: 'report-recommendation' }, el('h4', {}, 'Suggested fix'), el('p', {}, recommendation)));
   }
   if (fixQueue && fix) {
+    const validate = fixValidationAction(context, { ruleId: entry.id });
+    if (validate) panel.append(validate);
     panel.append(el('div', { class: 'row' }, link(findingHash(entry.id), 'Review finding evidence', 'button')));
     panel.append(copyBrief(context, fix, examplePage, recommendation));
   } else {
@@ -796,6 +800,7 @@ function decodeHash() {
 function reportSection(hash) {
   if (['', 'report', 'report-overview'].includes(hash)) return ['report', ''];
   if (hash === 'fix-queue') return ['fix-queue', ''];
+  if (hash === 'fix-validation') return ['fix-validation', ''];
   if (hash.startsWith('fix-')) return ['fix-queue', hash.slice(4)];
   if (hash === 'report-findings') return ['report-findings', ''];
   if (hash.startsWith('finding-')) return ['report-findings', hash.slice(8)];
@@ -836,6 +841,7 @@ export async function renderReport(main, route) {
     justCompleted: consumeCompletion(),
   };
   const page = el('div', { class: 'report-page', id: 'report' });
+  const validation = context.result.extras?.fixValidation;
   const domain = context.audit?.domain;
   const historyUrl = domain ? '/history?' + new URLSearchParams({ domain }) : '/history';
   const breadcrumb = el('nav', { class: 'report-breadcrumb', 'aria-label': 'Report location' },
@@ -846,9 +852,10 @@ export async function renderReport(main, route) {
   header.classList.add('report-header');
   const meta = el('div', { class: 'report-record' });
   const state = retained ? context.saveFailed ? 'Automatic save failed' : 'Temporary report'
-    : context.audit?.source === 'schedule' ? 'Scheduled crawl' : 'Saved report';
+    : validation ? 'Fix validation' : context.audit?.source === 'schedule' ? 'Scheduled crawl' : 'Saved report';
   const date = context.audit?.completedAt ?? context.result.timestamp;
   meta.append(el('span', { class: 'report-chip', 'data-tone': context.saveFailed ? 'warn' : 'record' }, state));
+  if (validation) meta.append(el('span', {}, 'Score covers the selected checks.'));
   if (date && Number.isFinite(Date.parse(date))) meta.append(el('time', { datetime: date }, formatDate(date)));
   if (context.result.completionState === 'completed-with-gaps') meta.append(el('span', {
     class: 'report-chip', 'data-tone': 'warn',
@@ -871,6 +878,7 @@ export async function renderReport(main, route) {
   const sections = new Map();
   const tabs = [
     ['report', 'Summary'],
+    ['fix-validation', 'Validation', null, !validation],
     ['fix-queue', 'Fix queue', fixes.length],
     ['report-findings', 'Findings'],
     ['crawl-explorer', 'Crawl', null, !context.result.extras?.crawlIndex?.available],
@@ -917,6 +925,7 @@ export async function renderReport(main, route) {
   }
 
   function show(hash, focus = false) {
+    if (!hash && validation) hash = 'fix-validation';
     const [requested, ruleId] = reportSection(hash);
     if (!requested && activeSection) return;
     const key = sections.has(requested) ? requested : 'report';
@@ -932,6 +941,7 @@ export async function renderReport(main, route) {
     if (!target.mounted) {
       target.mounted = true;
       if (key === 'report') reportSummary(target.host, context, entries, fixes);
+      else if (key === 'fix-validation') renderFixValidation(target.host, context);
       else if (['fix-queue', 'report-findings'].includes(key)) {
         target.select = issueWorkspace(target.host, context, entries, fixes, key === 'fix-queue');
       } else {
@@ -970,5 +980,6 @@ export async function renderReport(main, route) {
     if (anchor?.hash === location.hash) show(decodeHash(), true);
   });
   window.addEventListener('hashchange', () => show(decodeHash(), true));
-  show(decodeHash(), Boolean(location.hash) && Boolean(reportSection(decodeHash())[0]));
+  const initialHash = decodeHash() || (validation ? 'fix-validation' : '');
+  show(initialHash, Boolean(initialHash) && Boolean(reportSection(initialHash)[0]));
 }

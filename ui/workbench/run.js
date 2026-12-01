@@ -33,9 +33,13 @@ function activityHref(id, openReport = false) {
   return `/activity?${query}`;
 }
 
+function completedReportHref(run) {
+  return reportHref(run.auditId ?? run.runId, !run.auditId) + (run.source === 'validation' ? '#fix-validation' : '');
+}
+
 function rememberCompletedReport(run, path) {
   if (run.source === 'schedule') return;
-  try { sessionStorage.setItem('sonjoo-completed-report', path); } catch { /* Optional display state. */ }
+  try { sessionStorage.setItem('sonjoo-completed-report', path.split('#')[0]); } catch { /* Optional display state. */ }
 }
 
 function setupHref(id) {
@@ -439,6 +443,11 @@ const terminal = {
   cancelled: ['Audit cancelled', 'Cancelled'],
   error: ['Audit failed', 'Failed'],
 };
+const validationTerminal = {
+  complete: ['Validation complete', 'Report ready'],
+  cancelled: ['Validation cancelled', 'Cancelled'],
+  error: ['Validation inconclusive', 'Inconclusive'],
+};
 
 export function renderActivity(main, { url }) {
   const requestedId = url.searchParams.get('run');
@@ -505,8 +514,11 @@ export function renderActivity(main, { url }) {
     run = next;
     const active = run.status === 'running';
     const done = run.status === 'complete';
-    const name = active ? ['Audit in progress', 'Live'] : done && expired ? ['Audit complete', 'Report expired']
-      : (terminal[run.status] ?? ['Audit activity', run.status]);
+    const validation = run.source === 'validation';
+    const destinations = validation ? validationTerminal : terminal;
+    const name = active ? [validation ? 'Validating fixes' : 'Audit in progress', 'Live']
+      : done && expired ? [destinations.complete[0], 'Report expired']
+        : (destinations[run.status] ?? ['Audit activity', run.status]);
     const messageText = active ? (cancellation ? 'Cancelling audit…' : displayProgress(run))
       : expired ? 'The temporary report is no longer available.'
       : run.error?.message ?? (done ? (run.auditId ? 'The report is saved in audit history.'
@@ -541,15 +553,17 @@ export function renderActivity(main, { url }) {
       meter.max = run.pages.total;
       meter.value = run.pages.completed ?? 0;
     }
-    targetValue.textContent = run.source === 'schedule' ? 'Scheduled crawl' : 'Manual audit';
+    targetValue.textContent = validation ? 'Fix validation' : run.source === 'schedule' ? 'Scheduled crawl' : 'Manual audit';
     seenValue.textContent = run.crawl?.discovered ?? '—';
     checkedValue.textContent = run.pages?.completed ?? '—';
     startValue.textContent = run.startedAt ? formatDate(run.startedAt) : '—';
     endValue.textContent = run.finishedAt ? formatDate(run.finishedAt) : '—';
     reopen.hidden = active;
-    reopen.href = setupHref(run.runId);
+    reopen.href = validation && run.baselineAuditId ? reportHref(run.baselineAuditId) + '#fix-queue' : setupHref(run.runId);
+    reopen.textContent = validation && run.baselineAuditId ? 'Open original audit' : 'Reopen audit setup';
     openReport.hidden = !done || expired;
-    if (done) openReport.href = reportHref(run.auditId ?? run.runId, !run.auditId);
+    if (done) openReport.href = completedReportHref(run);
+    openReport.textContent = validation ? 'Open validation report' : 'Open report';
     const losingCancel = document.activeElement === cancel && !active;
     cancel.hidden = !active;
     if (!active) {
@@ -558,7 +572,7 @@ export function renderActivity(main, { url }) {
       if (losingCancel) reopen.focus();
     } else if (previous?.runId !== run.runId) setMessage(feedback, '');
     cancel.disabled = cancellation || run.activity?.startsWith('Cancelling');
-    cancel.textContent = cancel.disabled ? 'Cancelling…' : 'Cancel audit';
+    cancel.textContent = cancel.disabled ? 'Cancelling…' : (validation ? 'Cancel validation' : 'Cancel audit');
 
     const recent = run.recentRules?.slice(-10).reverse() ?? [];
     const snapshot = JSON.stringify(recent);
@@ -602,7 +616,7 @@ export function renderActivity(main, { url }) {
     if (openOnCompletion && next.status === 'complete' && !expired) {
       if (!openingReport) {
         openingReport = true;
-        const path = reportHref(next.auditId ?? next.runId, !next.auditId);
+        const path = completedReportHref(next);
         rememberCompletedReport(next, path);
         location.replace(path);
       }

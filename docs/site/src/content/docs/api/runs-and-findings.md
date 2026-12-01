@@ -38,6 +38,12 @@ The response contains `row`, `evidence`, `findings`, `inlinks`, and `outlinks`. 
 
 Use `section=findings`, `section=inlinks`, or `section=outlinks` with `offset` and `limit` to page through one section. The default is 25 rows and the maximum is 100. Request `url` by itself for the original row and links response.
 
+## Validate a fix
+
+Use `GET /api/audits/:id/validation?ruleId=core-title-present` to preview a recheck against a saved audit. Supply `url` to choose one exact recorded URL, with or without a rule ID. The preview includes `scope`, `ruleIds`, `urlCount`, a bounded URL preview, and any coverage limitation known before the recheck. With neither selector, the route returns recent saved validations for that original audit.
+
+Send `POST /api/audits/:id/validation` with a JSON object containing `ruleId`, `url`, or both. The response is the standard accepted run. Poll its `runId` as for any audit. The original audit is preserved. A completed validation report carries `result.extras.fixValidation`, including `baselineAuditId`, `plan`, and `outcome`. The outcome includes status counts and a bounded set of before-and-after observations. When the run cannot collect usable evidence, its state reports an inconclusive validation and the underlying audit error. Reports without exact per-page evidence and MCP reports without retained network policy require a fresh dashboard baseline.
+
 ## Retain, export, and compare
 
 API audits save by default. Use `save: false` for a temporary result. The current or most recent result can be retrieved for up to 15 minutes or until another run starts. Use the saved audit ID when an integration needs a durable result.

@@ -516,6 +516,7 @@ export function renderInventory(host, context) {
       if (evidenceController !== controller || controller.signal.aborted) return;
       const shouldFocus = focus && [pending, document.body].includes(document.activeElement);
       renderedTitle = renderUrlDetail(evidence, detail, {
+        context,
         coverage, renderStatus: httpStatus, renderIndexability: indexability,
         sourceLabel: discovery, measurementLabel: (value) => discoveryMeasurements[value],
         canonicalLabel: (value) => canonicalStates[value],
@@ -815,7 +816,7 @@ function createComparison(context, crawl) {
     const active = document.activeElement === more;
     more.setAttribute('aria-disabled', 'true');
     listStatus.textContent = 'Loading saved reports…';
-    const query = new URLSearchParams({ status: 'completed', limit: archivePageSize, offset: archiveOffset });
+    const query = new URLSearchParams({ status: 'completed', includeValidation: 'false', limit: archivePageSize, offset: archiveOffset });
     try {
       const reports = await api('/api/audits?' + query);
       addReports(reports);
