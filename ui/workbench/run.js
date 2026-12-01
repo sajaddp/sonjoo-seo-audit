@@ -587,16 +587,18 @@ export function renderSetup(main, { url }) {
   }
 }
 
+const preparingReport = 'Preparing the report…';
+
 function displayProgress(run) {
   if (run.activity) return run.activity;
   if (run.phase === 'crawling') {
     if (run.crawlEvent?.event === 'waiting') {
       const seconds = Math.ceil((run.crawlEvent.waitMs ?? 0) / 1000);
-      return `Waiting ${seconds}s before retrying HTTP ${run.crawlEvent.status}.`;
+      return `Retry scheduled in ${seconds}s after HTTP ${run.crawlEvent.status}.`;
     }
     return 'Collecting URLs and fetching pages…';
   }
-  return run.pages?.total ? `Checked ${run.pages.completed ?? 0} of ${run.pages.total} pages.` : 'Preparing audit checks…';
+  return 'Running SEO checks…';
 }
 
 const terminal = {
@@ -623,13 +625,17 @@ export function renderActivity(main, { url }) {
   let identity = '';
   let latestChecks = '';
   let stateRevision = 0;
+  let elapsedTimer;
 
   const heading = el('h2', { id: 'activity-heading', tabindex: '-1' });
   const tag = el('span', { class: 'pill activity-tag' });
   const address = el('p', { class: 'activity-url' });
   const message = el('p', { class: 'activity-message', role: 'status', tabindex: '-1' }, 'Loading audit activity…');
+  const elapsed = el('span', { class: 'activity-elapsed', hidden: true });
   const currentPage = el('p', { class: 'run-hint activity-page' });
+  const counts = el('p', { class: 'run-hint activity-counts' });
   const meter = el('progress', { class: 'activity-meter', 'aria-label': 'Pages checked' });
+  const scan = el('div', { class: 'activity-scan', 'aria-hidden': 'true' });
   const phaseTrail = el('ol', { class: 'activity-phases', 'aria-label': 'Audit stages' });
   const targetValue = el('span');
   const seenValue = el('span');
@@ -648,13 +654,24 @@ export function renderActivity(main, { url }) {
   const reopen = buttonLink('Reopen audit setup', '/run');
   const cancel = el('button', { type: 'button', class: 'button danger' }, 'Cancel audit');
   const activityCard = el('section', { class: 'panel run-panel activity-card', 'aria-labelledby': 'activity-heading' },
-    el('header', {}, heading, tag), address, phaseTrail, message, meter, currentPage, feedback,
+    el('header', {}, heading, tag), address, phaseTrail,
+    el('div', { class: 'activity-stage' }, message, elapsed), currentPage, meter, scan, counts, feedback,
     el('div', { class: 'activity-actions' }, openReport, reopen, cancel));
   const activity = el('div', { class: 'activity-grid' }, activityCard, detailPanel, checks);
   activity.hidden = true;
   const statePanel = el('div', { class: 'activity-empty', role: 'status' }, 'Loading audit activity…');
   main.append(pageHeader({ title: 'Activity', description: 'Track the current audit and open its results.' }),
     statePanel, activity);
+
+  function updateElapsed() {
+    const started = Date.parse(run?.startedAt);
+    elapsed.hidden = !Number.isFinite(started) || run?.status !== 'running';
+    if (elapsed.hidden) return;
+    const seconds = Math.max(0, Math.floor((Date.now() - started) / 1000));
+    const minutes = Math.floor(seconds / 60);
+    const text = `${minutes}:${String(seconds % 60).padStart(2, '0')} elapsed`;
+    if (elapsed.textContent !== text) elapsed.textContent = text;
+  }
 
   function renderEmpty(title, explanation, action = buttonLink('Start a new audit', '/run', true)) {
     const recoverFocus = statePanel.contains(document.activeElement);
@@ -674,6 +691,7 @@ export function renderActivity(main, { url }) {
     const previous = run;
     run = next;
     const active = run.status === 'running';
+    const finalizing = active && run.activity === preparingReport;
     const done = run.status === 'complete';
     const validation = run.source === 'validation';
     const destinations = validation ? validationTerminal : terminal;
@@ -692,13 +710,19 @@ export function renderActivity(main, { url }) {
     if (tag.textContent !== name[1]) tag.textContent = name[1];
     if (address.textContent !== (run.url ?? '')) address.textContent = run.url ?? '';
     if (message.textContent !== messageText) message.textContent = messageText;
+    updateElapsed();
+    if (active && elapsedTimer === undefined) elapsedTimer = setInterval(updateElapsed, 1000);
+    if (!active && elapsedTimer !== undefined) {
+      clearInterval(elapsedTimer);
+      elapsedTimer = undefined;
+    }
     if (recoverFocus) heading.focus();
 
     const phases = run.args?.crawl ? ['Collect pages', 'Run checks', 'Report'] : ['Run checks', 'Report'];
-    const trail = [run.runId, run.phase, run.status].join('|');
+    const trail = [run.runId, run.phase, run.status, finalizing].join('|');
     if (identity !== trail) {
       identity = trail;
-      const phaseIndex = done ? phases.length - 1 : run.phase === 'crawling' ? 0 : phases.length - 2;
+      const phaseIndex = done || finalizing ? phases.length - 1 : run.phase === 'crawling' ? 0 : phases.length - 2;
       phaseTrail.replaceChildren(...phases.map((label, index) => {
         const item = el('li', {}, label);
         if ((active || done) && index === phaseIndex) item.setAttribute('aria-current', 'step');
@@ -706,14 +730,24 @@ export function renderActivity(main, { url }) {
         return item;
       }));
     }
-    const currentUrl = active ? (run.phase === 'crawling' ? run.crawl?.currentUrl : run.pages?.currentUrl) : '';
-    currentPage.textContent = currentUrl || '';
-    currentPage.hidden = !currentUrl;
-    meter.hidden = !active || run.phase !== 'auditing' || !(run.pages?.total > 0);
+    const currentUrl = active && !finalizing ? (run.phase === 'crawling' ? run.crawl?.currentUrl : run.pages?.currentUrl) : '';
+    currentPage.textContent = currentUrl && currentUrl !== run.url ? currentUrl : '';
+    currentPage.hidden = !currentPage.textContent;
+    const collecting = run.phase === 'crawling';
+    const total = run.pages?.total ?? 0;
+    const completed = run.pages?.completed ?? 0;
+    const cancelling = cancellation || run.activity?.startsWith('Cancelling');
+    meter.hidden = !active || collecting || cancelling || !(total > 0 && (completed > 0 || run.lastCheckedCategory));
+    scan.hidden = !active || !meter.hidden;
+    scan.classList.toggle('is-cancelling', !!cancelling);
     if (!meter.hidden) {
-      meter.max = run.pages.total;
-      meter.value = run.pages.completed ?? 0;
+      meter.max = total;
+      meter.value = completed;
     }
+    counts.hidden = !active || (collecting ? !run.crawl : !total);
+    counts.textContent = collecting
+      ? `${run.crawl?.discovered ?? 0} URLs found · ${run.crawl?.crawled ?? 0} pages fetched`
+      : `${completed} of ${total} pages checked${run.lastCheckedCategory ? ` · Last checked: ${run.lastCheckedCategory}` : ''}`;
     targetValue.textContent = validation ? 'Fix validation' : run.source === 'schedule' ? 'Scheduled crawl' : 'Manual audit';
     seenValue.textContent = run.crawl?.discovered ?? '—';
     checkedValue.textContent = run.pages?.completed ?? '—';
@@ -826,5 +860,12 @@ export function renderActivity(main, { url }) {
     return;
   }
   subscribeRun(consume);
+  window.addEventListener('pagehide', () => {
+    clearInterval(elapsedTimer);
+    elapsedTimer = undefined;
+  });
+  window.addEventListener('pageshow', () => {
+    if (run?.status === 'running' && elapsedTimer === undefined) displayRun(run);
+  });
   fetchActivity();
 }

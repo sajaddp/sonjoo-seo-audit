@@ -267,6 +267,13 @@ try {
   await open('/run?' + new URLSearchParams({ url: slow, crawl: 'false', save: 'false' }), 'New audit');
   await submit();
   await main.getByRole('heading', { name: 'Audit in progress' }).waitFor();
+  await main.locator('.activity-message').filter({ hasText: /Connecting to the website|Fetching the entry page/ }).waitFor();
+  await main.locator('.activity-scan').waitFor();
+  const firstElapsed = await main.locator('.activity-elapsed').textContent();
+  await page.waitForFunction((initial) => document.querySelector('.activity-elapsed')?.textContent !== initial, firstElapsed);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  assert.equal(await main.locator('.activity-scan').evaluate((node) => getComputedStyle(node, '::before').animationName), 'none');
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
   const activeRunId = new URL(page.url()).searchParams.get('run');
   assert.equal((await api(`/api/runs/${activeRunId}`)).status, 'running');
   const blockedClear = await page.request.post(base + '/api/database/clear', { data: { confirm: true } });
@@ -275,6 +282,8 @@ try {
   const cancel = main.getByRole('dialog');
   if (await cancel.isVisible()) await cancel.getByRole('button', { name: /Cancel audit|Confirm cancellation/ }).click();
   await main.getByRole('heading', { name: 'Audit cancelled' }).waitFor();
+  assert(!await main.locator('.activity-elapsed').isVisible());
+  assert(!await main.locator('.activity-scan').isVisible());
   await main.getByRole('link', { name: 'Reopen audit setup' }).click();
   await main.getByRole('heading', { name: 'New audit', level: 1 }).waitFor();
   assert.equal(await main.getByLabel('Website URL').inputValue(), slow);

@@ -387,6 +387,7 @@ fn run_rules(
     opts: &AuditOptions,
     active_rules: &[&'static RuleDefinition],
     cli_progress: bool,
+    last_category_update: &mut Option<std::time::Instant>,
     progress: &mut dyn FnMut(Value),
 ) -> Result<Vec<(&'static RuleDefinition, Value)>> {
     let mut results = vec![];
@@ -482,6 +483,11 @@ fn run_rules(
             progress(
                 json!({"event":"category-complete","categoryId":id,"categoryName":category.name,"result":category_result(id,rows.clone())}),
             );
+        } else if last_category_update
+            .is_none_or(|last| last.elapsed() >= std::time::Duration::from_secs(1))
+        {
+            *last_category_update = Some(std::time::Instant::now());
+            progress(json!({"lastCheckedCategory":category.name}));
         }
         results.extend(selected_rules.into_iter().zip(rows));
     }

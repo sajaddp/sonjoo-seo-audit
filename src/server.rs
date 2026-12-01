@@ -1512,6 +1512,11 @@ fn launch_run(
         s["baselineAuditId"] = json!(prepared.baseline_id);
     }
     s["phase"] = json!(if opts.crawl { "crawling" } else { "auditing" });
+    s["activity"] = json!(if opts.seed_urls.is_empty() {
+        "Connecting to the website…"
+    } else {
+        "Preparing the URL list…"
+    });
     s["pages"] = json!({"completed":0,"total":if opts.crawl{0}else{1},"currentUrl":null});
     if opts.crawl {
         s["crawl"] = json!({"crawled":0,"total":0,"discovered":0,"maxPages":opts.max_pages,"currentUrl":"","done":false});

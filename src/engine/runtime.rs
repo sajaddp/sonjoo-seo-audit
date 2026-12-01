@@ -148,7 +148,7 @@ pub fn collect_pages_with_journal(
     }
     if opts.crawl {
         progress(
-            json!({"phase":"crawling","pages":{"completed":0,"total":opts.max_pages,"currentUrl":opts.url}}),
+            json!({"phase":"crawling","activity":null,"pages":{"completed":0,"total":opts.max_pages,"currentUrl":opts.url}}),
         );
         let filter = crate::url_filter::UrlFilterOptions::from_crawler_config(&config["crawler"]);
         let options = crate::crawler::CrawlOptions {
@@ -254,7 +254,9 @@ pub fn collect_pages_with_journal(
             crawl_snapshot: Some(outcome.snapshot),
         });
     }
-    progress(json!({"phase":"auditing","pages":{"completed":0,"total":1,"currentUrl":opts.url}}));
+    progress(
+        json!({"phase":"auditing","activity":"Fetching the entry page…","pages":{"completed":0,"total":1,"currentUrl":opts.url}}),
+    );
     let mut page = fetcher.fetch(url.as_str())?;
     if matches!(page.status, 429 | 503) {
         let requested = crate::context::parse_retry_after(
@@ -276,10 +278,12 @@ pub fn collect_pages_with_journal(
     validate_entry(&context)?;
     context.now = Some(started_at);
     context.collect_tls = true;
+    progress(json!({"activity":"Checking robots.txt…"}));
     let robots = context.fetch_url(url.join("/robots.txt")?.as_str()).ok();
     context.robots_response_status = robots.as_ref().map(|page| page.status);
     context.robots_txt = robots.filter(|p| p.status == 200).map(|p| p.html);
     aborted(&cancel)?;
+    progress(json!({"activity":"Checking sitemap…"}));
     let sitemap = crate::sitemap::fetch_sitemap(
         &context.fetcher,
         url.as_str(),
@@ -615,12 +619,20 @@ fn analyze_contexts_with_rows(
     let rules_override = &config["rules"]["override"];
     let mut rule_coverage = RuleCoverage::new(definitions.len(), Some(active_ids.len()));
     let mut custom = crate::custom::CustomRunner::new(&config["custom"])?;
+    let mut last_category_update = None;
     for (i, page) in pages.iter().enumerate() {
         aborted(&cancel)?;
         progress(
-            json!({"activity":null,"pages":{"completed":i,"total":pages.len(),"currentUrl":page.url.as_str()}}),
+            json!({"activity":null,"lastCheckedCategory":null,"pages":{"completed":i,"total":pages.len(),"currentUrl":page.url.as_str()}}),
         );
-        let rows = run_rules(page, opts, &active_rules, cli_progress, &mut progress)?;
+        let rows = run_rules(
+            page,
+            opts,
+            &active_rules,
+            cli_progress,
+            &mut last_category_update,
+            &mut progress,
+        )?;
         custom.run_page(page);
         let recent = rows
             .iter()
@@ -654,6 +666,7 @@ fn analyze_contexts_with_rows(
             json!({"phase":"auditing","pages":{"completed":i+1,"total":pages.len(),"currentUrl":page.url.as_str()},"categories":values,"recentRules":recent,"activity":null,"lastPageAt":now()}),
         );
     }
+    progress(json!({"activity":"Preparing the report…","lastCheckedCategory":null}));
     if let Some(rule) = active_rules.iter().find(|rule| rule.id == "redirect-loop") {
         for record in page_records
             .iter()

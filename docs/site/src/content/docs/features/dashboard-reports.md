@@ -11,6 +11,8 @@ Open Sonjoo from the desktop launcher or run `sonjoo serve`. On **New audit**, c
 
 **Fetch and crawl settings** includes timeout, crawl duration, and concurrency. Rendering settings appear when Sonjoo detects a supported browser. **Local answer check** accepts a question for the entry page. Follow progress or cancel a run in **Activity**. The report opens when an audit you started from **New audit** finishes. **Audit again** restores recorded settings and retained URL-list seeds for review. [Crawl modes and options](../crawling/) · [Install and open the dashboard](../../start/install/#open-the-dashboard)
 
+In **Activity**, the current operation and elapsed time are visible while an audit runs. During collection, the discovered and fetched counts describe the crawl so far. The page-check meter uses the number of pages available for checks after collection. The last checked category can appear while a page is still being processed.
+
 The dashboard uses the default web browser and needs JavaScript. Sonjoo offers system, light and dark themes. Use the CLI for a terminal-only workflow or `sonjoo serve --no-open` to start the service without opening a tab. **Support Sonjoo** displays the supported wallet addresses. Any voluntary transfer takes place in your own wallet. [Interface and package choices](../privacy-installation/) · [Support guide](https://github.com/sajaddp/sonjoo-seo-audit/blob/main/SUPPORT.md)
 
 ## Understand scores and score caps
