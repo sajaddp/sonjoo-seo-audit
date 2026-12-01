@@ -52,6 +52,8 @@ Crawl inventory routes default to `limit=25` and `offset=0`. Filter rows with `s
 
 Use `source=sitemap` for sitemap discoveries and `source=javascript` for links made crawlable by rendering. `coverage.discovery` reports eligible, measured, and unmeasured URL counts overall and by discovery source. A URL may appear in multiple source counts.
 
+Add `view=architecture` to get a bounded view of the recorded internal link graph, including folder and depth groups, structural issue counts, and the incoming and outgoing links of an optional focused URL. [Architecture queries](../runs-and-findings/#explore-site-architecture)
+
 The saved-audit list defaults to `limit=50` and `offset=0`. The audit list, crawl inventory and rule-pages routes accept limit values from 1–200 and offsets from 0–1,000,000. The domain trend route returns the most recent scores in chronological order and accepts `limit` from 1–100, with a default of 10. For report shapes and retained results, see [runs and findings](../runs-and-findings/).
 
 ## Professional downloads

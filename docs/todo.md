@@ -2,11 +2,10 @@
 
 ## P1 — SEO audit and reporting enhancements
 
-- [ ] Add an interactive site architecture view backed by the existing Crawl
-  Explorer inventory and internal links. Show crawl depth, indexability, HTTP
-  status and orphan candidates with filters and URL drill-down. Keep large
-  graphs responsive through bounded views, and distinguish unmeasured URLs
-  from confirmed issues.
+- [x] Add an interactive Site Architecture Explorer backed by the recorded
+  crawl inventory, internal links and link scores. Include crawl depth and
+  network views, bounded grouping, structural issue filters, URL drill-down,
+  and explicit coverage limitations for unmeasured URLs and orphan candidates.
 - [x] Add client-ready PDF and filterable Excel exports for saved and retained
   audits, filtered page inventories, and individual issues. Include executive
   summaries, prioritized findings, coverage limits, and optional agency and

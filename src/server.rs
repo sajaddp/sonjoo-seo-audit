@@ -2,6 +2,7 @@
 use crate::{
     desktop::{self, DESKTOP_CONNECTION_FILE, DESKTOP_STOP_PATH},
     engine::{self, AuditOptions},
+    explorer::architecture::{Architecture, Query as ArchitectureQuery},
     profiles, reports, schedule,
     storage::{self, Store},
     validation::{PrepareError, Prepared, Target},
@@ -109,6 +110,7 @@ struct App {
     streams: Arc<std::sync::atomic::AtomicUsize>,
     export_slots: Arc<Semaphore>,
     pdf_slot: Arc<Semaphore>,
+    architecture: Arc<Mutex<Option<CachedArchitecture>>>,
     stream_shutdown: watch::Sender<bool>,
     verbose: bool,
     desktop: bool,
@@ -118,6 +120,17 @@ struct Session {
     result: Option<RetainedReport>,
     finished: Option<Instant>,
     cancel: Arc<AtomicBool>,
+}
+
+#[derive(PartialEq, Eq)]
+enum ArchitectureKey {
+    Saved(String),
+    Retained(String),
+}
+
+struct CachedArchitecture {
+    key: ArchitectureKey,
+    graph: Arc<Architecture>,
 }
 impl Session {
     fn expire_result(&mut self) {
@@ -179,6 +192,14 @@ struct RetainedInventoryRows {
 }
 
 impl RetainedReport {
+    fn architecture(&self, store: &Store) -> Result<Option<Architecture>> {
+        match self {
+            Self::Saved(id) => store.crawl_architecture(id),
+            Self::Temporary(file) => Architecture::read(retained_reader(file)),
+            Self::InMemory(report) => Architecture::from_value(report),
+        }
+    }
+
     fn unsaved(result: Value) -> Self {
         let spool = || -> Result<File> {
             let mut file = tempfile::tempfile()?;
@@ -1321,6 +1342,9 @@ fn clear_local_database(app: &App) -> Response {
     session.state = idle();
     session.result = None;
     session.finished = None;
+    if let Ok(mut cache) = app.architecture.lock() {
+        *cache = None;
+    }
     notify(app, session.state.clone());
     StatusCode::NO_CONTENT.into_response()
 }
@@ -1436,6 +1460,89 @@ fn crawl_url_detail_response(result: Result<(Inventory, Findings)>, section: Sec
             "This URL's recorded crawl evidence could not be read.",
         ),
     }
+}
+
+async fn crawl_architecture(
+    app: App,
+    id: &str,
+    retained: bool,
+    query: Vec<(String, String)>,
+) -> Response {
+    if !valid_id(id) {
+        return option_error("Choose a valid audit or run ID.");
+    }
+    let source = if retained {
+        let mut session = app.inner.lock().unwrap();
+        session.expire_result();
+        if session.state["runId"] != id {
+            return crawl_unavailable();
+        }
+        let Some(report) = session.result.clone() else {
+            return crawl_unavailable();
+        };
+        report
+    } else {
+        RetainedReport::Saved(id.to_owned())
+    };
+    let key = match &source {
+        RetainedReport::Saved(id) => ArchitectureKey::Saved(id.clone()),
+        _ => ArchitectureKey::Retained(id.to_owned()),
+    };
+
+    tokio::task::spawn_blocking(move || {
+        let query = match ArchitectureQuery::parse(|name| field(&query, name)) {
+            Ok(query) => query,
+            Err(error) => return option_error(error),
+        };
+        let load = || -> Result<Option<Arc<Architecture>>> {
+            // Only keep the last viewed immutable graph. Concurrent first
+            // requests share the same projection, outside the session lock.
+            let mut cached = app
+                .architecture
+                .lock()
+                .map_err(|_| anyhow::anyhow!("Architecture cache unavailable"))?;
+            if let Some(view) = cached.as_ref().filter(|view| view.key == key) {
+                if let ArchitectureKey::Saved(id) = &key {
+                    if !app.store.has_native_audit(id)? {
+                        *cached = None;
+                        return Ok(None);
+                    }
+                }
+                return Ok(Some(view.graph.clone()));
+            }
+            *cached = None;
+            let graph = source.architecture(&app.store)?.map(Arc::new);
+            if let Some(graph) = &graph {
+                *cached = Some(CachedArchitecture {
+                    key,
+                    graph: graph.clone(),
+                });
+            }
+            Ok(graph)
+        };
+        match load() {
+            Ok(Some(graph)) => match graph.response(&query) {
+                Some(response) => good(response),
+                None => fail(
+                    StatusCode::NOT_FOUND,
+                    "not-found",
+                    "That URL is not in this crawl.",
+                ),
+            },
+            Ok(None) => crawl_unavailable(),
+            Err(_) => architecture_read_failed(),
+        }
+    })
+    .await
+    .unwrap_or_else(|_| architecture_read_failed())
+}
+
+fn architecture_read_failed() -> Response {
+    fail(
+        StatusCode::INTERNAL_SERVER_ERROR,
+        "internal",
+        "Recorded site architecture could not be read.",
+    )
 }
 
 fn crawl_inventory(inventory: &Value, id: &str, query: &[(String, String)]) -> Response {
@@ -1999,6 +2106,7 @@ fn workbench_asset(path: &str) -> Option<(&'static [u8], &'static str)> {
         "/workbench/library.css" => (include_bytes!("../ui/workbench/library.css"), CSS),
         "/workbench/report.css" => (include_bytes!("../ui/workbench/report.css"), CSS),
         "/workbench/investigate.css" => (include_bytes!("../ui/workbench/investigate.css"), CSS),
+        "/workbench/architecture.css" => (include_bytes!("../ui/workbench/architecture.css"), CSS),
         "/workbench/appearance.js" => (include_bytes!("../ui/workbench/appearance.js"), JS),
         "/workbench/app.js" => (include_bytes!("../ui/workbench/app.js"), JS),
         "/workbench/core.js" => (include_bytes!("../ui/workbench/core.js"), JS),
@@ -2009,6 +2117,10 @@ fn workbench_asset(path: &str) -> Option<(&'static [u8], &'static str)> {
         "/workbench/profiles.js" => (include_bytes!("../ui/workbench/profiles.js"), JS),
         "/workbench/report.js" => (include_bytes!("../ui/workbench/report.js"), JS),
         "/workbench/investigate.js" => (include_bytes!("../ui/workbench/investigate.js"), JS),
+        "/workbench/architecture.js" => (include_bytes!("../ui/workbench/architecture.js"), JS),
+        "/workbench/architecture-graph.js" => {
+            (include_bytes!("../ui/workbench/architecture-graph.js"), JS)
+        }
         "/workbench/inventory.js" => (include_bytes!("../ui/workbench/inventory.js"), JS),
         "/workbench/url-detail.js" => (include_bytes!("../ui/workbench/url-detail.js"), JS),
         "/workbench/validation.js" => (include_bytes!("../ui/workbench/validation.js"), JS),
@@ -2081,6 +2193,12 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
             return r;
         }
         if let ["api", source @ ("audits" | "runs"), id, section] = seg.as_slice() {
+            if *section == "crawl"
+                && method == "GET"
+                && field(&query, "view") == Some("architecture")
+            {
+                return crawl_architecture(app, id, *source == "runs", query).await;
+            }
             let format = ProfessionalFormat::parse(field(&query, "format"));
             if (*section == "export" && (method == "POST" || format.is_some()))
                 || (*section == "crawl" && method == "GET" && format.is_some())
@@ -2589,7 +2707,14 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
                         }
                     }
                     return match app.store.delete(id) {
-                        Ok(_) => StatusCode::NO_CONTENT.into_response(),
+                        Ok(_) => {
+                            if let Ok(mut cache) = app.architecture.lock() {
+                                if cache.as_ref().is_some_and(|view| matches!(&view.key, ArchitectureKey::Saved(key) if key == id)) {
+                                    *cache = None;
+                                }
+                            }
+                            StatusCode::NO_CONTENT.into_response()
+                        }
                         Err(e) => {
                             fail(StatusCode::INTERNAL_SERVER_ERROR, "internal", e.to_string())
                         }
@@ -2769,6 +2894,7 @@ async fn serve_dashboard(
         streams: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
         export_slots: Arc::new(Semaphore::new(2)),
         pdf_slot: Arc::new(Semaphore::new(1)),
+        architecture: Arc::new(Mutex::new(None)),
         stream_shutdown: watch::channel(false).0,
         verbose,
         desktop,
@@ -3069,6 +3195,7 @@ mod interface_tests {
             streams: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
             export_slots: Arc::new(Semaphore::new(2)),
             pdf_slot: Arc::new(Semaphore::new(1)),
+            architecture: Arc::new(Mutex::new(None)),
             stream_shutdown: watch::channel(false).0,
             verbose: false,
             desktop: false,
@@ -3135,6 +3262,105 @@ mod interface_tests {
         let v: Value =
             serde_json::from_slice(&to_bytes(r.into_body(), 65536).await.unwrap()).unwrap();
         assert_eq!(v, json!({"run":null}));
+    }
+
+    #[tokio::test]
+    async fn architecture_routes_match_saved_archived_and_retained_evidence() {
+        let app = app();
+        let entry = "https://example.test/";
+        let old_page = "https://example.test/shop/old?token=private";
+        let report = json!({
+            "url":entry,"timestamp":engine::now(),"overallScore":90,"crawledPages":1_001,
+            "coverage":{"attempted":3,"measured":2,"notFetched":1,"detail":"per-page"},
+            "categoryResults":[{"categoryId":"links","results":[{
+                "ruleId":"links-broken-internal","status":"fail","score":0,"message":"Broken",
+                "details":{"pageUrl":entry,"brokenLinks":[{"href":"https://example.test/blog/unfetched","statusCode":410}]},
+            }]}],
+            "extras":{
+                "crawlIndex":{
+                    "scope":{"mode":"linked","entry":entry},
+                    "rows":[{"url":entry,"depth":0,"status":200},
+                        {"url":old_page,"depth":1,"status":410},
+                        {"url":"https://example.test/blog/unfetched","depth":2}],
+                    "links":[{"sourceUrl":entry,"targetUrl":old_page,"linkType":"follow"},
+                        {"sourceUrl":entry,"targetUrl":"https://example.test/blog/unfetched","linkType":"follow"}],
+                    "details":{"ignored":{"privateBody":"not for the graph"}},
+                },
+                "linkScores":{entry:91.4},"linkScoreSummary":{"lowestIndexable":[{"url":entry}]},
+            },
+        });
+        let saved = app.store.save(&report, "cli").unwrap();
+        let db = rusqlite::Connection::open(&app.store.path).unwrap();
+        db.execute(
+            "UPDATE native_audits SET result=json_remove(result,
+            '$.extras.linkScores', '$.extras.linkScoreSummary') WHERE audit_id=?1",
+            [&saved],
+        )
+        .unwrap();
+        let retained = storage::id();
+        {
+            let mut session = app.inner.lock().unwrap();
+            session.state["runId"] = json!(retained);
+            session.result = Some(RetainedReport::unsaved(report));
+        }
+        let saved_path = format!("/api/audits/{saved}/crawl?view=architecture");
+        let retained_path = format!("/api/runs/{retained}/crawl?view=architecture");
+        let mut responses = Vec::new();
+        for path in [&saved_path, &retained_path] {
+            let response = dispatch_inner(app.clone(), request(path)).await;
+            assert_eq!(response.status(), StatusCode::OK);
+            let body = to_bytes(response.into_body(), 65_536).await.unwrap();
+            let view: Value = serde_json::from_slice(&body).unwrap();
+            assert_eq!(view["nodes"][0]["linkScore"], 91.4);
+            assert_eq!(
+                view["nodes"][1]["displayUrl"],
+                "https://example.test/shop/old"
+            );
+            assert_eq!(view["summary"]["brokenTargets"], 2);
+            assert_eq!(view["nodes"][2]["measurement"], "not-fetched");
+            assert!(view["nodes"][2]["status"].is_null());
+            assert_eq!(view["nodes"][2]["brokenLinkStatus"], 410);
+            assert_eq!(view["summary"]["weakPages"], 1);
+            assert!(view["details"].is_null());
+            responses.push(view);
+        }
+        assert_eq!(responses[0], responses[1]);
+        db.execute("UPDATE audits SET extras_json=json_remove(extras_json,'$._rulePageRows') WHERE audit_id=?1",[&saved]).unwrap();
+        let legacy = dispatch_inner(app.clone(), request(&saved_path)).await;
+        let bytes = to_bytes(legacy.into_body(), 65_536).await.unwrap();
+        assert_eq!(
+            serde_json::from_slice::<Value>(&bytes).unwrap(),
+            responses[0]
+        );
+        let query = format!("{saved_path}&limit=81");
+        assert_eq!(
+            dispatch_inner(app.clone(), request(&query)).await.status(),
+            StatusCode::BAD_REQUEST
+        );
+        assert_eq!(
+            dispatch_inner(app.clone(), request(&saved_path))
+                .await
+                .status(),
+            StatusCode::OK
+        );
+        app.store.delete(&saved).unwrap();
+        assert_eq!(
+            dispatch_inner(app.clone(), request(&saved_path))
+                .await
+                .status(),
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(
+            dispatch_inner(app.clone(), request(&retained_path))
+                .await
+                .status(),
+            StatusCode::OK
+        );
+        app.inner.lock().unwrap().finished = Some(Instant::now() - Duration::from_secs(901));
+        assert_eq!(
+            dispatch_inner(app, request(&retained_path)).await.status(),
+            StatusCode::NOT_FOUND
+        );
     }
 
     #[tokio::test]

@@ -5,6 +5,7 @@ use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use unicode_segmentation::UnicodeSegmentation;
 
+pub(crate) mod architecture;
 mod detail;
 
 fn rows(value: &Value) -> &[Value] {

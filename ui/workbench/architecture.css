@@ -1,0 +1,262 @@
+.architecture-explorer {
+  display: grid;
+  min-width: 0;
+  gap: 14px;
+}
+
+.architecture-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: start;
+  justify-content: space-between;
+  gap: 10px 20px;
+}
+
+.architecture-header > div { max-width: 66ch; }
+.architecture-header > a { align-self: center; }
+
+.architecture-overview {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: stretch;
+  border: 1px solid var(--line);
+  border-radius: var(--board-corners);
+  overflow: clip;
+  background: var(--surface);
+}
+
+.architecture-overview > button:not(.icon-button) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content;
+  grid-template-areas: 'title value' 'caption value';
+  justify-items: start;
+  align-content: center;
+  gap: 3px 12px;
+  min-height: 77px;
+  padding: 11px 15px;
+  border: 0;
+  border-radius: 0;
+  text-align: start;
+}
+
+.architecture-overview > button + button:not(.icon-button) { border-inline-start: 1px solid var(--line); }
+.architecture-overview > button:focus-visible { outline-offset: -3px; }
+.architecture-overview > button[aria-pressed='true']:not(.icon-button) { background: var(--accent-soft); }
+.architecture-overview > button > span { grid-area: title; font-size: .88rem; }
+.architecture-overview > button > small { grid-area: caption; color: var(--muted); font-size: .8rem; font-weight: 500; }
+.architecture-overview > button > strong { grid-area: value; align-self: center; font-variant-numeric: tabular-nums; font-size: 1.24rem; }
+.architecture-overview > [data-finding='broken'] > strong { color: var(--danger); }
+.architecture-overview > [data-finding='orphan'] > strong { color: var(--warning); }
+
+.architecture-controls {
+  display: grid;
+  grid-template-columns: minmax(220px, 1fr) max-content;
+  align-items: end;
+  gap: 10px 16px;
+  padding: 13px;
+}
+
+.architecture-search > label, .architecture-filter-fields label { font-size: .82rem; font-weight: 670; }
+.architecture-mode { display: flex; flex-wrap: wrap; gap: 5px; }
+.architecture-mode button:not(.icon-button) { font-size: .88rem; }
+.architecture-mode button[aria-pressed='true']:not(.icon-button) {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+}
+
+.architecture-filters { grid-column: 1 / -1; }
+.architecture-filters > summary {
+  display: list-item;
+  width: fit-content;
+  min-height: 32px;
+  padding: 5px 8px;
+  border-radius: 6px;
+  color: var(--accent);
+  font-size: .85rem;
+  font-weight: 700;
+}
+
+.architecture-filters > summary:hover { background: var(--subtle); }
+.architecture-filter-fields {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: end;
+  gap: 10px;
+  padding-block-start: 7px;
+}
+.architecture-filter-fields select { width: 100%; font-size: .9rem; }
+.architecture-filter-fields > button { justify-self: start; }
+
+.architecture-note, .architecture-status { color: var(--muted); font-size: .84rem; }
+.architecture-status:not(:empty) { font-variant-numeric: tabular-nums; }
+.architecture-note:empty, .architecture-status:empty { display: none; }
+.architecture-note [role='alert'] { margin-block-end: 8px; color: var(--danger); }
+.architecture-workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(252px, .39fr);
+  align-items: start;
+  gap: 13px;
+}
+
+.architecture-diagram-panel, .architecture-map { min-width: 0; }
+.architecture-map { overflow: clip; }
+.architecture-map-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 13px;
+  padding: 8px 11px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.architecture-map-legend, .architecture-map-zoom { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
+.architecture-map-legend { gap: 6px 15px; color: var(--muted); font-size: .78rem; }
+.architecture-link-marker { display: inline-flex; gap: 5px; align-items: center; white-space: nowrap; }
+.architecture-link-marker::before { content: ''; width: 15px; border-block-start: 2px solid currentColor; }
+.architecture-link-marker.is-dashed::before { border-block-start-style: dashed; }
+.architecture-link-marker.is-broken::before { color: var(--danger); }
+.architecture-map-zoom button:not(.icon-button) { min-width: 42px; min-height: 42px; padding: 4px 8px; font-size: .86rem; }
+.architecture-map-scale { min-width: 38px; color: var(--muted); text-align: center; font-size: .83rem; font-variant-numeric: tabular-nums; }
+
+.architecture-map-frame {
+  position: relative;
+  isolation: isolate;
+  background: var(--subtle);
+}
+
+.architecture-map-viewport {
+  position: relative;
+  z-index: 1;
+  overflow: auto;
+  height: clamp(300px, var(--architecture-map-content-height, 480px), min(58vh, 590px));
+  overscroll-behavior: contain;
+  scrollbar-color: var(--control) var(--subtle);
+  cursor: grab;
+}
+
+.architecture-map-viewport:focus-visible { outline-offset: -3px; }
+.architecture-map-viewport.is-panning { cursor: grabbing; user-select: none; }
+.architecture-map-world { position: relative; overflow: clip; }
+.architecture-map-layer { position: absolute; transform-origin: 0 0; }
+.architecture-edges { position: absolute; inset: 0 auto auto 0; z-index: 0; pointer-events: none; }
+.architecture-edge-ink, .architecture-edge-active, .architecture-edge-broken { position: absolute; width: 0; height: 0; pointer-events: none; }
+.architecture-edge-ink { color: var(--control); }
+.architecture-edge-active { color: var(--accent); }
+.architecture-edge-broken { color: var(--danger); }
+
+.architecture-map-lane {
+  position: absolute;
+  display: block;
+  overflow: hidden;
+  padding-block-end: 6px;
+  border-block-end: 1px solid var(--line);
+  color: var(--muted);
+  font-size: .8rem;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+button.architecture-map-node:not(.icon-button) {
+  position: absolute;
+  display: grid;
+  grid-template-rows: minmax(0, auto) minmax(0, auto);
+  align-content: center;
+  justify-content: stretch;
+  gap: 5px;
+  width: 186px;
+  height: 68px;
+  overflow: hidden;
+  padding: 10px 11px;
+  border-color: var(--control);
+  text-align: start;
+}
+
+button.architecture-map-node[aria-pressed='true']:not(.icon-button) {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.architecture-map-node:focus-visible { z-index: 1; }
+.architecture-node-path {
+  overflow: hidden;
+  font: 650 .85rem/1.26 var(--mono);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.architecture-node-evidence { display: flex; align-items: baseline; gap: 6px; min-width: 0; color: var(--muted); font-size: .72rem; white-space: nowrap; }
+.architecture-node-evidence > span { overflow: hidden; min-width: 0; text-overflow: ellipsis; }
+.architecture-node-strength { flex: 0 0 auto; margin-inline-start: auto; font-size: .68rem; font-variant-numeric: tabular-nums; }
+.architecture-map-node[data-tone='danger'] .architecture-node-evidence > span { color: var(--danger); }
+.architecture-map-node[data-tone='warning'] .architecture-node-evidence > span { color: var(--warning); }
+.architecture-map-node[data-tone='ok'] .architecture-node-evidence > span { color: var(--ok); }
+
+.architecture-inspector, .architecture-results { padding: 15px; }
+.architecture-inspector { display: grid; min-width: 0; gap: 10px; }
+.architecture-inspector-url {
+  color: var(--ink);
+  font: 600 .78rem/1.45 var(--mono);
+  overflow-wrap: anywhere;
+}
+
+.architecture-inspector-title { color: var(--muted); font-size: .83rem; overflow-wrap: anywhere; }
+.architecture-facts { margin: 0; border-top: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+.architecture-facts > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  gap: 9px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: .8rem;
+}
+
+.architecture-facts dt { color: var(--muted); }
+.architecture-facts dd { margin: 0; font-weight: 660; overflow-wrap: anywhere; }
+.architecture-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 7px 12px; }
+.architecture-actions:empty { display: none; }
+.architecture-actions > :is(a, button) { font-size: .83rem; }
+.architecture-relationships { display: grid; gap: 10px; }
+.architecture-relationship { padding-block-start: 8px; border-block-start: 1px solid var(--line); }
+.architecture-relationship h4 { margin: 0; font-size: .91rem; }
+.architecture-relationship p { margin-block-start: 3px; font-size: .78rem; }
+.architecture-relationship ul { display: grid; gap: 3px; margin: 6px 0 0; padding: 0; list-style: none; }
+.architecture-relationship li { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; min-width: 0; font-size: .73rem; }
+
+.architecture-relationship button:not(.icon-button), button.architecture-result-url:not(.icon-button) {
+  max-width: 100%;
+  min-height: 32px;
+  padding: 4px 6px;
+  border-color: transparent;
+  color: var(--accent);
+  font: 600 .8rem/1.32 var(--mono);
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+.architecture-relationship button:not(.icon-button) { display: inline; }
+button.architecture-result-url[aria-pressed='true']:not(.icon-button) { background: var(--accent-soft); color: var(--accent-strong); }
+.architecture-results { min-width: 0; }
+.architecture-results h3 { margin-block-end: 9px; }
+.architecture-results .table-scroll { margin-block-start: 7px; border: 1px solid var(--line); border-radius: 7px; }
+.architecture-results th { min-width: 92px; }
+.architecture-results th:first-child { width: 47%; min-width: 170px; }
+.architecture-results td { padding: 5px 10px; font-size: .82rem; }
+.architecture-results nav { margin-block-start: 10px; }
+
+@media (max-width: 1060px) {
+  .architecture-workspace { grid-template-columns: minmax(0, 1fr); }
+}
+
+@media (max-width: 580px) {
+  .architecture-overview, .architecture-controls, .architecture-filter-fields { grid-template-columns: minmax(0, 1fr); }
+  .architecture-controls { align-items: start; }
+  .architecture-overview > button:not(.icon-button) { min-height: 60px; padding: 8px 13px; }
+  .architecture-overview > button + button:not(.icon-button) { border-inline-start: 0; border-block-start: 1px solid var(--line); }
+  .architecture-map-viewport { height: clamp(260px, var(--architecture-map-content-height, 400px), min(58vh, 440px)); }
+  .architecture-results, .architecture-inspector { padding: 12px; }
+}

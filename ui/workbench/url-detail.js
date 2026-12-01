@@ -1,4 +1,4 @@
-import { el, icon, safeAddress, table } from './core.js';
+import { el, icon, safeAddress, siteArchitectureHref, table } from './core.js';
 import { fixValidationAction } from './validation.js';
 
 const counts = new Intl.NumberFormat();
@@ -339,6 +339,9 @@ export function renderUrlDetail(host, payload, options = {}) {
   const sourceHref = documentSource && options.urlHref?.(documentSource);
   const header = el('header', { class: 'url-detail-header' }, title,
     el('div', { class: 'url-detail-meta' }, renderStatus?.(row), renderIndexability?.(row),
+      options.context?.architectureAvailable && el('a', {
+        class: 'url-detail-inspect', href: siteArchitectureHref({ url: row.url }),
+      }, 'View in Site Architecture'),
       open && el('a', { class: 'url-detail-inspect', href: open, target: '_blank', rel: 'noopener noreferrer' }, 'Open URL')));
   const notices = [
     row.orphanCandidate && el('p', { class: 'investigation-notice' },

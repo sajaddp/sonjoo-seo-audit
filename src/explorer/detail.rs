@@ -64,7 +64,7 @@ impl Sample {
 
 // Evidence URLs are not used to look up inventory rows. Keep query credentials
 // and fragments out of new evidence while the existing inventory keeps its identity.
-fn evidence_url(mut url: Url) -> Option<(String, bool)> {
+pub(super) fn evidence_url(mut url: Url) -> Option<(String, bool)> {
     if !matches!(url.scheme(), "http" | "https")
         || !url.username().is_empty()
         || url.password().is_some()

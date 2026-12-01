@@ -54,6 +54,7 @@ class FixtureServer(ThreadingHTTPServer):
     def __init__(self, address, discovery=False):
         self.llms_requests = 0
         self.detail_requests = 0
+        self.architecture_requests = 0
         self.validation_phase = 'original'
         self.validation_requests = {}
         self.request_lock = Lock()
@@ -146,6 +147,45 @@ def inventory_response(path, origin):
         )
     status = 404 if path == f'{root}/unavailable' else 200
     body = f'<!doctype html><html lang="en"><head>{head}</head><body><main><h1>{heading}</h1><p>{COPY}</p>{links}</main></body></html>'
+    return status, {}, body
+
+
+def architecture_response(path, origin):
+    titles = {
+        '/architecture-home': 'Architecture entry',
+        '/architecture-guides/start': 'Guides overview',
+        '/architecture-guides/topic': 'Topic guide',
+        '/architecture-guides/deep': 'Deep reference',
+        '/architecture-guides/lost': 'Unlinked guide',
+        '/architecture-shop/catalog': 'Product catalog',
+        '/architecture-shop/preview': 'Private preview',
+        '/architecture-missing/expired': 'Expired resource',
+        '/architecture-guides/queued': 'Unfetched guide',
+    }
+    if path == '/architecture-shop/redirect':
+        return 301, {'Location': '/architecture-shop/catalog'}, 'Moved'
+    if path not in titles:
+        return 404, {}, 'Unknown fixture URL'
+    destinations = {
+        '/architecture-home': [('/architecture-guides/start', False), ('/architecture-shop/catalog', False),
+                               ('/architecture-shop/preview', False), ('/architecture-guides/queued', True)],
+        '/architecture-guides/start': [('/architecture-guides/topic', False), ('/architecture-missing/expired', False)],
+        '/architecture-guides/topic': [('/architecture-guides/deep', False), ('/architecture-guides/start', False)],
+        '/architecture-guides/deep': [('/architecture-guides/start', False)],
+        '/architecture-shop/catalog': [('/architecture-guides/topic', False), ('/architecture-guides/topic', True),
+                                       ('/architecture-shop/redirect', False)],
+    }
+    nofollow_attribute = ' rel="nofollow"'
+    anchors = ''.join(
+        f'<a href="{target}"{nofollow_attribute if nofollow else ""}>{titles.get(target, "Catalog redirect")}</a>'
+        for target, nofollow in destinations.get(path, [])
+    )
+    directives = '<meta name="robots" content="noindex, follow">' if path.endswith('/preview') else ''
+    title = titles[path]
+    status = 410 if path.endswith('/expired') else 200
+    body = (f'<!doctype html><html lang="en"><head><title>{title}</title>{directives}'
+            f'<link rel="canonical" href="{origin}{path}"></head><body><main>'
+            f'<h1>{title}</h1><p>{COPY}</p>{anchors}</main></body></html>')
     return status, {}, body
 
 
@@ -264,6 +304,14 @@ class Handler(BaseHTTPRequestHandler):
             content_type = 'text/plain'
             with self.server.request_lock:
                 body = str(self.server.detail_requests)
+        elif path == '/_fixture/architecture-requests':
+            content_type = 'text/plain'
+            with self.server.request_lock:
+                body = str(self.server.architecture_requests)
+        elif path.startswith('/architecture-'):
+            with self.server.request_lock:
+                self.server.architecture_requests += 1
+            status, extra, body = architecture_response(path, f'http://127.0.0.1:{self.server.server_port}')
         elif path == '/_fixture/fix-validation/requests':
             content_type = 'application/json'
             with self.server.request_lock:

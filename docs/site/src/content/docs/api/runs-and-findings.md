@@ -30,6 +30,14 @@ Use `q` for a case-insensitive substring search across URL, title, meta descript
 
 For example, `?q=products&statusClass=2xx&titleState=missing&sort=url&order=asc&limit=50&offset=0` finds successful product URLs whose titles were checked and missing. `sort` uses a row field and `order` accepts `asc` or `desc`. Unavailable sort values come last, with the URL breaking ties. `limit` defaults to 25 and accepts up to 200 rows per request. Use `export=inventory` with the same search, filters, and sort to download the whole matching set as CSV.
 
+## Explore site architecture
+
+Use `GET /api/audits/:id/crawl?view=architecture` for a saved crawl or `GET /api/runs/:runId/crawl?view=architecture` for a retained one. The response provides scope and coverage, structural counts, folder and depth groups, and a bounded set of URL nodes and recorded directed edges.
+
+Use `q`, `group`, `depth`, `statusClass`, `indexability` and `issue` to narrow the inventory. The `issue` values are `broken`, `orphan`, `unmeasured`, `deep` and `weak`. `deep` selects recorded depths of four or greater. `weak` uses the audit’s recorded lowest indexable link scores. Use `limit` and `offset` to page through matches. The default node limit is 36 and the maximum is 80. Pass `focus` with an exact inventory URL to get its recorded neighborhood, which can include URLs outside the current filters. Edge counts and coverage are reported separately from the visible nodes.
+
+An edge’s `broken` field uses a recorded page response or a recorded check of that specific link. `brokenLinkStatus`, when present, reports the latter separately. A broken link can point to a destination whose page measurements are still unavailable.
+
 ## Inspect one URL
 
 Add `url=<encoded inventory URL>&view=detail` to a saved or retained crawl route to read the inventory row together with captured evidence, page findings, and internal link views. Findings are associated with the exact URL recorded in the audit. Evidence sections identify readings that were measured, unavailable, or left unmeasured. The explorer uses stored observations and never starts a crawl or browser capture.

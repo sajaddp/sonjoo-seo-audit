@@ -1,0 +1,420 @@
+import { el } from './core.js';
+
+const width = 186;
+const height = 68;
+const spacing = 86;
+const column = 226;
+const rowsPerColumn = 8;
+const margin = 22;
+const header = 52;
+const minZoom = .16;
+const maxZoom = 1.65;
+const indexabilityIssues = {
+  noindex: 'Noindex', 'canonical-elsewhere': 'Canonical elsewhere', 'robots-blocked': 'Robots blocked',
+  redirect: 'Redirect', 'redirect-loop': 'Redirect loop', 'non-html': 'Non-HTML',
+};
+const scoreNumber = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
+
+const clamp = (number, low, high) => Math.min(high, Math.max(low, number));
+const percentage = (scale) => `${Math.round(scale * 100)}%`;
+
+function depthLabel(depth) {
+  if (depth === 0) return 'Depth 0 · Starting URLs';
+  return Number.isInteger(depth) ? `Depth ${depth}` : 'Depth unknown';
+}
+
+function pathLabel(url) {
+  try {
+    const address = new URL(url);
+    const segments = address.pathname.split('/').filter(Boolean);
+    const path = segments.length > 1 && address.pathname.length > 24 ? `…/${segments.at(-1)}` : address.pathname;
+    return path + address.search + address.hash;
+  } catch {
+    return url;
+  }
+}
+
+function nodeEvidence(node) {
+  const { status, finalStatus, indexability, measurement, orphanCandidate, brokenOutlinkCount, inlinkCount } = node;
+  const code = Number.isInteger(status) ? status : finalStatus;
+  const result = Number.isInteger(finalStatus) ? finalStatus : code;
+  const http = Number.isInteger(code)
+    ? `HTTP ${code}${result !== code ? ` → ${result}` : ''}` : '';
+  if (Number.isInteger(result) && result >= 400) return { text: http, tone: 'danger' };
+  if (Number.isInteger(node.brokenLinkStatus)) return { text: `Link check ${node.brokenLinkStatus}`, tone: 'danger' };
+  if (orphanCandidate) return { text: 'Orphan candidate', tone: 'warning' };
+  if (brokenOutlinkCount > 0) return { text: 'Links to errors', tone: 'warning' };
+  if (measurement && measurement !== 'measured') return { text: 'Unmeasured', tone: 'muted' };
+  if (indexability === 'indexable') return { text: `${http ? `${http} · ` : ''}Indexable`, tone: 'ok' };
+  const issue = Object.hasOwn(indexabilityIssues, indexability) ? indexabilityIssues[indexability] : null;
+  if (issue) return { text: `${http ? `${http} · ` : ''}${issue}`, tone: 'warning' };
+  if (Number.isInteger(inlinkCount)) return { text: `${http ? `${http} · ` : ''}${inlinkCount} inlinks`, tone: 'muted' };
+  return { text: http || 'No measurement', tone: 'muted' };
+}
+
+function addLane(layout, label, nodes, start, options = {}) {
+  const columns = Math.max(1, Math.ceil(nodes.length / rowsPerColumn));
+  const { alignEnd = false, offset = 0 } = options;
+  if (!nodes.length) return 0;
+  layout.lanes.push({ x: start, y: offset + 15, width: columns * column - (column - width), label });
+  for (const [index, node] of nodes.entries()) {
+    const unaligned = Math.floor(index / rowsPerColumn);
+    const laneColumn = alignEnd ? columns - 1 - unaligned : unaligned;
+    layout.points.set(node.url, { x: start + laneColumn * column, y: offset + header + (index % rowsPerColumn) * spacing });
+  }
+  return columns * column;
+}
+
+// Position recorded URLs. In hierarchy mode, only measured crawl depth determines columns.
+export function architectureLayout(mode, nodes, edges, focusUrl) {
+  const layout = { points: new Map(), lanes: [] };
+  if (mode === 'network' && nodes.some((node) => node.url === focusUrl)) {
+    const incoming = new Set();
+    const outgoing = new Set();
+    for (const edge of edges) {
+      if (edge.targetUrl === focusUrl) incoming.add(edge.sourceUrl);
+      if (edge.sourceUrl === focusUrl) outgoing.add(edge.targetUrl);
+    }
+    const left = [];
+    const reciprocal = [];
+    const right = [];
+    const other = [];
+    for (const node of nodes) {
+      if (node.url === focusUrl) continue;
+      if (incoming.has(node.url) && outgoing.has(node.url)) reciprocal.push(node);
+      else if (incoming.has(node.url)) left.push(node);
+      else if (outgoing.has(node.url)) right.push(node);
+      else other.push(node);
+    }
+    const leftWidth = addLane(layout, 'Links to the selected URL', left, margin, { alignEnd: true });
+    const bothWidth = addLane(layout, 'Links in both directions', reciprocal, margin + leftWidth, { alignEnd: true });
+    const x = margin + Math.max(column, leftWidth + bothWidth);
+    const rows = Math.min(rowsPerColumn, Math.max(left.length, reciprocal.length, right.length));
+    const y = header + Math.max(1, Math.floor((rows - 1) / 2)) * spacing;
+    layout.lanes.push({ x, y: y - 34, width, label: 'Selected URL' });
+    layout.points.set(focusUrl, { x, y });
+    addLane(layout, 'Links from the selected URL', right, x + column);
+    addLane(layout, 'Other matching URLs', other, margin, { offset: header + Math.max(2, rows) * spacing });
+  } else {
+    const groups = new Map();
+    for (const node of nodes) {
+      const depth = Number.isInteger(node.depth) ? node.depth : Infinity;
+      if (!groups.has(depth)) groups.set(depth, []);
+      groups.get(depth).push(node);
+    }
+    let start = margin;
+    for (const depth of [...groups.keys()].sort((first, second) => first - second)) {
+      start += addLane(layout, depthLabel(depth), groups.get(depth), start);
+    }
+  }
+  const last = [...layout.points.values()];
+  layout.width = Math.max(width + margin * 2, ...last.map(({ x }) => x + width + margin));
+  layout.height = Math.max(188, ...last.map(({ y }) => y + height + margin));
+  return layout;
+}
+
+function drawEdge(context, source, target, type, color, selected, reciprocated) {
+  const yHalf = height / 2;
+  const shift = reciprocated ? 10 : 0;
+  const forward = target.x >= source.x;
+  const same = target.x === source.x;
+  const start = { x: source.x + (forward ? width : 0), y: source.y + yHalf + shift };
+  const end = { x: target.x + (same || !forward ? width : 0), y: target.y + yHalf - shift };
+  const bend = clamp(Math.abs(end.x - start.x) * .42, 17, 146);
+  const from = { x: start.x + (forward ? bend : -bend), y: start.y };
+  const to = { x: end.x + (same || !forward ? bend : -bend), y: end.y };
+  if (source === target) {
+    start.y -= 16;
+    end.y += 16;
+    from.y -= 29;
+    to.y += 29;
+  }
+  context.strokeStyle = context.fillStyle = color;
+  context.lineWidth = (selected ? 1.75 : 1.1) + Math.min(.95, Math.log2(Math.max(1, type.followed ?? 0)) * .2);
+  context.setLineDash(type.followed ? [] : [4, 4]);
+  context.beginPath();
+  context.moveTo(start.x, start.y);
+  context.bezierCurveTo(from.x, from.y, to.x, to.y, end.x, end.y);
+  context.stroke();
+  const angle = Math.atan2(end.y - to.y, end.x - to.x);
+  const arrow = selected ? 7 : 6;
+  context.beginPath();
+  context.moveTo(end.x, end.y);
+  context.lineTo(end.x - arrow * Math.cos(angle - .51), end.y - arrow * Math.sin(angle - .51));
+  context.lineTo(end.x - arrow * Math.cos(angle + .51), end.y - arrow * Math.sin(angle + .51));
+  context.fill();
+}
+
+export function createArchitectureGraph({ onSelect }) {
+  const canvas = el('canvas', { class: 'architecture-edges', 'aria-hidden': 'true' });
+  const edgeSample = el('span', { class: 'architecture-edge-ink', 'aria-hidden': 'true' });
+  const activeSample = el('span', { class: 'architecture-edge-active', 'aria-hidden': 'true' });
+  const brokenSample = el('span', { class: 'architecture-edge-broken', 'aria-hidden': 'true' });
+  const layer = el('div', { class: 'architecture-map-layer' });
+  const world = el('div', { class: 'architecture-map-world' }, layer);
+  const viewport = el('div', { class: 'architecture-map-viewport', role: 'region', 'aria-label': 'Site architecture map',
+    'aria-describedby': 'architecture-map-help', tabindex: 0 }, world);
+  const frame = el('div', { class: 'architecture-map-frame' }, canvas, edgeSample, activeSample, brokenSample, viewport);
+  const zoomIn = el('button', { type: 'button', 'aria-label': 'Zoom in' }, '+');
+  const zoomOut = el('button', { type: 'button', 'aria-label': 'Zoom out' }, '−');
+  const fit = el('button', { type: 'button', 'aria-label': 'Fit map to view' }, 'Fit');
+  const size = el('output', { class: 'architecture-map-scale', 'aria-label': 'Map zoom', 'aria-live': 'off' }, '100%');
+  const element = el('div', { class: 'architecture-map panel' },
+    el('div', { class: 'architecture-map-toolbar' },
+      el('div', { class: 'architecture-map-legend', role: 'group', 'aria-label': 'Link legend' },
+        el('span', { class: 'architecture-link-marker' }, 'Followed link'),
+        el('span', { class: 'architecture-link-marker is-dashed' }, 'Nofollow only'),
+        el('span', { class: 'architecture-link-marker is-broken' }, 'Broken destination')),
+      el('div', { class: 'architecture-map-zoom', role: 'group', 'aria-label': 'Map zoom controls' }, zoomOut, size, zoomIn, fit)),
+    el('p', { class: 'sr-only', id: 'architecture-map-help' }, 'Arrows point to link destinations. Use arrow keys from a URL to move focus and Enter to inspect it.'),
+    frame);
+
+  const context = canvas.getContext('2d');
+  let graph = architectureLayout('hierarchy', [], [], null);
+  let connections = [];
+  let route = 'hierarchy';
+  let anchor = null;
+  let selection = null;
+  let tabStop = null;
+  let scale = 1;
+  let pending = null;
+  let drag = null;
+  let nodeButtons = new Map();
+
+  function paint() {
+    pending = null;
+    const { clientWidth, clientHeight, scrollLeft, scrollTop } = viewport;
+    if (!context || !clientWidth || !clientHeight) return;
+    const ratio = Math.min(2, window.devicePixelRatio || 1);
+    const rasterWidth = Math.round(clientWidth * ratio);
+    const rasterHeight = Math.round(clientHeight * ratio);
+    if (canvas.width !== rasterWidth || canvas.height !== rasterHeight) {
+      canvas.width = rasterWidth;
+      canvas.height = rasterHeight;
+      canvas.style.width = `${clientWidth}px`;
+      canvas.style.height = `${clientHeight}px`;
+    }
+    context.setTransform(ratio, 0, 0, ratio, 0, 0);
+    context.clearRect(0, 0, clientWidth, clientHeight);
+    context.translate(-scrollLeft, -scrollTop);
+    context.scale(scale, scale);
+    const ordinary = getComputedStyle(edgeSample).color;
+    const selected = getComputedStyle(activeSample).color;
+    const broken = getComputedStyle(brokenSample).color;
+    for (const entry of connections) {
+      if (entry.source.x * scale + width * scale + 170 * scale < scrollLeft
+        && entry.target.x * scale + width * scale + 170 * scale < scrollLeft) continue;
+      if (entry.source.x * scale - 170 * scale > scrollLeft + clientWidth
+        && entry.target.x * scale - 170 * scale > scrollLeft + clientWidth) continue;
+      if (Math.max(entry.source.y, entry.target.y) * scale + (height + 32) * scale < scrollTop
+        || (Math.min(entry.source.y, entry.target.y) - 32) * scale > scrollTop + clientHeight) continue;
+      const active = entry.edge.sourceUrl === selection || entry.edge.targetUrl === selection;
+      const color = entry.broken ? broken : active ? selected : ordinary;
+      drawEdge(context, entry.source, entry.target, entry.edge, color, active, entry.reciprocated);
+    }
+  }
+
+  function queuePaint() {
+    if (pending === null) pending = window.requestAnimationFrame(paint);
+  }
+
+  const fitScale = () => Math.min(1, viewport.clientWidth / graph.width, viewport.clientHeight / graph.height);
+  const zoomFloor = () => Math.min(minZoom, fitScale() || minZoom);
+
+  function setWorldSize() {
+    // Clip the transformed layer to the scaled scrollable area at lower zoom levels.
+    world.style.width = `${Math.ceil(graph.width * scale)}px`;
+    world.style.height = `${Math.ceil(graph.height * scale)}px`;
+    viewport.style.setProperty('--architecture-map-content-height', world.style.height);
+    layer.style.width = `${graph.width}px`;
+    layer.style.height = `${graph.height}px`;
+    layer.style.transform = `scale(${scale})`;
+    size.value = percentage(scale);
+    zoomIn.disabled = scale >= maxZoom;
+    zoomOut.disabled = scale <= zoomFloor();
+    queuePaint();
+  }
+
+  function setZoom(next, x = viewport.clientWidth / 2, y = viewport.clientHeight / 2) {
+    const original = scale;
+    const pointX = (viewport.scrollLeft + x) / original;
+    const pointY = (viewport.scrollTop + y) / original;
+    scale = clamp(next, zoomFloor(), maxZoom);
+    setWorldSize();
+    viewport.scrollLeft = pointX * scale - x;
+    viewport.scrollTop = pointY * scale - y;
+  }
+
+  function reveal(url, center = false) {
+    const point = graph.points.get(url);
+    if (!point) return;
+    const x = point.x * scale;
+    const y = point.y * scale;
+    if (center) {
+      viewport.scrollLeft = x + width * scale / 2 - viewport.clientWidth / 2;
+      viewport.scrollTop = y + height * scale / 2 - viewport.clientHeight / 2;
+    } else {
+      if (x < viewport.scrollLeft + 6) viewport.scrollLeft = x - 6;
+      if (y < viewport.scrollTop + 6) viewport.scrollTop = y - 6;
+      if (x + width * scale > viewport.scrollLeft + viewport.clientWidth - 6) {
+        viewport.scrollLeft = x + width * scale - viewport.clientWidth + 6;
+      }
+      if (y + height * scale > viewport.scrollTop + viewport.clientHeight - 6) {
+        viewport.scrollTop = y + height * scale - viewport.clientHeight + 6;
+      }
+    }
+    queuePaint();
+  }
+
+  function focusNode(url) {
+    const button = nodeButtons.get(url);
+    if (!button) return;
+    tabStop = url;
+    for (const [candidate, item] of nodeButtons) item.tabIndex = candidate === tabStop ? 0 : -1;
+    button.focus({ preventScroll: true });
+    reveal(url);
+  }
+
+  function select(url, { focus = false } = {}) {
+    selection = url;
+    if (nodeButtons.has(url)) tabStop = url;
+    for (const [candidate, button] of nodeButtons) {
+      button.setAttribute('aria-pressed', String(candidate === selection));
+      button.tabIndex = candidate === tabStop ? 0 : -1;
+    }
+    if (focus) focusNode(url);
+    queuePaint();
+  }
+
+  function update({ mode, nodes, edges, focusUrl, selectedUrl }) {
+    const oldFocus = layer.contains(document.activeElement) ? document.activeElement.dataset.architectureUrl : null;
+    const recenter = mode !== route || (mode === 'network' && focusUrl !== anchor);
+    nodeButtons = new Map();
+    route = mode;
+    anchor = focusUrl;
+    graph = architectureLayout(mode, nodes, edges, focusUrl);
+    element.hidden = nodes.length === 0;
+    const edgeKeys = new Set(edges.map((edge) => JSON.stringify([edge.sourceUrl, edge.targetUrl])));
+    connections = [];
+    for (const edge of edges) {
+      const source = graph.points.get(edge.sourceUrl);
+      const target = graph.points.get(edge.targetUrl);
+      if (source && target) {
+        const reciprocated = source !== target && edgeKeys.has(JSON.stringify([edge.targetUrl, edge.sourceUrl]));
+        connections.push({ edge, source, target, reciprocated, broken: edge.broken === true });
+      }
+    }
+
+    const lanes = graph.lanes.map(({ x, y, width: laneWidth, label }) => {
+      const heading = el('span', { class: 'architecture-map-lane', 'aria-hidden': 'true' }, label);
+      heading.style.left = `${x}px`;
+      heading.style.top = `${y}px`;
+      heading.style.width = `${laneWidth}px`;
+      return heading;
+    });
+    const buttons = nodes.map((node) => {
+      const { x, y } = graph.points.get(node.url);
+      const evidence = nodeEvidence(node);
+      const displayed = node.displayUrl || node.url;
+      const label = pathLabel(displayed);
+      const score = Number.isFinite(node.linkScore) ? `${scoreNumber.format(node.linkScore)}/100` : null;
+      const description = `Inspect ${displayed}, ${evidence.text}, ${depthLabel(node.depth)}${score ? `, internal link score ${score}` : ''}`;
+      const button = el('button', { type: 'button', class: 'architecture-map-node', 'aria-description': description,
+        title: displayed, dataset: { architectureUrl: node.url, tone: evidence.tone } },
+      el('span', { class: 'architecture-node-path' }, label),
+      el('span', { class: 'architecture-node-evidence' }, el('span', { title: evidence.text },
+        evidence.text.includes(' · ') ? evidence.text.replace(/^HTTP /, '') : evidence.text),
+        score && el('small', { class: 'architecture-node-strength', title: `Internal link score ${score}` }, score)));
+      button.style.left = `${x}px`;
+      button.style.top = `${y}px`;
+      button.addEventListener('click', () => {
+        select(node.url);
+        onSelect(node.url);
+      });
+      nodeButtons.set(node.url, button);
+      return button;
+    });
+    layer.replaceChildren(...lanes, ...buttons);
+    if (!nodeButtons.has(tabStop) || recenter) tabStop = nodeButtons.has(focusUrl) ? focusUrl : nodes[0]?.url;
+    select(selectedUrl);
+    setWorldSize();
+    if (recenter && mode === 'network') reveal(focusUrl, true);
+    else if (recenter) viewport.scrollTo(0, 0);
+    if (oldFocus) focusNode(nodeButtons.has(oldFocus) ? oldFocus : tabStop);
+  }
+
+  function nearest(url, key) {
+    const origin = graph.points.get(url);
+    let distance = Infinity;
+    let neighbour = null;
+    const horizontal = key === 'ArrowRight' || key === 'ArrowLeft';
+    const direction = key === 'ArrowRight' || key === 'ArrowDown' ? 1 : -1;
+    for (const [candidate, point] of graph.points) {
+      const dx = point.x - origin.x;
+      const dy = point.y - origin.y;
+      const delta = (horizontal ? dx : dy) * direction;
+      if (delta <= 0) continue;
+      const next = delta + 2.8 * Math.abs(horizontal ? dy : dx);
+      if (next < distance) {
+        distance = next;
+        neighbour = candidate;
+      }
+    }
+    return neighbour;
+  }
+
+  zoomIn.addEventListener('click', () => setZoom(scale * 1.25));
+  zoomOut.addEventListener('click', () => setZoom(scale / 1.25));
+  fit.addEventListener('click', () => {
+    setZoom(fitScale(), 0, 0);
+    viewport.scrollTo(0, 0);
+  });
+  viewport.addEventListener('scroll', queuePaint, { passive: true });
+  viewport.addEventListener('wheel', (event) => {
+    if (!event.ctrlKey && !event.metaKey) return;
+    event.preventDefault();
+    const { left, top } = viewport.getBoundingClientRect();
+    setZoom(scale * (event.deltaY < 0 ? 1.12 : 1 / 1.12), event.clientX - left, event.clientY - top);
+  }, { passive: false });
+
+  viewport.addEventListener('pointerdown', (event) => {
+    if (event.pointerType !== 'mouse' || event.button !== 0 || event.target.closest('button')) return;
+    if (event.target === viewport && (event.offsetX >= viewport.clientWidth || event.offsetY >= viewport.clientHeight)) return;
+    viewport.setPointerCapture(event.pointerId);
+    drag = { id: event.pointerId, x: event.clientX, y: event.clientY, left: viewport.scrollLeft, top: viewport.scrollTop };
+    viewport.classList.add('is-panning');
+  });
+  viewport.addEventListener('pointermove', (event) => {
+    if (drag?.id !== event.pointerId) return;
+    viewport.scrollLeft = drag.left - (event.clientX - drag.x);
+    viewport.scrollTop = drag.top - (event.clientY - drag.y);
+  });
+  viewport.addEventListener('lostpointercapture', () => {
+    drag = null;
+    viewport.classList.remove('is-panning');
+  });
+  viewport.addEventListener('keydown', (event) => {
+    const key = event.key;
+    const url = event.target.dataset.architectureUrl;
+    if (event.altKey || event.ctrlKey || event.metaKey || !url || !key.startsWith('Arrow')) return;
+    const next = nearest(url, key);
+    if (next) {
+      event.preventDefault();
+      focusNode(next);
+    }
+  });
+  const resize = new ResizeObserver(queuePaint);
+  resize.observe(viewport);
+  const theme = new MutationObserver(queuePaint);
+  theme.observe(document.documentElement, { attributeFilter: ['data-theme'] });
+  const systemTheme = window.matchMedia('(prefers-color-scheme: dark)');
+  systemTheme.addEventListener('change', queuePaint);
+  function destroy() {
+    resize.disconnect();
+    theme.disconnect();
+    systemTheme.removeEventListener('change', queuePaint);
+    if (pending !== null) window.cancelAnimationFrame(pending);
+  }
+
+  return { element, update, select, destroy };
+}

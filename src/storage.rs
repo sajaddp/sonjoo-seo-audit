@@ -1,5 +1,6 @@
 //! Persistence for audit measurements, history and comparisons.
 use crate::engine::{self, registry};
+use crate::explorer::architecture::Architecture;
 use crate::reports::professional::{ExportInventory, ExportReport};
 use crate::reports::url_detail::{self, Findings, Inventory, Request, Section};
 use anyhow::{anyhow, ensure, Result};
@@ -469,6 +470,70 @@ impl Store {
         listing
             .map(|listing| Ok(serde_json::from_str(&listing)?))
             .transpose()
+    }
+
+    pub(crate) fn has_native_audit(&self, id: &str) -> Result<bool> {
+        Ok(self.connection()?.query_row(
+            "SELECT EXISTS(SELECT 1 FROM native_audits WHERE audit_id=?1)",
+            [id],
+            |row| row.get(0),
+        )?)
+    }
+
+    pub(crate) fn crawl_architecture(&self, id: &str) -> Result<Option<Architecture>> {
+        let connection = self.connection()?;
+        let mut statement = connection.prepare(
+            "SELECT n.result, p.rowid,
+                CASE WHEN json_extract(a.extras_json,'$._rulePageRows') = 1
+                     AND json_extract(n.result, '$.coverage.detail') IS NOT 'aggregated'
+                     THEN a.id END
+             FROM native_audits n LEFT JOIN native_audit_payloads p USING(audit_id)
+             LEFT JOIN audits a USING(audit_id) WHERE n.audit_id=?1",
+        )?;
+        let mut rows = statement.query([id])?;
+        let Some(row) = rows.next()? else {
+            return Ok(None);
+        };
+        let indexed = row.get::<_, Option<i64>>(2)?;
+        let raw = row.get_ref(0)?.as_str()?;
+        let graph = if indexed.is_some() {
+            Architecture::from_indexed_json(raw)?
+        } else {
+            Architecture::from_json(raw)?
+        };
+        let Some(mut graph) = graph else {
+            return Ok(None);
+        };
+        if let Some(id) = indexed {
+            let mut query = connection.prepare(
+                "SELECT page_url, details_json FROM audit_results
+                 WHERE audit_id=?1 AND rule_id='links-broken-internal' AND status='fail'
+                   AND COALESCE(advisory, 0)=0 AND details_json IS NOT NULL",
+            )?;
+            let mut findings = query.query([id])?;
+            while let Some(row) = findings.next()? {
+                graph
+                    .apply_indexed_link_row(row.get_ref(0)?.as_str()?, row.get_ref(1)?.as_str()?)?;
+            }
+        }
+        // Large reports retain the inventory in queryable JSON. Earlier
+        // versions did not include scores there, but kept them in the payload.
+        if !graph.scores_recorded() || indexed.is_none() {
+            if let Some(payload) = row.get::<_, Option<i64>>(1)? {
+                let blob = connection.blob_open(
+                    MAIN_DB,
+                    "native_audit_payloads",
+                    "result",
+                    payload,
+                    true,
+                )?;
+                graph.apply_archived_metadata(
+                    BufReader::new(GzDecoder::new(blob)),
+                    indexed.is_none(),
+                )?;
+            }
+        }
+        Ok(Some(graph))
     }
 
     pub(crate) fn crawl_url_detail(
@@ -1417,6 +1482,7 @@ impl AuditSource<'_> {
 struct NativeSummary<'a> {
     run: &'a Value,
     completion_state: &'a Value,
+    crawled_pages: &'a Value,
     coverage: &'a Value,
     page: Value,
     extras: NativeSummaryExtras<'a>,
@@ -1427,6 +1493,8 @@ struct NativeSummary<'a> {
 struct NativeSummaryExtras<'a> {
     #[serde(serialize_with = "serialize_crawl_index_summary")]
     crawl_index: &'a Value,
+    link_scores: &'a Value,
+    link_score_summary: &'a Value,
 }
 
 fn serialize_crawl_index_summary<S: Serializer>(
@@ -1510,10 +1578,13 @@ fn insert_saved_audit(
             let raw = serde_json::to_string(&NativeSummary {
                 run: &result["run"],
                 completion_state: &result["completionState"],
+                crawled_pages: &result["crawledPages"],
                 coverage: &result["coverage"],
                 page: json!({"responseStatus":result["page"]["responseStatus"], "documentUrl":result["page"]["documentUrl"]}),
                 extras: NativeSummaryExtras {
                     crawl_index: &result["extras"]["crawlIndex"],
+                    link_scores: &result["extras"]["linkScores"],
+                    link_score_summary: &result["extras"]["linkScoreSummary"],
                 },
             })?;
             (raw, Some(encoder.finish()?.into_inner()?))

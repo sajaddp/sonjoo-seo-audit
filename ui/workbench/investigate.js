@@ -1,4 +1,4 @@
-import { api, el, formatDate, icon, reportHref, safeAddress, table, urlDetailHref, urlDetailRoute } from './core.js';
+import { api, el, formatDate, icon, reportHref, safeAddress, siteArchitectureHref, table, urlDetailHref, urlDetailRoute } from './core.js';
 import { createInventoryTable } from './inventory.js';
 
 const indexabilityNames = {
@@ -286,7 +286,9 @@ export function renderInventory(host, context) {
   const evidence = el('div', { class: 'panel investigation-inspector-content' });
   const inspector = el('div', { id: 'crawl-url-view', class: 'investigation-inspector', hidden: true }, back, evidence);
   const comparison = !context.retained && createComparison(context, true);
-  roster.append(heading('Crawl Explorer'), tablePanel, dimensions, discoveryCoverage);
+  const crawlHeading = heading('Crawl Explorer');
+  if (context.architectureAvailable) crawlHeading.append(el('a', { class: 'button', href: siteArchitectureHref() }, 'Open Site Architecture'));
+  roster.append(crawlHeading, tablePanel, dimensions, discoveryCoverage);
   if (comparison) {
     comparison.root.addEventListener('toggle', () => {
       if (comparison.root.open) comparison.start();
@@ -557,7 +559,8 @@ export function renderInventory(host, context) {
       }
       back.href = from ? '#' + from : '#crawl-explorer';
       back.querySelector('span').textContent = from?.startsWith('fix-') ? 'Back to Fix queue'
-        : from ? 'Back to findings' : 'Back to URL list';
+        : (from === 'site-architecture' || from?.startsWith('site-architecture?'))
+          ? 'Back to Site Architecture' : from ? 'Back to findings' : 'Back to URL list';
       if (url === selectedUrl && (renderedTitle || evidence.hasAttribute('aria-busy'))) {
         if (focus) focusItem(renderedTitle ?? byIdIn(evidence, 'crawl-url-title'));
       } else {

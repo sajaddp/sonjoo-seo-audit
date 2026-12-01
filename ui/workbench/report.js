@@ -1,4 +1,4 @@
-import { api, el, emptyState, formatDate, getInfo, pageHeader, reportHref, safeAddress, urlDetailHref, urlDetailRoute } from './core.js';
+import { api, el, emptyState, formatDate, getInfo, pageHeader, reportHref, safeAddress, siteArchitectureHref, urlDetailHref, urlDetailRoute } from './core.js';
 import { fixValidationAction, renderFixValidation } from './validation.js';
 
 const statusLabels = {
@@ -26,6 +26,11 @@ const button = (text, action, className = 'button') =>
 const ruleStatus = (row) => row.advisory && row.status !== 'not-measured' ? 'advisory' : row.status;
 const findingHash = (id) => '#finding-' + encodeURIComponent(id);
 const fixHash = (id) => '#fix-' + encodeURIComponent(id);
+const architectureIssues = {
+  'links-broken-internal': 'broken',
+  'crawl-sitemap-orphan-urls': 'orphan',
+  'links-depth': 'deep',
+};
 
 function statusChip(status) {
   return el('span', { class: 'report-chip', 'data-tone': status }, statusLabels[status] ?? status ?? '—');
@@ -610,6 +615,12 @@ function issueDetails(context, entry, fix, fixQueue) {
     el('div', { class: 'row report-issue-meta' }, statusChip(entry.status),
       el('span', { class: 'muted' }, entry.categoryName), el('code', {}, entry.id)));
   const { row } = entry;
+  const architectureIssue = architectureIssues[entry.id];
+  let architectureFilter = architectureIssue ? { issue: architectureIssue } : null;
+  if (entry.id === 'links-orphan-pages') {
+    if (row.details?.pageUrl) architectureFilter = { url: row.details.pageUrl };
+    else if (entry.status === 'fail') architectureFilter = { issue: 'orphan' };
+  }
   const examplePage = (row.measuredPages ?? row.totalPages) > 1 ? row.details?.pageUrl : null;
   const message = fix?.evidence ?? row.message ?? entry.metadata?.description;
   const brokenLinkFix = entry.id === 'links-broken-internal' && entry.status === 'fail'
@@ -658,6 +669,10 @@ function issueDetails(context, entry, fix, fixQueue) {
     panel.append(copyBrief(context, fix, examplePage, recommendation));
   } else {
     panel.append(el('div', { class: 'row' }, link(findingHash(entry.id), 'Link to this finding')));
+  }
+  if (context.architectureAvailable && architectureFilter && ['fail', 'warn'].includes(entry.status)) {
+    panel.append(el('div', { class: 'row' },
+      link(siteArchitectureHref(architectureFilter), 'View in Site Architecture', 'button')));
   }
   const pages = evidencePages(context, entry, fixQueue);
   if (pages.childElementCount) panel.append(pages);
@@ -871,7 +886,7 @@ function issueWorkspace(host, context, entries, fixes, fixQueue) {
 
 function decodeHash() {
   const raw = location.hash.slice(1);
-  if (raw.startsWith('crawl-url=')) return raw;
+  if (raw.startsWith('crawl-url=') || raw.startsWith('site-architecture?')) return raw;
   try {
     return decodeURIComponent(raw);
   } catch {
@@ -887,6 +902,7 @@ function reportSection(hash) {
   if (hash === 'report-findings') return ['report-findings', ''];
   if (hash.startsWith('finding-')) return ['report-findings', hash.slice(8)];
   if (['crawl-explorer', 'crawl-comparison'].includes(hash) || hash.startsWith('crawl-url=')) return ['crawl-explorer', ''];
+  if (hash === 'site-architecture' || hash.startsWith('site-architecture?')) return ['site-architecture', ''];
   if (hash === 'audit-comparison') return ['audit-comparison', ''];
   return [null, ''];
 }
@@ -918,6 +934,7 @@ export async function renderReport(main, route) {
   main.removeAttribute('aria-busy');
   const context = {
     ...payload, ...route, base,
+    architectureAvailable: payload.result.extras?.crawlIndex?.available === true,
     pdfAvailable: info?.capabilities?.browserRender === true,
     ruleMetadata: payload.ruleMetadata ?? {},
     categoryNames: new Map((info?.categories ?? []).map(({ id: categoryId, name }) => [categoryId, name])),
@@ -953,6 +970,7 @@ export async function renderReport(main, route) {
     ...fix, categoryName: categoriesByRule.get(fix.ruleId) ?? fix.categoryName,
   }));
   const fixRules = new Set(fixes.map(({ ruleId }) => ruleId));
+  context.architectureFixes = new Map(fixes.map(({ ruleId, status }) => [ruleId, status]));
   const findingRules = new Set(entries.map(({ id: ruleId }) => ruleId));
   context.ruleHref = ({ ruleId }) => fixRules.has(ruleId) ? fixHash(ruleId)
     : findingRules.has(ruleId) ? findingHash(ruleId) : null;
@@ -965,6 +983,7 @@ export async function renderReport(main, route) {
     ['fix-queue', 'Fix queue', fixes.length],
     ['report-findings', 'Findings'],
     ['crawl-explorer', 'Crawl', null, !context.result.extras?.crawlIndex?.available],
+    ['site-architecture', 'Architecture', null, !context.architectureAvailable],
     ['audit-comparison', 'Compare', null, retained],
   ];
   for (const [key, title, count, unavailable] of tabs) {
@@ -984,14 +1003,20 @@ export async function renderReport(main, route) {
 
   async function loadModule(section, key, focus) {
     const { host } = section;
-    const pending = el('p', { class: 'route-loading', role: 'status' }, key === 'crawl-explorer'
-      ? 'Loading crawl inventory…' : 'Loading comparisons…');
+    const titles = { 'crawl-explorer': 'Crawl Explorer', 'site-architecture': 'Site Architecture Explorer', 'audit-comparison': 'Compare audits' };
+    const loading = { 'crawl-explorer': 'Loading crawl inventory…', 'site-architecture': 'Loading site architecture…', 'audit-comparison': 'Loading comparisons…' };
+    const pending = el('p', { class: 'route-loading', role: 'status' }, loading[key]);
     host.replaceChildren(pending);
     host.setAttribute('aria-busy', 'true');
     try {
-      const module = await import('./investigate.js');
-      if (key === 'crawl-explorer') section.openHash = module.renderInventory(host, context);
-      else await module.renderComparison(host, context);
+      if (key === 'site-architecture') {
+        const { renderArchitecture } = await import('./architecture.js');
+        section.openHash = renderArchitecture(host, context);
+      } else {
+        const module = await import('./investigate.js');
+        if (key === 'crawl-explorer') section.openHash = module.renderInventory(host, context);
+        else await module.renderComparison(host, context);
+      }
       if (pending.isConnected) pending.remove();
       if (activeSection === key) {
         const keepFocus = focus && host.contains(document.activeElement);
@@ -999,7 +1024,7 @@ export async function renderReport(main, route) {
         if (!section.openHash?.(hash, keepFocus) && keepFocus) moveFocus(section, hash);
       }
     } catch (error) {
-      host.replaceChildren(sectionHeading(key === 'crawl-explorer' ? 'Crawl Explorer' : 'Compare audits'));
+      host.replaceChildren(sectionHeading(titles[key]));
       showError(host, error.message || 'This view could not be loaded.');
       host.append(button('Retry', () => loadModule(section, key, true)));
     } finally {
@@ -1039,6 +1064,13 @@ export async function renderReport(main, route) {
       }
       return;
     }
+    if (restoreOpener && key === 'site-architecture') {
+      target.openHash?.(hash, false);
+      urlOpener.element.focus({ preventScroll: true });
+      urlOpener.element.scrollIntoView({ block: 'center' });
+      urlOpener = undefined;
+      return;
+    }
     if (focus) moveFocus(target, hash);
   }
 
@@ -1057,7 +1089,7 @@ export async function renderReport(main, route) {
     const anchor = event.target.closest('a[href^="#"]');
     const destination = anchor && urlDetailRoute(anchor.hash);
     if (destination?.from && !event.defaultPrevented && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey
-      && ['fix-queue', 'report-findings'].includes(activeSection)) {
+      && ['fix-queue', 'report-findings', 'site-architecture'].includes(activeSection)) {
       urlOpener = { from: destination.from, element: anchor };
     }
     if (anchor?.hash === location.hash) show(decodeHash(), true);
