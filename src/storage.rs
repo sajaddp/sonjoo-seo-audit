@@ -291,6 +291,20 @@ impl Store {
         tx.commit()?;
         Ok(a > 0)
     }
+    pub(crate) fn clear(&self) -> Result<()> {
+        let mut connection = self.connection()?;
+        let transaction =
+            connection.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        transaction.execute_batch(
+            "DELETE FROM crawl_schedule_runs;
+             DELETE FROM crawl_schedules;
+             DELETE FROM audit_comparisons;
+             DELETE FROM audits;
+             DELETE FROM native_audits;",
+        )?;
+        transaction.commit()?;
+        Ok(())
+    }
     pub fn stats(&self) -> Result<Value> {
         let c = self.connection()?;
         let mut out = json!({"path":self.path});
@@ -1678,6 +1692,44 @@ mod tests {
     }
     fn audit_for(results: Vec<Value>) -> Value {
         json!({"url":"https://example.com/","overallScore":75,"timestamp":"2026-11-23T00:00:00.000Z","crawledPages":results.len(),"categoryResults":[engine::category_result("core",results)],"coverage":{"pages":["https://example.com/"],"detail":"per-page"}})
+    }
+    #[test]
+    fn clearing_the_store_removes_saved_data_and_schedule_history() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = Store::at(directory.path().join("audits.db")).unwrap();
+        let result = audit_for(vec![result_for("fail", "missing", "https://example.com/")]);
+        let first = store.save(&result, "cli").unwrap();
+        store.save(&result, "cli").unwrap();
+        let connection = store.connection().unwrap();
+        connection.execute(
+            "INSERT INTO crawl_schedules(id, domain, url, options, source_audit_id, interval_hours, next_at)
+             VALUES (1, 'example.com', 'https://example.com/', '{}', ?1, 24, 0)",
+            [&first],
+        ).unwrap();
+        connection.execute(
+            "INSERT INTO crawl_schedule_runs(schedule_id,due_at,status,audit_id) VALUES (1,0,'completed',?1)",
+            [&first],
+        ).unwrap();
+        store.clear().unwrap();
+        for table in [
+            "audits",
+            "native_audits",
+            "native_audit_payloads",
+            "audit_results",
+            "audit_categories",
+            "audit_comparisons",
+            "crawl_schedules",
+            "crawl_schedule_runs",
+        ] {
+            let count: u64 = connection
+                .query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |row| {
+                    row.get(0)
+                })
+                .unwrap();
+            assert_eq!(count, 0, "{table}");
+        }
+        let next = store.save(&result, "cli").unwrap();
+        assert_eq!(store.raw(&next).unwrap(), result);
     }
     #[test]
     fn aggregate_matches_upstream_worst_first_and_sample_contract() {

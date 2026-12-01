@@ -229,6 +229,7 @@ td a { font-weight: 650; }
   .report-snapshot > h2,
   .report-section-heading > h2,
   .report-summary-columns > .report-summary-block > h3,
+  .settings-database > h2,
   .wallet h2
 )::after {
   display: block;
@@ -252,6 +253,18 @@ td a { font-weight: 650; }
   background: var(--surface);
 }
 .legal-copy p { margin-block-start: 18px; }
+.settings-database, .settings-confirm { padding: clamp(17px, 3vw, 26px); }
+.settings-database { max-inline-size: 41rem; }
+.settings-database p, .settings-confirm p { text-wrap: pretty; }
+.settings-confirm {
+  inline-size: min(28rem, calc(100% - 30px));
+  max-block-size: calc(100% - 30px);
+  color: var(--ink);
+}
+.settings-confirm::backdrop { background: color-mix(in srgb, var(--navy) 65%, transparent); }
+.settings-confirm-actions { justify-content: flex-end; }
+.settings-clear-error { color: var(--danger); }
+.settings-clear-error:empty { position: absolute; }
 
 @media (max-width: 1000px) {
   :root { --sidebar-width: 194px; }

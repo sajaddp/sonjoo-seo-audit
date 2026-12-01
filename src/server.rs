@@ -160,6 +160,7 @@ fn routes() -> Value {
     let mut routes = json!([
      {"method":"GET","path":"/api","purpose":"This route index"},
      {"method":"GET","path":"/api/info","purpose":"Build facts: version, rule and category counts, capabilities, database path"},
+     {"method":"POST","path":"/api/database/clear","purpose":"Clear the local audit database with confirm=true"},
      {"method":"GET","path":"/api/audits","purpose":"List stored audits, newest first"},
      {"method":"GET","path":"/api/audits/:id","purpose":"One stored audit, aggregated to one row per rule"},
      {"method":"DELETE","path":"/api/audits/:id","purpose":"Delete one stored audit and everything under it"},
@@ -639,6 +640,47 @@ fn export(result: Value, format: &str, id: &str) -> Response {
 fn notify(app: &App, state: Value) {
     app.sender.send_replace(state);
 }
+
+fn clear_local_database(app: &App) -> Response {
+    let Ok(mut session) = app.inner.lock() else {
+        return database_clear_failed();
+    };
+    let busy = || {
+        fail(
+            StatusCode::CONFLICT,
+            "run-in-progress",
+            "Wait for the current audit to finish before clearing the database.",
+        )
+    };
+    if app.active.load(Ordering::SeqCst) {
+        return busy();
+    }
+    let _lock = match schedule::audit_lock(&app.store) {
+        Ok(Some(lock)) => lock,
+        Ok(None) => return busy(),
+        Err(error) => {
+            eprintln!("Cannot lock the local audit database: {error}");
+            return database_clear_failed();
+        }
+    };
+    if let Err(error) = app.store.clear() {
+        eprintln!("Cannot clear the local audit database: {error}");
+        return database_clear_failed();
+    }
+    session.state = idle();
+    session.result = None;
+    session.finished = None;
+    notify(app, session.state.clone());
+    StatusCode::NO_CONTENT.into_response()
+}
+
+fn database_clear_failed() -> Response {
+    fail(
+        StatusCode::INTERNAL_SERVER_ERROR,
+        "database-clear-failed",
+        "Could not clear the local database. Try again.",
+    )
+}
 struct RulePageQuery {
     limit: usize,
     offset: usize,
@@ -1013,6 +1055,7 @@ fn workbench_asset(path: &str) -> Option<(&'static [u8], &'static str)> {
         "/workbench/library.js" => (include_bytes!("../ui/workbench/library.js"), JS),
         "/workbench/report.js" => (include_bytes!("../ui/workbench/report.js"), JS),
         "/workbench/investigate.js" => (include_bytes!("../ui/workbench/investigate.js"), JS),
+        "/workbench/settings.js" => (include_bytes!("../ui/workbench/settings.js"), JS),
         "/dm-sans.woff2" => (include_bytes!("../ui/fonts/dm-sans.woff2"), "font/woff2"),
         "/bricolage-grotesque.woff2" => (
             include_bytes!("../ui/fonts/bricolage-grotesque.woff2"),
@@ -1113,6 +1156,16 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
             return good(
                 json!({"name":crate::PRODUCT_NAME,"version":env!("CARGO_PKG_VERSION"),"routes":routes()}),
             );
+        }
+        if path == "/api/database/clear" {
+            match Json::<Value>::from_request(req, &()).await {
+                Ok(Json(body)) if body["confirm"] == true => {}
+                Ok(_) => return option_error("Confirm that you want to clear the local database."),
+                Err(error) => return fail(error.status(), "invalid-option", error.body_text()),
+            }
+            return tokio::task::spawn_blocking(move || clear_local_database(&app))
+                .await
+                .unwrap_or_else(|_| database_clear_failed());
         }
         if path == "/api/schedules" {
             if method == "GET" {
@@ -1572,6 +1625,7 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
         "/history" => Some("Reports"),
         "/schedules" => Some("Schedules"),
         "/activity" => Some("Activity"),
+        "/settings" => Some("Settings"),
         "/donate" => Some("Support Sonjoo"),
         "/license" if read_document => Some("MIT License"),
         _ => {

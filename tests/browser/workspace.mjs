@@ -262,6 +262,8 @@ try {
   await main.getByRole('heading', { name: 'Audit in progress' }).waitFor();
   const activeRunId = new URL(page.url()).searchParams.get('run');
   assert.equal((await api(`/api/runs/${activeRunId}`)).status, 'running');
+  const blockedClear = await page.request.post(base + '/api/database/clear', { data: { confirm: true } });
+  assert.equal(blockedClear.status(), 409);
   await main.getByRole('button', { name: 'Cancel audit', exact: true }).click();
   const cancel = main.getByRole('dialog');
   if (await cancel.isVisible()) await cancel.getByRole('button', { name: /Cancel audit|Confirm cancellation/ }).click();
@@ -380,6 +382,30 @@ try {
       assert.deepEqual(violations, [], `${scheme}: accessible ${hash}`);
     }
   }
+
+  const auditsBeforeClear = await api('/api/audits');
+  assert(auditsBeforeClear.length > 0);
+  assert((await api('/api/schedules')).length > 0);
+  const unconfirmed = await page.request.post(base + '/api/database/clear', { data: { confirm: false } });
+  assert.equal(unconfirmed.status(), 400);
+  await open('/settings', 'Settings');
+  const clearDatabase = main.getByRole('button', { name: 'Clear local database', exact: true });
+  const confirmation = main.getByRole('dialog', { name: 'Delete local data?' });
+  await clearDatabase.press('Enter');
+  assert(await confirmation.getByRole('button', { name: 'Cancel' }).evaluate((button) => document.activeElement === button));
+  await page.keyboard.press('Escape');
+  await confirmation.waitFor({ state: 'hidden' });
+  assert(await clearDatabase.evaluate((button) => document.activeElement === button));
+  assert.deepEqual(await api('/api/audits'), auditsBeforeClear);
+  await clearDatabase.click();
+  await confirmation.getByRole('button', { name: 'Delete local data' }).click();
+  await main.getByText('Local database cleared.', { exact: true }).waitFor();
+  for (const endpoint of ['/api/audits', '/api/schedules', '/api/domains']) {
+    assert.deepEqual(await api(endpoint), [], endpoint);
+  }
+  await open('/audits/' + auditsBeforeClear[0].auditId, 'Report unavailable');
+  await audit();
+  assert.equal((await api('/api/audits')).length, 1, 'The same database can save a new audit after clearing.');
 
   assert.deepEqual(errors, [], 'No route errors in the rebuilt workspace');
   await context.close();

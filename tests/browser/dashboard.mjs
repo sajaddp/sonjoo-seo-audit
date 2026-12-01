@@ -23,7 +23,7 @@ try {
   const report = `/audits/${saved[0].auditId}`;
   const routes = [
     ['/', 'Overview'], ['/run', 'New audit'], ['/sites', 'Sites'], ['/history', 'Reports'],
-    ['/schedules', 'Schedules'], ['/activity', /Activity/i], [report, 'Audit report'],
+    ['/schedules', 'Schedules'], ['/activity', /Activity/i], ['/settings', 'Settings'], [report, 'Audit report'],
     ['/runs/2026-01-01-404404', 'Report unavailable'], ['/donate', 'Support Sonjoo'], ['/license', 'MIT License'],
   ];
 
@@ -42,7 +42,7 @@ try {
 
   await page.goto(base);
   const nav = page.getByRole('navigation', { name: 'Main navigation' });
-  assert.deepEqual(await nav.getByRole('link').allTextContents(), ['Overview', 'Sites', 'Reports', 'Schedules', 'Activity']);
+  assert.deepEqual(await nav.getByRole('link').allTextContents(), ['Overview', 'Sites', 'Reports', 'Schedules', 'Activity', 'Settings']);
   assert.equal(await nav.getByRole('link', { name: 'Overview' }).getAttribute('aria-current'), 'page');
   assert.equal(await page.getByRole('link', { name: 'Documentation' }).getAttribute('href'), 'https://sajaddehshiri.ir/sonjoo-seo-audit/');
   assert.equal(await page.getByRole('link', { name: 'GitHub' }).getAttribute('href'), 'https://github.com/sajaddp/sonjoo-seo-audit');
@@ -92,7 +92,7 @@ try {
 
   for (const scheme of ['light', 'dark']) {
     await page.emulateMedia({ colorScheme: scheme });
-    for (const [path, title] of routes.filter(([path]) => !path.startsWith('/runs/')).slice(0, 9)) {
+    for (const [path, title] of routes.filter(([path]) => !path.startsWith('/runs/'))) {
       await page.goto(base + path);
       await page.getByRole('heading', { name: title, level: 1 }).waitFor();
       const violations = await page.evaluate(async () => {

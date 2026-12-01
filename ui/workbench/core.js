@@ -36,6 +36,7 @@ const iconPaths = {
   reports: 'M6 3h8l4 4v14H6z M14 3v5h4 M9 12h6 M9 16h6',
   schedule: 'M4 5h16v16H4z M4 10h16 M8 3v4 M16 3v4 M8 14h3 M14 14h2 M8 17h3',
   activity: 'M2 12h4l3-7 4 14 3-7h6',
+  settings: 'M4 6h7m4 0h5M4 12h3m4 0h9M4 18h10m4 0h2 M11 4h4v4h-4z M7 10h4v4H7z M14 16h4v4h-4z',
   book: 'M12 5c-2-2-5-2-9-1v15c4-1 7-1 9 1 2-2 5-2 9-1V4c-4-1-7-1-9 1z M12 5v15',
   code: 'm8 7-5 5 5 5 m8-10 5 5-5 5 m-2-13-4 16',
   heart: 'M12 20 4.5 13C-2 6 7 1 12 7c5-6 14-1 7.5 6z',
