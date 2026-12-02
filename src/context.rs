@@ -294,6 +294,71 @@ fn discovery_links(document: &Html, base: Url) -> impl Iterator<Item = (Url, Ele
     })
 }
 
+pub(crate) trait CrawlBodySource: Send + Sync {
+    fn read_body(&self, ordinal: usize) -> anyhow::Result<String>;
+}
+
+pub(crate) trait ContextAccess {
+    fn len(&self) -> usize;
+    fn url(&self, index: usize) -> &str;
+    fn with_context<T>(&self, index: usize, use_context: impl FnOnce(&Context) -> T) -> Result<T>;
+
+    fn site_inventory(&self, index: usize) -> Result<Arc<Vec<Value>>> {
+        self.with_context(index, |page| Arc::clone(&page.site_pages))
+    }
+
+    fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    fn visit(&self, mut visitor: impl FnMut(&Context)) -> Result<()> {
+        for index in 0..self.len() {
+            self.with_context(index, &mut visitor)?;
+        }
+        Ok(())
+    }
+}
+
+impl ContextAccess for [Context] {
+    fn len(&self) -> usize {
+        <[Context]>::len(self)
+    }
+
+    fn url(&self, index: usize) -> &str {
+        self[index].url.as_str()
+    }
+
+    fn with_context<T>(&self, index: usize, use_context: impl FnOnce(&Context) -> T) -> Result<T> {
+        Ok(use_context(&self[index]))
+    }
+}
+
+pub(crate) struct CrawlBodies {
+    source: Arc<dyn CrawlBodySource>,
+    error: Mutex<Option<anyhow::Error>>,
+}
+
+impl CrawlBodies {
+    pub(crate) fn new(source: Arc<dyn CrawlBodySource>) -> Self {
+        Self {
+            source,
+            error: Mutex::default(),
+        }
+    }
+
+    pub(crate) fn check(&self) -> anyhow::Result<()> {
+        if let Some(error) = self
+            .error
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .take()
+        {
+            return Err(error);
+        }
+        Ok(())
+    }
+}
+
 pub struct Context {
     pub url: Url,
     pub html: String,
@@ -311,6 +376,8 @@ pub struct Context {
     /// Shared immutable crawl records; all pages in a run reference one allocation.
     pub site_pages: Arc<Vec<Value>>,
     pub(crate) crawl_links: Option<Arc<crate::rules::group1::CrawlLinksCache>>,
+    pub(crate) crawl_bodies: Option<Arc<CrawlBodies>>,
+    pub(crate) crawl_body_ordinal: Option<usize>,
     pub rendered_html: Option<String>,
     pub(crate) crawl_rendered_links: Option<Vec<LinkInfo>>,
     pub mobile_html: Option<String>,
@@ -334,6 +401,39 @@ pub struct Context {
     pub sitemap_inventory: Option<Arc<Value>>,
 }
 impl Context {
+    pub(crate) fn peer_html<'a>(&'a self, row: &'a Value) -> Option<std::borrow::Cow<'a, str>> {
+        if let Some(html) = row["html"].as_str() {
+            return Some(std::borrow::Cow::Borrowed(html));
+        }
+        let bodies = self.crawl_bodies.as_ref()?;
+        let ordinal = usize::try_from(row["_sonjooBodyOrdinal"].as_u64()?).ok()?;
+        if self.crawl_body_ordinal == Some(ordinal) {
+            // The context and its own inventory row reference the same capture.
+            // The return lifetime must also cover the local context borrow.
+            return Some(std::borrow::Cow::Borrowed(self.html.as_str()));
+        }
+        match bodies.source.read_body(ordinal) {
+            Ok(body) => Some(std::borrow::Cow::Owned(body)),
+            Err(error) => {
+                bodies
+                    .error
+                    .lock()
+                    .unwrap_or_else(|error| error.into_inner())
+                    .get_or_insert_with(|| error.context(format!("Reading crawl body {ordinal}")));
+                None
+            }
+        }
+    }
+
+    pub(crate) fn peer_has_nonblank_html(&self, row: &Value) -> bool {
+        if self.crawl_bodies.is_some() && row["_sonjooBodyOrdinal"].is_u64() {
+            return row["_sonjooBodyNonBlank"] == true;
+        }
+        row["html"]
+            .as_str()
+            .is_some_and(|html| !html.trim().is_empty())
+    }
+
     /// Memoize a crawl-wide result shared by the page contexts in this audit.
     pub(crate) fn crawl_result(&self, key: &str, compute: impl FnOnce() -> Value) -> Value {
         if !self
@@ -395,6 +495,8 @@ impl Context {
             redirect_chain: p.redirect_chain,
             site_pages: Arc::new(vec![]),
             crawl_links: None,
+            crawl_bodies: None,
+            crawl_body_ordinal: None,
             rendered_html: None,
             crawl_rendered_links: None,
             mobile_html: None,

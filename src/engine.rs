@@ -451,6 +451,10 @@ fn run_rules(
                 );
             }
         }
+        if let Some(bodies) = &ctx.crawl_bodies {
+            bodies.check()?;
+        }
+        ctx.fetcher.check_body_staging()?;
         let mut rows = vec![];
         for rule in &selected_rules {
             let rule_id = rule.id;
@@ -707,11 +711,14 @@ fn apply_caps(r: &mut Value, c: &Context, opts: &AuditOptions) {
         r["scoreCap"] = json!({"uncappedScore":score,"caps":caps});
     }
 }
+pub(crate) mod pipeline;
 mod runtime;
 mod spooled;
+pub use pipeline::SpoolCollected;
 pub use runtime::{
-    analyze_contexts, analyze_contexts_configured, audit, audit_configured, audit_spooled,
-    collect_pages, collect_pages_configured, collect_pages_with_journal, Collected,
+    analyze_contexts, analyze_contexts_configured, analyze_spooled_contexts, audit,
+    audit_configured, audit_spooled, collect_journal_snapshot, collect_pages,
+    collect_pages_configured, collect_pages_with_journal, Collected, JournalCollection,
 };
 pub use spooled::{SpooledAudit, SpooledRows};
 #[cfg(test)]

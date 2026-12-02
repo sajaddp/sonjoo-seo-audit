@@ -892,20 +892,40 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
                 println!("  Use the same --output directory: {}", directory.display());
             }
             let started = std::time::Instant::now();
-            let collected = engine::collect_pages_with_journal(
-                &opts,
-                &config,
-                cancel,
-                Some(&journal),
-                |state| {
-                    if verbose {
-                        eprintln!("{state}")
-                    }
-                },
-            )?;
-            crawl_store::save_journal_snapshot(&journal, &opts, &collected, &config, output)?;
-            println!("\nCrawl complete!\n  Pages crawled: {}\n  Errors: {}\n  Duration: {:.1}s\n  Crawl ID: {id}",collected.pages.len(),collected.failures,started.elapsed().as_secs_f64());
-            for line in reports::discovery_coverage_lines(&collected.crawl_report["discovery"]) {
+            let progress = |state| {
+                if verbose {
+                    eprintln!("{state}")
+                }
+            };
+            let (page_count, failures, coverage) = if opts.seed_urls.is_empty() {
+                let run =
+                    engine::collect_journal_snapshot(&opts, &config, cancel, &journal, progress)?;
+                let counts = (
+                    run.page_count(),
+                    run.collected.failures,
+                    reports::discovery_coverage_lines(&run.collected.crawl_report["discovery"])
+                        .collect::<Vec<_>>(),
+                );
+                crawl_store::save_streamed_journal_snapshot(&journal, &opts, run, &config, output)?;
+                counts
+            } else {
+                let collected = engine::collect_pages_with_journal(
+                    &opts,
+                    &config,
+                    cancel,
+                    Some(&journal),
+                    progress,
+                )?;
+                crawl_store::save_journal_snapshot(&journal, &opts, &collected, &config, output)?;
+                (
+                    collected.pages.len(),
+                    collected.failures,
+                    reports::discovery_coverage_lines(&collected.crawl_report["discovery"])
+                        .collect::<Vec<_>>(),
+                )
+            };
+            println!("\nCrawl complete!\n  Pages crawled: {page_count}\n  Errors: {failures}\n  Duration: {:.1}s\n  Crawl ID: {id}",started.elapsed().as_secs_f64());
+            for line in coverage {
                 println!("  {line}");
             }
             println!("\nRun analysis with:\n  sonjoo analyze {id}");
@@ -929,7 +949,7 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
             let cats = categories(cats)?;
             let mut config = loaded(config_path.as_deref(), &json!({}), &cats)?.config;
             config["_runtime"]["storedAnalysis"] = json!(true);
-            let (mut opts, collected) = crawl_store::load(if latest {
+            let (mut opts, collected) = crawl_store::load_spooled(if latest {
                 None
             } else {
                 crawl_id.as_deref()
@@ -953,7 +973,7 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
                     }),
                 )
             })?;
-            if collected.pages.is_empty() {
+            if collected.page_count() == 0 {
                 return Err(failure(
                     "empty-crawl",
                     "No pages in crawl data.",
@@ -962,13 +982,9 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
             }
             eprintln!(
                 "Analyzing crawl...\n  Crawl ID: {}\n  URL: {}\n  Pages: {}\n",
-                collected
-                    .crawl_snapshot
-                    .as_ref()
-                    .and_then(|v| v["id"].as_str())
-                    .unwrap_or(""),
+                collected.id(),
                 opts.url,
-                collected.pages.len()
+                collected.page_count()
             );
             opts.measure_cwv = false;
             opts.mobile = false;
@@ -978,34 +994,44 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
             opts.timeout = config["crawler"]["timeout_ms"]
                 .as_f64()
                 .unwrap_or(opts.timeout as f64) as u64;
-            let mut result =
-                engine::analyze_contexts_configured(&opts, &config, collected, cancel, |state| {
-                    if verbose {
-                        eprintln!("{state}")
-                    }
-                })?;
-            let gate = config::result_gate(&result, &config, fail_under.map(f64::from), None);
+            let mut report = collected.analyze(&opts, &config, cancel, |state| {
+                if verbose {
+                    eprintln!("{state}")
+                }
+            })?;
+            let gate = report.gate(&config, fail_under.map(f64::from), None);
             let code = gate["exitCode"].as_u64().unwrap_or(0) as u8;
             let gate_reason = gate["reason"].as_str().map(str::to_owned);
-            result["gate"] = gate;
-            persist(&result, &config, no_save, save, false);
-            if let Some(o) = result.as_object_mut() {
+            report.header["gate"] = gate;
+            persist_audit(
+                &report.header,
+                &config,
+                no_save,
+                save,
+                false,
+                |store, project| {
+                    store.save_spooled_with(&report, "cli", Some(project), Some(&config))
+                },
+            );
+            if let Some(o) = report.header.as_object_mut() {
                 o.remove("completionState");
             }
-            if let Some(e) = result["extras"].as_object_mut() {
+            if let Some(e) = report.header["extras"].as_object_mut() {
                 for k in ["crawl", "linkScores", "linkScoreSummary", "completion"] {
                     e.remove(k);
                 }
                 if e.is_empty() {
-                    result.as_object_mut().unwrap().remove("extras");
+                    report.header.as_object_mut().unwrap().remove("extras");
                 }
             }
             if json {
-                write_json_stdout(|writer| {
-                    reports::write_crawl_analysis_json(&mut result, writer)
-                })?;
+                reports::omit_analysis_run(&mut report.header);
+                write_json_stdout(|writer| reports::write_spooled_audit(&report, writer))?;
             } else {
-                println!("{}", reports::render_crawl_analysis(result, "console")?);
+                println!(
+                    "{}",
+                    reports::render_crawl_analysis(report.into_value()?, "console")?
+                );
             }
             if let Some(reason) = gate_reason {
                 eprintln!("Exit 1: {reason}");

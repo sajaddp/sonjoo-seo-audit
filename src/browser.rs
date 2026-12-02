@@ -2,12 +2,15 @@
 //! DNS-pinned Rust transport; a rejecting local proxy fences browser networking.
 use crate::context::{validate_url, Fetcher, RequestOptions};
 use anyhow::{anyhow, bail, Context as _, Result};
-use base64::{engine::general_purpose::STANDARD, Engine as _};
+use base64::{
+    display::Base64Display, engine::general_purpose::STANDARD, read::DecoderReader, Engine as _,
+};
+use serde::{Serialize, Serializer};
 use serde_json::{json, Value};
 use std::{
     collections::{HashMap, HashSet},
     fs,
-    io::{ErrorKind, Write},
+    io::{ErrorKind, Read, Write},
     net::{IpAddr, SocketAddr, TcpListener, TcpStream},
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
@@ -54,6 +57,7 @@ pub struct BrowserResult {
 }
 pub(crate) const MAX_CAPTURED_ASSETS: usize = 500;
 pub(crate) const MAX_CAPTURED_FAILED_REQUESTS: usize = 50;
+pub(crate) const MAX_BROWSER_RESPONSE_BYTES: usize = 10 * 1024 * 1024;
 
 pub fn discover_executable() -> Result<PathBuf> {
     if let Some(p) = std::env::var_os("SONJOO_CHROMIUM") {
@@ -123,6 +127,16 @@ fn connect_cdp(endpoint: &str, timeout: Duration) -> Result<WebSocket<MaybeTlsSt
 struct ProfileCleanup(PathBuf);
 impl Drop for ProfileCleanup {
     fn drop(&mut self) {
+        // A Chromium helper can create files while its browser is exiting.
+        // Retry only the owned directory when that races directory removal.
+        for _ in 0..2 {
+            match fs::remove_dir_all(&self.0) {
+                Err(error) if error.kind() == ErrorKind::DirectoryNotEmpty => {
+                    thread::sleep(Duration::from_millis(10));
+                }
+                _ => return,
+            }
+        }
         let _ = fs::remove_dir_all(&self.0);
     }
 }
@@ -143,27 +157,62 @@ struct Chrome {
     endpoint: Option<String>,
     profile: PathBuf,
     _profile: ProfileCleanup,
+    #[cfg(target_os = "linux")]
+    _scratch: tempfile::TempDir,
     _proxy: ProxyCleanup,
 }
+
+fn devtools_endpoint(profile: &Path) -> Option<String> {
+    let active_port = fs::read_to_string(profile.join("DevToolsActivePort")).ok()?;
+    let mut lines = active_port.lines();
+    let port = lines.next()?;
+    let path = lines.next()?;
+    (port.parse::<u16>().is_ok() && path.starts_with("/devtools/browser/"))
+        .then(|| format!("ws://127.0.0.1:{port}{path}"))
+}
+
 impl Drop for Chrome {
     fn drop(&mut self) {
-        if self.child.try_wait().ok().flatten().is_none() {
-            if let Some(endpoint) = &self.endpoint {
-                if let Ok(mut socket) = connect_cdp(endpoint, Duration::from_millis(250)) {
+        const GRACE: Duration = Duration::from_millis(750);
+        if self.child.try_wait().ok().flatten().is_some() {
+            return;
+        }
+        let mut deadline = Instant::now() + GRACE;
+        let ready = self.endpoint.is_some();
+        let mut endpoint = self.endpoint.take();
+        while endpoint.is_none() && Instant::now() < deadline {
+            // Cancellation can arrive before Chromium starts serving DevTools.
+            // Give an already launching browser its existing grace window to
+            // finish startup so Browser.close can shut down its helpers.
+            endpoint = devtools_endpoint(&self.profile);
+            if endpoint.is_none() {
+                if self.child.try_wait().ok().flatten().is_some() {
+                    return;
+                }
+                thread::sleep(Duration::from_millis(10));
+            }
+        }
+        if let Some(endpoint) = endpoint {
+            let timeout =
+                Duration::from_millis(250).min(deadline.saturating_duration_since(Instant::now()));
+            if !timeout.is_zero() {
+                if let Ok(mut socket) = connect_cdp(&endpoint, timeout) {
                     let _ = socket.send(Message::Text(
                         json!({"id":1,"method":"Browser.close"}).to_string().into(),
                     ));
                 }
             }
-            let start = Instant::now();
-            while start.elapsed() < Duration::from_millis(750) {
-                if self.child.try_wait().ok().flatten().is_some() {
-                    break;
-                }
-                thread::sleep(Duration::from_millis(10));
+            if ready {
+                deadline = Instant::now() + GRACE;
             }
-            let _ = self.child.kill();
         }
+        while Instant::now() < deadline {
+            if self.child.try_wait().ok().flatten().is_some() {
+                return;
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
+        let _ = self.child.kill();
         let _ = self.child.wait();
     }
 }
@@ -175,7 +224,8 @@ impl Chrome {
             .clone()
             .map(Ok)
             .unwrap_or_else(discover_executable)?;
-        let profile = std::env::temp_dir().join(format!(
+        let temp = std::env::temp_dir();
+        let profile = temp.join(format!(
             "sonjoo-browser-{}-{:016x}",
             std::process::id(),
             rand::random::<u64>()
@@ -188,6 +238,8 @@ impl Chrome {
         #[cfg(not(unix))]
         fs::create_dir(&profile)?;
         let profile_cleanup = ProfileCleanup(profile.clone());
+        #[cfg(target_os = "linux")]
+        let scratch = chromium_scratch(&temp)?;
         let proxy = TcpListener::bind("127.0.0.1:0")?;
         let proxy_address = proxy.local_addr()?;
         proxy.set_nonblocking(true)?;
@@ -208,7 +260,10 @@ impl Chrome {
                 }
             }
         });
-        let child = Command::new(&executable)
+        let mut command = Command::new(&executable);
+        #[cfg(target_os = "linux")]
+        command.env("TMPDIR", scratch.path());
+        let child = command
             .args([
                 "--headless",
                 "--disable-dev-shm-usage",
@@ -255,20 +310,16 @@ impl Chrome {
             endpoint: None,
             profile,
             _profile: profile_cleanup,
+            #[cfg(target_os = "linux")]
+            _scratch: scratch,
             _proxy: proxy_cleanup,
         };
         let start = Instant::now();
         loop {
             cancelled(cancel)?;
-            if let Ok(port) = fs::read_to_string(guard.profile.join("DevToolsActivePort")) {
-                let mut lines = port.lines();
-                if let (Some(port), Some(path)) = (lines.next(), lines.next()) {
-                    if port.parse::<u16>().is_ok() && path.starts_with("/devtools/browser/") {
-                        let endpoint = format!("ws://127.0.0.1:{port}{path}");
-                        guard.endpoint = Some(endpoint.clone());
-                        return Ok((guard, endpoint));
-                    }
-                }
+            if let Some(endpoint) = devtools_endpoint(&guard.profile) {
+                guard.endpoint = Some(endpoint.clone());
+                return Ok((guard, endpoint));
             }
             if let Some(status) = guard.child.try_wait()? {
                 let log =
@@ -285,6 +336,105 @@ impl Chrome {
         }
     }
 }
+
+#[cfg(target_os = "linux")]
+fn chromium_scratch(parent: &Path) -> Result<tempfile::TempDir> {
+    use std::os::unix::fs::PermissionsExt;
+
+    let mut builder = tempfile::Builder::new();
+    builder.permissions(fs::Permissions::from_mode(0o700));
+    // Chromium appends its own directory and SingletonSocket. Keep that path
+    // below the Linux Unix-domain socket limit, even with a long profile path.
+    if parent.as_os_str().as_encoded_bytes().len() > 48 {
+        if let Ok(directory) = builder.tempdir_in("/tmp") {
+            return Ok(directory);
+        }
+    }
+    builder
+        .tempdir_in(parent)
+        .context("Could not create Chromium scratch directory")
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct CdpCommand<'a, P> {
+    id: u64,
+    method: &'a str,
+    params: P,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    session_id: Option<&'a str>,
+}
+
+#[derive(Serialize)]
+struct FulfilledHeader<'a> {
+    name: &'a str,
+    value: &'a str,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct FulfilledResponse<'a> {
+    request_id: &'a str,
+    response_code: u16,
+    response_headers: Vec<FulfilledHeader<'a>>,
+    body: EncodedBody<'a>,
+}
+
+struct EncodedBody<'a>(&'a [u8]);
+
+impl Serialize for EncodedBody<'_> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_str(&Base64Display::new(self.0, &STANDARD))
+    }
+}
+
+const MAX_BROWSER_POST_BYTES: usize = 1024 * 1024;
+
+enum PostBody {
+    Absent,
+    Captured(Vec<u8>),
+    TooLarge,
+}
+
+impl PostBody {
+    fn from_text(text: &str) -> Self {
+        if text.len() <= MAX_BROWSER_POST_BYTES {
+            Self::Captured(text.as_bytes().to_vec())
+        } else {
+            Self::TooLarge
+        }
+    }
+
+    fn from_entries(entries: &[Value]) -> Result<Self> {
+        let chunks = || entries.iter().filter_map(|part| part["bytes"].as_str());
+        let capacity = chunks()
+            .map(|part| base64::decoded_len_estimate(part.len()))
+            .fold(0, usize::saturating_add)
+            .min(MAX_BROWSER_POST_BYTES);
+        let mut data = Vec::with_capacity(capacity);
+        let mut buffer = [0; 8192];
+        let mut too_large = false;
+        for chunk in chunks() {
+            let mut reader = DecoderReader::new(chunk.as_bytes(), &STANDARD);
+            loop {
+                let read = reader.read(&mut buffer)?;
+                if read == 0 {
+                    break;
+                }
+                let space = MAX_BROWSER_POST_BYTES - data.len();
+                data.extend_from_slice(&buffer[..read.min(space)]);
+                // Continue validating base64 even if a body is too large.
+                too_large |= read > space;
+            }
+        }
+        Ok(if too_large {
+            Self::TooLarge
+        } else {
+            Self::Captured(data)
+        })
+    }
+}
+
 struct Cdp<'a> {
     socket: WebSocket<MaybeTlsStream<TcpStream>>,
     next_id: u64,
@@ -357,15 +507,18 @@ impl<'a> Cdp<'a> {
         }
         Ok(())
     }
-    fn send(&mut self, method: &str, params: Value, session: Option<&str>) -> Result<u64> {
+    fn send(&mut self, method: &str, params: impl Serialize, session: Option<&str>) -> Result<u64> {
         self.check()?;
         let id = self.next_id;
         self.next_id += 1;
-        let mut m = json!({"id":id,"method":method,"params":params});
-        if let Some(s) = session.filter(|s| !s.is_empty()) {
-            m["sessionId"] = json!(s)
-        }
-        self.socket.send(Message::Text(m.to_string().into()))?;
+        let command = CdpCommand {
+            id,
+            method,
+            params,
+            session_id: session.filter(|session| !session.is_empty()),
+        };
+        let message = serde_json::to_string(&command)?;
+        self.socket.send(Message::Text(message.into()))?;
         Ok(id)
     }
     fn notify(&mut self, method: &str, params: Value, session: &str) -> Result<()> {
@@ -377,11 +530,11 @@ impl<'a> Cdp<'a> {
         self.waiting.insert(id);
         let result = (|| loop {
             self.check()?;
-            if let Some(response) = self.responses.remove(&id) {
+            if let Some(mut response) = self.responses.remove(&id) {
                 if let Some(error) = response.get("error") {
                     bail!("CDP {method}: {error}")
                 }
-                return Ok(response["result"].clone());
+                return Ok(response.get_mut("result").map_or(Value::Null, Value::take));
             }
             self.pump()?;
         })();
@@ -413,11 +566,16 @@ impl<'a> Cdp<'a> {
         Ok(())
     }
     fn eval(&mut self, expression: &str, await_promise: bool) -> Result<Value> {
-        let r=self.page("Runtime.evaluate",json!({"expression":expression,"awaitPromise":await_promise,"returnByValue":true,"userGesture":true,"timeout":15000}))?;
+        let mut r = self.page(
+            "Runtime.evaluate",
+            json!({"expression":expression,"awaitPromise":await_promise,"returnByValue":true,"userGesture":true,"timeout":15000}),
+        )?;
         if let Some(e) = r.get("exceptionDetails") {
             bail!("Browser evaluation failed: {e}")
         }
-        Ok(r["result"]["value"].clone())
+        Ok(r.get_mut("result")
+            .and_then(|result| result.get_mut("value"))
+            .map_or(Value::Null, Value::take))
     }
     fn pump(&mut self) -> Result<()> {
         self.check()?;
@@ -660,36 +818,39 @@ impl<'a> Cdp<'a> {
             bail!("Browser navigation blocked by crawl policy");
         }
         let mut body = if let Some(body) = request["postData"].as_str() {
-            Some(body.as_bytes().to_vec())
+            PostBody::from_text(body)
         } else if let Some(parts) = request["postDataEntries"].as_array() {
-            let mut b = Vec::new();
-            for p in parts {
-                if let Some(bytes) = p["bytes"].as_str() {
-                    b.extend(STANDARD.decode(bytes)?);
-                }
-            }
-            Some(b)
+            PostBody::from_entries(parts)?
         } else {
-            None
+            PostBody::Absent
         };
-        if request["hasPostData"] == true && body.is_none() {
+        if request["hasPostData"] == true && matches!(body, PostBody::Absent) {
             if let Some(network_id) = p["networkId"].as_str() {
-                if let Ok(data) = self.call(
+                if let Ok(mut data) = self.call(
                     "Network.getRequestPostData",
                     json!({"requestId":network_id}),
                     Some(session),
                 ) {
-                    body = data["postData"].as_str().map(|s| s.as_bytes().to_vec());
+                    if let Some(Value::String(text)) = data.get_mut("postData").map(Value::take) {
+                        body = if text.len() <= MAX_BROWSER_POST_BYTES {
+                            PostBody::Captured(text.into_bytes())
+                        } else {
+                            PostBody::TooLarge
+                        };
+                    }
                 }
             }
-            if body.is_none() {
-                self.failed(
-                    url,
-                    &resource_type,
-                    method,
-                    "Browser request body is unavailable",
-                    None,
-                );
+        }
+        let body = match body {
+            PostBody::Captured(bytes) => Some(bytes),
+            PostBody::Absent if request["hasPostData"] != true => None,
+            blocked => {
+                let reason = if matches!(blocked, PostBody::TooLarge) {
+                    "Browser request body exceeds 1 MiB limit"
+                } else {
+                    "Browser request body is unavailable"
+                };
+                self.failed(url, &resource_type, method, reason, None);
                 self.notify(
                     "Fetch.failRequest",
                     json!({"requestId":id,"errorReason":"BlockedByClient"}),
@@ -697,22 +858,7 @@ impl<'a> Cdp<'a> {
                 )?;
                 return Ok(());
             }
-        }
-        if body.as_ref().is_some_and(|b| b.len() > 1024 * 1024) {
-            self.failed(
-                url,
-                &resource_type,
-                method,
-                "Browser request body exceeds 1 MiB limit",
-                None,
-            );
-            self.notify(
-                "Fetch.failRequest",
-                json!({"requestId":id,"errorReason":"BlockedByClient"}),
-                session,
-            )?;
-            return Ok(());
-        }
+        };
         let mut headers = vec![("user-agent".to_string(), self.user_agent.clone())];
         if let Some(h) = request["headers"].as_object() {
             for (k, v) in h {
@@ -738,7 +884,7 @@ impl<'a> Cdp<'a> {
             body,
             follow_redirects: false,
             read_body: method != "HEAD",
-            max_bytes: 10 * 1024 * 1024,
+            max_bytes: MAX_BROWSER_RESPONSE_BYTES,
             timeout_ms: Some(
                 self.deadline
                     .saturating_duration_since(Instant::now())
@@ -761,6 +907,9 @@ impl<'a> Cdp<'a> {
                 {
                     resource_type = "script".into()
                 }
+                // CDP uses the original bytes. Release the transport's text
+                // representation before building the fulfillment message.
+                drop(response.html);
                 let mut response_headers = Vec::new();
                 for (name, value) in &response.headers {
                     if [
@@ -776,10 +925,19 @@ impl<'a> Cdp<'a> {
                     }
                     // The transport stores independent header fields on separate lines.
                     for value in value.split('\n') {
-                        response_headers.push(json!({"name":name,"value":value}));
+                        response_headers.push(FulfilledHeader { name, value });
                     }
                 }
-                self.notify("Fetch.fulfillRequest",json!({"requestId":id,"responseCode":status,"responseHeaders":response_headers,"body":STANDARD.encode(&response.bytes)}),session)?;
+                self.send(
+                    "Fetch.fulfillRequest",
+                    FulfilledResponse {
+                        request_id: id,
+                        response_code: status,
+                        response_headers,
+                        body: EncodedBody(&response.bytes),
+                    },
+                    Some(session),
+                )?;
                 if main_document {
                     self.main_frame.get_or_insert_with(|| frame.to_string());
                     self.status = status;
@@ -1090,7 +1248,7 @@ fn capture(
                 break;
             }
         }
-        let snapshot = c.eval(
+        let mut snapshot = c.eval(
             "({
                 html: (document.doctype ? new XMLSerializer().serializeToString(document.doctype) : '')
                     + document.documentElement.outerHTML,
@@ -1099,10 +1257,9 @@ fn capture(
             })",
             false,
         )?;
-        let html = snapshot["html"]
-            .as_str()
-            .ok_or_else(|| anyhow!("Chromium did not return the rendered HTML"))?
-            .to_string();
+        let Some(Value::String(html)) = snapshot.get_mut("html").map(Value::take) else {
+            bail!("Chromium did not return the rendered HTML")
+        };
         c.diagnostics["documentUrl"] = snapshot["documentUrl"].clone();
         c.diagnostics["documentBaseUrl"] = snapshot["documentBaseUrl"].clone();
         c.diagnostics["documentStatus"] = json!(c.status);
@@ -1418,6 +1575,91 @@ fn unused_css(total: usize, mut ranges: Vec<(usize, usize)>) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn chromium_scratch_is_private_and_removes_owned_files() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let parent = tempfile::tempdir_in("/tmp").unwrap();
+        let directory = chromium_scratch(parent.path()).unwrap();
+        let path = directory.path().to_owned();
+        assert_eq!(path.parent(), Some(parent.path()));
+        assert_eq!(
+            fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+            0o700
+        );
+        fs::write(path.join("child-file"), b"owned scratch").unwrap();
+        drop(directory);
+        assert!(!path.exists());
+    }
+
+    #[test]
+    fn streamed_fulfillment_matches_the_previous_wire_message() {
+        let bytes: Vec<u8> = (0..9000).map(|i| (i % 251) as u8).collect();
+        let request_id = "request-ƛ";
+        for count in [0, 1, 2, 3, 10, 1024, 4097, bytes.len()] {
+            for session in [None, Some("session-1")] {
+                let body = &bytes[..count];
+                let mut baseline = json!({
+                    "id": 8, "method": "Fetch.fulfillRequest",
+                    "params": {
+                        "requestId": request_id, "responseCode": 201,
+                        "responseHeaders": [
+                            {"name": "set-cookie", "value": "left=\"quoted\""},
+                            {"name": "set-cookie", "value": "right=plain"}
+                        ],
+                        "body": STANDARD.encode(body)
+                    }
+                });
+                if let Some(session_id) = session {
+                    baseline["sessionId"] = json!(session_id);
+                }
+                let typed = CdpCommand {
+                    id: 8,
+                    method: "Fetch.fulfillRequest",
+                    params: FulfilledResponse {
+                        request_id,
+                        response_code: 201,
+                        response_headers: vec![
+                            FulfilledHeader {
+                                name: "set-cookie",
+                                value: "left=\"quoted\"",
+                            },
+                            FulfilledHeader {
+                                name: "set-cookie",
+                                value: "right=plain",
+                            },
+                        ],
+                        body: EncodedBody(body),
+                    },
+                    session_id: session,
+                };
+                assert_eq!(serde_json::to_string(&typed).unwrap(), baseline.to_string());
+            }
+        }
+    }
+
+    #[test]
+    fn intercepted_post_entries_respect_the_existing_decoded_byte_limit() {
+        let first = vec![b'a'; MAX_BROWSER_POST_BYTES - 1];
+        let first_encoded = STANDARD.encode(&first);
+        let allowed = [json!({"bytes":first_encoded}), json!({"bytes":"Yg=="})];
+        let PostBody::Captured(bytes) = PostBody::from_entries(&allowed).unwrap() else {
+            panic!("body at exactly the existing limit was rejected");
+        };
+        assert_eq!(bytes.len(), MAX_BROWSER_POST_BYTES);
+        assert_eq!(&bytes[..first.len()], first);
+        assert_eq!(bytes[bytes.len() - 1], b'b');
+
+        let over = [json!({"bytes":first_encoded}), json!({"bytes":"YmM="})];
+        assert!(matches!(
+            PostBody::from_entries(&over).unwrap(),
+            PostBody::TooLarge
+        ));
+        let malformed = [over[0].clone(), over[1].clone(), json!({"bytes":"!"})];
+        assert!(PostBody::from_entries(&malformed).is_err());
+    }
 
     #[test]
     #[ignore = "requires a Chromium executable"]

@@ -6,7 +6,9 @@ use rusqlite::{
     types::{Value as SqlValue, ValueRef},
     Connection, OptionalExtension,
 };
-use serde_json::{json, Value};
+#[cfg(test)]
+use serde_json::json;
+use serde_json::Value;
 use std::{
     fs::{File, OpenOptions},
     io::{BufReader, ErrorKind, Read, Write},
@@ -163,6 +165,7 @@ impl CrawlJournal {
         Ok(())
     }
 
+    #[cfg(test)]
     pub(crate) fn checkpoint(&self) -> Result<Value> {
         let mut pages = Vec::new();
         let mut records = Vec::new();
@@ -187,11 +190,101 @@ impl CrawlJournal {
         Ok(json!({"id":self.id,"pages":pages,"pageRecords":records,"frontier":queue}))
     }
 
+    /// Visit completed records in commit order without reading their page data.
+    pub(crate) fn visit_records(&self, mut visit: impl FnMut(Value) -> Result<()>) -> Result<()> {
+        let mut statement = self
+            .db
+            .prepare("SELECT record FROM completed ORDER BY rowid")?;
+        let mut rows = statement.query([])?;
+        while let Some(row) = rows.next()? {
+            visit(serde_json::from_str(row.get_ref(0)?.as_str()?)?)?;
+        }
+        Ok(())
+    }
+
+    /// Decode one stored page at a time in the historical checkpoint order.
+    pub(crate) fn visit_pages(&self, mut visit: impl FnMut(Value) -> Result<()>) -> Result<()> {
+        let mut statement = self
+            .db
+            .prepare("SELECT page FROM completed WHERE page IS NOT NULL ORDER BY rowid")?;
+        let mut rows = statement.query([])?;
+        while let Some(row) = rows.next()? {
+            if let Some(page) = read_page(row.get_ref(0)?)? {
+                visit(page)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Locate a page by its exact journal key, preserving the first matching
+    /// row when a legacy snapshot contains a normalized alias.
+    pub(crate) fn find_first_page(
+        &self,
+        url: &str,
+        matches: impl Fn(&Value) -> bool,
+    ) -> Result<Option<Value>> {
+        let exact = {
+            let mut statement = self
+                .db
+                .prepare_cached("SELECT rowid,page FROM completed WHERE url=?1")?;
+            let mut rows = statement.query([url])?;
+            if let Some(row) = rows.next()? {
+                let rowid = row.get::<_, i64>(0)?;
+                read_page(row.get_ref(1)?)?
+                    .filter(&matches)
+                    .map(|page| (rowid, page))
+            } else {
+                None
+            }
+        };
+        let statement = if exact.is_some() {
+            "SELECT page FROM completed WHERE rowid<?1 AND page IS NOT NULL ORDER BY rowid"
+        } else {
+            "SELECT page FROM completed WHERE page IS NOT NULL ORDER BY rowid"
+        };
+        let mut prior = self.db.prepare_cached(statement)?;
+        let mut rows = match &exact {
+            Some((rowid, _)) => prior.query([rowid])?,
+            None => prior.query([])?,
+        };
+        while let Some(row) = rows.next()? {
+            if let Some(page) = read_page(row.get_ref(0)?)?.filter(&matches) {
+                return Ok(Some(page));
+            }
+        }
+        Ok(exact.map(|(_, page)| page))
+    }
+
+    /// Visit the exact persisted frontier in its historical insertion order.
+    pub(crate) fn visit_frontier(
+        &self,
+        mut visit: impl FnMut(&str, usize) -> Result<()>,
+    ) -> Result<()> {
+        let mut statement = self
+            .db
+            .prepare("SELECT url,depth FROM frontier ORDER BY rowid")?;
+        let mut rows = statement.query([])?;
+        while let Some(row) = rows.next()? {
+            visit(row.get_ref(0)?.as_str()?, row.get(1)?)?;
+        }
+        Ok(())
+    }
+
     pub(crate) fn enqueue<'a>(&self, urls: impl Iterator<Item = (&'a str, usize)>) -> Result<()> {
         let transaction = self.db.unchecked_transaction()?;
         Self::insert_discoveries(&transaction, urls)?;
         transaction.commit()?;
         Ok(())
+    }
+
+    /// The scheduler's temporary ready index shares this connection so that
+    /// discovered URLs can enter the persistent frontier on the same commit.
+    pub(crate) fn ready_connection(&self) -> &Connection {
+        &self.db
+    }
+
+    pub(crate) fn enqueue_ready(&self, position: i64) -> Result<()> {
+        Self::insert_ready(&self.db, position)
     }
 
     pub(crate) fn finish_url<'a>(
@@ -200,6 +293,30 @@ impl CrawlJournal {
         record: &Value,
         page: Option<&Value>,
         discovered: impl Iterator<Item = (&'a str, usize)>,
+    ) -> Result<()> {
+        self.finish_and_enqueue(url, record, page, |transaction| {
+            Self::insert_discoveries(transaction, discovered)
+        })
+    }
+
+    pub(crate) fn finish_url_from_ready(
+        &self,
+        url: &str,
+        record: &Value,
+        page: Option<&Value>,
+        position: i64,
+    ) -> Result<()> {
+        self.finish_and_enqueue(url, record, page, |transaction| {
+            Self::insert_ready(transaction, position)
+        })
+    }
+
+    fn finish_and_enqueue(
+        &self,
+        url: &str,
+        record: &Value,
+        page: Option<&Value>,
+        enqueue: impl FnOnce(&Connection) -> Result<()>,
     ) -> Result<()> {
         let page = page.map(store_page).transpose()?;
         let record = serde_json::to_string(record)?;
@@ -210,8 +327,20 @@ impl CrawlJournal {
         transaction
             .prepare_cached("DELETE FROM frontier WHERE url=?1")?
             .execute([url])?;
-        Self::insert_discoveries(&transaction, discovered)?;
+        enqueue(&transaction)?;
         transaction.commit()?;
+        Ok(())
+    }
+
+    fn insert_ready(connection: &Connection, position: i64) -> Result<()> {
+        connection
+            .prepare_cached(
+                "INSERT OR IGNORE INTO frontier(url,depth)
+                 SELECT url,depth FROM temp.crawl_ready_frontier AS ready
+                 WHERE position>=?1 AND NOT EXISTS (SELECT 1 FROM completed WHERE url=ready.url)
+                 ORDER BY position",
+            )?
+            .execute([position])?;
         Ok(())
     }
 
@@ -335,6 +464,155 @@ fn open_private(path: &Path, create_new: bool) -> Result<File> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ready_index_updates_frontier_with_atomic_completion() {
+        let directory = tempfile::tempdir().unwrap();
+        let journal =
+            CrawlJournal::create(Some(directory.path()), &AuditOptions::default(), &json!({}))
+                .unwrap();
+        let root = "https://example.test/";
+        journal.enqueue([(root, 0)].into_iter()).unwrap();
+        let record = json!({"url": root, "statusCode": 200, "depth": 0});
+        let page = json!({"url": root, "html": "<p>Recovered page</p>"});
+
+        assert!(journal
+            .finish_url_from_ready(root, &record, Some(&page), 30)
+            .is_err());
+        assert!(journal.find_first_page(root, |_| true).unwrap().is_none());
+        let mut frontier = Vec::new();
+        journal
+            .visit_frontier(|url, depth| {
+                frontier.push((url.to_owned(), depth));
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(frontier, [(root.to_owned(), 0)]);
+
+        journal
+            .ready_connection()
+            .execute_batch(
+                "CREATE TEMP TABLE crawl_ready_frontier(
+                    position INTEGER PRIMARY KEY,
+                    url TEXT NOT NULL UNIQUE,
+                    host TEXT NOT NULL,
+                    depth INTEGER NOT NULL
+                 );
+                 INSERT INTO crawl_ready_frontier VALUES
+                    (19,'https://example.test/b','example.test',2),
+                    (12,'https://example.test/a','example.test',1),
+                    (-1,'https://example.test/excluded','example.test',9);",
+            )
+            .unwrap();
+        journal.enqueue_ready(0).unwrap();
+        journal
+            .ready_connection()
+            .execute(
+                "INSERT INTO crawl_ready_frontier VALUES
+                    (45,'https://example.test/d','example.test',4),
+                    (40,?1,'example.test',5),
+                    (31,'https://example.test/c','example.test',3)",
+                [root],
+            )
+            .unwrap();
+        journal
+            .finish_url_from_ready(root, &record, Some(&page), 30)
+            .unwrap();
+        let id = journal.id().to_owned();
+        drop(journal);
+        let resumed = CrawlJournal::resume(Some(directory.path()), &id).unwrap();
+        assert_eq!(
+            resumed.checkpoint().unwrap(),
+            json!({"id": id, "pages": [page], "pageRecords": [record],
+            "frontier": [
+                {"url": "https://example.test/a", "depth": 1},
+                {"url": "https://example.test/b", "depth": 2},
+                {"url": "https://example.test/c", "depth": 3},
+                {"url": "https://example.test/d", "depth": 4}
+            ]})
+        );
+    }
+
+    #[test]
+    fn streaming_visitors_keep_exact_keys_and_checkpoint_order() {
+        let directory = tempfile::tempdir().unwrap();
+        let journal =
+            CrawlJournal::create(Some(directory.path()), &AuditOptions::default(), &json!({}))
+                .unwrap();
+        let id = journal.id().to_owned();
+        let old = "https://example.test/Z?x=1";
+        let success = "https://example.test/a";
+        let failure = "https://example.test/b";
+        let pending = [
+            ("https://example.test/future", 7),
+            ("https://example.test/next", 2),
+        ];
+        let old_page = json!({"url": old, "html": "<p>Existing page</p>"});
+        let old_record = json!({"url": old, "statusCode": 200, "depth": 0});
+        journal
+            .db
+            .execute(
+                "INSERT INTO completed(url,record,page) VALUES (?1,?2,?3)",
+                params![old, old_record.to_string(), old_page.to_string()],
+            )
+            .unwrap();
+        journal
+            .enqueue([(failure, 0), (success, 1)].into_iter().chain(pending))
+            .unwrap();
+        let success_record = json!({"url": success, "statusCode": 200, "depth": 1});
+        let page = json!({"url": success, "html": "<p>Page</p>".repeat(512)});
+        journal
+            .finish_url(success, &success_record, Some(&page), std::iter::empty())
+            .unwrap();
+        let failure_record = json!({"url": failure, "statusCode": 404, "depth": 0});
+        journal
+            .finish_url(failure, &failure_record, None, std::iter::empty())
+            .unwrap();
+        drop(journal);
+        let resumed = CrawlJournal::resume(Some(directory.path()), &id).unwrap();
+        let find = |url| {
+            resumed
+                .find_first_page(url, |page| page["url"] == url)
+                .unwrap()
+        };
+        assert_eq!(find(old), Some(old_page.clone()));
+        assert_eq!(find(success), Some(page.clone()));
+        assert_eq!(find(failure), None);
+        assert_eq!(find("https://example.test/z?x=1"), None);
+        assert_eq!(
+            resumed
+                .find_first_page(success, |page| page["url"] == old || page["url"] == success)
+                .unwrap(),
+            Some(old_page.clone())
+        );
+        let mut pages = Vec::new();
+        resumed
+            .visit_pages(|value| {
+                pages.push(value);
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(pages, [old_page, page]);
+        let mut records = Vec::new();
+        resumed
+            .visit_records(|record| {
+                records.push(record);
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(records, [old_record, success_record, failure_record]);
+        let mut frontier = Vec::new();
+        resumed
+            .visit_frontier(|url, depth| {
+                frontier.push((url.to_owned(), depth));
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(
+            frontier,
+            pending.map(|(url, depth)| (url.to_owned(), depth))
+        );
+    }
 
     #[test]
     fn journal_resumes_with_legacy_text_and_compressed_pages_in_order() {

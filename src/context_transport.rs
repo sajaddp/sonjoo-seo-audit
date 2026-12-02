@@ -13,11 +13,13 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::{
     collections::{HashMap, HashSet, VecDeque},
+    fs::File,
     future::Future,
+    io::{Seek, SeekFrom, Write},
     net::{IpAddr, SocketAddr},
     sync::{
-        atomic::{AtomicBool, AtomicU64, Ordering},
-        Arc, Condvar, Mutex,
+        atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
+        Arc, Condvar, Mutex, OnceLock,
     },
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
@@ -145,10 +147,115 @@ pub trait StatusCache: Send + Sync {
     fn set(&self, url: &str, status: u16);
 }
 struct MemoEntry<T> {
-    value: Mutex<Option<std::result::Result<T, MemoError>>>,
+    value: Mutex<Option<std::result::Result<Arc<T>, MemoError>>>,
     ready: Condvar,
 }
 type Memo<T> = Mutex<HashMap<String, Arc<MemoEntry<T>>>>;
+
+const RESIDENT_MEMO_BODY_BYTES: usize = 16 * 1024 * 1024;
+
+enum MemoPage {
+    Resident(FetchedPage),
+    Spilled(FetchedPage, BodyRecord),
+}
+
+struct BodyRecord {
+    offset: u64,
+    compressed_bytes: u64,
+    body_bytes: usize,
+    text_bytes: Option<usize>,
+}
+
+#[derive(Default)]
+struct MemoBodies {
+    resident: AtomicUsize,
+    file: Mutex<Option<File>>,
+    failed: Mutex<Option<String>>,
+}
+
+impl MemoBodies {
+    fn remember(&self, page: &FetchedPage) -> Result<MemoPage> {
+        let bytes = page.bytes.capacity().saturating_add(page.html.capacity());
+        if self
+            .resident
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |resident| {
+                let total = resident.saturating_add(bytes);
+                (total <= RESIDENT_MEMO_BODY_BYTES).then_some(total)
+            })
+            .is_ok()
+        {
+            return Ok(MemoPage::Resident(page.clone()));
+        }
+        let mut slot = self.file.lock().unwrap_or_else(|error| error.into_inner());
+        if slot.is_none() {
+            *slot = Some(tempfile::tempfile()?);
+        }
+        let file = slot.as_mut().expect("response body staging file is open");
+        let offset = file.seek(SeekFrom::End(0))?;
+        let mut gzip = flate2::write::GzEncoder::new(&mut *file, flate2::Compression::fast());
+        gzip.write_all(&page.bytes)?;
+        let text_bytes = (page.bytes != page.html.as_bytes()).then_some(page.html.len());
+        if text_bytes.is_some() {
+            gzip.write_all(page.html.as_bytes())?;
+        }
+        let compressed_bytes = gzip.finish()?.stream_position()? - offset;
+        Ok(MemoPage::Spilled(
+            FetchedPage {
+                url: page.url.clone(),
+                bytes: Vec::new(),
+                html: String::new(),
+                headers: page.headers.clone(),
+                status: page.status,
+                response_time_ms: page.response_time_ms,
+                redirect_chain: page.redirect_chain.clone(),
+            },
+            BodyRecord {
+                offset,
+                compressed_bytes,
+                body_bytes: page.bytes.len(),
+                text_bytes,
+            },
+        ))
+    }
+
+    fn restore(&self, page: &FetchedPage, record: &BodyRecord) -> Result<FetchedPage> {
+        use std::io::Read as _;
+
+        let mut slot = self.file.lock().unwrap_or_else(|error| error.into_inner());
+        let file = slot
+            .as_mut()
+            .context("Response body staging file is closed")?;
+        file.seek(SeekFrom::Start(record.offset))?;
+        let input = std::io::Read::take(file, record.compressed_bytes);
+        let mut gzip = flate2::read::GzDecoder::new(input);
+        let mut page = page.clone();
+        page.bytes.resize(record.body_bytes, 0);
+        gzip.read_exact(&mut page.bytes)?;
+        let text = if let Some(size) = record.text_bytes {
+            let mut text = vec![0; size];
+            gzip.read_exact(&mut text)?;
+            text
+        } else {
+            page.bytes.clone()
+        };
+        if gzip.read(&mut [0])? != 0 {
+            bail!("Unexpected bytes in staged HTTP body");
+        }
+        page.html = String::from_utf8(text)?;
+        Ok(page)
+    }
+
+    fn record_error<T>(&self, result: Result<T>) -> Result<T> {
+        result.map_err(|error| {
+            let message = format!("HTTP response staging failed: {error:#}");
+            self.failed
+                .lock()
+                .unwrap_or_else(|error| error.into_inner())
+                .get_or_insert_with(|| message.clone());
+            anyhow!(message)
+        })
+    }
+}
 #[derive(Default)]
 struct HostState {
     active: usize,
@@ -169,7 +276,8 @@ struct DnsEntry {
 }
 #[derive(Default)]
 struct Shared {
-    memo: Memo<FetchedPage>,
+    memo: Memo<MemoPage>,
+    memo_bodies: OnceLock<MemoBodies>,
     tls_memo: Memo<TlsObservation>,
     scheduler: Mutex<Scheduler>,
     changed: Condvar,
@@ -558,7 +666,7 @@ impl Fetcher {
             self.fixture_fingerprint(),
             self.options.refresh
         );
-        self.memoized(&self.shared.memo, key, true, deadline, || {
+        self.memoized_page(key, deadline, || {
             let persists = self.fixture_root.is_none()
                 && self.status_cache.is_some()
                 && pin_key(&url) != self.entry_host;
@@ -623,11 +731,37 @@ impl Fetcher {
         }
     }
 
+    pub(crate) fn enable_body_staging(&self) {
+        self.shared.memo_bodies.get_or_init(MemoBodies::default);
+    }
+
+    pub(crate) fn check_body_staging(&self) -> Result<()> {
+        if let Some(bodies) = self.shared.memo_bodies.get() {
+            if let Some(error) = &*bodies
+                .failed
+                .lock()
+                .unwrap_or_else(|error| error.into_inner())
+            {
+                bail!("{error}");
+            }
+        }
+        Ok(())
+    }
+
     pub fn request(&self, input: &str, mut options: RequestOptions) -> Result<FetchedPage> {
         let url = canonical(input)?;
         self.check_origin(&url)?;
         if options.prefix_bytes.is_some() {
             options.method = "GET".into()
+        }
+        let run = || {
+            self.retry(&url, options.retry_rate_limits, &options, || {
+                self.send(&url, &options)
+            })
+        };
+        if !options.memoize {
+            self.check(options.abandon_deadline)?;
+            return run();
         }
         let mut headers = options
             .headers
@@ -653,17 +787,7 @@ impl Fetcher {
             self.fixture_fingerprint(),
             options.private_origin
         );
-        self.memoized(
-            &self.shared.memo,
-            key,
-            options.memoize,
-            options.abandon_deadline,
-            || {
-                self.retry(&url, options.retry_rate_limits, &options, || {
-                    self.send(&url, &options)
-                })
-            },
-        )
+        self.memoized_page(key, options.abandon_deadline, run)
     }
     fn check(&self, deadline: Option<Instant>) -> Result<()> {
         check_cancellation(Some(&self.cancel))?;
@@ -680,10 +804,56 @@ impl Fetcher {
         deadline: Option<Instant>,
         run: impl FnOnce() -> Result<T>,
     ) -> Result<T> {
-        self.check(deadline)?;
         if !memoize {
+            self.check(deadline)?;
             return run();
         }
+        self.memoized_with(
+            memo,
+            key,
+            deadline,
+            run,
+            |value| Ok(value.clone()),
+            |value| Ok(value.clone()),
+        )
+    }
+
+    fn memoized_page(
+        &self,
+        key: String,
+        deadline: Option<Instant>,
+        run: impl FnOnce() -> Result<FetchedPage>,
+    ) -> Result<FetchedPage> {
+        let staging = self.shared.memo_bodies.get();
+        self.memoized_with(
+            &self.shared.memo,
+            key,
+            deadline,
+            run,
+            |page| match staging {
+                Some(staging) => staging.record_error(staging.remember(page)),
+                None => Ok(MemoPage::Resident(page.clone())),
+            },
+            |page| match page {
+                MemoPage::Resident(page) => Ok(page.clone()),
+                MemoPage::Spilled(page, record) => {
+                    let staging = staging.context("Response body staging is unavailable")?;
+                    staging.record_error(staging.restore(page, record))
+                }
+            },
+        )
+    }
+
+    fn memoized_with<T, C>(
+        &self,
+        memo: &Memo<C>,
+        key: String,
+        deadline: Option<Instant>,
+        run: impl FnOnce() -> Result<T>,
+        remember: impl FnOnce(&T) -> Result<C>,
+        restore: impl FnOnce(&C) -> Result<T>,
+    ) -> Result<T> {
+        self.check(deadline)?;
         let (entry, owner) = {
             let mut memo = memo.lock().map_err(|_| anyhow!("HTTP memo poisoned"))?;
             if let Some(entry) = memo.get(&key) {
@@ -698,12 +868,18 @@ impl Fetcher {
             }
         };
         if owner {
-            let result = run();
+            let result = run().and_then(|value| remember(&value).map(|stored| (value, stored)));
+            let (result, cached) = match result {
+                Ok((value, stored)) => (Ok(value), Ok(Arc::new(stored))),
+                Err(error) => {
+                    let cached = MemoError::from(&error);
+                    (Err(error), Err(cached))
+                }
+            };
             *entry
                 .value
                 .lock()
-                .map_err(|_| anyhow!("HTTP memo poisoned"))? =
-                Some(result.as_ref().cloned().map_err(MemoError::from));
+                .map_err(|_| anyhow!("HTTP memo poisoned"))? = Some(cached);
             entry.ready.notify_all();
             if result.as_ref().is_err_and(|e| {
                 e.to_string().contains("aborted:") || e.to_string().contains("abandoned:")
@@ -720,8 +896,9 @@ impl Fetcher {
                 .map_err(|_| anyhow!("HTTP memo poisoned"))?;
             loop {
                 self.check(deadline)?;
-                if let Some(value) = &*value {
-                    return value.clone().map_err(anyhow::Error::from);
+                if let Some(ready) = value.as_ref().cloned() {
+                    drop(value);
+                    return restore(ready?.as_ref());
                 }
                 value = entry
                     .ready
@@ -1757,5 +1934,58 @@ mod recovery_regressions {
             .to_string()
             .contains("private-address"));
         assert_eq!(f.request_count(), 0);
+    }
+}
+
+#[cfg(test)]
+mod response_staging_tests {
+    use super::*;
+
+    #[test]
+    fn exact_memo_reads_spilled_wire_and_lossy_text_without_retrying() {
+        let url = Url::parse("https://example.test/").unwrap();
+        let fetcher = Fetcher::offline(&url, 1000);
+        fetcher.enable_body_staging();
+        let staging = fetcher.shared.memo_bodies.get().unwrap();
+        staging
+            .resident
+            .store(RESIDENT_MEMO_BODY_BYTES, Ordering::Relaxed);
+        let wire = b"<title>\xff\xfe</title>";
+        let text = String::from_utf8_lossy(wire).into_owned();
+        let first = fetcher
+            .memoized_page("key".into(), None, || {
+                Ok(FetchedPage {
+                    url: url.clone(),
+                    bytes: wire.to_vec(),
+                    html: text.clone(),
+                    headers: HashMap::from([("content-length".into(), wire.len().to_string())]),
+                    status: 404,
+                    response_time_ms: 0.12345678901234567,
+                    redirect_chain: vec![json!({"url":url,"statusCode":404})],
+                })
+            })
+            .unwrap();
+        let hit = fetcher
+            .memoized_page("key".into(), None, || {
+                panic!("cached requests keep their original response")
+            })
+            .unwrap();
+        assert_eq!(hit.bytes, wire);
+        assert_eq!(hit.html, text);
+        assert_eq!(hit.headers, first.headers);
+        assert_eq!(hit.url, first.url);
+        assert_eq!(hit.status, first.status);
+        assert_eq!(hit.redirect_chain, first.redirect_chain);
+        assert_eq!(
+            hit.response_time_ms.to_bits(),
+            first.response_time_ms.to_bits()
+        );
+        let mut file = staging.file.lock().unwrap();
+        file.as_mut().unwrap().set_len(0).unwrap();
+        drop(file);
+        assert!(fetcher
+            .memoized_page("key".into(), None, || unreachable!())
+            .is_err());
+        assert!(fetcher.check_body_staging().is_err());
     }
 }

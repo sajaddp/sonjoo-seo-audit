@@ -10,17 +10,34 @@ use tempfile::NamedTempFile;
 
 use crate::{config::GateFindings, reports::summary::ReportSummary};
 
-const BLOCK_BYTES: usize = 256 * 1024;
+pub(super) const BLOCK_BYTES: usize = 256 * 1024;
 
 /// Private spool format. Each frame has little-endian compressed and decoded
 /// lengths followed by one checksummed Zstandard frame.
 #[derive(Default)]
-struct FrameEncoder {
+pub(super) struct FrameEncoder {
     codec: Option<zstd::bulk::Compressor<'static>>,
     compressed: Vec<u8>,
 }
 
 impl FrameEncoder {
+    pub(super) fn write_record(
+        &mut self,
+        output: &mut impl Write,
+        pending: &mut Vec<u8>,
+        write: impl FnOnce(&mut dyn Write) -> Result<()>,
+    ) -> Result<usize> {
+        let mut writer = FrameWriter {
+            output,
+            pending,
+            encoder: self,
+            written: 0,
+        };
+        write(&mut writer)?;
+        writer.flush()?;
+        Ok(writer.written)
+    }
+
     fn append(&mut self, output: &mut impl Write, block: &[u8]) -> io::Result<()> {
         if block.is_empty() {
             return Ok(());
@@ -70,7 +87,7 @@ impl<W: Write> Write for FrameWriter<'_, W> {
     }
 }
 
-struct FrameReader<R> {
+pub(super) struct FrameReader<R> {
     input: R,
     codec: zstd::stream::raw::Decoder<'static>,
     compressed: Vec<u8>,
@@ -79,7 +96,7 @@ struct FrameReader<R> {
 }
 
 impl<R: Read> FrameReader<R> {
-    fn new(input: R) -> io::Result<Self> {
+    pub(super) fn new(input: R) -> io::Result<Self> {
         let mut codec = zstd::stream::raw::Decoder::new()?;
         codec.set_parameter(zstd::zstd_safe::DParameter::WindowLogMax(18))?;
         Ok(Self {
@@ -89,6 +106,10 @@ impl<R: Read> FrameReader<R> {
             decoded: Vec::new(),
             offset: 0,
         })
+    }
+
+    pub(super) fn into_inner(self) -> R {
+        self.input
     }
 
     fn next_block(&mut self) -> io::Result<()> {
@@ -170,6 +191,14 @@ struct SpooledCategory {
 }
 
 impl SpooledAudit {
+    pub fn into_value(mut self) -> Result<Value> {
+        for index in 0..self.categories.len() {
+            let rows = self.rows(index)?.collect::<Result<Vec<_>>>()?;
+            self.header["categoryResults"][index]["results"] = Value::Array(rows);
+        }
+        Ok(self.header)
+    }
+
     pub fn rows(&self, category_index: usize) -> Result<SpooledRows> {
         let category = self
             .categories
@@ -266,7 +295,7 @@ impl Iterator for SpooledRows {
     }
 }
 
-fn parse_row(line: &mut [u8]) -> Result<Value> {
+pub(super) fn parse_row(line: &mut [u8]) -> Result<Value> {
     // Rows come from serde_json's own serializer. Decode their decimal tokens with
     // Rust's round-trip float parser, keeping the regular serde_json parser for
     // external input and previously saved audits.

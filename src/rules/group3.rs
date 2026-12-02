@@ -2022,7 +2022,7 @@ impl InboundGraph {
         for p in c.site_pages.iter() {
             let from = p["url"].as_str().unwrap_or("");
             let Ok(base) = Url::parse(from) else { continue };
-            let doc = scraper::Html::parse_document(p["html"].as_str().unwrap_or(""));
+            let doc = scraper::Html::parse_document(&c.peer_html(p).unwrap_or_default());
             let sel = Selector::parse("a[href]").unwrap();
             let canonical = doc
                 .select(&Selector::parse("link[rel=canonical]").unwrap())

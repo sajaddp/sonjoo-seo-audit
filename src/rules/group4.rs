@@ -664,13 +664,13 @@ fn return_links(
                     .as_u64()
                     .is_some_and(|status| (200..300).contains(&status))
             })
-            .and_then(|p| p["html"].as_str())
+            .and_then(|p| c.peer_html(p))
             .filter(|html| !html.is_empty());
         let Some(document) = document else {
             unavailable.push(target);
             continue;
         };
-        let document = Html::parse_document(document);
+        let document = Html::parse_document(&document);
         let selector = Selector::parse("head link[rel~=alternate i][hreflang][href]").unwrap();
         let reciprocal = document.select(&selector).any(|element| {
             let language = element.value().attr("hreflang").unwrap_or("");
@@ -1062,7 +1062,7 @@ if !redirects.is_empty(){issues.push(format!("{} returned a 3xx redirect during 
                 .and_then(|hop| hop["url"].as_str())
                 .and_then(|address| url::Url::parse(address).ok())
                 .unwrap_or(source_url);
-            let doc = Html::parse_document(page["html"].as_str().unwrap_or(""));
+            let doc = Html::parse_document(&c.peer_html(page).unwrap_or_default());
             for e in doc.select(&Selector::parse("link[rel~='alternate' i][hreflang]").unwrap()) {
                 let code = attr(e, "hreflang");
                 let href = attr(e, "href");

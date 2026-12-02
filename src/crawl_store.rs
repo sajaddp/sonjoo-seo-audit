@@ -5,9 +5,15 @@ use crate::{
     storage,
 };
 use anyhow::{bail, Context as _, Result};
+use serde::{
+    de::{IgnoredAny, MapAccess, Visitor},
+    ser::{Error as _, SerializeMap, SerializeSeq},
+    Deserialize, Serialize, Serializer,
+};
 use serde_json::{json, Value};
 use std::{
     borrow::Cow,
+    cell::RefCell,
     collections::HashMap,
     io::{BufWriter, Write},
     path::{Path, PathBuf},
@@ -56,6 +62,86 @@ pub fn save_journal_snapshot(
     write_snapshot(journal.id(), opts, collected, config, output, Some(journal))
 }
 
+pub fn save_streamed_journal_snapshot(
+    journal: &CrawlJournal,
+    opts: &AuditOptions,
+    mut run: engine::JournalCollection,
+    config: &Value,
+    output: Option<&Path>,
+) -> Result<PathBuf> {
+    let collected = &mut run.collected;
+    let mut snapshot = collected
+        .crawl_snapshot
+        .take()
+        .context("Crawl did not return snapshot metadata")?;
+    snapshot["id"] = json!(journal.id());
+    snapshot["project"] = json!(project_name(config));
+    snapshot["config"] = config.clone();
+    snapshot["nativeOptions"] = json!(opts);
+    snapshot["attempted"] = json!(collected.attempted);
+    snapshot["failed"] = json!(collected.failures);
+    snapshot["crawlReport"] = std::mem::take(&mut collected.crawl_report);
+    snapshot["pageRecords"] = json!(std::mem::take(&mut collected.page_records));
+    if run.pages.entry_included() {
+        snapshot["robotsTxtContent"] = json!(run.robots_txt);
+        snapshot["sitemapUrls"] = json!(run.sitemap_urls);
+    }
+
+    struct Pages<'a>(
+        &'a CrawlJournal,
+        RefCell<&'a mut crate::crawler::JournalPages>,
+    );
+    impl Serialize for Pages<'_> {
+        fn serialize<S: Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
+            let mut pages = self.1.borrow_mut();
+            let mut rows = serializer.serialize_seq(Some(pages.len()))?;
+            self.0
+                .visit_pages(|page| {
+                    if let Some(page) = pages.snapshot_page(page)? {
+                        rows.serialize_element(&page)
+                            .map_err(|error| anyhow::anyhow!(error.to_string()))?;
+                    }
+                    Ok(())
+                })
+                .map_err(S::Error::custom)?;
+            pages.finish().map_err(S::Error::custom)?;
+            rows.end()
+        }
+    }
+    struct Snapshot<'a>(&'a Value, Pages<'a>);
+    impl Serialize for Snapshot<'_> {
+        fn serialize<S: Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
+            let fields = self
+                .0
+                .as_object()
+                .ok_or_else(|| S::Error::custom("Invalid snapshot metadata"))?;
+            let mut map = serializer.serialize_map(Some(fields.len()))?;
+            for (key, value) in fields {
+                if key == "pages" {
+                    map.serialize_entry(key, &self.1)?;
+                } else {
+                    map.serialize_entry(key, value)?;
+                }
+            }
+            map.end()
+        }
+    }
+
+    publish_snapshot(
+        journal.id(),
+        output,
+        Some(journal),
+        &Snapshot(&snapshot, Pages(journal, RefCell::new(&mut run.pages))),
+    )
+}
+
+fn project_name(config: &Value) -> &str {
+    config["project"]["name"]
+        .as_str()
+        .filter(|s| !s.is_empty())
+        .unwrap_or("default")
+}
+
 fn write_snapshot(
     id: &str,
     opts: &AuditOptions,
@@ -64,16 +150,7 @@ fn write_snapshot(
     output: Option<&Path>,
     journal: Option<&CrawlJournal>,
 ) -> Result<PathBuf> {
-    let base = match output {
-        Some(path) => path.to_path_buf(),
-        None => std::env::current_dir()?,
-    };
-    let dir = base.join(".sonjoo/crawls");
-    std::fs::create_dir_all(&dir)?;
-    let project = config["project"]["name"]
-        .as_str()
-        .filter(|s| !s.is_empty())
-        .unwrap_or("default");
+    let project = project_name(config);
     let value = if let Some(snapshot) = &collected.crawl_snapshot {
         let mut value = snapshot.clone();
         value["id"] = json!(id);
@@ -98,6 +175,21 @@ fn write_snapshot(
         let pages=collected.pages.iter().map(|c|{let mut headers=c.headers.clone();headers.retain(|k,_|!["set-cookie","cookie","authorization","proxy-authorization"].contains(&k.to_ascii_lowercase().as_str()));let mut p=json!({"url":c.url,"html":c.html,"headers":headers,"status":c.status,"depth":if c.url.as_str()==opts.url{0}else{1},"loadTime":c.response_time_ms,"cookies":c.cookies,"redirectChain":c.redirect_chain,"robotsTxtContent":c.robots_txt,"sitemapContent":c.sitemap_content,"sitemapUrls":c.sitemap_urls,"sitemapEntries":c.sitemap_entries,"sitemapDocuments":c.sitemap_documents});for(k,v)in[("cwv",c.cwv.clone()),("renderedHtml",c.rendered_html.clone().map(Value::String)),("mobileHtml",c.mobile_html.clone().map(Value::String)),("renderDiagnostics",c.render_diagnostics.clone()),("probes",c.probes.clone()),("assets",c.assets.clone().map(|a|json!(a))),("coverage",c.coverage.clone())]{if let Some(v)=v{p[k]=v;}}p}).collect::<Vec<_>>();
         json!({"id":id,"url":opts.url,"project":project,"timestamp":engine::now(),"config":config,"pages":pages,"stats":{"totalPages":collected.pages.len(),"duration":collected.pages.iter().map(|p|p.response_time_ms).sum::<f64>(),"errorCount":collected.failures},"nativeOptions":opts,"attempted":collected.attempted,"failed":collected.failures,"crawlReport":collected.crawl_report})
     };
+    publish_snapshot(id, output, journal, &value)
+}
+
+fn publish_snapshot(
+    id: &str,
+    output: Option<&Path>,
+    journal: Option<&CrawlJournal>,
+    value: &impl Serialize,
+) -> Result<PathBuf> {
+    let base = match output {
+        Some(path) => path.to_path_buf(),
+        None => std::env::current_dir()?,
+    };
+    let dir = base.join(".sonjoo/crawls");
+    std::fs::create_dir_all(&dir)?;
     let path = dir.join(format!("{id}.json"));
     let mut temporary = match journal {
         Some(journal) => journal.stage_snapshot(&dir)?,
@@ -105,7 +197,7 @@ fn write_snapshot(
     };
     {
         let mut writer = BufWriter::with_capacity(64 * 1024, temporary.as_file_mut());
-        serde_json::to_writer_pretty(&mut writer, &value)?;
+        serde_json::to_writer_pretty(&mut writer, value)?;
         writer.flush()?;
     }
     temporary.as_file().sync_all()?;
@@ -134,18 +226,94 @@ pub fn find_snapshot(id: Option<&str>) -> Result<PathBuf> {
             for entry in entries.filter_map(|e| e.ok()) {
                 let p = entry.path();
                 if p.extension().is_some_and(|e| e == "json") {
-                    let time = std::fs::read(&p)
-                        .ok()
-                        .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
-                        .and_then(|v| v["timestamp"].as_str().map(str::to_owned))
-                        .unwrap_or_default();
-                    paths.push((time, p));
+                    paths.push((snapshot_timestamp(&p).unwrap_or_default(), p));
                 }
             }
         }
     }
     paths.sort_by(|a, b| a.0.cmp(&b.0));
     paths.pop().map(|p| p.1).context("No stored crawls")
+}
+
+fn snapshot_timestamp(path: &Path) -> Result<String> {
+    struct Timestamp;
+    impl<'de> Visitor<'de> for Timestamp {
+        type Value = String;
+
+        fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            formatter.write_str("a crawl snapshot")
+        }
+
+        fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> std::result::Result<String, A::Error> {
+            let mut timestamp = Value::Null;
+            while let Some(key) = map.next_key::<String>()? {
+                if key == "timestamp" {
+                    timestamp = map.next_value()?;
+                } else {
+                    map.next_value::<DiscardJson>()?;
+                }
+            }
+            Ok(timestamp.as_str().unwrap_or_default().into())
+        }
+    }
+
+    let reader = std::io::BufReader::new(std::fs::File::open(path)?);
+    let mut deserializer = serde_json::Deserializer::from_reader(reader);
+    let timestamp = serde::Deserializer::deserialize_map(&mut deserializer, Timestamp)?;
+    deserializer.end()?;
+    Ok(timestamp)
+}
+
+/// Consume an ordinary JSON value with the same nesting and number checks as
+/// `Value`, without allocating arrays or objects.
+struct DiscardJson;
+
+impl<'de> Deserialize<'de> for DiscardJson {
+    fn deserialize<D: serde::Deserializer<'de>>(
+        deserializer: D,
+    ) -> std::result::Result<Self, D::Error> {
+        deserializer.deserialize_any(Self)
+    }
+}
+
+impl<'de> Visitor<'de> for DiscardJson {
+    type Value = Self;
+
+    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("a JSON value")
+    }
+
+    fn visit_bool<E: serde::de::Error>(self, _: bool) -> std::result::Result<Self, E> {
+        Ok(self)
+    }
+    fn visit_i64<E: serde::de::Error>(self, _: i64) -> std::result::Result<Self, E> {
+        Ok(self)
+    }
+    fn visit_u64<E: serde::de::Error>(self, _: u64) -> std::result::Result<Self, E> {
+        Ok(self)
+    }
+    fn visit_f64<E: serde::de::Error>(self, _: f64) -> std::result::Result<Self, E> {
+        Ok(self)
+    }
+    fn visit_str<E: serde::de::Error>(self, _: &str) -> std::result::Result<Self, E> {
+        Ok(self)
+    }
+    fn visit_unit<E: serde::de::Error>(self) -> std::result::Result<Self, E> {
+        Ok(self)
+    }
+
+    fn visit_seq<A: serde::de::SeqAccess<'de>>(
+        self,
+        mut values: A,
+    ) -> std::result::Result<Self, A::Error> {
+        while values.next_element::<Self>()?.is_some() {}
+        Ok(self)
+    }
+
+    fn visit_map<A: MapAccess<'de>>(self, mut fields: A) -> std::result::Result<Self, A::Error> {
+        while fields.next_entry::<IgnoredAny, Self>()?.is_some() {}
+        Ok(self)
+    }
 }
 pub fn load(id: Option<&str>) -> Result<(AuditOptions, Collected)> {
     let path = find_snapshot(id)?;
@@ -156,21 +324,7 @@ pub fn load_value(v: &Value) -> Result<(AuditOptions, Collected)> {
     load_snapshot(Cow::Borrowed(v))
 }
 fn load_snapshot(v: Cow<'_, Value>) -> Result<(AuditOptions, Collected)> {
-    let mut opts = if let Some(opts) = v.get("nativeOptions").or_else(|| v.get("options")) {
-        serde_json::from_value::<AuditOptions>(opts.clone())?
-    } else {
-        AuditOptions {
-            url: v["url"]
-                .as_str()
-                .or_else(|| v["startUrl"].as_str())
-                .context("Stored crawl URL is missing")?
-                .into(),
-            crawl: true,
-            max_pages: v["pages"].as_array().map(Vec::len).unwrap_or(10).max(1),
-            ..Default::default()
-        }
-    };
-    opts.crawl = true;
+    let opts = stored_options(&v, v["pages"].as_array().map(Vec::len))?;
     let target = validate_url(&opts.url)?;
     let fetcher = Fetcher::new(&target, opts.timeout);
     let filters = v["config"]
@@ -185,69 +339,7 @@ fn load_snapshot(v: Cow<'_, Value>) -> Result<(AuditOptions, Collected)> {
         .as_array()
         .context("Stored crawl is missing pages")?
     {
-        let url = validate_url(p["url"].as_str().context("Stored page URL is missing")?)?;
-        let html = p["html"]
-            .as_str()
-            .context("Stored page HTML is missing")?
-            .to_owned();
-        let headers: HashMap<String, String> =
-            serde_json::from_value(p.get("headers").cloned().unwrap_or_else(|| json!({})))?;
-        let fetched = FetchedPage {
-            url,
-            bytes: Vec::new(),
-            html,
-            headers,
-            status: p["status"]
-                .as_u64()
-                .or_else(|| p["statusCode"].as_u64())
-                .unwrap_or(200) as u16,
-            response_time_ms: p["loadTime"]
-                .as_f64()
-                .or_else(|| p["responseTime"].as_f64())
-                .unwrap_or(0.),
-            redirect_chain: p["redirectChain"].as_array().cloned().unwrap_or_default(),
-        };
-        let mut c = Context::from_page(fetched, fetcher.clone());
-        c.url_filter_options = filters.clone();
-        c.cookies = p["cookies"].as_array().cloned();
-        c.robots_txt = p["robotsTxtContent"]
-            .as_str()
-            .or_else(|| v["robotsTxtContent"].as_str())
-            .map(str::to_owned);
-        c.robots_response_status = p["robotsTxtStatus"]
-            .as_u64()
-            .and_then(|status| u16::try_from(status).ok());
-        c.sitemap_content = p["sitemapContent"].as_str().map(std::sync::Arc::from);
-        c.sitemap_urls = if let Some(urls) = p.get("sitemapUrls") {
-            serde_json::from_value(urls.clone())?
-        } else {
-            sitemap_urls.clone()
-        };
-        c.sitemap_entries = p["sitemapEntries"]
-            .as_array()
-            .cloned()
-            .unwrap_or_default()
-            .into();
-        c.sitemap_documents = p["sitemapDocuments"]
-            .as_array()
-            .cloned()
-            .unwrap_or_default()
-            .into();
-        c.cwv = p.get("cwv").cloned();
-        c.crawl_rendered_links = p
-            .get("crawlRenderedLinks")
-            .and_then(|links| serde_json::from_value(links.clone()).ok());
-        c.rendered_html = p["renderedHtml"].as_str().map(str::to_owned);
-        c.mobile_html = p["mobileHtml"].as_str().map(str::to_owned);
-        c.render_diagnostics = p.get("renderDiagnostics").cloned();
-        c.probes = p.get("probes").cloned();
-        c.assets = p["assets"].as_array().cloned();
-        c.coverage = p.get("coverage").cloned();
-        c.now = v["timestamp"]
-            .as_str()
-            .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())
-            .map(|t| t.timestamp_millis());
-        pages.push(c);
+        pages.push(stored_context(p, &v, &fetcher, &filters, &sitemap_urls)?);
     }
     let attempted = v["attempted"].as_u64().unwrap_or(pages.len() as u64) as usize;
     let failures = v["failed"]
@@ -282,6 +374,373 @@ fn load_snapshot(v: Cow<'_, Value>) -> Result<(AuditOptions, Collected)> {
         },
     ))
 }
+fn stored_options(v: &Value, page_count: Option<usize>) -> Result<AuditOptions> {
+    let mut opts = if let Some(opts) = v.get("nativeOptions").or_else(|| v.get("options")) {
+        serde_json::from_value::<AuditOptions>(opts.clone())?
+    } else {
+        AuditOptions {
+            url: v["url"]
+                .as_str()
+                .or_else(|| v["startUrl"].as_str())
+                .context("Stored crawl URL is missing")?
+                .into(),
+            crawl: true,
+            max_pages: page_count.unwrap_or(10).max(1),
+            ..Default::default()
+        }
+    };
+    opts.crawl = true;
+    Ok(opts)
+}
+
+fn stored_context(
+    p: &Value,
+    v: &Value,
+    fetcher: &Fetcher,
+    filters: &crate::url_filter::UrlFilterOptions,
+    sitemap_urls: &std::sync::Arc<Vec<String>>,
+) -> Result<Context> {
+    let url = validate_url(p["url"].as_str().context("Stored page URL is missing")?)?;
+    let html = p["html"]
+        .as_str()
+        .context("Stored page HTML is missing")?
+        .to_owned();
+    let headers: HashMap<String, String> =
+        serde_json::from_value(p.get("headers").cloned().unwrap_or_else(|| json!({})))?;
+    let fetched = FetchedPage {
+        url,
+        bytes: Vec::new(),
+        html,
+        headers,
+        status: p["status"]
+            .as_u64()
+            .or_else(|| p["statusCode"].as_u64())
+            .unwrap_or(200) as u16,
+        response_time_ms: p["loadTime"]
+            .as_f64()
+            .or_else(|| p["responseTime"].as_f64())
+            .unwrap_or(0.),
+        redirect_chain: p["redirectChain"].as_array().cloned().unwrap_or_default(),
+    };
+    let mut c = Context::from_page(fetched, fetcher.clone());
+    c.url_filter_options = filters.clone();
+    c.cookies = p["cookies"].as_array().cloned();
+    c.robots_txt = p["robotsTxtContent"]
+        .as_str()
+        .or_else(|| v["robotsTxtContent"].as_str())
+        .map(str::to_owned);
+    c.robots_response_status = p["robotsTxtStatus"]
+        .as_u64()
+        .and_then(|status| u16::try_from(status).ok());
+    c.sitemap_content = p["sitemapContent"].as_str().map(std::sync::Arc::from);
+    c.sitemap_urls = if let Some(urls) = p.get("sitemapUrls") {
+        serde_json::from_value(urls.clone())?
+    } else {
+        sitemap_urls.clone()
+    };
+    c.sitemap_entries = p["sitemapEntries"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default()
+        .into();
+    c.sitemap_documents = p["sitemapDocuments"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default()
+        .into();
+    c.cwv = p.get("cwv").cloned();
+    c.crawl_rendered_links = p
+        .get("crawlRenderedLinks")
+        .and_then(|links| serde_json::from_value(links.clone()).ok());
+    c.rendered_html = p["renderedHtml"].as_str().map(str::to_owned);
+    c.mobile_html = p["mobileHtml"].as_str().map(str::to_owned);
+    c.render_diagnostics = p.get("renderDiagnostics").cloned();
+    c.probes = p.get("probes").cloned();
+    c.assets = p["assets"].as_array().cloned();
+    c.coverage = p.get("coverage").cloned();
+    c.now = v["timestamp"]
+        .as_str()
+        .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())
+        .map(|t| t.timestamp_millis());
+    Ok(c)
+}
+
+pub struct StoredCrawl {
+    id: String,
+    collected: engine::pipeline::SpoolCollected,
+}
+
+impl StoredCrawl {
+    pub fn id(&self) -> &str {
+        &self.id
+    }
+
+    pub fn page_count(&self) -> usize {
+        self.collected.pages.len()
+    }
+
+    pub fn analyze(
+        self,
+        opts: &AuditOptions,
+        config: &Value,
+        cancel: std::sync::Arc<std::sync::atomic::AtomicBool>,
+        progress: impl FnMut(Value),
+    ) -> Result<engine::SpooledAudit> {
+        engine::analyze_spooled_contexts(opts, config, self.collected, cancel, progress)
+    }
+}
+
+/// Verify and read the header before processing pages. Historical snapshots may
+/// put their run options and shared sitemap/robots fields after the pages array.
+pub fn load_spooled(id: Option<&str>) -> Result<(AuditOptions, StoredCrawl)> {
+    load_spooled_path(&find_snapshot(id)?)
+}
+
+fn load_spooled_path(path: &Path) -> Result<(AuditOptions, StoredCrawl)> {
+    use serde::de::DeserializeSeed as _;
+    use std::io::{BufReader, Seek};
+
+    let mut reader = BufReader::new(std::fs::File::open(path)?);
+    let mut header = SnapshotReader {
+        fields: serde_json::Map::new(),
+        page_array: 0,
+        pages: None,
+    };
+    {
+        let mut deserializer = serde_json::Deserializer::from_reader(&mut reader);
+        header.deserialize(&mut deserializer)?;
+        deserializer.end()?;
+    }
+    if header.page_array == 0 {
+        bail!("Stored crawl is missing pages");
+    }
+    let use_page_records = !header
+        .fields
+        .get("pageRecords")
+        .is_some_and(Value::is_array);
+    let mut records = Vec::new();
+    let mut observations = Vec::new();
+    let mut snapshot = Value::Object(header.fields);
+    let mut opts = stored_options(&snapshot, None)?;
+    let target = validate_url(&opts.url)?;
+    let fetcher = Fetcher::new(&target, opts.timeout);
+    let filters = snapshot["config"]
+        .get("crawler")
+        .map(crate::url_filter::UrlFilterOptions::from_crawler_config)
+        .unwrap_or_default();
+    let sitemap_urls = std::sync::Arc::new(serde_json::from_value::<Vec<String>>(
+        snapshot
+            .get("sitemapUrls")
+            .cloned()
+            .unwrap_or_else(|| json!([])),
+    )?);
+    let shared_robots: Option<std::sync::Arc<str>> =
+        snapshot["robotsTxtContent"].as_str().map(Into::into);
+    let mut pages = engine::pipeline::PageSpool::new()?;
+    reader.rewind()?;
+    {
+        let mut consume_page = |page: Value| -> Result<()> {
+            let context = stored_context(&page, &snapshot, &fetcher, &filters, &sitemap_urls)?;
+            let robots_status = context.robots_response_status;
+            let index = pages.append(context)?;
+            if !page["robotsTxtContent"].is_string() {
+                pages.entries_mut()[index].set_crawl_metadata(
+                    shared_robots.clone(),
+                    robots_status,
+                    None,
+                );
+            }
+            let mut observed = json!({"url": page["url"]});
+            for key in ["loadTime", "responseTime", "redirectChain"] {
+                if let Some(value) = page.get(key) {
+                    observed[key] = value.clone();
+                }
+            }
+            if page["headers"].is_object() {
+                observed["headers"] = json!({});
+            }
+            observations.push(observed);
+            if use_page_records {
+                let mut record = json!({"statusCode": page.get("statusCode").or_else(|| page.get("status")).cloned().unwrap_or(json!(200))});
+                for key in [
+                    "url",
+                    "depth",
+                    "blocked",
+                    "error",
+                    "redirectChain",
+                    "redirectLoop",
+                    "discoverySources",
+                    "finalUrl",
+                ] {
+                    if let Some(value) = page.get(key) {
+                        record[key] = value.clone();
+                    }
+                }
+                records.push(record);
+            }
+            Ok(())
+        };
+        let mut read_pages = SnapshotReader {
+            fields: serde_json::Map::new(),
+            page_array: 0,
+            pages: Some((header.page_array, &mut consume_page)),
+        };
+        let mut deserializer = serde_json::Deserializer::from_reader(&mut reader);
+        read_pages.deserialize(&mut deserializer)?;
+        deserializer.end()?;
+    }
+    if snapshot
+        .get("nativeOptions")
+        .or_else(|| snapshot.get("options"))
+        .is_none()
+    {
+        opts.max_pages = pages.len().max(1);
+    }
+    let attempted = snapshot["attempted"].as_u64().unwrap_or(pages.len() as u64) as usize;
+    let failures = snapshot["failed"]
+        .as_u64()
+        .or_else(|| snapshot["stats"]["errorCount"].as_u64())
+        .unwrap_or_default() as usize;
+    if let Some(Value::Array(rows)) = snapshot
+        .as_object_mut()
+        .and_then(|fields| fields.shift_remove("pageRecords"))
+    {
+        records = rows;
+    }
+    let id = snapshot["id"].as_str().unwrap_or("").to_owned();
+    let crawl_report = snapshot
+        .get("crawlReport")
+        .cloned()
+        .unwrap_or_else(|| json!({}));
+    snapshot["pages"] = Value::Array(observations);
+    Ok((
+        opts,
+        StoredCrawl {
+            id,
+            collected: engine::pipeline::SpoolCollected {
+                pages,
+                attempted,
+                failures,
+                crawl_report,
+                page_records: records,
+                crawl_snapshot: Some(snapshot),
+            },
+        },
+    ))
+}
+
+type ConsumePage<'a> = &'a mut dyn FnMut(Value) -> Result<()>;
+
+struct SnapshotReader<'a> {
+    fields: serde_json::Map<String, Value>,
+    page_array: usize,
+    pages: Option<(usize, ConsumePage<'a>)>,
+}
+
+impl<'de> serde::de::DeserializeSeed<'de> for &mut SnapshotReader<'_> {
+    type Value = ();
+
+    fn deserialize<D: serde::Deserializer<'de>>(
+        self,
+        deserializer: D,
+    ) -> std::result::Result<(), D::Error> {
+        deserializer.deserialize_map(self)
+    }
+}
+
+impl<'de> Visitor<'de> for &mut SnapshotReader<'_> {
+    type Value = ();
+
+    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("a crawl snapshot")
+    }
+
+    fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> std::result::Result<(), A::Error> {
+        use serde::de::Error as _;
+        while let Some(key) = map.next_key::<String>()? {
+            if key == "pages" {
+                self.page_array += 1;
+                if let Some((selected, consume)) = &mut self.pages {
+                    if self.page_array == *selected {
+                        map.next_value_seed(SnapshotPages(*consume))?;
+                        continue;
+                    }
+                }
+            } else if self.pages.is_none()
+                && matches!(
+                    key.as_str(),
+                    "id" | "url"
+                        | "startUrl"
+                        | "timestamp"
+                        | "nativeOptions"
+                        | "options"
+                        | "config"
+                        | "sitemapUrls"
+                        | "robotsTxtContent"
+                        | "attempted"
+                        | "failed"
+                        | "stats"
+                        | "pageRecords"
+                        | "crawlReport"
+                        | "_depthByUrl"
+                        | "_discoverySources"
+                        | "_discoveryMeasurement"
+                )
+            {
+                self.fields.insert(key, map.next_value()?);
+                continue;
+            }
+            if self.pages.is_none() {
+                map.next_value::<DiscardJson>()?;
+            } else {
+                map.next_value::<IgnoredAny>()?;
+            }
+        }
+        if self
+            .pages
+            .as_ref()
+            .is_some_and(|(selected, _)| *selected != self.page_array)
+        {
+            return Err(A::Error::custom(
+                "Crawl snapshot changed while reading pages",
+            ));
+        }
+        Ok(())
+    }
+}
+
+struct SnapshotPages<'a>(ConsumePage<'a>);
+
+impl<'de> serde::de::DeserializeSeed<'de> for SnapshotPages<'_> {
+    type Value = ();
+
+    fn deserialize<D: serde::Deserializer<'de>>(
+        self,
+        deserializer: D,
+    ) -> std::result::Result<(), D::Error> {
+        deserializer.deserialize_seq(self)
+    }
+}
+
+impl<'de> Visitor<'de> for SnapshotPages<'_> {
+    type Value = ();
+
+    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("crawl pages")
+    }
+
+    fn visit_seq<A: serde::de::SeqAccess<'de>>(
+        self,
+        mut seq: A,
+    ) -> std::result::Result<(), A::Error> {
+        use serde::de::Error as _;
+        while let Some(page) = seq.next_element()? {
+            (self.0)(page).map_err(A::Error::custom)?;
+        }
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -322,5 +781,54 @@ mod tests {
             .map(|entry| entry.unwrap().path())
             .collect::<Vec<_>>();
         assert_eq!(entries, [destination]);
+    }
+}
+
+#[cfg(test)]
+mod out_of_core_tests {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn large_snapshot_header_keeps_last_timestamp_and_rejects_bad_nested_numbers() {
+        let file = tempfile::NamedTempFile::new().unwrap();
+        let body = "large snapshot body ".repeat(120_000);
+        fs::write(
+            file.path(),
+            format!(r#"{{"timestamp":"first","pages":[{{"html":"{body}"}}],"timestamp":"last"}}"#),
+        )
+        .unwrap();
+        assert_eq!(snapshot_timestamp(file.path()).unwrap(), "last");
+        fs::write(file.path(), r#"{"timestamp":"ignored","unknown":[1e309]}"#).unwrap();
+        assert!(snapshot_timestamp(file.path()).is_err());
+    }
+
+    #[test]
+    fn streamed_snapshot_import_uses_final_pages_and_trailing_shared_fields() {
+        let file = tempfile::NamedTempFile::new().unwrap();
+        fs::write(
+            file.path(),
+            r#"{
+            "url":"https://example.test/",
+            "pages":null,
+            "pages":[{"url":"https://example.test/","html":"<title>Entry</title>","status":200}],
+            "robotsTxtContent":"User-agent: *",
+            "sitemapUrls":["https://example.test/"],
+            "timestamp":"2026-01-02T03:04:05Z",
+            "id":"historical"
+        }"#,
+        )
+        .unwrap();
+        let (opts, loaded) = load_spooled_path(file.path()).unwrap();
+        assert_eq!(opts.max_pages, 1);
+        assert!(opts.crawl);
+        assert_eq!(loaded.id(), "historical");
+        assert_eq!(loaded.page_count(), 1);
+        let page = loaded.collected.pages.read(0).unwrap();
+        assert_eq!(page.document_title().as_deref(), Some("Entry"));
+        assert_eq!(page.robots_txt.as_deref(), Some("User-agent: *"));
+        assert_eq!(&*page.sitemap_urls, &["https://example.test/"]);
+        assert_eq!(loaded.collected.page_records[0]["statusCode"], 200);
+        assert!(loaded.collected.crawl_snapshot.unwrap()["pages"][0]["html"].is_null());
     }
 }

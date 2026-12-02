@@ -1752,19 +1752,23 @@ fn prepare_report(report: &mut Value, omit_run: bool) -> &Value {
     };
     summary::prepare(audit);
     if omit_run {
-        let version = scoring_version(audit);
-        let selected = scoring_rules_selected(audit);
-        if let Some(audit) = audit.as_object_mut() {
-            audit.remove("run");
-            if let Some(version) = version {
-                audit.insert("scoringVersion".into(), serde_json::json!(version));
-            }
-            if let Some(selected) = selected {
-                audit.insert("scoringRulesSelected".into(), serde_json::json!(selected));
-            }
-        }
+        omit_analysis_run(audit);
     }
     audit
+}
+
+pub fn omit_analysis_run(audit: &mut Value) {
+    let version = scoring_version(audit);
+    let selected = scoring_rules_selected(audit);
+    if let Some(audit) = audit.as_object_mut() {
+        audit.remove("run");
+        if let Some(version) = version {
+            audit.insert("scoringVersion".into(), serde_json::json!(version));
+        }
+        if let Some(selected) = selected {
+            audit.insert("scoringRulesSelected".into(), serde_json::json!(selected));
+        }
+    }
 }
 
 pub fn render_owned(mut report: Value, format: &str, omit_run: bool) -> Result<String> {

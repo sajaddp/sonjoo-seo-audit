@@ -865,7 +865,7 @@ pub fn page_eligibility(context: &Context, page: &Value, rule_id: &str) -> Optio
         return Some(format!("the page returned HTTP {status}"));
     }
     let options = read_rule_options(context, rule_id);
-    let mut document = Context::from_html(url, page["html"].as_str().unwrap_or(""));
+    let mut document = Context::from_html(url, &context.peer_html(page).unwrap_or_default());
     if let Some(headers) = page["headers"].as_object() {
         document.headers = headers
             .iter()

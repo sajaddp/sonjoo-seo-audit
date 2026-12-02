@@ -1148,7 +1148,7 @@ fn other_pages(
         let url = page["url"].as_str()?;
         Some(extract(&Context::from_html(
             url,
-            page["html"].as_str().unwrap_or(""),
+            &ctx.peer_html(page).unwrap_or_default(),
         )))
     })
     .into_iter()
@@ -1189,7 +1189,7 @@ fn near(ctx: &Context) -> Value {
                     .collect()
             })
             .unwrap_or_else(|| {
-                near_duplicates::shingles_for_html(page["html"].as_str().unwrap_or(""))
+                near_duplicates::shingles_for_html(&ctx.peer_html(page).unwrap_or_default())
             })
     };
     if shingles(own).len() < 5 {
@@ -1349,11 +1349,11 @@ fn thin_site(ctx: &Context) -> Value {
                     {
                         continue;
                     }
-                    let Some(html) = p["html"].as_str().filter(|html| !html.is_empty()) else {
+                    let Some(html) = ctx.peer_html(p).filter(|html| !html.is_empty()) else {
                         continue;
                     };
                     let page =
-                        Context::from_html(p["url"].as_str().unwrap_or(ctx.url.as_str()), html);
+                        Context::from_html(p["url"].as_str().unwrap_or(ctx.url.as_str()), &html);
                     cohorts.entry(page_kind(&page)).or_default().push(
                         page.main_text_with_block_boundaries()
                             .unicode_words()

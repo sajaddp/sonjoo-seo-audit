@@ -480,7 +480,7 @@ fn duplicate_og(ctx: &Context) -> Value {
         if url == ctx.url.as_str() || crate::config::page_eligibility(ctx, page, id).is_some() {
             continue;
         }
-        let p = Context::from_html(url, page["html"].as_str().unwrap_or(""));
+        let p = Context::from_html(url, &ctx.peer_html(page).unwrap_or_default());
         if !title.is_empty()
             && og(&p, "og:title").is_some_and(|v| normalize(&v.0) == normalize(&title))
         {

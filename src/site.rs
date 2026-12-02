@@ -1,9 +1,10 @@
 //! Internal link scoring and site graph construction.
 //! This is an informational PageRank metric; it never changes audit scoring.
 use crate::{
-    context::Context,
+    context::{Context, ContextAccess},
     engine::{google_directives, robots_allowed},
 };
+use anyhow::Result;
 use regex::Regex;
 use serde_json::{json, Map, Value};
 use std::{
@@ -79,96 +80,111 @@ pub(crate) fn canonical(context: &Context) -> Option<String> {
     None
 }
 
-struct Page<'a> {
+struct Page {
     key: String,
-    context: &'a Context,
+    ordinal: usize,
+    status: u16,
+    redirect: Option<String>,
     canonical: Option<String>,
     rate_limited: bool,
     eligible: bool,
 }
 
-fn pages_from_contexts(contexts: &[Context]) -> Vec<Page<'_>> {
+fn pages_from_source(
+    contexts: &(impl ContextAccess + ?Sized),
+    normalize: &impl Fn(&str) -> String,
+) -> Result<Vec<Page>> {
     let pagination =
         Regex::new(r"(?i)[?&](page|p|pg|paged)=\d+|/page/\d+/?$").expect("constant regex");
-    let shared_inventory =
-        contexts
-            .first()
-            .map(|context| &context.site_pages)
-            .filter(|inventory| {
-                contexts
-                    .iter()
-                    .skip(1)
-                    .any(|context| Arc::ptr_eq(inventory, &context.site_pages))
-            });
+    let mut shared_inventory = None;
+    if !contexts.is_empty() {
+        let first = contexts.site_inventory(0)?;
+        for index in 1..contexts.len() {
+            if Arc::ptr_eq(&contexts.site_inventory(index)?, &first) {
+                shared_inventory = Some(first);
+                break;
+            }
+        }
+    }
     let mut shared_records = HashMap::new();
-    if let Some(inventory) = shared_inventory {
+    if let Some(inventory) = &shared_inventory {
         for record in inventory.iter() {
             if let Some(url) = record["url"].as_str() {
-                shared_records
-                    .entry(normalize_for(contexts, url))
-                    .or_insert(record);
+                shared_records.entry(normalize(url)).or_insert(record);
             }
         }
     }
     let mut positions = HashMap::new();
-    let mut pages: Vec<Page<'_>> = Vec::new();
-    for context in contexts {
-        // Contexts fetched through a redirect can retain the final URL; the
-        // first recorded hop is the crawl's requested URL, as upstream records it.
-        let requested = if context.redirect_chain.len() > 1 {
-            context
-                .redirect_chain
-                .first()
-                .and_then(|hop| hop["url"].as_str())
-                .unwrap_or(context.url.as_str())
-        } else {
-            context.url.as_str()
-        };
-        let key = normalize_for(contexts, requested);
-        let recorded = if shared_inventory
-            .is_some_and(|inventory| Arc::ptr_eq(inventory, &context.site_pages))
-        {
-            shared_records.get(&key).copied()
-        } else {
-            context.site_pages.iter().find(|page| {
-                page["url"]
-                    .as_str()
-                    .is_some_and(|url| normalize_for(contexts, url) == key)
-            })
-        };
-        let rate_limited = recorded.is_some_and(|page| page["rateLimited"] == true);
-        let canonical = canonical(context);
-        let directives = google_directives(context);
-        let noindex = directives
-            .iter()
-            .any(|value| value == "noindex" || value == "none")
-            || recorded.is_some_and(|page| page["noindex"] == true);
-        let blocked = recorded.is_some_and(|page| page["disallowed"] == true)
-            || Url::parse(requested).is_ok_and(|url| {
-                !robots_allowed(
-                    context.robots_txt.as_deref().unwrap_or(""),
-                    &url,
-                    crate::AUDIT_USER_AGENT,
-                )
-            });
-        let eligible = !rate_limited
-            && (200..300).contains(&context.status)
-            && !noindex
-            && !blocked
-            && canonical
+    let mut pages: Vec<Page> = Vec::new();
+    for ordinal in 0..contexts.len() {
+        let page = contexts.with_context(ordinal, |context| {
+            // Contexts fetched through a redirect can retain the final URL; the
+            // first recorded hop is the crawl's requested URL, as upstream records it.
+            let requested = if context.redirect_chain.len() > 1 {
+                context
+                    .redirect_chain
+                    .first()
+                    .and_then(|hop| hop["url"].as_str())
+                    .unwrap_or(context.url.as_str())
+            } else {
+                context.url.as_str()
+            };
+            let key = normalize(requested);
+            let recorded = if shared_inventory
                 .as_ref()
-                .is_none_or(|url| normalize_for(contexts, url) == key)
-            && !pagination.is_match(requested)
-            && context.count("link[rel=prev]") == 0
-            && !recorded.is_some_and(|page| page["isPaginated"] == true);
-        let page = Page {
-            key: key.clone(),
-            context,
-            canonical,
-            rate_limited,
-            eligible,
-        };
-        match positions.entry(key) {
+                .is_some_and(|inventory| Arc::ptr_eq(inventory, &context.site_pages))
+            {
+                shared_records.get(&key).copied()
+            } else {
+                context.site_pages.iter().find(|page| {
+                    page["url"]
+                        .as_str()
+                        .is_some_and(|url| normalize(url) == key)
+                })
+            };
+            let rate_limited = recorded.is_some_and(|page| page["rateLimited"] == true);
+            let canonical = canonical(context);
+            let directives = google_directives(context);
+            let noindex = directives
+                .iter()
+                .any(|value| value == "noindex" || value == "none")
+                || recorded.is_some_and(|page| page["noindex"] == true);
+            let blocked = recorded.is_some_and(|page| page["disallowed"] == true)
+                || Url::parse(requested).is_ok_and(|url| {
+                    !robots_allowed(
+                        context.robots_txt.as_deref().unwrap_or(""),
+                        &url,
+                        crate::AUDIT_USER_AGENT,
+                    )
+                });
+            let eligible = !rate_limited
+                && (200..300).contains(&context.status)
+                && !noindex
+                && !blocked
+                && canonical.as_ref().is_none_or(|url| normalize(url) == key)
+                && !pagination.is_match(requested)
+                && context.count("link[rel=prev]") == 0
+                && !recorded.is_some_and(|page| page["isPaginated"] == true);
+            let redirect = if context.redirect_chain.len() > 1 {
+                context
+                    .redirect_chain
+                    .last()
+                    .and_then(|hop| hop["url"].as_str())
+                    .map(normalize)
+            } else {
+                None
+            };
+            Page {
+                key,
+                ordinal,
+                status: context.status,
+                redirect,
+                canonical,
+                rate_limited,
+                eligible,
+            }
+        })?;
+        match positions.entry(page.key.clone()) {
             Entry::Occupied(index) => pages[*index.get()] = page,
             Entry::Vacant(slot) => {
                 slot.insert(pages.len());
@@ -176,7 +192,29 @@ fn pages_from_contexts(contexts: &[Context]) -> Vec<Page<'_>> {
             }
         }
     }
-    pages
+    Ok(pages)
+}
+
+#[cfg(test)]
+fn pages_from_contexts(contexts: &[Context]) -> Vec<TestPage<'_>> {
+    pages_from_source(contexts, &|url| normalize_for(contexts, url))
+        .unwrap()
+        .into_iter()
+        .map(|page| TestPage {
+            key: page.key,
+            context: &contexts[page.ordinal],
+            rate_limited: page.rate_limited,
+            eligible: page.eligible,
+        })
+        .collect()
+}
+
+#[cfg(test)]
+struct TestPage<'a> {
+    key: String,
+    context: &'a Context,
+    rate_limited: bool,
+    eligible: bool,
 }
 
 /// Run exactly the reference's weighted PageRank and log rescaling.
@@ -260,27 +298,27 @@ fn score_json(score: f64) -> Value {
 /// Per-page link scores and the ten strongest / ten weakest indexable pages.
 /// Call for a finished crawl; it performs no network or browser operations.
 pub fn link_score_summary(contexts: &[Context]) -> Value {
-    let pages = pages_from_contexts(contexts);
+    link_score_summary_from_source(contexts, |url| normalize_for(contexts, url))
+        .expect("reading in-memory crawl pages cannot fail")
+}
+
+pub(crate) fn link_score_summary_from_source(
+    contexts: &(impl ContextAccess + ?Sized),
+    normalize: impl Fn(&str) -> String,
+) -> Result<Value> {
+    let pages = pages_from_source(contexts, &normalize)?;
     let mut redirects = HashMap::new();
     for page in &pages {
-        if page.context.redirect_chain.len() > 1 {
-            if let Some(final_url) = page
-                .context
-                .redirect_chain
-                .last()
-                .and_then(|hop| hop["url"].as_str())
-            {
-                let final_url = normalize_for(contexts, final_url);
-                if final_url != page.key {
-                    redirects.insert(page.key.clone(), final_url);
-                }
+        if let Some(final_url) = &page.redirect {
+            if *final_url != page.key {
+                redirects.insert(page.key.clone(), final_url.clone());
             }
         }
     }
     let mut urls = Vec::new();
     let mut index = HashMap::new();
     for page in &pages {
-        if page.context.status != 200 || page.rate_limited {
+        if page.status != 200 || page.rate_limited {
             continue;
         }
         let node = resolve_redirect(&page.key, &redirects);
@@ -301,10 +339,7 @@ pub fn link_score_summary(contexts: &[Context]) -> Value {
             continue;
         };
         let Some(target) = index
-            .get(&resolve_redirect(
-                &normalize_for(contexts, canonical),
-                &redirects,
-            ))
+            .get(&resolve_redirect(&normalize(canonical), &redirects))
             .copied()
         else {
             continue;
@@ -317,30 +352,36 @@ pub fn link_score_summary(contexts: &[Context]) -> Value {
         out_degree[from] = 1;
     }
     // Upstream groups inbound edges by first-seen target before iterating.
-    let hostname = contexts.first().and_then(|context| context.url.host_str());
+    let hostname = if contexts.is_empty() {
+        None
+    } else {
+        contexts.with_context(0, |context| context.url.host_str().map(str::to_owned))?
+    };
     let mut inbound: Vec<(String, Vec<(String, bool)>)> = Vec::new();
     let mut target_index = HashMap::new();
     for page in &pages {
-        if page.context.status == 0 || page.rate_limited {
+        if page.status == 0 || page.rate_limited {
             continue;
         }
-        for link in &page.context.links {
-            if !link.is_internal {
-                continue;
+        contexts.with_context(page.ordinal, |context| {
+            for link in &context.links {
+                if !link.is_internal {
+                    continue;
+                }
+                let target = normalize(&link.href);
+                if target == page.key
+                    || !Url::parse(&target).is_ok_and(|url| url.host_str() == hostname.as_deref())
+                {
+                    continue;
+                }
+                let index = *target_index.entry(target.clone()).or_insert_with(|| {
+                    let i = inbound.len();
+                    inbound.push((target, Vec::new()));
+                    i
+                });
+                inbound[index].1.push((page.key.clone(), link.is_no_follow));
             }
-            let target = normalize_for(contexts, &link.href);
-            if target == page.key
-                || !Url::parse(&target).is_ok_and(|url| url.host_str() == hostname)
-            {
-                continue;
-            }
-            let index = *target_index.entry(target.clone()).or_insert_with(|| {
-                let i = inbound.len();
-                inbound.push((target, Vec::new()));
-                i
-            });
-            inbound[index].1.push((page.key.clone(), link.is_no_follow));
-        }
+        })?;
     }
     for (target, edges) in inbound {
         let Some(target) = index.get(&resolve_redirect(&target, &redirects)).copied() else {
@@ -389,7 +430,9 @@ pub fn link_score_summary(contexts: &[Context]) -> Value {
         .take(SUMMARY_SIZE)
         .map(|(url, score)| json!({"url":url,"score":score_json(*score)}))
         .collect();
-    json!({"linkScores":map,"linkScoreSummary":{"pages":ranked.len(),"top":top,"lowestIndexable":lowest}})
+    Ok(
+        json!({"linkScores":map,"linkScoreSummary":{"pages":ranked.len(),"top":top,"lowestIndexable":lowest}}),
+    )
 }
 
 #[cfg(test)]

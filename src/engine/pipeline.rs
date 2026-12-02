@@ -1,0 +1,675 @@
+//! Private, exact capture records for an audit whose page data outlives its DOM.
+use super::spooled::{parse_row, FrameEncoder, FrameReader, BLOCK_BYTES};
+use crate::{
+    context::{
+        Context, ContextAccess, CrawlBodies, CrawlBodySource, FetchedPage, Fetcher, LinkInfo,
+        TlsObservation,
+    },
+    rules::group1::CrawlLinksCache,
+    sitemap::{apply_inventory, SharedSitemapInventory},
+    url_filter::UrlFilterOptions,
+};
+use anyhow::{anyhow, ensure, Context as _, Result};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::{
+    collections::HashMap,
+    fs::File,
+    io::{Read, Seek, SeekFrom, Write},
+    sync::{Arc, Mutex},
+};
+use url::Url;
+
+#[derive(Clone, Copy)]
+struct Record {
+    offset: u64,
+    stored_bytes: u64,
+    decoded_bytes: usize,
+}
+
+/// The small part retained in order while the original page evidence is staged.
+pub(crate) struct SpoolPage {
+    pub(crate) url: Url,
+    pub(crate) status: u16,
+    pub(crate) now: Option<i64>,
+    pub(crate) collect_tls: bool,
+    body: Record,
+    evidence: Record,
+    fetcher: Fetcher,
+    filters: UrlFilterOptions,
+    response_time_ms: f64,
+    redirect_chain: Vec<Value>,
+    robots_txt: Option<Arc<str>>,
+    robots_response_status: Option<u16>,
+    sitemap_content: Option<Arc<str>>,
+    sitemap_urls: Arc<Vec<String>>,
+    sitemap_entries: Arc<Vec<Value>>,
+    sitemap_documents: Arc<Vec<Value>>,
+    sitemap_inventory: Option<Arc<Value>>,
+    deferred_sitemap: Option<Arc<SharedSitemapInventory>>,
+}
+
+impl SpoolPage {
+    pub(crate) fn fetcher(&self) -> &Fetcher {
+        &self.fetcher
+    }
+
+    pub(crate) fn filters(&self) -> &UrlFilterOptions {
+        &self.filters
+    }
+
+    pub(crate) fn set_crawl_metadata(
+        &mut self,
+        robots_txt: Option<Arc<str>>,
+        robots_response_status: Option<u16>,
+        sitemap: Option<Arc<SharedSitemapInventory>>,
+    ) {
+        self.robots_txt = robots_txt;
+        self.robots_response_status = robots_response_status;
+        self.deferred_sitemap = sitemap;
+    }
+
+    /// The fields Explorer reads from the snapshot of a fresh crawl.
+    pub(crate) fn snapshot_observation(&self) -> Value {
+        let mut row = json!({
+            "url": self.url, "loadTime": self.response_time_ms, "headers": {}
+        });
+        if self.redirect_chain.len() > 1 {
+            row["redirectChain"] = json!(self.redirect_chain);
+        }
+        row
+    }
+}
+
+#[derive(Serialize, Deserialize)]
+enum JsonEvidence {
+    Missing,
+    Recorded(Value),
+}
+
+impl From<Option<Value>> for JsonEvidence {
+    fn from(value: Option<Value>) -> Self {
+        value.map_or(Self::Missing, Self::Recorded)
+    }
+}
+
+impl JsonEvidence {
+    fn into_option(self) -> Option<Value> {
+        match self {
+            Self::Missing => None,
+            Self::Recorded(value) => Some(value),
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize)]
+struct Evidence {
+    headers: HashMap<String, String>,
+    rendered_html: Option<String>,
+    crawl_rendered_links: Option<Vec<LinkInfo>>,
+    mobile_html: Option<String>,
+    cwv: JsonEvidence,
+    tls_observation: Option<TlsObservation>,
+    coverage: JsonEvidence,
+    assets: Option<Vec<Value>>,
+    probes: JsonEvidence,
+    cookies: Option<Vec<Value>>,
+    render_diagnostics: JsonEvidence,
+}
+
+pub struct SpoolCollected {
+    pub(crate) pages: PageSpool,
+    pub(crate) attempted: usize,
+    pub(crate) failures: usize,
+    pub(crate) crawl_report: Value,
+    pub(crate) page_records: Vec<Value>,
+    pub(crate) crawl_snapshot: Option<Value>,
+}
+
+pub(super) struct AuditInput {
+    pub(super) pages: AnalysisPages,
+    pub(super) attempted: usize,
+    pub(super) failures: usize,
+    pub(super) crawl_report: Value,
+    pub(super) page_records: Vec<Value>,
+    pub(super) crawl_snapshot: Option<Value>,
+}
+
+impl From<SpoolCollected> for AuditInput {
+    fn from(collected: SpoolCollected) -> Self {
+        Self {
+            pages: AnalysisPages::from_spool(collected.pages),
+            attempted: collected.attempted,
+            failures: collected.failures,
+            crawl_report: collected.crawl_report,
+            page_records: collected.page_records,
+            crawl_snapshot: collected.crawl_snapshot,
+        }
+    }
+}
+
+impl From<super::Collected> for AuditInput {
+    fn from(collected: super::Collected) -> Self {
+        Self {
+            pages: AnalysisPages::Memory(collected.pages),
+            attempted: collected.attempted,
+            failures: collected.failures,
+            crawl_report: collected.crawl_report,
+            page_records: collected.page_records,
+            crawl_snapshot: collected.crawl_snapshot,
+        }
+    }
+}
+
+pub(crate) struct PageSpool {
+    file: Arc<Mutex<File>>,
+    pages: Vec<SpoolPage>,
+    encoder: FrameEncoder,
+    pending: Vec<u8>,
+}
+
+impl PageSpool {
+    pub(crate) fn new() -> Result<Self> {
+        let file = tempfile::tempfile().context("Could not create temporary captured pages")?;
+        Ok(Self {
+            file: Arc::new(Mutex::new(file)),
+            pages: Vec::new(),
+            encoder: FrameEncoder::default(),
+            pending: Vec::with_capacity(BLOCK_BYTES),
+        })
+    }
+
+    pub(crate) fn len(&self) -> usize {
+        self.pages.len()
+    }
+
+    pub(crate) fn is_empty(&self) -> bool {
+        self.pages.is_empty()
+    }
+
+    pub(crate) fn entries(&self) -> &[SpoolPage] {
+        &self.pages
+    }
+
+    pub(crate) fn entries_mut(&mut self) -> &mut [SpoolPage] {
+        &mut self.pages
+    }
+
+    pub(crate) fn append(&mut self, context: Context) -> Result<usize> {
+        let evidence = Evidence {
+            headers: context.headers,
+            rendered_html: context.rendered_html,
+            crawl_rendered_links: context.crawl_rendered_links,
+            mobile_html: context.mobile_html,
+            cwv: context.cwv.into(),
+            tls_observation: context.tls_observation,
+            coverage: context.coverage.into(),
+            assets: context.assets,
+            probes: context.probes.into(),
+            cookies: context.cookies,
+            render_diagnostics: context.render_diagnostics.into(),
+        };
+        // Release the parsed document before persisting its original bytes.
+        drop(context.document);
+        let mut handle = self
+            .file
+            .lock()
+            .map_err(|_| anyhow!("Temporary captured page file lock failed"))?;
+        let file = &mut *handle;
+        let start = file.seek(SeekFrom::End(0))?;
+        let body = write_record(
+            file,
+            &mut self.encoder,
+            &mut self.pending,
+            start,
+            |writer| {
+                writer.write_all(context.html.as_bytes())?;
+                Ok(())
+            },
+        )?;
+        let start = body.offset + body.stored_bytes;
+        let evidence = write_record(
+            file,
+            &mut self.encoder,
+            &mut self.pending,
+            start,
+            |writer| {
+                serde_json::to_writer(writer, &evidence)?;
+                Ok(())
+            },
+        )?;
+        let ordinal = self.pages.len();
+        self.pages.push(SpoolPage {
+            url: context.url,
+            status: context.status,
+            now: context.now,
+            collect_tls: context.collect_tls,
+            body,
+            evidence,
+            fetcher: context.fetcher,
+            filters: context.url_filter_options,
+            response_time_ms: context.response_time_ms,
+            redirect_chain: context.redirect_chain,
+            robots_txt: context.robots_txt.map(Arc::from),
+            robots_response_status: context.robots_response_status,
+            sitemap_content: context.sitemap_content,
+            sitemap_urls: context.sitemap_urls,
+            sitemap_entries: context.sitemap_entries,
+            sitemap_documents: context.sitemap_documents,
+            sitemap_inventory: context.sitemap_inventory,
+            deferred_sitemap: None,
+        });
+        Ok(ordinal)
+    }
+
+    pub(crate) fn read(&self, ordinal: usize) -> Result<Context> {
+        let page = self
+            .pages
+            .get(ordinal)
+            .context("Captured page is missing")?;
+        let mut handle = self
+            .file
+            .lock()
+            .map_err(|_| anyhow!("Temporary captured page file lock failed"))?;
+        let html = String::from_utf8(read_record(&mut handle, page.body)?)?;
+        let mut bytes = read_record(&mut handle, page.evidence)?;
+        drop(handle);
+        // Reuse the exact float parser for native temporary JSON. The default
+        // float decoder may round some serialized f64 values by one ULP.
+        let evidence: Evidence = serde_json::from_value(parse_row(&mut bytes)?)?;
+        let mut restored = Context::from_page(
+            FetchedPage {
+                url: page.url.clone(),
+                html,
+                bytes: Vec::new(),
+                headers: evidence.headers,
+                status: page.status,
+                response_time_ms: page.response_time_ms,
+                redirect_chain: page.redirect_chain.clone(),
+            },
+            page.fetcher.clone(),
+        );
+        restored.rendered_html = evidence.rendered_html;
+        restored.crawl_rendered_links = evidence.crawl_rendered_links;
+        restored.mobile_html = evidence.mobile_html;
+        restored.cwv = evidence.cwv.into_option();
+        restored.tls_observation = evidence.tls_observation;
+        restored.coverage = evidence.coverage.into_option();
+        restored.assets = evidence.assets;
+        restored.probes = evidence.probes.into_option();
+        restored.cookies = evidence.cookies;
+        restored.render_diagnostics = evidence.render_diagnostics.into_option();
+        restored.robots_txt = page.robots_txt.as_deref().map(str::to_owned);
+        restored.robots_response_status = page.robots_response_status;
+        restored.sitemap_content = page.sitemap_content.clone();
+        restored.sitemap_urls = Arc::clone(&page.sitemap_urls);
+        restored.sitemap_entries = Arc::clone(&page.sitemap_entries);
+        restored.sitemap_documents = Arc::clone(&page.sitemap_documents);
+        restored.sitemap_inventory = page.sitemap_inventory.clone();
+        if let Some(inventory) = &page.deferred_sitemap {
+            apply_inventory(&mut restored, inventory);
+        }
+        restored.now = page.now;
+        restored.collect_tls = page.collect_tls;
+        restored.url_filter_options = page.filters.clone();
+        Ok(restored)
+    }
+
+    pub(crate) fn body_source(&self) -> Arc<dyn CrawlBodySource> {
+        Arc::new(PageBodies {
+            file: Arc::clone(&self.file),
+            records: self.pages.iter().map(|page| page.body).collect(),
+        })
+    }
+}
+
+struct PageBodies {
+    file: Arc<Mutex<File>>,
+    records: Vec<Record>,
+}
+
+impl CrawlBodySource for PageBodies {
+    fn read_body(&self, ordinal: usize) -> Result<String> {
+        let record = *self
+            .records
+            .get(ordinal)
+            .context("Captured page is missing")?;
+        let mut handle = self
+            .file
+            .lock()
+            .map_err(|_| anyhow!("Temporary captured page file lock failed"))?;
+        Ok(String::from_utf8(read_record(&mut handle, record)?)?)
+    }
+}
+
+fn write_record(
+    file: &mut File,
+    encoder: &mut FrameEncoder,
+    pending: &mut Vec<u8>,
+    offset: u64,
+    write: impl FnOnce(&mut dyn Write) -> Result<()>,
+) -> Result<Record> {
+    let decoded_bytes = encoder.write_record(file, pending, write)?;
+    let stored_bytes = file.stream_position()? - offset;
+    Ok(Record {
+        offset,
+        stored_bytes,
+        decoded_bytes,
+    })
+}
+
+fn read_record(file: &mut File, record: Record) -> Result<Vec<u8>> {
+    file.seek(SeekFrom::Start(record.offset))?;
+    let mut reader = FrameReader::new(file.take(record.stored_bytes))?;
+    let mut bytes = Vec::new();
+    let limit = u64::try_from(record.decoded_bytes)?
+        .checked_add(1)
+        .context("Overflow in captured page length")?;
+    reader.by_ref().take(limit).read_to_end(&mut bytes)?;
+    ensure!(
+        bytes.len() == record.decoded_bytes && reader.into_inner().limit() == 0,
+        "Temporary captured page length mismatch"
+    );
+    Ok(bytes)
+}
+
+/// The existing in-memory inputs retain their reference semantics. Disk inputs
+/// mount the same shared audit state on each individual reconstructed context.
+pub(super) enum AnalysisPages {
+    Memory(Vec<Context>),
+    Disk(Box<DiskPages>),
+}
+
+pub(super) struct DiskPages {
+    spool: Arc<PageSpool>,
+    positions: Vec<usize>,
+    fetchers: Vec<Fetcher>,
+    rule_options: Value,
+    site_cache: Arc<Mutex<HashMap<String, Value>>>,
+    external: Option<Arc<Value>>,
+    site: Option<PeerInventory>,
+}
+
+struct PeerInventory {
+    rows: Arc<Vec<Value>>,
+    links: Arc<CrawlLinksCache>,
+    bodies: Arc<CrawlBodies>,
+}
+
+impl DiskPages {
+    fn new(spool: Arc<PageSpool>, positions: Vec<usize>) -> Self {
+        Self {
+            spool,
+            positions,
+            fetchers: Vec::new(),
+            rule_options: Value::Null,
+            site_cache: Arc::default(),
+            external: None,
+            site: None,
+        }
+    }
+
+    fn read(&self, index: usize) -> Result<Context> {
+        let ordinal = self.positions[index];
+        let mut page = self.spool.read(ordinal)?;
+        if let Some(fetcher) = self.fetchers.get(index) {
+            page.fetcher = fetcher.clone();
+        }
+        page.rule_options = self.rule_options.clone();
+        page.site_analysis_cache = Arc::clone(&self.site_cache);
+        if let Some(check) = &self.external {
+            page.external_link_check = Arc::clone(check);
+        }
+        if let Some(site) = &self.site {
+            page.site_pages = Arc::clone(&site.rows);
+            page.crawl_links = Some(Arc::clone(&site.links));
+            page.crawl_bodies = Some(Arc::clone(&site.bodies));
+            page.crawl_body_ordinal = Some(ordinal);
+        }
+        Ok(page)
+    }
+}
+
+impl AnalysisPages {
+    pub(super) fn from_spool(spool: PageSpool) -> Self {
+        let positions = (0..spool.len()).collect();
+        Self::Disk(Box::new(DiskPages::new(Arc::new(spool), positions)))
+    }
+
+    pub(super) fn extract_if(
+        &mut self,
+        mut excluded: impl FnMut(&Context) -> bool,
+    ) -> Result<Self> {
+        match self {
+            Self::Memory(pages) => Ok(Self::Memory(
+                pages.extract_if(.., |page| excluded(page)).collect(),
+            )),
+            Self::Disk(pages) => {
+                let mut retained = Vec::new();
+                let mut rejected = Vec::new();
+                for &ordinal in &pages.positions {
+                    if excluded(&pages.spool.read(ordinal)?) {
+                        rejected.push(ordinal);
+                    } else {
+                        retained.push(ordinal);
+                    }
+                }
+                pages.positions = retained;
+                Ok(Self::Disk(Box::new(DiskPages::new(
+                    Arc::clone(&pages.spool),
+                    rejected,
+                ))))
+            }
+        }
+    }
+
+    pub(super) fn configure(
+        &mut self,
+        rule_options: &Value,
+        mut fetcher: impl FnMut(Fetcher) -> Result<Fetcher>,
+    ) -> Result<()> {
+        match self {
+            Self::Memory(pages) => {
+                let cache = pages
+                    .first()
+                    .map(|page| Arc::clone(&page.site_analysis_cache))
+                    .unwrap_or_default();
+                for page in pages {
+                    page.rule_options = rule_options.clone();
+                    page.site_analysis_cache = Arc::clone(&cache);
+                    page.fetcher = fetcher(page.fetcher.clone())?;
+                }
+            }
+            Self::Disk(pages) => {
+                pages.rule_options = rule_options.clone();
+                pages.fetchers = pages
+                    .positions
+                    .iter()
+                    .map(|&ordinal| fetcher(pages.spool.entries()[ordinal].fetcher().clone()))
+                    .collect::<Result<_>>()?;
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) fn attach_external(&mut self, check: Value) {
+        match self {
+            Self::Memory(pages) => super::runtime::attach_external_check(pages, check),
+            Self::Disk(pages) => pages.external = Some(Arc::new(check)),
+        }
+    }
+
+    pub(super) fn attach_site(&mut self, rows: Vec<Value>) {
+        match self {
+            Self::Memory(pages) => super::runtime::attach_site_pages(pages, rows),
+            Self::Disk(pages) => {
+                let rows = Arc::new(rows);
+                pages.site = Some(PeerInventory {
+                    links: Arc::new(CrawlLinksCache::new(&rows)),
+                    bodies: Arc::new(CrawlBodies::new(pages.spool.body_source())),
+                    rows,
+                });
+            }
+        }
+    }
+
+    pub(super) fn ordinal(&self, index: usize) -> Option<usize> {
+        match self {
+            Self::Memory(_) => None,
+            Self::Disk(pages) => Some(pages.positions[index]),
+        }
+    }
+
+    pub(super) fn filters(&self, index: usize) -> &UrlFilterOptions {
+        match self {
+            Self::Memory(pages) => &pages[index].url_filter_options,
+            Self::Disk(pages) => pages.spool.entries()[pages.positions[index]].filters(),
+        }
+    }
+
+    pub(super) fn release_cached_responses(&self) {
+        let fetcher = match self {
+            Self::Memory(pages) => pages.first().map(|page| &page.fetcher),
+            Self::Disk(pages) => pages.fetchers.first(),
+        };
+        if let Some(fetcher) = fetcher {
+            fetcher.release_cached_responses();
+        }
+    }
+
+    pub(super) fn with_context_mut<T>(
+        &mut self,
+        index: usize,
+        use_context: impl FnOnce(&mut Context) -> T,
+    ) -> Result<T> {
+        match self {
+            Self::Memory(pages) => Ok(use_context(&mut pages[index])),
+            Self::Disk(pages) => Ok(use_context(&mut pages.read(index)?)),
+        }
+    }
+}
+
+impl ContextAccess for AnalysisPages {
+    fn len(&self) -> usize {
+        match self {
+            Self::Memory(pages) => pages.len(),
+            Self::Disk(pages) => pages.positions.len(),
+        }
+    }
+
+    fn url(&self, index: usize) -> &str {
+        match self {
+            Self::Memory(pages) => pages[index].url.as_str(),
+            Self::Disk(pages) => pages.spool.entries()[pages.positions[index]].url.as_str(),
+        }
+    }
+
+    fn with_context<T>(&self, index: usize, use_context: impl FnOnce(&Context) -> T) -> Result<T> {
+        match self {
+            Self::Memory(pages) => Ok(use_context(&pages[index])),
+            Self::Disk(pages) => Ok(use_context(&pages.read(index)?)),
+        }
+    }
+
+    fn site_inventory(&self, index: usize) -> Result<Arc<Vec<Value>>> {
+        Ok(match self {
+            Self::Memory(pages) => Arc::clone(&pages[index].site_pages),
+            Self::Disk(pages) => pages
+                .site
+                .as_ref()
+                .map(|site| Arc::clone(&site.rows))
+                .unwrap_or_default(),
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn captured_page_preserves_render_evidence_and_body_identity() {
+        let html = format!(
+            "<title>Original</title><p>{}</p><a href='/section'>A link</a><img src='/image.jpg' alt='Cover'>",
+            "محتوای کُدشده ".repeat(128)
+        );
+        let mut original = Context::from_html("https://example.test/", &html);
+        let metric = f64::from_bits(0x3ff3_a2e7_15db_2a99);
+        original.response_time_ms = metric;
+        original.rendered_html = Some("<title>Rendered</title>".into());
+        original.cwv = Some(json!({"lcpMs":metric}));
+        original.coverage = Some(Value::Null);
+        original.probes = None;
+        original.crawl_rendered_links = Some(vec![LinkInfo {
+            href: "https://example.test/rendered".into(),
+            text: "Rendered only".into(),
+            is_internal: true,
+            is_no_follow: false,
+            in_chrome: false,
+        }]);
+        original.robots_txt = Some("User-agent: *".into());
+        original.robots_response_status = Some(200);
+        original.collect_tls = true;
+        original.now = Some(123_456);
+        original
+            .headers
+            .insert("content-type".into(), "text/html".into());
+        let inventory = crate::sitemap::share_inventory(crate::sitemap::SitemapResult::default());
+        apply_inventory(&mut original, &inventory);
+        let urls = Arc::clone(&original.sitemap_urls);
+
+        let mut spool = PageSpool::new().unwrap();
+        let ordinal = spool.append(original).unwrap();
+        assert_eq!(spool.len(), 1);
+        let body = spool.body_source();
+        let restored = spool.read(ordinal).unwrap();
+        assert_eq!(restored.html, html);
+        assert_eq!(restored.document_title().as_deref(), Some("Original"));
+        assert_eq!(
+            restored.rendered_html.as_deref(),
+            Some("<title>Rendered</title>")
+        );
+        assert_eq!(restored.links[0].href, "https://example.test/section");
+        assert_eq!(restored.images[0].alt, "Cover");
+        assert_eq!(
+            restored.cwv.unwrap()["lcpMs"].as_f64().unwrap().to_bits(),
+            metric.to_bits()
+        );
+        assert_eq!(restored.response_time_ms.to_bits(), metric.to_bits());
+        assert_eq!(restored.coverage, Some(Value::Null));
+        assert_eq!(restored.probes, None);
+        assert_eq!(restored.robots_response_status, Some(200));
+        assert!(restored.collect_tls);
+        assert_eq!(restored.now, Some(123_456));
+        assert!(Arc::ptr_eq(&urls, &restored.sitemap_urls));
+
+        drop(spool);
+        assert_eq!(body.read_body(ordinal).unwrap(), html);
+    }
+
+    #[test]
+    fn captured_page_reader_rejects_truncated_record_without_affecting_other_pages() {
+        let mut spool = PageSpool::new().unwrap();
+        let first = spool
+            .append(Context::from_html(
+                "https://example.test/first",
+                "<p>First</p>",
+            ))
+            .unwrap();
+        let second = spool
+            .append(Context::from_html(
+                "https://example.test/second",
+                "<p>Second</p>",
+            ))
+            .unwrap();
+        let damaged = spool.entries()[second].evidence;
+        spool
+            .file
+            .lock()
+            .unwrap()
+            .set_len(damaged.offset + damaged.stored_bytes - 1)
+            .unwrap();
+        assert!(spool.read(second).is_err());
+        assert_eq!(spool.read(first).unwrap().html, "<p>First</p>");
+    }
+}
