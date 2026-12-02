@@ -225,7 +225,6 @@ pub(super) fn run(ctx: &Context) -> Vec<Value> {
         )
     });
     out.push(nap(ctx));
-    out.push(cookie(ctx));
     out
 }
 fn page_type(ctx: &Context) -> &'static str {
@@ -1262,7 +1261,7 @@ fn nap_site(ctx: &Context) -> Value {
         )
     }
 }
-fn cookie(ctx: &Context) -> Value {
+pub(super) fn cookie(ctx: &Context) -> Value {
     let pats = constants("legal/cookie-consent.ts", "CONSENT_PATTERNS");
     let mut detected = vec![];
     for e in ctx.select("script[src]") {

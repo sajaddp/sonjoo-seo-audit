@@ -32,15 +32,11 @@ pub fn run_filtered(ctx: &Context, categories: &[String]) -> Vec<Value> {
     if enabled("schema") {
         results.extend(schema::run(ctx));
     }
-    if enabled("eeat") || enabled("legal") {
-        results.extend(eeat::run(ctx).into_iter().filter(|r| {
-            let category = if r["ruleId"].as_str().unwrap_or("").starts_with("legal-") {
-                "legal"
-            } else {
-                "eeat"
-            };
-            enabled(category)
-        }));
+    if enabled("eeat") {
+        results.extend(eeat::run(ctx));
+    }
+    if enabled("legal") {
+        results.push(eeat::cookie(ctx));
     }
     if enabled("geo") {
         results.extend(geo::run(ctx));
