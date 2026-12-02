@@ -1,7 +1,6 @@
 //! Native ports of the upstream image, link, performance and security rules.
 use crate::context::{anchor_text, has_link_rel, image_source, Context};
-use crate::rules::{fail, not_measured, pass, warn};
-use regex::Regex;
+use crate::rules::{compiled_regex, fail, not_measured, pass, warn};
 use scraper::{ElementRef, Selector};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
@@ -9,7 +8,7 @@ use std::sync::Arc;
 use url::Url;
 
 fn re(p: &str, s: &str) -> bool {
-    crate::rules::compiled_regex(p).is_match(s)
+    compiled_regex(p).is_match(s)
 }
 fn len(s: &str) -> usize {
     s.encode_utf16().count()
@@ -29,7 +28,7 @@ fn has_inline_code_marker(code: &str, marker: &str) -> bool {
     let pattern = format!(
         r#"//[^\r\n]*|/\*(?s:.*?)\*/|"(?:[^"\\]|\\(?s:.))*"|'(?:[^'\\]|\\(?s:.))*'|`(?:[^`\\]|\\(?s:.))*`|(?P<marker>{marker})"#,
     );
-    crate::rules::compiled_regex(&pattern)
+    compiled_regex(&pattern)
         .captures_iter(code)
         .any(|captures| captures.name("marker").is_some())
 }
@@ -58,8 +57,7 @@ fn is_javascript(element: ElementRef<'_>) -> bool {
 }
 fn n(s: Option<&String>) -> i64 {
     s.and_then(|s| {
-        Regex::new(r"^\s*([+-]?\d+)")
-            .unwrap()
+        compiled_regex(r"^\s*([+-]?\d+)")
             .captures(s)
             .and_then(|c| c[1].parse().ok())
     })
@@ -483,8 +481,7 @@ fn images(c: &Context) -> Vec<Value> {
     }
     r.push(if pics.is_empty(){pass("images-picture-element","No picture elements found on page",json!({"pictureCount":0}))}else if noimg>0{fail("images-picture-element",issues.join("; "),json!({"totalPictures":pics.len(),"missingFallback":noimg,"noSources":nosrc,"suggestion":"Every <picture> element must contain an <img> element as fallback for browsers that do not support picture"}))}else if nosrc>0{warn("images-picture-element",issues.join("; "),json!({"totalPictures":pics.len(),"noSources":nosrc,"suggestion":"Add <source> elements inside <picture> to provide alternative image formats"}))}else{let modern=pics.iter().filter(|p|select(**p,"source").iter().any(|e|e.value().attr("type").is_some_and(|s|s.contains("webp")||s.contains("avif")))).count();let sources:usize=pics.iter().map(|p|select(*p,"source").len()).sum();pass("images-picture-element",format!("All {} picture element(s) are valid ({modern} use modern formats)",pics.len()),json!({"totalPictures":pics.len(),"withModernFormats":modern,"avgSourcesPerPicture":format!("{:.1}",sources as f64/pics.len()as f64)}))});
     let mut found = vec![];
-    let bg =
-        Regex::new(r#"(?i)background-image\s*:\s*url\s*\(\s*['"]?([^'")]+)['"]?\s*\)"#).unwrap();
+    let bg = compiled_regex(r#"(?i)background-image\s*:\s*url\s*\(\s*['"]?([^'")]+)['"]?\s*\)"#);
     for e in c.select("[style*=\"background-image\"]") {
         if let Some(cap) = bg.captures(e.value().attr("style").unwrap_or("")) {
             let url = cap[1].trim();
@@ -738,8 +735,7 @@ fn security(c: &Context) -> Vec<Value> {
     let pp = get("permissions-policy");
     let fp = get("feature-policy");
     let features = |s: &str| {
-        Regex::new(r"(?i)(?:^|,)\s*([a-z][a-z0-9-]*)\s*=\s*(?:\*|\([^)]*\))")
-            .unwrap()
+        compiled_regex(r"(?i)(?:^|,)\s*([a-z][a-z0-9-]*)\s*=\s*(?:\*|\([^)]*\))")
             .captures_iter(s)
             .map(|c| c[1].to_lowercase())
             .collect::<Vec<_>>()
@@ -1347,7 +1343,7 @@ fn secrets(c: &Context) -> Value {
     let mut seen = HashSet::new();
     let mut bytype = HashMap::new();
     for (name, p) in patterns {
-        let regex = Regex::new(p).expect("secret pattern");
+        let regex = compiled_regex(p);
         let mut count = 0;
         for m in regex.find_iter(&scan) {
             if !seen.insert(m.as_str().to_string()) {
@@ -1610,7 +1606,7 @@ fn links(c: &Context) -> Vec<Value> {
     });
     let mut invalid = vec![];
     let mut special = vec![];
-    let phone_separators = Regex::new(r"[\s\-()+.]").unwrap();
+    let phone_separators = compiled_regex(r"[\s\-()+.]");
     for e in c.select("a[href]") {
         let href = e.value().attr("href").unwrap_or("");
         let t = text(e);
@@ -1855,7 +1851,7 @@ fn links(c: &Context) -> Vec<Value> {
     let count = white.len() + untrimmed.len();
     r.push(if count==0{pass("links-whitespace-href","All link hrefs are free of whitespace issues",Value::Null)}else{warn("links-whitespace-href",format!("Found {count} link(s) with whitespace issues in href attributes"),json!({"totalIssues":count,"whitespaceOnlyCount":white.len(),"untrimmedCount":untrimmed.len(),"whitespaceOnlyLinks":white.iter().take(5).collect::<Vec<_>>(),"untrimmedLinks":untrimmed.iter().take(5).collect::<Vec<_>>(),"recommendation":"Trim whitespace from href attributes and replace whitespace-only hrefs with valid URLs"}))});
     let mut found = vec![];
-    let scheme = Regex::new(r"(?i)^([a-z][a-z0-9+.-]*):").unwrap();
+    let scheme = compiled_regex(r"(?i)^([a-z][a-z0-9+.-]*):");
     for e in c.select("a[href]") {
         let href = e.value().attr("href").unwrap_or("");
         if let Some(cap) = scheme.captures(href.trim()) {
@@ -2546,8 +2542,7 @@ fn perf(c: &Context) -> Vec<Value> {
     r
 }
 fn max_age(s: &str) -> i64 {
-    Regex::new(r"(?i)max-age\s*=\s*(\d+)")
-        .unwrap()
+    compiled_regex(r"(?i)max-age\s*=\s*(\d+)")
         .captures(s)
         .and_then(|c| c[1].parse().ok())
         .unwrap_or(-1)
@@ -2660,8 +2655,8 @@ fn font_loading(c: &Context) -> Value {
     let mut with = 0;
     let mut without = 0;
     let mut total=c.count("link[rel=\"preload\"][as=\"font\"], link[href*=\".woff\"], link[href*=\".woff2\"], link[href*=\".ttf\"]");
-    let font_faces = Regex::new(r"@font-face\s*\{[^}]*\}").unwrap();
-    let font_sources = Regex::new(r"(?i)url\s*\([^)]*\.(woff2?|ttf|otf|eot)").unwrap();
+    let font_faces = compiled_regex(r"@font-face\s*\{[^}]*\}");
+    let font_sources = compiled_regex(r"(?i)url\s*\([^)]*\.(woff2?|ttf|otf|eot)");
     for e in c.select("style") {
         let code = e.text().collect::<String>();
         for m in font_faces.find_iter(&code) {
@@ -3085,8 +3080,7 @@ fn asset_size(a: &Value) -> Option<usize> {
         .as_str()
         .filter(|s| !s.is_empty())
         .and_then(|s| {
-            Regex::new(r"^\s*(\d+)")
-                .unwrap()
+            compiled_regex(r"^\s*(\d+)")
                 .captures(s)
                 .and_then(|c| c[1].parse().ok())
         })
@@ -3100,7 +3094,7 @@ fn minification_whitespace(code: &str) -> usize {
     code.bytes()
         .filter(|byte| matches!(byte, b'\n' | b'\t'))
         .count()
-        + crate::rules::compiled_regex(" {2,}")
+        + compiled_regex(" {2,}")
             .find_iter(code)
             .map(|run| run.len() - 1)
             .sum::<usize>()
@@ -3154,7 +3148,7 @@ fn minify(c: &Context, js: bool) -> Value {
         let ratio = waste as f64 / size as f64;
         d["whitespaceRatio"] = json!((ratio * 1000.).round() / 1000.);
         let (comments, comment_whitespace) = if js {
-            crate::rules::compiled_regex(
+            compiled_regex(
                 r#"//[^\r\n]*|(?P<block>/\*(?s:.*?)\*/)|"(?:[^"\\]|\\(?s:.))*"|'(?:[^'\\]|\\(?s:.))*'|`(?:[^`\\]|\\(?s:.))*`"#,
             )
             .captures_iter(&code)
@@ -3310,7 +3304,7 @@ fn perf_media(c: &Context) -> Vec<Value> {
             }
         }
     }
-    let gif_pattern = Regex::new(r#"(?i)url\s*\(\s*['"]?([^'")]+\.gif[^'")]*)"#).unwrap();
+    let gif_pattern = compiled_regex(r#"(?i)url\s*\(\s*['"]?([^'")]+\.gif[^'")]*)"#);
     for e in c.select("[style*=\".gif\"]") {
         let s = e.value().attr("style").unwrap_or("");
         for m in gif_pattern.captures_iter(s) {
@@ -3373,7 +3367,7 @@ fn perf_media(c: &Context) -> Vec<Value> {
             found.push(format!("header {header}"));
         }
     }
-    let mapping = Regex::new(r"sourceMappingURL\s*=\s*(\S+)").unwrap();
+    let mapping = compiled_regex(r"sourceMappingURL\s*=\s*(\S+)");
     for e in c.select("script") {
         if let Some(m) = mapping.captures(&e.text().collect::<String>()) {
             if found.len() < 5 {

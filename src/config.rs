@@ -1,5 +1,5 @@
 //! Audit settings, validation and configuration loading.
-use crate::{context::Context, engine::rule_definitions};
+use crate::{context::Context, engine::rule_definitions, rules::compiled_regex};
 use anyhow::{bail, Result};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
@@ -903,8 +903,7 @@ pub fn page_eligibility(context: &Context, page: &Value, rule_id: &str) -> Optio
                     .map(|url| url.to_string())
             })
             .or_else(|| {
-                let expression =
-                    Regex::new(r#"(?i)<([^>]*)>\s*;\s*rel\s*=\s*"?([^";]+)"?"#).unwrap();
+                let expression = compiled_regex(r#"(?i)<([^>]*)>\s*;\s*rel\s*=\s*"?([^";]+)"?"#);
                 let found = expression
                     .captures_iter(document.header("link").unwrap_or(""))
                     .find(|captures| {
@@ -925,9 +924,7 @@ pub fn page_eligibility(context: &Context, page: &Value, rule_id: &str) -> Optio
     }
     if options["include_paginated"] != true
         && (page["isPaginated"] == true
-            || Regex::new(r"(?i)[?&](page|p|pg|paged)=\d+|/page/\d+/?$")
-                .unwrap()
-                .is_match(url)
+            || compiled_regex(r"(?i)[?&](page|p|pg|paged)=\d+|/page/\d+/?$").is_match(url)
             || document.count("link[rel=prev]") > 0)
     {
         return Some("a later page of a paginated series".into());
