@@ -355,20 +355,18 @@ including 140 Chromium cases, with zero skipped cases.
 
 ### Release-mode differential checks
 
-The PR #9 remediation compared release builds from the historical `main`
-baseline (`0c370ac`), the original PR head (`7d09a27`), and the remediation
-branch. To repeat the comparison, build `sonjoo` with
-`cargo build --release --locked` in separate worktrees and Cargo target
-directories. Run the comparisons against the same loopback fixture with
-other builds and tests idle.
+Build the reference and candidate binaries with `cargo build --release --locked`
+in separate worktrees and Cargo target directories. Run the comparison against
+the same loopback fixture with other builds and tests idle. Use `--original`
+to include a third release binary when needed.
 
 ```sh
 python3 scripts/benchmark_audit_comparison.py \
-  --baseline /path/to/main/sonjoo --original /path/to/original/sonjoo \
-  --candidate /path/to/candidate/sonjoo --counts 1 20 --repeats 3
+  --baseline /path/to/reference/sonjoo --candidate /path/to/candidate/sonjoo \
+  --counts 1 20 --repeats 3
 python3 scripts/benchmark_audit_comparison.py \
-  --baseline /path/to/main/sonjoo --original /path/to/original/sonjoo \
-  --candidate /path/to/candidate/sonjoo --style rich --categories crawl \
+  --baseline /path/to/reference/sonjoo --candidate /path/to/candidate/sonjoo \
+  --style rich --categories crawl \
   --counts 20 40 --repeats 3
 ```
 
