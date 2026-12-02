@@ -1652,6 +1652,15 @@ fn report_command(args: ReportArgs) -> Result<u8> {
         return Ok(0);
     }
     let id = query.unwrap();
+    if format == "json" {
+        if let Some((mut file, _)) = store.spool_json_report(&id) {
+            write_json_stdout(|writer| {
+                io::copy(&mut file, writer).map_err(serde_json::Error::io)?;
+                Ok(())
+            })?;
+            return Ok(0);
+        }
+    }
     let mut detail = store.report(&id).map_err(|_| {
         failure(
             "audit-not-found",

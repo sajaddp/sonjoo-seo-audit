@@ -310,24 +310,7 @@ pub(crate) fn prepare(result: &mut Value) {
     if !result["ruleCoverage"].is_object() {
         result["ruleCoverage"] = rule_coverage(result, crate::engine::registry().len(), None);
     }
-    if result["coverage"]["detail"] == "aggregated" && result["reportSummary"].is_object() {
-        if let Some(queue) = result
-            .pointer_mut("/reportSummary/fixQueue")
-            .and_then(Value::as_array_mut)
-        {
-            for fix in queue
-                .iter_mut()
-                .filter(|fix| fix["ruleId"] == "schema-present")
-            {
-                fix["ruleName"] = json!(super::rule_metadata("schema-present", "name"));
-                if fix["status"] == "fail"
-                    && (s(fix, "recommendation").is_empty()
-                        || fix["recommendation"] == "Resolve the condition described in the evidence and rerun the Present check.")
-                {
-                    fix["recommendation"] = json!(super::fix("schema-present"));
-                }
-            }
-        }
+    if refresh_legacy(result) {
         return;
     }
     let categories = array(result, "categoryResults");
@@ -339,6 +322,30 @@ pub(crate) fn prepare(result: &mut Value) {
     }
     result["reportSummary"] =
         summary.finish(result, |index| array(&categories[index], "results").len());
+}
+
+pub(super) fn refresh_legacy(result: &mut Value) -> bool {
+    if result["coverage"]["detail"] != "aggregated" || !result["reportSummary"].is_object() {
+        return false;
+    }
+    if let Some(queue) = result
+        .pointer_mut("/reportSummary/fixQueue")
+        .and_then(Value::as_array_mut)
+    {
+        for fix in queue
+            .iter_mut()
+            .filter(|fix| fix["ruleId"] == "schema-present")
+        {
+            fix["ruleName"] = json!(super::rule_metadata("schema-present", "name"));
+            if fix["status"] == "fail"
+                && (s(fix, "recommendation").is_empty()
+                    || fix["recommendation"] == "Resolve the condition described in the evidence and rerun the Present check.")
+            {
+                fix["recommendation"] = json!(super::fix("schema-present"));
+            }
+        }
+    }
+    true
 }
 
 pub(super) fn coverage_lines(result: &Value) -> Vec<String> {

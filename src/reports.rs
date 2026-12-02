@@ -5,6 +5,7 @@ use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
 pub mod agent;
+pub(crate) mod download;
 pub(crate) mod professional;
 mod spooled;
 pub(crate) mod summary;

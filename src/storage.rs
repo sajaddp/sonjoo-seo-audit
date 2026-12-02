@@ -645,8 +645,24 @@ impl Store {
     ) -> Result<Vec<Value>> {
         let c = self.connection()?;
         let (status, include_validation) = filters;
-        let mut q=c.prepare("SELECT id,audit_id,domain,project_name,start_url,overall_score,pages_audited,passed_count,warning_count,failed_count,started_at,completed_at,status,source,engine_version,json_type(extras_json,'$.crawlIndex')='object',run_json ->> '$.scoringVersion' FROM audits WHERE (?1 IS NULL OR domain=?1)AND(?2 IS NULL OR project_name=?2)AND(?3 IS NULL OR started_at>=?3)AND(?4 IS NULL OR status=?4)AND(?7 OR source IS NOT 'validation') ORDER BY started_at DESC,id DESC LIMIT ?5 OFFSET ?6")?;
-        let rows=q.query_map(params![domain,project,since,status,limit.min(i64::MAX as usize)as i64,offset.min(i64::MAX as usize)as i64,include_validation],|r|{let mut row=json!({"id":r.get::<_,i64>(0)?,"auditId":r.get::<_,String>(1)?,"domain":r.get::<_,String>(2)?,"projectName":r.get::<_,Option<String>>(3)?,"startUrl":r.get::<_,String>(4)?,"overallScore":stored_score(r.get(5)?),"pagesAudited":r.get::<_,i64>(6)?,"passedCount":r.get::<_,i64>(7)?,"warningCount":r.get::<_,i64>(8)?,"failedCount":r.get::<_,i64>(9)?,"startedAt":iso(&r.get::<_,String>(10)?),"completedAt":r.get::<_,Option<String>>(11)?.map(|s|iso(&s)),"status":r.get::<_,String>(12)?,"source":r.get::<_,Option<String>>(13)?,"engineVersion":r.get::<_,Option<String>>(14)?,"scoringVersion":r.get::<_,Option<u64>>(16)?});if r.get::<_,Option<bool>>(15)?.unwrap_or(false){row["hasCrawlInventory"]=json!(true);}Ok(row)})?;
+        let mut q = c.prepare(&format!(
+            "{AUDIT_HISTORY_SELECT}
+             WHERE (?1 IS NULL OR domain=?1) AND (?2 IS NULL OR project_name=?2)
+             AND (?3 IS NULL OR started_at>=?3) AND (?4 IS NULL OR status=?4)
+             AND (?7 OR source IS NOT 'validation') ORDER BY started_at DESC,id DESC LIMIT ?5 OFFSET ?6"
+        ))?;
+        let rows = q.query_map(
+            params![
+                domain,
+                project,
+                since,
+                status,
+                limit.min(i64::MAX as usize) as i64,
+                offset.min(i64::MAX as usize) as i64,
+                include_validation
+            ],
+            history_row,
+        )?;
         Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
     }
     pub fn delete(&self, id: &str) -> Result<bool> {
@@ -696,13 +712,66 @@ impl Store {
     pub fn report(&self, id: &str) -> Result<Value> {
         self.audit_detail(id, false)
     }
+
+    /// Prepare a large saved JSON report on disk, keeping its findings out of memory.
+    /// Callers can use `report` if an archive requires the materialized renderer.
+    pub fn spool_json_report(&self, id: &str) -> Option<(File, u64)> {
+        let spool = || -> Result<Option<(File, u64)>> {
+            let connection = self.connection()?;
+            let mut query = connection.prepare(
+                "SELECT p.rowid FROM native_audits n JOIN native_audit_payloads p USING(audit_id)
+                 WHERE n.audit_id=?1",
+            )?;
+            let mut rows = query.query([id])?;
+            let Some(payload) = rows.next()? else {
+                return Ok(None);
+            };
+            let blob = connection.blob_open(
+                MAIN_DB,
+                "native_audit_payloads",
+                "result",
+                payload.get(0)?,
+                true,
+            )?;
+            let mut meta = audit_history_row(&connection, id)?;
+            let mut file = tempfile::tempfile()?;
+            {
+                let mut writer = BufWriter::with_capacity(64 * 1024, &mut file);
+                crate::reports::download::write(
+                    BufReader::with_capacity(64 * 1024, GzDecoder::new(blob)),
+                    &mut writer,
+                    |header, count, selected| {
+                        meta["totalRules"] = json!(count);
+                        meta["run"] = header["run"].clone();
+                        let scoring_version = header["run"]["scoringVersion"].as_u64().unwrap_or(0);
+                        let metadata = registry();
+                        let rule_metadata = selected_rule_metadata(
+                            metadata
+                                .iter()
+                                .map(|rule| (rule["id"].as_str().unwrap(), rule)),
+                            |id| selected.contains(id),
+                        );
+                        Map::from_iter([
+                            ("audit".into(), meta),
+                            ("ruleMetadata".into(), Value::Object(rule_metadata)),
+                            (
+                                "categoryWeights".into(),
+                                json!(category_weights(scoring_version)),
+                            ),
+                        ])
+                    },
+                )?;
+                writer.flush()?;
+            }
+            let length = file.stream_position()?;
+            file.rewind()?;
+            Ok(Some((file, length)))
+        };
+        spool().ok().flatten()
+    }
     fn audit_detail(&self, id: &str, aggregate: bool) -> Result<Value> {
         let raw = self.raw(id)?;
-        let summaries = self.list(None, i64::MAX as usize, 0)?;
-        let mut meta = summaries
-            .into_iter()
-            .find(|s| s["auditId"] == id)
-            .ok_or_else(|| anyhow!("not-found"))?;
+        let mut meta = audit_history_row(&self.connection()?, id)?;
         meta["totalRules"] = json!(raw["categoryResults"]
             .as_array()
             .map(|cs| cs
@@ -1015,6 +1084,40 @@ fn indexed_url_findings(
     Ok(Some(findings))
 }
 
+const AUDIT_HISTORY_SELECT: &str = "SELECT id,audit_id,domain,project_name,start_url,
+    overall_score,pages_audited,passed_count,warning_count,failed_count,started_at,completed_at,
+    status,source,engine_version,json_type(extras_json,'$.crawlIndex')='object',
+    run_json ->> '$.scoringVersion' FROM audits";
+
+fn audit_history_row(connection: &Connection, id: &str) -> Result<Value> {
+    connection
+        .query_row(
+            &format!("{AUDIT_HISTORY_SELECT} WHERE audit_id=?1"),
+            [id],
+            history_row,
+        )
+        .optional()?
+        .ok_or_else(|| anyhow!("not-found"))
+}
+
+fn history_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Value> {
+    let mut audit = json!({
+        "id":row.get::<_,i64>(0)?, "auditId":row.get::<_,String>(1)?,
+        "domain":row.get::<_,String>(2)?, "projectName":row.get::<_,Option<String>>(3)?,
+        "startUrl":row.get::<_,String>(4)?, "overallScore":stored_score(row.get(5)?),
+        "pagesAudited":row.get::<_,i64>(6)?, "passedCount":row.get::<_,i64>(7)?,
+        "warningCount":row.get::<_,i64>(8)?, "failedCount":row.get::<_,i64>(9)?,
+        "startedAt":iso(&row.get::<_,String>(10)?),
+        "completedAt":row.get::<_,Option<String>>(11)?.map(|stamp| iso(&stamp)),
+        "status":row.get::<_,String>(12)?, "source":row.get::<_,Option<String>>(13)?,
+        "engineVersion":row.get::<_,Option<String>>(14)?, "scoringVersion":row.get::<_,Option<u64>>(16)?,
+    });
+    if row.get::<_, Option<bool>>(15)?.unwrap_or(false) {
+        audit["hasCrawlInventory"] = json!(true);
+    }
+    Ok(audit)
+}
+
 fn summary(n: i64, id: &str, domain: &str, source: &str, result: &Value) -> Value {
     let categories = result["categoryResults"].as_array();
     let count = |key: &str| {
@@ -1057,18 +1160,7 @@ fn audit_data(mut raw: Value, meta: Value, aggregate: bool) -> Value {
         .map(|m| (m["id"].as_str().unwrap().to_string(), m))
         .collect::<HashMap<_, _>>();
     let scoring_version = raw["run"]["scoringVersion"].as_u64().unwrap_or(0);
-    let cat_weights = engine::categories()
-        .into_iter()
-        .map(|c| {
-            (
-                c["id"].as_str().unwrap().to_string(),
-                crate::reports::recorded_category_weight(
-                    c["id"].as_str().unwrap(),
-                    scoring_version,
-                ),
-            )
-        })
-        .collect::<HashMap<_, _>>();
+    let cat_weights = category_weights(scoring_version);
     if aggregate {
         crate::reports::summary::prepare(&mut raw);
         if let Some(index) = raw.pointer_mut("/extras/crawlIndex") {
@@ -1160,11 +1252,39 @@ fn audit_data(mut raw: Value, meta: Value, aggregate: bool) -> Value {
                 .filter_map(|r| r["ruleId"].as_str())
         })
         .collect::<std::collections::HashSet<_>>();
-    let rule_metadata=metadata.iter().filter(|(id,_)|selected.contains(id.as_str())).map(|(id,m)|(id.clone(),json!({"name":m["name"],"description":m["description"],"fix":crate::reports::fix(id)}))).collect::<Map<_,_>>();
+    let rule_metadata = selected_rule_metadata(
+        metadata.iter().map(|(id, rule)| (id.as_str(), rule)),
+        |id| selected.contains(id),
+    );
     let mut detail = json!({"audit":meta,"result":null,"ruleMetadata":rule_metadata,"categoryWeights":cat_weights});
     detail["result"] = raw;
     detail
 }
+fn category_weights(scoring_version: u64) -> HashMap<String, f64> {
+    engine::categories()
+        .into_iter()
+        .map(|category| {
+            let id = category["id"].as_str().unwrap();
+            (
+                id.to_owned(),
+                crate::reports::recorded_category_weight(id, scoring_version),
+            )
+        })
+        .collect()
+}
+
+fn selected_rule_metadata<'a>(
+    metadata: impl Iterator<Item = (&'a str, &'a Value)>,
+    selected: impl Fn(&str) -> bool,
+) -> Map<String, Value> {
+    metadata
+        .filter(|(id, _)| selected(id))
+        .map(|(id, rule)| {
+            (id.to_owned(), json!({"name":rule["name"],"description":rule["description"],"fix":crate::reports::fix(id)}))
+        })
+        .collect()
+}
+
 fn recorded_rule_weight(
     id: &str,
     rows: &[&Value],
@@ -2356,6 +2476,47 @@ mod tests {
         assert!(store.list(None, 100, 0).unwrap().is_empty());
         assert!(store.raw(&audit).is_err());
         let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn compressed_json_download_matches_materialized_report() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = Store::at(directory.path().join("audits.db")).unwrap();
+        let mut result = audit_for(vec![result_for("fail", "Missing", "https://example.com/")]);
+        result["crawledPages"] = json!(LARGE_CRAWL_PAGES + 1);
+        result["categoryResults"][0]["results"][0]["details"]
+            .as_object_mut()
+            .unwrap()
+            .remove("pageUrl");
+        result["extras"]["recorded"] = json!({"nested":[false, {}, [], "</script>", 0.125]});
+        let id = store.save(&result, "cli").unwrap();
+        let mut materialized = store.report(&id).unwrap();
+        let mut expected = Vec::new();
+        crate::reports::write_audit_json(&mut materialized, &mut expected).unwrap();
+        let (file, length) = store.spool_json_report(&id).unwrap();
+        assert_eq!(length, file.metadata().unwrap().len());
+        let download: Value = serde_json::from_reader(file).unwrap();
+        assert_eq!(
+            download,
+            serde_json::from_slice::<Value>(&expected).unwrap()
+        );
+        assert_eq!(
+            download["result"]["reportSummary"]["fixQueue"][0]["affectedUrls"],
+            1
+        );
+    }
+
+    #[test]
+    fn compressed_json_download_defers_to_legacy_renderer_for_late_url() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = Store::at(directory.path().join("audits.db")).unwrap();
+        let mut result = audit_for(vec![result_for("fail", "Missing", "https://example.com/")]);
+        result["crawledPages"] = json!(LARGE_CRAWL_PAGES + 1);
+        let url = result.as_object_mut().unwrap().shift_remove("url").unwrap();
+        result["url"] = url;
+        let id = store.save(&result, "cli").unwrap();
+        assert!(store.spool_json_report(&id).is_none());
+        assert_eq!(store.report(&id).unwrap()["result"], result);
     }
 
     #[test]

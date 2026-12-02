@@ -993,8 +993,12 @@ fn json_report_body(mut result: Value) -> Result<(Body, Option<u64>)> {
         let text = reports::render_owned(result, "json", false)?;
         return Ok((Body::from(text), None));
     };
+    Ok(json_file_body(file, length))
+}
+
+fn json_file_body(file: File, length: u64) -> (Body, Option<u64>) {
     let chunks = ReaderStream::with_capacity(tokio::fs::File::from_std(file), 64 * 1024);
-    Ok((Body::from_stream(chunks), Some(length)))
+    (Body::from_stream(chunks), Some(length))
 }
 
 fn export(result: Value, format: &str, id: &str) -> Response {
@@ -1020,10 +1024,18 @@ fn export(result: Value, format: &str, id: &str) -> Response {
     } else {
         reports::render_owned(result, format, false).map(|text| (Body::from(text), None))
     };
-    let (body, length) = match download {
-        Ok(download) => download,
-        Err(error) => return option_error(error),
-    };
+    match download {
+        Ok(download) => export_attachment(download, mime, ext, id),
+        Err(error) => option_error(error),
+    }
+}
+
+fn export_attachment(
+    (body, length): (Body, Option<u64>),
+    mime: &'static str,
+    ext: &str,
+    id: &str,
+) -> Response {
     let mut response = ([(header::CONTENT_TYPE, mime)], body).into_response();
     response.headers_mut().insert(
         header::CONTENT_DISPOSITION,
@@ -2769,6 +2781,16 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
                 return crawl_inventory(&inventory, id, &query);
             }
             let exporting = seg.get(3) == Some(&"export") && method == "GET";
+            if exporting && field(&query, "format") == Some("json") {
+                if let Some((file, length)) = app.store.spool_json_report(id) {
+                    return export_attachment(
+                        json_file_body(file, length),
+                        "application/json; charset=utf-8",
+                        "json",
+                        id,
+                    );
+                }
+            }
             let mut detail = match if exporting {
                 app.store.report(id)
             } else {
