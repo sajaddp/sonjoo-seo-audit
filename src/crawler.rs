@@ -223,8 +223,9 @@ impl RobotsMatcher {
                 }
             }
         }
-        let product = Regex::new(r"([A-Za-z][A-Za-z0-9_-]*)/").unwrap();
-        let mut tokens = product
+        static PRODUCT: std::sync::LazyLock<Regex> =
+            std::sync::LazyLock::new(|| Regex::new(r"([A-Za-z][A-Za-z0-9_-]*)/").unwrap());
+        let mut tokens = PRODUCT
             .captures_iter(agent)
             .map(|c| c[1].to_ascii_lowercase())
             .collect::<Vec<_>>();

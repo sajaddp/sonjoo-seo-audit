@@ -1812,6 +1812,31 @@ fn technical_probe(c: &Context, url: &str) -> anyhow::Result<crate::context::Fet
 fn probe_unavailable(status: u16) -> bool {
     matches!(status, 0 | 408 | 429 | 500..=599)
 }
+struct SitemapPatterns {
+    closing: Regex,
+    entry_open: Regex,
+    entry_body: Regex,
+    location: Regex,
+}
+
+impl SitemapPatterns {
+    fn new(prefix: &str, root: &str, entry: &str) -> Self {
+        let root = regex::escape(&format!("{prefix}{root}"));
+        let entry = regex::escape(&format!("{prefix}{entry}"));
+        let loc = regex::escape(&format!("{prefix}loc"));
+        Self {
+            closing: Regex::new(&format!(r"(?s)</{root}\s*>\s*(?:<\?.*?\?>\s*)*$"))
+                .expect("escaped element name"),
+            entry_open: Regex::new(&format!(r"<{entry}(?:\s[^<>]*)?>"))
+                .expect("escaped element name"),
+            entry_body: Regex::new(&format!(r"(?s)<{entry}(?:\s[^<>]*)?>(.*?)</{entry}>"))
+                .expect("escaped element name"),
+            location: Regex::new(&format!(r"<{loc}>\s*([^<]+?)\s*</{loc}>"))
+                .expect("escaped element name"),
+        }
+    }
+}
+
 fn sitemap_structure(url: &str, source: &str) -> Value {
     const ID: &str = "technical-sitemap-valid";
     const NAMESPACE: &str = "http://www.sitemaps.org/schemas/sitemap/0.9";
@@ -1841,25 +1866,27 @@ fn sitemap_structure(url: &str, source: &str) -> Value {
                     .is_some_and(|value| value.as_str() == NAMESPACE)
         });
     let qualified_root = format!("{prefix}{}", &root[2]);
-    let closing = Regex::new(&format!(
-        r"(?s)</{}\s*>\s*(?:<\?.*?\?>\s*)*$",
-        regex::escape(&qualified_root)
-    ))
-    .expect("escaped element name");
     let body = &document[root.get(0).unwrap().end()..];
     let entry = if index { "sitemap" } else { "url" };
-    let name = regex::escape(&format!("{prefix}{entry}"));
-    let loc = regex::escape(&format!("{prefix}loc"));
-    let entry_open = Regex::new(&format!(r"<{name}(?:\s[^<>]*)?>")).expect("escaped element name");
-    let entry_body = Regex::new(&format!(r"(?s)<{name}(?:\s[^<>]*)?>(.*?)</{name}>"))
-        .expect("escaped element name");
-    let location =
-        Regex::new(&format!(r"<{loc}>\s*([^<]+?)\s*</{loc}>")).expect("escaped element name");
-    let count = entry_open.find_iter(body).count();
-    let valid_locations = entry_body
+    static URL_SET: std::sync::LazyLock<SitemapPatterns> =
+        std::sync::LazyLock::new(|| SitemapPatterns::new("", "urlset", "url"));
+    static INDEX: std::sync::LazyLock<SitemapPatterns> =
+        std::sync::LazyLock::new(|| SitemapPatterns::new("", "sitemapindex", "sitemap"));
+    let prefixed;
+    let patterns = match prefix {
+        "" if index => &*INDEX,
+        "" => &*URL_SET,
+        _ => {
+            prefixed = SitemapPatterns::new(prefix, &root[2], entry);
+            &prefixed
+        }
+    };
+    let count = patterns.entry_open.find_iter(body).count();
+    let valid_locations = patterns
+        .entry_body
         .captures_iter(body)
         .filter(|entry| {
-            let mut locations = location.captures_iter(&entry[1]);
+            let mut locations = patterns.location.captures_iter(&entry[1]);
             locations.next().is_some_and(|loc| {
                 Url::parse(&loc[1])
                     .is_ok_and(|url| matches!(url.scheme(), "http" | "https") && url.has_host())
@@ -1874,7 +1901,7 @@ fn sitemap_structure(url: &str, source: &str) -> Value {
             "Expected one absolute HTTP or HTTPS <loc> per <{entry}> entry"
         ));
     }
-    if !closing.is_match(body) {
+    if !patterns.closing.is_match(body) {
         issues.push(format!("Missing closing </{qualified_root}> tag"));
     }
     if !has_namespace {

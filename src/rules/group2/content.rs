@@ -793,40 +793,47 @@ fn shipped_text(ctx: &Context) -> Vec<Value> {
         .map(|s| truncate(&s.split_whitespace().collect::<Vec<_>>().join(" "), 120))
         .collect();
     out.push(if samples.is_empty(){pass("content-mojibake","No mojibake in visible text",json!({"samples":[]}))}else{fail("content-mojibake",format!("Visible text contains encoding corruption ({} sample{})",samples.len(),if samples.len()==1{""}else{"s"}),json!({"samples":samples,"recommendation":"Serve the HTML as UTF-8 and re-save the source as UTF-8. Typical corruption is a curly quote or accented letter decoded as Latin-1."}))});
-    let patterns = [
-        r"\*\*[^*\n]{1,120}\*\*",
-        r"__[^_\n]{1,120}__",
-        r"\[[^\]\n]{1,120}\]\((?:https?://|/)[^)\s]+\)",
-        r"!\[[^\]]*\]\([^)\s]+\)",
-    ];
+    static MARKUP: LazyLock<[Regex; 4]> = LazyLock::new(|| {
+        [
+            r"\*\*[^*\n]{1,120}\*\*",
+            r"__[^_\n]{1,120}__",
+            r"\[[^\]\n]{1,120}\]\((?:https?://|/)[^)\s]+\)",
+            r"!\[[^\]]*\]\([^)\s]+\)",
+        ]
+        .map(re)
+    });
     let samples: Vec<_> = chunks
         .iter()
         .filter_map(|s| {
-            patterns
+            MARKUP
                 .iter()
-                .find_map(|p| re(p).find(s).map(|m| m.as_str().to_owned()))
+                .find_map(|pattern| pattern.find(s).map(|m| m.as_str().to_owned()))
         })
         .take(3)
         .collect();
     out.push(if samples.is_empty(){pass("content-unrendered-markup","No unrendered Markdown in visible text",json!({"samples":[]}))}else{warn("content-unrendered-markup",format!("Visible text contains unrendered Markdown: {}",samples.join("; ")),json!({"samples":samples,"recommendation":"Render the field as HTML before publishing, or stop storing Markdown in a plain-text slot."}))});
-    let patterns = [
-        r"\{\{[^{}]{1,80}\}\}",
-        r"\{%[^%]{1,80}%\}",
-        r"(?s)<%.{1,80}%>",
-        r"\[object Object\]",
-    ];
+    static TEMPLATE: LazyLock<[Regex; 4]> = LazyLock::new(|| {
+        [
+            r"\{\{[^{}]{1,80}\}\}",
+            r"\{%[^%]{1,80}%\}",
+            r"(?s)<%.{1,80}%>",
+            r"\[object Object\]",
+        ]
+        .map(re)
+    });
     let templates: Vec<_> = chunks
         .iter()
         .filter_map(|s| {
-            patterns
+            TEMPLATE
                 .iter()
-                .find_map(|p| re(p).find(s).map(|m| m.as_str().to_owned()))
+                .find_map(|pattern| pattern.find(s).map(|m| m.as_str().to_owned()))
         })
         .take(3)
         .collect();
+    static NOTE: LazyLock<Regex> = LazyLock::new(|| re(r"\b(?:TODO|FIXME)\s*:"));
     let notes: Vec<_> = chunks
         .iter()
-        .filter(|s| re(r"\b(?:TODO|FIXME)\s*:").is_match(s))
+        .filter(|s| NOTE.is_match(s))
         .take(3)
         .map(|s| truncate(&s.split_whitespace().collect::<Vec<_>>().join(" "), 80))
         .collect();
