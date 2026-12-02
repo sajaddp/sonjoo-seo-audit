@@ -1,10 +1,14 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 
-const { BASE_URL: base, TARGET_URL: target, CHROMIUM_PATH: chromiumPath, EXPORT_ARTIFACTS: artifacts } = process.env;
+const {
+  BASE_URL: base, TARGET_URL: target, CHROMIUM_PATH: chromiumPath, EXPORT_ARTIFACTS: artifacts,
+  EXPORT_TEST_PYTHON: python = 'python3',
+} = process.env;
 assert(base && target && artifacts, 'Start the dashboard and fixture, then choose a test output directory');
 await mkdir(artifacts, { recursive: true });
 const browser = await chromium.launch({ executablePath: chromiumPath, args: ['--no-sandbox'] });
@@ -21,9 +25,9 @@ try {
   const info = await (await page.request.get(base + '/api/info')).json();
   assert.equal(info.capabilities.browserRender, true);
 
-  async function audit(save) {
+  async function audit(save, urls = [missing, otherMissing, healthy], categories = ['core']) {
     const response = await page.request.post(base + '/api/runs', {
-      data: { urlList: [missing, otherMissing, healthy].join('\n'), categories: ['core'], save },
+      data: { urlList: urls.join('\n'), categories, save },
     });
     assert.equal(response.status(), 202, await response.text());
     const { runId } = await response.json();
@@ -47,6 +51,23 @@ try {
     const bytes = await readFile(path);
     assert(bytes.length > 500);
     assert(bytes.subarray(0, extension === 'pdf' ? 5 : 2).equals(Buffer.from(extension === 'pdf' ? '%PDF-' : 'PK')));
+    return path;
+  }
+
+  function advisoryWorkbook(path) {
+    const parse = `
+from sys import argv
+from zipfile import ZipFile
+from xml.etree import ElementTree as ET
+import json
+
+ns = {'x': 'http://schemas.openxmlformats.org/spreadsheetml/2006/main'}
+with ZipFile(argv[1]) as archive:
+    sheet = ET.fromstring(archive.read('xl/worksheets/sheet2.xml'))
+    rows = sheet.findall('x:sheetData/x:row', ns)
+    print(json.dumps([[cell.findtext('x:is/x:t', '', ns) for cell in row] for row in rows]))
+`;
+    return JSON.parse(execFileSync(python, ['-c', parse, path], { encoding: 'utf8' }));
   }
 
   const saved = await audit(true);
@@ -98,7 +119,24 @@ try {
   await page.goto(base + retained);
   await exportReport.click();
   await download(main.getByRole('link', { name: 'Excel workbook', exact: true }), 'retained', 'xlsx');
-  console.log('Playwright verified report, branded PDF, issue, filtered inventory and retained exports.');
+
+  await page.setViewportSize({ width: 1360, height: 900 });
+  const found = new URL('/healthy', target).href;
+  const brokenReference = new URL('/answers/plan', target).href;
+  for (const save of [true, false]) {
+    const source = await audit(save, [found, brokenReference], ['geo']);
+    await page.goto(base + source + '#finding-geo-llms-txt');
+    await main.getByText('Export evidence', { exact: true }).press('Enter');
+    assert.equal(await main.getByText('Export issue', { exact: true }).count(), 0);
+    const name = save ? 'advisory-saved' : 'advisory-retained';
+    const workbook = await download(main.getByRole('link', { name: 'Evidence Excel workbook', exact: true }), name, 'xlsx');
+    const [headers, ...records] = advisoryWorkbook(workbook);
+    assert.deepEqual(headers.slice(0, 5), ['Recorded URL', 'Outcome', 'Recorded status', 'Recorded observation', 'Guidance']);
+    assert.deepEqual(records.map(([url, outcome, status]) => [url, outcome, status]).sort(),
+      [[brokenReference, 'Advisory', 'warn'], [found, 'Advisory', 'pass']].sort());
+    await download(main.getByRole('link', { name: 'Evidence PDF', exact: true }), name, 'pdf');
+  }
+  console.log('Playwright verified report, branded PDF, scored issues, advisory evidence, filtered inventory and retained exports.');
 } finally {
   await browser.close();
 }

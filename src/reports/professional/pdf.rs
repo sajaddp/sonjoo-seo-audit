@@ -169,6 +169,9 @@ fn write_document(report: &ExportReport, branding: &Branding, out: &mut impl Wri
     let kind = s(&metadata["scope"], "kind");
     let (title, body_class) = match kind {
         "inventory" => ("Page inventory", "inventory"),
+        "issue" if report.issue.as_ref().is_some_and(ExportIssue::advisory) => {
+            ("SEO advisory evidence", "issue")
+        }
         "issue" => ("SEO issue report", "issue"),
         _ => ("SEO audit report", "report"),
     };
@@ -354,6 +357,7 @@ fn badge(out: &mut impl Write, status: &str) -> Result<()> {
         "fail" => ("fail", "Failed"),
         "warn" => ("warn", "Warning"),
         "pass" => ("", "Passed"),
+        "advisory" => ("", "Advisory"),
         "not-measured" => ("", "Not measured"),
         _ => ("", "Unavailable"),
     };
@@ -385,8 +389,13 @@ fn write_report(out: &mut impl Write, metadata: &Value) -> Result<()> {
     metric(
         out,
         "Audit score",
-        score.as_deref().unwrap_or("Unavailable"),
+        score
+            .as_deref()
+            .unwrap_or_else(|| super::super::score_label(metadata)),
     )?;
+    if let Some(version) = metadata["scoringVersion"].as_u64() {
+        metric(out, "Scoring model", &version.to_string())?;
+    }
     if let Some(measured) = metadata["coverage"]["measured"].as_u64() {
         metric(out, "Pages measured", &measured.to_string())?;
     } else {
@@ -465,10 +474,14 @@ fn write_report(out: &mut impl Write, metadata: &Value) -> Result<()> {
                 .unwrap_or_else(|| category_name(id));
             let counts = ["passCount", "failCount", "warnCount"].map(|key| category[key].as_u64());
             let assessed = counts.iter().flatten().any(|&count| count > 0);
-            let score = match (category["score"].as_u64(), assessed) {
-                (Some(value), true) => format!("{value}/100"),
-                (_, false) if counts == [Some(0); 3] => "Not measured".to_owned(),
-                _ => "Unavailable".to_owned(),
+            let score = if crate::engine::is_evidence_category(id) {
+                super::super::category_score_label(metadata, category)
+            } else {
+                match (category["score"].as_u64(), assessed) {
+                    (Some(value), true) => format!("{value}/100"),
+                    (_, false) if counts == [Some(0); 3] => "Not measured".to_owned(),
+                    _ => "Unavailable".to_owned(),
+                }
             };
             write!(
                 out,
@@ -481,6 +494,21 @@ fn write_report(out: &mut impl Write, metadata: &Value) -> Result<()> {
             )?;
         }
         write!(out, "</tbody></table></section>")?;
+    }
+    let evidence = array(&metadata["reportSummary"], "focusEvidence");
+    if !evidence.is_empty() {
+        write!(out, "<section><h2>E-E-A-T and GEO evidence</h2><p>Advisory checks with one example per rule.</p>")?;
+        for row in evidence {
+            write!(
+                out,
+                "<article class=\"finding\"><h3><bdi>{}</bdi></h3><p class=\"finding-meta\">{} · {} observations · {} not measured</p>",
+                xml(s(row, "ruleName")), xml(s(row, "status")), row["observedCount"], row["notMeasuredCount"]
+            )?;
+            text_paragraph(out, "Example observation", s(row, "message"))?;
+            text_paragraph(out, "Example URL", s(row, "pageUrl"))?;
+            write!(out, "</article>")?;
+        }
+        write!(out, "</section>")?;
     }
     Ok(())
 }
@@ -567,6 +595,12 @@ fn write_inventory(out: &mut impl Write, metadata: &Value, inventory: &Value) ->
 
 fn write_issue(out: &mut impl Write, metadata: &Value, issue: &ExportIssue) -> Result<()> {
     let finding = &issue.summary;
+    let advisory = issue.advisory();
+    let instruction = if advisory {
+        "Guidance"
+    } else {
+        "Recommended fix"
+    };
     let id = s(finding, "ruleId");
     let name = finding["ruleName"]
         .as_str()
@@ -577,11 +611,22 @@ fn write_issue(out: &mut impl Write, metadata: &Value, issue: &ExportIssue) -> R
         "<section><h2><bdi>{}</bdi></h2><p class=\"finding-meta\">",
         xml(name)
     )?;
-    badge(out, s(finding, "status"))?;
+    badge(
+        out,
+        if advisory {
+            "advisory"
+        } else {
+            s(finding, "status")
+        },
+    )?;
     write!(out, "<bdi>{}</bdi></p><dl class=\"metrics\">", xml(id))?;
     metric(
         out,
-        "Recorded affected URLs",
+        if advisory {
+            "Recorded URLs"
+        } else {
+            "Recorded affected URLs"
+        },
         &issue.affected_urls.to_string(),
     )?;
     metric(
@@ -591,8 +636,9 @@ fn write_issue(out: &mut impl Write, metadata: &Value, issue: &ExportIssue) -> R
     )?;
     write!(out, "</dl>")?;
     text_paragraph(out, "Recorded observation", s(finding, "evidence"))?;
-    text_paragraph(out, "Recommended fix", s(finding, "recommendation"))?;
+    text_paragraph(out, instruction, s(finding, "recommendation"))?;
     match issue.coverage {
+        "samples" if advisory => write!(out, "<p class=\"note\">The export includes every recorded evidence row. Older aggregate reports may retain only examples.</p>")?,
         "samples" => write!(out, "<p class=\"note\">The issue summary reports {} affected URLs. The export contains every evidence row still recorded for this issue. Older aggregate records may retain only examples.</p>",
             xml(&displayed(&finding["affectedUrls"])))?,
         "unavailable" => write!(out, "<p class=\"note\">Detailed evidence was unavailable in this recorded audit.</p>")?,
@@ -601,7 +647,12 @@ fn write_issue(out: &mut impl Write, metadata: &Value, issue: &ExportIssue) -> R
     write!(out, "</section>")?;
     write_coverage(out, metadata)?;
     if issue.evidence_rows > 0 {
-        write!(out, "<section><h2>Affected URLs and evidence</h2>")?;
+        let heading = if advisory {
+            "Recorded evidence"
+        } else {
+            "Affected URLs and evidence"
+        };
+        write!(out, "<section><h2>{heading}</h2>")?;
         issue.for_each_row(|row| {
             let url = row["pageUrl"]
                 .as_str()
@@ -611,16 +662,28 @@ fn write_issue(out: &mut impl Write, metadata: &Value, issue: &ExportIssue) -> R
                 out,
                 "<article class=\"issue-evidence\"><p class=\"issue-url\">"
             )?;
-            badge(out, s(row, "status"))?;
+            let status = s(row, "status");
+            badge(
+                out,
+                if advisory && status != "not-measured" {
+                    "advisory"
+                } else {
+                    status
+                },
+            )?;
             write!(
                 out,
                 "<strong><bdi dir=\"ltr\">{}</bdi></strong></p>",
                 xml(url)
             )?;
+            if advisory {
+                text_paragraph(out, "Recorded status", status)?;
+                text_paragraph(out, "Measurement reason", s(row, "reason"))?;
+            }
             text_paragraph(out, "Observation", s(row, "message"))?;
             let recommendation = s(row, "recommendation");
             if recommendation != s(finding, "recommendation") {
-                text_paragraph(out, "Recommended fix", recommendation)?;
+                text_paragraph(out, instruction, recommendation)?;
             }
             if !row["details"].is_null() {
                 let details = serde_json::to_string(&row["details"])?;
@@ -802,5 +865,37 @@ mod tests {
         assert!(html.contains("[redacted]"));
         assert!(!html.contains("secret"));
         assert!(!html.contains("Exclude me"));
+    }
+
+    #[test]
+    fn advisory_pdf_preserves_evidence_without_scored_issue_labels() {
+        use super::super::tests::{advisory_fixture, ADVISORY_RULE};
+        let report = ExportReport::from_value(
+            &advisory_fixture(),
+            Some(ADVISORY_RULE),
+            ExportInventory::Omit,
+        )
+        .unwrap();
+        let html = write_html(&report, &Branding::default());
+        assert!(html.contains("<h1>SEO advisory evidence</h1>"));
+        assert!(html.contains("<dt>Recorded URLs</dt><dd>3</dd>"));
+        assert_eq!(html.matches("class=\"issue-evidence\"").count(), 4);
+        for value in [
+            "Markdown H1 detected",
+            "Reference returned an HTML fallback",
+            "Review the referenced URL.",
+            "No file observed",
+            "not-applicable",
+            "Another observation for the same URL",
+            "&lt;details&gt;",
+            "[redacted]",
+        ] {
+            assert!(html.contains(value), "{value}");
+        }
+        assert!(!html.contains("Recorded affected URLs"));
+        assert!(!html.contains("Recommended fix"));
+        assert!(!html.contains("badge fail"));
+        assert!(!html.contains("badge warn"));
+        assert!(!html.contains("private-fixture-value"));
     }
 }

@@ -82,8 +82,8 @@ pub(super) fn run(ctx: &Context) -> Vec<Value> {
     let mut out = vec![if about.is_empty() {
         warn(
             "eeat-about-page",
-            "No about page link found - important for trust and E-E-A-T",
-            json!({"hasAboutPage":false,"recommendation":"Add an \"About\" or \"About Us\" page explaining who you are and link to it from your navigation"}),
+            "No About page link detected on this page",
+            json!({"hasAboutPage":false,"recommendation":"Where readers need information about the publisher, provide an easy-to-find About page."}),
         )
     } else {
         pass(
@@ -97,10 +97,43 @@ pub(super) fn run(ctx: &Context) -> Vec<Value> {
     }];
     let privacy = links_matching(ctx, "eeat/privacy-policy.ts", "PRIVACY_PATTERNS", false);
     let footer = privacy.iter().any(|v| v["location"] == "footer");
-    out.push(if privacy.is_empty(){warn("eeat-privacy-policy","No privacy policy link found - important for trust and legal compliance",json!({"hasPrivacyPolicy":false,"recommendation":"Add a link to your privacy policy in the footer of every page"}))}else{let schema=ctx.select("script[type='application/ld+json']").iter().any(|e|re("(?i)privacyPolicy|privacy.?policy").is_match(&e.inner_html()));pass("eeat-privacy-policy",format!("Privacy policy link found{} ({} link{})",if footer{" in footer"}else{""},privacy.len(),if privacy.len()>1{"s"}else{""}),json!({"hasPrivacyPolicy":true,"inFooter":footer,"hasSchemaMarkup":schema,"links":privacy.into_iter().take(3).collect::<Vec<_>>()}))});
+    out.push(if privacy.is_empty() {
+        warn(
+            "eeat-privacy-policy",
+            "No privacy policy link detected on this page",
+            json!({"hasPrivacyPolicy":false,"recommendation":"Review whether visitors need a link to the site's privacy information."}),
+        )
+    } else {
+        let schema = ctx.select("script[type='application/ld+json']").iter()
+            .any(|element| re("(?i)privacyPolicy|privacy.?policy").is_match(&element.inner_html()));
+        pass(
+            "eeat-privacy-policy",
+            format!("Privacy policy link found{} ({} link{})", if footer { " in footer" } else { "" }, privacy.len(), if privacy.len() > 1 { "s" } else { "" }),
+            json!({"hasPrivacyPolicy":true,"inFooter":footer,"hasSchemaMarkup":schema,"links":privacy.into_iter().take(3).collect::<Vec<_>>()}),
+        )
+    });
     let tos = links_matching(ctx, "eeat/terms-of-service.ts", "TOS_PATTERNS", false);
     let footer = tos.iter().any(|v| v["location"] == "footer");
-    out.push(if !tos.is_empty(){pass("eeat-terms-of-service",format!("Terms of service link found{} ({} link{})",if footer{" in footer"}else{""},tos.len(),if tos.len()>1{"s"}else{""}),json!({"hasTermsOfService":true,"inFooter":footer,"links":tos.into_iter().take(3).collect::<Vec<_>>()}))}else if let Some(kind)=site_type(ctx){warn("eeat-terms-of-service","No terms of service link found - recommended for this site type",json!({"hasTermsOfService":false,"siteType":kind,"recommendation":"Add a link to your terms of service in the footer of every page"}))}else{pass("eeat-terms-of-service","No terms of service link found (may not be required for this site type)",json!({"hasTermsOfService":false}))});
+    out.push(if !tos.is_empty() {
+        pass(
+            "eeat-terms-of-service",
+            format!("Terms of service link found{} ({} link{})", if footer { " in footer" } else { "" }, tos.len(), if tos.len() > 1 { "s" } else { "" }),
+            json!({"hasTermsOfService":true,"inFooter":footer,"links":tos.into_iter().take(3).collect::<Vec<_>>()}),
+        )
+    } else if let Some(kind) = site_type(ctx) {
+        warn(
+            "eeat-terms-of-service",
+            "No terms of service link detected. Review which terms apply to this site.",
+            json!({"hasTermsOfService":false,"siteType":kind}),
+        )
+    } else {
+        not_measured(
+            "eeat-terms-of-service",
+            "No terms link or applicable site-type evidence detected",
+            json!({"hasTermsOfService":false}),
+            "not-applicable",
+        )
+    });
     out.push(contact(ctx));
     let kind = page_type(ctx);
     for (id, check, relevant) in [
@@ -144,7 +177,21 @@ pub(super) fn run(ctx: &Context) -> Vec<Value> {
     out.push(physical(ctx));
     out.push(trust(ctx));
     let ymyl = detect_ymyl(ctx);
-    out.push(if !ymyl["isYMYL"].as_bool().unwrap(){pass("eeat-ymyl-detection","No YMYL content detected",json!({"isYMYL":false,"categories":[],"confidence":"none"}))}else{pass("eeat-ymyl-detection",format!("YMYL content detected: {} ({} confidence)",strings(&ymyl["categories"]).join(", "),ymyl["confidence"].as_str().unwrap()),json!({"isYMYL":true,"categories":ymyl["categories"],"confidence":ymyl["confidence"],"categoryDetails":ymyl["details"],"recommendation":"YMYL content requires strong E-E-A-T signals: author credentials, citations, disclaimers"}))});
+    let topics = strings(&ymyl["categories"]);
+    let message = if topics.is_empty() {
+        "No candidate YMYL topic matched the keyword screen".to_owned()
+    } else {
+        format!(
+            "Candidate YMYL topics from keyword matches: {}",
+            topics.join(", ")
+        )
+    };
+    out.push(pass(
+        "eeat-ymyl-detection",
+        message,
+        json!({"isYMYL":ymyl["isYMYL"],"categories":topics,"categoryDetails":ymyl["details"],
+            "manualReview":"This English keyword screen suggests topics to review. Assess the page's purpose, claims, and potential for harm in context."}),
+    ));
     out.push(disclaimers(ctx, &ymyl));
     let local = !by_type(
         &items(ctx),
@@ -160,9 +207,23 @@ pub(super) fn run(ctx: &Context) -> Vec<Value> {
     .is_empty();
     let present: Vec<_> = ["geo.region", "geo.placename", "geo.position", "icbm"]
         .into_iter()
-        .filter(|s| ctx.count(&format!("meta[name=\"{s}\" i]")) > 0)
+        .filter(|tag| ctx.count(&format!("meta[name=\"{tag}\" i]")) > 0)
         .collect();
-    out.push(if !local{pass("eeat-geo-meta","No local-business schema, so geo meta tags are not required",json!({"local":false,"present":present}))}else if !present.is_empty(){pass("eeat-geo-meta",format!("Geo meta present: {}",present.join(", ")),json!({"local":true,"present":present}))}else{warn("eeat-geo-meta","Local-business schema is present and no geo meta tag was found",json!({"local":true,"present":[],"recommendation":"Add meta tags for geo.region, geo.placename, or geo.position on pages that describe a place."}))});
+    let details = json!({"local":local,"present":present,"note":"Google Search ignores locational meta tags. Use relevant LocalBusiness structured data for a public business location."});
+    out.push(if present.is_empty() {
+        not_measured(
+            "eeat-geo-meta",
+            "No legacy location meta tags detected",
+            details,
+            "not-applicable",
+        )
+    } else {
+        pass(
+            "eeat-geo-meta",
+            format!("Legacy location meta tags detected: {}", present.join(", ")),
+            details,
+        )
+    });
     out.push(nap(ctx));
     out.push(cookie(ctx));
     out
@@ -235,48 +296,20 @@ fn contact(ctx: &Context) -> Value {
         methods.push("Schema.org ContactPoint".to_owned())
     }
     let has = !links.is_empty();
-    let n = methods.len();
-    let d = json!({"hasContactPage":has,"contactMethods":methods,"links":links.into_iter().take(3).collect::<Vec<_>>()});
-    if has && n >= 2 {
+    let details = json!({"hasContactPage":has,"contactMethods":methods,"links":links.into_iter().take(3).collect::<Vec<_>>()});
+    if has {
+        pass("eeat-contact-page", "Contact page link detected", details)
+    } else if !methods.is_empty() {
         pass(
             "eeat-contact-page",
-            format!("Contact page found with {n} contact methods"),
-            d,
-        )
-    } else if has || n >= 2 {
-        pass(
-            "eeat-contact-page",
-            if has {
-                format!(
-                    "Contact page found{}",
-                    if n > 0 {
-                        format!(
-                            " ({n} contact method{} visible)",
-                            if n > 1 { "s" } else { "" }
-                        )
-                    } else {
-                        String::new()
-                    }
-                )
-            } else {
-                format!("{n} contact methods found on page")
-            },
-            d,
-        )
-    } else if n == 1 {
-        warn(
-            "eeat-contact-page",
-            format!(
-                "Only 1 contact method found ({}) - add more for better trust signals",
-                methods[0]
-            ),
-            json!({"hasContactPage":false,"contactMethods":methods,"recommendation":"Add a contact page with multiple ways to reach you: email, phone, form, and/or physical address"}),
+            format!("Contact method evidence: {}", methods.join(", ")),
+            details,
         )
     } else {
         warn(
             "eeat-contact-page",
-            "No contact page or contact methods found - important for trust",
-            json!({"hasContactPage":false,"contactMethods":[],"recommendation":"Add a contact page with multiple ways to reach you: email, phone, contact form, and physical address"}),
+            "No contact link or contact method detected on this page",
+            json!({"hasContactPage":false,"contactMethods":[],"recommendation":"Where visitors need to reach a responsible person or business, make an appropriate contact method easy to find."}),
         )
     }
 }
@@ -342,28 +375,28 @@ fn author(ctx: &Context) -> Value {
     if signals.is_empty() {
         warn(
             "eeat-author-byline",
-            "No author byline found",
-            json!({"signals":[],"recommendation":"Add author attribution using Schema.org Person markup, meta author tag, or visible byline","impact":"Missing author info can negatively impact E-E-A-T signals, especially for YMYL content"}),
+            "No author attribution detected",
+            json!({"signals":[],"recommendation":"Add author attribution using Schema.org Person markup, meta author tag, or visible byline","manualReview":"Check whether readers would expect author attribution for this page."}),
         )
     } else {
         pass(
             "eeat-author-byline",
             format!(
-                "Author byline found ({} signal{})",
+                "Author attribution detected ({} signal{})",
                 signals.len(),
                 if signals.len() > 1 { "s" } else { "" }
             ),
-            json!({"signals":signals,"impact":"A named author is one of the clearest E-E-A-T signals a page can give"}),
+            json!({"signals":signals,"manualReview":"Review whether readers can identify the author and find relevant background."}),
         )
     }
 }
 fn expertise(ctx: &Context) -> Value {
     let selectors = [
+        ".author-bio",
         ".author",
         ".byline",
         ".post-author",
         ".article-author",
-        ".author-bio",
         ".author-info",
         ".author-box",
         "[class*=author]",
@@ -379,9 +412,9 @@ fn expertise(ctx: &Context) -> Value {
     for s in selectors {
         if let Some(e) = ctx.select(s).first() {
             let t = text(*e);
-            if length(&t) > 10 {
+            if !t.is_empty() {
                 author_text = t.clone();
-                if length(&t) > 100 {
+                if s == ".author-bio" {
                     bio = t.clone();
                     signals.push(format!("Author bio found ({} chars)", length(&t)))
                 }
@@ -399,7 +432,7 @@ fn expertise(ctx: &Context) -> Value {
             if !a.is_object() {
                 return;
             }
-            if let Some(s) = a["description"].as_str().filter(|s| length(s) > 50) {
+            if let Some(s) = a["description"].as_str().filter(|s| !s.trim().is_empty()) {
                 signals.push("Schema.org author description found".to_owned());
                 if bio.is_empty() {
                     bio = s.to_owned()
@@ -467,41 +500,27 @@ fn expertise(ctx: &Context) -> Value {
     if !social.is_empty() {
         signals.push(format!("Social profiles: {}", social.join(", ")))
     }
-    let expertise = !credentials.is_empty() || length(&bio) > 100 || social.len() >= 2;
-    let n = signals.len();
-    let mut d = json!({"signals":signals,"credentials":credentials,"socialLinks":social,"hasAuthorBio":length(&bio)>100,"hasAuthorLink":has_link});
+    let mut details = json!({"signals":signals,"credentials":credentials,"socialLinks":social,"hasAuthorBio":!bio.is_empty(),"hasAuthorLink":has_link,
+        "manualReview":"Verify any claimed qualifications and assess whether the author's experience is relevant to the subject."});
     if !check.is_empty() {
-        d["credentialEvidence"] = json!(truncate(check, 300));
+        details["credentialEvidence"] = json!(truncate(check, 300));
     }
     if credentials.is_empty()
         && !signals
             .iter()
             .any(|signal| signal.starts_with("Schema.org jobTitle:"))
     {
-        d["manualReview"] = json!("Verify the author's expertise for this subject. The page does not provide clear credentials or a professional role.");
         not_measured(
             "eeat-author-expertise",
-            "Author expertise needs manual review",
-            d,
+            "Review the author's expertise in context",
+            details,
             "manual-review",
         )
-    } else if n >= 3 || (expertise && n >= 2) {
-        pass(
-            "eeat-author-expertise",
-            format!("Strong author expertise signals found ({n} indicators)"),
-            d,
-        )
     } else {
-        d["recommendation"] = json!(
-            "Consider adding more expertise indicators: credentials, detailed bio, social profiles"
-        );
         pass(
             "eeat-author-expertise",
-            format!(
-                "Author expertise signals found ({n} indicator{})",
-                if n > 1 { "s" } else { "" }
-            ),
-            d,
+            "Author credential or role claims detected",
+            details,
         )
     }
 }
@@ -523,22 +542,23 @@ fn citations(ctx: &Context) -> Value {
     let mut found = vec![];
     let mut sources = vec![];
     let mut external = 0;
+    let document_url = ctx.document_url();
     for e in ctx.select("a[href]") {
         let href = e.value().attr("href").unwrap_or("");
-        let Ok(u) = ctx.document_url().join(href) else {
+        let Ok(u) = document_url.join(href) else {
             continue;
         };
         if crate::context::validate_url(u.as_str()).is_err() {
             continue;
         }
         let domain = u.host_str().unwrap_or("");
-        if Some(domain) != ctx.url.host_str() {
+        if Some(domain) != document_url.host_str() {
             external += 1
         }
         if inside(
             e,
             "nav,header,footer,aside,[role=navigation],[role=banner],[role=contentinfo]",
-        ) || site_of(domain) == site_of(ctx.url.host_str().unwrap_or(""))
+        ) || site_of(domain) == site_of(document_url.host_str().unwrap_or(""))
         {
             continue;
         }
@@ -564,52 +584,22 @@ fn citations(ctx: &Context) -> Value {
         by[k] = json!(by[k].as_u64().unwrap_or(0) + 1)
     }
     let nofollow = found.iter().filter(|v| v["hasNofollow"] == true).count();
-    let mut d = json!({"citationCount":n,"hasCitationMarkup":markup,"hasReferencesSection":refs,"sources":sources,
-        "manualReview":"Verify that the linked sources substantiate the relevant claims. The link and domain alone cannot establish source quality."});
+    let mut details = json!({"citationCount":n,"hasCitationMarkup":markup,"hasReferencesSection":refs,"sources":sources,
+        "externalLinkCount":external,"manualReview":"Review whether sources substantiate the relevant claims. Link destinations alone cannot establish source quality."});
     if n > 0 {
-        d["citationsByType"] = by;
-        d["citations"] = json!(found.iter().take(5).collect::<Vec<_>>());
-        if n >= 3 {
-            d["nofollowedCount"] = json!(nofollow);
-            if nofollow > 0 {
-                d["recommendation"] =
-                    json!("Consider removing nofollow from citations to authoritative sources")
-            }
-            pass(
-                "eeat-citations",
-                format!("Strong citation profile: {n} authoritative sources cited"),
-                d,
-            )
-        } else {
-            d["recommendation"]=json!("Consider adding more citations to authoritative sources (.gov, .edu, research papers)");
-            pass(
-                "eeat-citations",
-                format!(
-                    "{n} authoritative source{} cited",
-                    if n > 1 { "s" } else { "" }
-                ),
-                d,
-            )
-        }
-    } else if external > 0 {
-        d["externalLinkCount"] = json!(external);
-        d["recommendation"]=json!("Consider linking to authoritative sources like .gov, .edu, or peer-reviewed publications");
-        not_measured(
+        details["citationsByType"] = by;
+        details["citations"] = json!(found.iter().take(5).collect::<Vec<_>>());
+        details["nofollowedCount"] = json!(nofollow);
+        pass(
             "eeat-citations",
-            format!(
-                "{external} external links found, but none to recognized authoritative sources"
-            ),
-            d,
-            "manual-review",
+            format!("Candidate citation links detected: {n}"),
+            details,
         )
     } else {
-        d["recommendation"] = json!(
-            "For content making claims, consider citing authoritative sources to build credibility"
-        );
         not_measured(
             "eeat-citations",
-            "No supporting sources found. Review which claims need citations.",
-            d,
+            "Review sources and claims in context",
+            details,
             "manual-review",
         )
     }
@@ -742,38 +732,36 @@ fn affiliate(ctx: &Context) -> Value {
         if has {
             pass(
                 "eeat-affiliate-disclosure",
-                "Disclosure found (no affiliate links detected on this page)",
+                "Candidate disclosure found with no detected affiliate links",
                 json!({"hasAffiliateLinks":false,"hasDisclosure":true,"disclosures":disclosures.iter().take(3).collect::<Vec<_>>()}),
             )
         } else {
-            pass(
+            not_measured(
                 "eeat-affiliate-disclosure",
-                "No affiliate or sponsored content detected",
+                "No candidate affiliate links or disclosure detected",
                 json!({"hasAffiliateLinks":false,"hasDisclosure":false}),
+                "not-applicable",
             )
         }
     } else if has {
         let prominent = disclosures
             .iter()
             .any(|v| v["location"] != "body" && v["location"] != "aside");
-        let mut d = json!({"hasAffiliateLinks":true,"affiliateLinkCount":n,"hasDisclosure":true,"hasFtcMention":ftc,"hasDisclosurePage":page,"isProminentDisclosure":prominent,"disclosures":disclosures.iter().take(3).collect::<Vec<_>>(),"affiliateLinks":links.iter().take(5).collect::<Vec<_>>()});
+        let mut d = json!({"hasAffiliateLinks":true,"affiliateLinkCount":n,"hasDisclosure":true,"hasCompensationWording":ftc,"hasDisclosurePage":page,"hasDisclosureInCandidateSection":prominent,"disclosures":disclosures.iter().take(3).collect::<Vec<_>>(),"affiliateLinks":links.iter().take(5).collect::<Vec<_>>()});
         if !prominent {
             d["recommendation"] =
-                json!("Consider making disclosure more prominent (near top of content)")
+                json!("Review whether visitors can see and understand the disclosure near the endorsement.")
         }
         pass(
             "eeat-affiliate-disclosure",
-            format!(
-                "Affiliate disclosure found{}",
-                if ftc { " (FTC compliant language)" } else { "" }
-            ),
+            "Candidate affiliate disclosure found",
             d,
         )
     } else {
         warn(
             "eeat-affiliate-disclosure",
             format!(
-                "{n} affiliate link{} found without disclosure - FTC requires clear disclosure",
+                "{n} candidate affiliate link{} detected with no recognized disclosure",
                 if n > 1 { "s" } else { "" }
             ),
             json!({"hasAffiliateLinks":true,"affiliateLinkCount":n,"hasDisclosure":false,"affiliateLinks":links.iter().take(5).collect::<Vec<_>>(),"recommendation":"Add a clear affiliate disclosure near the top of content. Example: \"This post contains affiliate links. We may earn a commission at no extra cost to you.\""}),
@@ -852,14 +840,15 @@ fn editorial(ctx: &Context) -> Value {
     } else if content {
         warn(
             "eeat-editorial-policy",
-            "No editorial policy found - recommended for content-focused sites",
+            "No editorial policy link detected on a page with publisher indicators",
             json!({"hasEditorialPolicy":false,"signals":[],"isContentSite":true,"recommendation":"Add an editorial policy page explaining your content creation, review, and correction processes"}),
         )
     } else {
-        pass(
+        not_measured(
             "eeat-editorial-policy",
-            "No editorial policy (may not be applicable for this site type)",
+            "No editorial policy or publisher indicators detected",
             json!({"hasEditorialPolicy":false,"signals":[],"isContentSite":false}),
+            "not-applicable",
         )
     }
 }
@@ -872,6 +861,11 @@ fn physical(ctx: &Context) -> Value {
                     .iter()
                     .any(|k| s.contains(k))
             }) {
+                let address = if v["@type"] == "PostalAddress" {
+                    v
+                } else {
+                    &v["address"]
+                };
                 let parts: Vec<_> = [
                     "streetAddress",
                     "addressLocality",
@@ -880,7 +874,7 @@ fn physical(ctx: &Context) -> Value {
                     "addressCountry",
                 ]
                 .iter()
-                .filter_map(|k| v["address"][*k].as_str().map(str::trim))
+                .filter_map(|k| address[*k].as_str().map(str::trim))
                 .filter(|part| !part.is_empty())
                 .collect();
                 if parts.len() >= 2 {
@@ -924,9 +918,6 @@ fn physical(ctx: &Context) -> Value {
         }
     }
     let maps = ctx.count("iframe[src*='google.com/maps'],iframe[src*='maps.google']") > 0;
-    if maps {
-        addresses.push(json!({"source":"Google Maps embed","value":"Map embedded on page"}))
-    }
     let street = ctx
         .select("[itemprop=streetAddress]")
         .iter()
@@ -943,7 +934,44 @@ fn physical(ctx: &Context) -> Value {
     }
     let mut seen = HashSet::new();
     addresses.retain(|v| seen.insert(v["value"].to_string()));
-    if !addresses.is_empty(){let schema=addresses.iter().any(|v|v["source"]=="Schema.org");pass("eeat-physical-address",format!("Physical address found{}",if schema{" with structured data"}else{""}),json!({"hasAddress":true,"hasSchemaMarkup":schema,"hasGoogleMaps":maps,"addresses":addresses.iter().take(3).collect::<Vec<_>>()}))}else if ctx.count("[class*=cart],[class*=shop],[class*=store],[class*=product],form[action*=checkout],[class*=booking],[class*=appointment]")>0||ctx.select("script[type='application/ld+json']").iter().any(|e|re("(?i)LocalBusiness|Store|Restaurant|Hotel|MedicalBusiness").is_match(&e.inner_html())){warn("eeat-physical-address","No physical address found - important for business trust signals",json!({"hasAddress":false,"isBusinessSite":true,"recommendation":"Add your business address using Schema.org PostalAddress and display it visibly on the page"}))}else{pass("eeat-physical-address","No physical address found (may not be required for this site type)",json!({"hasAddress":false,"isBusinessSite":false,"recommendation":"Consider adding a physical address if you operate a business to build trust"}))}
+    let id = "eeat-physical-address";
+    if !addresses.is_empty() {
+        let schema = addresses.iter().any(|v| v["source"] == "Schema.org");
+        pass(
+            id,
+            "Address-like text detected",
+            json!({"hasAddress":true,"hasSchemaMarkup":schema,
+            "hasGoogleMaps":maps,"addresses":addresses.iter().take(3).collect::<Vec<_>>()}),
+        )
+    } else {
+        let local = !by_type(
+            &items(ctx),
+            &[
+                "LocalBusiness",
+                "Restaurant",
+                "Store",
+                "Hotel",
+                "MedicalBusiness",
+            ],
+        )
+        .is_empty();
+        let mut details = json!({"hasAddress":false,"isBusinessSite":local,"hasGoogleMaps":maps});
+        if local {
+            details["recommendation"] = json!("If this business has a location open to visitors, review how the site communicates its address.");
+            warn(
+                id,
+                "No address-like text detected for the declared local business",
+                details,
+            )
+        } else {
+            not_measured(
+                id,
+                "No address text or local-business schema detected",
+                details,
+                "not-applicable",
+            )
+        }
+    }
 }
 fn trust(ctx: &Context) -> Value {
     let mut found: Vec<(String, String)> = vec![];
@@ -992,33 +1020,18 @@ fn trust(ctx: &Context) -> Value {
     if n > 0 {
         d["signals"] = signals;
     }
-    if n >= 3 {
+    if n > 0 {
         pass(
             "eeat-trust-signals",
-            format!("Strong trust signals: {n} types of social proof found"),
-            d,
-        )
-    } else if n == 2 {
-        d["recommendation"] =
-            json!("Consider adding more trust signals: reviews, certifications, media mentions");
-        pass(
-            "eeat-trust-signals",
-            format!("Trust signals found: {}", types.join(", ")),
-            d,
-        )
-    } else if n == 1 {
-        d["recommendation"]=json!("Add more types of trust signals: customer reviews, certifications, security badges, media mentions");
-        pass(
-            "eeat-trust-signals",
-            format!("Trust signal found: {}", types[0]),
+            format!("Candidate trust signals detected: {}", types.join(", ")),
             d,
         )
     } else {
-        d["recommendation"]=json!("Add trust signals: customer reviews/testimonials, certifications, security badges, media mentions, or client logos");
-        pass(
+        not_measured(
             "eeat-trust-signals",
-            "No trust signals detected (may not be required for this site type)",
+            "No candidate trust signals found on this page",
             d,
+            "not-applicable",
         )
     }
 }
@@ -1039,7 +1052,6 @@ fn detect_ymyl(ctx: &Context) -> Value {
     let config = constants("eeat/ymyl-detection.ts", "YMYL_CATEGORIES");
     let mut cats = vec![];
     let mut details = json!({});
-    let mut maximum = 0;
     if let Some(o) = config.as_object() {
         for (k, p) in o {
             let matches = p["patterns"]
@@ -1051,118 +1063,74 @@ fn detect_ymyl(ctx: &Context) -> Value {
                 })
                 .unwrap_or(0);
             let threshold = p["threshold"].as_u64().unwrap_or(1) as usize;
-            maximum = maximum.max(matches);
             details[k] = json!({"matches":matches,"threshold":threshold});
             if matches >= threshold {
                 cats.push(p["name"].as_str().unwrap_or("").to_owned())
             }
         }
     }
-    let confidence = if cats.len() >= 2 || maximum >= 15 {
-        "high"
-    } else if cats.len() == 1 && maximum >= 8 {
-        "medium"
-    } else if cats.len() == 1 {
-        "low"
-    } else {
-        "none"
-    };
-    json!({"isYMYL":!cats.is_empty(),"categories":cats,"confidence":confidence,"details":details})
+    json!({"isYMYL":!cats.is_empty(),"categories":cats,"details":details})
 }
 fn disclaimers(ctx: &Context, ymyl: &Value) -> Value {
-    let pats = constants("eeat/disclaimers.ts", "DISCLAIMER_PATTERNS");
-    let sels = strings(&constants("eeat/disclaimers.ts", "DISCLAIMER_SELECTORS"));
-    let mut area = String::new();
-    for s in &sels {
-        for e in ctx.select(s) {
-            area.push(' ');
-            area.push_str(&text(e))
-        }
-    }
+    const ID: &str = "eeat-disclaimers";
+    let patterns = constants("eeat/disclaimers.ts", "DISCLAIMER_PATTERNS");
+    let selectors = strings(&constants("eeat/disclaimers.ts", "DISCLAIMER_SELECTORS"));
     let body = ctx.body_text();
-    let t = if area.is_empty() { &body } else { &area };
-    let cats = strings(&ymyl["categories"]);
-    let mut found = vec![];
-    let mut required = 0;
-    for category in &cats {
-        let key = match category.as_str() {
+    let topics = strings(&ymyl["categories"]);
+    let matches: Vec<_> = ["medical", "financial", "legal", "general"]
+        .into_iter()
+        .filter_map(|kind| {
+            first_match(&patterns[kind], &body)
+                .map(|found| json!({"type":kind,"text":truncate(&found,100)}))
+        })
+        .collect();
+    let mut matched_topics = Vec::new();
+    let mut unmatched_topics = Vec::new();
+    for topic in &topics {
+        let kind = match topic.as_str() {
             "Health & Medical" => "medical",
             "Financial" => "financial",
             "Legal" => "legal",
             _ => continue,
         };
-        required += 1;
-        if let Some(m) = first_match(&pats[key], t) {
-            found.push(json!({"type":key,"text":truncate(&m,100)}))
+        if matches.iter().any(|evidence| evidence["type"] == kind) {
+            matched_topics.push(topic.as_str());
+        } else {
+            unmatched_topics.push(topic.as_str());
         }
     }
-    if let Some(m) = first_match(&pats["general"], t) {
-        found.push(json!({"type":"general","text":truncate(&m,100)}))
-    }
-    let section = sels.iter().any(|s| ctx.count(s) > 0);
-    let is = ymyl["isYMYL"] == true;
-    let mut d = json!({"isYMYL":is,"disclaimers":found});
-    if !is {
-        return if found.is_empty() {
-            pass(
-                "eeat-disclaimers",
-                "Non-YMYL content - disclaimers not required",
-                d,
-            )
+    let details = json!({"isYMYL":ymyl["isYMYL"],"ymylCategories":topics,"disclaimers":matches,
+        "matchedTopics":matched_topics,"unmatchedTopics":unmatched_topics,
+        "hasDisclaimerSection":selectors.iter().any(|selector| ctx.count(selector) > 0),
+        "manualReview":"Review any disclosure needs in context. Detected wording alone cannot establish accuracy or compliance."});
+    if !unmatched_topics.is_empty() {
+        let message = if matches.is_empty() {
+            "No disclaimer wording detected for a candidate YMYL topic".to_owned()
         } else {
-            d["hasDisclaimerSection"] = json!(section);
-            pass(
-                "eeat-disclaimers",
-                "Disclaimer found (not required for non-YMYL content)",
-                d,
+            format!(
+                "No topic-specific disclaimer wording detected for {}",
+                unmatched_topics.join(", ")
             )
         };
-    }
-    d["ymylCategories"] = json!(cats);
-    if !found.is_empty() {
-        d["hasDisclaimerSection"] = json!(section);
-        let categories = found.iter().filter(|v| v["type"] != "general").count();
-        if categories >= required {
-            pass(
-                "eeat-disclaimers",
-                format!(
-                    "Appropriate disclaimers found for YMYL content ({})",
-                    cats.join(", ")
-                ),
-                d,
-            )
-        } else {
-            d["recommendation"] = json!(format!(
-                "Consider adding specific disclaimers for {} content",
-                cats.join(", ")
-            ));
-            pass(
-                "eeat-disclaimers",
-                format!(
-                    "Disclaimer found, but may need category-specific disclaimer for {} content",
-                    cats.join(", ")
-                ),
-                d,
-            )
-        }
+        warn(ID, message, details)
+    } else if !matched_topics.is_empty() {
+        pass(ID, "Topic-specific disclaimer wording detected", details)
+    } else if !matches.is_empty() {
+        pass(ID, "Candidate disclaimer wording detected", details)
     } else {
-        d["confidence"] = ymyl["confidence"].clone();
-        let mut rec = vec![];
-        for c in &cats {
-            match c.as_str(){"Health & Medical"=>rec.push("Add medical disclaimer: \"This content is for informational purposes only and is not a substitute for professional medical advice\""),"Financial"=>rec.push("Add financial disclaimer: \"This is not financial advice. Consult a qualified financial advisor\""),"Legal"=>rec.push("Add legal disclaimer: \"This is not legal advice. Consult a licensed attorney\""),_=>{}}
-        }
-        d["recommendation"] = json!(if rec.is_empty() {
-            "Add appropriate disclaimers for sensitive content".to_owned()
-        } else {
-            rec.join(". ")
-        });
-        warn(
-            "eeat-disclaimers",
-            format!(
-                "YMYL content ({}) without appropriate disclaimers",
-                cats.join(", ")
-            ),
-            d,
+        not_measured(
+            ID,
+            if topics.is_empty() {
+                "No disclaimer wording or candidate YMYL topic detected"
+            } else {
+                "Candidate topic has no topic-specific disclaimer check"
+            },
+            details,
+            if topics.is_empty() {
+                "not-applicable"
+            } else {
+                "manual-review"
+            },
         )
     }
 }
@@ -1265,10 +1233,20 @@ fn nap_site(ctx: &Context) -> Value {
             issues.push(format!("{label} has {} addresses", addresses.len()))
         }
     }
-    if issues.is_empty() {
+    if groups
+        .iter()
+        .all(|(_, _, phones, addresses)| phones.is_empty() && addresses.is_empty())
+    {
+        not_measured(
+            id,
+            "No organization phone or address data found to compare",
+            json!({"issues":[]}),
+            "not-applicable",
+        )
+    } else if issues.is_empty() {
         pass(
             id,
-            "Organization names agree on phone and address",
+            "No differing phone or address values detected for matching organization names",
             json!({"issues":[]}),
         )
     } else {
@@ -1280,7 +1258,7 @@ fn nap_site(ctx: &Context) -> Value {
                 .cloned()
                 .collect::<Vec<_>>()
                 .join("; "),
-            json!({"issues":issues,"recommendation":"Publish one phone number and one postal address for each organization name."}),
+            json!({"issues":issues,"recommendation":"Review whether different values describe distinct locations or departments of the same organization."}),
         )
     }
 }

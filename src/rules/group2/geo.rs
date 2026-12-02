@@ -1,9 +1,10 @@
 use super::*;
+use std::collections::HashMap;
 fn html(f: &crate::context::FetchedPage) -> bool {
-    f.headers
-        .get("content-type")
-        .is_some_and(|s| s.to_lowercase().contains("text/html"))
-        || re(r"(?i)^\s*(?:<!doctype html|<html[\s>])").is_match(&f.html)
+    matches!(
+        media_type(f).as_str(),
+        "text/html" | "application/xhtml+xml"
+    ) || re(r"(?i)^\s*(?:<!doctype html|<html[\s>])").is_match(&f.html)
 }
 fn probe(
     ctx: &Context,
@@ -30,19 +31,21 @@ fn markdown(f: &crate::context::FetchedPage) -> bool {
     if f.status != 200 || html(f) || f.html.trim().is_empty() {
         return false;
     }
-    let kind = f
-        .headers
-        .get("content-type")
-        .and_then(|value| value.split(';').next())
-        .unwrap_or("")
-        .trim()
-        .to_ascii_lowercase();
+    let kind = media_type(f);
     matches!(kind.as_str(), "text/markdown" | "text/x-markdown")
         || (matches!(kind.as_str(), "text/plain" | "")
             && re(r"(?m)^ {0,3}#{1,6}\s+\S").is_match(&f.html))
 }
-fn probe_unavailable(response: Option<&crate::context::FetchedPage>) -> bool {
-    response.is_none_or(|f| f.status == 429 || f.status >= 500)
+fn media_type(f: &crate::context::FetchedPage) -> String {
+    f.headers
+        .get("content-type")
+        .and_then(|value| value.split(';').next())
+        .unwrap_or("")
+        .trim()
+        .to_ascii_lowercase()
+}
+fn optional_probe_unavailable(response: Option<&crate::context::FetchedPage>) -> bool {
+    response.is_none_or(|f| !matches!(f.status, 200 | 404 | 410))
 }
 fn agent_manifest(f: &crate::context::FetchedPage) -> bool {
     f.status == 200
@@ -52,45 +55,37 @@ fn agent_manifest(f: &crate::context::FetchedPage) -> bool {
             .is_some_and(|value| value.as_object().is_some_and(|object| !object.is_empty()))
 }
 pub(super) fn run(ctx: &Context) -> Vec<Value> {
-    let found: Vec<_> = strings(&constants("geo/semantic-html.ts", "SEMANTIC_ELEMENTS"))
-        .into_iter()
-        .filter(|s| ctx.count(s) > 0)
-        .collect();
-    let recommended = strings(&constants("geo/semantic-html.ts", "RECOMMENDED_ELEMENTS"));
-    let missing: Vec<_> = recommended
-        .into_iter()
-        .filter(|s| !found.contains(s))
-        .collect();
+    let elements = strings(&constants("geo/semantic-html.ts", "SEMANTIC_ELEMENTS"));
+    let mut found = Vec::new();
     let mut counts = json!({});
-    for s in &found {
-        counts[s] = json!(ctx.count(s))
+    for tag in &elements {
+        let count = ctx.count(tag);
+        if count > 0 {
+            found.push(tag);
+            counts[tag] = json!(count);
+        }
     }
-    let n = found.len();
-    let mut d = json!({"found":found,"foundCount":n,"elementCounts":counts,"missingRecommended":missing,"totalSemanticChecked":13});
-    let semantic = if n >= 5 {
-        pass(
-            "geo-semantic-html",
-            format!("Excellent semantic HTML structure ({n} distinct semantic elements found)"),
-            d,
-        )
-    } else if n >= 3 {
-        warn(
-            "geo-semantic-html",
-            format!(
-                "Good semantic structure ({n} elements), could improve by adding: {}",
-                if missing.is_empty() {
-                    "more semantic elements".to_owned()
-                } else {
-                    missing.join(", ")
-                }
-            ),
-            d,
+    let count = found.len();
+    let semantic = pass(
+        "geo-semantic-html",
+        format!("Semantic HTML inventory: {count} distinct element types detected"),
+        json!({"found":found,"foundCount":count,"elementCounts":counts,"totalSemanticChecked":elements.len()}),
+    );
+    let page = ctx.document_url();
+    let origin = page.origin().ascii_serialization();
+    let path = page.path();
+    let markdown_page = if path == "/" || path.is_empty() {
+        not_measured(
+            "geo-markdown-page",
+            "The origin root is checked by the Markdown response rule",
+            json!({"root":true}),
+            "not-applicable",
         )
     } else {
-        d["recommendation"]=json!("Add semantic elements like <main>, <article>, <header>, <footer>, and <nav> to help AI understand your content structure");
-        fail("geo-semantic-html",format!("Poor semantic HTML - AI systems struggle to parse content (only {n} semantic element(s) found)"),d)
+        let sibling = format!("{origin}{}.md", path.trim_end_matches('/'));
+        markdown_representation(ctx, "geo-markdown-page", page.as_str(), &sibling, false)
     };
-    let mut out = vec![
+    vec![
         semantic,
         structure(ctx),
         bots(ctx),
@@ -98,75 +93,174 @@ pub(super) fn run(ctx: &Context) -> Vec<Value> {
         schema_drift(ctx),
         signals(ctx),
         noai(ctx),
-    ];
-    let origin = ctx.url.origin().ascii_serialization();
+        agents_file(ctx, &origin),
+        manifests(ctx, &origin),
+        license(ctx),
+        markdown_representation(
+            ctx,
+            "geo-markdown-response",
+            &format!("{origin}/"),
+            &format!("{origin}/index.md"),
+            true,
+        ),
+        markdown_page,
+        payment(ctx),
+    ]
+}
+
+fn agents_file(ctx: &Context, origin: &str) -> Value {
+    const ID: &str = "geo-agents-md";
     let paths = ["/AGENTS.md", "/.well-known/AGENTS.md", "/docs/AGENTS.md"];
-    let probes: Vec<_> = paths
-        .iter()
-        .map(|p| {
-            (
-                *p,
-                probe(ctx, "geo-agents-md", &format!("{origin}{p}"), false),
-            )
-        })
-        .collect();
-    out.push(if let Some((path,_))=probes.iter().find(|(_,f)|f.as_ref().is_some_and(markdown)){pass("geo-agents-md",format!("AGENTS.md found at {path}"),json!({"path":path}))}else if let Some((path,_))=probes.iter().find(|(_,f)|f.as_ref().is_some_and(|f|f.status==200&&html(f))){warn("geo-agents-md",format!("{path} returned an HTML document instead of the instructions file"),json!({"path":path,"recommendation":"Serve AGENTS.md as text or Markdown, not the site HTML fallback."}))}else if probes.iter().any(|(_, f)|probe_unavailable(f.as_ref())){not_measured("geo-agents-md","Could not verify AGENTS.md at the usual paths",json!({"paths":paths}),"could-not-verify")}else{warn("geo-agents-md","No AGENTS.md at the usual paths",json!({"paths":paths,"recommendation":"Add /AGENTS.md describing how an agent should use this site."}))});
-    let manifests = [
+    let mut html_fallbacks = Vec::new();
+    let mut unavailable = false;
+    for path in paths {
+        let response = probe(ctx, ID, &format!("{origin}{path}"), false);
+        if let Some(f) = response.as_ref() {
+            if f.status == 200 && (html(f) || standalone_html_fragment(&f.html)) {
+                html_fallbacks.push(path);
+            } else if markdown(f)
+                || (f.status == 200 && media_type(f) == "text/plain" && !f.html.trim().is_empty())
+            {
+                return pass(
+                    ID,
+                    format!("AGENTS.md text found at {path}"),
+                    json!({"path":path}),
+                );
+            }
+        }
+        unavailable |= optional_probe_unavailable(response.as_ref());
+    }
+    let details = json!({"paths":paths,"htmlFallbacks":html_fallbacks});
+    if unavailable {
+        not_measured(
+            ID,
+            "Could not check every AGENTS.md probe path",
+            details,
+            "could-not-verify",
+        )
+    } else {
+        not_measured(
+            ID,
+            "No AGENTS.md text detected at the probed paths",
+            details,
+            "not-applicable",
+        )
+    }
+}
+
+fn standalone_html_fragment(body: &str) -> bool {
+    let body = body.trim_start_matches('\u{feff}').trim();
+    if !body.starts_with('<') {
+        return false;
+    }
+    if re(r"(?i)^<(?:!doctype\s+html|html|head|body)\b").is_match(body) {
+        return true;
+    }
+    let fragment = scraper::Html::parse_fragment(body);
+    let root = fragment.root_element();
+    // Markdown can include raw HTML. Treat markup without surrounding text as a fallback.
+    let mut has_html = false;
+    for node in root.children() {
+        match node.value() {
+            scraper::Node::Text(text) if !text.trim().is_empty() => return false,
+            scraper::Node::Comment(_) => has_html = true,
+            scraper::Node::Element(element) => {
+                let name = element.name();
+                // Angle-bracket autolinks can parse as unknown elements.
+                if name.contains([':', '@', '.']) {
+                    return false;
+                }
+                has_html = true;
+            }
+            _ => {}
+        }
+    }
+    has_html
+}
+
+fn manifests(ctx: &Context, origin: &str) -> Value {
+    const ID: &str = "geo-well-known";
+    let paths = [
         "/.well-known/mcp.json",
         "/.well-known/agent-card.json",
         "/.well-known/agent.json",
+        "/.well-known/ai-plugin.json",
     ];
-    let manifest_probes = manifests
-        .iter()
-        .map(|path| {
-            (
-                *path,
-                probe(ctx, "geo-well-known", &format!("{origin}{path}"), false),
-            )
-        })
-        .collect::<Vec<_>>();
-    let found = manifest_probes
-        .iter()
-        .filter(|(_, response)| response.as_ref().is_some_and(agent_manifest))
-        .map(|(path, _)| *path)
-        .collect::<Vec<_>>();
-    out.push(if !found.is_empty(){pass("geo-well-known",format!("Agent manifest found: {}",found.join(", ")),json!({"found":found}))}else if manifest_probes.iter().any(|(_, response)|probe_unavailable(response.as_ref())){not_measured("geo-well-known","Could not verify .well-known agent manifests",json!({"paths":manifests}),"could-not-verify")}else if probe(ctx,"geo-well-known",&format!("{origin}/.well-known/ai-plugin.json"),false).as_ref().is_some_and(agent_manifest){warn("geo-well-known","Only a legacy ai-plugin.json manifest was found",json!({"found":["/.well-known/ai-plugin.json"],"recommendation":"Replace the ChatGPT plugin file with an MCP server card or an agent card."}))}else{warn("geo-well-known","No MCP or agent-card manifest under .well-known",json!({"found":[],"recommendation":"Publish /.well-known/mcp.json or /.well-known/agent-card.json if agents should call this site."}))});
-    out.push(license(ctx));
-    out.push(markdown_representation(
-        ctx,
-        "geo-markdown-response",
-        &format!("{origin}/"),
-        &format!("{origin}/index.md"),
-        true,
-    ));
-    let path = ctx.url.path();
-    out.push(if path == "/" || path.is_empty() {
+    let mut found = Vec::new();
+    let mut unavailable = Vec::new();
+    let mut html_fallbacks = Vec::new();
+    let mut unrecognized_payloads = Vec::new();
+    for path in paths {
+        let response = probe(ctx, ID, &format!("{origin}{path}"), false);
+        if response.as_ref().is_some_and(agent_manifest) {
+            found.push(path);
+        } else if response
+            .as_ref()
+            .is_some_and(|f| f.status == 200 && html(f))
+        {
+            html_fallbacks.push(path);
+        } else if optional_probe_unavailable(response.as_ref()) {
+            unavailable.push(path);
+        } else if response.as_ref().is_some_and(|f| f.status == 200) {
+            unrecognized_payloads.push(path);
+        }
+    }
+    let details = json!({"paths":paths,"found":found,"unavailable":unavailable,"htmlFallbacks":html_fallbacks,"unrecognizedPayloads":unrecognized_payloads,
+        "note":"JSON objects at these paths are probes for optional integrations. Protocol conformance was not checked."});
+    if !found.is_empty() {
         pass(
-            "geo-markdown-page",
-            "The origin root is checked by the Markdown response rule",
-            json!({"root":true}),
+            ID,
+            format!(
+                "JSON objects found at agent integration paths: {}",
+                found.join(", ")
+            ),
+            details,
+        )
+    } else if !unavailable.is_empty() {
+        not_measured(
+            ID,
+            "Could not check every agent integration probe path",
+            details,
+            "could-not-verify",
         )
     } else {
-        let sibling = format!("{origin}{}.md", path.trim_end_matches('/'));
-        markdown_representation(ctx, "geo-markdown-page", ctx.url.as_str(), &sibling, false)
+        not_measured(
+            ID,
+            "No JSON object detected at the probed agent integration paths",
+            details,
+            "not-applicable",
+        )
+    }
+}
+
+fn payment(ctx: &Context) -> Value {
+    const ID: &str = "geo-pay-per-crawl";
+    let headers: Vec<_> = ["pay", "crawler-price", "x-crawler-price"]
+        .into_iter()
+        .filter(|header| {
+            ctx.header(header)
+                .is_some_and(|value| !value.trim().is_empty())
+        })
+        .collect();
+    let payment_link = ctx.header("link").is_some_and(|value| {
+        crate::rules::group1::link_target_with_relation(value, "payment").is_some()
     });
-    let terms = ["pay", "crawler-price", "x-crawler-price"]
-        .iter()
-        .any(|h| ctx.header(h).is_some_and(|s| !s.trim().is_empty()))
-        || ctx.header("link").is_some_and(|value| {
-            re(r#"(?i)(?:^|;)\s*rel\s*=\s*(?:"([^"]*)"|([^;,\s]+))"#)
-                .captures_iter(value)
-                .any(|m| {
-                    m.get(1).or_else(|| m.get(2)).is_some_and(|relation| {
-                        relation
-                            .as_str()
-                            .split_ascii_whitespace()
-                            .any(|token| token.eq_ignore_ascii_case("payment"))
-                    })
-                })
-        });
-    out.push(if ctx.status!=402{pass("geo-pay-per-crawl","The response is not a pay-per-crawl challenge",json!({"statusCode":ctx.status,"terms":terms}))}else if terms{pass("geo-pay-per-crawl","HTTP 402 includes payment terms",json!({"statusCode":402,"terms":true}))}else{warn("geo-pay-per-crawl","HTTP 402 does not say how a crawler can pay",json!({"statusCode":402,"terms":false,"recommendation":"Add a Pay or Crawler-Price header, or a Link with rel=payment, to the 402 response."}))});
-    out
+    let details = json!({"statusCode":ctx.status,"terms":!headers.is_empty() || payment_link,
+        "observedHeaders":headers,"paymentLink":payment_link});
+    if ctx.status != 402 {
+        not_measured(
+            ID,
+            "The response did not use HTTP 402",
+            details,
+            "not-applicable",
+        )
+    } else {
+        pass(
+            ID,
+            "HTTP 402 observed. Review any provider-specific payment metadata separately.",
+            details,
+        )
+    }
 }
 fn markdown_representation(
     ctx: &Context,
@@ -176,7 +270,9 @@ fn markdown_representation(
     root: bool,
 ) -> Value {
     let negotiated = probe(ctx, id, page, true);
-    if negotiated.as_ref().is_some_and(markdown) {
+    if negotiated.as_ref().is_some_and(|f| {
+        markdown(f) && matches!(media_type(f).as_str(), "text/markdown" | "text/x-markdown")
+    }) {
         return pass(
             id,
             if root {
@@ -195,8 +291,16 @@ fn markdown_representation(
             json!({"via":if root {"index.md"} else {"sibling"}}),
         );
     }
-    let mut details = json!({"requestedUrl":page,"alternateUrl":sibling,"negotiatedStatus":negotiated.as_ref().map(|f| f.status),"alternateStatus":file.as_ref().map(|f| f.status)});
-    if probe_unavailable(negotiated.as_ref()) || probe_unavailable(file.as_ref()) {
+    let details = json!({
+        "requestedUrl":page,"alternateUrl":sibling,
+        "negotiatedStatus":negotiated.as_ref().map(|f| f.status),
+        "alternateStatus":file.as_ref().map(|f| f.status),
+        "alternateIsHtml":file.as_ref().is_some_and(html),
+    });
+    let negotiation_unavailable = negotiated
+        .as_ref()
+        .is_none_or(|f| !matches!(f.status, 200 | 404 | 406 | 410));
+    if negotiation_unavailable || optional_probe_unavailable(file.as_ref()) {
         not_measured(
             id,
             "Could not verify a Markdown representation",
@@ -204,87 +308,39 @@ fn markdown_representation(
             "could-not-verify",
         )
     } else {
-        details["recommendation"] =
-            json!("Answer Accept: text/markdown or publish a Markdown sibling.");
-        warn(id, "No Markdown representation was detected", details)
+        not_measured(
+            id,
+            "No Markdown representation detected at the probed URLs",
+            details,
+            "not-applicable",
+        )
     }
 }
 fn structure(ctx: &Context) -> Value {
-    let mut present = vec![];
-    let mut missing = vec![];
-    let mut levels: Vec<_> = ctx
+    let heading_order: Vec<_> = ctx
         .select("h1,h2,h3,h4,h5,h6")
         .iter()
-        .filter_map(|e| e.value().name()[1..].parse::<u64>().ok())
+        .filter_map(|element| element.value().name()[1..].parse::<u64>().ok())
         .collect();
-    let hierarchical = levels.first().is_some_and(|first| *first <= 2)
-        && levels.windows(2).all(|pair| pair[1] <= pair[0] + 1)
-        && levels.windows(2).any(|pair| pair[1] != pair[0]);
-    levels.sort_unstable();
-    levels.dedup();
-    let words: usize = ctx
+    let mut heading_levels = heading_order.clone();
+    heading_levels.sort_unstable();
+    heading_levels.dedup();
+    let paragraph_words: usize = ctx
         .select("p")
         .iter()
-        .map(|e| text(*e).split_whitespace().count())
+        .map(|element| text(*element).split_whitespace().count())
         .sum();
+    let main_count = ctx.count("main,[role=main]");
+    let article_count = ctx.count("article");
     let lists = ctx.count("ul,ol,dl") > 0;
     let tables = ctx.count("table") > 0;
-    for (test, yes, no) in [
-        (
-            ctx.count("main,article,[role=main]") > 0,
-            "main content area",
-            "main content area (<main>, <article>, or [role=\"main\"])",
-        ),
-        (
-            hierarchical,
-            "hierarchical headings",
-            "hierarchical headings (h1 followed by h2, h3, etc.)",
-        ),
-        (
-            words >= 30,
-            "paragraph content",
-            "paragraph content (at least 30 words of prose in <p> elements)",
-        ),
-        (
-            lists || tables,
-            "structured data (lists/tables)",
-            "structured data (<ul>, <ol>, <dl>, or <table> elements)",
-        ),
-    ] {
-        if test {
-            present.push(yes)
-        } else {
-            missing.push(no)
-        }
-    }
-    let n = present.len();
-    let mut d = json!({"presentSignals":present,"missingSignals":missing,"signalCount":n,"headingLevels":levels,"paragraphWordCount":words,"hasLists":lists,"hasTables":tables});
-    if n == 4 {
-        pass(
-            "geo-content-structure",
-            "Page has excellent content structure for AI extraction (all 4 signals present)",
-            d,
-        )
-    } else if n == 3 {
-        warn(
-            "geo-content-structure",
-            format!(
-                "Good content structure ({n}/4 signals). Missing: {}",
-                missing.join("; ")
-            ),
-            d,
-        )
-    } else {
-        d["recommendation"]=json!("Add a clear <main> or <article> area, use hierarchical headings, write paragraph prose, and include lists or tables for structured information");
-        fail(
-            "geo-content-structure",
-            format!(
-                "Poor content structure for AI extraction ({n}/4 signals). Missing: {}",
-                missing.join("; ")
-            ),
-            d,
-        )
-    }
+    pass(
+        "geo-content-structure",
+        "Recorded page headings, content landmarks, paragraphs, lists, and tables",
+        json!({"headingOrder":heading_order,"headingLevels":heading_levels,
+            "mainLandmarkCount":main_count,"articleCount":article_count,"paragraphWordCount":paragraph_words,
+            "hasLists":lists,"hasTables":tables}),
+    )
 }
 fn blocked(robots: &str, bots: &[String], url: &url::Url) -> Vec<String> {
     bots.iter()
@@ -331,11 +387,14 @@ fn bots(ctx: &Context) -> Value {
                 "Claude-User" => ("Anthropic", "user-request"),
                 "PerplexityBot" => ("Perplexity", "search"),
                 "Perplexity-User" => ("Perplexity", "user-request"),
-                "Applebot" | "Applebot-Extended" => ("Apple", group),
+                "Applebot" => ("Apple", "search"),
+                "Applebot-Extended" => ("Apple", "non-crawling-training-control"),
                 "meta-externalagent" | "FacebookBot" => ("Meta", group),
                 "DuckAssistBot" => ("DuckDuckGo", group),
                 "MistralAI-User" => ("Mistral AI", "user-request"),
-                "Amazonbot" => ("Amazon", group),
+                "Amazonbot" => ("Amazon", "product-improvement-and-training"),
+                "Amzn-SearchBot" => ("Amazon", "search"),
+                "Amzn-User" => ("Amazon", "user-request"),
                 "YouBot" => ("You.com", group),
                 "CCBot" => ("Common Crawl", group),
                 "Bytespider" => ("ByteDance", group),
@@ -364,8 +423,8 @@ fn bots(ctx: &Context) -> Value {
     let total = search.clone().count();
     let blocked = search.filter(|row| row["state"] == "blocked").count();
     let mut evidence = json!({"auditedUrl":ctx.url.as_str(),"evaluatedUrl":url.as_str(),"robotsTxtUrl":robots_url,"robotsStatus":status,"access":access,
-        "googleSearchAiControl":"Not measured. Googlebot controls crawl access for Search. The separate Search generative AI control is private to the site owner.",
-        "note":"User-triggered fetches can follow separate policies. Robots access does not confirm indexing or citation."});
+        "googleSearchAiControl":"Googlebot controls crawl access for Search. Site owners manage the separate Search generative AI control in Search Console.",
+        "note":"States describe generic robots.txt matching for the listed tokens. Providers can use separate fallback rules, usage controls, or user-triggered fetch policies. Inclusion, indexing, and citations require separate evidence."});
     if robots.is_none() {
         not_measured(
             ID,
@@ -374,9 +433,14 @@ fn bots(ctx: &Context) -> Value {
             "could-not-verify",
         )
     } else if blocked == 0 {
-        pass(ID, "Search crawlers are allowed for this URL", evidence)
+        pass(
+            ID,
+            "robots.txt does not disallow the tested Search crawlers for this URL",
+            evidence,
+        )
     } else {
-        let message = format!("{blocked} search crawler(s) blocked for this URL");
+        let message =
+            format!("robots.txt disallows {blocked} tested Search crawler(s) for this URL");
         evidence["recommendation"] =
             json!("Review the matching rules for the search crawlers you want to allow.");
         if blocked == total {
@@ -435,9 +499,6 @@ fn llms(ctx: &Context) -> Value {
             evidence["state"] = json!(match f.status {
                 404 | 410 => "missing",
                 200 if html(&f)
-                    || f.headers
-                        .get("content-type")
-                        .is_some_and(|value| value.starts_with("application/xhtml+xml"))
                     || re(
                         r"(?i)^\s*(?:<!doctype\b|<(?:head|body|title|div|main|p|script|meta)[\s>])"
                     )
@@ -452,7 +513,7 @@ fn llms(ctx: &Context) -> Value {
                             title.starts_with([' ', '\t']) && !title.trim().is_empty()
                         })
                 }) =>
-                    "valid",
+                    "title-detected",
                 200 => "invalid-format",
                 _ => "unavailable",
             });
@@ -480,29 +541,43 @@ fn llms(ctx: &Context) -> Value {
         )
     });
     let state = direct["state"].as_str().unwrap_or("unavailable");
-    let message = match (state, links.is_empty(), broken) {
-        ("valid", true, _) => "Valid /llms.txt found without a page reference",
-        ("valid", false, true) => "Valid /llms.txt found with a broken page reference",
-        ("valid", _, _) => "Valid /llms.txt found",
-        ("html-fallback", _, _) => "/llms.txt returned an HTML fallback",
-        (_, _, true) => "A page reference to llms.txt is broken",
-        ("invalid-format", _, _) => "/llms.txt is missing a valid Markdown title",
-        ("missing", _, _) => "No file found at /llms.txt",
-        _ => "Could not verify /llms.txt",
-    };
-    let mut details = json!({"auditedUrl":ctx.url.as_str(),"direct":direct,"references":references,"referenceCount":links.len(),"checkedReferences":references.len(),"informational":true});
-    let mut result = if state == "valid" && !broken {
-        pass(ID, message, details)
-    } else if state == "unavailable" && !broken {
-        not_measured(ID, message, details, "could-not-verify")
+    let referenced_title = references
+        .iter()
+        .any(|row| row["state"] == "title-detected");
+    let reference_unavailable = references.iter().any(|row| row["state"] == "unavailable");
+    let details = json!({"auditedUrl":ctx.url.as_str(),"direct":direct,"references":references,"referenceCount":links.len(),"checkedReferences":references.len(),"informational":true,
+        "note":"llms.txt is an optional proposal. This check probes files and looks for a Markdown H1."});
+    if broken {
+        warn(
+            ID,
+            "A page reference to llms.txt did not return a file with a Markdown H1",
+            details,
+        )
     } else {
-        details["recommendation"] = json!(
-            "Serve a Markdown llms.txt with a project title and correct any broken references."
-        );
-        warn(ID, message, details)
-    };
-    result["advisory"] = json!(true);
-    result
+        match state {
+            "title-detected" => pass(ID, "Markdown H1 detected at /llms.txt", details),
+            "invalid-format" => warn(ID, "No Markdown H1 detected at /llms.txt", details),
+            _ if referenced_title => {
+                pass(ID, "Markdown H1 detected at a referenced llms.txt", details)
+            }
+            "unavailable" => {
+                not_measured(ID, "Could not check /llms.txt", details, "could-not-verify")
+            }
+            _ if reference_unavailable => not_measured(
+                ID,
+                "Could not check a page reference to llms.txt",
+                details,
+                "could-not-verify",
+            ),
+            "html-fallback" => not_measured(
+                ID,
+                "/llms.txt returned an HTML fallback",
+                details,
+                "not-applicable",
+            ),
+            _ => not_measured(ID, "No file found at /llms.txt", details, "not-applicable"),
+        }
+    }
 }
 fn graph_nodes<'a>(value: &'a Value, nodes: &mut Vec<&'a Value>) {
     if let Some(list) = value.as_array() {
@@ -797,185 +872,257 @@ fn schema_drift(ctx: &Context) -> Value {
     }
 }
 fn signals(ctx: &Context) -> Value {
+    const ID: &str = "geo-content-signals";
     let Some(robots) = &ctx.robots_txt else {
-        return not_measured(
-            "geo-content-signals",
-            "robots.txt was not fetched, so Content-Signal cannot be checked",
-            json!({"reason":"robotsTxtContent missing"}),
-            "could-not-verify",
-        );
+        return robots_unavailable(ctx, ID, "Content-Signal");
     };
-    let mut present = false;
+    let mut declarations = Vec::new();
     let mut pairs = json!({});
-    let mut errors = vec![];
-    for raw in robots.lines() {
-        let line = raw.split('#').next().unwrap_or("").trim();
-        if let Some(m) = re("(?i)^content-signal:\\s*(.*)$").captures(line) {
-            present = true;
-            let body = m[1].trim();
-            if body.is_empty() {
-                errors.push("empty Content-Signal".to_owned());
+    let mut differing_keys = HashSet::new();
+    let mut scoped_pairs = HashMap::<String, (String, usize)>::new();
+    let mut user_agents = Vec::new();
+    let mut group_has_directives = false;
+    let mut errors = Vec::new();
+    let mut unrecognized_keys = Vec::new();
+    for (index, raw) in robots.lines().enumerate() {
+        let line = raw
+            .split('#')
+            .next()
+            .unwrap_or("")
+            .trim()
+            .trim_start_matches('\u{feff}');
+        let Some((field, value)) = line.split_once(':') else {
+            continue;
+        };
+        let body = value.trim();
+        match field.trim().to_ascii_lowercase().as_str() {
+            "user-agent" if !body.is_empty() => {
+                if group_has_directives {
+                    user_agents.clear();
+                    scoped_pairs.clear();
+                    group_has_directives = false;
+                }
+                user_agents.push(body.to_ascii_lowercase());
                 continue;
             }
-            for token in body.split(',').map(str::trim) {
-                if let Some(kv) = re("(?i)^([a-z0-9-]+)\\s*=\\s*(yes|no)$").captures(token) {
-                    let key = kv[1].to_lowercase();
-                    if !["search", "ai-input", "ai-train"].contains(&key.as_str()) {
-                        errors.push(format!("unknown key {key}"))
-                    } else {
-                        let value = kv[2].to_lowercase();
-                        if pairs[&key].as_str().is_some_and(|old| old != value) {
-                            errors.push(format!("conflicting values for {key}"));
+            "allow" | "disallow" | "crawl-delay" => {
+                group_has_directives = true;
+                continue;
+            }
+            "content-signal" => group_has_directives = true,
+            _ => continue,
+        }
+        let line_number = index + 1;
+        let mut line_pairs = json!({});
+        let mut line_conflicts = HashSet::new();
+        for token in body.split(',').map(str::trim) {
+            if let Some(kv) = re("(?i)^([a-z0-9-]+)\\s*=\\s*([a-z0-9-]+)$").captures(token) {
+                let key = kv[1].to_lowercase();
+                let value = kv[2].to_lowercase();
+                let valid = match key.as_str() {
+                    "search" | "ai-input" | "ai-train" => matches!(value.as_str(), "yes" | "no"),
+                    "use" => matches!(value.as_str(), "immediate" | "reference" | "full"),
+                    _ => {
+                        if !unrecognized_keys.contains(&key) {
+                            unrecognized_keys.push(key);
                         }
-                        pairs[&key] = json!(value)
+                        continue;
                     }
+                };
+                if valid {
+                    if line_pairs[&key].as_str().is_some_and(|old| old != value) {
+                        errors.push(format!(
+                            "conflicting values for {key} on line {line_number}"
+                        ));
+                        line_conflicts.insert(key.clone());
+                    } else if let Some((old, previous_line)) = scoped_pairs.get(&key) {
+                        if old != &value {
+                            errors.push(format!(
+                                "conflicting values for {key} on lines {previous_line} and {line_number}"
+                            ));
+                        }
+                    }
+                    scoped_pairs
+                        .entry(key.clone())
+                        .or_insert_with(|| (value.clone(), line_number));
+                    if pairs[&key].as_str().is_some_and(|old| old != value) {
+                        differing_keys.insert(key.clone());
+                    }
+                    line_pairs[&key] = json!(value);
+                    pairs[&key] = json!(value);
                 } else {
-                    errors.push(if token.is_empty() {
-                        "empty token".to_owned()
-                    } else {
-                        token.to_owned()
-                    })
+                    errors.push(token.to_owned());
                 }
+            } else {
+                errors.push(if token.is_empty() {
+                    "empty token".to_owned()
+                } else {
+                    token.to_owned()
+                });
             }
         }
+        for key in line_conflicts {
+            line_pairs.as_object_mut().unwrap().remove(&key);
+        }
+        declarations.push(
+            json!({"line":line_number,"value":body,"signals":line_pairs,"userAgents":user_agents}),
+        );
     }
-    let bots = [
-        "GPTBot",
-        "CCBot",
-        "Google-Extended",
-        "ClaudeBot",
-        "Bytespider",
-    ]
-    .map(str::to_owned);
+    for key in differing_keys {
+        pairs.as_object_mut().unwrap().remove(&key);
+    }
+    let bots = ["GPTBot", "CCBot", "ClaudeBot", "Bytespider"].map(str::to_owned);
     let blocked = blocked(robots, &bots, &ctx.document_url());
-    let contradiction = pairs["ai-train"] == "yes" && !blocked.is_empty();
-    let mut d =
-        json!({"present":present,"signals":pairs,"errors":errors,"blockedTrainingBots":blocked});
+    let present = !declarations.is_empty();
+    let details = json!({"present":present,"signals":pairs,"declarations":declarations,"errors":errors,"unrecognizedKeys":unrecognized_keys,"blockedTrainingBots":blocked,
+        "note":"Content-Signal expresses content-use preferences independently of crawl rules. Different user-agent groups may declare different values."});
     if !present {
-        pass(
-            "geo-content-signals",
+        not_measured(
+            ID,
             "robots.txt has no Content-Signal directive",
-            d,
+            details,
+            "not-applicable",
         )
-    } else if !errors.is_empty() || contradiction {
-        let mut parts = errors;
-        if contradiction {
-            parts.push(format!(
-                "ai-train=yes while {} {} disallowed",
-                blocked.join(", "),
-                if blocked.len() == 1 { "is" } else { "are" }
-            ))
-        }
-        d["recommendation"]=json!("Use search, ai-input, and ai-train with yes or no. If training crawlers are disallowed, set ai-train=no.");
+    } else if !errors.is_empty() {
         warn(
-            "geo-content-signals",
-            format!("Content-Signal problem: {}", parts.join("; ")),
-            d,
+            ID,
+            format!("Content-Signal declaration issue: {}", errors.join(", ")),
+            details,
         )
     } else {
         pass(
-            "geo-content-signals",
-            "Content-Signal directive is consistent",
-            d,
+            ID,
+            "Content-Signal declarations detected in robots.txt",
+            details,
         )
     }
 }
+
 fn noai(ctx: &Context) -> Value {
-    let mut directives = vec![];
-    let mut values: Vec<_> = ctx
+    const ID: &str = "geo-noai-signals";
+    let meta = ctx
         .select("meta[name=robots i],meta[name=googlebot i]")
-        .iter()
-        .map(|e| e.value().attr("content").unwrap_or("").to_owned())
-        .collect();
-    values.push(ctx.header("x-robots-tag").unwrap_or("").to_owned());
-    for v in values {
-        for t in re("[,\\s]+").split(&v) {
-            let t = t.trim().to_lowercase();
-            if ["noai", "noimageai"].contains(&t.as_str()) && !directives.contains(&t) {
-                directives.push(t)
+        .into_iter()
+        .filter_map(|element| {
+            Some((
+                "meta",
+                element.value().attr("name"),
+                element.value().attr("content")?,
+            ))
+        });
+    let headers = crate::engine::robots_header_values(ctx.header("x-robots-tag").unwrap_or(""))
+        .map(|(agent, content)| ("x-robots-tag", agent, content));
+    let mut directives = Vec::new();
+    let mut declarations = Vec::new();
+    for (source, scope, value) in meta.chain(headers) {
+        for token in crate::engine::robots_directive_tokens(value) {
+            if ["noai", "noimageai"].contains(&token.as_str()) {
+                if !directives.contains(&token) {
+                    directives.push(token.clone());
+                }
+                declarations.push(json!({"source":source,"scope":scope,"directive":token}));
             }
         }
     }
-    pass(
-        "geo-noai-signals",
-        if directives.is_empty() {
-            "No noai or noimageai directive".to_owned()
-        } else {
-            format!("AI opt-out declared: {}", directives.join(", "))
-        },
-        json!({"directives":directives}),
-    )
-}
-fn license(ctx: &Context) -> Value {
-    let Some(robots) = &ctx.robots_txt else {
-        return not_measured(
-            "geo-rsl-license",
-            "robots.txt was not fetched, so a License directive cannot be checked",
-            Value::Null,
-            "could-not-verify",
-        );
-    };
-    let mut urls = vec![];
-    for raw in robots.lines() {
-        let line = raw.split('#').next().unwrap_or("").trim();
-        if let Some(m) = re("(?i)^license:\\s*(\\S+)").captures(line) {
-            urls.push(
-                ctx.resolve(&m[1])
-                    .map(|u| u.to_string())
-                    .unwrap_or_else(|| m[1].to_owned()),
-            )
-        }
-    }
-    if urls.is_empty() {
-        return pass(
-            "geo-rsl-license",
-            "robots.txt has no License directive",
-            json!({"urls":[]}),
-        );
-    }
-    let probes = urls
-        .iter()
-        .map(|url| (url, probe(ctx, "geo-rsl-license", url, false)))
-        .collect::<Vec<_>>();
-    let broken = probes
-        .iter()
-        .filter(|(_, response)| {
-            !probe_unavailable(response.as_ref())
-                && !response.as_ref().is_some_and(|f| {
-                    f.status == 200
-                        && !html(f)
-                        && re("(?i)rsl|license|permits|prohibitions|usage").is_match(&f.html)
-                })
-        })
-        .map(|(url, _)| url.as_str())
-        .collect::<Vec<_>>();
-    let unavailable = probes
-        .iter()
-        .filter(|(_, response)| probe_unavailable(response.as_ref()))
-        .map(|(url, _)| url.as_str())
-        .collect::<Vec<_>>();
-    if broken.is_empty() && !unavailable.is_empty() {
+    let details = json!({"directives":directives,"declarations":declarations,
+        "note":"These are observed preference tokens. Their interpretation depends on the provider."});
+    if directives.is_empty() {
         not_measured(
-            "geo-rsl-license",
-            "Could not verify the declared License target",
-            json!({"urls":urls,"unavailable":unavailable}),
-            "could-not-verify",
-        )
-    } else if broken.is_empty() {
-        pass(
-            "geo-rsl-license",
-            "License target resolves",
-            json!({"urls":urls}),
+            ID,
+            "No noai or noimageai directive detected",
+            details,
+            "not-applicable",
         )
     } else {
-        warn(
-            "geo-rsl-license",
+        pass(
+            ID,
             format!(
-                "License target did not resolve as a license document: {}",
-                broken.join(", ")
+                "AI-use preference tokens detected: {}",
+                directives.join(", ")
             ),
-            json!({"urls":urls,"broken":broken,"recommendation":"Point License: at a document that returns 200 and describes the license, not an HTML page."}),
+            details,
         )
+    }
+}
+
+fn robots_unavailable(ctx: &Context, id: &str, directive: &str) -> Value {
+    let status = ctx.robots_response_status;
+    if matches!(status, Some(404 | 410)) {
+        not_measured(
+            id,
+            format!("No robots.txt found to declare {directive}"),
+            json!({"robotsStatus":status}),
+            "not-applicable",
+        )
+    } else {
+        not_measured(
+            id,
+            format!("Could not check robots.txt for {directive}"),
+            json!({"robotsStatus":status}),
+            "could-not-verify",
+        )
+    }
+}
+
+fn license(ctx: &Context) -> Value {
+    const ID: &str = "geo-rsl-license";
+    let Some(robots) = &ctx.robots_txt else {
+        return robots_unavailable(ctx, ID, "License");
+    };
+    let mut urls = Vec::new();
+    let mut observations = Vec::new();
+    let mut invalid_urls = Vec::new();
+    let mut unavailable = Vec::new();
+    let mut broken = Vec::new();
+    for raw in robots.lines() {
+        let line = raw.trim();
+        let Some(m) = re("(?i)^license:\\s*(.*)$").captures(line) else {
+            continue;
+        };
+        let value = m[1].split_whitespace().next().unwrap_or("");
+        urls.push(value.to_owned());
+        let Ok(url) = crate::context::validate_url(value) else {
+            invalid_urls.push(value.to_owned());
+            continue;
+        };
+        let response = probe(ctx, ID, url.as_str(), false);
+        if optional_probe_unavailable(response.as_ref()) {
+            unavailable.push(value.to_owned());
+        } else if response
+            .as_ref()
+            .is_some_and(|f| f.status != 200 || html(f))
+        {
+            broken.push(value.to_owned());
+        }
+        observations.push(
+            json!({"url":value,"httpStatus":response.as_ref().map(|f| f.status),
+            "mediaType":response.as_ref().map(media_type)}),
+        );
+    }
+    let details = json!({"urls":urls,"observations":observations,"invalidUrls":invalid_urls,"unavailable":unavailable,"broken":broken,
+        "note":"Only robots.txt declarations and HTTP responses were inspected. Licensing terms and their applicability require separate review."});
+    if urls.is_empty() {
+        not_measured(
+            ID,
+            "robots.txt has no License directive",
+            details,
+            "not-applicable",
+        )
+    } else if !invalid_urls.is_empty() || !broken.is_empty() {
+        warn(
+            ID,
+            "A robots.txt License declaration has an invalid URL, missing target, or HTML response",
+            details,
+        )
+    } else if !unavailable.is_empty() {
+        not_measured(
+            ID,
+            "Could not check every declared License target",
+            details,
+            "could-not-verify",
+        )
+    } else {
+        pass(ID, "Declared License URLs returned HTTP responses", details)
     }
 }
 

@@ -1,5 +1,5 @@
 //! Compare original and re-audited observations without replacing either report.
-use super::plan::{requires_site, Plan, Scope};
+use super::plan::{measured, requires_site, Plan, Scope};
 use serde_json::{json, Value};
 use std::collections::{BTreeSet, HashMap, HashSet};
 
@@ -61,7 +61,7 @@ enum Rating {
 
 impl Rating {
     fn read(row: &Value) -> Self {
-        if row["notMeasured"] == true || row["weight"].as_f64().is_some_and(|weight| weight <= 0.) {
+        if !measured(row) {
             return Self::Unmeasured;
         }
         match row["status"].as_str() {
@@ -202,9 +202,15 @@ impl<'a> Evidence<'a> {
 fn settings_match(before: &Value, after: &Value, rule: &str, site_rule: bool) -> bool {
     let (a, b) = (&before["run"], &after["run"]);
     let flag = |row: &Value, key| row[key].as_bool().unwrap_or(false);
+    let matching_rule_model = a["scoringVersion"] == b["scoringVersion"]
+        || (a["scoringVersion"] == crate::engine::PRIOR_SCORING_VERSION
+            && b["scoringVersion"] == crate::engine::EVIDENCE_SCORING_VERSION
+            && rule
+                .split_once('-')
+                .is_some_and(|(category, _)| !crate::engine::is_evidence_category(category)));
     a.is_object()
         && b.is_object()
-        && a["scoringVersion"] == b["scoringVersion"]
+        && matching_rule_model
         && a["ruleOptions"][rule] == b["ruleOptions"][rule]
         && ["measureCwv", "mobile", "simulateInteraction", "staging"]
             .into_iter()
@@ -606,6 +612,80 @@ mod tests {
             &crate::config::default_config(),
         )
         .unwrap()
+    }
+
+    #[test]
+    fn rechecks_advisory_evidence_without_reinterpreting_version_eight() {
+        const SCHEMA_DRIFT: &str = "geo-schema-drift";
+        let advisory = |status| {
+            let mut evidence = row(SCHEMA_DRIFT, A, status);
+            evidence["advisory"] = json!(true);
+            evidence["weight"] = json!(0);
+            evidence
+        };
+        let before = report(&[A], vec![advisory("warn")]);
+        let after = report(&[A], vec![advisory("pass")]);
+        let planned = plan(&before, Some(SCHEMA_DRIFT), Some(A));
+        assert_eq!(compare(&before, &after, &planned)["status"], "resolved");
+
+        let mut legacy = report(&[A], vec![row(SCHEMA_DRIFT, A, "warn")]);
+        legacy["run"]["scoringVersion"] = json!(8);
+        let planned = plan(&legacy, Some(SCHEMA_DRIFT), Some(A));
+        let changed = compare(&legacy, &after, &planned);
+        assert_eq!(changed["status"], "inconclusive");
+        assert_eq!(changed["items"][0]["reason"], DIFFERENT_SETTINGS);
+
+        let mut legacy = report(&[A], vec![row(TITLE, A, "warn")]);
+        legacy["run"]["scoringVersion"] = json!(8);
+        let after = report(&[A], vec![row(TITLE, A, "pass")]);
+        let planned = plan(&legacy, Some(TITLE), Some(A));
+        assert_eq!(compare(&legacy, &after, &planned)["status"], "resolved");
+    }
+
+    #[test]
+    fn url_validation_excludes_advisory_observations_and_keeps_explicit_rechecks() {
+        const ABOUT: &str = "eeat-about-page";
+        const CANONICAL_FRAGMENT: &str = "core-canonical-fragment";
+        let advisory = |rule| {
+            let mut evidence = row(rule, A, "warn");
+            evidence["advisory"] = json!(true);
+            evidence["weight"] = json!(0);
+            evidence
+        };
+        let baseline = report(
+            &[A],
+            vec![
+                row(TITLE, A, "fail"),
+                advisory(ABOUT),
+                advisory(CANONICAL_FRAGMENT),
+            ],
+        );
+        let current = report(
+            &[A],
+            vec![
+                row(TITLE, A, "pass"),
+                advisory(ABOUT),
+                advisory(CANONICAL_FRAGMENT),
+            ],
+        );
+        let planned = plan(&baseline, None, Some(A));
+        assert_eq!(planned.rule_ids, vec![TITLE]);
+        let outcome = compare(&baseline, &current, &planned);
+        assert_eq!(outcome["status"], "resolved");
+        assert_eq!(outcome["counts"]["persistent"], 0);
+        assert_eq!(outcome["items"][0]["ruleId"], TITLE);
+
+        let planned = plan(&baseline, Some(ABOUT), Some(A));
+        assert_eq!(planned.rule_ids, vec![ABOUT]);
+        let outcome = compare(&baseline, &current, &planned);
+        assert_eq!(outcome["status"], "persistent");
+        assert_eq!(outcome["items"][0]["ruleId"], ABOUT);
+
+        let mut legacy = report(&[A], vec![row(TITLE, A, "fail"), row(ABOUT, A, "warn")]);
+        legacy["run"]["scoringVersion"] = json!(8);
+        let planned = plan(&legacy, None, Some(A));
+        assert_eq!(planned.rule_ids, vec![TITLE]);
+        assert_eq!(compare(&legacy, &current, &planned)["status"], "resolved");
     }
 
     #[test]

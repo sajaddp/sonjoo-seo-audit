@@ -104,6 +104,82 @@ def check_finding(output, target, *, rust=False):
         raise RuntimeError(f"Unexpected title check: {finding!r}")
 
 
+def check_evidence_responses(base, token, target):
+    def api(path, **options):
+        return request(base, "/api" + path, token=token, **options)
+
+    def run(save, categories, rules):
+        started = api("/runs", status=202, payload={
+            "url": target, "save": save, "categories": categories,
+            "config": {"rules": {"enable": rules}},
+        })
+        path = f"/runs/{started['runId']}"
+        deadline = time.monotonic() + 15
+        while time.monotonic() < deadline:
+            state = api(path)
+            if state["status"] == "complete":
+                return path, state["auditId"]
+            if state["status"] != "running":
+                raise RuntimeError(f"Unexpected evidence audit state: {state!r}")
+            time.sleep(0.05)
+        raise TimeoutError(f"Evidence audit did not finish: {path}")
+
+    envelope = {"audit", "result", "ruleMetadata", "categoryWeights"}
+    pages = "/rules/geo-pay-per-crawl/pages"
+    example = json.loads(snippet("api/runs-and-findings.md", "evidence-rule-pages.json")
+                         .replace("https://example.com/", target))
+    evidence_scope = (["geo"], ["geo-pay-per-crawl", "geo-semantic-html"])
+
+    path, audit_id = run(False, *evidence_scope)
+    assert audit_id is None
+    retained = api(path + "/result")
+    assert set(retained) == envelope and retained["audit"]["scoringVersion"] == 9
+    assert retained["result"]["run"]["scoringVersion"] == 9
+    assert retained["result"]["run"]["scoringRulesSelected"] is False
+    assert retained["result"]["coverage"]["detail"] == "aggregated"
+    assert api(path + pages) == example
+    assert api(path + pages + "?status=issues") == {"total": 0, "pages": []}
+
+    retained_export = api(path + "/export?format=json")
+    assert "result" not in retained_export and retained_export["run"]["scoringVersion"] == 9
+    assert retained_export["coverage"]["detail"] == "per-page"
+    before = api(path + "/save", payload={})["auditId"]
+
+    _, after = run(True, *evidence_scope)
+    path = f"/audits/{after}"
+    saved = api(path)
+    assert set(saved) == envelope and saved["audit"]["scoringVersion"] == 9
+    assert saved["audit"]["run"]["scoringVersion"] == saved["result"]["scoringVersion"] == 9
+    assert saved["audit"]["run"]["scoringRulesSelected"] is False
+    assert saved["result"]["scoringRulesSelected"] is False
+    assert "run" not in saved["result"] and saved["result"]["coverage"]["detail"] == "aggregated"
+    assert saved["audit"]["overallScore"] is None and saved["result"]["overallScore"] is None
+    category, = saved["result"]["categoryResults"]
+    assert category["score"] is None
+    assert all(row["advisory"] is True and row["score"] is None and row["weight"] == 0
+               for row in category["results"])
+    assert api(path + pages) == example
+
+    saved_export = api(path + "/export?format=json")
+    assert set(saved_export) == envelope and saved_export["result"]["run"]["scoringVersion"] == 9
+    assert saved_export["result"]["coverage"]["detail"] == "per-page"
+    comparison = api(path + f"/compare?against={before}")
+    assert comparison["current"]["scoringVersion"] == comparison["previous"]["scoringVersion"] == 9
+    assert comparison["scoreDelta"] is None and comparison["scoringModelChanged"] is False
+    assert comparison["categoryDeltas"][0]["currentState"] == "evidence-only"
+    assert comparison["categoryDeltas"][0]["delta"] is None
+    assert api("/audits")[0]["scoringVersion"] == 9
+    assert api("/domains")[0]["latest"]["scoringVersion"] == 9
+    assert api("/domains/127.0.0.1/trend")[0]["scoringVersion"] == 9
+
+    _, mixed_id = run(True, ["geo", "js"], ["geo-semantic-html", "js-rendered-canonical"])
+    mixed = api(f"/audits/{mixed_id}")
+    assert mixed["audit"]["run"]["scoringRulesSelected"] is True
+    assert mixed["result"]["scoringRulesSelected"] is True
+    assert mixed["result"]["overallScore"] is None
+    print("Verified documented rule-page, report, export, comparison, and history response shapes.")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--sonjoo", type=Path, default=ROOT / "target/debug/sonjoo")
@@ -178,6 +254,8 @@ def main():
             result = subprocess.check_output([runner, name, target], cwd=work, env=env, timeout=90)
             check_finding(result, target)
             print(f"Verified the {name} example.")
+
+        check_evidence_responses(base, token, target)
 
         project = work / "embed"
         (project / "src").mkdir(parents=True)

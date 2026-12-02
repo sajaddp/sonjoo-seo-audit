@@ -125,7 +125,7 @@ struct ReportArgs {
     /// Read an exported JSON audit file.
     #[arg(long, conflicts_with_all = ["query", "list", "project", "since"])]
     input: Option<PathBuf>,
-    #[arg(long, default_value = "table", value_parser = ["table", "json", "summary-json", "evidence-json"])]
+    #[arg(long, default_value = "table", value_parser = ["table", "json", "summary-json", "summary-v2-json", "evidence-json"])]
     format: String,
     #[arg(long)]
     rule_id: Option<String>,
@@ -139,7 +139,10 @@ struct ReportArgs {
 
 impl ReportArgs {
     fn agent_view(&self) -> bool {
-        matches!(self.format.as_str(), "summary-json" | "evidence-json")
+        matches!(
+            self.format.as_str(),
+            "summary-json" | "summary-v2-json" | "evidence-json"
+        )
     }
 }
 
@@ -554,6 +557,15 @@ fn cli_progress(state: &Value, format: &str, verbose: bool, crawl: bool) {
                 return;
             }
             let r = &state["result"];
+            if r["score"].is_null() {
+                log(&format!(
+                    "  – {} · Evidence only · {} observations, {} not measured",
+                    text(&state["categoryName"]),
+                    r["advisoryCount"],
+                    r["notMeasuredCount"].as_u64().unwrap_or_default()
+                ));
+                return;
+            }
             let (p, w, f, n) = (
                 r["passCount"].as_u64().unwrap_or(0),
                 r["warnCount"].as_u64().unwrap_or(0),
@@ -929,6 +941,7 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
                 })?;
             let gate = config::result_gate(&result, &config, fail_under.map(f64::from), None);
             let code = gate["exitCode"].as_u64().unwrap_or(0) as u8;
+            let gate_reason = gate["reason"].as_str().map(str::to_owned);
             result["gate"] = gate;
             persist(&result, &config, no_save, save, false);
             if let Some(o) = result.as_object_mut() {
@@ -948,6 +961,9 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
                 })?;
             } else {
                 println!("{}", reports::render_crawl_analysis(result, "console")?);
+            }
+            if let Some(reason) = gate_reason {
+                eprintln!("Exit 1: {reason}");
             }
             Ok(code)
         }
@@ -1403,27 +1419,37 @@ fn trend_glyph(v: i64) -> &'static str {
 fn comparison_table(result: &Value) {
     let c = &result["current"];
     let p = &result["previous"];
-    let d = result["scoreDelta"].as_i64().unwrap_or(0);
+    let score = |value: &Value| {
+        value
+            .as_i64()
+            .map_or_else(|| "—".into(), |score| score.to_string())
+    };
     println!("\nComparing {}", text(&result["domain"]));
     println!(
         "  previous  {}  {}  score {}",
         text(&p["auditId"]),
         local_date(p["date"].as_str().unwrap_or(""), true),
-        p["score"]
+        score(&p["score"])
     );
     println!(
         "  current   {}  {}  score {}\n",
         text(&c["auditId"]),
         local_date(c["date"].as_str().unwrap_or(""), true),
-        c["score"]
+        score(&c["score"])
     );
-    println!(
-        "  Overall  {} → {}  {} {}",
-        p["score"],
-        c["score"],
-        trend_glyph(d),
-        delta(d)
-    );
+    if let Some(change) = result["scoreDelta"].as_i64() {
+        println!(
+            "  Overall  {} → {}  {} {}",
+            p["score"],
+            c["score"],
+            trend_glyph(change),
+            delta(change)
+        );
+    } else if result["scoringModelChanged"] == true {
+        println!("  Score change unavailable across scoring models.");
+    } else {
+        println!("  Score change unavailable for these audits.");
+    }
     if result["engineChanged"] == true {
         println!("  Engine changed: {} → {}. Some differences may come from rule updates rather than the site.",text(&result["engineVersions"]["previous"]),text(&result["engineVersions"]["current"]));
     }
@@ -1451,11 +1477,13 @@ fn comparison_table(result: &Value) {
         .as_array()
         .unwrap()
         .iter()
-        .filter(|d| d["delta"] != 0)
+        .filter(|d| d["delta"].as_i64().is_some_and(|delta| delta != 0))
         .collect::<Vec<_>>();
     moved.sort_by_key(|d| d["delta"].as_i64().unwrap_or(0));
     if moved.is_empty() {
-        println!("  No category scores changed.\n");
+        if result["scoreDelta"].is_number() {
+            println!("  No category scores changed.\n");
+        }
     } else {
         let rows = moved
             .into_iter()
@@ -1533,7 +1561,22 @@ fn comparison_table(result: &Value) {
         println!();
     }
     if total == 0 {
-        println!("  No rules changed status.\n");
+        println!("  No scored rules changed status.\n");
+    }
+    if let Some(changes) = result["evidenceChanges"].as_object() {
+        println!("  Advisory evidence changes");
+        for (kind, rows) in changes {
+            for row in rows.as_array().into_iter().flatten() {
+                println!(
+                    "    {} · {} · {} → {}",
+                    text(&row["ruleId"]),
+                    kind,
+                    text(&row["from"]),
+                    text(&row["to"])
+                );
+            }
+        }
+        println!();
     }
 }
 fn report_command(args: ReportArgs) -> Result<u8> {
@@ -1553,7 +1596,7 @@ fn report_command(args: ReportArgs) -> Result<u8> {
     if input.is_some() || rule_id.is_some() {
         return Err(failure(
             "usage",
-            "Use summary-json or evidence-json for report input and evidence filters",
+            "Use summary-json, summary-v2-json, or evidence-json for report input and evidence filters",
             None,
         ));
     }
@@ -1588,7 +1631,10 @@ fn report_command(args: ReportArgs) -> Result<u8> {
                             .filter(|s| !s.is_empty())
                             .unwrap_or("-")
                             .into(),
-                        text(&a["overallScore"]),
+                        a["overallScore"]
+                            .as_i64()
+                            .map_or_else(|| "—".into(), |score| score.to_string()),
+                        text(&a["scoringVersion"]).replace("null", "—"),
                         text(&a["pagesAudited"]),
                         local_date(a["startedAt"].as_str().unwrap_or(""), false),
                     ]
@@ -1597,8 +1643,8 @@ fn report_command(args: ReportArgs) -> Result<u8> {
             println!(
                 "{}",
                 table(
-                    &["ID", "URL", "Project", "Score", "Pages", "Date"],
-                    &[20, 40, 15, 8, 7, 22],
+                    &["ID", "URL", "Project", "Score", "Model", "Pages", "Date"],
+                    &[20, 40, 15, 8, 8, 7, 22],
                     &rows
                 )
             );
@@ -1621,10 +1667,15 @@ fn report_command(args: ReportArgs) -> Result<u8> {
     Ok(0)
 }
 fn agent_report_command(args: ReportArgs) -> Result<u8> {
-    use reports::agent::{self, EvidenceFilter};
+    use reports::agent::{self, EvidenceFilter, SummaryVersion};
 
+    let version = if args.format == "summary-v2-json" {
+        SummaryVersion::V2
+    } else {
+        SummaryVersion::V1
+    };
     let evidence = match (args.format.as_str(), args.rule_id.as_deref()) {
-        ("summary-json", None) => None,
+        ("summary-json" | "summary-v2-json", None) => None,
         ("evidence-json", Some(rule)) => Some(EvidenceFilter {
             rule,
             url: args.url.as_deref(),
@@ -1637,7 +1688,7 @@ fn agent_report_command(args: ReportArgs) -> Result<u8> {
         let reader = io::BufReader::new(std::fs::File::open(path)?);
         match evidence {
             Some(filter) => agent::read_evidence(reader, filter)?,
-            None => agent::read_summary(reader)?,
+            None => agent::read_summary_version(reader, version)?,
         }
     } else if let Some(id) = args
         .query
@@ -1646,7 +1697,7 @@ fn agent_report_command(args: ReportArgs) -> Result<u8> {
         let store = Store::open()?;
         match evidence {
             Some(filter) => store.agent_evidence(&id, filter)?,
-            None => store.agent_summary(&id)?,
+            None => store.agent_summary_version(&id, version)?,
         }
     } else {
         return Err(failure(
@@ -1700,19 +1751,33 @@ fn compare_command(
             )
         } else {
             println!("\nScore history — {domain}\n");
-            let mut previous = None;
+            let mut previous: Option<(Option<u64>, Option<i64>)> = None;
             for p in points {
-                let score = p["score"].as_i64().unwrap_or(0);
-                let bar = "█".repeat(((score as f64 / 4.).round() as usize).max(1));
-                let movement = previous.map(|before| score - before);
-                println!(
-                    "  {}  {score:>3}  {bar}{}",
-                    local_date(p["date"].as_str().unwrap_or(""), true),
-                    movement
-                        .map(|d| format!("  {} {}", trend_glyph(d), delta(d)))
-                        .unwrap_or_default()
-                );
-                previous = Some(score);
+                let model = p["scoringVersion"].as_u64();
+                let score = p["score"].as_i64();
+                if previous.is_none_or(|(before, _)| before != model) {
+                    println!(
+                        "  Scoring model {}",
+                        model.map_or_else(|| "unrecorded".into(), |model| model.to_string())
+                    );
+                }
+                let date = local_date(p["date"].as_str().unwrap_or(""), true);
+                if let Some(score) = score {
+                    let bar = "█".repeat(((score as f64 / 4.).round() as usize).max(1));
+                    let movement = previous
+                        .filter(|(before, _)| *before == model)
+                        .and_then(|(_, before)| before)
+                        .map(|before| score - before);
+                    println!(
+                        "  {date}  {score:>3}  {bar}{}",
+                        movement
+                            .map(|d| format!("  {} {}", trend_glyph(d), delta(d)))
+                            .unwrap_or_default()
+                    );
+                } else {
+                    println!("  {date}    —");
+                }
+                previous = Some((model, score));
             }
             println!();
         }
@@ -1722,8 +1787,15 @@ fn compare_command(
     let a = s.raw(cmp["current"]["auditId"].as_str().unwrap())?;
     let b = s.raw(cmp["previous"]["auditId"].as_str().unwrap())?;
     let differences = storage::compare_run_profiles(&b["run"], &a["run"]);
-    let comparable = !differences.iter().any(|d| d["material"] == true);
-    let result = json!({"domain":domain,"current":{"auditId":cmp["current"]["auditId"],"score":cmp["current"]["overallScore"],"date":cmp["current"]["startedAt"]},"previous":{"auditId":cmp["previous"]["auditId"],"score":cmp["previous"]["overallScore"],"date":cmp["previous"]["startedAt"]},"scoreDelta":cmp["scoreDelta"],"engineChanged":cmp["engineChanged"],"comparable":comparable,"runDifferences":differences,"engineVersions":{"current":cmp["current"]["engineVersion"],"previous":cmp["previous"]["engineVersion"]},"categoryDeltas":cmp["categoryDeltas"],"regressed":cmp["rules"]["regressed"],"improved":cmp["rules"]["improved"],"added":cmp["rules"]["added"],"removed":cmp["rules"]["removed"]});
+    let comparable = cmp["comparisonCoverage"]["comparable"]
+        .as_bool()
+        .unwrap_or_else(|| {
+            cmp["scoringModelChanged"] != true && !differences.iter().any(|d| d["material"] == true)
+        });
+    let mut result = json!({"domain":domain,"current":{"auditId":cmp["current"]["auditId"],"score":cmp["current"]["overallScore"],"date":cmp["current"]["startedAt"],"scoringVersion":cmp["current"]["scoringVersion"]},"previous":{"auditId":cmp["previous"]["auditId"],"score":cmp["previous"]["overallScore"],"date":cmp["previous"]["startedAt"],"scoringVersion":cmp["previous"]["scoringVersion"]},"scoreDelta":cmp["scoreDelta"],"engineChanged":cmp["engineChanged"],"scoringModelChanged":cmp["scoringModelChanged"],"comparable":comparable,"runDifferences":differences,"engineVersions":{"current":cmp["current"]["engineVersion"],"previous":cmp["previous"]["engineVersion"]},"categoryDeltas":cmp["categoryDeltas"],"regressed":cmp["rules"]["regressed"],"improved":cmp["rules"]["improved"],"added":cmp["rules"]["added"],"removed":cmp["rules"]["removed"]});
+    if let Some(changes) = cmp.get("evidenceChanges") {
+        result["evidenceChanges"] = changes.clone();
+    }
     if json_mode {
         println!("{}", serde_json::to_string_pretty(&result)?)
     } else {

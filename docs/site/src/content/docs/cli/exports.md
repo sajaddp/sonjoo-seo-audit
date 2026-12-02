@@ -26,11 +26,14 @@ Specify the output file whenever you set an explicit format and want a file. `--
 ## Read live and saved JSON
 
 - `sonjoo audit <url> --format json` returns the live report directly. Read `categoryResults`, `ruleCoverage`, `reportSummary`, and `gate` at the top level. Crawl reports also contain page `coverage`.
-- `sonjoo analyze <crawl-id> --json` returns an analysis of stored pages. Its direct export leaves out the live run profile and live completion state. Use the detailed saved report if you need the persisted audit metadata.
+- `sonjoo analyze <crawl-id> --json` returns an analysis of stored pages and includes `scoringVersion` at the top level. Use the detailed saved report if you need the persisted audit metadata and run profile.
 - `sonjoo report <audit-id> --format json` returns saved-audit metadata and an inner `result` object. Look for findings under `result.categoryResults`.
 - `sonjoo report --list --format json` returns audit summaries. Use their `auditId` to load a detailed report.
+- `sonjoo report <audit-id> --format summary-json` returns compact schema version 1. Use `--format summary-v2-json` for compact schema version 2, which includes `scoringVersion`. Both formats also read exported full JSON audits through `--input`.
 
 When processing JSON, check for an error object before reading findings. Keep `ruleId`, `status`, `message`, and the URL from `details.pageUrl` when available. For aggregated crawl findings, inspect the [coverage and drill-down evidence](../../guides/reports-and-coverage/).
+
+Use `run.scoringVersion` when comparing scores from live or saved audits. In model 9, the `eeat` and `geo` category and rule scores are JSON `null`. Reports without measured scoring results also have `overallScore: null`. In those reports, `run.scoringRulesSelected` indicates whether the selected scope contained any scoring rules. The `analyze` JSON output places `scoringVersion` and `scoringRulesSelected` at the top level. Read the advisory status and evidence to interpret the E-E-A-T and GEO checks. Earlier scores remain recorded under the model that produced them. [Scoring and evidence](../../features/dashboard-reports/#understand-scores-and-score-caps)
 
 To see both shapes locally, start the [fixture](../../start/first-audit/#read-the-title-finding). Run these commands from an empty directory. They save one audit in an isolated history, read it back, and produce a separate HTML report.
 

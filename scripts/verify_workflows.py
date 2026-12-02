@@ -69,14 +69,15 @@ def verify_rule_reporting(cli, workdir, target, catalog_size):
     assert rows[unique]['status'] == 'not-measured' and rows[unique]['reason'] == 'needs-crawl'
     assert rows[browser_only]['status'] == 'not-measured'
     assert rows[browser_only]['reason'] == 'needs-render'
-    assert rows[advisory]['status'] == 'warn' and rows[advisory]['advisory'] is True
+    assert rows[advisory]['status'] == 'not-measured' and rows[advisory]['advisory'] is True
+    assert rows[advisory]['reason'] == 'not-applicable' and rows[advisory]['weight'] == 0
     assert rows[advisory]['details']['direct']['state'] == 'html-fallback'
     assert restored['overallScore'] == healthy['overallScore']
     assert restored['reportSummary']['fixQueue'] == []
     assert restored['ruleCoverage'] == {
         'catalogSize': catalog_size, 'selectedRules': 4, 'measuredResults': 1,
-        'advisoryResults': 1, 'notMeasuredResults': 2, 'inferred': False,
-        'unmeasuredReasons': {'needs-crawl': 1, 'needs-render': 1},
+        'advisoryResults': 0, 'notMeasuredResults': 3, 'inferred': False,
+        'unmeasuredReasons': {'needs-crawl': 1, 'needs-render': 1, 'not-applicable': 1},
     }
 
     html = run(defect, [title, browser_only], fmt='html')
@@ -303,6 +304,12 @@ def main():
                     env=pw_env, check=True, timeout=180,
                 )
                 checks.append('Browser dashboard: shared navigation, keyboard focus, appearance, responsive layouts, and support')
+                subprocess.run(
+                    ['node', 'tests/browser/scoring.mjs'], cwd=ROOT,
+                    env=dict(pw_env, SCORING_TEST_DATABASE=str(pathlib.Path(tmp) / 'audits.db'),
+                             SCORING_TEST_PYTHON=sys.executable), check=True, timeout=180,
+                )
+                checks.append('Browser scoring models: evidence-only setup, findings and exports, mixed scores, versioned comparisons, history, mobile, and accessibility')
                 discovery_port = port()
                 discovery_url = f'http://127.0.0.1:{discovery_port}/discovery'
                 discovery_log = open(args.output / 'discovery-fixture.log', 'w')
@@ -379,10 +386,11 @@ def main():
                 checks.append('Browser crawl profiles: exact site origins, persistence, one-off overrides, frozen replay, scheduled profile runs, keyboard, mobile, and accessibility')
                 subprocess.run(
                     ['node', 'tests/browser/exports.mjs'], cwd=ROOT,
-                    env=dict(pw_env, EXPORT_ARTIFACTS=str((args.output / 'professional-exports').resolve())),
+                    env=dict(pw_env, EXPORT_ARTIFACTS=str((args.output / 'professional-exports').resolve()),
+                             EXPORT_TEST_PYTHON=sys.executable),
                     check=True, timeout=180,
                 )
-                checks.append('Browser professional exports: saved and retained XLSX, client and branded PDF, issue evidence, filtered inventory, mobile and keyboard')
+                checks.append('Browser professional exports: saved and retained XLSX, client and branded PDF, scored issues and advisory evidence, filtered inventory, mobile and keyboard')
                 subprocess.run(
                     ['node', 'tests/browser/architecture.mjs'], cwd=ROOT,
                     env=dict(pw_env, ARCHITECTURE_DATABASE=str(pathlib.Path(tmp) / 'audits.db'),

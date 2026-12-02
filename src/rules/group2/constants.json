@@ -550,10 +550,6 @@
           "flags": "i"
         },
         {
-          "regex": "for\\s+informational\\s+purposes\\s+only",
-          "flags": "i"
-        },
-        {
           "regex": "seek\\s+(professional\\s+)?medical\\s+(advice|help)",
           "flags": "i"
         },
@@ -572,15 +568,7 @@
           "flags": "i"
         },
         {
-          "regex": "for\\s+(educational|informational)\\s+purposes\\s+only",
-          "flags": "i"
-        },
-        {
           "regex": "past\\s+performance\\s+.{0,30}not\\s+.{0,20}(guarantee|indicative)",
-          "flags": "i"
-        },
-        {
-          "regex": "investment\\s+risk",
           "flags": "i"
         },
         {
@@ -602,15 +590,15 @@
           "flags": "i"
         },
         {
-          "regex": "for\\s+informational\\s+purposes\\s+only",
-          "flags": "i"
-        },
-        {
           "regex": "seek\\s+(professional\\s+)?legal\\s+(advice|counsel)",
           "flags": "i"
         }
       ],
       "general": [
+        {
+          "regex": "for\\s+(educational|informational)\\s+purposes\\s+only",
+          "flags": "i"
+        },
         {
           "regex": "disclaimer",
           "flags": "i"
@@ -1372,12 +1360,14 @@
         "Google-Extended",
         "DuckAssistBot",
         "MistralAI-User",
-        "Amazonbot",
+        "Amzn-SearchBot",
+        "Amzn-User",
         "Applebot",
         "YouBot"
       ],
       "training": [
         "GPTBot",
+        "Amazonbot",
         "Google-CloudVertexBot",
         "Applebot-Extended",
         "meta-externalagent",

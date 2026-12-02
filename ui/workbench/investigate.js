@@ -1,4 +1,4 @@
-import { api, el, formatDate, icon, reportHref, safeAddress, siteArchitectureHref, table, urlDetailHref, urlDetailRoute } from './core.js';
+import { api, el, formatDate, icon, reportHref, safeAddress, scoringModelLabel, siteArchitectureHref, table, urlDetailHref, urlDetailRoute } from './core.js';
 import { createInventoryTable } from './inventory.js';
 
 const indexabilityNames = {
@@ -621,14 +621,12 @@ function byIdIn(host, id) {
 
 function reportOption(report) {
   const date = formatDate(report.startedAt);
-  const counts = [report.passedCount, report.warningCount, report.failedCount];
-  const unmeasured = counts.every((count) => count === 0);
-  const score = unmeasured ? 'Not measured'
-    : Number.isFinite(report.overallScore) ? `${quantity(report.overallScore)}/100` : '';
+  const score = Number.isFinite(report.overallScore) ? `${quantity(report.overallScore)}/100` : 'No score';
   return [
     report.startUrl ?? report.domain,
     date !== '—' ? date : '',
     score,
+    scoringModelLabel(report.scoringVersion ?? report.run?.scoringVersion),
   ].filter(Boolean).join(' · ');
 }
 
@@ -702,28 +700,24 @@ function crawlComparison(data, baselineId) {
         { size: removed.length })));
 }
 
-function auditSummary(previous, current, delta, coverage) {
+function auditSummary(previous, current, delta, coverage, scoringModelChanged) {
   const summary = (report, measured) => [
     el('a', { class: 'investigation-address', href: reportHref(report.auditId) }, report.startUrl ?? report.domain),
     el('span', { class: 'investigation-audit-metadata' }, formatDate(report.startedAt),
       report.pagesAudited != null ? ` · ${quantity(report.pagesAudited)} checked` : '',
-      measured ? ` · ${quantity(report.overallScore)}/100` : ' · Not measured'),
+      measured ? ` · ${quantity(report.overallScore)}/100` : ' · No score',
+      ' · ' + scoringModelLabel(report.scoringVersion ?? report.run?.scoringVersion)),
   ];
   const bothMeasured = coverage.previousScoreMeasured && coverage.currentScoreMeasured;
   return definitionList([
     ['Baseline audit', summary(previous, coverage.previousScoreMeasured)],
     ['Current audit', summary(current, coverage.currentScoreMeasured)],
-    ['Score difference', Number.isFinite(delta) ? signedChange(delta) : bothMeasured ? 'Not comparable' : 'Not measured'],
+    ['Score difference', Number.isFinite(delta) ? signedChange(delta)
+      : scoringModelChanged || bothMeasured ? 'Not comparable' : 'No score'],
   ], 'investigation-audit-strip');
 }
 
-function changeGroups(rows, previous, current, comparable) {
-  const groups = [
-    ['regressed', comparable ? 'Regressed rules' : 'Worse recorded outcomes'],
-    ['improved', comparable ? 'Improved rules' : 'Better recorded outcomes'],
-    ['added', 'Newly measured'],
-    ['removed', 'No longer measured'],
-  ];
+function changeGroups(rows, previous, current, groups) {
   const firstPopulated = groups.find(([key]) => items(rows?.[key]).length)?.[0];
   const evidenceLink = (audit, row, phase) => el('a', {
     href: `${reportHref(audit.auditId)}#finding-${encodeURIComponent(row.ruleId)}`,
@@ -754,14 +748,22 @@ function auditComparison(data) {
   const coverage = data.comparisonCoverage;
   const categoryScore = (score, state) => {
     if (Number.isFinite(score)) return quantity(score);
+    if (state === 'evidence-only') return 'Evidence only';
     return state === 'not-selected' ? 'Not selected' : 'Not measured';
   };
   const categoryRows = items(data.categoryDeltas).map((row) => [
     row.categoryName, categoryScore(row.previousScore, row.previousState),
     categoryScore(row.currentScore, row.currentState), signedChange(row.delta),
   ]);
+  const evidence = {
+    changed: [...items(data.evidenceChanges?.regressed), ...items(data.evidenceChanges?.improved)],
+    added: items(data.evidenceChanges?.added),
+    removed: items(data.evidenceChanges?.removed),
+  };
+  const comparable = coverage.comparable;
   let notice = '';
-  if (coverage.scopeDiffers) notice = 'Audit scope differs. Use matching scope and settings to verify changes.';
+  if (data.scoringModelChanged) notice = 'Scoring models differ. Each audit shows its recorded results.';
+  else if (coverage.scopeDiffers) notice = 'Audit scope differs. Use matching scope and settings to verify changes.';
   else if (!coverage.settingsRecorded) notice = 'At least one audit has no recorded settings. Rerun both with matching settings to compare scores.';
   else if (settings.some(({ material }) => material)) notice = 'Measurement settings differ. Use matching settings to verify changes.';
   else if (coverage.comparable && data.scoreDelta == null) {
@@ -773,10 +775,18 @@ function auditComparison(data) {
     notice && el('p', { class: 'investigation-notice' }, notice),
     data.engineChanged && el('p', { class: 'investigation-notice' },
       `Audit engine changed from ${previous.engineVersion} to ${current.engineVersion}.`),
-    auditSummary(previous, current, data.scoreDelta, coverage),
+    auditSummary(previous, current, data.scoreDelta, coverage, data.scoringModelChanged),
     profileDifferences(settings),
-    el('div', { class: 'investigation-findings' }, el('h3', {}, coverage.comparable ? 'Rule changes' : 'Rule result differences'),
-      changeGroups(data.rules, previous, current, coverage.comparable)),
+    el('div', { class: 'investigation-findings' }, el('h3', {}, comparable ? 'Rule changes' : 'Rule result differences'),
+      changeGroups(data.rules, previous, current, [
+        ['regressed', comparable ? 'Regressed rules' : 'Worse recorded outcomes'],
+        ['improved', comparable ? 'Improved rules' : 'Better recorded outcomes'],
+        ['added', 'Newly measured'], ['removed', 'No longer measured'],
+      ])),
+    Object.values(evidence).some((rows) => rows.length) && el('div', { class: 'investigation-findings' },
+      el('h3', {}, 'Advisory evidence changes'), changeGroups(evidence, previous, current, [
+        ['changed', 'Changed observations'], ['added', 'New observations'], ['removed', 'Observations no longer available'],
+      ])),
     el('div', { class: 'investigation-findings' }, el('h3', {}, 'Category scores'),
       table(['Category', 'Previous', 'Current', 'Difference'], categoryRows, { label: 'Category score changes' })));
 }

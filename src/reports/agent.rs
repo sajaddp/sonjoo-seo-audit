@@ -25,7 +25,23 @@ const RULE_COVERAGE: &[&str] = &[
     "notMeasuredResults",
 ];
 
-pub(crate) fn output_schema() -> Value {
+#[derive(Clone, Copy)]
+pub enum SummaryVersion {
+    V1 = 1,
+    V2 = 2,
+}
+
+impl SummaryVersion {
+    pub(crate) fn select(self, mut summary: Value) -> Value {
+        if let Self::V1 = self {
+            summary["schemaVersion"] = json!(self as u8);
+            summary.as_object_mut().unwrap().remove("scoringVersion");
+        }
+        summary
+    }
+}
+
+pub(crate) fn output_schema(version: SummaryVersion) -> Value {
     let properties = |names: &[&str]| {
         Value::Object(
             names
@@ -50,13 +66,13 @@ pub(crate) fn output_schema() -> Value {
     discovery["javascript"] = object(javascript);
     let mut pages = properties(PAGE_COVERAGE);
     pages["discovery"] = object(discovery);
-    json!({
+    let mut schema = json!({
         "type": "object",
         "additionalProperties": false,
         "required": ["schemaVersion","score","pages","completionState","coverage","ruleCoverage",
             "scoreCapped","gateExitCode","findings","omittedFindings"],
         "properties": {
-            "schemaVersion":{"enum":[1]},
+            "schemaVersion":{"enum":[version as u8]},
             "score":{"type":["number","null"]},
             "pages":{"type":["integer","null"],"minimum":0},
             "completionState":{"enum":["completed","completed-with-gaps",null]},
@@ -80,16 +96,32 @@ pub(crate) fn output_schema() -> Value {
             },
             "omittedFindings":{"type":"integer","minimum":0}
         }
-    })
+    });
+    if let SummaryVersion::V2 = version {
+        schema["required"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!("scoringVersion"));
+        schema["properties"]["scoringVersion"] = json!({"type":["integer","null"],"minimum":0});
+    }
+    schema
 }
 
 pub fn summarize(result: &Value, prepared_summary: Option<&Value>) -> Value {
+    summarize_version(result, prepared_summary, SummaryVersion::V1)
+}
+
+pub(crate) fn summarize_version(
+    result: &Value,
+    prepared_summary: Option<&Value>,
+    version: SummaryVersion,
+) -> Value {
     if let Some(summary) = prepared_summary.or_else(|| {
         result
             .get("reportSummary")
             .filter(|summary| summary["fixQueue"].is_array())
     }) {
-        return project(result, summary);
+        return version.select(project(result, summary));
     }
     let mut computed = summary::ReportSummary::default();
     for (index, category) in array(result, "categoryResults").iter().enumerate() {
@@ -100,7 +132,7 @@ pub fn summarize(result: &Value, prepared_summary: Option<&Value>) -> Value {
     let fixes = computed.finish(result, |index| {
         array(&result["categoryResults"][index], "results").len()
     });
-    project(result, &fixes)
+    version.select(project(result, &fixes))
 }
 
 fn number_fields(source: &Value, names: &[&str]) -> Value {
@@ -185,8 +217,9 @@ fn project(result: &Value, report_summary: &Value) -> Value {
         _ => None,
     };
     json!({
-        "schemaVersion": 1,
+        "schemaVersion": SummaryVersion::V2 as u8,
         "score": result["overallScore"].as_f64(),
+        "scoringVersion": super::scoring_version(result),
         "pages": result["crawledPages"].as_u64(),
         "completionState": completion,
         "coverage": coverage,
@@ -199,9 +232,13 @@ fn project(result: &Value, report_summary: &Value) -> Value {
 }
 
 pub fn read_summary(reader: impl Read) -> Result<Value> {
+    read_summary_version(reader, SummaryVersion::V1)
+}
+
+pub fn read_summary_version(reader: impl Read, version: SummaryVersion) -> Result<Value> {
     let (mut header, scan) = read_report(reader, ReadMode::Summary, &mut |_| Ok(()))?;
     scan.finish(&mut header, false);
-    Ok(project(&header, &header["reportSummary"]))
+    Ok(version.select(project(&header, &header["reportSummary"])))
 }
 
 pub struct EvidenceFilter<'a> {
@@ -446,8 +483,17 @@ impl<'de> Visitor<'de> for ReportReader<'_, '_> {
                         visit: self.visit,
                     })?);
                 }
-                "overallScore" | "crawledPages" | "completionState" | "coverage"
-                | "ruleCoverage" | "scoreCap" | "gate" | "run" | "reportSummary"
+                "overallScore"
+                | "crawledPages"
+                | "completionState"
+                | "coverage"
+                | "ruleCoverage"
+                | "scoreCap"
+                | "gate"
+                | "run"
+                | "reportSummary"
+                | "scoringVersion"
+                | "scoringRulesSelected"
                     if !matches!(self.mode, ReadMode::Evidence) =>
                 {
                     header[&key] = map.next_value()?;

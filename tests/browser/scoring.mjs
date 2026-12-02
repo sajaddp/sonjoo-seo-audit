@@ -1,0 +1,212 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { readFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
+import { chromium } from 'playwright';
+
+const {
+  BASE_URL: base, TARGET_URL: target, CHROMIUM_PATH: chromiumPath,
+  SCORING_TEST_DATABASE: database, SCORING_TEST_PYTHON: python = 'python3',
+} = process.env;
+assert(base && target && database, 'Start the dashboard and fixture with an isolated audit store');
+
+const targetUrl = new URL(target);
+targetUrl.hostname = 'localhost';
+targetUrl.searchParams.set('remove-title', '1');
+const legacyTarget = new URL(targetUrl);
+legacyTarget.search = '';
+const seed = fileURLToPath(new URL('./seed-scoring-history.py', import.meta.url));
+const legacyId = execFileSync(python, [seed, database, legacyTarget.href], { encoding: 'utf8' }).trim();
+const legacy = '/audits/' + legacyId;
+const labels = ['E-E-A-T Evidence', 'AI Search Evidence (GEO)'];
+const browser = await chromium.launch({ executablePath: chromiumPath, args: ['--no-sandbox'] });
+
+try {
+  const context = await browser.newContext({ viewport: { width: 1360, height: 900 }, acceptDownloads: true });
+  await context.addInitScript({ path: fileURLToPath(new URL('../../assets/browser/axe.min.js', import.meta.url)) });
+  const page = await context.newPage();
+  page.setDefaultTimeout(15000);
+  const errors = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  const main = page.locator('main');
+  const tabs = main.getByRole('navigation', { name: 'Report sections' });
+  const focus = main.getByRole('heading', { name: 'Focus areas', exact: true }).locator('..');
+  const exact = (locator, text) => locator.getByText(text, { exact: true });
+  const heading = (name) => main.getByRole('heading', { name, level: 1 });
+  const reportHeading = () => heading('Audit report').waitFor();
+
+  async function json(path) {
+    const response = await page.request.get(base + path);
+    assert(response.ok(), `${path}: ${response.status()} ${await response.text()}`);
+    return response.json();
+  }
+
+  async function audit(categories, includeRules) {
+    const query = new URLSearchParams({ url: targetUrl.href, mode: 'single', save: 'false' });
+    await page.goto(base + '/run?' + query);
+    await exact(main, 'Rule selection for this audit').click();
+    await exact(main, 'Select categories').click();
+    for (const name of categories) {
+      await main.getByRole('checkbox', { name, exact: true }).check();
+    }
+    if (includeRules) await main.getByLabel('Include rule patterns').fill(includeRules);
+    const sent = page.waitForResponse((response) =>
+      response.url() === base + '/api/runs' && response.request().method() === 'POST');
+    await main.getByRole('button', { name: 'Run audit', exact: true }).click();
+    const response = await sent;
+    assert.equal(response.status(), 202, 'The fixture audit started');
+    await page.waitForURL('**/runs/*', { timeout: 35000 });
+    await reportHeading();
+    return new URL(page.url()).pathname;
+  }
+
+  async function download(label) {
+    await exact(main, 'Export report').click();
+    const started = page.waitForEvent('download');
+    await main.getByRole('link', { name: label, exact: true }).click();
+    const file = await started;
+    assert.equal(await file.failure(), null);
+    return file.path();
+  }
+
+  await page.goto(base + legacy);
+  await reportHeading();
+  await exact(main, 'Scoring model v8').waitFor();
+  await exact(focus, '81/100 (legacy)').waitFor();
+  await exact(focus, '55/100 (legacy)').waitFor();
+  assert.equal((await json('/api' + legacy)).result.overallScore, 71);
+
+  const retained = await audit(labels);
+  await exact(main, 'Scoring model v9').waitFor();
+  await exact(main, 'No score').waitFor();
+  assert.equal(await main.getByRole('meter', { name: 'Audit score' }).count(), 0);
+  for (const label of labels) await exact(focus, label).waitFor();
+  assert.equal(await exact(focus, 'Evidence only').count(), 2);
+
+  await tabs.getByRole('link', { name: 'Findings', exact: true }).click();
+  assert.equal(await main.getByRole('combobox', { name: 'Status', exact: true }).inputValue(), 'all');
+  await tabs.getByRole('link', { name: 'Summary', exact: true }).click();
+  await main.getByRole('link', { name: 'Evidence only. Review E-E-A-T Evidence findings' }).click();
+  await page.waitForURL(/#finding-eeat-/);
+  const evidence = main.locator('.report-issue-details');
+  for (const id of ['eeat-ymyl-detection', 'eeat-trust-signals', 'geo-semantic-html', 'geo-pay-per-crawl', 'geo-llms-txt']) {
+    await page.goto(`${base}${retained}#finding-${id}`);
+    await main.locator(`#finding-${id}`).waitFor();
+    const inapplicable = ['eeat-trust-signals', 'geo-pay-per-crawl', 'geo-llms-txt'].includes(id);
+    await exact(evidence, inapplicable ? 'Does not apply to the page' : 'Advisory').first().waitFor();
+    assert.equal(await evidence.getByRole('heading', { name: 'Suggested fix' }).count(), 0);
+    assert.doesNotMatch(await evidence.innerText(), /AI systems struggle|estimated points/i);
+    if (id === 'geo-semantic-html') {
+      await exact(evidence, 'Technical evidence').click();
+      assert.match(await evidence.getByLabel('Technical evidence').innerText(), /"elementCounts"/);
+    }
+  }
+  await tabs.getByRole('link', { name: /^Fix queue/ }).click();
+  await main.getByRole('heading', { name: 'No prioritized fixes' }).waitFor();
+
+  const exported = JSON.parse(await readFile(await download('JSON'), 'utf8'));
+  const result = exported.result ?? exported;
+  assert.equal(result.overallScore, null);
+  assert.equal(result.run.scoringVersion, 9);
+  assert.equal(result.ruleCoverage.measuredResults, 0);
+  assert.equal(result.reportSummary.fixQueue.length, 0);
+  assert.deepEqual(result.categoryResults.map(({ categoryId }) => categoryId).sort(), ['eeat', 'geo']);
+  for (const category of result.categoryResults) {
+    assert.equal(category.score, null);
+    assert(category.results.every((row) => row.advisory && row.weight === 0));
+  }
+  for (const label of ['Offline HTML', 'Markdown', 'AI-readable text']) {
+    const text = await readFile(await download(label), 'utf8');
+    assert.match(text, /evidence only|evidence-only/i, label);
+    assert.doesNotMatch(text, /AI Search Readiness|citation probability/i, label);
+  }
+
+  await tabs.getByRole('link', { name: 'Summary', exact: true }).click();
+  await main.getByRole('button', { name: 'Save report', exact: true }).click();
+  await page.waitForURL('**/audits/*');
+  await reportHeading();
+  const saved = new URL(page.url()).pathname;
+  const savedResult = (await json('/api' + saved)).result;
+  assert.equal(savedResult.overallScore, null);
+  assert.deepEqual(savedResult.reportSummary.focusAreas, result.reportSummary.focusAreas);
+
+  await page.goto(base + saved + '#finding-geo-pay-per-crawl');
+  await main.locator('#finding-geo-pay-per-crawl').waitFor();
+  await evidence.getByRole('button', { name: 'Load page-level evidence' }).click();
+  await exact(evidence.getByRole('list', { name: 'Page evidence' }), 'Does not apply to the page').waitFor();
+
+  await page.goto(base + '/sites');
+  await heading('Sites').waitFor();
+  const site = main.getByRole('row').filter({ has: page.getByRole('link', { name: 'localhost', exact: true }) });
+  await site.getByRole('link', { name: 'Scoring model changed', exact: true }).click();
+  await exact(main, 'Scoring models differ. Each audit shows its recorded results.').waitFor();
+  await exact(main, 'Not comparable').waitFor();
+  const compare = await json('/api' + saved + '/compare');
+  assert.equal(compare.previous.auditId, legacyId);
+  assert.equal(compare.scoreDelta, null);
+  assert(compare.categoryDeltas.every(({ delta }) => delta === null));
+  const scores = main.getByRole('region', { name: 'Category score changes' });
+  await exact(scores, '81').waitFor();
+  assert.equal(await exact(scores, 'Evidence only').count(), 2);
+
+  await page.setViewportSize({ width: 320, height: 780 });
+  for (const path of [saved, saved + '#audit-comparison', '/history?domain=localhost', '/sites']) {
+    await page.goto(base + path);
+    await heading(path === '/sites' ? 'Sites' : path.startsWith('/history') ? 'Reports' : 'Audit report').waitFor();
+    if (path.includes('#audit-comparison')) await exact(main, 'Not comparable').waitFor();
+    if (path.startsWith('/history')) {
+      await exact(main, 'No recorded scores for the latest scoring model.').waitFor();
+      assert.equal(await main.getByRole('img', { name: /audit score over time/i }).count(), 0);
+      await exact(main, 'View 1 recorded score').click();
+      const historicalScores = main.getByRole('table', { name: 'Recorded scores' });
+      await exact(historicalScores, 'Scoring model v8').waitFor();
+      assert.match(await historicalScores.innerText(), /71\s*\/\s*100/);
+    }
+    if (path === '/sites' || path.startsWith('/history')) {
+      const table = main.getByRole('table', { name: path === '/sites' ? 'Site portfolio' : 'Saved audits', exact: true });
+      assert(await table.evaluate((element) => element.parentElement.scrollWidth <= element.parentElement.clientWidth),
+        `${path} table fits at 320px`);
+    }
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${path} fits at 320px`);
+    const violations = await page.evaluate(async () => {
+      const { violations } = await axe.run(document, { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'] } });
+      return violations.map(({ id, nodes }) => [id, nodes.map(({ target }) => target)]);
+    });
+    assert.deepEqual(violations, [], path);
+  }
+
+  await page.setViewportSize({ width: 1360, height: 900 });
+  const core = 'Page basics';
+  const mixed = await audit([core, ...labels]);
+  const mixedResult = (await json('/api' + mixed + '/result')).result;
+  assert(Number.isFinite(mixedResult.overallScore));
+  await main.getByRole('button', { name: 'Save report', exact: true }).click();
+  await page.waitForURL('**/audits/*');
+  await reportHeading();
+  const mixedSaved = new URL(page.url()).pathname;
+  const acrossModels = await json('/api' + mixedSaved + '/compare?' + new URLSearchParams({ against: legacyId }));
+  assert.equal(acrossModels.previous.overallScore, 71);
+  assert.equal(acrossModels.current.overallScore, mixedResult.overallScore);
+  assert.equal(acrossModels.scoringModelChanged, true);
+  assert.equal(acrossModels.scoreDelta, null);
+  assert(acrossModels.categoryDeltas.every(({ delta }) => delta === null));
+
+  const scored = await audit([core]);
+  const scoredResult = (await json('/api' + scored + '/result')).result;
+  assert(Number.isFinite(scoredResult.overallScore));
+  assert.equal(mixedResult.overallScore, scoredResult.overallScore);
+  assert.deepEqual(mixedResult.reportSummary.fixQueue, scoredResult.reportSummary.fixQueue);
+  assert.equal(await main.getByRole('meter', { name: 'Audit score' }).count(), 1);
+
+  const narrowAudit = await audit(labels, 'geo-semantic-html\ngeo-pay-per-crawl');
+  await page.goto(base + '/activity?run=' + narrowAudit.split('/').at(-1));
+  const recent = main.getByRole('region', { name: 'Recent rule results' });
+  await exact(recent, 'Advisory').waitFor();
+  await exact(recent, 'Not measured').waitFor();
+  assert.equal(await recent.getByText(/^(Passed|Failed|Warning)$/).count(), 0);
+  assert.deepEqual(errors, [], 'No dashboard errors during the scoring workflow');
+} finally {
+  await browser.close();
+}
+
+console.log('Scoring model, advisory evidence, exports, versioned history, and comparison checked.');

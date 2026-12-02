@@ -15,7 +15,7 @@ export const ruleCategories = [
   ['a11y', 'Accessibility'],
   ['content', 'Page content'],
   ['social', 'Social previews'],
-  ['eeat', 'E-E-A-T Signals'],
+  ['eeat', 'E-E-A-T Evidence'],
   ['url', 'URLs'],
   ['mobile', 'Mobile layout'],
   ['i18n', 'Language and locale'],
@@ -23,7 +23,7 @@ export const ruleCategories = [
   ['js', 'Rendered content'],
   ['redirect', 'Redirects'],
   ['htmlval', 'HTML structure'],
-  ['geo', 'AI Search Readiness (GEO)'],
+  ['geo', 'AI Search Evidence (GEO)'],
 ].map(([id, name]) => ({ id, name, slug: 'features/rules/' + id }));
 
 export const sidebar = [

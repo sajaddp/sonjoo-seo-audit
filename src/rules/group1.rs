@@ -95,7 +95,7 @@ fn split_link_header(value: &str, delimiter: char) -> impl Iterator<Item = &str>
     })
 }
 
-fn canonical_from_link_header(value: &str) -> Option<&str> {
+pub(crate) fn link_target_with_relation<'a>(value: &'a str, expected: &str) -> Option<&'a str> {
     split_link_header(value, ',').find_map(|link| {
         let (target, parameters) = link.trim().strip_prefix('<')?.split_once('>')?;
         let parameters = parameters.trim_start().strip_prefix(';')?;
@@ -104,23 +104,27 @@ fn canonical_from_link_header(value: &str) -> Option<&str> {
             .find(|(name, _)| name.trim().eq_ignore_ascii_case("rel"))?
             .1
             .trim();
-        let is_canonical = if let Some(quoted) = relation.strip_prefix('"') {
+        let matches_relation = if let Some(quoted) = relation.strip_prefix('"') {
             let quoted = quoted.strip_suffix('"')?;
             re(r"\\([ \t!-~])")
                 .replace_all(quoted, "$1")
                 .split_ascii_whitespace()
-                .any(|token| token.eq_ignore_ascii_case("canonical"))
+                .any(|token| token.eq_ignore_ascii_case(expected))
         } else {
             // Retain support for the legacy single-quoted token.
             relation
                 .strip_prefix('\'')
                 .and_then(|value| value.strip_suffix('\''))
                 .unwrap_or(relation)
-                .eq_ignore_ascii_case("canonical")
+                .eq_ignore_ascii_case(expected)
         };
         let target = target.trim();
-        (is_canonical && !target.is_empty()).then_some(target)
+        (matches_relation && !target.is_empty()).then_some(target)
     })
+}
+
+fn canonical_from_link_header(value: &str) -> Option<&str> {
+    link_target_with_relation(value, "canonical")
 }
 
 fn header_canonical(c: &Context) -> Option<&str> {

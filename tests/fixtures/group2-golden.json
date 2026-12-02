@@ -428,8 +428,8 @@
       "expected": {
         "ruleId": "eeat-about-page",
         "status": "pass",
-        "score": 100,
         "message": "About page link found in navigation",
+        "score": null,
         "details": {
           "hasAboutPage": true,
           "inNavigation": true,
@@ -440,7 +440,9 @@
               "location": "navigation"
             }
           ]
-        }
+        },
+        "advisory": true,
+        "weight": 0
       }
     },
     {
@@ -450,8 +452,8 @@
       "expected": {
         "ruleId": "eeat-contact-page",
         "status": "pass",
-        "score": 100,
-        "message": "Contact page found with 2 contact methods",
+        "message": "Contact page link detected",
+        "score": null,
         "details": {
           "hasContactPage": true,
           "contactMethods": [
@@ -465,7 +467,9 @@
               "location": "footer"
             }
           ]
-        }
+        },
+        "advisory": true,
+        "weight": 0
       }
     },
     {
@@ -475,8 +479,8 @@
       "expected": {
         "ruleId": "eeat-privacy-policy",
         "status": "pass",
-        "score": 100,
         "message": "Privacy policy link found in footer (1 link)",
+        "score": null,
         "details": {
           "hasPrivacyPolicy": true,
           "inFooter": true,
@@ -488,7 +492,9 @@
               "location": "footer"
             }
           ]
-        }
+        },
+        "advisory": true,
+        "weight": 0
       }
     },
     {
@@ -498,13 +504,14 @@
       "expected": {
         "ruleId": "eeat-terms-of-service",
         "status": "warn",
-        "score": 50,
-        "message": "No terms of service link found - recommended for this site type",
+        "message": "No terms of service link detected. Review which terms apply to this site.",
+        "score": null,
         "details": {
           "hasTermsOfService": false,
-          "siteType": "e-commerce",
-          "recommendation": "Add a link to your terms of service in the footer of every page"
-        }
+          "siteType": "e-commerce"
+        },
+        "advisory": true,
+        "weight": 0
       }
     },
     {
@@ -514,16 +521,18 @@
       "expected": {
         "ruleId": "eeat-author-byline",
         "status": "pass",
-        "message": "Author byline found (1 signal)",
-        "score": 100,
+        "message": "Author attribution detected (1 signal)",
+        "score": null,
         "details": {
           "signals": [
             "Byline element (.byline): \"Jane Smith\""
           ],
-          "impact": "A named author is one of the clearest E-E-A-T signals a page can give",
+          "manualReview": "Review whether readers can identify the author and find relevant background.",
           "pageUrl": "https://example.com/page",
           "pageType": "article"
-        }
+        },
+        "advisory": true,
+        "weight": 0
       }
     },
     {
@@ -533,10 +542,11 @@
       "expected": {
         "ruleId": "eeat-author-expertise",
         "status": "pass",
-        "score": 100,
-        "message": "Author expertise signals found (1 indicator)",
+        "message": "Author credential or role claims detected",
+        "score": null,
         "details": {
           "signals": [
+            "Author bio found (83 chars)",
             "Credentials found: PhD, board-certified, 15 years of experience..."
           ],
           "credentials": [
@@ -546,13 +556,15 @@
             "certified professional"
           ],
           "socialLinks": [],
-          "hasAuthorBio": false,
+          "hasAuthorBio": true,
           "hasAuthorLink": false,
-          "recommendation": "Consider adding more expertise indicators: credentials, detailed bio, social profiles",
+          "manualReview": "Verify any claimed qualifications and assess whether the author's experience is relevant to the subject.",
+          "credentialEvidence": "Dr. Jane Smith, PhD, is a board-certified professional with 15 years of experience.",
           "pageUrl": "https://example.com/page",
-          "pageType": "article",
-          "credentialEvidence": "Dr. Jane Smith, PhD, is a board-certified professional with 15 years of experience."
-        }
+          "pageType": "article"
+        },
+        "advisory": true,
+        "weight": 0
       }
     },
     {
@@ -562,8 +574,8 @@
       "expected": {
         "ruleId": "eeat-affiliate-disclosure",
         "status": "warn",
-        "score": 50,
-        "message": "1 affiliate link found without disclosure - FTC requires clear disclosure",
+        "message": "1 candidate affiliate link detected with no recognized disclosure",
+        "score": null,
         "details": {
           "hasAffiliateLinks": true,
           "affiliateLinkCount": 1,
@@ -575,7 +587,9 @@
             }
           ],
           "recommendation": "Add a clear affiliate disclosure near the top of content. Example: \"This post contains affiliate links. We may earn a commission at no extra cost to you.\""
-        }
+        },
+        "advisory": true,
+        "weight": 0
       }
     },
     {
@@ -585,15 +599,15 @@
       "expected": {
         "ruleId": "eeat-affiliate-disclosure",
         "status": "pass",
-        "score": 100,
-        "message": "Affiliate disclosure found",
+        "message": "Candidate affiliate disclosure found",
+        "score": null,
         "details": {
           "hasAffiliateLinks": true,
           "affiliateLinkCount": 1,
           "hasDisclosure": true,
-          "hasFtcMention": false,
+          "hasCompensationWording": false,
           "hasDisclosurePage": false,
-          "isProminentDisclosure": false,
+          "hasDisclosureInCandidateSection": false,
           "disclosures": [
             {
               "location": "body",
@@ -606,8 +620,10 @@
               "type": "url-param"
             }
           ],
-          "recommendation": "Consider making disclosure more prominent (near top of content)"
-        }
+          "recommendation": "Review whether visitors can see and understand the disclosure near the endorsement."
+        },
+        "advisory": true,
+        "weight": 0
       }
     },
     {
@@ -617,8 +633,8 @@
       "expected": {
         "ruleId": "eeat-editorial-policy",
         "status": "pass",
-        "score": 100,
         "message": "Editorial signals found (factCheck, process) but no dedicated policy page",
+        "score": null,
         "details": {
           "hasEditorialPolicy": false,
           "signals": [
@@ -626,7 +642,9 @@
             "process"
           ],
           "recommendation": "Consider creating a dedicated editorial policy page explaining your content standards"
-        }
+        },
+        "advisory": true,
+        "weight": 0
       }
     },
     {
@@ -635,14 +653,17 @@
       "url": "https://example.com/page",
       "expected": {
         "ruleId": "eeat-physical-address",
-        "status": "pass",
-        "score": 100,
-        "message": "No physical address found (may not be required for this site type)",
+        "status": "not-measured",
+        "message": "No address text or local-business schema detected",
+        "score": null,
         "details": {
           "hasAddress": false,
           "isBusinessSite": false,
-          "recommendation": "Consider adding a physical address if you operate a business to build trust"
-        }
+          "hasGoogleMaps": false
+        },
+        "weight": 0,
+        "reason": "not-applicable",
+        "advisory": true
       }
     },
     {
@@ -652,8 +673,8 @@
       "expected": {
         "ruleId": "eeat-physical-address",
         "status": "pass",
-        "score": 100,
-        "message": "Physical address found",
+        "message": "Address-like text detected",
+        "score": null,
         "details": {
           "hasAddress": true,
           "hasSchemaMarkup": false,
@@ -664,7 +685,9 @@
               "value": "123 Main Street, Springfield, IL 62701"
             }
           ]
-        }
+        },
+        "advisory": true,
+        "weight": 0
       }
     },
     {
@@ -674,8 +697,8 @@
       "expected": {
         "ruleId": "eeat-trust-signals",
         "status": "pass",
-        "score": 100,
-        "message": "Strong trust signals: 3 types of social proof found",
+        "message": "Candidate trust signals detected: reviews, media, payment",
+        "score": null,
         "details": {
           "signalCount": 3,
           "signalTypes": [
@@ -694,7 +717,9 @@
               "Text: \"Money-back guarantee\""
             ]
           }
-        }
+        },
+        "advisory": true,
+        "weight": 0
       }
     },
     {
@@ -704,14 +729,13 @@
       "expected": {
         "ruleId": "eeat-ymyl-detection",
         "status": "pass",
-        "score": 100,
-        "message": "YMYL content detected: Health & Medical (low confidence)",
+        "message": "Candidate YMYL topics from keyword matches: Health & Medical",
+        "score": null,
         "details": {
           "isYMYL": true,
           "categories": [
             "Health & Medical"
           ],
-          "confidence": "low",
           "categoryDetails": {
             "health": {
               "matches": 6,
@@ -734,8 +758,10 @@
               "threshold": 3
             }
           },
-          "recommendation": "YMYL content requires strong E-E-A-T signals: author credentials, citations, disclaimers"
-        }
+          "manualReview": "This English keyword screen suggests topics to review. Assess the page's purpose, claims, and potential for harm in context."
+        },
+        "advisory": true,
+        "weight": 0
       }
     },
     {
@@ -745,17 +771,23 @@
       "expected": {
         "ruleId": "eeat-disclaimers",
         "status": "warn",
-        "score": 50,
-        "message": "YMYL content (Health & Medical) without appropriate disclaimers",
+        "message": "No disclaimer wording detected for a candidate YMYL topic",
+        "score": null,
         "details": {
           "isYMYL": true,
           "ymylCategories": [
             "Health & Medical"
           ],
-          "confidence": "low",
           "disclaimers": [],
-          "recommendation": "Add medical disclaimer: \"This content is for informational purposes only and is not a substitute for professional medical advice\""
-        }
+          "hasDisclaimerSection": false,
+          "manualReview": "Review any disclosure needs in context. Detected wording alone cannot establish accuracy or compliance.",
+          "matchedTopics": [],
+          "unmatchedTopics": [
+            "Health & Medical"
+          ]
+        },
+        "advisory": true,
+        "weight": 0
       }
     },
     {
@@ -765,8 +797,8 @@
       "expected": {
         "ruleId": "eeat-disclaimers",
         "status": "pass",
-        "score": 100,
-        "message": "Appropriate disclaimers found for YMYL content (Health & Medical)",
+        "message": "Topic-specific disclaimer wording detected",
+        "score": null,
         "details": {
           "isYMYL": true,
           "ymylCategories": [
@@ -778,8 +810,15 @@
               "text": "Consult your doctor"
             }
           ],
-          "hasDisclaimerSection": true
-        }
+          "hasDisclaimerSection": true,
+          "manualReview": "Review any disclosure needs in context. Detected wording alone cannot establish accuracy or compliance.",
+          "matchedTopics": [
+            "Health & Medical"
+          ],
+          "unmatchedTopics": []
+        },
+        "advisory": true,
+        "weight": 0
       }
     },
     {
@@ -790,7 +829,7 @@
         "ruleId": "geo-schema-drift",
         "status": "fail",
         "message": "Primary entity name or headline is missing from visible content",
-        "score": 0,
+        "score": null,
         "details": {
           "jsonLdCount": 1,
           "primaryEntityType": "Article",
@@ -804,7 +843,9 @@
             }
           ],
           "recommendation": "Match the primary entity's name or headline to the visible page title."
-        }
+        },
+        "advisory": true,
+        "weight": 0
       }
     },
     {
@@ -814,14 +855,29 @@
       "expected": {
         "ruleId": "geo-noai-signals",
         "status": "pass",
-        "message": "AI opt-out declared: noai, noimageai",
-        "score": 100,
+        "message": "AI-use preference tokens detected: noai, noimageai",
+        "score": null,
         "details": {
           "directives": [
             "noai",
             "noimageai"
-          ]
-        }
+          ],
+          "declarations": [
+            {
+              "source": "meta",
+              "scope": "robots",
+              "directive": "noai"
+            },
+            {
+              "source": "meta",
+              "scope": "robots",
+              "directive": "noimageai"
+            }
+          ],
+          "note": "These are observed preference tokens. Their interpretation depends on the provider."
+        },
+        "advisory": true,
+        "weight": 0
       }
     },
     {
@@ -1024,21 +1080,36 @@
       "expected": {
         "ruleId": "geo-content-signals",
         "status": "warn",
-        "message": "Content-Signal problem: search=maybe; ai-train=yes while GPTBot is disallowed",
-        "score": 50,
+        "message": "Content-Signal declaration issue: search=maybe",
+        "score": null,
         "details": {
           "present": true,
           "signals": {
             "ai-train": "yes"
           },
+          "declarations": [
+            {
+              "line": 3,
+              "value": "ai-train=yes, search=maybe",
+              "signals": {
+                "ai-train": "yes"
+              },
+              "userAgents": [
+                "gptbot"
+              ]
+            }
+          ],
           "errors": [
             "search=maybe"
           ],
+          "unrecognizedKeys": [],
           "blockedTrainingBots": [
             "GPTBot"
           ],
-          "recommendation": "Use search, ai-input, and ai-train with yes or no. If training crawlers are disallowed, set ai-train=no."
-        }
+          "note": "Content-Signal expresses content-use preferences independently of crawl rules. Different user-agent groups may declare different values."
+        },
+        "advisory": true,
+        "weight": 0
       }
     }
   ]

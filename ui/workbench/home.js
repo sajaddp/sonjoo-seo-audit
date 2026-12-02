@@ -1,4 +1,4 @@
-import { api, domainTrendPath, el, emptyState, formatDate, icon, pageHeader, reportHref, table } from './core.js';
+import { api, domainTrendPath, el, emptyState, formatDate, icon, latestModelHistory, pageHeader, reportHref, scoringModelLabel, table } from './core.js';
 import { subscribeRun } from './live.js';
 
 const addAudit = () => el('a', { class: 'button primary', href: '/run' }, icon('plus', 17), 'New audit');
@@ -16,7 +16,9 @@ function renderTable(rows) {
         (validation || audit.source === 'schedule') && el('span', { class: 'overview-origin muted' }, validation ? 'Fix validation' : 'Scheduled crawl')),
       time,
       audit.pagesAudited,
-      el('strong', { class: 'overview-result' }, validation ? 'Scoped' : audit.overallScore == null ? '—' : `${audit.overallScore} / 100`),
+      el('div', {}, el('strong', { class: 'overview-result' }, validation ? 'Scoped'
+        : audit.overallScore == null ? 'No score' : `${audit.overallScore} / 100`),
+      !validation && el('small', { class: 'overview-origin muted' }, scoringModelLabel(audit.scoringVersion))),
     ];
   }), { label: 'Recent audit reports' });
 }
@@ -186,19 +188,23 @@ export function renderHome(main) {
         return;
       }
       const trend = el('div', { class: 'health-plot' });
+      const score = Number.isFinite(audit.overallScore)
+        ? el('p', { class: 'health-score' }, el('strong', {}, audit.overallScore), el('span', {}, ' / 100'))
+        : el('p', {}, 'No score');
       health.replaceChildren(el('div', { class: 'health-current' },
         el('h2', {}, 'Latest saved audit'),
         el('p', { class: 'health-domain' }, audit.startUrl || audit.domain),
-        el('p', { class: 'health-score' }, el('strong', {}, audit.overallScore ?? '—'), el('span', {}, ' / 100')),
+        score,
         el('p', { class: 'health-date' }, formatDate(audit.startedAt),
-          Number.isFinite(audit.pagesAudited) && ` · ${audit.pagesAudited} ${audit.pagesAudited === 1 ? 'page' : 'pages'}`),
+          Number.isFinite(audit.pagesAudited) && ` · ${audit.pagesAudited} ${audit.pagesAudited === 1 ? 'page' : 'pages'}`,
+          ' · ' + scoringModelLabel(audit.scoringVersion)),
         el('div', { class: 'row health-actions' },
           el('a', { class: 'button health-action', href: reportHref(audit.auditId) }, 'Open report', icon('arrow', 17)),
           (audit.failedCount > 0 || audit.warningCount > 0) && detailLink(reportHref(audit.auditId) + '#fix-queue', 'Review fixes'))), trend);
       try {
         const points = await api(domainTrendPath(audit.domain, 8));
         if (!trend.isConnected) return;
-        const measured = points.filter(({ score }) => Number.isFinite(score));
+        const measured = latestModelHistory(points).filter(({ score }) => Number.isFinite(score));
         if (measured.length) trend.replaceChildren(healthChart(measured));
         else trend.replaceChildren(el('p', {}, 'No score history is available.'));
       } catch {

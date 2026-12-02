@@ -1022,7 +1022,8 @@ impl GateFindings {
         };
         rule.first_message
             .get_or_insert_with(|| row["message"].clone());
-        let unmeasured = row["status"] == "not-measured" || row["weight"].as_f64() == Some(0.);
+        let unmeasured = row["status"] == "not-measured"
+            || (row["advisory"] != true && row["weight"].as_f64() == Some(0.));
         let reason = row.get("reason");
         rule.has_measured_or_reason |= !unmeasured || reason.is_some();
         if unmeasured
@@ -1085,9 +1086,11 @@ fn finish_result_gate(
     failed: Vec<Value>,
     unevaluated: Vec<Value>,
 ) -> Value {
-    let score = result["overallScore"].as_f64().unwrap_or(0.);
+    let score = result["overallScore"].as_f64();
     let fail_under =
         fail_under.unwrap_or_else(|| config["ci"]["fail_under"].as_f64().unwrap_or(70.));
+    let missing_required_score =
+        score.is_none() && result["run"]["scoringRulesSelected"] == true && fail_under > 0.;
     let min_coverage =
         min_coverage.unwrap_or_else(|| config["ci"]["min_coverage"].as_f64().unwrap_or(0.));
     let mut coverage_gate = None;
@@ -1102,7 +1105,8 @@ fn finish_result_gate(
     }
     let failed_custom:Vec<_>=result["extras"]["custom"]["searches"].as_array().into_iter().flatten().filter(|search|crate::custom::js_truthy(&search["failCi"])&&(search["failing"].as_u64().unwrap_or(0)>0||search["checked"].as_u64().unwrap_or(0)==0||search["stopped"].as_u64().unwrap_or(0)>0)).map(|search|json!({"name":search["name"],"failing":search["failing"],"checked":search["checked"],"stopped":search["stopped"]})).collect();
     let exit = usize::from(
-        score < fail_under
+        score.is_some_and(|score| score < fail_under)
+            || missing_required_score
             || !failed.is_empty()
             || !unevaluated.is_empty()
             || coverage_gate
@@ -1110,7 +1114,10 @@ fn finish_result_gate(
                 .is_some_and(|gate| gate["passed"] == false)
             || !failed_custom.is_empty(),
     );
-    let mut gate = json!({"failUnder":js_number(fail_under),"score":js_number(score),"failedCiRules":failed,"unevaluated":unevaluated,"exitCode":exit});
+    let mut gate = json!({"failUnder":js_number(fail_under),"score":score.map(js_number),"failedCiRules":failed,"unevaluated":unevaluated,"exitCode":exit});
+    if score.is_none() {
+        gate["scoreGateApplied"] = json!(false);
+    }
     if let Some(coverage) = coverage_gate {
         gate["coverage"] = coverage
     }
@@ -1161,12 +1168,111 @@ fn finish_result_gate(
                 gate["coverage"]["measured"], gate["coverage"]["attempted"]
             ));
         }
-        parts.push(if score < fail_under {
-            format!("score {score} is below fail-under {fail_under}")
-        } else {
-            format!("score {score} passed fail-under {fail_under}")
-        });
+        if let Some(score) = score {
+            parts.push(if score < fail_under {
+                format!("score {score} is below fail-under {fail_under}")
+            } else {
+                format!("score {score} passed fail-under {fail_under}")
+            });
+        } else if missing_required_score {
+            parts.push(format!(
+                "no selected scoring rule was measured, so fail-under {fail_under} could not be evaluated"
+            ));
+        }
         gate["reason"] = json!(parts.join("; "));
     }
     gate
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn evidence_only_audit_skips_score_gate_and_keeps_explicit_rule_gate() {
+        let config = json!({"rules":{"override":{"eeat-about-page":{"fail_ci":true}}}});
+        let result = |status| {
+            json!({"overallScore":null,"run":{"scoringRulesSelected":false},"categoryResults":[{"results":[
+                {"ruleId":"eeat-about-page","status":status,"score":null,"weight":0,
+                    "advisory":true,"message":"About link checked","details":{"pageUrl":"https://example.com/"}}
+            ]}]})
+        };
+        let gate = result_gate(&result("pass"), &config, Some(100.), None);
+        assert!(gate["score"].is_null());
+        assert_eq!(gate["scoreGateApplied"], false);
+        assert_eq!(gate["exitCode"], 0);
+        assert_eq!(gate["unevaluated"], json!([]));
+        let gate = result_gate(&result("fail"), &config, None, None);
+        assert_eq!(gate["exitCode"], 1);
+        assert_eq!(gate["failedCiRules"][0]["ruleId"], "eeat-about-page");
+        assert_eq!(gate["unevaluated"], json!([]));
+    }
+
+    #[test]
+    fn score_gate_requires_measurement_when_scoring_rules_are_selected() {
+        use crate::engine::{analyze_contexts_configured, AuditOptions, Collected};
+
+        let run = |rules: &[&str], categories: &[&str]| {
+            let mut config = default_config();
+            config["external_links"]["enabled"] = json!(false);
+            config["rules"]["enable"] = json!(rules);
+            let opts = AuditOptions {
+                url: "https://example.test/notes".into(),
+                categories: categories
+                    .iter()
+                    .map(|category| (*category).to_owned())
+                    .collect(),
+                ..Default::default()
+            };
+            let collected = Collected {
+                pages: vec![Context::from_html(
+                    &opts.url,
+                    "<main><p>Field notes</p></main>",
+                )],
+                attempted: 1,
+                ..Default::default()
+            };
+            let report =
+                analyze_contexts_configured(&opts, &config, collected, Arc::default(), |_| {})
+                    .unwrap();
+            (report, config)
+        };
+        for (rules, categories) in [
+            (&["cwv-lcp"][..], &["perf"][..]),
+            (&["cwv-lcp", "eeat-about-page"][..], &["perf", "eeat"][..]),
+        ] {
+            let (report, mut config) = run(rules, categories);
+            assert_eq!(report["run"]["scoringRulesSelected"], true);
+            assert_eq!(report["ruleCoverage"]["measuredResults"], 0);
+            assert!(report["overallScore"].is_null());
+
+            for (override_threshold, effective_threshold) in [(None, 70), (Some(90.), 90)] {
+                let gate = result_gate(&report, &config, override_threshold, None);
+                assert_eq!(gate["exitCode"], 1);
+                assert_eq!(gate["failUnder"], effective_threshold);
+                assert_eq!(gate["scoreGateApplied"], false);
+                assert!(gate["score"].is_null());
+                assert!(gate["reason"]
+                    .as_str()
+                    .unwrap()
+                    .contains("no selected scoring rule was measured"));
+            }
+            config["ci"]["fail_under"] = json!(85);
+            assert_eq!(result_gate(&report, &config, None, None)["exitCode"], 1);
+            assert_eq!(result_gate(&report, &config, Some(0.), None)["exitCode"], 0);
+        }
+
+        let (evidence, config) = run(&["cwv-lcp", "eeat-about-page"], &["eeat"]);
+        assert_eq!(evidence["run"]["scoringRulesSelected"], false);
+        assert_eq!(
+            result_gate(&evidence, &config, Some(90.), None)["exitCode"],
+            0
+        );
+
+        let (zero, config) = run(&["core-title-present"], &["core"]);
+        let gate = result_gate(&zero, &config, Some(90.), None);
+        assert_eq!(gate["score"], 0);
+        assert_eq!(gate["exitCode"], 1);
+        assert_eq!(gate["reason"], "score 0 is below fail-under 90");
+    }
 }

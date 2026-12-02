@@ -102,6 +102,14 @@ Copy the returned `runId` and call `audit_status`.
 
 Poll with a delay and a client-side timeout until `state` is `completed`, `failed`, or `cancelled`. Use `startedAt` and `finishedAt` to calculate elapsed time. For completed crawls, read `summary.coverage.measured` and `summary.coverage.attempted`, and check `summary.completionState` for partial runs. For failed runs, read `error`. If a completed run could not be saved, check `summary.saveError` and read the retained report using `runId`.
 
+For a compact structured result, request `"view": "summary"` on `audit_url`, `audit_status`, or `get_findings`. This view retains `summary.schemaVersion: 1`. Request `"view": "summary-v2"` for schema version 2, which adds `summary.scoringVersion`. For saved audits that lack a recorded scoring model, this field is `null`. Read `auditId` beside `summary` in compact run responses.
+
+```json
+{"runId": "<runId>", "view": "summary-v2"}
+```
+
+Check `scoringVersion` before comparing scores. Starting with scoring model 9, `eeat` and `geo` provide advisory evidence. A run that collects only this evidence returns a `null` score. Use `get_findings` or `get_rule_pages` to inspect recorded statuses and evidence by rule. [Interpret E-E-A-T and GEO evidence](../../features/ai-search-extraction/)
+
 ### Read the rule and its evidence
 
 Use `summary.auditId` as `id` for `get_findings`. Replace the placeholder with the ID from your run.

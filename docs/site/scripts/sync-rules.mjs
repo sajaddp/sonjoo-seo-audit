@@ -87,7 +87,9 @@ function rulesIn({ id, name }) {
 
   const paragraphs = [
     `Sonjoo groups ${entries.length} checks under **${name}** (\`${id}\`). Select this category with \`sonjoo audit <url> --categories ${id}\`, or pass the category ID in an [HTTP audit request](../../../api/reference/#start-request-options).`,
-    `This category has weight **${categoryWeights.get(id)}** in the overall audit score when it has scored results. Sonjoo normalizes category weights over the categories with scored results.`,
+    categoryWeights.get(id) === '0'
+      ? 'This category provides advisory evidence and has no score in scoring model 9.'
+      : `This category has weight **${categoryWeights.get(id)}** in the overall audit score when it has scored results. Sonjoo normalizes category weights over the categories with scored results.`,
     '[All audit categories](../) · [Rule settings and interpretation](../#use-a-rule-id)',
   ];
   for (const { id: ruleId, weight, flags } of entries) {

@@ -90,6 +90,16 @@ export function formatDate(value) {
   return value && Number.isFinite(Date.parse(value)) ? dateFormat.format(new Date(value)) : '—';
 }
 
+export function scoringModelLabel(version) {
+  return Number.isInteger(version) && version > 0 ? `Scoring model v${version}` : 'Scoring model unrecorded';
+}
+
+export function latestModelHistory(points) {
+  const version = points.at(-1)?.scoringVersion ?? null;
+  const boundary = points.findLastIndex((point) => (point.scoringVersion ?? null) !== version);
+  return points.slice(boundary + 1);
+}
+
 export function safeAddress(value) {
   try {
     const url = new URL(value);

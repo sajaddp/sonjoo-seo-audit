@@ -39,24 +39,31 @@ pub(crate) struct ExportIssue {
     /// Distinct recorded URLs before redaction. More than one result can describe one URL.
     pub affected_urls: usize,
     pub evidence_rows: usize,
+    advisory: bool,
     fallback_url: Option<String>,
     rows: NamedTempFile,
 }
 
 impl ExportIssue {
+    pub(crate) fn advisory(&self) -> bool {
+        self.advisory
+    }
+
     pub(crate) fn for_each_row(&self, mut visit: impl FnMut(&Value) -> Result<()>) -> Result<()> {
         let mut reader = BufReader::new(self.rows.reopen()?);
         let mut line = Vec::new();
         while reader.read_until(b'\n', &mut line)? > 0 {
             let mut row: Value = serde_json::from_slice(&line)?;
-            if let Some(url) = self
-                .fallback_url
-                .as_ref()
-                .filter(|_| row["pageUrl"].is_null())
-            {
-                row["pageUrl"] = json!(url);
+            if (row["advisory"] == true) == self.advisory {
+                if let Some(url) = self
+                    .fallback_url
+                    .as_ref()
+                    .filter(|_| row["pageUrl"].is_null())
+                {
+                    row["pageUrl"] = json!(url);
+                }
+                visit(&row)?;
             }
-            visit(&row)?;
             line.clear();
         }
         Ok(())
@@ -98,6 +105,8 @@ impl ExportReport {
                 "url",
                 "timestamp",
                 "overallScore",
+                "scoringVersion",
+                "scoringRulesSelected",
                 "crawledPages",
                 "completionState",
                 "coverage",
@@ -202,6 +211,10 @@ impl ExportReport {
                 "scoreCap",
             ],
         );
+        header["scoringVersion"] = json!(super::scoring_version(result));
+        if let Some(selected) = super::scoring_rules_selected(result) {
+            header["scoringRulesSelected"] = json!(selected);
+        }
         header["categoryResults"] = Value::Array(
             array(result, "categoryResults")
                 .iter()
@@ -418,6 +431,12 @@ fn single_page(result: &Value) -> Value {
 struct IssueRows<'a> {
     id: &'a str,
     rows: BufWriter<NamedTempFile>,
+    scored: EvidenceRows,
+    advisory: EvidenceRows,
+}
+
+#[derive(Default)]
+struct EvidenceRows {
     urls: HashSet<String>,
     row_count: usize,
     summary: Option<Value>,
@@ -431,12 +450,8 @@ impl<'a> IssueRows<'a> {
         Ok(Self {
             id,
             rows: BufWriter::new(NamedTempFile::new()?),
-            urls: HashSet::new(),
-            row_count: 0,
-            summary: None,
-            missing_urls: false,
-            has_samples: false,
-            redactions: Redactions::default(),
+            scored: EvidenceRows::default(),
+            advisory: EvidenceRows::default(),
         })
     }
 
@@ -456,53 +471,107 @@ impl<'a> IssueRows<'a> {
                 }
             });
         let outcome = status(row);
-        if self
+        let advisory = row["advisory"] == true;
+        let evidence = if advisory {
+            &mut self.advisory
+        } else {
+            &mut self.scored
+        };
+        if evidence
             .summary
             .as_ref()
             .is_none_or(|summary| severity(outcome) < severity(s(summary, "status")))
         {
-            self.summary = Some(json!({
+            evidence.summary = Some(json!({
                 "ruleId":self.id,"ruleName":rule_name,"status":outcome,
-                "evidence":row["message"],"recommendation":suggested_fix(row, self.id, rule_name),
+                "evidence":row["message"],"recommendation":finding_recommendation(row, self.id, rule_name, advisory),
                 "affectedUrls":row["affectedPages"],
             }));
         }
-        if !adverse(row, outcome) {
+        if !advisory && !adverse(row, outcome) {
             return Ok(());
         }
         let url = row["details"]["pageUrl"].as_str();
-        self.add_row(row, url, rule_name)?;
+        self.add_row(row, url, rule_name, advisory)?;
         if let Some(samples) = row["samplePages"].as_array() {
-            self.has_samples = true;
+            (if advisory {
+                &mut self.advisory
+            } else {
+                &mut self.scored
+            })
+            .has_samples = true;
             for sample in samples {
                 let sample_url = sample["pageUrl"].as_str();
-                let sample_outcome = status(sample);
+                let sample_advisory = sample["advisory"].as_bool().unwrap_or(advisory);
+                let sample_outcome = if sample_advisory {
+                    s(sample, "status")
+                } else {
+                    status(sample)
+                };
                 let repeated_example = sample_url == url
                     && sample_outcome == outcome
+                    && sample_advisory == advisory
+                    && (!advisory
+                        || sample["reason"].is_null()
+                        || sample["reason"] == row["reason"])
+                    && (!advisory || sample["score"].is_null() || sample["score"] == row["score"])
+                    && (!advisory
+                        || sample["weight"].is_null()
+                        || sample["weight"] == row["weight"])
                     && sample["message"] == row["message"]
                     && (sample["details"].is_null() || sample["details"] == row["details"]);
-                if sample_url.is_some() && adverse(sample, sample_outcome) && !repeated_example {
-                    self.add_row(sample, sample_url, rule_name)?;
+                if (sample_advisory || sample_url.is_some() && adverse(sample, sample_outcome))
+                    && !repeated_example
+                {
+                    (if sample_advisory {
+                        &mut self.advisory
+                    } else {
+                        &mut self.scored
+                    })
+                    .has_samples = true;
+                    self.add_row(sample, sample_url, rule_name, sample_advisory)?;
                 }
             }
         }
         Ok(())
     }
 
-    fn add_row(&mut self, row: &Value, url: Option<&str>, rule_name: &str) -> Result<()> {
+    fn add_row(
+        &mut self,
+        row: &Value,
+        url: Option<&str>,
+        rule_name: &str,
+        advisory: bool,
+    ) -> Result<()> {
+        let evidence = if advisory {
+            &mut self.advisory
+        } else {
+            &mut self.scored
+        };
         let url = url.filter(|url| !url.is_empty());
         if let Some(url) = url {
-            self.urls.insert(url.to_owned());
+            evidence.urls.insert(url.to_owned());
         } else {
-            self.missing_urls = true;
+            evidence.missing_urls = true;
         }
-        let projected = self.redactions.value(&json!({
-            "pageUrl":url,"status":status(row),"score":row["score"],"message":row["message"],
-            "details":row["details"],"recommendation":suggested_fix(row, self.id, rule_name),
-        }));
+        let outcome = if advisory {
+            s(row, "status")
+        } else {
+            status(row)
+        };
+        let mut projected = json!({
+            "pageUrl":url,"status":outcome,"score":row["score"],"message":row["message"],
+            "details":row["details"],"recommendation":finding_recommendation(row, self.id, rule_name, advisory),
+        });
+        if advisory {
+            projected["advisory"] = json!(true);
+            projected["reason"] = row["reason"].clone();
+            projected["weight"] = row["weight"].clone();
+        }
+        let projected = evidence.redactions.value(&projected);
         serde_json::to_writer(&mut self.rows, &projected)?;
         self.rows.write_all(b"\n")?;
-        self.row_count += 1;
+        evidence.row_count += 1;
         Ok(())
     }
 
@@ -515,21 +584,29 @@ impl<'a> IssueRows<'a> {
         let stored_fix = array(&result["reportSummary"], "fixQueue")
             .iter()
             .find(|fix| fix["ruleId"] == self.id);
-        let observation = self.summary.take();
+        // A recorded scored issue takes precedence for a rule with mixed historical rows.
+        let advisory =
+            stored_fix.is_none() && self.scored.row_count == 0 && self.advisory.summary.is_some();
+        let evidence = if advisory {
+            &mut self.advisory
+        } else {
+            &mut self.scored
+        };
+        let observation = evidence.summary.take();
         let summary_only = observation.is_none();
         let Some(mut summary) = stored_fix.cloned().or_else(|| observation.clone()) else {
             return Ok(None);
         };
-        let historical = result["coverage"]["detail"] == "aggregated" || self.has_samples;
+        let historical = result["coverage"]["detail"] == "aggregated" || evidence.has_samples;
         let exact_single =
             mode == Some("single") || (mode.is_none() && result["crawledPages"] == 1);
-        let fallback_url = if self.missing_urls && exact_single && !historical {
+        let fallback_url = if evidence.missing_urls && exact_single && !historical {
             result["url"].as_str().filter(|url| !url.is_empty())
         } else {
             None
         };
         if let Some(url) = fallback_url {
-            self.urls.insert(url.to_owned());
+            evidence.urls.insert(url.to_owned());
         }
         let legacy_affected = observation
             .as_ref()
@@ -537,27 +614,41 @@ impl<'a> IssueRows<'a> {
         if let Some(count) = legacy_affected.filter(|_| historical) {
             summary["affectedUrls"] = json!(count);
         } else if !historical && !summary_only || summary["affectedUrls"].is_null() {
-            summary["affectedUrls"] = json!(self.urls.len());
+            summary["affectedUrls"] = json!(evidence.urls.len());
         }
-        let coverage = if historical || summary_only || self.missing_urls && fallback_url.is_none()
-        {
-            if self.urls.is_empty() {
-                "unavailable"
+        let coverage =
+            if historical || summary_only || evidence.missing_urls && fallback_url.is_none() {
+                if evidence.urls.is_empty() && (!advisory || evidence.row_count == 0) {
+                    "unavailable"
+                } else {
+                    "samples"
+                }
             } else {
-                "samples"
-            }
-        } else {
-            "per-page"
-        };
-        redactions.count += self.redactions.count;
+                "per-page"
+            };
+        redactions.count += evidence.redactions.count;
         Ok(Some(ExportIssue {
             summary: redactions.value(&summary),
             coverage,
-            affected_urls: self.urls.len(),
-            evidence_rows: self.row_count,
+            affected_urls: evidence.urls.len(),
+            evidence_rows: evidence.row_count,
+            advisory,
             fallback_url: fallback_url.map(|url| redactions.text(url)),
             rows: self.rows.into_inner()?,
         }))
+    }
+}
+
+fn finding_recommendation(row: &Value, rule: &str, name: &str, advisory: bool) -> String {
+    if advisory {
+        ["recommendation", "suggestion"]
+            .into_iter()
+            .map(|field| s(&row["details"], field))
+            .find(|guidance| !guidance.trim().is_empty())
+            .unwrap_or_default()
+            .to_owned()
+    } else {
+        suggested_fix(row, rule, name)
     }
 }
 
@@ -921,5 +1012,121 @@ mod tests {
         let no_issues = export("core-description-present").issue.unwrap();
         assert_eq!(no_issues.evidence_rows, 0);
         assert_eq!(no_issues.summary["status"], "pass");
+    }
+
+    pub(super) const ADVISORY_RULE: &str = "geo-llms-txt";
+
+    pub(super) fn advisory_fixture() -> Value {
+        json!({
+            "url":"https://example.test/","run":{"crawl":true,"scoringVersion":9},
+            "coverage":{"detail":"per-page"},"overallScore":null,"crawledPages":3,
+            "categoryResults":[{"categoryId":"geo","score":null,"results":[
+                {"ruleId":ADVISORY_RULE,"status":"pass","advisory":true,"weight":0,
+                    "message":"Markdown H1 detected","details":{"pageUrl":"https://example.test/first"}},
+                {"ruleId":ADVISORY_RULE,"status":"warn","advisory":true,"weight":0,
+                    "message":"Reference returned an HTML fallback",
+                    "details":{"pageUrl":"https://example.test/second","suggestion":"Review the referenced URL."}},
+                {"ruleId":ADVISORY_RULE,"status":"not-measured","advisory":true,"weight":0,
+                    "message":"No file observed","reason":"not-applicable",
+                    "details":{"pageUrl":"https://example.test/third","state":"html-fallback"}},
+                {"ruleId":ADVISORY_RULE,"status":"fail","advisory":true,"weight":0,
+                    "message":"Another observation for the same URL",
+                    "details":{"pageUrl":"https://example.test/second","authorization":"private-fixture-value","note":"<details>"}}
+            ]}]
+        })
+    }
+
+    #[test]
+    fn professional_headers_retain_unavailable_scored_scope() {
+        let mut result = advisory_fixture();
+        result["run"]["scoringRulesSelected"] = json!(true);
+        result["categoryResults"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"categoryId":"core","score":null,"results":[]}));
+        let mut replayed = result.clone();
+        replayed["scoringRulesSelected"] = replayed["run"]
+            .as_object_mut()
+            .unwrap()
+            .remove("scoringRulesSelected")
+            .unwrap();
+        for result in [&result, &replayed] {
+            let bytes = serde_json::to_vec(result).unwrap();
+            for export in [
+                ExportReport::read(bytes.as_slice(), None, ExportInventory::Omit),
+                ExportReport::from_value(result, None, ExportInventory::Omit),
+            ] {
+                let header = export.unwrap().header;
+                assert_eq!(header["scoringRulesSelected"], true);
+                assert_eq!(super::super::score_label(&header), "Unavailable");
+            }
+        }
+    }
+
+    #[test]
+    fn advisory_exports_keep_all_recorded_outcomes_with_reasons_and_guidance() {
+        let result = advisory_fixture();
+        let bytes = serde_json::to_vec(&result).unwrap();
+        for export in [
+            ExportReport::read(bytes.as_slice(), Some(ADVISORY_RULE), ExportInventory::Omit),
+            ExportReport::from_value(&result, Some(ADVISORY_RULE), ExportInventory::Omit),
+        ] {
+            let issue = export.unwrap().issue.unwrap();
+            assert!(issue.advisory());
+            assert_eq!(issue.summary["recommendation"], "");
+            assert_eq!(issue.affected_urls, 3);
+            assert_eq!(issue.evidence_rows, 4);
+            assert_eq!(issue.coverage, "per-page");
+            let mut rows = Vec::new();
+            issue
+                .for_each_row(|row| {
+                    rows.push(row.clone());
+                    Ok(())
+                })
+                .unwrap();
+            assert_eq!(
+                rows.iter().map(|row| s(row, "status")).collect::<Vec<_>>(),
+                ["pass", "warn", "not-measured", "fail"]
+            );
+            assert!(rows.iter().all(|row| row["advisory"] == true
+                && row["score"].is_null()
+                && row["weight"] == 0));
+            assert_eq!(rows[0]["recommendation"], "");
+            assert_eq!(rows[1]["recommendation"], "Review the referenced URL.");
+            assert_eq!(rows[2]["reason"], "not-applicable");
+            assert_eq!(rows[2]["details"]["state"], "html-fallback");
+            assert_eq!(rows[3]["details"]["authorization"], "[redacted]");
+            assert_eq!(rows[1]["pageUrl"], rows[3]["pageUrl"]);
+        }
+    }
+
+    #[test]
+    fn legacy_advisory_samples_keep_positive_and_unmeasured_evidence() {
+        let report = json!({"url":"https://example.test/","crawledPages":10,
+        "categoryResults":[{"categoryId":"geo","results":[
+            {"ruleId":ADVISORY_RULE,"status":"warn","advisory":true,
+                "message":"Broken reference","details":{"pageUrl":"https://example.test/first"},
+                "samplePages":[
+                    {"pageUrl":"https://example.test/first","status":"warn","message":"Broken reference"},
+                    {"pageUrl":"https://example.test/second","status":"pass","weight":0,"message":"File observed"},
+                    {"pageUrl":"https://example.test/third","status":"not-measured","reason":"not-applicable"},
+                ]}
+        ]}]});
+        let issue = ExportReport::from_value(&report, Some(ADVISORY_RULE), ExportInventory::Omit)
+            .unwrap()
+            .issue
+            .unwrap();
+        assert!(issue.advisory());
+        assert_eq!(issue.coverage, "samples");
+        assert_eq!(issue.evidence_rows, 3);
+        let mut statuses = Vec::new();
+        issue
+            .for_each_row(|row| {
+                assert_eq!(row["advisory"], true);
+                statuses.push(s(row, "status").to_owned());
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(statuses, ["warn", "pass", "not-measured"]);
     }
 }

@@ -730,7 +730,10 @@ fn assert_case(scenario: &Scenario<'_>, output: &Output) -> Value {
             Status::Fail => Some(0),
             Status::NotMeasured => None,
         };
-        if let Some(score) = score {
+        if matches!(scenario.category, "eeat" | "geo") {
+            compare_at("result", &actual, "/weight", json!(0), &mut diagnostics);
+            compare_at("result", &actual, "/score", Value::Null, &mut diagnostics);
+        } else if let Some(score) = score {
             compare_at("result", &actual, "/score", json!(score), &mut diagnostics);
             if !actual["weight"].as_f64().is_some_and(|weight| weight > 0.) {
                 diagnostics.push(format!(
