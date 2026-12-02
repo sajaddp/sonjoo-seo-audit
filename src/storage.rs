@@ -51,6 +51,11 @@ pub struct Store {
     pub path: PathBuf,
 }
 
+enum AuditPayload<'a> {
+    Text(&'a str),
+    Gzip(rusqlite::blob::Blob<'a>),
+}
+
 pub(crate) struct ValidationRecord {
     pub number: i64,
     pub exact: bool,
@@ -155,11 +160,11 @@ impl Store {
         Ok(())
     }
     pub fn raw(&self, id: &str) -> Result<Value> {
-        self.with_audit_payload(id, |raw, compressed| match compressed {
-            Some(compressed) => Ok(serde_json::from_reader(BufReader::new(GzDecoder::new(
-                compressed,
-            )))?),
-            None => Ok(serde_json::from_str(raw)?),
+        self.with_audit_payload(id, |payload| match payload {
+            AuditPayload::Text(text) => Ok(serde_json::from_str(text)?),
+            AuditPayload::Gzip(blob) => Ok(serde_json::from_reader(BufReader::new(
+                GzDecoder::new(blob),
+            ))?),
         })
     }
 
@@ -378,37 +383,17 @@ impl Store {
         id: &str,
         read: impl FnOnce(&mut dyn std::io::Read) -> Result<T>,
     ) -> Result<T> {
-        self.with_audit_payload(id, |raw, compressed| match compressed {
-            Some(compressed) => read(&mut BufReader::new(GzDecoder::new(compressed))),
-            None => read(&mut raw.as_bytes()),
+        self.with_audit_payload(id, |payload| match payload {
+            AuditPayload::Text(text) => read(&mut text.as_bytes()),
+            AuditPayload::Gzip(blob) => read(&mut BufReader::new(GzDecoder::new(blob))),
         })
     }
 
     fn with_audit_payload<T>(
         &self,
         id: &str,
-        read: impl FnOnce(&str, Option<&[u8]>) -> Result<T>,
+        read: impl FnOnce(AuditPayload<'_>) -> Result<T>,
     ) -> Result<T> {
-        let connection = self.connection()?;
-        let mut statement = connection.prepare(
-            "SELECT n.result, p.result FROM native_audits n
-             LEFT JOIN native_audit_payloads p USING(audit_id) WHERE n.audit_id=?1",
-        )?;
-        let mut rows = statement.query([id])?;
-        let row = rows.next()?.ok_or(rusqlite::Error::QueryReturnedNoRows)?;
-        read(
-            row.get_ref(0)?.as_str()?,
-            row.get_ref(1)?.as_blob_or_null()?,
-        )
-    }
-
-    /// Project a saved report without copying the compressed payload or materializing its rules.
-    pub(crate) fn professional_report(
-        &self,
-        id: &str,
-        rule: Option<&str>,
-        inventory: ExportInventory<'_>,
-    ) -> Result<ExportReport> {
         let connection = self.connection()?;
         let mut statement = connection.prepare(
             "SELECT p.rowid, CASE WHEN p.rowid IS NULL THEN n.result END FROM native_audits n
@@ -419,10 +404,20 @@ impl Store {
         if let Some(payload) = row.get::<_, Option<i64>>(0)? {
             let blob =
                 connection.blob_open(MAIN_DB, "native_audit_payloads", "result", payload, true)?;
-            ExportReport::read(BufReader::new(GzDecoder::new(blob)), rule, inventory)
+            read(AuditPayload::Gzip(blob))
         } else {
-            ExportReport::read(row.get_ref(1)?.as_str()?.as_bytes(), rule, inventory)
+            read(AuditPayload::Text(row.get_ref(1)?.as_str()?))
         }
+    }
+
+    /// Project a saved report without copying the compressed payload or materializing its rules.
+    pub(crate) fn professional_report(
+        &self,
+        id: &str,
+        rule: Option<&str>,
+        inventory: ExportInventory<'_>,
+    ) -> Result<ExportReport> {
+        self.read_agent_report(id, |reader| ExportReport::read(reader, rule, inventory))
     }
 
     pub(crate) fn indexed_rule_pages(
@@ -717,50 +712,12 @@ impl Store {
     /// Callers can use `report` if an archive requires the materialized renderer.
     pub fn spool_json_report(&self, id: &str) -> Option<(File, u64)> {
         let spool = || -> Result<Option<(File, u64)>> {
-            let connection = self.connection()?;
-            let mut query = connection.prepare(
-                "SELECT p.rowid FROM native_audits n JOIN native_audit_payloads p USING(audit_id)
-                 WHERE n.audit_id=?1",
-            )?;
-            let mut rows = query.query([id])?;
-            let Some(payload) = rows.next()? else {
-                return Ok(None);
-            };
-            let blob = connection.blob_open(
-                MAIN_DB,
-                "native_audit_payloads",
-                "result",
-                payload.get(0)?,
-                true,
-            )?;
-            let mut meta = audit_history_row(&connection, id)?;
             let mut file = tempfile::tempfile()?;
             {
                 let mut writer = BufWriter::with_capacity(64 * 1024, &mut file);
-                crate::reports::download::write(
-                    BufReader::with_capacity(64 * 1024, GzDecoder::new(blob)),
-                    &mut writer,
-                    |header, count, selected| {
-                        meta["totalRules"] = json!(count);
-                        meta["run"] = header["run"].clone();
-                        let scoring_version = header["run"]["scoringVersion"].as_u64().unwrap_or(0);
-                        let metadata = registry();
-                        let rule_metadata = selected_rule_metadata(
-                            metadata
-                                .iter()
-                                .map(|rule| (rule["id"].as_str().unwrap(), rule)),
-                            |id| selected.contains(id),
-                        );
-                        Map::from_iter([
-                            ("audit".into(), meta),
-                            ("ruleMetadata".into(), Value::Object(rule_metadata)),
-                            (
-                                "categoryWeights".into(),
-                                json!(category_weights(scoring_version)),
-                            ),
-                        ])
-                    },
-                )?;
+                if !self.write_streamed_json_report(id, &mut writer)? {
+                    return Ok(None);
+                }
                 writer.flush()?;
             }
             let length = file.stream_position()?;
@@ -769,6 +726,79 @@ impl Store {
         };
         spool().ok().flatten()
     }
+
+    /// Prepare a saved JSON download as gzip, using only compressed scratch data.
+    pub fn spool_gzip_json_report(&self, id: &str, newline: bool) -> Result<(File, u64)> {
+        let mut file = tempfile::tempfile()?;
+        let streamed = crate::reports::write_gzip_json(&mut file, |writer| {
+            let streamed = self.write_streamed_json_report(id, &mut *writer)?;
+            if streamed && newline {
+                writeln!(writer)?;
+            }
+            Ok(streamed)
+        })?;
+        if !streamed {
+            file.set_len(0)?;
+            file.rewind()?;
+            let mut report = self.report(id)?;
+            crate::reports::write_gzip_json(&mut file, |writer| {
+                crate::reports::write_audit_json(&mut report, &mut *writer)?;
+                if newline {
+                    writeln!(writer)?;
+                }
+                Ok(())
+            })?;
+        }
+        let length = file.stream_position()?;
+        file.rewind()?;
+        Ok((file, length))
+    }
+
+    /// Return false for a text archive or a layout requiring the materialized renderer.
+    fn write_streamed_json_report(&self, id: &str, writer: impl Write) -> Result<bool> {
+        let connection = self.connection()?;
+        let mut query = connection.prepare(
+            "SELECT p.rowid FROM native_audits n JOIN native_audit_payloads p USING(audit_id)
+             WHERE n.audit_id=?1",
+        )?;
+        let mut rows = query.query([id])?;
+        let Some(payload) = rows.next()? else {
+            return Ok(false);
+        };
+        let blob = connection.blob_open(
+            MAIN_DB,
+            "native_audit_payloads",
+            "result",
+            payload.get(0)?,
+            true,
+        )?;
+        let mut meta = audit_history_row(&connection, id)?;
+        crate::reports::download::write(
+            BufReader::with_capacity(64 * 1024, GzDecoder::new(blob)),
+            writer,
+            |header, count, selected| {
+                meta["totalRules"] = json!(count);
+                meta["run"] = header["run"].clone();
+                let scoring_version = header["run"]["scoringVersion"].as_u64().unwrap_or(0);
+                let metadata = registry();
+                let rule_metadata = selected_rule_metadata(
+                    metadata
+                        .iter()
+                        .map(|rule| (rule["id"].as_str().unwrap(), rule)),
+                    |id| selected.contains(id),
+                );
+                Map::from_iter([
+                    ("audit".into(), meta),
+                    ("ruleMetadata".into(), Value::Object(rule_metadata)),
+                    (
+                        "categoryWeights".into(),
+                        json!(category_weights(scoring_version)),
+                    ),
+                ])
+            },
+        )
+    }
+
     fn audit_detail(&self, id: &str, aggregate: bool) -> Result<Value> {
         let raw = self.raw(id)?;
         let mut meta = audit_history_row(&self.connection()?, id)?;
@@ -2492,6 +2522,41 @@ mod tests {
         assert!(store.list(None, 100, 0).unwrap().is_empty());
         assert!(store.raw(&audit).is_err());
         let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn gzip_exports_reconstruct_text_streamed_and_legacy_reports() {
+        use std::io::Read;
+
+        let directory = tempfile::tempdir().unwrap();
+        let store = Store::at(directory.path().join("audits.db")).unwrap();
+        for (pages, late_url) in [
+            (1, false),
+            (LARGE_CRAWL_PAGES + 1, false),
+            (LARGE_CRAWL_PAGES + 1, true),
+        ] {
+            let mut result = audit_for(vec![result_for("fail", "Missing", "https://example.com/")]);
+            result["crawledPages"] = json!(pages);
+            if late_url {
+                let url = result.as_object_mut().unwrap().shift_remove("url").unwrap();
+                result["url"] = url;
+            }
+            let id = store.save(&result, "cli").unwrap();
+            let mut expected = Vec::new();
+            crate::reports::write_audit_json(&mut store.report(&id).unwrap(), &mut expected)
+                .unwrap();
+            for newline in [false, true] {
+                let (file, length) = store.spool_gzip_json_report(&id, newline).unwrap();
+                assert_eq!(length, file.metadata().unwrap().len());
+                let mut decoded = Vec::new();
+                GzDecoder::new(file).read_to_end(&mut decoded).unwrap();
+                assert_eq!(decoded.ends_with(b"\n"), newline);
+                assert_eq!(
+                    serde_json::from_slice::<Value>(&decoded).unwrap(),
+                    serde_json::from_slice::<Value>(&expected).unwrap(),
+                );
+            }
+        }
     }
 
     #[test]

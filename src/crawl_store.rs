@@ -9,6 +9,7 @@ use serde_json::{json, Value};
 use std::{
     borrow::Cow,
     collections::HashMap,
+    io::{BufWriter, Write},
     path::{Path, PathBuf},
 };
 #[path = "crawl_journal.rs"]
@@ -41,7 +42,7 @@ pub fn save_with_config(
     output: Option<&Path>,
 ) -> Result<(String, PathBuf)> {
     let id = storage::id();
-    let path = write_snapshot(&id, opts, collected, config, output)?;
+    let path = write_snapshot(&id, opts, collected, config, output, None)?;
     Ok((id, path))
 }
 
@@ -52,7 +53,7 @@ pub fn save_journal_snapshot(
     config: &Value,
     output: Option<&Path>,
 ) -> Result<PathBuf> {
-    write_snapshot(journal.id(), opts, collected, config, output)
+    write_snapshot(journal.id(), opts, collected, config, output, Some(journal))
 }
 
 fn write_snapshot(
@@ -61,6 +62,7 @@ fn write_snapshot(
     collected: &Collected,
     config: &Value,
     output: Option<&Path>,
+    journal: Option<&CrawlJournal>,
 ) -> Result<PathBuf> {
     let base = match output {
         Some(path) => path.to_path_buf(),
@@ -97,21 +99,20 @@ fn write_snapshot(
         json!({"id":id,"url":opts.url,"project":project,"timestamp":engine::now(),"config":config,"pages":pages,"stats":{"totalPages":collected.pages.len(),"duration":collected.pages.iter().map(|p|p.response_time_ms).sum::<f64>(),"errorCount":collected.failures},"nativeOptions":opts,"attempted":collected.attempted,"failed":collected.failures,"crawlReport":collected.crawl_report})
     };
     let path = dir.join(format!("{id}.json"));
-    let temporary = dir.join(format!(".{id}-{}.tmp", storage::id()));
+    let mut temporary = match journal {
+        Some(journal) => journal.stage_snapshot(&dir)?,
+        None => tempfile::NamedTempFile::new_in(&dir)?,
+    };
     {
-        use std::io::Write;
-        let mut opts = std::fs::OpenOptions::new();
-        opts.write(true).create_new(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            opts.mode(0o600);
-        }
-        let mut f = opts.open(&temporary)?;
-        f.write_all(&serde_json::to_vec_pretty(&value)?)?;
-        f.sync_all()?;
+        let mut writer = BufWriter::with_capacity(64 * 1024, temporary.as_file_mut());
+        serde_json::to_writer_pretty(&mut writer, &value)?;
+        writer.flush()?;
     }
-    std::fs::rename(temporary, &path)?;
+    temporary.as_file().sync_all()?;
+    temporary.persist(&path).map_err(|error| error.error)?;
+    // Sync the directory entry after the atomic rename.
+    #[cfg(unix)]
+    std::fs::File::open(&dir)?.sync_all()?;
     Ok(path)
 }
 pub fn find_snapshot(id: Option<&str>) -> Result<PathBuf> {
@@ -296,5 +297,30 @@ mod tests {
         assert_eq!(pages.pages[0].status, 201);
         assert_eq!(pages.pages[0].response_time_ms, 12.);
         assert!(pages.pages[0].now.is_some());
+    }
+
+    #[test]
+    fn failed_snapshot_publish_removes_staging_file() {
+        let directory = tempfile::tempdir().unwrap();
+        let source = json!({"url":"https://example.com/","pages":[]});
+        let (options, collected) = load_value(&source).unwrap();
+        let id = "2026-01-02-abc123";
+        let crawl_directory = directory.path().join(".sonjoo/crawls");
+        let destination = crawl_directory.join(format!("{id}.json"));
+        std::fs::create_dir_all(&destination).unwrap();
+        assert!(write_snapshot(
+            id,
+            &options,
+            &collected,
+            &json!({}),
+            Some(directory.path()),
+            None,
+        )
+        .is_err());
+        let entries = std::fs::read_dir(crawl_directory)
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .collect::<Vec<_>>();
+        assert_eq!(entries, [destination]);
     }
 }

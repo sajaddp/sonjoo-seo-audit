@@ -1001,6 +1001,67 @@ fn json_file_body(file: File, length: u64) -> (Body, Option<u64>) {
     (Body::from_stream(chunks), Some(length))
 }
 
+fn gzip_report_file(mut result: Value) -> Result<(File, u64)> {
+    let mut file = tempfile::tempfile()?;
+    reports::write_gzip_json(&mut file, |writer| {
+        reports::write_audit_json(&mut result, writer)
+    })?;
+    let length = file.stream_position()?;
+    file.rewind()?;
+    Ok((file, length))
+}
+
+async fn gzip_download(
+    app: &App,
+    id: &str,
+    prepare: impl FnOnce() -> Result<(File, u64)> + Send + 'static,
+) -> Response {
+    let Ok(permit) = app.export_slots.clone().try_acquire_owned() else {
+        return fail(
+            StatusCode::TOO_MANY_REQUESTS,
+            "export-busy",
+            "Two exports are running. Retry after a download finishes.",
+        );
+    };
+    match tokio::task::spawn_blocking(move || {
+        let (file, length) = prepare()?;
+        Ok::<_, anyhow::Error>((file, length, permit))
+    })
+    .await
+    {
+        Ok(Ok((file, length, permit))) => {
+            let stream = ReaderStream::with_capacity(tokio::fs::File::from_std(file), 64 * 1024)
+                .map(move |chunk| {
+                    let _lease = &permit;
+                    chunk
+                });
+            export_attachment(
+                (Body::from_stream(stream), Some(length)),
+                "application/gzip",
+                "json.gz",
+                id,
+            )
+        }
+        Ok(Err(error))
+            if matches!(
+                error.downcast_ref::<rusqlite::Error>(),
+                Some(rusqlite::Error::QueryReturnedNoRows)
+            ) =>
+        {
+            fail(
+                StatusCode::NOT_FOUND,
+                "not-found",
+                format!("Audit {id} was not found."),
+            )
+        }
+        _ => fail(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "export-error",
+            "The compressed audit export could not be prepared.",
+        ),
+    }
+}
+
 fn export(result: Value, format: &str, id: &str) -> Response {
     let (ext, mime) = match format {
         "json" => ("json", "application/json; charset=utf-8"),
@@ -2555,6 +2616,35 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
         }
         if seg.len() >= 3 && seg[1] == "runs" {
             let id = seg[2];
+            if seg.get(3) == Some(&"export")
+                && method == "GET"
+                && field(&query, "format") == Some("json.gz")
+            {
+                let source = {
+                    let mut session = app.inner.lock().unwrap();
+                    if session.state["runId"] != id {
+                        return api_error(
+                            StatusCode::NOT_FOUND,
+                            "not-found",
+                            format!("Run {id} was not found."),
+                            Some("Only the current or most recent run is kept."),
+                            None,
+                        );
+                    }
+                    session.expire_result();
+                    session.result.clone()
+                };
+                let Some(mut source) = source else {
+                    return fail(
+                        StatusCode::NOT_FOUND,
+                        "not-found",
+                        format!("The result of run {id} was not found."),
+                    );
+                };
+                let store = app.store.clone();
+                return gzip_download(&app, id, move || gzip_report_file(source.load(&store)?))
+                    .await;
+            }
             let mut s = app.inner.lock().unwrap();
             if s.state["runId"] != id {
                 return api_error(
@@ -2781,6 +2871,14 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
                 return crawl_inventory(&inventory, id, &query);
             }
             let exporting = seg.get(3) == Some(&"export") && method == "GET";
+            if exporting && field(&query, "format") == Some("json.gz") {
+                let store = app.store.clone();
+                let audit_id = id.to_owned();
+                return gzip_download(&app, id, move || {
+                    store.spool_gzip_json_report(&audit_id, false)
+                })
+                .await;
+            }
             if exporting && field(&query, "format") == Some("json") {
                 if let Some((file, length)) = app.store.spool_json_report(id) {
                     return export_attachment(
@@ -3382,6 +3480,25 @@ mod tests {
 #[cfg(test)]
 mod interface_tests {
     use super::*;
+
+    #[tokio::test]
+    async fn gzip_download_holds_export_slot_until_body_is_dropped() {
+        let app = app();
+        let prepare = || gzip_report_file(json!({"url":"https://example.test/"}));
+        let first = gzip_download(&app, "test", prepare).await;
+        let second = gzip_download(&app, "test", prepare).await;
+        assert_eq!(first.status(), StatusCode::OK);
+        assert_eq!(second.status(), StatusCode::OK);
+        assert_eq!(first.headers()[header::CONTENT_TYPE], "application/gzip");
+        let busy = gzip_download(&app, "test", prepare).await;
+        assert_eq!(busy.status(), StatusCode::TOO_MANY_REQUESTS);
+        drop(first);
+        assert_eq!(
+            gzip_download(&app, "test", prepare).await.status(),
+            StatusCode::OK
+        );
+    }
+
     fn app() -> App {
         let store =
             Store::at(std::env::temp_dir().join(format!("seo-http-{}.db", storage::id()))).unwrap();

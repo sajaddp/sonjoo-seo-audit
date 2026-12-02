@@ -1,17 +1,33 @@
 //! Transactional crawl state. A URL stays queued until its result and discoveries commit together.
 use crate::{engine::AuditOptions, sitemap::SitemapResult, storage};
-use anyhow::{bail, Context, Result};
-use rusqlite::{params, Connection, OptionalExtension};
+use anyhow::{bail, ensure, Context, Result};
+use rusqlite::{
+    params,
+    types::{Value as SqlValue, ValueRef},
+    Connection, OptionalExtension,
+};
 use serde_json::{json, Value};
 use std::{
     fs::{File, OpenOptions},
+    io::{BufReader, ErrorKind, Read, Write},
     path::{Path, PathBuf},
     time::Duration,
 };
+use tempfile::NamedTempFile;
+
+const STAGE_SUFFIX: &str = ".tmp";
+const STAGE_RANDOM_LEN: usize = 6;
+
+// Only newly written pages use this encoding. Large pages outside this limit
+// retain their original TEXT representation.
+const GZIP_PAGE_TAG: &[u8; 4] = b"SJG\x01";
+const MIN_COMPRESSED_PAGE: usize = 4 * 1024;
+const MAX_COMPRESSED_PAGE: usize = 64 * 1024 * 1024;
 
 pub struct CrawlJournal {
     db: Connection,
     _lock: File,
+    directory: PathBuf,
     id: String,
 }
 
@@ -22,7 +38,7 @@ impl CrawlJournal {
         std::fs::create_dir_all(&directory)?;
         let path = directory.join(format!("{id}.sqlite"));
         open_private(&path, true)?;
-        let journal = Self::open(&directory, &id)?;
+        let journal = Self::open(&directory, &id, false)?;
         journal.db.execute_batch(
             "PRAGMA journal_mode=WAL;
              CREATE TABLE crawl_job (options TEXT NOT NULL, config TEXT NOT NULL);
@@ -43,18 +59,22 @@ impl CrawlJournal {
         if !super::valid_id(id) {
             bail!("Malformed crawl id");
         }
-        Self::open(&journal_directory(output)?, id)
+        Self::open(&journal_directory(output)?, id, true)
     }
 
-    fn open(directory: &Path, id: &str) -> Result<Self> {
+    fn open(directory: &Path, id: &str, resume: bool) -> Result<Self> {
         let path = directory.join(format!("{id}.sqlite"));
         if !path.is_file() {
             bail!("No resumable crawl found for {id}");
         }
+        let verified_directory = directory.canonicalize()?;
         let lock = open_private(&directory.join(format!("{id}.lock")), false)?;
         lock.try_lock().with_context(|| {
             format!("Could not take the lock for crawl {id}; check whether it is already running")
         })?;
+        if resume {
+            remove_snapshot_stages(directory, id)?;
+        }
         let db = Connection::open_with_flags(&path, rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE)?;
         db.busy_timeout(Duration::from_secs(2))?;
         db.pragma_update(None, "synchronous", "FULL")?;
@@ -66,12 +86,24 @@ impl CrawlJournal {
         Ok(Self {
             db,
             _lock: lock,
+            directory: verified_directory,
             id: id.to_owned(),
         })
     }
 
     pub fn id(&self) -> &str {
         &self.id
+    }
+
+    pub(super) fn stage_snapshot(&self, directory: &Path) -> Result<NamedTempFile> {
+        if directory.canonicalize()? != self.directory {
+            return Ok(NamedTempFile::new_in(directory)?);
+        }
+        Ok(tempfile::Builder::new()
+            .prefix(&snapshot_stage_prefix(&self.id))
+            .suffix(STAGE_SUFFIX)
+            .rand_bytes(STAGE_RANDOM_LEN)
+            .tempfile_in(directory)?)
     }
 
     pub fn profile(&self) -> Result<(AuditOptions, Value)> {
@@ -134,16 +166,14 @@ impl CrawlJournal {
     pub(crate) fn checkpoint(&self) -> Result<Value> {
         let mut pages = Vec::new();
         let mut records = Vec::new();
-        let mut done = self
+        let mut statement = self
             .db
             .prepare("SELECT record,page FROM completed ORDER BY rowid")?;
-        for row in done.query_map([], |r| {
-            Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?))
-        })? {
-            let (record, page) = row?;
-            records.push(serde_json::from_str::<Value>(&record)?);
-            if let Some(page) = page {
-                pages.push(serde_json::from_str::<Value>(&page)?);
+        let mut done = statement.query([])?;
+        while let Some(row) = done.next()? {
+            records.push(serde_json::from_str::<Value>(row.get_ref(0)?.as_str()?)?);
+            if let Some(page) = read_page(row.get_ref(1)?)? {
+                pages.push(page);
             }
         }
         let mut queue = Vec::new();
@@ -171,16 +201,15 @@ impl CrawlJournal {
         page: Option<&Value>,
         discovered: impl Iterator<Item = (&'a str, usize)>,
     ) -> Result<()> {
+        let page = page.map(store_page).transpose()?;
+        let record = serde_json::to_string(record)?;
         let transaction = self.db.unchecked_transaction()?;
-        transaction.execute(
-            "INSERT INTO completed(url,record,page) VALUES (?1,?2,?3)",
-            params![
-                url,
-                serde_json::to_string(record)?,
-                page.map(serde_json::to_string).transpose()?
-            ],
-        )?;
-        transaction.execute("DELETE FROM frontier WHERE url=?1", [url])?;
+        transaction
+            .prepare_cached("INSERT INTO completed(url,record,page) VALUES (?1,?2,?3)")?
+            .execute(params![url, record, page])?;
+        transaction
+            .prepare_cached("DELETE FROM frontier WHERE url=?1")?
+            .execute([url])?;
         Self::insert_discoveries(&transaction, discovered)?;
         transaction.commit()?;
         Ok(())
@@ -201,12 +230,90 @@ impl CrawlJournal {
     }
 }
 
+fn store_page(page: &Value) -> Result<SqlValue> {
+    let json = serde_json::to_string(page)?;
+    if (MIN_COMPRESSED_PAGE..=MAX_COMPRESSED_PAGE).contains(&json.len()) {
+        let mut header = GZIP_PAGE_TAG.to_vec();
+        header.extend_from_slice(&(json.len() as u32).to_le_bytes());
+        let mut encoder = flate2::write::GzEncoder::new(header, flate2::Compression::fast());
+        encoder.write_all(json.as_bytes())?;
+        let compressed = encoder.finish()?;
+        if compressed.len() < json.len() {
+            return Ok(SqlValue::Blob(compressed));
+        }
+    }
+    Ok(SqlValue::Text(json))
+}
+
+fn read_page(page: ValueRef<'_>) -> Result<Option<Value>> {
+    match page {
+        ValueRef::Null => Ok(None),
+        ValueRef::Blob(data) => Ok(Some(read_compressed_page(data)?)),
+        _ => Ok(Some(serde_json::from_str(page.as_str()?)?)),
+    }
+}
+
+fn read_compressed_page(data: &[u8]) -> Result<Value> {
+    let payload = data
+        .strip_prefix(GZIP_PAGE_TAG)
+        .context("Unknown compressed crawl page format")?;
+    let (length, compressed) = payload
+        .split_first_chunk::<4>()
+        .context("Missing compressed crawl page length")?;
+    let length = u32::from_le_bytes(*length) as usize;
+    ensure!(
+        length <= MAX_COMPRESSED_PAGE,
+        "Invalid compressed crawl page length"
+    );
+    ensure!(data.len() < length, "Invalid compressed crawl page size");
+    let mut decoder = flate2::bufread::GzDecoder::new(compressed);
+    // Allow one extra byte so parsing reaches and validates the gzip trailer
+    // when the declared size matches the actual size.
+    let mut input = BufReader::new(decoder.by_ref().take(length as u64 + 1));
+    let page = serde_json::from_reader(&mut input)?;
+    ensure!(
+        input.into_inner().limit() == 1 && decoder.get_ref().is_empty(),
+        "Compressed crawl page length differs from its stored length"
+    );
+    Ok(page)
+}
+
 fn journal_directory(output: Option<&Path>) -> Result<PathBuf> {
     Ok(match output {
         Some(path) => path.to_path_buf(),
         None => std::env::current_dir()?,
     }
     .join(".sonjoo/crawls"))
+}
+
+fn snapshot_stage_prefix(id: &str) -> String {
+    format!(".sonjoo-crawl-{id}-")
+}
+
+fn remove_snapshot_stages(directory: &Path, id: &str) -> Result<()> {
+    // The caller holds this crawl's lock. Only its specially named stages
+    // can remain after an interrupted snapshot write.
+    let prefix = snapshot_stage_prefix(id);
+    for entry in std::fs::read_dir(directory)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        let reserved = name
+            .to_str()
+            .and_then(|name| name.strip_prefix(&prefix))
+            .and_then(|name| name.strip_suffix(STAGE_SUFFIX))
+            .is_some_and(|random| {
+                random.len() == STAGE_RANDOM_LEN
+                    && random.bytes().all(|byte| byte.is_ascii_alphanumeric())
+            });
+        if reserved && entry.file_type()?.is_file() {
+            match std::fs::remove_file(entry.path()) {
+                Ok(()) => {}
+                Err(error) if error.kind() == ErrorKind::NotFound => {}
+                Err(error) => return Err(error.into()),
+            }
+        }
+    }
+    Ok(())
 }
 
 fn open_private(path: &Path, create_new: bool) -> Result<File> {
@@ -223,4 +330,103 @@ fn open_private(path: &Path, create_new: bool) -> Result<File> {
         options.mode(0o600);
     }
     Ok(options.open(path)?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn journal_resumes_with_legacy_text_and_compressed_pages_in_order() {
+        let directory = tempfile::tempdir().unwrap();
+        let options = AuditOptions::default();
+        let journal = CrawlJournal::create(Some(directory.path()), &options, &json!({})).unwrap();
+        let id = journal.id().to_owned();
+        let old_url = "https://example.test/old";
+        let new_url = "https://example.test/new";
+        let missing_url = "https://example.test/missing";
+        let next_url = "https://example.test/next";
+        let old_record = json!({"url": old_url, "statusCode": 200, "depth": 0});
+        let old_page = json!({"url": old_url, "html": "<p>Existing page</p>", "loadTime": 0.125});
+        journal
+            .db
+            .execute(
+                "INSERT INTO completed(url,record,page) VALUES (?1,?2,?3)",
+                params![old_url, old_record.to_string(), old_page.to_string()],
+            )
+            .unwrap();
+        journal
+            .enqueue([(new_url, 1), (missing_url, 1)].into_iter())
+            .unwrap();
+        let new_record = json!({"url": new_url, "statusCode": 200, "depth": 1});
+        let new_page = json!({"url": new_url, "html": "<p>داده های چندزبانه</p>".repeat(512),
+            "loadTime": 1.2345678901234567, "rendered": false, "escape": "\n\r\"\u{0000}"});
+        journal
+            .finish_url(
+                new_url,
+                &new_record,
+                Some(&new_page),
+                [(old_url, 2), (next_url, 2)].into_iter(),
+            )
+            .unwrap();
+        let missing_record = json!({"url": missing_url, "statusCode": 404, "depth": 1});
+        journal
+            .finish_url(missing_url, &missing_record, None, std::iter::empty())
+            .unwrap();
+        drop(journal);
+
+        let resumed = CrawlJournal::resume(Some(directory.path()), &id).unwrap();
+        let original_json: Value = serde_json::from_str(&new_page.to_string()).unwrap();
+        assert_eq!(
+            resumed.checkpoint().unwrap(),
+            json!({"id": id, "pages": [old_page, original_json],
+                "pageRecords": [old_record, new_record, missing_record],
+                "frontier": [{"url": next_url, "depth": 2}]})
+        );
+        let types = resumed
+            .db
+            .prepare("SELECT typeof(page) FROM completed ORDER BY rowid")
+            .unwrap()
+            .query_map([], |row| row.get::<_, String>(0))
+            .unwrap()
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .unwrap();
+        assert_eq!(types, ["text", "blob", "null"]);
+        let legacy: String = resumed
+            .db
+            .query_row(
+                "SELECT page FROM completed WHERE url=?1",
+                [old_url],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(legacy, old_page.to_string());
+        let integrity: String = resumed
+            .db
+            .query_row("PRAGMA integrity_check", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(integrity, "ok");
+    }
+
+    #[test]
+    fn compressed_page_validates_version_size_and_gzip_trailer() {
+        let tiny = json!({"html": "<b>Small</b>"});
+        assert!(matches!(store_page(&tiny).unwrap(), SqlValue::Text(_)));
+        let large = json!({"html": "<p>Large page</p>".repeat(512)});
+        let SqlValue::Blob(blob) = store_page(&large).unwrap() else {
+            panic!("expected gzip page");
+        };
+        assert_eq!(read_compressed_page(&blob).unwrap(), large);
+        let mut permutations = [(); 5].map(|_| blob.clone());
+        permutations[0][3] ^= 1;
+        permutations[1][4..8].copy_from_slice(&u32::MAX.to_le_bytes());
+        let declared = u32::from_le_bytes(blob[4..8].try_into().unwrap());
+        permutations[2][4..8].copy_from_slice(&(declared - 1).to_le_bytes());
+        permutations[3][blob.len() - 8] ^= 1;
+        permutations[4].extend_from_slice(b"trailing");
+        for bad in permutations {
+            assert!(read_compressed_page(&bad).is_err());
+        }
+        assert!(read_compressed_page(&blob[..blob.len() - 1]).is_err());
+    }
 }

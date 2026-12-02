@@ -1717,6 +1717,26 @@ pub fn write_audit_json(result: &mut Value, writer: impl std::io::Write) -> Resu
     Ok(())
 }
 
+/// Finish one standard gzip member containing the streamed JSON document.
+pub fn write_gzip_json<T>(
+    writer: impl std::io::Write,
+    write: impl FnOnce(&mut dyn std::io::Write) -> Result<T>,
+) -> Result<T> {
+    use std::io::{BufWriter, Write};
+
+    let mut gzip = flate2::write::GzEncoder::new(writer, flate2::Compression::fast());
+    // Write the member header up front to detect an unwritable sink before rendering.
+    let _ = gzip.write(&[])?;
+    let result = {
+        let mut buffered = BufWriter::with_capacity(64 * 1024, &mut gzip);
+        let result = write(&mut buffered)?;
+        buffered.flush()?;
+        result
+    };
+    gzip.finish()?.flush()?;
+    Ok(result)
+}
+
 pub fn write_crawl_analysis_json(result: &mut Value, writer: impl std::io::Write) -> Result<()> {
     prepare_report(result, true);
     serde_json::to_writer_pretty(writer, result)?;

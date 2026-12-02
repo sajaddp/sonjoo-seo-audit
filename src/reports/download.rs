@@ -13,6 +13,7 @@ use std::{
 
 struct Scan {
     header: Value,
+    late_url: bool,
     counts: Vec<usize>,
     rules: HashSet<String>,
     summary: summary::ReportSummary,
@@ -24,7 +25,7 @@ pub(crate) fn write(
     reader: impl Read,
     writer: impl Write,
     metadata: impl FnOnce(&Value, usize, &HashSet<String>) -> Map<String, Value>,
-) -> Result<()> {
+) -> Result<bool> {
     let mut output = Output {
         writer,
         formatter: PrettyFormatter::new(),
@@ -33,25 +34,30 @@ pub(crate) fn write(
     output.field("result", true)?;
     let mut scan = Scan {
         header: json!({}),
+        late_url: false,
         counts: Vec::new(),
         rules: HashSet::new(),
         summary: summary::ReportSummary::default(),
         coverage: summary::RuleCoverage::new(registry().len(), None),
     };
     let mut parser = serde_json::Deserializer::from_reader(reader);
-    Seed {
+    let parsed = Seed {
         scan: &mut scan,
         output: &mut output,
         part: Part::Report,
     }
-    .deserialize(&mut parser)?;
+    .deserialize(&mut parser);
+    if scan.late_url {
+        return Ok(false);
+    }
+    parsed?;
     parser.end()?;
     output.formatter.end_object_value(&mut output.writer)?;
     for (key, value) in metadata(&scan.header, scan.counts.iter().sum(), &scan.rules) {
         output.member(&key, &value, false)?;
     }
     output.formatter.end_object(&mut output.writer)?;
-    Ok(())
+    Ok(true)
 }
 
 struct Output<W> {
@@ -139,6 +145,7 @@ impl<'de, W: Write> Visitor<'de> for Seed<'_, W> {
                     // A legacy archive can put its URL after the findings. In that case
                     // the caller uses the materialized renderer for URL attribution.
                     if matches!(part, Part::Report) && !scan.header["url"].is_string() {
+                        scan.late_url = true;
                         return Err(M::Error::custom("Stored audit URL follows its categories"));
                     }
                     output.field(&key, first).map_err(M::Error::custom)?;
