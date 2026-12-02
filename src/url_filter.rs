@@ -99,6 +99,9 @@ impl UrlFilter {
         })
     }
     pub fn should_crawl(&self, input: &str) -> bool {
+        if self.include.is_empty() && self.exclude.is_empty() {
+            return true;
+        }
         let path = pathname(input);
         (self.include.is_empty() || self.include.iter().any(|r| r.is_match(&path)))
             && !self.exclude.iter().any(|r| r.is_match(&path))

@@ -412,13 +412,15 @@ fn eligible_resource(input: &str, hostname: &str) -> bool {
             && url.username().is_empty()
             && url.password().is_none()
             && url.host_str() == Some(hostname)
-            && ![
-                ".pdf", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".zip", ".rar", ".tar",
-                ".gz", ".jpg", ".jpeg", ".png", ".gif", ".svg", ".webp", ".ico", ".mp3", ".mp4",
-                ".avi", ".mov", ".wmv", ".css", ".js", ".json", ".xml",
-            ]
-            .iter()
-            .any(|extension| url.path().to_ascii_lowercase().ends_with(extension))
+            && !url.path().rsplit_once('.').is_some_and(|(_, extension)| {
+                [
+                    "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "zip", "rar", "tar", "gz",
+                    "jpg", "jpeg", "png", "gif", "svg", "webp", "ico", "mp3", "mp4", "avi", "mov",
+                    "wmv", "css", "js", "json", "xml",
+                ]
+                .iter()
+                .any(|blocked| extension.eq_ignore_ascii_case(blocked))
+            })
     })
 }
 fn source(sources: &mut HashMap<String, Vec<String>>, url: &str, kind: &str) {
@@ -1685,7 +1687,8 @@ pub(crate) fn crawl_with_journal(
         .and_then(|snapshot| snapshot.get("config"))
         .cloned()
         .unwrap_or_else(|| json!({}));
-    let mut snapshot = json!({"id":id,"url":start_url,"project":project,"timestamp":crate::engine::now(),"config":config,"pages":snapshot_pages,"stats":{"totalPages":pages.len(),"duration":started.elapsed().as_millis()as u64,"errorCount":errors.len()},"_frontier":frontier,"_depthByUrl":depths,"_discoverySources":sources});
+    let mut snapshot = json!({"id":id,"url":start_url,"project":project,"timestamp":crate::engine::now(),"config":config,"pages":null,"stats":{"totalPages":pages.len(),"duration":started.elapsed().as_millis()as u64,"errorCount":errors.len()},"_frontier":frontier,"_depthByUrl":depths,"_discoverySources":sources});
+    snapshot["pages"] = Value::Array(snapshot_pages);
     if discover_sitemaps || discover_javascript {
         let attempted: HashMap<_, _> = records
             .iter()
