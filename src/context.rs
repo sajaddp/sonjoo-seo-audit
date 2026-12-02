@@ -571,6 +571,41 @@ impl Context {
         crate::url_filter::UrlFilter::normalize_with_options(url, &self.url_filter_options)
     }
 
+    pub(crate) fn exact_crawl_record(&self) -> Option<&Value> {
+        let url = self.url.as_str();
+        if let Some(cache) = self
+            .crawl_links
+            .as_ref()
+            .filter(|cache| cache.matches(self))
+        {
+            return cache
+                .exact_records(self)
+                .get(url)
+                .and_then(|&index| self.site_pages.get(index));
+        }
+        self.site_pages
+            .iter()
+            .find(|page| page["url"].as_str() == Some(url))
+    }
+
+    pub(crate) fn normalized_crawl_record(&self, key: &str) -> Option<&Value> {
+        if let Some(records) = self
+            .crawl_links
+            .as_ref()
+            .filter(|cache| cache.matches(self))
+            .and_then(|cache| cache.normalized_records(self))
+        {
+            return records
+                .get(key)
+                .and_then(|&index| self.site_pages.get(index));
+        }
+        self.site_pages.iter().find(|page| {
+            page["url"]
+                .as_str()
+                .is_some_and(|url| self.normalize_site_url(url) == key)
+        })
+    }
+
     pub(crate) fn tls_peer(&self) -> Option<TlsObservation> {
         let url = self.document_url();
         if url.scheme() != "https" {
@@ -805,6 +840,48 @@ mod tests {
             assert!(private_ip(s.parse().unwrap()));
         }
         assert!(!private_ip("8.8.8.8".parse().unwrap()));
+    }
+}
+
+#[cfg(test)]
+mod crawl_record_tests {
+    use super::*;
+
+    #[test]
+    fn crawl_record_indexes_respect_first_match_inventory_and_normalization() {
+        let url = "https://example.test/article";
+        let mut context = Context::from_html(url, "");
+        context.site_pages = Arc::new(vec![
+            json!({"url":42,"record":"missing URL"}),
+            json!({"url":format!("{url}?utm_source=first"),"record":"first normalized"}),
+            json!({"url":url,"record":"first exact"}),
+            json!({"url":url,"record":"second exact"}),
+        ]);
+        context.crawl_links = Some(Arc::new(crate::rules::group1::CrawlLinksCache::new(
+            &context.site_pages,
+        )));
+        let exact = |context: &Context| context.exact_crawl_record().unwrap()["record"].clone();
+        let normalized = |context: &Context| {
+            let key = context.normalize_site_url(context.url.as_str());
+            context.normalized_crawl_record(&key).unwrap()["record"].clone()
+        };
+        assert_eq!(exact(&context), "first exact");
+        assert_eq!(normalized(&context), "first normalized");
+        assert!(context.normalized_crawl_record("missing").is_none());
+
+        context.url_filter_options.allow_query_params = vec!["utm_source".into()];
+        assert_eq!(normalized(&context), "first exact");
+        context.url_filter_options.allow_query_params.clear();
+        let drop_prefixes = std::mem::take(&mut context.url_filter_options.drop_query_prefixes);
+        assert_eq!(normalized(&context), "first exact");
+        context.url_filter_options.drop_query_prefixes = drop_prefixes;
+        assert_eq!(normalized(&context), "first normalized");
+
+        Arc::make_mut(&mut context.site_pages).reverse();
+        assert_eq!(exact(&context), "second exact");
+        assert_eq!(normalized(&context), "second exact");
+        context.url.set_path("/missing");
+        assert!(context.exact_crawl_record().is_none());
     }
 }
 

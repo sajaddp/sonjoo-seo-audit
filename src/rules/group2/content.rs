@@ -1157,17 +1157,15 @@ fn near(ctx: &Context) -> Value {
         .unwrap_or(0.6)
         .min(fail_above);
     let own_key = ctx.normalize_site_url(ctx.url.as_str());
-    let own = ctx
-        .site_pages
-        .iter()
-        .find(|p| {
-            p["url"]
-                .as_str()
-                .is_some_and(|u| ctx.normalize_site_url(u) == own_key)
-        })
-        .cloned()
-        .unwrap_or_else(|| json!({"url":ctx.url,"html":ctx.html,"statusCode":ctx.status}));
-    if let Some(reason) = crate::config::page_eligibility(ctx, &own, id) {
+    let fallback;
+    let own = match ctx.normalized_crawl_record(&own_key) {
+        Some(record) => record,
+        None => {
+            fallback = json!({"url":ctx.url,"html":ctx.html,"statusCode":ctx.status});
+            &fallback
+        }
+    };
+    if let Some(reason) = crate::config::page_eligibility(ctx, own, id) {
         return not_measured(
             id,
             format!("Not compared: {reason}"),
@@ -1187,7 +1185,7 @@ fn near(ctx: &Context) -> Value {
                 near_duplicates::shingles_for_html(page["html"].as_str().unwrap_or(""))
             })
     };
-    if shingles(&own).len() < 5 {
+    if shingles(own).len() < 5 {
         return pass(
             id,
             "Page has insufficient content for near-duplicate detection",

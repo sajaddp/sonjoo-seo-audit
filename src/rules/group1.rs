@@ -3095,15 +3095,9 @@ fn page_is_observed(page: &Value) -> bool {
 
 fn find_page<'a>(c: &'a Context, url: &str) -> Option<&'a Value> {
     if let Some(cache) = c.crawl_links.as_ref().filter(|cache| cache.matches(c)) {
-        let records = cache.records.get_or_init(|| {
-            let mut records = HashMap::new();
-            for (index, page) in c.site_pages.iter().enumerate() {
-                if let Some(url) = page["url"].as_str() {
-                    records.entry(resource_key(url)).or_insert(index);
-                }
-            }
-            records
-        });
+        let records = cache
+            .records
+            .get_or_init(|| first_record_indices(&c.site_pages, resource_key));
         return records
             .get(&resource_key(url))
             .and_then(|&index| c.site_pages.get(index));
@@ -3427,8 +3421,26 @@ fn crawled_anchor_urls(page: &Value, base: &Url) -> Vec<Url> {
 pub(crate) struct CrawlLinksCache {
     inventory: Weak<Vec<Value>>,
     records: OnceLock<HashMap<String, usize>>,
+    exact_records: OnceLock<HashMap<String, usize>>,
+    normalized_records: OnceLock<NormalizedCrawlRecords>,
     links: OnceLock<Arc<CrawlLinks>>,
     inbound: Mutex<HashMap<Option<String>, Arc<super::group3::InboundGraph>>>,
+}
+
+struct NormalizedCrawlRecords {
+    allow_query_params: Vec<String>,
+    drop_query_prefixes: Vec<String>,
+    records: HashMap<String, usize>,
+}
+
+fn first_record_indices(pages: &[Value], key: impl Fn(&str) -> String) -> HashMap<String, usize> {
+    let mut records = HashMap::new();
+    for (index, page) in pages.iter().enumerate() {
+        if let Some(url) = page["url"].as_str() {
+            records.entry(key(url)).or_insert(index);
+        }
+    }
+    records
 }
 
 impl CrawlLinksCache {
@@ -3436,6 +3448,8 @@ impl CrawlLinksCache {
         Self {
             inventory: Arc::downgrade(inventory),
             records: OnceLock::new(),
+            exact_records: OnceLock::new(),
+            normalized_records: OnceLock::new(),
             links: OnceLock::new(),
             inbound: Mutex::default(),
         }
@@ -3443,6 +3457,28 @@ impl CrawlLinksCache {
 
     pub(crate) fn matches(&self, context: &Context) -> bool {
         std::ptr::eq(self.inventory.as_ptr(), Arc::as_ptr(&context.site_pages))
+    }
+
+    pub(crate) fn exact_records(&self, context: &Context) -> &HashMap<String, usize> {
+        self.exact_records
+            .get_or_init(|| first_record_indices(&context.site_pages, str::to_owned))
+    }
+
+    pub(crate) fn normalized_records(&self, context: &Context) -> Option<&HashMap<String, usize>> {
+        let options = &context.url_filter_options;
+        let index = self
+            .normalized_records
+            .get_or_init(|| NormalizedCrawlRecords {
+                allow_query_params: options.allow_query_params.clone(),
+                drop_query_prefixes: options.drop_query_prefixes.clone(),
+                records: first_record_indices(&context.site_pages, |url| {
+                    context.normalize_site_url(url)
+                }),
+            });
+        // A shared audit uses one URL policy. A context with different settings scans its inventory.
+        (index.allow_query_params == options.allow_query_params
+            && index.drop_query_prefixes == options.drop_query_prefixes)
+            .then_some(&index.records)
     }
 
     pub(crate) fn inbound(&self, context: &Context) -> Arc<super::group3::InboundGraph> {

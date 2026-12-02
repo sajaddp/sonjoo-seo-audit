@@ -219,13 +219,7 @@ fn first_match(patterns: &Value, text: &str) -> Option<String> {
 }
 
 fn own_eligibility(ctx: &Context, rule_id: &str) -> Option<String> {
-    if ctx.site_pages.is_empty() {
-        return None;
-    }
-    let page = ctx
-        .site_pages
-        .iter()
-        .find(|p| p["url"].as_str() == Some(ctx.url.as_str()))?;
+    let page = ctx.exact_crawl_record()?;
     crate::config::page_eligibility(ctx, page, rule_id)
 }
 
