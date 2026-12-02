@@ -1027,10 +1027,11 @@ fn trust(ctx: &Context) -> Value {
             d,
         )
     } else {
-        warn(
+        not_measured(
             "eeat-trust-signals",
             "No candidate trust signals found on this page",
             d,
+            "not-applicable",
         )
     }
 }
@@ -1083,23 +1084,53 @@ fn disclaimers(ctx: &Context, ymyl: &Value) -> Value {
                 .map(|found| json!({"type":kind,"text":truncate(&found,100)}))
         })
         .collect();
+    let mut matched_topics = Vec::new();
+    let mut unmatched_topics = Vec::new();
+    for topic in &topics {
+        let kind = match topic.as_str() {
+            "Health & Medical" => "medical",
+            "Financial" => "financial",
+            "Legal" => "legal",
+            _ => continue,
+        };
+        if matches.iter().any(|evidence| evidence["type"] == kind) {
+            matched_topics.push(topic.as_str());
+        } else {
+            unmatched_topics.push(topic.as_str());
+        }
+    }
     let details = json!({"isYMYL":ymyl["isYMYL"],"ymylCategories":topics,"disclaimers":matches,
+        "matchedTopics":matched_topics,"unmatchedTopics":unmatched_topics,
         "hasDisclaimerSection":selectors.iter().any(|selector| ctx.count(selector) > 0),
         "manualReview":"Review any disclosure needs in context. Detected wording alone cannot establish accuracy or compliance."});
-    if !matches.is_empty() {
+    if !unmatched_topics.is_empty() {
+        let message = if matches.is_empty() {
+            "No disclaimer wording detected for a candidate YMYL topic".to_owned()
+        } else {
+            format!(
+                "No topic-specific disclaimer wording detected for {}",
+                unmatched_topics.join(", ")
+            )
+        };
+        warn(ID, message, details)
+    } else if !matched_topics.is_empty() {
+        pass(ID, "Topic-specific disclaimer wording detected", details)
+    } else if !matches.is_empty() {
         pass(ID, "Candidate disclaimer wording detected", details)
-    } else if topics.is_empty() {
+    } else {
         not_measured(
             ID,
-            "No disclaimer wording or candidate YMYL topic detected",
+            if topics.is_empty() {
+                "No disclaimer wording or candidate YMYL topic detected"
+            } else {
+                "Candidate topic has no topic-specific disclaimer check"
+            },
             details,
-            "not-applicable",
-        )
-    } else {
-        warn(
-            ID,
-            "No disclaimer wording detected for a candidate YMYL topic",
-            details,
+            if topics.is_empty() {
+                "not-applicable"
+            } else {
+                "manual-review"
+            },
         )
     }
 }

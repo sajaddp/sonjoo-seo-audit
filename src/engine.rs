@@ -50,6 +50,12 @@ pub(crate) struct RuleDefinition {
     pub(crate) options: Option<serde_json::Map<String, Value>>,
 }
 
+impl RuleDefinition {
+    pub(crate) fn contributes_to_score(&self) -> bool {
+        !self.advisory && self.weight > 0
+    }
+}
+
 pub(crate) fn rule_definitions() -> &'static [RuleDefinition] {
     static DEFINITIONS: LazyLock<Vec<RuleDefinition>> = LazyLock::new(|| {
         let options: Value = serde_json::from_str(include_str!("../assets/audit/options.json"))
@@ -868,11 +874,20 @@ mod tests {
                 assert_eq!(category["passCount"], 0);
                 assert_eq!(category["warnCount"], 0);
                 assert_eq!(category["failCount"], 0);
-                assert_eq!(category["advisoryCount"], 2);
+                let expected_advisory = if category["categoryId"] == "eeat" {
+                    1
+                } else {
+                    2
+                };
+                assert_eq!(category["advisoryCount"], expected_advisory);
                 for row in category["results"].as_array().unwrap() {
                     assert_eq!(row["advisory"], true);
                     assert_eq!(row["weight"], 0);
                     assert_eq!(row["score"], Value::Null);
+                    if row["ruleId"] == "eeat-trust-signals" {
+                        assert_eq!(row["status"], "not-measured");
+                        assert_eq!(row["reason"], "not-applicable");
+                    }
                 }
             }
         }

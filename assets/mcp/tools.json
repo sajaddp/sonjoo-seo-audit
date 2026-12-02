@@ -57,9 +57,10 @@
         "view": {
           "type": "string",
           "enum": [
-            "summary"
+            "summary",
+            "summary-v2"
           ],
-          "description": "Return a summary with validated audit metadata and no page evidence."
+          "description": "Return validated audit metadata without page evidence. Use summary-v2 to include the scoring model version."
         }
       },
       "required": [
@@ -95,7 +96,8 @@
         "view": {
           "type": "string",
           "enum": [
-            "summary"
+            "summary",
+            "summary-v2"
           ]
         },
         "auditId": {
@@ -159,9 +161,10 @@
         "view": {
           "type": "string",
           "enum": [
-            "summary"
+            "summary",
+            "summary-v2"
           ],
-          "description": "Return a summary with validated audit metadata and no page evidence."
+          "description": "Return validated audit metadata without page evidence. Use summary-v2 to include the scoring model version."
         }
       },
       "required": [
@@ -197,7 +200,8 @@
         "view": {
           "type": "string",
           "enum": [
-            "summary"
+            "summary",
+            "summary-v2"
           ]
         },
         "auditId": {
@@ -440,9 +444,10 @@
         "view": {
           "type": "string",
           "enum": [
-            "summary"
+            "summary",
+            "summary-v2"
           ],
-          "description": "Return a summary with validated audit metadata and no page evidence."
+          "description": "Return validated audit metadata without page evidence. Use summary-v2 to include the scoring model version."
         }
       },
       "additionalProperties": false,
@@ -521,7 +526,8 @@
         "view": {
           "type": "string",
           "enum": [
-            "summary"
+            "summary",
+            "summary-v2"
           ]
         },
         "summary": {

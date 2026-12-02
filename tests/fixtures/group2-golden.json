@@ -780,7 +780,11 @@
           ],
           "disclaimers": [],
           "hasDisclaimerSection": false,
-          "manualReview": "Review any disclosure needs in context. Detected wording alone cannot establish accuracy or compliance."
+          "manualReview": "Review any disclosure needs in context. Detected wording alone cannot establish accuracy or compliance.",
+          "matchedTopics": [],
+          "unmatchedTopics": [
+            "Health & Medical"
+          ]
         },
         "advisory": true,
         "weight": 0
@@ -793,7 +797,7 @@
       "expected": {
         "ruleId": "eeat-disclaimers",
         "status": "pass",
-        "message": "Candidate disclaimer wording detected",
+        "message": "Topic-specific disclaimer wording detected",
         "score": null,
         "details": {
           "isYMYL": true,
@@ -807,7 +811,11 @@
             }
           ],
           "hasDisclaimerSection": true,
-          "manualReview": "Review any disclosure needs in context. Detected wording alone cannot establish accuracy or compliance."
+          "manualReview": "Review any disclosure needs in context. Detected wording alone cannot establish accuracy or compliance.",
+          "matchedTopics": [
+            "Health & Medical"
+          ],
+          "unmatchedTopics": []
         },
         "advisory": true,
         "weight": 0
@@ -1072,7 +1080,7 @@
       "expected": {
         "ruleId": "geo-content-signals",
         "status": "warn",
-        "message": "Content-Signal syntax issue: search=maybe",
+        "message": "Content-Signal declaration issue: search=maybe",
         "score": null,
         "details": {
           "present": true,
@@ -1085,7 +1093,10 @@
               "value": "ai-train=yes, search=maybe",
               "signals": {
                 "ai-train": "yes"
-              }
+              },
+              "userAgents": [
+                "gptbot"
+              ]
             }
           ],
           "errors": [
@@ -1095,7 +1106,7 @@
           "blockedTrainingBots": [
             "GPTBot"
           ],
-          "note": "Content-Signal expresses content-use preferences. Robots crawl rules are independent. Declarations may apply to different user agents."
+          "note": "Content-Signal expresses content-use preferences independently of crawl rules. Different user-agent groups may declare different values."
         },
         "advisory": true,
         "weight": 0

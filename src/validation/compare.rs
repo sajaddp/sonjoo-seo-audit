@@ -643,6 +643,52 @@ mod tests {
     }
 
     #[test]
+    fn url_validation_excludes_advisory_observations_and_keeps_explicit_rechecks() {
+        const ABOUT: &str = "eeat-about-page";
+        const CANONICAL_FRAGMENT: &str = "core-canonical-fragment";
+        let advisory = |rule| {
+            let mut evidence = row(rule, A, "warn");
+            evidence["advisory"] = json!(true);
+            evidence["weight"] = json!(0);
+            evidence
+        };
+        let baseline = report(
+            &[A],
+            vec![
+                row(TITLE, A, "fail"),
+                advisory(ABOUT),
+                advisory(CANONICAL_FRAGMENT),
+            ],
+        );
+        let current = report(
+            &[A],
+            vec![
+                row(TITLE, A, "pass"),
+                advisory(ABOUT),
+                advisory(CANONICAL_FRAGMENT),
+            ],
+        );
+        let planned = plan(&baseline, None, Some(A));
+        assert_eq!(planned.rule_ids, vec![TITLE]);
+        let outcome = compare(&baseline, &current, &planned);
+        assert_eq!(outcome["status"], "resolved");
+        assert_eq!(outcome["counts"]["persistent"], 0);
+        assert_eq!(outcome["items"][0]["ruleId"], TITLE);
+
+        let planned = plan(&baseline, Some(ABOUT), Some(A));
+        assert_eq!(planned.rule_ids, vec![ABOUT]);
+        let outcome = compare(&baseline, &current, &planned);
+        assert_eq!(outcome["status"], "persistent");
+        assert_eq!(outcome["items"][0]["ruleId"], ABOUT);
+
+        let mut legacy = report(&[A], vec![row(TITLE, A, "fail"), row(ABOUT, A, "warn")]);
+        legacy["run"]["scoringVersion"] = json!(8);
+        let planned = plan(&legacy, None, Some(A));
+        assert_eq!(planned.rule_ids, vec![TITLE]);
+        assert_eq!(compare(&legacy, &current, &planned)["status"], "resolved");
+    }
+
+    #[test]
     fn keeps_severity_transitions_and_exact_page_identity() {
         let before = report(&[A], vec![row(TITLE, A, "fail")]);
         let planned = plan(&before, Some(TITLE), Some(A));

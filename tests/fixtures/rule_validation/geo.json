@@ -369,7 +369,7 @@
     },
     {
       "rule_id": "geo-content-signals",
-      "behavior": "Record optional Content-Signal preference declarations and their syntax.",
+      "behavior": "Record optional Content-Signal preference declarations, syntax and conflicts within a user-agent group.",
       "page_types": "Pages served as HTML.",
       "prerequisites": "HTML source was collected.",
       "kinds": [
@@ -393,8 +393,8 @@
         },
         {
           "url": "https://contentsignals.org/",
-          "section": "The Content Signals Policy",
-          "reviewed": "2026-12-01",
+          "section": "The Content Signals Policy and Targeting Specific User-Agents",
+          "reviewed": "2026-12-02",
           "basis": "observation"
         },
         {
@@ -404,7 +404,7 @@
           "basis": "observation"
         }
       ],
-      "evidence": "Content-use keys and values by declaration, syntax errors, and separately observed training crawler access.",
+      "evidence": "Content-use keys and values by declaration and user-agent group, syntax issues and separately observed training crawler access.",
       "required_modes": [
         "context"
       ],
@@ -435,12 +435,12 @@
           ]
         }
       },
-      "policy": "Content-Signal describes use preferences independently of crawl access. Known keys have documented values. Unknown extensions remain observable without an assumed validity verdict.",
+      "policy": "Content-Signal describes use preferences independently of crawl access. Known keys have documented values. Differing values for one known key within a group are reported without assigning precedence. Distinct groups can declare different preferences. Unknown extensions remain observable without an assumed validity verdict.",
       "review": {
-        "content_digest": "72b875c282afd6dff3c7aa941d8c88d52047956942505ca270922b251ef39edb",
+        "content_digest": "a824af9e90a0b095dd1967fb61ff1cec60ba95c7f003a6ddea14be1af8e6a941",
         "reviewer": "Independent E-E-A-T and GEO audit agent",
-        "date": "2026-12-01",
-        "note": "Declared preferences and crawl access remain separate. Managed use values, unknown extensions, invalid values and distinct groups have explicit fixture coverage.",
+        "date": "2026-12-02",
+        "note": "Same-line and same-group split conflicts preserve raw declarations. Distinct groups can differ, and precedence is unspecified.",
         "case_ids": [
           "geo-content-signals.conflicting-tokens",
           "geo-content-signals.consistent",
@@ -449,6 +449,7 @@
           "geo-content-signals.managed-use",
           "geo-content-signals.ordinary-robots",
           "geo-content-signals.robots-unavailable",
+          "geo-content-signals.same-group-conflict",
           "geo-content-signals.separate-groups",
           "geo-content-signals.specific-allow",
           "geo-content-signals.unknown-extension"
@@ -537,9 +538,15 @@
           "section": "How to optimize your website for generative AI in Google Search",
           "reviewed": "2026-12-01",
           "basis": "recommendation"
+        },
+        {
+          "url": "https://spec.commonmark.org/0.31.2/#html-blocks",
+          "section": "4.6 HTML blocks",
+          "reviewed": "2026-12-02",
+          "basis": "observation"
         }
       ],
-      "evidence": "Observed usable route or attempted paths, with repair guidance.",
+      "evidence": "Observed usable route or attempted paths and responses identified as HTML fallbacks.",
       "required_modes": [
         "http"
       ],
@@ -566,18 +573,22 @@
           ]
         }
       },
-      "policy": "AGENTS.md is a convention for coding project instructions. Text can use any format permitted by the convention, and the probed paths are only discovery hints. HTML fallbacks and missing text provide no evidence that the site intended to publish it.",
+      "policy": "AGENTS.md is an optional coding project convention. The probed paths are discovery hints. HTML documents, standalone HTML fragments, and comment-only responses provide no evidence that the site intended to publish instructions. Markdown can contain embedded HTML.",
       "review": {
-        "content_digest": "56fa908217df779e9f3efa30dc90f5ab5465745a242886bf839f6c5b1e3e4914",
+        "content_digest": "bca251184785dd01882d1326ef92317f3e253a314b7a54a11e84559e746e019b",
         "reviewer": "Independent E-E-A-T and GEO audit agent",
-        "date": "2026-12-01",
-        "note": "Heading-free instructions are observable. HTML fallback, no file and denied collection have distinct evidence.",
+        "date": "2026-12-02",
+        "note": "The cases distinguish standalone HTML and comment-only fallbacks from embedded HTML and comments in Markdown. Heading-free instructions are preserved.",
         "case_ids": [
           "geo-agents-md.absent",
           "geo-agents-md.access-denied",
+          "geo-agents-md.comment-only",
           "geo-agents-md.customary-path",
+          "geo-agents-md.embedded-html",
           "geo-agents-md.fallback",
           "geo-agents-md.heading-free",
+          "geo-agents-md.markdown-html-fragment",
+          "geo-agents-md.plain-html-fragment",
           "geo-agents-md.temporarily-unavailable",
           "geo-agents-md.well-known-path"
         ]
@@ -2161,6 +2172,11 @@
           "/details/present": true,
           "/details/errors": [
             "conflicting values for ai-train on line 3"
+          ],
+          "/details/signals": {},
+          "/details/declarations/0/signals": {},
+          "/details/declarations/0/userAgents": [
+            "*"
           ]
         },
         "advisory": true
@@ -3558,7 +3574,13 @@
           "/details/signals": {},
           "/details/errors": [],
           "/details/declarations/0/signals/ai-train": "no",
-          "/details/declarations/1/signals/ai-train": "yes"
+          "/details/declarations/1/signals/ai-train": "yes",
+          "/details/declarations/0/userAgents": [
+            "*"
+          ],
+          "/details/declarations/1/userAgents": [
+            "gptbot"
+          ]
         },
         "advisory": true
       },
@@ -3901,6 +3923,226 @@
           "link": "<https://example.test/privacy>; rel=\"privacy-policy\"; title=\"use these metadata; rel=payment; illustrative title\""
         },
         "html": "<!DOCTYPE html><html lang=\"en\"><head><meta charset=utf-8><title>Garden field notes</title></head><body><main><p>Dragonflies travel between pools.</p></main></body></html>"
+      }
+    },
+    {
+      "case_id": "geo-content-signals.same-group-conflict",
+      "rule_id": "geo-content-signals",
+      "intent": "defect",
+      "scenario": "Distinct lines within one user-agent group declare conflicting values for the same key.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/notes",
+          "/details/present": true,
+          "/details/errors": [
+            "conflicting values for ai-train on lines 4 and 5"
+          ],
+          "/details/signals": {
+            "search": "yes"
+          },
+          "/details/declarations/0/signals": {
+            "ai-train": "no"
+          },
+          "/details/declarations/0/userAgents": [
+            "gptbot",
+            "claudebot"
+          ],
+          "/details/declarations/1/signals": {
+            "ai-train": "yes",
+            "search": "yes"
+          },
+          "/details/declarations/1/userAgents": [
+            "gptbot",
+            "claudebot"
+          ]
+        },
+        "advisory": true
+      },
+      "input": {
+        "url": "https://example.test/notes",
+        "html": "<!DOCTYPE html><html lang=\"en\"><head><meta charset=utf-8><title>Garden field notes</title></head><body><main><p>Dragonflies travel between pools.</p></main></body></html>",
+        "robots_txt": "User-agent: GPTBot\nUser-agent: ClaudeBot\nDisallow:\nContent-Signal: ai-train=no\nContent-Signal: ai-train=yes, search=yes\n"
+      }
+    },
+    {
+      "case_id": "geo-agents-md.plain-html-fragment",
+      "rule_id": "geo-agents-md",
+      "intent": "not-applicable",
+      "scenario": "A standalone HTML fragment with a byte-order mark and leading comment is detected even with a text/plain media type.",
+      "mode": "http",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "not-measured",
+        "evidence": {
+          "/details/pageUrl": "{{url}}",
+          "/details/htmlFallbacks": [
+            "/AGENTS.md"
+          ]
+        },
+        "advisory": true,
+        "reason": "not-applicable"
+      },
+      "input": {
+        "route": "/",
+        "routes": {
+          "/": {
+            "status": 200,
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ],
+            "body": "<!DOCTYPE html><html lang=\"en\"><head><meta charset=utf-8><title>Garden field notes</title></head><body><main><p>Dragonflies travel between pools.</p></main></body></html>"
+          },
+          "/AGENTS.md": {
+            "status": 200,
+            "headers": [
+              [
+                "Content-Type",
+                "text/plain"
+              ]
+            ],
+            "body": "﻿<!-- fallback --><div><h1>Page not found</h1><p>Return to the garden index.</p></div>"
+          }
+        }
+      }
+    },
+    {
+      "case_id": "geo-agents-md.markdown-html-fragment",
+      "rule_id": "geo-agents-md",
+      "intent": "not-applicable",
+      "scenario": "A standalone HTML fragment labeled text/markdown is detected as an HTML fallback.",
+      "mode": "http",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "not-measured",
+        "evidence": {
+          "/details/pageUrl": "{{url}}",
+          "/details/htmlFallbacks": [
+            "/AGENTS.md"
+          ]
+        },
+        "advisory": true,
+        "reason": "not-applicable"
+      },
+      "input": {
+        "route": "/",
+        "routes": {
+          "/": {
+            "status": 200,
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ],
+            "body": "<!DOCTYPE html><html lang=\"en\"><head><meta charset=utf-8><title>Garden field notes</title></head><body><main><p>Dragonflies travel between pools.</p></main></body></html>"
+          },
+          "/AGENTS.md": {
+            "status": 200,
+            "headers": [
+              [
+                "Content-Type",
+                "text/markdown"
+              ]
+            ],
+            "body": "<!-- fallback --><div><h1>Page not found</h1><p>Return to the garden index.</p></div>"
+          }
+        }
+      }
+    },
+    {
+      "case_id": "geo-agents-md.embedded-html",
+      "rule_id": "geo-agents-md",
+      "intent": "healthy",
+      "scenario": "Markdown project instructions may contain an HTML comment and an embedded HTML block.",
+      "mode": "http",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/pageUrl": "{{url}}",
+          "/details/path": "/AGENTS.md"
+        },
+        "advisory": true,
+        "requests": {
+          "/AGENTS.md": {
+            "min": 1
+          }
+        }
+      },
+      "input": {
+        "route": "/",
+        "routes": {
+          "/": {
+            "status": 200,
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ],
+            "body": "<!DOCTYPE html><html lang=\"en\"><head><meta charset=utf-8><title>Garden field notes</title></head><body><main><p>Dragonflies travel between pools.</p></main></body></html>"
+          },
+          "/AGENTS.md": {
+            "status": 200,
+            "headers": [
+              [
+                "Content-Type",
+                "text/markdown"
+              ]
+            ],
+            "body": "<!-- project notes -->\n<p>Project status: active.</p>\n\nRun project tests before submitting edits.\n"
+          }
+        }
+      }
+    },
+    {
+      "case_id": "geo-agents-md.comment-only",
+      "rule_id": "geo-agents-md",
+      "intent": "not-applicable",
+      "scenario": "A comment-only response with no visible instructions is observed as an HTML fallback.",
+      "mode": "http",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "not-measured",
+        "evidence": {
+          "/details/pageUrl": "{{url}}",
+          "/details/htmlFallbacks": [
+            "/AGENTS.md"
+          ]
+        },
+        "advisory": true,
+        "reason": "not-applicable"
+      },
+      "input": {
+        "route": "/",
+        "routes": {
+          "/": {
+            "status": 200,
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ],
+            "body": "<!DOCTYPE html><html lang=\"en\"><head><meta charset=utf-8><title>Garden field notes</title></head><body><main><p>Dragonflies travel between pools.</p></main></body></html>"
+          },
+          "/AGENTS.md": {
+            "status": 200,
+            "headers": [
+              [
+                "Content-Type",
+                "text/plain"
+              ]
+            ],
+            "body": "<!-- fallback -->"
+          }
+        }
       }
     }
   ]

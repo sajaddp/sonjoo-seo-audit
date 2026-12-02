@@ -25,6 +25,27 @@ pub(crate) const UNAVAILABLE_SCORE: i64 = -1;
 fn stored_score(score: i64) -> Option<i64> {
     (score != UNAVAILABLE_SCORE).then_some(score)
 }
+
+fn observed_history_score(row: &Value) -> Option<i64> {
+    let score = row["overallScore"].as_i64()?;
+    let no_scored_results = ["passedCount", "warningCount", "failedCount"]
+        .into_iter()
+        .all(|key| row[key].as_u64() == Some(0));
+    (!is_unmeasured_zero(score, row["scoringVersion"].as_u64(), no_scored_results)).then_some(score)
+}
+
+pub(crate) fn is_unmeasured_zero(
+    score: i64,
+    scoring_version: Option<u64>,
+    no_scored_results: bool,
+) -> bool {
+    // Older implementations emitted zero when a selected scoring rule yielded
+    // no outcome. Keep that value in the saved audit, outside derived history.
+    score == 0
+        && no_scored_results
+        && scoring_version.is_some_and(|version| version >= engine::PRIOR_SCORING_VERSION)
+}
+
 #[derive(Clone)]
 pub struct Store {
     pub path: PathBuf,
@@ -314,7 +335,17 @@ impl Store {
 
     /// Read a saved report without materializing all of its evidence.
     pub fn agent_summary(&self, id: &str) -> Result<Value> {
-        self.read_agent_report(id, |reader| crate::reports::agent::read_summary(reader))
+        self.agent_summary_version(id, crate::reports::agent::SummaryVersion::V1)
+    }
+
+    pub fn agent_summary_version(
+        &self,
+        id: &str,
+        version: crate::reports::agent::SummaryVersion,
+    ) -> Result<Value> {
+        self.read_agent_report(id, |reader| {
+            crate::reports::agent::read_summary_version(reader, version)
+        })
     }
 
     /// Read evidence for one rule in a saved report.
@@ -699,11 +730,18 @@ impl Store {
             .get("run")
             .and_then(|run| run.get("scoringVersion"))
             .cloned();
+        let scoring_rules_selected = result
+            .get("run")
+            .and_then(|run| run.get("scoringRulesSelected"))
+            .cloned();
         for key in ["schemaVersion", "run", "gate", "warnings"] {
             result.remove(key);
         }
         if let Some(version) = scoring_version {
             result.insert("scoringVersion".into(), version);
+        }
+        if let Some(selected) = scoring_rules_selected {
+            result.insert("scoringRulesSelected".into(), selected);
         }
         if let Some(extraction) = extraction {
             result.insert("page".into(), json!({"customExtraction": extraction}));
@@ -738,7 +776,7 @@ impl Store {
                 .iter()
                 .take(10)
                 .take_while(|row| row["scoringVersion"] == ss[0]["scoringVersion"])
-                .filter_map(|row| row["overallScore"].as_i64())
+                .filter_map(observed_history_score)
                 .collect::<Vec<_>>();
             sparkline.reverse();
             // The source dashboard presents the comparison saved with this audit,
@@ -748,14 +786,21 @@ impl Store {
                              AND (curr.run_json ->> '$.scoringVersion') IS (prev.run_json ->> '$.scoringVersion')
                              THEN c.score_delta END,
                         c.new_issues_count,c.fixed_issues_count,
-                        (curr.run_json ->> '$.scoringVersion') IS NOT (prev.run_json ->> '$.scoringVersion')
+                        (curr.run_json ->> '$.scoringVersion') IS NOT (prev.run_json ->> '$.scoringVersion'),
+                        prev.id
                  FROM audit_comparisons c JOIN audits curr ON curr.id=c.current_audit_id
                  JOIN audits prev ON prev.id=c.previous_audit_id
                  WHERE c.current_audit_id=?1 ORDER BY c.id DESC LIMIT 1",
                 [ss[0]["id"].as_i64().unwrap()],
-                |r| Ok((r.get::<_, Option<i64>>(0)?, r.get::<_, Option<i64>>(1)?, r.get::<_, Option<i64>>(2)?, r.get::<_, bool>(3)?)),
+                |r| Ok((r.get::<_, Option<i64>>(0)?, r.get::<_, Option<i64>>(1)?, r.get::<_, Option<i64>>(2)?, r.get::<_, bool>(3)?, r.get::<_, i64>(4)?)),
             ).optional()?;
-            out.push(json!({"domain":domain,"auditCount":ss.len(),"latest":ss[0],"scoreDelta":comparison.as_ref().and_then(|v|v.0),"regressedRules":comparison.as_ref().and_then(|v|v.1),"improvedRules":comparison.as_ref().and_then(|v|v.2),"sparkline":sparkline,"scoringModelChanged":comparison.is_some_and(|v|v.3)}));
+            let score_delta = comparison.as_ref().and_then(|value| {
+                observed_history_score(&ss[0])?;
+                let previous = ss.iter().find(|row| row["id"].as_i64() == Some(value.4))?;
+                observed_history_score(previous)?;
+                value.0
+            });
+            out.push(json!({"domain":domain,"auditCount":ss.len(),"latest":ss[0],"scoreDelta":score_delta,"regressedRules":comparison.as_ref().and_then(|v|v.1),"improvedRules":comparison.as_ref().and_then(|v|v.2),"sparkline":sparkline,"scoringModelChanged":comparison.is_some_and(|v|v.3)}));
         }
         out.sort_by(|a, b| {
             b["latest"]["startedAt"]
@@ -770,7 +815,7 @@ impl Store {
             .list_ordinary(Some(domain), Some("completed"), limit, 0)?
             .into_iter()
             .map(|row| {
-                json!({"auditId":row["auditId"],"score":row["overallScore"],
+                json!({"auditId":row["auditId"],"score":observed_history_score(&row),
                 "date":row["startedAt"],"engineVersion":row["engineVersion"],"scoringVersion":row["scoringVersion"]})
             })
             .collect::<Vec<_>>();
@@ -1267,9 +1312,8 @@ fn compare_details(a: &Value, b: &Value, current: Value, previous: Value) -> Val
     let delta = if scoring_model_changed {
         None
     } else {
-        current["overallScore"]
-            .as_i64()
-            .zip(previous["overallScore"].as_i64())
+        observed_history_score(&current)
+            .zip(observed_history_score(&previous))
             .map(|(current, previous)| current - previous)
     };
     let mut comparison = json!({"scoreDelta":delta,"scoringModelChanged":scoring_model_changed,"engineChanged":!current["engineVersion"].is_null()&&!previous["engineVersion"].is_null()&&current["engineVersion"]!=previous["engineVersion"],"current":current,"previous":previous,"categoryDeltas":deltas,"rules":{"regressed":regressed,"improved":improved,"added":added,"removed":removed}});
@@ -2435,6 +2479,47 @@ mod tests {
         drop(c);
         let _ = std::fs::remove_file(path);
     }
+
+    #[test]
+    fn historical_trends_preserve_measured_zero_and_skip_unmeasured_zero() {
+        let url = "https://example.com/";
+        for version in [
+            engine::PRIOR_SCORING_VERSION,
+            engine::EVIDENCE_SCORING_VERSION,
+        ] {
+            let directory = tempfile::tempdir().unwrap();
+            let store = Store::at(directory.path().join("audits.db")).unwrap();
+            let save = |day, score, status| {
+                let mut report = audit_for(vec![result_for(status, "Title observation", url)]);
+                report["timestamp"] = json!(format!("2026-11-{day}T00:00:00.000Z"));
+                report["run"] = json!({"scoringVersion":version,"crawl":false});
+                report["overallScore"] = json!(score);
+                store.save(&report, "cli").unwrap()
+            };
+            let unavailable = save(21, 0, "not-measured");
+            let passing = save(22, 100, "pass");
+            let domain = &store.domains().unwrap()[0];
+            assert!(domain["scoreDelta"].is_null());
+            assert_eq!(domain["sparkline"], json!([100]));
+            assert_eq!(store.raw(&unavailable).unwrap()["overallScore"], 0);
+            assert!(store.compare(&passing, Some(&unavailable)).unwrap()["scoreDelta"].is_null());
+
+            let measured_zero = save(23, 0, "fail");
+            let domain = &store.domains().unwrap()[0];
+            assert_eq!(domain["scoreDelta"], -100);
+            assert_eq!(domain["sparkline"], json!([100, 0]));
+            assert_eq!(domain["latest"]["auditId"], measured_zero);
+            let trend = store.trend("example.com", 10).unwrap();
+            assert_eq!(
+                trend
+                    .iter()
+                    .map(|row| row["score"].clone())
+                    .collect::<Vec<_>>(),
+                vec![Value::Null, json!(100), json!(0)]
+            );
+        }
+    }
+
     #[test]
     fn history_preserves_legacy_scores_and_keeps_model_changes_out_of_deltas() {
         let directory = tempfile::tempdir().unwrap();

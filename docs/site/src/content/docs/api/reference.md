@@ -17,15 +17,15 @@ Path parameters begin with `:`. Substitute a URL-encoded value when making a req
 | `GET` | `/api/runs/current` | Get the active run, or `{ "run": null }` when idle. |
 | `DELETE` | `/api/runs/current` | Request cancellation. Returns `202` if active or `204` if idle. |
 | `GET` | `/api/runs/:runId` | Read the state of the current or most recent run. |
-| `GET` | `/api/runs/:runId/result` | Read the retained run's `result` and audit metadata. |
+| `GET` | `/api/runs/:runId/result` | Read the report envelope for a retained run. Findings are aggregated per rule. |
 | `GET` | `/api/runs/:runId/rules/:ruleId/pages` | Page through per-URL evidence for one rule on a retained run. |
 | `GET` | `/api/runs/:runId/export` | Download a retained report or an individual issue. |
 | `POST` | `/api/runs/:runId/export` | Download a branded PDF for a retained report. |
 | `GET` | `/api/runs/:runId/crawl` | Browse a retained crawl's URLs or export its inventory. |
 | `POST` | `/api/runs/:runId/save` | Save a retained result that is still unsaved and return its `auditId`. |
 | `GET` | `/api/events` | Stream progress via server-sent events. |
-| `GET` | `/api/audits` | List saved audits, newest first. Supports `domain`, `status`, `limit`, and `offset`. |
-| `GET` | `/api/audits/:id` | Read a saved audit by `auditId`. Findings are aggregated per rule. |
+| `GET` | `/api/audits` | Return an array of saved audit summaries, newest first. Supports `domain`, `status`, `limit`, `offset`, and `includeValidation=false`. |
+| `GET` | `/api/audits/:id` | Read a saved report envelope by `auditId`. Findings are aggregated per rule. |
 | `DELETE` | `/api/audits/:id` | Delete a saved audit and its stored report. Returns `204`. |
 | `POST` | `/api/database/clear` | Clear all saved audits, comparisons, crawl schedules, and the retained report. Send `{"confirm":true}` as JSON. Returns `204` on success or `409` while an audit is running. |
 | `GET` | `/api/audits/:id/rules/:ruleId/pages` | Page through per-URL evidence for one rule on a saved audit. |
@@ -47,9 +47,21 @@ Path parameters begin with `:`. Substitute a URL-encoded value when making a req
 | `POST` | `/api/schedules` | Schedule from a saved completed website report. Send `auditId` and `intervalHours` of `24` or `168`. Returns `201` with `{ "created": true }`. |
 | `PATCH` | `/api/schedules/:scheduleId` | Update `enabled`, `intervalHours` or the crawl profile binding. |
 
-The rule-pages routes return `total` and `pages`. Their pagination defaults to `limit=100` and `offset=0`. Use `status=issues` for failing or warning evidence excluding advisory rows. Other `status` values leave the results unfiltered, and HTTP rule-pages routes do not use a `url` parameter. For an exact URL filter on per-rule evidence, use [MCP `get_rule_pages`](../../features/mcp-agent-skills/#mcp-tool-capabilities).
+The rule-pages routes return `{ "total": number, "pages": [...] }`. Each row includes `pageUrl`, `status`, `score`, `message`, `details`, `advisory`, and `notMeasured`. An E-E-A-T or GEO row also includes `reason` when one was recorded. Pagination defaults to `limit=100` and `offset=0`. Use `status=issues` to select scored warnings and failures. Omitting that filter includes advisory and unmeasured rows. Other `status` values leave the results unfiltered, and the HTTP routes ignore `url`. For an exact URL filter on per-rule evidence, use [MCP `get_rule_pages`](../../features/mcp-agent-skills/#mcp-tool-capabilities).
 
-In scoring model 9, live and saved report results carry `run.scoringVersion: 9`. E-E-A-T and GEO return advisory results with `weight: 0` and `score: null`. Their category scores are `null`. An audit that selects either category and collects no scored results returns `overallScore: null`. Historical results retain their recorded values. Check the scoring model before comparing overall scores. [Score calculation and history](../../features/dashboard-reports/#understand-scores-and-score-caps)
+Use the scoring model recorded with the report. The field path depends on the route and whether the response is a report view or a download.
+
+| Response | Scoring model field |
+| --- | --- |
+| Retained report view (`GET /api/runs/:runId/result`) | `audit.scoringVersion` and `result.run.scoringVersion` |
+| Saved report view (`GET /api/audits/:id`) | `audit.scoringVersion`, `audit.run.scoringVersion`, and `result.scoringVersion` |
+| Retained JSON download | `run.scoringVersion` |
+| Saved JSON download | `result.run.scoringVersion` |
+| Saved audit list and domain trend | `scoringVersion` on each row |
+| Domain list | `latest.scoringVersion` on each row |
+| Comparison | `current.scoringVersion` and `previous.scoringVersion` |
+
+In model 9, E-E-A-T and GEO categories have `score: null`. Their findings under `result.categoryResults` have `advisory: true`, `weight: 0`, and `score: null`. Rule-page rows expose `advisory` and `score` without `weight`. When the overall score is unavailable, the run profile can include `scoringRulesSelected`. Saved views also expose this field under `result`. `true` means the run selected a scored rule but none yielded a score. `false` means the selected scope had no scored rules. Historical reports retain their recorded scores. A trend's `score` is `null` when the saved coverage shows that no score was measured. [Score calculation and history](../../features/dashboard-reports/#understand-scores-and-score-caps)
 
 Crawl inventory routes default to `limit=25` and `offset=0`. Filter rows with `status`, `indexability`, `canonical`, `path`, `source` or `orphans=true`. Additional filters include `statusClass`, `canonicalState`, `measurement`, `titleState`, `descriptionState`, `h1State`, `contentType`, `maxDepth` and `minInlinks`. Use `q` to search, `sort` and `order` to change the order, or `url` to read one URL and its links. Add `view=detail` to its request for captured evidence and paginated findings and links. Set `export` to `inventory`, `urls` or `broken-inlinks` for a CSV download. Compare saved crawls with `against=<auditId>`. [Inventory query examples](../runs-and-findings/#query-the-page-inventory) · [URL detail options](../runs-and-findings/#inspect-one-url)
 
@@ -62,7 +74,7 @@ The saved-audit list defaults to `limit=50` and `offset=0`. The audit list, craw
 ## Professional downloads
 
 - Use `GET /api/audits/:id/export?format=xlsx` or `format=pdf` for the whole report. For a retained report use `/api/runs/:runId/export` with the same query. The existing `html`, `markdown`, `json` and `llm` exports remain available.
-- Add `&ruleId=core-title-present` to an XLSX or PDF export to download an individual issue. The export contains the recorded affected URLs, observations and suggested fixes. When an older report retains only samples, the export labels that limitation.
+- Add `&ruleId=core-title-present` to an XLSX or PDF export to download an individual issue. Use the same parameter with an advisory rule ID to download its recorded observations, including measured and unmeasured rows. Scored issue exports list affected URLs and suggested fixes. Older reports may retain only samples, which the export labels.
 - Use `GET /api/audits/:id/crawl?export=inventory&format=xlsx&statusClass=2xx`, or the retained crawl route, to export the current selection. The same filters, search and sort apply to all matching rows regardless of pagination. Use `format=pdf` for a printable inventory with the primary page columns.
 - Send `POST` to the report export route with `format=pdf` and an `application/json` body for optional report branding. `agency` and `client` are plain text names of up to 100 characters. `logo` is a base64-encoded static PNG of up to 256 KiB and 2048 × 2048 pixels. The body applies to this download only.
 

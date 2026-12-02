@@ -239,13 +239,20 @@ pub(crate) fn build(
         let Some(url) = row_url(row).filter(|url| page_url.is_none_or(|page| *url == page)) else {
             continue;
         };
-        let Some(id) = row["ruleId"].as_str().or(rule_id).filter(|id| {
-            rule_id.is_none_or(|requested| *id == requested)
-                && definitions.iter().any(|rule| rule.id == *id)
-        }) else {
+        let Some(id) = row["ruleId"]
+            .as_str()
+            .or(rule_id)
+            .filter(|id| rule_id.is_none_or(|requested| *id == requested))
+        else {
             continue;
         };
-        if !measured(row) {
+        let Some(definition) = definitions.iter().find(|rule| rule.id == id) else {
+            continue;
+        };
+        if !measured(row)
+            || (rule_id.is_none()
+                && (row["advisory"] == true || !definition.contributes_to_score()))
+        {
             continue;
         }
         if row["status"] == "pass" {
@@ -259,6 +266,9 @@ pub(crate) fn build(
         affected_ids.insert(id);
     }
     if affected_urls.is_empty() {
+        if rule_id.is_none() {
+            bail!("This URL has no scored warning or failure to recheck. Choose an advisory rule to validate its observation.");
+        }
         bail!("This selection has no measured warning or failure with an exact URL in the original audit.");
     }
     if !options.crawl && affected_urls.iter().any(|url| *url != options.url) {

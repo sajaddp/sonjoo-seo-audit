@@ -2,6 +2,8 @@
 
 Scoring model 9 removes the 16 E-E-A-T and 13 GEO rules from the weighted audit score. All 29 rule IDs remain available. Rules still report observations, applicable discrepancies and reasons for missing evidence. Advisory rows have zero weight and a null score. Existing scored categories retain their rule weights and scoring logic.
 
+The [PR 30 audit follow-up](EEAT_GEO_PR30_AUDIT_FOLLOWUP.md) records the additional corrections and regression results against the audited model 9 candidate.
+
 The audit can observe page and response data. Assessing experience, expertise, authoritativeness and trustworthiness also requires context, verification and, where relevant, independent reputation evidence. Google describes E-E-A-T as a concept its systems use to identify helpful content and says it is not a specific ranking factor. Its generative Search guidance describes Search eligibility and publisher controls, with no required semantic tag count, content length, special schema, Markdown alternate or AI discovery file. No published calibration supports an aggregate E-E-A-T grade, GEO readiness grade or AI citation probability from Sonjoo’s inputs. Model 9 therefore assigns no replacement thresholds or weights to either category. [Google helpful content and E-E-A-T](https://developers.google.com/search/docs/fundamentals/creating-helpful-content#eat) · [Google quality rater guidelines](https://guidelines.raterhub.com/searchqualityevaluatorguidelines.pdf) · [Google generative Search guide](https://developers.google.com/search/docs/fundamentals/ai-optimization-guide)
 
 ## Before and after
@@ -25,7 +27,7 @@ Model 9 returned null scores and skipped the numeric gate on the same CLI page. 
 
 ## Reading the results
 
-- `run.scoringVersion` identifies the model for live and saved audit results. Compact, trend and replay outputs expose the version alongside their score data. A null score is unavailable. A numeric zero remains a valid result where scored rules were measured.
+- `run.scoringVersion` identifies the model for live audits and full saved results. Version 2 compact summaries, trends and replay outputs expose the version alongside their score data. A null score is unavailable. A numeric zero remains a valid result where scored rules were measured.
 - A `pass` on an advisory inventory means the rule recorded its observation. A `warn` or `fail` can identify a discrepancy or a review candidate. Check the recorded evidence and applicability before drawing a conclusion. Absence and unavailable collection have explicit reasons.
 - Compare scores within the same model and within comparable run profiles. Historical records and exports retain their recorded values. Site verification of indexing, visibility and citations requires provider data. [Google generative AI performance reports](https://developers.google.com/search/blog/2026/06/gen-ai-performance-reports) · [Bing AI Performance](https://www.bing.com/webmasters/help/ai-performance-9f8e7d6c)
 

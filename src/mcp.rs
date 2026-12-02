@@ -1,4 +1,5 @@
 //! Native MCP stdio tools sharing the same engine, network policy and history.
+use crate::reports::agent::SummaryVersion;
 use crate::{
     config,
     engine::{self, AuditOptions},
@@ -97,8 +98,26 @@ fn unexpected(error: &anyhow::Error) -> Value {
         json!({"code":"unknown","message":error.to_string(),"hint":format!("Report this with correlation id {id}; details are in {}.",log.display()),"correlationId":id,"log":log}),
     )
 }
+fn summary_version(name: &str, args: &Value) -> Option<SummaryVersion> {
+    if !matches!(name, "audit_url" | "audit_status" | "get_findings") {
+        return None;
+    }
+    match args["view"].as_str() {
+        Some("summary") => Some(SummaryVersion::V1),
+        Some("summary-v2") => Some(SummaryVersion::V2),
+        _ => None,
+    }
+}
+
+fn summary_view(version: SummaryVersion) -> &'static str {
+    match version {
+        SummaryVersion::V1 => "summary",
+        SummaryVersion::V2 => "summary-v2",
+    }
+}
+
 fn agent_call(name: &str, args: &Value) -> bool {
-    matches!(name, "audit_url" | "audit_status" | "get_findings") && args["view"] == "summary"
+    summary_version(name, args).is_some()
 }
 
 fn agent_failure(result: Value) -> Value {
@@ -137,15 +156,22 @@ fn tool_descriptors() -> &'static [Value] {
         let mut tools: Vec<Value> = serde_json::from_str(include_str!("../assets/mcp/tools.json"))
             .expect("audit tool descriptors");
         for tool in &mut tools {
-            match tool["name"].as_str() {
-                Some("audit_url" | "audit_status") => {
-                    tool["outputSchema"]["oneOf"][1]["properties"]["summary"] =
-                        reports::agent::output_schema();
+            if matches!(
+                tool["name"].as_str(),
+                Some("audit_url" | "audit_status" | "get_findings")
+            ) {
+                let branches = tool["outputSchema"]["oneOf"]
+                    .as_array_mut()
+                    .expect("summary output branches");
+                let mut v2 = branches[1].clone();
+                for (branch, version) in [
+                    (&mut branches[1], SummaryVersion::V1),
+                    (&mut v2, SummaryVersion::V2),
+                ] {
+                    branch["properties"]["view"] = json!({"const": summary_view(version)});
+                    branch["properties"]["summary"] = reports::agent::output_schema(version);
                 }
-                Some("get_findings") => {
-                    tool["outputSchema"]["properties"]["summary"] = reports::agent::output_schema();
-                }
-                _ => {}
+                branches.push(v2);
             }
         }
         tools
@@ -430,7 +456,7 @@ impl Service {
         ))
     }
 
-    fn status(&self, id: &str, warnings: Vec<String>, agent: bool) -> Value {
+    fn status(&self, id: &str, warnings: Vec<String>, version: Option<SummaryVersion>) -> Value {
         let runs = self.runs.lock().unwrap();
         let Some(run) = runs.get(id) else {
             return fail("run-not-found",format!("No run with id {id}. Runs are kept until the server exits; a restart forgets them."),Some("Call list_audits with the domain and match startedAt before starting a new run."));
@@ -446,15 +472,15 @@ impl Service {
             "running"
         };
         let mut out = json!({"runId":id,"state":status,"phase":s["phase"],"url":s["url"],"startedAt":s["startedAt"],"finishedAt":s["finishedAt"],"progress":{"pagesCompleted":s["pages"]["completed"],"pagesTotal":s["pages"]["total"]},"configPath":run.config_path});
-        if agent {
+        if let Some(version) = version {
             let mut response = json!({
-                "view": "summary",
+                "view": summary_view(version),
                 "runId": id,
                 "state": status,
                 "progress": out["progress"].take(),
             });
             if let Some(summary) = &run.agent_summary {
-                response["summary"] = summary.clone();
+                response["summary"] = version.select(summary.clone());
                 response["auditId"] = s["auditId"].clone();
                 response["saveFailed"] = s.get("saveError").is_some().into();
             }
@@ -754,7 +780,11 @@ impl Service {
                                 }
                                 run.state["status"] = json!("complete");
                                 run.summary = Some(summary(&result, &run.state["auditId"]));
-                                run.agent_summary = Some(reports::agent::summarize(&result, None));
+                                run.agent_summary = Some(reports::agent::summarize_version(
+                                    &result,
+                                    None,
+                                    SummaryVersion::V2,
+                                ));
                                 if run.state["auditId"].is_null() {
                                     run.retained_result = Some(Arc::new(result));
                                 }
@@ -787,18 +817,20 @@ impl Service {
                     }
                     thread::sleep(Duration::from_millis(20));
                 }
-                Ok(self.status(&id, warnings, agent_call(name, args)))
+                Ok(self.status(&id, warnings, summary_version(name, args)))
             }
-            "audit_status" => {
-                Ok(self.status(string(args, "runId"), Vec::new(), agent_call(name, args)))
-            }
+            "audit_status" => Ok(self.status(
+                string(args, "runId"),
+                Vec::new(),
+                summary_version(name, args),
+            )),
             "cancel_run" => {
                 let id = string(args, "runId");
                 let cancelled = {
                     let runs = self.runs.lock().unwrap();
                     let Some(run) = runs.get(id) else {
                         drop(runs);
-                        return Ok(self.status(id, Vec::new(), false));
+                        return Ok(self.status(id, Vec::new(), None));
                     };
                     if run.state["status"] == "running" {
                         run.cancel.store(true, Ordering::SeqCst);
@@ -818,7 +850,7 @@ impl Service {
                         thread::sleep(Duration::from_millis(20));
                     }
                 }
-                let status = self.status(id, Vec::new(), false);
+                let status = self.status(id, Vec::new(), None);
                 Ok(ok(
                     json!({"runId":id,"cancelled":cancelled,"state":status["structuredContent"]["state"]}),
                 ))
@@ -846,7 +878,7 @@ impl Service {
                 Err(error) => error,
             }),
             "get_audit" | "get_findings" => {
-                if agent_call(name, args) {
+                if let Some(version) = summary_version(name, args) {
                     if ["ruleId", "url", "status", "limit", "cursor"]
                         .iter()
                         .any(|key| args.get(key).is_some())
@@ -859,27 +891,29 @@ impl Service {
                     }
                     let report = match self.report_source(args) {
                         Ok(ReportSource::Retained(report)) => {
-                            reports::agent::summarize(&report, None)
+                            reports::agent::summarize_version(&report, None, version)
                         }
-                        Ok(ReportSource::Stored(id)) => match self.store.agent_summary(&id) {
-                            Ok(report) => report,
-                            Err(error)
-                                if matches!(
-                                    error.downcast_ref::<rusqlite::Error>(),
-                                    Some(rusqlite::Error::QueryReturnedNoRows)
-                                ) =>
-                            {
-                                return Ok(fail(
-                                    "audit-not-found",
-                                    "The saved audit was not found.",
-                                    None,
-                                ));
+                        Ok(ReportSource::Stored(id)) => {
+                            match self.store.agent_summary_version(&id, version) {
+                                Ok(report) => report,
+                                Err(error)
+                                    if matches!(
+                                        error.downcast_ref::<rusqlite::Error>(),
+                                        Some(rusqlite::Error::QueryReturnedNoRows)
+                                    ) =>
+                                {
+                                    return Ok(fail(
+                                        "audit-not-found",
+                                        "The saved audit was not found.",
+                                        None,
+                                    ));
+                                }
+                                Err(error) => return Err(error),
                             }
-                            Err(error) => return Err(error),
-                        },
+                        }
                         Err(error) => return Ok(error),
                     };
-                    return Ok(ok(json!({"view":"summary", "summary":report})));
+                    return Ok(ok(json!({"view":summary_view(version), "summary":report})));
                 }
                 let report = self
                     .report_source(args)

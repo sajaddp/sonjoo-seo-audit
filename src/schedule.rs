@@ -1,7 +1,7 @@
 //! Local crawl schedules and their persistent outcomes.
 use crate::{
     config,
-    engine::AuditOptions,
+    engine::{self, AuditOptions},
     profiles::{self, Profile},
     storage::{self, Store},
 };
@@ -652,8 +652,9 @@ fn compare(
     let Some(current_score) = result["overallScore"].as_i64() else {
         return Ok(None);
     };
-    let Some((baseline, score, profile, url, baseline_config)) = conn.query_row(
-        "SELECT a.audit_id,a.overall_score,a.run_json,a.start_url,a.config_json
+    let Some((baseline, score, profile, url, baseline_config, no_scored_results)) = conn.query_row(
+        "SELECT a.audit_id,a.overall_score,a.run_json,a.start_url,a.config_json,
+            COALESCE(a.passed_count=0 AND a.warning_count=0 AND a.failed_count=0, 0)
          FROM crawl_schedule_runs this JOIN crawl_schedules schedule ON schedule.id=this.schedule_id
          JOIN audits a ON a.audit_id=COALESCE((
              SELECT earlier.audit_id FROM crawl_schedule_runs earlier JOIN native_audits n ON n.audit_id=earlier.audit_id
@@ -665,13 +666,14 @@ fn compare(
          WHERE this.id=?1 AND json_extract(n.result,'$.completionState')='completed' AND a.source IS NOT 'mcp'",
         [id],
         |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?, r.get::<_, Option<String>>(2)?,
-            r.get::<_, String>(3)?, r.get::<_, Option<String>>(4)?)),
+            r.get::<_, String>(3)?, r.get::<_, Option<String>>(4)?, r.get::<_, bool>(5)?)),
     ).optional()? else {
         return Ok(None);
     };
     let profile: Value = serde_json::from_str(profile.as_deref().unwrap_or("null"))?;
     let baseline_config = frozen_config(baseline_config.as_deref())?;
     if score == storage::UNAVAILABLE_SCORE
+        || storage::is_unmeasured_zero(score, profile["scoringVersion"].as_u64(), no_scored_results)
         || !profile.is_object()
         || result["url"] != url
         || !storage::compare_run_profiles(&profile, &result["run"]).is_empty()
@@ -717,8 +719,14 @@ pub(crate) fn list(store: &Store) -> Result<Vec<Value>> {
          ORDER BY s.domain,s.origin",
     )?;
     let mut runs = conn.prepare(
-        "SELECT due_at,status,missed_count,finished_at,audit_id,baseline_id,score_delta,regressed_rules,error
-         FROM crawl_schedule_runs WHERE schedule_id=?1 ORDER BY due_at DESC LIMIT ?2",
+        "SELECT r.due_at,r.status,r.missed_count,r.finished_at,r.audit_id,r.baseline_id,
+                CASE WHEN EXISTS (
+                    SELECT 1 FROM audits a WHERE a.audit_id IN (r.audit_id,r.baseline_id)
+                    AND json_type(a.run_json,'$.scoringVersion')='integer'
+                    AND (a.run_json ->> '$.scoringVersion') >= ?3
+                    AND a.overall_score=0 AND a.passed_count=0 AND a.warning_count=0 AND a.failed_count=0
+                ) THEN NULL ELSE r.score_delta END,r.regressed_rules,r.error
+         FROM crawl_schedule_runs r WHERE r.schedule_id=?1 ORDER BY r.due_at DESC LIMIT ?2",
     )?;
     let mut results = Vec::new();
     let rows = schedules.query_map([], |row| {
@@ -753,7 +761,7 @@ pub(crate) fn list(store: &Store) -> Result<Vec<Value>> {
             }
             ProfileSettings::Frozen => {}
         }
-        let outcomes = runs.query_map(params![id, HISTORY_LIMIT], |row| {
+        let outcomes = runs.query_map(params![id, HISTORY_LIMIT, engine::PRIOR_SCORING_VERSION], |row| {
             Ok(json!({
                 "dueAt":date(row.get(0)?),"status":row.get::<_,String>(1)?,
                 "missedCount":row.get::<_,Option<i64>>(2)?,"finishedAt":date(row.get(3)?),
@@ -947,6 +955,57 @@ mod tests {
         assert_eq!(run["auditId"], unchanged);
         assert_eq!(run["baselineId"], id);
         assert_eq!(run["regressedRules"], 0);
+    }
+
+    #[test]
+    fn scheduled_comparison_requires_a_measured_zero_baseline() {
+        for (status, fail_count, expected_delta) in
+            [("not-measured", 0, Value::Null), ("fail", 1, json!(100))]
+        {
+            let fixture = Fixture::new();
+            let store = &fixture.store;
+            let mut baseline = report(status, 0);
+            baseline["categoryResults"][0]["results"]
+                .as_array_mut()
+                .unwrap()
+                .truncate(1);
+            baseline["categoryResults"][0]["failCount"] = json!(fail_count);
+            let baseline = store.save(&baseline, "dashboard").unwrap();
+            assert!(matches!(
+                create(store, request(baseline.clone(), 24), START).unwrap(),
+                CreateOutcome::Created
+            ));
+
+            let due = claim_due(store, START + DAY).unwrap().unwrap();
+            let mut current = report("pass", 100);
+            current["categoryResults"][0]["results"]
+                .as_array_mut()
+                .unwrap()
+                .truncate(1);
+            current["categoryResults"][0]["passCount"] = json!(1);
+            save_result(store, due.id, &current, &due.config).unwrap();
+            let schedules = list(store).unwrap();
+            assert_eq!(schedules[0]["runs"][0]["scoreDelta"], expected_delta);
+            assert_eq!(store.raw(&baseline).unwrap()["overallScore"], 0);
+            if status == "not-measured" {
+                let connection = store.connection().unwrap();
+                connection
+                    .execute(
+                        "UPDATE crawl_schedule_runs SET baseline_id=?1, score_delta=100 WHERE id=?2",
+                        params![baseline, due.id],
+                    )
+                    .unwrap();
+                let archived_delta: i64 = connection
+                    .query_row(
+                        "SELECT score_delta FROM crawl_schedule_runs WHERE id=?1",
+                        [due.id],
+                        |row| row.get(0),
+                    )
+                    .unwrap();
+                assert_eq!(archived_delta, 100);
+                assert!(list(store).unwrap()[0]["runs"][0]["scoreDelta"].is_null());
+            }
+        }
     }
 
     #[test]

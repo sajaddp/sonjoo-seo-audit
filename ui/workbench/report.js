@@ -674,11 +674,13 @@ function issueDetails(context, entry, fix, fixQueue) {
     panel.append(el('section', { class: 'report-recommendation' },
       el('h4', {}, evidenceOnly ? 'Guidance' : 'Suggested fix'), el('p', {}, recommendation)));
   }
-  if (['fail', 'warn'].includes(entry.status)) {
+  if (row.advisory || ['fail', 'warn'].includes(entry.status)) {
     const downloadIssue = (title, format) => link(`${context.base}/export?${new URLSearchParams({ format, ruleId: entry.id })}`, title);
-    const exports = el('details', { class: 'report-downloads' }, el('summary', { class: 'button' }, 'Export issue'),
-      el('ul', { class: 'report-download-menu' }, el('li', {}, downloadIssue('Issue Excel workbook', 'xlsx')),
-        context.pdfAvailable && el('li', {}, downloadIssue('Issue PDF', 'pdf'))));
+    const type = row.advisory ? 'Evidence' : 'Issue';
+    const exports = el('details', { class: 'report-downloads' },
+      el('summary', { class: 'button' }, `Export ${type.toLowerCase()}`),
+      el('ul', { class: 'report-download-menu' }, el('li', {}, downloadIssue(`${type} Excel workbook`, 'xlsx')),
+        context.pdfAvailable && el('li', {}, downloadIssue(`${type} PDF`, 'pdf'))));
     panel.append(exports);
   }
   if (fixQueue && fix) {

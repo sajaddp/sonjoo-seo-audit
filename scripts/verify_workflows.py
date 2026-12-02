@@ -386,10 +386,11 @@ def main():
                 checks.append('Browser crawl profiles: exact site origins, persistence, one-off overrides, frozen replay, scheduled profile runs, keyboard, mobile, and accessibility')
                 subprocess.run(
                     ['node', 'tests/browser/exports.mjs'], cwd=ROOT,
-                    env=dict(pw_env, EXPORT_ARTIFACTS=str((args.output / 'professional-exports').resolve())),
+                    env=dict(pw_env, EXPORT_ARTIFACTS=str((args.output / 'professional-exports').resolve()),
+                             EXPORT_TEST_PYTHON=sys.executable),
                     check=True, timeout=180,
                 )
-                checks.append('Browser professional exports: saved and retained XLSX, client and branded PDF, issue evidence, filtered inventory, mobile and keyboard')
+                checks.append('Browser professional exports: saved and retained XLSX, client and branded PDF, scored issues and advisory evidence, filtered inventory, mobile and keyboard')
                 subprocess.run(
                     ['node', 'tests/browser/architecture.mjs'], cwd=ROOT,
                     env=dict(pw_env, ARCHITECTURE_DATABASE=str(pathlib.Path(tmp) / 'audits.db'),

@@ -425,7 +425,7 @@
     },
     {
       "rule_id": "eeat-disclaimers",
-      "behavior": "Record disclaimer language on pages with sensitive-topic keyword matches.",
+      "behavior": "Record generic and topic-specific disclaimer language and compare it with supported sensitive-topic keyword matches.",
       "page_types": "Pages served as HTML.",
       "prerequisites": "HTML source was collected.",
       "kinds": [
@@ -440,9 +440,15 @@
           "section": "Get to know E-E-A-T and the quality rater guidelines",
           "reviewed": "2026-11-26",
           "basis": "recommendation"
+        },
+        {
+          "url": "https://guidelines.raterhub.com/searchqualityevaluatorguidelines.pdf",
+          "section": "2.3 Your Money or Your Life (YMYL) Topics",
+          "reviewed": "2026-12-02",
+          "basis": "observation"
         }
       ],
-      "evidence": "Detected YMYL category, disclaimer evidence and guidance when absent.",
+      "evidence": "Candidate YMYL topics, generic and topic-specific wording, and supported topics with and without matching wording.",
       "required_modes": [
         "context"
       ],
@@ -458,7 +464,9 @@
           ]
         },
         "boundary": {
-          "exemption": "The rule has no numeric threshold and the meaningful categorical branches are covered by the named scenarios."
+          "outcomes": [
+            "not-measured"
+          ]
         },
         "not-applicable": {
           "outcomes": [
@@ -469,17 +477,20 @@
           "exemption": "The required source is provided directly in each offline fixture; source-fetch failure does not produce a page on this execution path."
         }
       },
-      "policy": "Keyword matches prompt editorial review. A disclaimer or its absence does not establish adequacy or a legal requirement. An unrelated page is outside the topic check.",
+      "policy": "Keyword matches prompt editorial review. Health, financial, and legal wording is matched only to its corresponding topic. Generic wording is reported independently. These observations do not establish adequacy or a legal requirement.",
       "review": {
-        "content_digest": "19826a6dda285dae6e1dc04e6501345e5b70c3c0174ddbae57cf07164509ba2b",
+        "content_digest": "754fbb9df98d41347b43e306425a72ab5a147fa5b2bd7af06b894671a785dd8a",
         "reviewer": "Independent E-E-A-T and GEO audit agent",
-        "date": "2026-12-01",
-        "note": "Candidate topic matches and actual disclaimer wording remain observable. An unrelated page is inapplicable and the generic phrasing fixture avoids compliance judgments.",
+        "date": "2026-12-02",
+        "note": "Matched, generic, unrelated, mixed, and unsupported topics preserve wording and avoid legal inference.",
         "case_ids": [
           "eeat-disclaimers.generic-only",
           "eeat-disclaimers.medical-copy",
           "eeat-disclaimers.missing-on-medical",
-          "eeat-disclaimers.non-sensitive"
+          "eeat-disclaimers.mixed-topics",
+          "eeat-disclaimers.non-sensitive",
+          "eeat-disclaimers.unrelated-topic",
+          "eeat-disclaimers.unsupported-topic"
         ]
       }
     },
@@ -744,12 +755,12 @@
           "exemption": "The rule inventories signals and cannot assign a defect about real-world trust."
         },
         "boundary": {
-          "outcomes": [
-            "warn"
-          ]
+          "exemption": "The rule has no scoring threshold. The not-applicable case verifies the zero-marker state."
         },
         "not-applicable": {
-          "exemption": "The rule measures an observable property even when the signal is absent."
+          "outcomes": [
+            "not-measured"
+          ]
         },
         "unavailable": {
           "exemption": "The required source is provided directly in each offline fixture; source-fetch failure does not produce a page on this execution path."
@@ -757,10 +768,10 @@
       },
       "policy": "Recorded markers such as review markup require contextual verification. A zero count provides no positive evidence and the check assigns no trust rating.",
       "review": {
-        "content_digest": "bca0c13fb2161deb5803996198e0352e66e6e86baf2884aac4c3733a3d8d388e",
+        "content_digest": "0d983ab8ef88f39da35ce7e4503ae355bf25fd125b3214ffaa9e0cf86e61fa73",
         "reviewer": "Independent E-E-A-T and GEO audit agent",
-        "date": "2026-12-01",
-        "note": "Review markup is a candidate. Zero detected markers have a zero-count observation and no score.",
+        "date": "2026-12-02",
+        "note": "Zero detected markers are neutral, inapplicable and leave category and overall scores absent. Positive markers remain advisory evidence.",
         "case_ids": [
           "eeat-trust-signals.rating-markup",
           "eeat-trust-signals.zero-signals"
@@ -1548,7 +1559,11 @@
           "/details/ymylCategories": [
             "Health & Medical"
           ],
-          "/details/disclaimers/0/type": "medical"
+          "/details/disclaimers/0/type": "medical",
+          "/details/matchedTopics": [
+            "Health & Medical"
+          ],
+          "/details/unmatchedTopics": []
         },
         "advisory": true
       },
@@ -1560,26 +1575,35 @@
     {
       "case_id": "eeat-disclaimers.generic-only",
       "rule_id": "eeat-disclaimers",
-      "intent": "healthy",
-      "scenario": "A generic disclaimer is recorded as candidate wording for manual review.",
+      "intent": "defect",
+      "scenario": "A generic informational notice remains evidence without matching the medical topic or being reported as financial or legal wording.",
       "mode": "context",
       "prerequisites": "HTML source was collected.",
       "expected": {
-        "status": "pass",
+        "status": "warn",
         "evidence": {
           "/details/pageUrl": "https://example.test/notes",
           "/details/isYMYL": true,
           "/details/ymylCategories": [
             "Health & Medical"
           ],
-          "/details/disclaimers/0/type": "general"
+          "/details/disclaimers": [
+            {
+              "type": "general",
+              "text": "For informational purposes only"
+            }
+          ],
+          "/details/matchedTopics": [],
+          "/details/unmatchedTopics": [
+            "Health & Medical"
+          ]
         },
         "advisory": true,
-        "message_contains": "Candidate disclaimer wording"
+        "message_contains": "No topic-specific disclaimer wording detected"
       },
       "input": {
         "url": "https://example.test/notes",
-        "html": "<!DOCTYPE html><html lang=\"en\"><head><title>Pond observations</title></head><body><main><article><p>A symptom may change as medication and treatment continue. Clinic staff write medical information for each patient.</p><small>Disclaimer. Results may vary.</small></article></main></body></html>"
+        "html": "<!DOCTYPE html><html lang=\"en\"><head><title>Pond observations</title></head><body><main><article><p>A symptom may change as medication and treatment continue. Clinic staff write medical information for each patient.</p><small>For informational purposes only.</small></article></main></body></html>"
       }
     },
     {
@@ -1597,7 +1621,11 @@
           "/details/ymylCategories": [
             "Health & Medical"
           ],
-          "/details/disclaimers": []
+          "/details/disclaimers": [],
+          "/details/matchedTopics": [],
+          "/details/unmatchedTopics": [
+            "Health & Medical"
+          ]
         },
         "advisory": true,
         "message_contains": "No disclaimer wording detected"
@@ -1920,12 +1948,12 @@
     {
       "case_id": "eeat-trust-signals.zero-signals",
       "rule_id": "eeat-trust-signals",
-      "intent": "boundary",
+      "intent": "not-applicable",
       "scenario": "A neutral article supplies no detected claims or review markup.",
       "mode": "context",
       "prerequisites": "HTML source was collected.",
       "expected": {
-        "status": "warn",
+        "status": "not-measured",
         "evidence": {
           "/details/pageUrl": "https://example.test/notes",
           "/details/signalCount": 0,
@@ -1936,7 +1964,8 @@
         "report": {
           "/overallScore": null,
           "/categoryResults/0/score": null
-        }
+        },
+        "reason": "not-applicable"
       },
       "fixture": "plain-article"
     },
@@ -2812,6 +2841,109 @@
       },
       "input": {
         "html": "<!DOCTYPE html><html lang=\"en\"><head><meta charset=utf-8><title>Garden field notes</title><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"LocalBusiness\",\"name\":\"Pond Society\"}</script></head><body><main><button class=\"add-to-cart\">Add to Cart</button></main></body></html>"
+      }
+    },
+    {
+      "case_id": "eeat-disclaimers.unrelated-topic",
+      "rule_id": "eeat-disclaimers",
+      "intent": "defect",
+      "scenario": "A financial disclaimer remains evidence without matching a health topic.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/notes",
+          "/details/isYMYL": true,
+          "/details/ymylCategories": [
+            "Health & Medical"
+          ],
+          "/details/disclaimers": [
+            {
+              "type": "financial",
+              "text": "not financial advice"
+            }
+          ],
+          "/details/matchedTopics": [],
+          "/details/unmatchedTopics": [
+            "Health & Medical"
+          ]
+        },
+        "advisory": true,
+        "message_contains": "No topic-specific disclaimer wording detected"
+      },
+      "input": {
+        "url": "https://example.test/notes",
+        "html": "<!DOCTYPE html><html lang=\"en\"><head><title>Pond observations</title></head><body><main><article><p>A symptom may change as medication and treatment continue. Clinic staff write medical information for each patient.</p><small>This is not financial advice.</small></article></main></body></html>"
+      }
+    },
+    {
+      "case_id": "eeat-disclaimers.mixed-topics",
+      "rule_id": "eeat-disclaimers",
+      "intent": "defect",
+      "scenario": "Medical wording matches the medical topic. Financial prose and generic wording do not match the financial topic.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/notes",
+          "/details/isYMYL": true,
+          "/details/ymylCategories": [
+            "Health & Medical",
+            "Financial"
+          ],
+          "/details/disclaimers": [
+            {
+              "type": "medical",
+              "text": "not medical advice"
+            },
+            {
+              "type": "general",
+              "text": "Disclaimer"
+            }
+          ],
+          "/details/matchedTopics": [
+            "Health & Medical"
+          ],
+          "/details/unmatchedTopics": [
+            "Financial"
+          ]
+        },
+        "advisory": true,
+        "message_contains": "No topic-specific disclaimer wording detected"
+      },
+      "input": {
+        "url": "https://example.test/notes",
+        "html": "<!DOCTYPE html><html lang=\"en\"><head><title>Pond observations</title></head><body><main><article><p>A symptom may change as medication and treatment continue. Clinic staff write medical information for each patient.</p><p>A retirement portfolio can include a stock or bond. Investment risk changes as markets move.</p><p>This is not medical advice.</p><small>Disclaimer. Results may vary.</small></article></main></body></html>"
+      }
+    },
+    {
+      "case_id": "eeat-disclaimers.unsupported-topic",
+      "rule_id": "eeat-disclaimers",
+      "intent": "boundary",
+      "scenario": "A candidate current-events topic has no topic-specific disclaimer detector.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "not-measured",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/notes",
+          "/details/isYMYL": true,
+          "/details/ymylCategories": [
+            "News & Current Events"
+          ],
+          "/details/disclaimers": [],
+          "/details/matchedTopics": [],
+          "/details/unmatchedTopics": []
+        },
+        "advisory": true,
+        "message_contains": "Candidate topic has no topic-specific disclaimer check",
+        "reason": "manual-review"
+      },
+      "input": {
+        "url": "https://example.test/notes",
+        "html": "<!DOCTYPE html><html lang=\"en\"><head><title>Pond observations</title></head><body><main><article><p>Congress and the president discussed election policy and legislation.</p></article></main></body></html>"
       }
     }
   ]

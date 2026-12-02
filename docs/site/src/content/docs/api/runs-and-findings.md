@@ -16,9 +16,33 @@ Sonjoo runs one audit at a time. A second start request returns HTTP `409` while
 
 ## Read findings and URL evidence
 
-The result response contains a `result` object. Under `result.categoryResults[].results[]`, look for a rule's `ruleId`, `status`, `message`, and any `details` available. For an example with a single missing title, see the [quickstart's expected evidence](../quickstart/#expected-evidence).
+Both `GET /api/runs/:runId/result` and `GET /api/audits/:id` return a report envelope with `audit`, `result`, `ruleMetadata`, and `categoryWeights`. The envelope can include `saveFailed` for a retained run. `audit` contains summary metadata such as `overallScore` and `scoringVersion`. Find category scores, coverage, and `categoryResults[].results[]` under `result`. For a retained run, the result includes its `run` profile. The saved report view exposes the profile under `audit.run` and the model under `result.scoringVersion`. [Scoring model field paths](../reference/#routes) · [Quickstart example](../quickstart/#expected-evidence)
 
-Crawl views aggregate results by rule and include a bounded `samplePages` array. Query `/api/audits/:id/rules/:ruleId/pages` for per-URL evidence on a saved report, including unmeasured rows. Use `/api/runs/:runId/rules/:ruleId/pages` for the retained result. Paginate to collect the full returned inventory.
+Report detail routes aggregate results by rule for both single-page and crawl audits and include a bounded `samplePages` array. `result.coverage.detail` is `aggregated` on these routes. Use `/api/audits/:id/rules/:ruleId/pages` for exact stored evidence in a saved report or `/api/runs/:runId/rules/:ruleId/pages` for a retained run. Paginate to collect all recorded rows. The example below shows the response for an ordinary HTTP 200 page when only one page was checked by `geo-pay-per-crawl`.
+
+```json title="evidence-rule-pages.json"
+{
+  "total": 1,
+  "pages": [
+    {
+      "pageUrl": "https://example.com/",
+      "status": "not-measured",
+      "score": null,
+      "message": "The response did not use HTTP 402",
+      "details": {
+        "statusCode": 200,
+        "terms": false,
+        "observedHeaders": [],
+        "paymentLink": false,
+        "pageUrl": "https://example.com/"
+      },
+      "advisory": true,
+      "notMeasured": true,
+      "reason": "not-applicable"
+    }
+  ]
+}
+```
 
 Check `result.completionState`, `result.coverage`, and `result.ruleCoverage` before drawing conclusions. A complete run can contain partial measurement, warnings, or failed rules. If saving fails, the run can complete with a retained report and a `save-failed` status in `state.error.code`. The result view provides its own measurement coverage.
 
@@ -48,7 +72,7 @@ Use `section=findings`, `section=inlinks`, or `section=outlinks` with `offset` a
 
 ## Validate a fix
 
-Use `GET /api/audits/:id/validation?ruleId=core-title-present` to preview a recheck against a saved audit. Supply `url` to choose one exact recorded URL, with or without a rule ID. The preview includes `scope`, `ruleIds`, `urlCount`, a bounded URL preview, and any coverage limitation known before the recheck. With neither selector, the route returns recent saved validations for that original audit.
+Use `GET /api/audits/:id/validation?ruleId=core-title-present` to preview a recheck against a saved audit. Supply `url` to choose one exact recorded URL, with or without a rule ID. A URL-only recheck selects scored rules. To recheck an advisory finding, supply its `ruleId`. The preview includes `scope`, `ruleIds`, `urlCount`, a bounded URL preview, and any coverage limitation known before the recheck. With neither selector, the route returns recent saved validations for that original audit.
 
 Send `POST /api/audits/:id/validation` with a JSON object containing `ruleId`, `url`, or both. The response is the standard accepted run. Poll its `runId` as for any audit. The original audit is preserved. A completed validation report carries `result.extras.fixValidation`, including `baselineAuditId`, `plan`, and `outcome`. The outcome includes status counts and a bounded set of before-and-after observations. When the run cannot collect usable evidence, its state reports an inconclusive validation and the underlying audit error. Reports without exact per-page evidence and MCP reports without retained network policy require a fresh dashboard baseline.
 
@@ -56,9 +80,9 @@ Send `POST /api/audits/:id/validation` with a JSON object containing `ruleId`, `
 
 API audits save by default. Use `save: false` for a temporary result. The current or most recent result can be retrieved for up to 15 minutes or until another run starts. Use the saved audit ID when an integration needs a durable result.
 
-- Export with `GET /api/audits/:id/export?format=json` for a saved report envelope, or `GET /api/runs/:runId/export?format=json` for the retained report itself. The retained download uses `application/octet-stream` even when its body is JSON. Both export routes default to HTML and also accept `markdown` and `llm`.
+- Export with `GET /api/audits/:id/export?format=json` for the saved report envelope. The retained download at `GET /api/runs/:runId/export?format=json` puts the report result directly at the top level and uses `application/octet-stream`. These downloads preserve the recorded detail level, which is `per-page` for new audit results. Both routes default to HTML and also accept `markdown` and `llm`.
 - Use `POST /api/runs/:runId/save` to save an available unsaved result. Capture the returned `auditId`.
-- Use `GET /api/audits/:id/compare?against=<id>` for a saved report comparison. Omit `against` to use the prior audit chosen by Sonjoo.
+- Use `GET /api/audits/:id/compare?against=<id>` for a saved report comparison. Omit `against` to use the prior audit chosen by Sonjoo. `current` and `previous` are audit summaries. The top-level `scoreDelta` and each `categoryDeltas[].delta` can be `null` when the scores cannot be compared. `scoringModelChanged` identifies a model boundary and `comparisonCoverage` describes comparability. `rules` contains scored outcome changes. When present, `evidenceChanges` contains changes in advisory E-E-A-T and GEO observations between model 9 reports.
 - Use the `crawl` routes for a crawl's URL inventory, filters, link views, and CSV output. The [route reference](../reference/#routes) lists both forms.
 - `DELETE /api/audits/:id` removes the saved history item. If its run is still retained, the report can remain available temporarily through that run ID.
 

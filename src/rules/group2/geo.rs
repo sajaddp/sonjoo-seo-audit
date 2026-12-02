@@ -1,4 +1,5 @@
 use super::*;
+use std::collections::HashMap;
 fn html(f: &crate::context::FetchedPage) -> bool {
     matches!(
         media_type(f).as_str(),
@@ -115,7 +116,7 @@ fn agents_file(ctx: &Context, origin: &str) -> Value {
     for path in paths {
         let response = probe(ctx, ID, &format!("{origin}{path}"), false);
         if let Some(f) = response.as_ref() {
-            if f.status == 200 && html(f) {
+            if f.status == 200 && (html(f) || standalone_html_fragment(&f.html)) {
                 html_fallbacks.push(path);
             } else if markdown(f)
                 || (f.status == 200 && media_type(f) == "text/plain" && !f.html.trim().is_empty())
@@ -145,6 +146,36 @@ fn agents_file(ctx: &Context, origin: &str) -> Value {
             "not-applicable",
         )
     }
+}
+
+fn standalone_html_fragment(body: &str) -> bool {
+    let body = body.trim_start_matches('\u{feff}').trim();
+    if !body.starts_with('<') {
+        return false;
+    }
+    if re(r"(?i)^<(?:!doctype\s+html|html|head|body)\b").is_match(body) {
+        return true;
+    }
+    let fragment = scraper::Html::parse_fragment(body);
+    let root = fragment.root_element();
+    // Markdown can include raw HTML. Treat markup without surrounding text as a fallback.
+    let mut has_html = false;
+    for node in root.children() {
+        match node.value() {
+            scraper::Node::Text(text) if !text.trim().is_empty() => return false,
+            scraper::Node::Comment(_) => has_html = true,
+            scraper::Node::Element(element) => {
+                let name = element.name();
+                // Angle-bracket autolinks can parse as unknown elements.
+                if name.contains([':', '@', '.']) {
+                    return false;
+                }
+                has_html = true;
+            }
+            _ => {}
+        }
+    }
+    has_html
 }
 
 fn manifests(ctx: &Context, origin: &str) -> Value {
@@ -848,15 +879,42 @@ fn signals(ctx: &Context) -> Value {
     let mut declarations = Vec::new();
     let mut pairs = json!({});
     let mut differing_keys = HashSet::new();
+    let mut scoped_pairs = HashMap::<String, (String, usize)>::new();
+    let mut user_agents = Vec::new();
+    let mut group_has_directives = false;
     let mut errors = Vec::new();
     let mut unrecognized_keys = Vec::new();
     for (index, raw) in robots.lines().enumerate() {
-        let line = raw.split('#').next().unwrap_or("").trim();
-        let Some(m) = re("(?i)^content-signal:\\s*(.*)$").captures(line) else {
+        let line = raw
+            .split('#')
+            .next()
+            .unwrap_or("")
+            .trim()
+            .trim_start_matches('\u{feff}');
+        let Some((field, value)) = line.split_once(':') else {
             continue;
         };
-        let body = m[1].trim();
+        let body = value.trim();
+        match field.trim().to_ascii_lowercase().as_str() {
+            "user-agent" if !body.is_empty() => {
+                if group_has_directives {
+                    user_agents.clear();
+                    scoped_pairs.clear();
+                    group_has_directives = false;
+                }
+                user_agents.push(body.to_ascii_lowercase());
+                continue;
+            }
+            "allow" | "disallow" | "crawl-delay" => {
+                group_has_directives = true;
+                continue;
+            }
+            "content-signal" => group_has_directives = true,
+            _ => continue,
+        }
+        let line_number = index + 1;
         let mut line_pairs = json!({});
+        let mut line_conflicts = HashSet::new();
         for token in body.split(',').map(str::trim) {
             if let Some(kv) = re("(?i)^([a-z0-9-]+)\\s*=\\s*([a-z0-9-]+)$").captures(token) {
                 let key = kv[1].to_lowercase();
@@ -874,10 +932,19 @@ fn signals(ctx: &Context) -> Value {
                 if valid {
                     if line_pairs[&key].as_str().is_some_and(|old| old != value) {
                         errors.push(format!(
-                            "conflicting values for {key} on line {}",
-                            index + 1
+                            "conflicting values for {key} on line {line_number}"
                         ));
+                        line_conflicts.insert(key.clone());
+                    } else if let Some((old, previous_line)) = scoped_pairs.get(&key) {
+                        if old != &value {
+                            errors.push(format!(
+                                "conflicting values for {key} on lines {previous_line} and {line_number}"
+                            ));
+                        }
                     }
+                    scoped_pairs
+                        .entry(key.clone())
+                        .or_insert_with(|| (value.clone(), line_number));
                     if pairs[&key].as_str().is_some_and(|old| old != value) {
                         differing_keys.insert(key.clone());
                     }
@@ -894,7 +961,12 @@ fn signals(ctx: &Context) -> Value {
                 });
             }
         }
-        declarations.push(json!({"line":index+1,"value":body,"signals":line_pairs}));
+        for key in line_conflicts {
+            line_pairs.as_object_mut().unwrap().remove(&key);
+        }
+        declarations.push(
+            json!({"line":line_number,"value":body,"signals":line_pairs,"userAgents":user_agents}),
+        );
     }
     for key in differing_keys {
         pairs.as_object_mut().unwrap().remove(&key);
@@ -903,7 +975,7 @@ fn signals(ctx: &Context) -> Value {
     let blocked = blocked(robots, &bots, &ctx.document_url());
     let present = !declarations.is_empty();
     let details = json!({"present":present,"signals":pairs,"declarations":declarations,"errors":errors,"unrecognizedKeys":unrecognized_keys,"blockedTrainingBots":blocked,
-        "note":"Content-Signal expresses content-use preferences. Robots crawl rules are independent. Declarations may apply to different user agents."});
+        "note":"Content-Signal expresses content-use preferences independently of crawl rules. Different user-agent groups may declare different values."});
     if !present {
         not_measured(
             ID,
@@ -914,7 +986,7 @@ fn signals(ctx: &Context) -> Value {
     } else if !errors.is_empty() {
         warn(
             ID,
-            format!("Content-Signal syntax issue: {}", errors.join(", ")),
+            format!("Content-Signal declaration issue: {}", errors.join(", ")),
             details,
         )
     } else {

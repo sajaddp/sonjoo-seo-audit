@@ -92,7 +92,7 @@ try {
   for (const id of ['eeat-ymyl-detection', 'eeat-trust-signals', 'geo-semantic-html', 'geo-pay-per-crawl', 'geo-llms-txt']) {
     await page.goto(`${base}${retained}#finding-${id}`);
     await main.locator(`#finding-${id}`).waitFor();
-    const inapplicable = id === 'geo-pay-per-crawl' || id === 'geo-llms-txt';
+    const inapplicable = ['eeat-trust-signals', 'geo-pay-per-crawl', 'geo-llms-txt'].includes(id);
     await exact(evidence, inapplicable ? 'Does not apply to the page' : 'Advisory').first().waitFor();
     assert.equal(await evidence.getByRole('heading', { name: 'Suggested fix' }).count(), 0);
     assert.doesNotMatch(await evidence.innerText(), /AI systems struggle|estimated points/i);
@@ -198,7 +198,7 @@ try {
   assert.deepEqual(mixedResult.reportSummary.fixQueue, scoredResult.reportSummary.fixQueue);
   assert.equal(await main.getByRole('meter', { name: 'Audit score' }).count(), 1);
 
-  const narrowAudit = await audit(labels, 'eeat-trust-signals\ngeo-pay-per-crawl');
+  const narrowAudit = await audit(labels, 'geo-semantic-html\ngeo-pay-per-crawl');
   await page.goto(base + '/activity?run=' + narrowAudit.split('/').at(-1));
   const recent = main.getByRole('region', { name: 'Recent rule results' });
   await exact(recent, 'Advisory').waitFor();

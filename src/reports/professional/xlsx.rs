@@ -52,6 +52,9 @@ fn summary(workbook: &mut Workbook, report: &ExportReport) -> Result<()> {
     let scope = &header["scope"];
     let title = match scope["kind"].as_str() {
         Some("inventory") => "Page inventory",
+        Some("issue") if report.issue.as_ref().is_some_and(ExportIssue::advisory) => {
+            "SEO advisory evidence"
+        }
         Some("issue") => "SEO issue report",
         _ => WORKBOOK_TITLE,
     };
@@ -246,20 +249,46 @@ fn summary(workbook: &mut Workbook, report: &ExportReport) -> Result<()> {
     }
     if let Some(issue) = &report.issue {
         let finding = &issue.summary;
+        let advisory = issue.advisory();
         for (label, key) in [
-            ("Issue", "ruleName"),
+            (
+                if advisory {
+                    "Advisory finding"
+                } else {
+                    "Issue"
+                },
+                "ruleName",
+            ),
             ("Rule ID", "ruleId"),
             ("Category", "categoryName"),
-            ("Outcome", "status"),
+            (
+                if advisory {
+                    "Recorded status"
+                } else {
+                    "Outcome"
+                },
+                "status",
+            ),
             ("Recorded observation", "evidence"),
-            ("Recommended fix", "recommendation"),
+            (
+                if advisory {
+                    "Guidance"
+                } else {
+                    "Recommended fix"
+                },
+                "recommendation",
+            ),
         ] {
             table.metric(label, (&finding[key]).into(), "")?;
         }
         table.metric(
-            "Recorded affected URLs",
+            if advisory {
+                "Recorded URLs"
+            } else {
+                "Recorded affected URLs"
+            },
             issue.affected_urls.into(),
-            "Distinct recorded URLs in the evidence supplied with this issue",
+            "Distinct URLs in the recorded evidence",
         )?;
         table.metric(
             "Evidence rows",
@@ -271,11 +300,19 @@ fn summary(workbook: &mut Workbook, report: &ExportReport) -> Result<()> {
             "samples" => "Recorded samples only",
             _ => "Unavailable",
         };
-        table.metric("Issue evidence coverage", coverage.into(), "")?;
+        table.metric(
+            if advisory {
+                "Evidence coverage"
+            } else {
+                "Issue evidence coverage"
+            },
+            coverage.into(),
+            "",
+        )?;
         if issue.evidence_rows > 0 {
             table.metric(
                 "Evidence parts",
-                "Affected URLs sheet".into(),
+                if advisory { "Recorded evidence sheet" } else { "Affected URLs sheet" }.into(),
                 "For long records, join the JSON parts by record and part number. Blank URLs are unassigned evidence.",
             )?;
         }
@@ -559,15 +596,38 @@ fn page_column(key: &str) -> (&str, u16) {
 }
 
 fn issue_rows(workbook: &mut Workbook, issue: &ExportIssue) -> Result<()> {
+    let advisory = issue.advisory();
     let mut table = Table::new(
         workbook,
-        "Affected URLs",
+        if advisory {
+            "Recorded evidence"
+        } else {
+            "Affected URLs"
+        },
         [
-            ("Affected URL", 55),
+            (
+                if advisory {
+                    "Recorded URL"
+                } else {
+                    "Affected URL"
+                },
+                55,
+            ),
             ("Outcome", 15),
-            ("Score", 11),
+            if advisory {
+                ("Recorded status", 17)
+            } else {
+                ("Score", 11)
+            },
             ("Recorded observation", 51),
-            ("Recommended fix", 58),
+            (
+                if advisory {
+                    "Guidance"
+                } else {
+                    "Recommended fix"
+                },
+                58,
+            ),
             ("Record", 13),
             ("Part", 12),
             ("Recorded evidence (JSON)", 74),
@@ -584,8 +644,12 @@ fn issue_rows(workbook: &mut Workbook, issue: &ExportIssue) -> Result<()> {
         for (part, section) in utf16_chunks(&evidence).enumerate() {
             table.write([
                 (&row["pageUrl"]).into(),
-                (&row["status"]).into(),
-                (&row["score"]).into(),
+                if advisory {
+                    "Advisory".into()
+                } else {
+                    (&row["status"]).into()
+                },
+                (&row[if advisory { "status" } else { "score" }]).into(),
                 (&row["message"]).into(),
                 (&row["recommendation"]).into(),
                 record.into(),
@@ -1020,6 +1084,44 @@ mod tests {
         let second_issue: Value =
             serde_json::from_str(&cell(&rows, &format!("H{}", parts.len() + 2)).unwrap()).unwrap();
         assert_eq!(second_issue["pageUrl"], "https://example.test/b");
+    }
+
+    #[test]
+    fn advisory_workbook_has_all_recorded_rows_and_no_issue_score() {
+        use super::super::tests::{advisory_fixture, ADVISORY_RULE};
+        let report = ExportReport::from_value(
+            &advisory_fixture(),
+            Some(ADVISORY_RULE),
+            super::super::ExportInventory::Omit,
+        )
+        .unwrap();
+        let mut output = Vec::new();
+        write(&report, &mut output).unwrap();
+        let mut archive = Zip::new(Cursor::new(&output)).unwrap();
+        let workbook = entry(&mut archive, "xl/workbook.xml");
+        assert!(workbook.contains(r#"name="Recorded evidence""#));
+        assert!(!workbook.contains(r#"name="Affected URLs""#));
+        let summary = entry(&mut archive, "xl/worksheets/sheet1.xml");
+        assert!(summary.contains("SEO advisory evidence"));
+        assert!(!summary.contains("Recommended fix"));
+        let rows = entry(&mut archive, "xl/worksheets/sheet2.xml");
+        assert_eq!(cell(&rows, "C1").as_deref(), Some("Recorded status"));
+        assert_eq!(cell(&rows, "E1").as_deref(), Some("Guidance"));
+        for (index, status) in ["pass", "warn", "not-measured", "fail"]
+            .into_iter()
+            .enumerate()
+        {
+            let row = index + 2;
+            assert_eq!(cell(&rows, &format!("B{row}")).as_deref(), Some("Advisory"));
+            assert_eq!(cell(&rows, &format!("C{row}")).as_deref(), Some(status));
+            let raw: Value =
+                serde_json::from_str(&cell(&rows, &format!("H{row}")).unwrap()).unwrap();
+            assert_eq!(raw["advisory"], true);
+            assert!(raw["score"].is_null());
+        }
+        assert!(rows.contains("not-applicable"));
+        assert!(rows.contains("[redacted]"));
+        assert!(!rows.contains("private-fixture-value"));
     }
 
     #[test]

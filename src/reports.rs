@@ -161,6 +161,12 @@ pub(crate) fn scoring_version(result: &Value) -> Option<u64> {
         .or_else(|| result["scoringVersion"].as_u64())
 }
 
+pub(crate) fn scoring_rules_selected(result: &Value) -> Option<bool> {
+    result["run"]["scoringRulesSelected"]
+        .as_bool()
+        .or_else(|| result["scoringRulesSelected"].as_bool())
+}
+
 fn is_evidence_only_category(result: &Value, category: &Value) -> bool {
     is_current_focus_observation(result, s(category, "categoryId"))
 }
@@ -172,9 +178,10 @@ fn is_current_focus_observation(result: &Value, category_id: &str) -> bool {
 }
 
 fn score_label(result: &Value) -> &'static str {
-    if array(result, "categoryResults")
-        .iter()
-        .any(|category| is_evidence_only_category(result, category))
+    if scoring_rules_selected(result) != Some(true)
+        && array(result, "categoryResults")
+            .iter()
+            .any(|category| is_evidence_only_category(result, category))
     {
         "Evidence only"
     } else {
@@ -1725,10 +1732,14 @@ fn prepare_report(report: &mut Value, omit_run: bool) -> &Value {
     summary::prepare(audit);
     if omit_run {
         let version = scoring_version(audit);
+        let selected = scoring_rules_selected(audit);
         if let Some(audit) = audit.as_object_mut() {
             audit.remove("run");
             if let Some(version) = version {
                 audit.insert("scoringVersion".into(), serde_json::json!(version));
+            }
+            if let Some(selected) = selected {
+                audit.insert("scoringRulesSelected".into(), serde_json::json!(selected));
             }
         }
     }
@@ -1824,7 +1835,12 @@ mod tests {
 
         for raw in [result, direct] {
             let payload = serde_json::to_vec(&raw).unwrap();
-            let summary = agent::read_summary(payload.as_slice()).unwrap();
+            let legacy = agent::read_summary(payload.as_slice()).unwrap();
+            assert_eq!(legacy["schemaVersion"], 1);
+            assert!(legacy.get("scoringVersion").is_none());
+            let summary =
+                agent::read_summary_version(payload.as_slice(), agent::SummaryVersion::V2).unwrap();
+            assert_eq!(summary["schemaVersion"], 2);
             assert_eq!(summary["scoringVersion"], version);
             assert!(summary["score"].is_null());
         }
@@ -1858,7 +1874,12 @@ mod tests {
         assert!(markdown.contains("E\\-E\\-A\\-T Evidence | Not measured"));
         assert!(!markdown.contains("0/100 (legacy model)"));
         assert_eq!(value["categoryResults"][3]["score"], 0);
-        let summary = agent::read_summary(serde_json::to_vec(&result).unwrap().as_slice()).unwrap();
+        let summary = agent::read_summary_version(
+            serde_json::to_vec(&result).unwrap().as_slice(),
+            agent::SummaryVersion::V2,
+        )
+        .unwrap();
+        assert_eq!(summary["schemaVersion"], 2);
         assert_eq!(summary["scoringVersion"], version);
         assert_eq!(summary["score"], 0.);
     }

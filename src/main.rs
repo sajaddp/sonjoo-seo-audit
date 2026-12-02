@@ -125,7 +125,7 @@ struct ReportArgs {
     /// Read an exported JSON audit file.
     #[arg(long, conflicts_with_all = ["query", "list", "project", "since"])]
     input: Option<PathBuf>,
-    #[arg(long, default_value = "table", value_parser = ["table", "json", "summary-json", "evidence-json"])]
+    #[arg(long, default_value = "table", value_parser = ["table", "json", "summary-json", "summary-v2-json", "evidence-json"])]
     format: String,
     #[arg(long)]
     rule_id: Option<String>,
@@ -139,7 +139,10 @@ struct ReportArgs {
 
 impl ReportArgs {
     fn agent_view(&self) -> bool {
-        matches!(self.format.as_str(), "summary-json" | "evidence-json")
+        matches!(
+            self.format.as_str(),
+            "summary-json" | "summary-v2-json" | "evidence-json"
+        )
     }
 }
 
@@ -938,6 +941,7 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
                 })?;
             let gate = config::result_gate(&result, &config, fail_under.map(f64::from), None);
             let code = gate["exitCode"].as_u64().unwrap_or(0) as u8;
+            let gate_reason = gate["reason"].as_str().map(str::to_owned);
             result["gate"] = gate;
             persist(&result, &config, no_save, save, false);
             if let Some(o) = result.as_object_mut() {
@@ -957,6 +961,9 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
                 })?;
             } else {
                 println!("{}", reports::render_crawl_analysis(result, "console")?);
+            }
+            if let Some(reason) = gate_reason {
+                eprintln!("Exit 1: {reason}");
             }
             Ok(code)
         }
@@ -1589,7 +1596,7 @@ fn report_command(args: ReportArgs) -> Result<u8> {
     if input.is_some() || rule_id.is_some() {
         return Err(failure(
             "usage",
-            "Use summary-json or evidence-json for report input and evidence filters",
+            "Use summary-json, summary-v2-json, or evidence-json for report input and evidence filters",
             None,
         ));
     }
@@ -1660,10 +1667,15 @@ fn report_command(args: ReportArgs) -> Result<u8> {
     Ok(0)
 }
 fn agent_report_command(args: ReportArgs) -> Result<u8> {
-    use reports::agent::{self, EvidenceFilter};
+    use reports::agent::{self, EvidenceFilter, SummaryVersion};
 
+    let version = if args.format == "summary-v2-json" {
+        SummaryVersion::V2
+    } else {
+        SummaryVersion::V1
+    };
     let evidence = match (args.format.as_str(), args.rule_id.as_deref()) {
-        ("summary-json", None) => None,
+        ("summary-json" | "summary-v2-json", None) => None,
         ("evidence-json", Some(rule)) => Some(EvidenceFilter {
             rule,
             url: args.url.as_deref(),
@@ -1676,7 +1688,7 @@ fn agent_report_command(args: ReportArgs) -> Result<u8> {
         let reader = io::BufReader::new(std::fs::File::open(path)?);
         match evidence {
             Some(filter) => agent::read_evidence(reader, filter)?,
-            None => agent::read_summary(reader)?,
+            None => agent::read_summary_version(reader, version)?,
         }
     } else if let Some(id) = args
         .query
@@ -1685,7 +1697,7 @@ fn agent_report_command(args: ReportArgs) -> Result<u8> {
         let store = Store::open()?;
         match evidence {
             Some(filter) => store.agent_evidence(&id, filter)?,
-            None => store.agent_summary(&id)?,
+            None => store.agent_summary_version(&id, version)?,
         }
     } else {
         return Err(failure(
