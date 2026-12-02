@@ -617,6 +617,12 @@ impl Fetcher {
             Ok(page)
         })
     }
+    pub(crate) fn release_cached_responses(&self) {
+        if let Ok(mut memo) = self.shared.memo.lock() {
+            *memo = HashMap::new();
+        }
+    }
+
     pub fn request(&self, input: &str, mut options: RequestOptions) -> Result<FetchedPage> {
         let url = canonical(input)?;
         self.check_origin(&url)?;

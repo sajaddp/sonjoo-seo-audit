@@ -393,7 +393,7 @@ pub fn audit_configured(
     mut progress: impl FnMut(Value),
 ) -> Result<Value> {
     let collected = collect_audit(opts, config, cancel.clone(), &mut progress)?;
-    analyze_contexts_configured(opts, config, collected, cancel, progress)
+    analyze_contexts_with_rows(opts, config, collected, cancel, progress, None, true)
 }
 
 /// Audit using a bounded per-category staging area for report rows.
@@ -405,8 +405,15 @@ pub fn audit_spooled(
 ) -> Result<SpooledAudit> {
     let collected = collect_audit(opts, config, cancel.clone(), &mut progress)?;
     let mut rows = DiskRows::new(config);
-    let header =
-        analyze_contexts_with_rows(opts, config, collected, cancel, progress, Some(&mut rows))?;
+    let header = analyze_contexts_with_rows(
+        opts,
+        config,
+        collected,
+        cancel,
+        progress,
+        Some(&mut rows),
+        true,
+    )?;
     rows.finish(header)
 }
 
@@ -450,7 +457,7 @@ pub fn analyze_contexts_configured(
     cancel: Arc<AtomicBool>,
     progress: impl FnMut(Value),
 ) -> Result<Value> {
-    analyze_contexts_with_rows(opts, config, collected, cancel, progress, None)
+    analyze_contexts_with_rows(opts, config, collected, cancel, progress, None, false)
 }
 
 fn analyze_contexts_with_rows(
@@ -460,6 +467,7 @@ fn analyze_contexts_with_rows(
     cancel: Arc<AtomicBool>,
     mut progress: impl FnMut(Value),
     mut disk: Option<&mut DiskRows>,
+    owns_fetcher: bool,
 ) -> Result<Value> {
     let warnings = crate::config::assert_runnable_config(config, None, &opts.categories)?;
     let Collected {
@@ -673,6 +681,10 @@ fn analyze_contexts_with_rows(
         progress(
             json!({"phase":"auditing","pages":{"completed":i+1,"total":page_count,"currentUrl":page.url.as_str()},"categories":values,"recentRules":recent,"activity":null,"lastPageAt":now()}),
         );
+    }
+    // Fresh audits own the response memo. Report assembly reads captured evidence.
+    if let Some(page) = pages.first().filter(|_| owns_fetcher) {
+        page.fetcher.release_cached_responses();
     }
     progress(json!({"activity":"Preparing the report…","lastCheckedCategory":null}));
     if let Some(rule) = active_rules.iter().find(|rule| rule.id == "redirect-loop") {
