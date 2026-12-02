@@ -11,7 +11,13 @@ in its configuration file. The `sonjoo audit --max-pages` flag and
 dashboard HTTP API accept up to 1,000 records. List mode accepts up to
 1,000 seeds, and the engine accepts concurrency up to 20.
 
-## Latest benchmark results
+## CPU and memory optimization results
+
+See the release-to-release comparison for the six-run crawl suite, saved JSON
+download measurements, and complete verification record.
+[Sonjoo 1.2.1 performance comparison](benchmark-results/v1.2.1-comparison.md)
+
+## Release 1.2.1 reference measurements
 
 The 2026-11-28 benchmark measured commit
 `b94cda4a6cf772e1661faa9b05c9180e349758f3` on an Apple M4 using Rust 1.100.1
