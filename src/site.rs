@@ -8,7 +8,8 @@ use regex::Regex;
 use serde_json::{json, Map, Value};
 use std::{
     cmp::Ordering,
-    collections::{HashMap, HashSet},
+    collections::{hash_map::Entry, HashMap, HashSet},
+    sync::Arc,
 };
 use url::Url;
 
@@ -89,6 +90,27 @@ struct Page<'a> {
 fn pages_from_contexts(contexts: &[Context]) -> Vec<Page<'_>> {
     let pagination =
         Regex::new(r"(?i)[?&](page|p|pg|paged)=\d+|/page/\d+/?$").expect("constant regex");
+    let shared_inventory =
+        contexts
+            .first()
+            .map(|context| &context.site_pages)
+            .filter(|inventory| {
+                contexts
+                    .iter()
+                    .skip(1)
+                    .any(|context| Arc::ptr_eq(inventory, &context.site_pages))
+            });
+    let mut shared_records = HashMap::new();
+    if let Some(inventory) = shared_inventory {
+        for record in inventory.iter() {
+            if let Some(url) = record["url"].as_str() {
+                shared_records
+                    .entry(normalize_for(contexts, url))
+                    .or_insert(record);
+            }
+        }
+    }
+    let mut positions = HashMap::new();
     let mut pages: Vec<Page<'_>> = Vec::new();
     for context in contexts {
         // Contexts fetched through a redirect can retain the final URL; the
@@ -103,11 +125,17 @@ fn pages_from_contexts(contexts: &[Context]) -> Vec<Page<'_>> {
             context.url.as_str()
         };
         let key = normalize_for(contexts, requested);
-        let recorded = context.site_pages.iter().find(|page| {
-            page["url"]
-                .as_str()
-                .is_some_and(|url| normalize_for(contexts, url) == key)
-        });
+        let recorded = if shared_inventory
+            .is_some_and(|inventory| Arc::ptr_eq(inventory, &context.site_pages))
+        {
+            shared_records.get(&key).copied()
+        } else {
+            context.site_pages.iter().find(|page| {
+                page["url"]
+                    .as_str()
+                    .is_some_and(|url| normalize_for(contexts, url) == key)
+            })
+        };
         let rate_limited = recorded.is_some_and(|page| page["rateLimited"] == true);
         let canonical = canonical(context);
         let directives = google_directives(context);
@@ -140,10 +168,12 @@ fn pages_from_contexts(contexts: &[Context]) -> Vec<Page<'_>> {
             rate_limited,
             eligible,
         };
-        if let Some(old) = pages.iter_mut().find(|page| page.key == key) {
-            *old = page;
-        } else {
-            pages.push(page);
+        match positions.entry(key) {
+            Entry::Occupied(index) => pages[*index.get()] = page,
+            Entry::Vacant(slot) => {
+                slot.insert(pages.len());
+                pages.push(page);
+            }
         }
     }
     pages
@@ -347,17 +377,15 @@ pub fn link_score_summary(contexts: &[Context]) -> Value {
         .take(SUMMARY_SIZE)
         .map(|(url, _)| url)
         .collect();
-    let weak: Vec<_> = ranked
+    let eligible: HashSet<_> = pages
         .iter()
-        .filter(|(url, score)| {
-            *score < best
-                && !shown.contains(url)
-                && pages.iter().any(|page| page.key == *url && page.eligible)
-        })
+        .filter(|page| page.eligible)
+        .map(|page| &page.key)
         .collect();
-    let lowest: Vec<_> = weak
+    let lowest: Vec<_> = ranked
         .iter()
         .rev()
+        .filter(|(url, score)| *score < best && !shown.contains(url) && eligible.contains(url))
         .take(SUMMARY_SIZE)
         .map(|(url, score)| json!({"url":url,"score":score_json(*score)}))
         .collect();
@@ -1645,6 +1673,32 @@ mod tests {
             normalize_url("https://example.com/path")
         );
         assert_eq!(normalize_url("not a URL"), "not a URL");
+    }
+
+    #[test]
+    fn shared_records_preserve_first_match_and_duplicate_page_position() {
+        let mut initial = Context::from_html("https://example.com/a?track=one", "");
+        initial.url_filter_options.drop_query_prefixes = vec!["track".into()];
+        let inventory = Arc::new(vec![
+            json!({"url":"https://example.com/a?track=record", "rateLimited":true}),
+            json!({"url":"https://example.com/a", "rateLimited":false}),
+        ]);
+        initial.site_pages = Arc::clone(&inventory);
+        let mut separate = Context::from_html("https://example.com/b", "");
+        separate.site_pages = Arc::new(vec![
+            json!({"url":"https://example.com/b", "isPaginated":true}),
+        ]);
+        let mut replacement = Context::from_html("https://example.com/a?track=two", "");
+        replacement.site_pages = inventory;
+        let contexts = [initial, separate, replacement];
+
+        let pages = pages_from_contexts(&contexts);
+        assert_eq!(pages.len(), 2);
+        assert_eq!(pages[0].key, "https://example.com/a");
+        assert!(std::ptr::eq(pages[0].context, &contexts[2]));
+        assert!(pages[0].rate_limited);
+        assert_eq!(pages[1].key, "https://example.com/b");
+        assert!(!pages[1].eligible);
     }
 
     #[test]
