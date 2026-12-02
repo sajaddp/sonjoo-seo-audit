@@ -2,6 +2,7 @@
 
 import argparse
 import asyncio
+from contextlib import closing
 import json
 import os
 from pathlib import Path
@@ -113,7 +114,7 @@ async def verify_python(binary, workspace, origin, config, mode, expected_versio
             "schemaVersion": 4, "url": url, "overallScore": 67, "crawledPages": 1,
             "categoryResults": [], "run": {"scoringVersion": 8},
         }
-        with sqlite3.connect(home / "audits.db") as db:
+        with closing(sqlite3.connect(home / "audits.db")) as db, db:
             for audit_id, report in (("archived-v8", archived), ("archived-unrecorded", {**archived, "run": {}})):
                 db.execute(
                     "INSERT INTO native_audits(audit_id, domain, source, result) VALUES (?, ?, ?, ?)",
