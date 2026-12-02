@@ -623,7 +623,6 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
             let loaded = loaded(a.config.as_deref(), &overrides, &cats)?;
             let config_path = loaded.config_path;
             let mut config = loaded.config;
-            config["_runtime"]["cliProgress"] = json!(true);
             let mut opts = audit_options(a.url, &config);
             opts.question = a.question.map(|q| q.trim().to_owned());
             opts.crawl = a.crawl;
@@ -652,6 +651,12 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
             let (format, output) =
                 resolve_output_target(a.format, a.json || a.summary, a.output, &config["output"]);
             let format = format.as_str();
+            // Console crawls report page progress. Structured output shows rule events in verbose mode.
+            config["_runtime"]["cliProgress"] = json!(if format == "console" {
+                !opts.crawl
+            } else {
+                a.verbose
+            });
             if format == "console" {
                 println!(
                     "\n {}\n\n  v{}  •  {}\n{}",
