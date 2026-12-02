@@ -7,6 +7,7 @@ use crate::{
 use anyhow::{bail, Context as _, Result};
 use serde_json::{json, Value};
 use std::{
+    borrow::Cow,
     collections::HashMap,
     path::{Path, PathBuf},
 };
@@ -147,9 +148,13 @@ pub fn find_snapshot(id: Option<&str>) -> Result<PathBuf> {
 }
 pub fn load(id: Option<&str>) -> Result<(AuditOptions, Collected)> {
     let path = find_snapshot(id)?;
-    load_value(&serde_json::from_slice(&std::fs::read(path)?)?)
+    let snapshot = serde_json::from_slice(&std::fs::read(path)?)?;
+    load_snapshot(Cow::Owned(snapshot))
 }
 pub fn load_value(v: &Value) -> Result<(AuditOptions, Collected)> {
+    load_snapshot(Cow::Borrowed(v))
+}
+fn load_snapshot(v: Cow<'_, Value>) -> Result<(AuditOptions, Collected)> {
     let mut opts = if let Some(opts) = v.get("nativeOptions").or_else(|| v.get("options")) {
         serde_json::from_value::<AuditOptions>(opts.clone())?
     } else {
@@ -188,7 +193,7 @@ pub fn load_value(v: &Value) -> Result<(AuditOptions, Collected)> {
             serde_json::from_value(p.get("headers").cloned().unwrap_or_else(|| json!({})))?;
         let fetched = FetchedPage {
             url,
-            bytes: html.as_bytes().to_vec(),
+            bytes: Vec::new(),
             html,
             headers,
             status: p["status"]
@@ -271,8 +276,8 @@ pub fn load_value(v: &Value) -> Result<(AuditOptions, Collected)> {
             attempted,
             failures,
             page_records: records,
-            crawl_snapshot: Some(v.clone()),
             crawl_report: v.get("crawlReport").cloned().unwrap_or_else(|| json!({})),
+            crawl_snapshot: Some(v.into_owned()),
         },
     ))
 }

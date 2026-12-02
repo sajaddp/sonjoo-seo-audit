@@ -550,64 +550,66 @@ fn analyze_contexts_with_rows(
         external_report = crate::external::extras(&check);
         attach_external_check(&mut pages, check);
     }
-    let mut records_by_url = HashMap::new();
-    for record in &page_records {
-        if let Some(url) = record["url"].as_str() {
-            records_by_url.entry(url).or_insert(record);
-        }
-    }
-    let mut canonical_targets = HashSet::new();
-    let mut sitemap_targets = HashSet::new();
-    let mut seen_inventories = HashSet::new();
-    let mut observed = HashSet::new();
-    for page in &pages {
-        observed.insert(Some(page.url.as_str()));
-        if let Some(target) = page
-            .attr("link[rel=canonical]", "href")
-            .and_then(|href| page.document_url().join(&href).ok())
-        {
-            canonical_targets.insert(target);
-        }
-        if seen_inventories.insert(Arc::as_ptr(&page.sitemap_urls)) {
-            sitemap_targets.extend(page.sitemap_urls.iter().map(String::as_str));
-        }
-    }
-    let mut site = Vec::with_capacity(pages.len().max(page_records.len()));
-    let rendered_discovery = crawl_report["discovery"]["javascript"]["enabled"] == true;
-    let sitemap_discovery = crawl_report["discovery"]["sitemap"]["enabled"] == true;
-    for page in &pages {
-        let record = records_by_url.get(page.url.as_str());
-        let mut sources = record
-            .and_then(|row| row["discoverySources"].as_array())
-            .cloned()
-            .unwrap_or_else(|| vec![json!(if page.url == url { "entry" } else { "link" })]);
-        if canonical_targets.contains(&page.url) && !sources.iter().any(|v| v == "canonical") {
-            sources.push(json!("canonical"));
-        }
-        if sitemap_targets.contains(page.url.as_str()) && !sources.iter().any(|v| v == "sitemap") {
-            sources.push(json!("sitemap"));
-        }
-        let mut row = json!({"url":page.url.as_str(),"title":page.document_title().unwrap_or_default(),"html":page.html,
-            "statusCode":page.status,"headers":page.headers,"redirectChain":page.redirect_chain,"discoverySources":sources,
-            "depth":record.and_then(|row| row["depth"].as_u64()).unwrap_or(0)});
-        if rendered_discovery {
-            row["crawlLinks"] = json!(page.crawl_discovery_anchors().collect::<Vec<_>>());
-        }
-        if site.is_empty() && sitemap_discovery {
-            row["sitemapDiscovery"] = json!(true);
-        }
-        site.push(row);
-    }
-    for record in &page_records {
-        if observed.insert(record["url"].as_str()) {
-            let mut page = record.clone();
-            page["html"] = json!("");
-            page["title"] = json!("");
-            site.push(page);
-        }
-    }
     let stored_analysis = config["_runtime"]["storedAnalysis"] == true;
     if opts.crawl && !stored_analysis {
+        let mut records_by_url = HashMap::new();
+        for record in &page_records {
+            if let Some(url) = record["url"].as_str() {
+                records_by_url.entry(url).or_insert(record);
+            }
+        }
+        let mut canonical_targets = HashSet::new();
+        let mut sitemap_targets = HashSet::new();
+        let mut seen_inventories = HashSet::new();
+        let mut observed = HashSet::new();
+        for page in &pages {
+            observed.insert(Some(page.url.as_str()));
+            if let Some(target) = page
+                .attr("link[rel=canonical]", "href")
+                .and_then(|href| page.document_url().join(&href).ok())
+            {
+                canonical_targets.insert(target);
+            }
+            if seen_inventories.insert(Arc::as_ptr(&page.sitemap_urls)) {
+                sitemap_targets.extend(page.sitemap_urls.iter().map(String::as_str));
+            }
+        }
+        let mut site = Vec::with_capacity(pages.len().max(page_records.len()));
+        let rendered_discovery = crawl_report["discovery"]["javascript"]["enabled"] == true;
+        let sitemap_discovery = crawl_report["discovery"]["sitemap"]["enabled"] == true;
+        for page in &pages {
+            let record = records_by_url.get(page.url.as_str());
+            let mut sources = record
+                .and_then(|row| row["discoverySources"].as_array())
+                .cloned()
+                .unwrap_or_else(|| vec![json!(if page.url == url { "entry" } else { "link" })]);
+            if canonical_targets.contains(&page.url) && !sources.iter().any(|v| v == "canonical") {
+                sources.push(json!("canonical"));
+            }
+            if sitemap_targets.contains(page.url.as_str())
+                && !sources.iter().any(|v| v == "sitemap")
+            {
+                sources.push(json!("sitemap"));
+            }
+            let mut row = json!({"url":page.url.as_str(),"title":page.document_title().unwrap_or_default(),"html":page.html,
+                "statusCode":page.status,"headers":page.headers,"redirectChain":page.redirect_chain,"discoverySources":sources,
+                "depth":record.and_then(|row| row["depth"].as_u64()).unwrap_or(0)});
+            if rendered_discovery {
+                row["crawlLinks"] = json!(page.crawl_discovery_anchors().collect::<Vec<_>>());
+            }
+            if site.is_empty() && sitemap_discovery {
+                row["sitemapDiscovery"] = json!(true);
+            }
+            site.push(row);
+        }
+        for record in &page_records {
+            if observed.insert(record["url"].as_str()) {
+                let mut page = record.clone();
+                page["html"] = json!("");
+                page["title"] = json!("");
+                site.push(page);
+            }
+        }
         attach_site_pages(&mut pages, site);
     }
     let cats = category_definitions()
