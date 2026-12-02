@@ -2092,22 +2092,38 @@ fn insert_audit_rows(
             deltas.push(json!({"categoryId":cid,"categoryName":defs.iter().find(|d|d["id"]==cid).and_then(|d|d["name"].as_str()).unwrap_or(cid),"previousScore":old,"currentScore":category["score"],"delta":delta}));
         }
         sort_category_deltas(&mut deltas);
-        // Match upstream's distinct-rule joins, including rules missing from one
-        // run and per-page mixtures of failing and non-failing observations.
-        let new_issues = c.query_row(
-            "SELECT COUNT(DISTINCT c.rule_id) FROM audit_results c LEFT JOIN audit_results p ON c.rule_id=p.rule_id AND p.audit_id=?1 WHERE c.audit_id=?2 AND c.status='fail' AND(p.id IS NULL OR p.status!='fail') AND (?3 OR c.category_id NOT IN ('eeat','geo'))",
-            params![previous, row, compare_focus], |r| r.get::<_, i64>(0),
-        )?;
-        let fixed_issues = c.query_row(
-            "SELECT COUNT(DISTINCT p.rule_id) FROM audit_results p LEFT JOIN audit_results c ON p.rule_id=c.rule_id AND c.audit_id=?1 WHERE p.audit_id=?2 AND p.status='fail' AND(c.id IS NULL OR c.status!='fail') AND (?3 OR p.category_id NOT IN ('eeat','geo'))",
-            params![row, previous, compare_focus], |r| r.get::<_, i64>(0),
-        )?;
+        let new_issues = changed_issue_count(c, row, previous, compare_focus)?;
+        let fixed_issues = changed_issue_count(c, previous, row, compare_focus)?;
         c.execute("INSERT INTO audit_comparisons(current_audit_id,previous_audit_id,domain,score_delta,category_deltas_json,new_issues_count,fixed_issues_count)VALUES(?1,?2,?3,?4,?5,?6,?7)", params![row,previous,domain,
             if same_model { result["overallScore"].as_i64().zip(stored_score(before)).map(|(after, before)| after - before).unwrap_or(0) } else { 0 },
             serde_json::to_string(&deltas)?,new_issues,fixed_issues])?;
     }
     Ok(())
 }
+// A rule with a failing row changes when the other audit has no row for it or
+// has at least one non-failing row. Deduplicate candidates before looking up
+// the other audit so multiple outcomes for the same rule do not form a join.
+fn changed_issue_count(
+    connection: &Connection,
+    failing_audit: i64,
+    other_audit: i64,
+    include_focus: bool,
+) -> rusqlite::Result<i64> {
+    connection.query_row(
+        "SELECT COUNT(*) FROM (
+            SELECT DISTINCT rule_id FROM audit_results
+            WHERE audit_id=?1 AND status='fail' AND (?3 OR category_id NOT IN ('eeat','geo'))
+         ) failed
+         WHERE NOT EXISTS (
+            SELECT 1 FROM audit_results WHERE audit_id=?2 AND rule_id=failed.rule_id
+         ) OR EXISTS (
+            SELECT 1 FROM audit_results WHERE audit_id=?2 AND rule_id=failed.rule_id AND status!='fail'
+         )",
+        params![failing_audit, other_audit, include_focus],
+        |row| row.get(0),
+    )
+}
+
 pub fn transient_detail_with_state(result: Value, id: &str, state: &Value) -> Value {
     let mut detail = transient_detail(result, id);
     if state["error"]["code"] == "save-failed" {
