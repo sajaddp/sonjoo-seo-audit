@@ -17,6 +17,10 @@ See the release-to-release comparison for the six-run crawl suite, saved JSON
 download measurements, and complete verification record.
 [Sonjoo 1.2.1 performance comparison](benchmark-results/v1.2.1-comparison.md)
 
+The follow-up compares the previously optimized revision with the crawl record,
+compiled-expression, and stored replay changes.
+[Algorithm and Rust performance follow-up](benchmark-results/algorithm-rust-follow-up.md)
+
 ## Release 1.2.1 reference measurements
 
 The 2026-11-28 benchmark measured commit
