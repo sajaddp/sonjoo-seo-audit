@@ -4,11 +4,156 @@ use serde_json::Value;
 use std::{
     collections::HashMap,
     fs::File,
-    io::{BufRead, BufReader, BufWriter, Write},
+    io::{self, BufRead, BufReader, BufWriter, Read, Write},
 };
 use tempfile::NamedTempFile;
 
 use crate::{config::GateFindings, reports::summary::ReportSummary};
+
+const BLOCK_BYTES: usize = 256 * 1024;
+
+/// Private spool format. Each frame has little-endian compressed and decoded
+/// lengths followed by one checksummed Zstandard frame.
+#[derive(Default)]
+struct FrameEncoder {
+    codec: Option<zstd::bulk::Compressor<'static>>,
+    compressed: Vec<u8>,
+}
+
+impl FrameEncoder {
+    fn append(&mut self, output: &mut impl Write, block: &[u8]) -> io::Result<()> {
+        if block.is_empty() {
+            return Ok(());
+        }
+        let codec = match &mut self.codec {
+            Some(codec) => codec,
+            codec => {
+                let mut new = zstd::bulk::Compressor::new(1)?;
+                new.set_parameter(zstd::zstd_safe::CParameter::ChecksumFlag(true))?;
+                self.compressed
+                    .reserve_exact(zstd::zstd_safe::compress_bound(BLOCK_BYTES));
+                codec.insert(new)
+            }
+        };
+        self.compressed.clear();
+        let compressed = codec.compress_to_buffer(block, &mut self.compressed)?;
+        let mut header = [0; 8];
+        header[..4].copy_from_slice(&(compressed as u32).to_le_bytes());
+        header[4..].copy_from_slice(&(block.len() as u32).to_le_bytes());
+        output.write_all(&header)?;
+        output.write_all(&self.compressed)
+    }
+}
+
+struct FrameWriter<'a, W> {
+    output: &'a mut W,
+    pending: &'a mut Vec<u8>,
+    encoder: &'a mut FrameEncoder,
+    written: usize,
+}
+
+impl<W: Write> Write for FrameWriter<'_, W> {
+    fn write(&mut self, data: &[u8]) -> io::Result<usize> {
+        let count = data.len().min(BLOCK_BYTES - self.pending.len());
+        self.pending.extend_from_slice(&data[..count]);
+        if self.pending.len() == BLOCK_BYTES {
+            self.flush()?;
+        }
+        self.written += count;
+        Ok(count)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.encoder.append(self.output, self.pending)?;
+        self.pending.clear();
+        Ok(())
+    }
+}
+
+struct FrameReader<R> {
+    input: R,
+    codec: zstd::stream::raw::Decoder<'static>,
+    compressed: Vec<u8>,
+    decoded: Vec<u8>,
+    offset: usize,
+}
+
+impl<R: Read> FrameReader<R> {
+    fn new(input: R) -> io::Result<Self> {
+        let mut codec = zstd::stream::raw::Decoder::new()?;
+        codec.set_parameter(zstd::zstd_safe::DParameter::WindowLogMax(18))?;
+        Ok(Self {
+            input,
+            codec,
+            compressed: Vec::new(),
+            decoded: Vec::new(),
+            offset: 0,
+        })
+    }
+
+    fn next_block(&mut self) -> io::Result<()> {
+        self.decoded.clear();
+        self.offset = 0;
+        let mut header = [0; 8];
+        if self.input.read(&mut header[..1])? == 0 {
+            return Ok(());
+        }
+        self.input.read_exact(&mut header[1..])?;
+        let compressed = u32::from_le_bytes(header[..4].try_into().unwrap()) as usize;
+        let decoded = u32::from_le_bytes(header[4..].try_into().unwrap()) as usize;
+        if !(1..=BLOCK_BYTES).contains(&decoded)
+            || !(1..=zstd::zstd_safe::compress_bound(decoded)).contains(&compressed)
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "Invalid temporary audit block length",
+            ));
+        }
+        self.compressed.resize(compressed, 0);
+        self.input.read_exact(&mut self.compressed)?;
+        self.decoded.resize(decoded, 0);
+        use zstd::stream::raw::{InBuffer, Operation, OutBuffer};
+
+        // Use the streaming API here because only it enforces WindowLogMax.
+        // Each call consumes one complete, length-checked independent frame.
+        let mut input = InBuffer::around(&self.compressed);
+        let mut output = OutBuffer::around(self.decoded.as_mut_slice());
+        let remaining = self.codec.run(&mut input, &mut output)?;
+        if remaining != 0 || input.pos() != compressed || output.pos() != decoded {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "Temporary audit block length mismatch",
+            ));
+        }
+        Ok(())
+    }
+}
+
+impl<R: Read> BufRead for FrameReader<R> {
+    fn fill_buf(&mut self) -> io::Result<&[u8]> {
+        if self.offset == self.decoded.len() {
+            self.next_block()?;
+        }
+        Ok(&self.decoded[self.offset..])
+    }
+
+    fn consume(&mut self, count: usize) {
+        self.offset = self.decoded.len().min(self.offset.saturating_add(count));
+    }
+}
+
+impl<R: Read> Read for FrameReader<R> {
+    fn read(&mut self, target: &mut [u8]) -> io::Result<usize> {
+        if target.is_empty() {
+            return Ok(0);
+        }
+        let data = self.fill_buf()?;
+        let count = data.len().min(target.len());
+        target[..count].copy_from_slice(&data[..count]);
+        self.consume(count);
+        Ok(count)
+    }
+}
 
 /// Audit metadata and per-category results kept in private temporary files.
 pub struct SpooledAudit {
@@ -21,6 +166,7 @@ pub struct SpooledAudit {
 struct SpooledCategory {
     file: Option<NamedTempFile>,
     count: usize,
+    largest_row: usize,
 }
 
 impl SpooledAudit {
@@ -34,7 +180,7 @@ impl SpooledAudit {
             .as_ref()
             .map(|file| {
                 file.reopen()
-                    .map(|file| BufReader::with_capacity(64 * 1024, file))
+                    .and_then(|file| FrameReader::new(BufReader::with_capacity(64 * 1024, file)))
             })
             .transpose()
             .context("Could not reopen temporary audit results")?;
@@ -42,6 +188,7 @@ impl SpooledAudit {
             reader,
             line: Vec::new(),
             remaining: category.count,
+            largest_row: category.largest_row,
         })
     }
 
@@ -62,9 +209,10 @@ impl SpooledAudit {
 
 /// A forward reader over one category, in audit order.
 pub struct SpooledRows {
-    reader: Option<BufReader<File>>,
+    reader: Option<FrameReader<BufReader<File>>>,
     line: Vec<u8>,
     remaining: usize,
+    largest_row: usize,
 }
 
 impl SpooledRows {
@@ -81,21 +229,32 @@ impl SpooledRows {
             .as_mut()
             .context("Temporary audit results are missing")?;
         self.line.clear();
-        match reader.read_until(b'\n', &mut self.line) {
-            Ok(_) => {
-                if self.line.last() == Some(&b'\n') {
-                    self.remaining -= 1;
-                    self.line.pop();
-                    return Ok(Some(&mut self.line));
+        let result = reader
+            .by_ref()
+            .take(self.largest_row as u64)
+            .read_until(b'\n', &mut self.line)
+            .and_then(|_| {
+                if self.line.last() != Some(&b'\n') {
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidData,
+                        "Incomplete row in temporary audit results",
+                    ));
                 }
-                self.remaining = 0;
-                Err(anyhow!("Incomplete row in temporary audit results"))
-            }
-            Err(error) => {
-                self.remaining = 0;
-                Err(error).context("Could not read temporary audit results")
-            }
+                if self.remaining == 1 && !reader.fill_buf()?.is_empty() {
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidData,
+                        "Unexpected data in temporary audit results",
+                    ));
+                }
+                Ok(())
+            });
+        if let Err(error) = result {
+            self.remaining = 0;
+            return Err(error).context("Could not read temporary audit results");
         }
+        self.remaining -= 1;
+        self.line.pop();
+        Ok(Some(&mut self.line))
     }
 }
 
@@ -187,12 +346,15 @@ fn restore_floats(row: &mut Value, floats: &mut impl Iterator<Item = f64>) -> Re
 #[derive(Default)]
 struct CategoryWriter {
     file: Option<BufWriter<NamedTempFile>>,
+    pending: Vec<u8>,
     count: usize,
+    largest_row: usize,
 }
 
 pub(super) struct DiskRows {
     indices: HashMap<&'static str, usize>,
     writers: Vec<CategoryWriter>,
+    encoder: FrameEncoder,
     summary: ReportSummary,
     gate: GateFindings,
 }
@@ -202,6 +364,7 @@ impl DiskRows {
         Self {
             indices: HashMap::new(),
             writers: Vec::new(),
+            encoder: FrameEncoder::default(),
             summary: ReportSummary::default(),
             gate: GateFindings::new(config),
         }
@@ -231,27 +394,40 @@ impl DiskRows {
                     .prefix("sonjoo-audit-")
                     .tempfile()
                     .context("Could not create temporary audit results")?;
+                category.pending.reserve_exact(BLOCK_BYTES);
                 slot.insert(BufWriter::with_capacity(64 * 1024, file))
             }
         };
         crate::config::apply_rule_override(&mut row, overrides);
         self.summary.record(index, &row, url);
         self.gate.record(&row);
-        serde_json::to_writer(&mut *file, &row)
+        let mut writer = FrameWriter {
+            output: file,
+            pending: &mut category.pending,
+            encoder: &mut self.encoder,
+            written: 0,
+        };
+        serde_json::to_writer(&mut writer, &row)
             .context("Could not write temporary audit results")?;
-        file.write_all(b"\n")
+        writer
+            .write_all(b"\n")
             .context("Could not write temporary audit results")?;
+        category.largest_row = category.largest_row.max(writer.written);
         category.count += 1;
         Ok(())
     }
 
     pub(super) fn finish(self, header: Value) -> Result<SpooledAudit> {
+        let mut encoder = self.encoder;
         let categories = self
             .writers
             .into_iter()
             .map(|category| {
                 let file = match category.file {
                     Some(mut file) => {
+                        encoder
+                            .append(&mut file, &category.pending)
+                            .context("Could not finish temporary audit results")?;
                         file.flush()
                             .context("Could not flush temporary audit results")?;
                         Some(file.into_parts().0)
@@ -261,6 +437,7 @@ impl DiskRows {
                 Ok(SpooledCategory {
                     file,
                     count: category.count,
+                    largest_row: category.largest_row,
                 })
             })
             .collect::<Result<Vec<_>>>()?;
@@ -273,5 +450,105 @@ impl DiskRows {
             categories,
             gate: self.gate,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Cursor;
+
+    fn encode_blocks(raw: &[u8]) -> Vec<u8> {
+        let mut output = Vec::new();
+        let mut pending = Vec::with_capacity(BLOCK_BYTES);
+        let mut encoder = FrameEncoder::default();
+        let mut writer = FrameWriter {
+            output: &mut output,
+            pending: &mut pending,
+            encoder: &mut encoder,
+            written: 0,
+        };
+        writer.write_all(raw).unwrap();
+        writer.flush().unwrap();
+        assert_eq!(writer.written, raw.len());
+        output
+    }
+
+    #[test]
+    fn temporary_blocks_are_independently_decodable() {
+        let source: Vec<_> = (0..BLOCK_BYTES * 2 + 19)
+            .map(|index| (index % 229) as u8)
+            .collect();
+        let encoded = encode_blocks(&source);
+        let first = u32::from_le_bytes(encoded[..4].try_into().unwrap()) as usize;
+        let mut decoder = FrameReader::new(Cursor::new(&encoded[8 + first..])).unwrap();
+        let mut restored = Vec::new();
+        decoder.read_to_end(&mut restored).unwrap();
+        assert_eq!(restored, source[BLOCK_BYTES..]);
+    }
+
+    #[test]
+    fn rejects_bogus_lengths_truncation_and_checksum_errors() {
+        let source = b"temporary row\n";
+        let encoded = encode_blocks(source);
+        let length = u32::from_le_bytes(encoded[..4].try_into().unwrap()) as usize;
+
+        let mut invalid_length = encoded.clone();
+        invalid_length[..4].copy_from_slice(&u32::MAX.to_le_bytes());
+        let mut decoder = FrameReader::new(Cursor::new(invalid_length)).unwrap();
+        let error = decoder.read_to_end(&mut Vec::new()).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+        assert!(decoder.compressed.is_empty());
+
+        for truncated in [&encoded[..3], &encoded[..8 + length - 1]] {
+            let mut decoder = FrameReader::new(Cursor::new(truncated)).unwrap();
+            let error = decoder.read_to_end(&mut Vec::new()).unwrap_err();
+            assert_eq!(error.kind(), io::ErrorKind::UnexpectedEof);
+        }
+
+        let mut corrupt = encoded;
+        *corrupt.last_mut().unwrap() ^= 1;
+        let mut decoder = FrameReader::new(Cursor::new(corrupt)).unwrap();
+        assert!(decoder.read_to_end(&mut Vec::new()).is_err());
+    }
+
+    #[test]
+    fn rejects_a_frame_with_an_oversized_window() {
+        let source = b"temporary row\n";
+        let mut encoded = encode_blocks(source);
+        // For this small one-shot frame the descriptor uses single-segment
+        // mode and one content-size byte. Switch that byte to a 1 MiB window.
+        assert_ne!(encoded[12] & 0x20, 0);
+        encoded[12] &= !0x20;
+        encoded[13] = 0x50;
+        assert_eq!(
+            zstd::bulk::decompress(&encoded[8..], source.len()).unwrap(),
+            source
+        );
+        let mut decoder = FrameReader::new(Cursor::new(encoded)).unwrap();
+        assert!(decoder.read_to_end(&mut Vec::new()).is_err());
+    }
+
+    #[test]
+    fn reads_rows_across_blocks_and_limits_the_row_buffer() {
+        let mut source = vec![b'x'; BLOCK_BYTES + 31];
+        source.extend_from_slice(b"\nsecond\n");
+        let mut file = NamedTempFile::new().unwrap();
+        file.write_all(&encode_blocks(&source)).unwrap();
+        let open_rows = |largest_row| SpooledRows {
+            reader: Some(FrameReader::new(BufReader::new(file.reopen().unwrap())).unwrap()),
+            line: Vec::new(),
+            remaining: 2,
+            largest_row,
+        };
+        let mut rows = open_rows(BLOCK_BYTES + 32);
+        assert_eq!(rows.raw_row().unwrap(), Some(&source[..BLOCK_BYTES + 31]));
+        assert_eq!(rows.raw_row().unwrap(), Some(b"second".as_slice()));
+        assert!(rows.raw_row().unwrap().is_none());
+
+        let mut limited = open_rows(64);
+        assert!(limited.raw_row().is_err());
+        assert_eq!(limited.line.len(), 64);
+        assert!(limited.raw_row().unwrap().is_none());
     }
 }

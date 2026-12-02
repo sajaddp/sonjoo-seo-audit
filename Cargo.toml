@@ -10,6 +10,7 @@ repository = "https://github.com/sajaddp/sonjoo-seo-audit"
 anyhow = "1"
 base64 = "0.22"
 flate2 = "1"
+zstd = { version = "=0.13.3", default-features = false }
 axum = "0.8"
 chrono = { version = "0.4", features = ["serde"] }
 clap = { version = "4", features = ["derive"] }
