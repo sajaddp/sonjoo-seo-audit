@@ -21,6 +21,9 @@ The follow-up compares the previously optimized revision with the crawl record,
 compiled-expression, and stored replay changes.
 [Algorithm and Rust performance follow-up](benchmark-results/algorithm-rust-follow-up.md)
 
+The storage follow-up measures journal recovery, gzip exports, and embedded database alternatives.
+[Storage and durability follow-up](benchmark-results/storage-follow-up.md)
+
 ## Release 1.2.1 reference measurements
 
 The 2026-11-28 benchmark measured commit

@@ -32,6 +32,7 @@ const targets = new Map([
   ['todo.md', `${repository}/blob/main/docs/todo.md`],
   ['benchmark-results/v1.2.1-comparison.md', `${repository}/blob/main/docs/benchmark-results/v1.2.1-comparison.md`],
   ['benchmark-results/algorithm-rust-follow-up.md', `${repository}/blob/main/docs/benchmark-results/algorithm-rust-follow-up.md`],
+  ['benchmark-results/storage-follow-up.md', `${repository}/blob/main/docs/benchmark-results/storage-follow-up.md`],
   ['EEAT_GEO_EVIDENCE_REVIEW.md', `${repository}/blob/main/docs/EEAT_GEO_EVIDENCE_REVIEW.md`],
   ['../tests/fixtures/rule_validation/README.md', `${repository}/blob/main/tests/fixtures/rule_validation/README.md`],
   ['../tests/fixtures/crawl_benchmark/baselines/', `${repository}/tree/main/tests/fixtures/crawl_benchmark/baselines`],
