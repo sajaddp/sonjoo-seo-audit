@@ -524,7 +524,6 @@ fn analyze_contexts_with_rows(
         .collect::<HashSet<_>>();
     for page in &mut pages {
         page.rule_options = config["rule_options"].clone();
-        page.active_rule_ids = Some(active_ids.clone());
         page.site_analysis_cache = site_cache.clone();
         page.fetcher = configure_fetcher(page.fetcher.clone(), opts, config, cancel.clone())?;
     }
@@ -621,11 +620,15 @@ fn analyze_contexts_with_rows(
     let mut custom = crate::custom::CustomRunner::new(&config["custom"])?;
     let mut extracted = HashMap::new();
     let mut last_category_update = None;
-    for (i, page) in pages.iter().enumerate() {
+    let page_count = pages.len();
+    let mut active_ids = Some(active_ids);
+    for (i, page) in pages.iter_mut().enumerate() {
         aborted(&cancel)?;
         progress(
-            json!({"activity":null,"lastCheckedCategory":null,"pages":{"completed":i,"total":pages.len(),"currentUrl":page.url.as_str()}}),
+            json!({"activity":null,"lastCheckedCategory":null,"pages":{"completed":i,"total":page_count,"currentUrl":page.url.as_str()}}),
         );
+        // Only the current page needs the rule selection during evaluation.
+        page.active_rule_ids = active_ids.take();
         let rows = run_rules(
             page,
             opts,
@@ -635,8 +638,9 @@ fn analyze_contexts_with_rows(
             &mut progress,
         )?;
         if let Some(fields) = custom.run_page_with_extractions(page) {
-            extracted.insert(page.url.as_str(), fields);
+            extracted.insert(page.url.as_str().to_owned(), fields);
         }
+        active_ids = page.active_rule_ids.take();
         let recent = rows
             .iter()
             .rev()
@@ -667,7 +671,7 @@ fn analyze_contexts_with_rows(
             })
             .collect::<Vec<_>>();
         progress(
-            json!({"phase":"auditing","pages":{"completed":i+1,"total":pages.len(),"currentUrl":page.url.as_str()},"categories":values,"recentRules":recent,"activity":null,"lastPageAt":now()}),
+            json!({"phase":"auditing","pages":{"completed":i+1,"total":page_count,"currentUrl":page.url.as_str()},"categories":values,"recentRules":recent,"activity":null,"lastPageAt":now()}),
         );
     }
     progress(json!({"activity":"Preparing the report…","lastCheckedCategory":null}));
