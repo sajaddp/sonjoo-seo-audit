@@ -38,11 +38,17 @@ ruleset. It runs for pull requests and merge queues. It checks that each
 selected job succeeded and that every other job was intentionally skipped.
 Use the aggregate status when migrating any rules that require individual jobs.
 
+Draft pull requests run selected fast checks under **Sonjoo draft feedback**.
+Marking a pull request ready for review starts comprehensive validation. A
+base retarget also starts the appropriate check suite. Title and description
+edits allocate no runners and leave a substantive run in progress.
+
 The classifier compares the complete pull request against its base and checks
-the tree GitHub tests. Main pushes and merge groups use their event's commit
-range. Workflow changes, unfamiliar paths, and unavailable or ambiguous diffs
-run the full suite. New commits cancel superseded runs within a pull request.
-Main push runs cover their own commit ranges and finish independently.
+the tree GitHub tests. Main pushes and merge groups use their own event ranges
+and finish independently. Workflow changes, unfamiliar paths, and unavailable
+or ambiguous diffs select all applicable checks for the event. New commits
+cancel superseded runs in the same pull request and validation stage.
+[CI coverage and measurement method](CI.md)
 
 | Change | Checks selected |
 | --- | --- |

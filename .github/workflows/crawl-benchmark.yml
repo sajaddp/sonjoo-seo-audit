@@ -22,6 +22,8 @@ jobs:
       SONJOO_BENCH_OUTPUT: ${{ github.workspace }}/target/crawl-benchmark/${{ github.run_id }}-${{ github.run_attempt }}
     steps:
       - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - uses: actions/setup-node@v7.1.0
@@ -35,7 +37,7 @@ jobs:
         working-directory: tests/browser
         run: |
           npm ci
-          npx playwright install --with-deps chromium
+          npx playwright install --with-deps --no-shell chromium
           node --input-type=module -e 'import { chromium } from "playwright"; console.log("SONJOO_CHROMIUM=" + chromium.executablePath())' >> "$GITHUB_ENV"
           printf 'SONJOO_CHROMIUM_NO_SANDBOX=1\n' >> "$GITHUB_ENV"
       - name: Validate profile and run production benchmarks

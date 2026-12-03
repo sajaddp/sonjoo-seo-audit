@@ -2,6 +2,15 @@ name: Build and verify Sonjoo release packages
 
 on:
   workflow_call:
+    inputs:
+      verify-macos-mcp:
+        description: Run the macOS SDK checks with the packaged release CLI
+        type: boolean
+        default: false
+    outputs:
+      bundle-id:
+        description: Immutable release bundle artifact ID
+        value: ${{ jobs.assemble.outputs.bundle-id }}
 
 permissions:
   contents: read
@@ -33,6 +42,10 @@ jobs:
       - uses: actions/setup-python@v7.1.0
         with:
           python-version: '3.13'
+          cache: ${{ runner.os == 'macOS' && inputs.verify-macos-mcp && 'pip' || '' }}
+          cache-dependency-path: |
+            scripts/packaging/macos/requirements.txt
+            docs/site/examples/mcp/requirements.txt
       - name: Install macOS disk image build requirements
         if: runner.os == 'macOS'
         run: |
@@ -47,12 +60,20 @@ jobs:
             version=$(python scripts/package_release.py version)
           fi
           echo "value=$version" >> "$GITHUB_OUTPUT"
+      - name: Install the pinned Rust toolchain
+        shell: bash
+        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target "$TARGET"
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: release-sources-${{ matrix.runner }}-${{ matrix.target }}
+          cache-targets: false
+          cache-bin: false
+          save-if: ${{ github.ref == 'refs/heads/main' || (github.event_name == 'push' && github.ref_type == 'tag') }}
       - name: Build and package with locked dependencies
         env:
           VERSION: ${{ steps.version.outputs.value }}
         shell: bash
         run: |
-          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target "$TARGET"
           cargo build --locked --release --target "$TARGET" --bin sonjoo
           cargo metadata --locked --format-version 1 --filter-platform "$TARGET" > cargo-metadata.json
           binary="target/$TARGET/release/$BINARY"
@@ -65,6 +86,19 @@ jobs:
             python scripts/package_linux.py --version "$VERSION" --binary "$binary" \
               --cli-archive "$archive" --output-dir packages
           fi
+      - uses: actions/setup-node@v7.1.0
+        if: runner.os == 'macOS' && inputs.verify-macos-mcp
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: docs/site/examples/mcp/package-lock.json
+      - name: Run the macOS MCP SDK checks with the release CLI
+        if: runner.os == 'macOS' && inputs.verify-macos-mcp
+        shell: bash
+        run: |
+          npm ci --prefix docs/site/examples/mcp --ignore-scripts
+          python -m pip install -r docs/site/examples/mcp/requirements.txt
+          python -B docs/site/examples/mcp/verify.py --sonjoo "target/$TARGET/release/$BINARY"
       - uses: actions/upload-artifact@v7
         with:
           name: sonjoo-build-${{ matrix.target }}
@@ -101,10 +135,18 @@ jobs:
           }
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           "value=$version" >> $env:GITHUB_OUTPUT
+      - name: Install the pinned Rust toolchain
+        shell: bash
+        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target "$TARGET"
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: release-sources-windows-2022-${{ env.TARGET }}
+          cache-targets: false
+          cache-bin: false
+          save-if: ${{ github.ref == 'refs/heads/main' || (github.event_name == 'push' && github.ref_type == 'tag') }}
       - name: Build Windows CLI with locked dependencies
         shell: bash
         run: |
-          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target "$TARGET"
           cargo build --locked --release --target "$TARGET" --bin sonjoo
           cargo metadata --locked --format-version 1 --filter-platform "$TARGET" > cargo-metadata.json
       - name: Build the Start Menu launcher with MSVC
@@ -148,6 +190,8 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       version: ${{ steps.version.outputs.version }}
+      bundle-id: ${{ steps.bundle.outputs.artifact-id }}
+      checksums-id: ${{ steps.checksums.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -166,19 +210,27 @@ jobs:
           version=$(python scripts/package_release.py version)
           echo "version=$version" >> "$GITHUB_OUTPUT"
       - run: python scripts/package_release.py checksums --directory release
-      - uses: actions/upload-artifact@v7
+      - id: bundle
+        uses: actions/upload-artifact@v7
         with:
           name: sonjoo-release-bundle
           path: release/*
           compression-level: 0
           if-no-files-found: error
           overwrite: true
-      - uses: actions/upload-artifact@v7
+      - id: checksums
+        uses: actions/upload-artifact@v7
         with:
           name: sonjoo-release-checksums
           path: release/SHA256SUMS
           if-no-files-found: error
           overwrite: true
+      - name: Require immutable artifact IDs
+        env:
+          BUNDLE_ID: ${{ steps.bundle.outputs.artifact-id }}
+          CHECKSUMS_ID: ${{ steps.checksums.outputs.artifact-id }}
+        run: |
+          [[ "$BUNDLE_ID" =~ ^[0-9]+$ && "$CHECKSUMS_ID" =~ ^[0-9]+$ ]]
 
   verify:
     name: Smoke-test package (${{ matrix.name }})
@@ -238,7 +290,7 @@ jobs:
           path: release
       - uses: actions/download-artifact@v8
         with:
-          name: sonjoo-release-checksums
+          artifact-ids: ${{ needs.assemble.outputs.checksums-id }}
           path: release
       - uses: actions/setup-python@v7.1.0
         if: matrix.image == ''

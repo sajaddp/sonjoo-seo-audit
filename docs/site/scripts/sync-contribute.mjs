@@ -30,6 +30,7 @@ const targets = new Map([
   ...pages.map(({ source, slug }) => [source, `${siteBase}/contribute/${slug}/`]),
   ['AGENT_SKILLS.md#verify-the-package-in-a-client', `${siteBase}/ai/agent-skills/#verify-the-package-in-a-client`],
   ['todo.md', `${repository}/blob/main/docs/todo.md`],
+  ['CI.md', `${repository}/blob/main/docs/CI.md`],
   ['benchmark-results/v1.2.1-comparison.md', `${repository}/blob/main/docs/benchmark-results/v1.2.1-comparison.md`],
   ['benchmark-results/algorithm-rust-follow-up.md', `${repository}/blob/main/docs/benchmark-results/algorithm-rust-follow-up.md`],
   ['benchmark-results/storage-follow-up.md', `${repository}/blob/main/docs/benchmark-results/storage-follow-up.md`],
