@@ -28,6 +28,7 @@ pub(crate) fn readable_key(key: &str) -> String {
 pub(crate) const ADVISORY_SCORING_VERSION: u64 = 7;
 pub(crate) const PRIOR_SCORING_VERSION: u64 = 8;
 pub(crate) const EVIDENCE_SCORING_VERSION: u64 = 9;
+pub(crate) const APPLICABILITY_SCORING_VERSION: u64 = 10;
 pub(crate) const SCORING_VERSION: u64 = EVIDENCE_SCORING_VERSION;
 
 pub(crate) fn is_evidence_category(id: &str) -> bool {
@@ -406,6 +407,7 @@ fn run_rules(
     cli_progress: bool,
     last_category_update: &mut Option<std::time::Instant>,
     progress: &mut dyn FnMut(Value),
+    mut scientific: Option<&mut scoring::PageScore>,
 ) -> Result<Vec<(&'static RuleDefinition, Value)>> {
     let mut results = vec![];
     for category in category_definitions() {
@@ -493,6 +495,9 @@ fn run_rules(
                 row["details"] = json!({});
             }
             row["details"]["pageUrl"] = json!(ctx.url.as_str());
+            if let Some(page) = scientific.as_deref_mut() {
+                page.record(rule_id, &mut row);
+            }
             if cli_progress {
                 progress(
                     json!({"event":"rule-complete","ruleId":rule_id,"ruleName":rule.name,"result":row}),
@@ -713,6 +718,7 @@ fn apply_caps(r: &mut Value, c: &Context, opts: &AuditOptions) {
 }
 pub(crate) mod pipeline;
 mod runtime;
+mod scoring;
 mod spooled;
 pub use pipeline::SpoolCollected;
 pub use runtime::{

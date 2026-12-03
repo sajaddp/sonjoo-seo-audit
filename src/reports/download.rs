@@ -241,7 +241,13 @@ impl<'de, W: Write> Visitor<'de> for Seed<'_, W> {
                         Part::Report
                             if matches!(
                                 key.as_str(),
-                                "url" | "run" | "scoringVersion" | "coverage" | "scoreCap"
+                                "url"
+                                    | "run"
+                                    | "scoringVersion"
+                                    | "coverage"
+                                    | "scoreCap"
+                                    | "overallScore"
+                                    | "scoringImpact"
                             ) =>
                         {
                             scan.header[&key] = value;

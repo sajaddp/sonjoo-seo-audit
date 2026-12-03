@@ -5,6 +5,38 @@ fn by_id<'a>(rows: &'a [Value], id: &str) -> &'a Value {
 }
 
 #[test]
+fn model_10_partial_hreflang_crawl_retains_uncertainty_and_verified_defects() {
+    let url = "https://example.test/en";
+    let mut page = Context::from_html(
+        url,
+        concat!(
+            "<link rel=alternate hreflang=fr href='https://example.test/fr'>",
+            "<link rel=alternate hreflang=de href='https://example.test/de'>"
+        ),
+    );
+    page.scoring_version = 10;
+    page.site_pages = Arc::new(vec![json!({"url":"https://example.test/fr",
+        "statusCode":200,"html":"<link rel=alternate hreflang=en href='https://example.test/en'>"})]);
+    let mut rows = Vec::new();
+    crawl_cross(&page, &CrawlLinks::default(), &mut rows);
+    for id in ["crawl-hreflang-to-noindex", "crawl-hreflang-reciprocity"] {
+        let rule = by_id(&rows, id);
+        assert_eq!(rule["reason"], "could-not-verify");
+        assert_eq!(rule["details"]["uncheckedTargets"], 1);
+    }
+    Arc::get_mut(&mut page.site_pages).unwrap()[0]["html"] =
+        json!("<meta name=robots content=noindex>");
+    rows.clear();
+    crawl_cross(&page, &CrawlLinks::default(), &mut rows);
+    let noindex = by_id(&rows, "crawl-hreflang-to-noindex");
+    let reciprocity = by_id(&rows, "crawl-hreflang-reciprocity");
+    assert_eq!(noindex["status"], "fail");
+    assert_eq!(reciprocity["status"], "warn");
+    assert_eq!(noindex["details"]["uncheckedTargets"], 1);
+    assert_eq!(reciprocity["details"]["uncheckedTargets"], 1);
+}
+
+#[test]
 fn incoming_annotations_preserve_source_order_count_and_unicode_aliases() {
     let target = "https://example.test/a";
     let mut page = Context::from_html(target, "<html></html>");

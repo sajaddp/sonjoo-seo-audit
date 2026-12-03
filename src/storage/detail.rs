@@ -254,6 +254,28 @@ fn finish_category(
     category.as_object_mut().unwrap().remove("advisoryCount");
 }
 
+fn apply_recorded_impacts(raw: &mut Value) {
+    let Some(impacts) = crate::reports::scoring_impacts(raw).cloned() else {
+        return;
+    };
+    for row in raw["categoryResults"]
+        .as_array_mut()
+        .into_iter()
+        .flatten()
+        .flat_map(|category| category["results"].as_array_mut().into_iter().flatten())
+    {
+        let points = row["ruleId"].as_str().and_then(|id| impacts[id].as_f64());
+        let override_weight = match row["overridden"]["priority"].as_str() {
+            Some("high") => 4.,
+            Some("low") => 0.25,
+            Some("ignore") => 0.,
+            _ => 1.,
+        };
+        row["points"] = json!(points);
+        row["priority"] = json!(points.unwrap_or(0.) * override_weight);
+    }
+}
+
 pub(super) fn aggregate(
     raw: &mut Value,
     metadata: &HashMap<String, Value>,
@@ -277,6 +299,7 @@ pub(super) fn aggregate(
             Projection::Dashboard,
         );
     }
+    apply_recorded_impacts(raw);
     raw["coverage"]["detail"] = json!("aggregated");
 }
 
@@ -339,6 +362,7 @@ pub(super) fn spooled(
             Projection::Dashboard,
         );
     }
+    apply_recorded_impacts(&mut raw);
     raw["coverage"]["detail"] = json!("aggregated");
     Ok(raw)
 }
@@ -475,6 +499,9 @@ pub(super) fn read(
             projection,
         );
     }
+    if projection == Projection::Dashboard {
+        apply_recorded_impacts(&mut raw);
+    }
     raw["coverage"]["detail"] = json!("aggregated");
     Ok(Some(StoredDetail { raw, finding_count }))
 }
@@ -583,7 +610,7 @@ impl<'de> Visitor<'de> for Seed<'_, '_, '_> {
                 Part::Coverage => key == "measured",
                 Part::CoveredPages => false,
                 Part::Report if self.scan.projection == Projection::Comparison => {
-                    matches!(key.as_str(), "run" | "coverage")
+                    matches!(key.as_str(), "run" | "coverage" | "scoreReliability")
                 }
                 _ => true,
             } {

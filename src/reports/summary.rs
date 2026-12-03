@@ -1,6 +1,6 @@
 use super::{
     array, category_name, is_evidence_only_category, n, recorded_category_weight, s,
-    scoring_version, severity,
+    scoring_impacts, scoring_version, severity,
 };
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -201,6 +201,7 @@ impl ReportSummary {
         let report_url = result["url"].as_str();
         let report_url_id = report_url.and_then(|url| self.urls.get(url).copied());
         let scoring_version = scoring_version(result).unwrap_or(0);
+        let impacts = scoring_impacts(result);
         let weights = categories
             .iter()
             .enumerate()
@@ -240,7 +241,9 @@ impl ReportSummary {
             } else {
                 0.
             };
-            if summary.loss > 0. {
+            // Model 10's one-at-a-time impacts are not additive. A single
+            // page can have multiple prerequisites for a verified improvement.
+            if summary.loss > 0. && impacts.is_none() {
                 losses.push(json!({"categoryId":id,"categoryName":category_name(id),"estimatedPoints":round(summary.loss*scale)}));
             }
             for (rule, fix) in summary.fixes {
@@ -259,13 +262,17 @@ impl ReportSummary {
                     });
                     affected += u32::from(!already_counted);
                 }
+                let points = match impacts {
+                    Some(impacts) => impacts[&rule].as_f64(),
+                    None => Some(fix.loss * scale),
+                };
                 queue.push((
                     fix.severity,
                     affected,
-                    fix.loss * scale,
+                    points.unwrap_or(0.),
                     json!({"ruleId":rule,"categoryId":id,"categoryName":category_name(id),
                         "ruleName":rule_name,"status":row["status"],
-                        "affectedUrls":affected,"estimatedPoints":round(fix.loss*scale),
+                        "affectedUrls":affected,"estimatedPoints":points.map(round),
                         "evidence":row["message"],"recommendation":recommendation}),
                 ));
             }
@@ -474,8 +481,8 @@ pub(super) fn sections_from(
     }
     let fixes = array(summary, "fixQueue");
     for (index, row) in fixes.iter().take(limit).enumerate() {
-        queue.push(format!(
-            "{}. {} · {} · {} affected URLs · {} estimated points",
+        let mut line = format!(
+            "{}. {} · {} · {} affected URLs",
             index + 1,
             s(row, "ruleName"),
             if row["status"] == "fail" {
@@ -483,9 +490,12 @@ pub(super) fn sections_from(
             } else {
                 "Warning"
             },
-            n(row, "affectedUrls"),
-            row["estimatedPoints"]
-        ));
+            n(row, "affectedUrls")
+        );
+        if row["estimatedPoints"].is_number() {
+            line.push_str(&format!(" · {} estimated points", row["estimatedPoints"]));
+        }
+        queue.push(line);
     }
     if fixes.len() > limit {
         queue.push(format!(
@@ -501,6 +511,10 @@ pub(super) fn sections_from(
         super::discovery_coverage_lines(&result["coverage"]["discovery"]).collect::<Vec<_>>();
     if !discovery.is_empty() {
         result_sections.insert(0, ("URL discovery coverage", discovery));
+    }
+    let reliability = score_reliability_lines(result);
+    if !reliability.is_empty() {
+        result_sections.insert(0, ("Score reliability", reliability));
     }
     let aeo = aeo_lines(result);
     if !aeo.is_empty() {
@@ -525,6 +539,42 @@ pub(super) fn sections_from(
         ]);
     }
     result_sections
+}
+
+pub(super) fn score_reliability_lines(result: &Value) -> Vec<String> {
+    let reliability = &result["scoreReliability"];
+    let mut lines = match reliability["state"].as_str() {
+        Some("incomplete") => vec!["Some required measurements are incomplete.".into()],
+        Some("unavailable") => {
+            vec!["A score could not be calculated from the available evidence.".into()]
+        }
+        Some("measured") => Vec::new(),
+        _ => return Vec::new(),
+    };
+    if let Some((lower, upper)) = reliability["lowerBound"]
+        .as_f64()
+        .zip(reliability["upperBound"].as_f64())
+        .filter(|(lower, upper)| lower < upper)
+    {
+        lines.push(format!(
+            "Bounds from the available measurements: {lower}–{upper} / 100."
+        ));
+    }
+    for (field, label) in [
+        ("measuredPages", "Measured pages"),
+        ("blockedPages", "Pages with verified eligibility blockers"),
+        ("unmeasuredPages", "Pages missing required measurements"),
+        (
+            "unknownApplicabilityPages",
+            "Pages with unknown applicability",
+        ),
+        ("notApplicablePages", "Pages outside scoring scope"),
+    ] {
+        if let Some(count) = reliability[field].as_u64().filter(|&count| count > 0) {
+            lines.push(format!("{label}: {count}"));
+        }
+    }
+    lines
 }
 
 pub(super) fn evidence_lines(details: &Value) -> Vec<String> {
@@ -638,14 +688,17 @@ pub(super) fn focus_evidence_from(result: &Value, summary: &Value, limit: usize)
 }
 
 pub(super) fn brief_head(row: &Value) -> String {
+    let mut finding = format!(
+        "Finding: {} · {} affected URLs",
+        s(row, "status"),
+        n(row, "affectedUrls"),
+    );
+    if row["estimatedPoints"].is_number() {
+        finding.push_str(&format!(" · {} estimated points", row["estimatedPoints"]));
+    }
     [
         format!("{} ({})", s(row, "ruleName"), s(row, "ruleId")),
-        format!(
-            "Finding: {} · {} affected URLs · {} estimated points",
-            s(row, "status"),
-            n(row, "affectedUrls"),
-            row["estimatedPoints"]
-        ),
+        finding,
         format!("Evidence: {}", s(row, "evidence")),
         format!("Suggested fix: {}", s(row, "recommendation")),
         "Affected URLs and evidence".into(),

@@ -840,7 +840,13 @@ fn shipped_text(ctx: &Context) -> Vec<Value> {
     out.push(if !templates.is_empty(){fail("content-placeholder-text",format!("Visible text contains unrendered template syntax: {}",templates.join("; ")),json!({"templates":templates,"notes":notes,"recommendation":"Render the template before the page is served. A visitor should not see {{ }}, {% %}, or [object Object]."}))}else if !notes.is_empty(){warn("content-placeholder-text",format!("Visible text contains author notes: {}",notes.join("; ")),json!({"templates":templates,"notes":notes,"recommendation":"Remove TODO and FIXME notes from published copy."}))}else{pass("content-placeholder-text","No template leftovers or author notes in visible text",json!({"templates":[],"notes":[]}))});
     let measured_at = ctx
         .now
-        .and_then(|timestamp| chrono::DateTime::from_timestamp(timestamp, 0))
+        .and_then(|timestamp| {
+            if ctx.uses_scoring_v10() {
+                chrono::DateTime::from_timestamp_millis(timestamp)
+            } else {
+                chrono::DateTime::from_timestamp(timestamp, 0)
+            }
+        })
         .unwrap_or_else(chrono::Utc::now);
     let year = chrono::Datelike::year(&measured_at);
     let footer = ctx
@@ -1484,6 +1490,22 @@ fn title_pattern(ctx: &Context) -> Value {
 #[cfg(test)]
 mod unicode_tests {
     use super::*;
+
+    #[test]
+    fn model_10_copyright_uses_the_captured_audit_time_in_milliseconds() {
+        let mut context =
+            Context::from_html("https://example.test/", "<footer>Copyright 2023</footer>");
+        context.scoring_version = 10;
+        context.now = Some(1_704_067_200_000);
+        let rules = shipped_text(&context);
+        let copyright = rules
+            .iter()
+            .find(|row| row["ruleId"] == "content-stale-copyright")
+            .unwrap();
+        assert_eq!(copyright["details"]["currentYear"], 2024);
+        assert_eq!(copyright["details"]["years"], json!([2023]));
+        assert_eq!(copyright["status"], "warn");
+    }
 
     #[test]
     fn mixed_scripts_and_block_boundaries_are_counted() {

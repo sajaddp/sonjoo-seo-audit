@@ -493,14 +493,16 @@ impl<'de> Visitor<'de> for ReportReader<'_, '_> {
                         visit: self.visit,
                     })?);
                 }
-                "run" | "scoringVersion" if !matches!(self.mode, ReadMode::Evidence) => {
+                "run" | "scoringVersion" | "overallScore" | "scoringImpact"
+                    if !matches!(self.mode, ReadMode::Evidence) =>
+                {
                     header[&key] = map.next_value()?;
                 }
-                "overallScore"
-                | "crawledPages"
+                "crawledPages"
                 | "completionState"
                 | "coverage"
                 | "ruleCoverage"
+                | "scoreReliability"
                 | "scoreCap"
                 | "gate"
                 | "reportSummary"

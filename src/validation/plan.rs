@@ -292,7 +292,12 @@ pub(crate) fn build(
         .into_iter()
         .map(str::to_owned)
         .collect::<Vec<_>>();
-    let (config, config_comparable) = replay_config(config, profile, &rule_ids);
+    let (mut config, config_comparable) = replay_config(config, profile, &rule_ids);
+    if profile["scoringVersion"] == engine::APPLICABILITY_SCORING_VERSION {
+        // Only the recorded audit profile can select the experimental model.
+        // The original config's _runtime settings were discarded by replay_config.
+        config["_runtime"]["scoringVersion"] = json!(engine::APPLICABILITY_SCORING_VERSION);
+    }
     options.categories = definitions
         .iter()
         .filter(|rule| rule_ids.iter().any(|id| id == rule.id))
@@ -302,7 +307,11 @@ pub(crate) fn build(
         .collect();
     let comparable_model = matches!(
         profile["scoringVersion"].as_u64(),
-        Some(engine::PRIOR_SCORING_VERSION | engine::SCORING_VERSION)
+        Some(
+            engine::PRIOR_SCORING_VERSION
+                | engine::EVIDENCE_SCORING_VERSION
+                | engine::APPLICABILITY_SCORING_VERSION
+        )
     );
     let profile_comparable = comparable_model
         && profile["crawl"].is_boolean()
@@ -376,6 +385,24 @@ mod tests {
 
     fn row(id: &str, url: &str, status: &str) -> Value {
         json!({"ruleId":id,"pageUrl":url,"status":status,"weight":10})
+    }
+
+    #[test]
+    fn scoped_validation_replays_model_ten_only_when_recorded() {
+        let mut config = crate::config::default_config();
+        config["_runtime"] = json!({"scoringVersion":10,"network":{"mode":"open"}});
+        let rows = [row("core-title-present", ENTRY, "fail")];
+        let baseline = report("single", &config);
+        let plan = build(&baseline, Some("core-title-present"), None, &rows, &config).unwrap();
+        assert!(plan.config.get("_runtime").is_none());
+        let mut candidate = baseline;
+        candidate["run"]["scoringVersion"] = json!(engine::APPLICABILITY_SCORING_VERSION);
+        let plan = build(&candidate, Some("core-title-present"), None, &rows, &config).unwrap();
+        assert_eq!(
+            plan.config["_runtime"],
+            json!({"scoringVersion":engine::APPLICABILITY_SCORING_VERSION})
+        );
+        assert!(plan.baseline_comparable);
     }
 
     #[test]

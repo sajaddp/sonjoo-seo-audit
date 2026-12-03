@@ -78,8 +78,21 @@ pub(crate) fn is_unmeasured_zero(
     // no outcome. Keep that value in the saved audit, outside derived history.
     score == 0
         && no_scored_results
-        && scoring_version.is_some_and(|version| version >= engine::PRIOR_SCORING_VERSION)
+        && matches!(
+            scoring_version,
+            Some(engine::PRIOR_SCORING_VERSION | engine::EVIDENCE_SCORING_VERSION)
+        )
 }
+
+pub(crate) fn has_comparable_score_scope(report: &Value) -> bool {
+    crate::reports::scoring_version(report) != Some(engine::APPLICABILITY_SCORING_VERSION)
+        || (report["scoreReliability"]["state"] == "measured"
+            && report["scoreReliability"]["notApplicablePages"] == 0)
+}
+
+// The historical comparison table requires a non-null integer. A score
+// difference on the 0–100 scale cannot equal this sentinel.
+const INCOMPARABLE_SCORE_DELTA: i64 = i64::MIN;
 
 #[derive(Clone)]
 pub struct Store {
@@ -1006,7 +1019,7 @@ impl Store {
                 observed_history_score(&ss[0])?;
                 let previous = ss.iter().find(|row| row["id"].as_i64() == Some(value.4))?;
                 observed_history_score(previous)?;
-                value.0
+                value.0.filter(|&delta| delta != INCOMPARABLE_SCORE_DELTA)
             });
             out.push(json!({"domain":domain,"auditCount":ss.len(),"latest":ss[0],"scoreDelta":score_delta,"regressedRules":comparison.as_ref().and_then(|v|v.1),"improvedRules":comparison.as_ref().and_then(|v|v.2),"sparkline":sparkline,"scoringModelChanged":comparison.is_some_and(|v|v.3)}));
         }
@@ -1456,17 +1469,25 @@ fn selected_rule_metadata<'a>(
 
 fn compare_details(a: &Value, b: &Value, current: Value, previous: Value) -> Value {
     let scoring_model_changed = current["scoringVersion"] != previous["scoringVersion"];
+    let scores_comparable = !scoring_model_changed
+        && has_comparable_score_scope(&a["result"])
+        && has_comparable_score_scope(&b["result"]);
     let current_scoring_version = current["scoringVersion"].as_u64().unwrap_or(0);
+    let compare_rule_outcomes = !scoring_model_changed
+        || ![&current, &previous]
+            .iter()
+            .any(|audit| audit["scoringVersion"] == engine::APPLICABILITY_SCORING_VERSION);
     let flatten = |d: &Value| {
         d["result"]["categoryResults"]
             .as_array()
             .unwrap()
             .iter()
             .filter(|c| {
-                !scoring_model_changed
-                    || !c["categoryId"]
-                        .as_str()
-                        .is_some_and(engine::is_evidence_category)
+                compare_rule_outcomes
+                    && (!scoring_model_changed
+                        || !c["categoryId"]
+                            .as_str()
+                            .is_some_and(engine::is_evidence_category))
             })
             .flat_map(|c| {
                 c["results"].as_array().unwrap().iter().map(move |r| {
@@ -1539,6 +1560,12 @@ fn compare_details(a: &Value, b: &Value, current: Value, previous: Value) -> Val
                     change["categoryId"]
                         .as_str()
                         .is_some_and(engine::is_evidence_category)
+                        || (current_scoring_version == engine::APPLICABILITY_SCORING_VERSION
+                            && change["ruleId"].as_str().is_some_and(|id| {
+                                aa.get(id)
+                                    .or_else(|| bb.get(id))
+                                    .is_some_and(|(_, row)| row["advisory"] == true)
+                            }))
                 });
             if !evidence.is_empty() {
                 evidence_changes.insert(kind.into(), json!(evidence));
@@ -1569,7 +1596,7 @@ fn compare_details(a: &Value, b: &Value, current: Value, previous: Value) -> Val
             .find(|v| v["id"] == c["categoryId"])
             .map(|v| v["name"].clone())
             .unwrap_or_else(|| c["categoryId"].clone());
-        let delta = if scoring_model_changed {
+        let delta = if !scores_comparable {
             None
         } else {
             after.zip(before).map(|(after, before)| after - before)
@@ -1577,7 +1604,7 @@ fn compare_details(a: &Value, b: &Value, current: Value, previous: Value) -> Val
         deltas.push(json!({"categoryId":c["categoryId"],"categoryName":name,"previousScore":before,"currentScore":after,"delta":delta}));
     }
     sort_category_deltas(&mut deltas);
-    let delta = if scoring_model_changed {
+    let delta = if !scores_comparable {
         None
     } else {
         observed_history_score(&current)
@@ -1612,6 +1639,8 @@ fn add_dashboard_comparison_with_scope(
         .all(|run| run["crawl"].is_boolean());
     let scope_differs = comparison["current"]["startUrl"] != comparison["previous"]["startUrl"]
         || comparison["current"]["pagesAudited"] != comparison["previous"]["pagesAudited"]
+        || !has_comparable_score_scope(&current["result"])
+        || !has_comparable_score_scope(&previous["result"])
         || settings.iter().any(|change| {
             matches!(
                 change["option"].as_str(),
@@ -1672,6 +1701,16 @@ fn add_dashboard_comparison_with_scope(
     sort_category_deltas(&mut deltas);
     comparison["categoryDeltas"] = json!(deltas);
     comparison["measurementDifferences"] = json!(settings);
+    let scores_comparable =
+        if current_run["scoringVersion"] == engine::APPLICABILITY_SCORING_VERSION {
+            // A verified eligibility blocker can produce a real zero without any
+            // eligible pages on which to assess category quality.
+            previous_score_measured = observed_history_score(&comparison["previous"]).is_some();
+            current_score_measured = observed_history_score(&comparison["current"]).is_some();
+            previous_score_measured && current_score_measured
+        } else {
+            previous_score_measured && current_score_measured && same_scored_categories
+        };
     comparison["comparisonCoverage"] = json!({
         "comparable": comparable,
         "scopeDiffers": scope_differs,
@@ -1679,8 +1718,7 @@ fn add_dashboard_comparison_with_scope(
         "previousScoreMeasured": previous_score_measured,
         "currentScoreMeasured": current_score_measured,
     });
-    if !(comparable && previous_score_measured && current_score_measured && same_scored_categories)
-    {
+    if !(comparable && scores_comparable) {
         comparison["scoreDelta"] = Value::Null;
     }
 }
@@ -1726,10 +1764,13 @@ fn category_measurement(
     {
         return (None, "evidence-only");
     }
-    if engine::category_has_scored_results(category) {
-        if let Some(score) = category["score"].as_i64() {
+    let scored_rows = engine::category_has_scored_results(category);
+    if let Some(score) = category["score"].as_i64() {
+        if scored_rows || scoring_version == engine::APPLICABILITY_SCORING_VERSION {
             return (Some(score), "measured");
         }
+    }
+    if scored_rows {
         return (None, "not-measured");
     }
     let recorded = category["results"]
@@ -1958,6 +1999,8 @@ struct NativeSummary<'a> {
     completion_state: &'a Value,
     crawled_pages: &'a Value,
     coverage: &'a Value,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    score_reliability: Option<&'a Value>,
     page: Value,
     extras: NativeSummaryExtras<'a>,
 }
@@ -2054,6 +2097,7 @@ fn insert_saved_audit(
                 completion_state: &result["completionState"],
                 crawled_pages: &result["crawledPages"],
                 coverage: &result["coverage"],
+                score_reliability: result.get("scoreReliability"),
                 page: json!({"responseStatus":result["page"]["responseStatus"], "documentUrl":result["page"]["documentUrl"]}),
                 extras: NativeSummaryExtras {
                     crawl_index: &result["extras"]["crawlIndex"],
@@ -2247,13 +2291,22 @@ fn insert_audit_rows(
     if source == "validation" {
         return Ok(());
     }
-    if let Some((previous, before, previous_model)) = c.query_row(
-        "SELECT a.id,a.overall_score,a.run_json ->> '$.scoringVersion' FROM audits a JOIN audits b ON b.id=?2 WHERE a.domain=?1 AND a.status='completed' AND a.source IS NOT 'validation' AND a.id!=b.id AND(a.started_at<b.started_at OR(a.started_at=b.started_at AND a.id<b.id))ORDER BY a.started_at DESC,a.id DESC LIMIT 1",
-        params![domain, row],
-        |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?, r.get::<_, Option<u64>>(2)?)),
+    if let Some((previous, before, previous_model, previous_scope_known)) = c.query_row(
+        "SELECT a.id,a.overall_score,a.run_json ->> '$.scoringVersion',
+            CASE WHEN (a.run_json ->> '$.scoringVersion') IS ?3 THEN COALESCE((
+                SELECT json_extract(n.result,'$.scoreReliability.state')='measured'
+                    AND json_extract(n.result,'$.scoreReliability.notApplicablePages') IS 0
+                FROM native_audits n WHERE n.audit_id=a.audit_id
+            ),0) ELSE 1 END
+         FROM audits a JOIN audits b ON b.id=?2 WHERE a.domain=?1 AND a.status='completed' AND a.source IS NOT 'validation' AND a.id!=b.id AND(a.started_at<b.started_at OR(a.started_at=b.started_at AND a.id<b.id))ORDER BY a.started_at DESC,a.id DESC LIMIT 1",
+        params![domain, row, engine::APPLICABILITY_SCORING_VERSION],
+        |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?, r.get::<_, Option<u64>>(2)?, r.get::<_, bool>(3)?)),
     ).optional()? {
         let current_model = result["run"]["scoringVersion"].as_u64();
         let same_model = current_model == previous_model;
+        let scores_comparable = previous_scope_known && has_comparable_score_scope(result);
+        let compare_rule_outcomes = same_model
+            || ![current_model, previous_model].contains(&Some(engine::APPLICABILITY_SCORING_VERSION));
         let compare_focus = same_model && current_model.unwrap_or(0) < engine::EVIDENCE_SCORING_VERSION;
         let mut deltas = Vec::new();
         for category in categories {
@@ -2264,14 +2317,20 @@ fn insert_audit_rows(
             } else {
                 old.and_then(stored_score)
             };
-            let delta = if same_model { category["score"].as_i64().zip(old).map(|(after, before)| after - before) } else { None };
+            let delta = if same_model && scores_comparable { category["score"].as_i64().zip(old).map(|(after, before)| after - before) } else { None };
             deltas.push(json!({"categoryId":cid,"categoryName":defs.iter().find(|d|d["id"]==cid).and_then(|d|d["name"].as_str()).unwrap_or(cid),"previousScore":old,"currentScore":category["score"],"delta":delta}));
         }
         sort_category_deltas(&mut deltas);
-        let new_issues = changed_issue_count(c, row, previous, compare_focus)?;
-        let fixed_issues = changed_issue_count(c, previous, row, compare_focus)?;
+        let (new_issues, fixed_issues) = if compare_rule_outcomes {
+            (
+                changed_issue_count(c, row, previous, compare_focus)?,
+                changed_issue_count(c, previous, row, compare_focus)?,
+            )
+        } else {
+            (0, 0)
+        };
         c.execute("INSERT INTO audit_comparisons(current_audit_id,previous_audit_id,domain,score_delta,category_deltas_json,new_issues_count,fixed_issues_count)VALUES(?1,?2,?3,?4,?5,?6,?7)", params![row,previous,domain,
-            if same_model { result["overallScore"].as_i64().zip(stored_score(before)).map(|(after, before)| after - before).unwrap_or(0) } else { 0 },
+            if same_model && !scores_comparable { INCOMPARABLE_SCORE_DELTA } else if same_model { result["overallScore"].as_i64().zip(stored_score(before)).map(|(after, before)| after - before).unwrap_or(0) } else { 0 },
             serde_json::to_string(&deltas)?,new_issues,fixed_issues])?;
     }
     Ok(())
@@ -3186,6 +3245,115 @@ mod tests {
             comparison["evidenceChanges"]["regressed"][0]["ruleId"],
             "geo-semantic-html"
         );
+    }
+
+    #[test]
+    fn model_nine_archive_keeps_its_score_when_a_new_model_is_saved() {
+        use crate::reports::agent::SummaryVersion;
+
+        let directory = tempfile::tempdir().unwrap();
+        let store = Store::at(directory.path().join("audits.db")).unwrap();
+        let url = "https://example.test/";
+        let model_nine = json!({
+            "url":url,"timestamp":"2026-11-23T00:00:00.000Z","overallScore":92,
+            "completionState":"completed","crawledPages":LARGE_CRAWL_PAGES+1,
+            "run":{"scoringVersion":9,"crawl":true},
+            "categoryResults":[{"categoryId":"core","score":92,"failCount":1,
+                "results":[{"ruleId":"core-title-present","status":"fail","score":0,"weight":25,
+                    "message":"Title absent from the source document",
+                    "details":{"pageUrl":url,"documentSource":"response"}}]}]
+        });
+        store
+            .save_record("model-nine", &model_nine, "dashboard", None, None)
+            .unwrap();
+        let old_detail = store.detail("model-nine").unwrap();
+
+        let mut next_model = model_nine.clone();
+        next_model["timestamp"] = json!("2026-11-24T00:00:00.000Z");
+        next_model["run"]["scoringVersion"] = json!(10);
+        next_model["overallScore"] = json!(77);
+        next_model["categoryResults"][0]["score"] = json!(77);
+        next_model["scoringImpact"] = json!({"core-title-present": 23.});
+        next_model["scoreReliability"] = json!({"state":"measured","measuredPages":1});
+        store
+            .save_record("next-model", &next_model, "dashboard", None, None)
+            .unwrap();
+
+        assert_eq!(store.raw("model-nine").unwrap(), model_nine);
+        assert_eq!(store.detail("model-nine").unwrap(), old_detail);
+        assert_eq!(store.raw("next-model").unwrap(), next_model);
+        let projected = &store.detail("next-model").unwrap()["result"];
+        assert_eq!(
+            projected["scoreReliability"],
+            next_model["scoreReliability"]
+        );
+        assert_eq!(projected["categoryResults"][0]["results"][0]["points"], 23.);
+        assert_eq!(
+            projected["reportSummary"]["fixQueue"][0]["estimatedPoints"],
+            23.
+        );
+        assert_eq!(
+            projected["reportSummary"]["lostPointsByCategory"],
+            json!([])
+        );
+        let comparison = store
+            .compare_dashboard("next-model", Some("model-nine"))
+            .unwrap();
+        assert_eq!(comparison["scoringModelChanged"], true);
+        assert_eq!(comparison["previous"]["overallScore"], 92);
+        assert_eq!(comparison["current"]["overallScore"], 77);
+        assert!(comparison["scoreDelta"].is_null());
+        assert!(comparison["categoryDeltas"][0]["delta"].is_null());
+        assert_eq!(store.domains().unwrap()[0]["sparkline"], json!([77]));
+        for (id, model, expected) in [("model-nine", 9, 92.), ("next-model", 10, 77.)] {
+            let v1 = store.agent_summary_version(id, SummaryVersion::V1).unwrap();
+            let v2 = store.agent_summary_version(id, SummaryVersion::V2).unwrap();
+            assert!(v1.get("scoringVersion").is_none());
+            assert_eq!(v2["scoringVersion"], model);
+            assert_eq!(v1["score"], expected);
+            assert_eq!(v2["score"], expected);
+        }
+    }
+
+    #[test]
+    fn model_ten_comparison_requires_known_unchanged_eligibility_scope() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = Store::at(directory.path().join("audits.db")).unwrap();
+        let entry = "https://example.test/";
+        let nested = "https://example.test/other";
+        let mut result = json!({
+            "url":entry,"timestamp":"2026-11-23T00:00:00.000Z","overallScore":50,
+            "completionState":"completed","crawledPages":2,
+            "coverage":{"pages":[entry,nested],"detail":"per-page","measured":2},
+            "run":{"scoringVersion":engine::APPLICABILITY_SCORING_VERSION,"crawl":true},
+            "scoreReliability":{"state":"measured","measuredPages":2,"notApplicablePages":0},
+            "categoryResults":[{"categoryId":"core","score":50,"passCount":1,"failCount":1,
+                "results":[{"ruleId":"core-title-present","status":"pass","score":100,"weight":1,
+                    "message":"Title present","details":{"pageUrl":entry}},
+                {"ruleId":"core-title-present","status":"fail","score":0,"weight":1,
+                    "message":"Title missing","details":{"pageUrl":nested}}]}]
+        });
+        store
+            .save_record("both", &result, "cli", None, None)
+            .unwrap();
+        result["timestamp"] = json!("2026-11-24T00:00:00.000Z");
+        result["overallScore"] = json!(100);
+        result["categoryResults"][0]["score"] = json!(100);
+        result["scoreReliability"] =
+            json!({"state":"measured","measuredPages":1,"notApplicablePages":1});
+        store
+            .save_record("excluded", &result, "cli", None, None)
+            .unwrap();
+        assert_eq!(store.raw("excluded").unwrap()["overallScore"], 100);
+        for comparison in [
+            store.compare("excluded", Some("both")).unwrap(),
+            store.compare_dashboard("excluded", Some("both")).unwrap(),
+        ] {
+            assert!(comparison["scoreDelta"].is_null());
+            assert!(comparison["categoryDeltas"][0]["delta"].is_null());
+            assert_eq!(comparison["comparisonCoverage"]["comparable"], false);
+        }
+        assert!(store.domains().unwrap()[0]["scoreDelta"].is_null());
     }
 
     #[test]

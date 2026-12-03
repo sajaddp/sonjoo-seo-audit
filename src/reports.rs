@@ -143,6 +143,9 @@ fn category_name(id: &str) -> &str {
     }
 }
 pub(crate) fn recorded_category_weight(id: &str, scoring_version: u64) -> f64 {
+    if scoring_version == crate::engine::APPLICABILITY_SCORING_VERSION {
+        return if id == "core" { 1. } else { 0. };
+    }
     if scoring_version >= crate::engine::EVIDENCE_SCORING_VERSION
         && crate::engine::is_evidence_category(id)
     {
@@ -165,6 +168,18 @@ pub(crate) fn scoring_version(result: &Value) -> Option<u64> {
     result["run"]["scoringVersion"]
         .as_u64()
         .or_else(|| result["scoringVersion"].as_u64())
+}
+
+/// Model 10 records the score change for each individual fix. An absent value
+/// denotes unavailable impact and must never fall back to the legacy formula.
+pub(crate) fn scoring_impacts(result: &Value) -> Option<&Value> {
+    (scoring_version(result) == Some(crate::engine::APPLICABILITY_SCORING_VERSION)).then(|| {
+        if result["overallScore"].is_number() {
+            &result["scoringImpact"]
+        } else {
+            &Value::Null
+        }
+    })
 }
 
 pub(crate) fn scoring_rules_selected(result: &Value) -> Option<bool> {
@@ -489,7 +504,13 @@ impl FindingGroups {
 
     fn finish(mut self, result: &Value) -> Vec<Finding> {
         let scoring_version = scoring_version(result).unwrap_or(0);
+        let impacts = scoring_impacts(result);
         for finding in &mut self.groups {
+            if let Some(impacts) = impacts {
+                finding.priority =
+                    impacts[finding.id()].as_f64().unwrap_or(0.) * override_factor(&finding.rule);
+                continue;
+            }
             let mut loss = match finding.status.as_str() {
                 "fail" => 1.,
                 "warn" => 0.5,
@@ -1147,8 +1168,14 @@ fn terminal_groups(result: &Value) -> Vec<TerminalCategory<'_>> {
             }
         }
     }
+    let impacts = scoring_impacts(result);
     for c in &mut cats {
         for i in &mut c.issues {
+            if let Some(impacts) = impacts {
+                i.priority =
+                    impacts[s(i.rule, "ruleId")].as_f64().unwrap_or(0.) * override_factor(i.rule);
+                continue;
+            }
             let loss = match i.status {
                 "fail" => 1.,
                 "warn" => 0.5,

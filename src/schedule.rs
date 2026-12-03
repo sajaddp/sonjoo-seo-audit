@@ -675,9 +675,16 @@ fn compare(
     let Some(current_score) = result["overallScore"].as_i64() else {
         return Ok(None);
     };
-    let Some((baseline, score, profile, url, baseline_config, no_scored_results)) = conn.query_row(
+    if !storage::has_comparable_score_scope(result) {
+        return Ok(None);
+    }
+    let Some((baseline, score, profile, url, baseline_config, no_scored_results, baseline_scope_known)) = conn.query_row(
         "SELECT a.audit_id,a.overall_score,a.run_json,a.start_url,a.config_json,
-            COALESCE(a.passed_count=0 AND a.warning_count=0 AND a.failed_count=0, 0)
+            COALESCE(a.passed_count=0 AND a.warning_count=0 AND a.failed_count=0, 0),
+            CASE WHEN (a.run_json ->> '$.scoringVersion') IS ?2 THEN COALESCE(
+                json_extract(n.result,'$.scoreReliability.state')='measured'
+                    AND json_extract(n.result,'$.scoreReliability.notApplicablePages') IS 0,0
+            ) ELSE 1 END
          FROM crawl_schedule_runs this JOIN crawl_schedules schedule ON schedule.id=this.schedule_id
          JOIN audits a ON a.audit_id=COALESCE((
              SELECT earlier.audit_id FROM crawl_schedule_runs earlier JOIN native_audits n ON n.audit_id=earlier.audit_id
@@ -687,15 +694,16 @@ fn compare(
          ), schedule.source_audit_id)
          JOIN native_audits n ON n.audit_id=a.audit_id
          WHERE this.id=?1 AND json_extract(n.result,'$.completionState')='completed' AND a.source IS NOT 'mcp'",
-        [id],
+        params![id, engine::APPLICABILITY_SCORING_VERSION],
         |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?, r.get::<_, Option<String>>(2)?,
-            r.get::<_, String>(3)?, r.get::<_, Option<String>>(4)?, r.get::<_, bool>(5)?)),
+            r.get::<_, String>(3)?, r.get::<_, Option<String>>(4)?, r.get::<_, bool>(5)?, r.get::<_, bool>(6)?)),
     ).optional()? else {
         return Ok(None);
     };
     let profile: Value = serde_json::from_str(profile.as_deref().unwrap_or("null"))?;
     let baseline_config = frozen_config(baseline_config.as_deref())?;
     if score == storage::UNAVAILABLE_SCORE
+        || !baseline_scope_known
         || storage::is_unmeasured_zero(score, profile["scoringVersion"].as_u64(), no_scored_results)
         || !profile.is_object()
         || result["url"] != url
@@ -746,7 +754,7 @@ pub(crate) fn list(store: &Store) -> Result<Vec<Value>> {
                 CASE WHEN EXISTS (
                     SELECT 1 FROM audits a WHERE a.audit_id IN (r.audit_id,r.baseline_id)
                     AND json_type(a.run_json,'$.scoringVersion')='integer'
-                    AND (a.run_json ->> '$.scoringVersion') >= ?3
+                    AND (a.run_json ->> '$.scoringVersion') IN (?3,?4)
                     AND a.overall_score=0 AND a.passed_count=0 AND a.warning_count=0 AND a.failed_count=0
                 ) THEN NULL ELSE r.score_delta END,r.regressed_rules,r.error
          FROM crawl_schedule_runs r WHERE r.schedule_id=?1 ORDER BY r.due_at DESC LIMIT ?2",
@@ -784,7 +792,7 @@ pub(crate) fn list(store: &Store) -> Result<Vec<Value>> {
             }
             ProfileSettings::Frozen => {}
         }
-        let outcomes = runs.query_map(params![id, HISTORY_LIMIT, engine::PRIOR_SCORING_VERSION], |row| {
+        let outcomes = runs.query_map(params![id, HISTORY_LIMIT, engine::PRIOR_SCORING_VERSION, engine::EVIDENCE_SCORING_VERSION], |row| {
             Ok(json!({
                 "dueAt":date(row.get(0)?),"status":row.get::<_,String>(1)?,
                 "missedCount":row.get::<_,Option<i64>>(2)?,"finishedAt":date(row.get(3)?),
@@ -1083,6 +1091,45 @@ mod tests {
                 assert!(list(store).unwrap()[0]["runs"][0]["scoreDelta"].is_null());
             }
         }
+    }
+
+    #[test]
+    fn scheduled_model_ten_comparison_keeps_verified_blocked_zero() {
+        let fixture = Fixture::new();
+        let store = &fixture.store;
+        let mut baseline = report("fail", 0);
+        baseline["run"]["scoringVersion"] = json!(engine::APPLICABILITY_SCORING_VERSION);
+        baseline["categoryResults"][0]["results"][0]["advisory"] = json!(true);
+        baseline["categoryResults"][0]["results"][0]["weight"] = json!(0);
+        baseline["scoreReliability"] =
+            json!({"state":"measured","blockedPages":1,"notApplicablePages":0});
+        let id = store.save(&baseline, "dashboard").unwrap();
+        assert!(matches!(
+            create(store, request(id.clone(), 24), START).unwrap(),
+            CreateOutcome::Created
+        ));
+        let _lease = audit_lock(store).unwrap().unwrap();
+        let due = claim_due(store, START + DAY).unwrap().unwrap();
+        let mut current = report("pass", 100);
+        current["run"]["scoringVersion"] = json!(engine::APPLICABILITY_SCORING_VERSION);
+        current["categoryResults"][0]["passCount"] = json!(1);
+        current["scoreReliability"] =
+            json!({"state":"measured","measuredPages":2,"notApplicablePages":0});
+        save_result(store, due.id, &current, &due.config).unwrap();
+        let schedules = list(store).unwrap();
+        assert_eq!(schedules[0]["runs"][0]["baselineId"], id);
+        assert_eq!(schedules[0]["runs"][0]["scoreDelta"], 100);
+
+        let due = claim_due(store, START + 2 * DAY).unwrap().unwrap();
+        let mut excluded = current.clone();
+        excluded["scoreReliability"]["notApplicablePages"] = json!(1);
+        excluded["scoreReliability"]["measuredPages"] = json!(1);
+        save_result(store, due.id, &excluded, &due.config).unwrap();
+        assert!(list(store).unwrap()[0]["runs"][0]["scoreDelta"].is_null());
+
+        let due = claim_due(store, START + 3 * DAY).unwrap().unwrap();
+        save_result(store, due.id, &current, &due.config).unwrap();
+        assert!(list(store).unwrap()[0]["runs"][0]["scoreDelta"].is_null());
     }
 
     #[test]

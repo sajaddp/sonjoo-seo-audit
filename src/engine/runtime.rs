@@ -618,6 +618,10 @@ fn analyze_contexts_with_rows(
     owns_fetcher: bool,
 ) -> Result<Value> {
     let warnings = crate::config::assert_runnable_config(config, None, &opts.categories)?;
+    let scoring_version = match config["_runtime"]["scoringVersion"].as_u64() {
+        Some(APPLICABILITY_SCORING_VERSION) => APPLICABILITY_SCORING_VERSION,
+        _ => SCORING_VERSION,
+    };
     let AuditInput {
         mut pages,
         attempted,
@@ -676,6 +680,8 @@ fn analyze_contexts_with_rows(
         .iter()
         .map(|rule| rule.id.to_owned())
         .collect::<HashSet<_>>();
+    let mut scientific = (scoring_version == APPLICABILITY_SCORING_VERSION)
+        .then(|| scoring::ScientificScore::new(&active_rules));
     pages.configure(&config["rule_options"], |fetcher| {
         configure_fetcher(fetcher, opts, config, cancel.clone())
     })?;
@@ -798,6 +804,8 @@ fn analyze_contexts_with_rows(
             );
             // Only the current page needs the rule selection during evaluation.
             page.active_rule_ids = active_ids.take();
+            page.scoring_version = scoring_version;
+            let mut scientific_page = scientific.as_ref().map(|score| score.page(page, opts));
             let rows = run_rules(
                 page,
                 opts,
@@ -805,7 +813,11 @@ fn analyze_contexts_with_rows(
                 cli_progress,
                 &mut last_category_update,
                 &mut progress,
+                scientific_page.as_mut(),
             )?;
+            if let Some((score, observation)) = scientific.as_mut().zip(scientific_page) {
+                score.record(observation);
+            }
             if let Some(fields) = custom.run_page_with_extractions(page) {
                 extracted.insert(page.url.as_str().to_owned(), fields);
             }
@@ -837,6 +849,13 @@ fn analyze_contexts_with_rows(
                 .map(|cat| {
                     let score = scores.get(cat.id).cloned().unwrap_or_default();
                     let mut value = score.into_report(cat.id, None);
+                    if let Some(scientific) = &scientific {
+                        value["score"] = if cat.id == "core" {
+                            json!(scientific.score())
+                        } else {
+                            Value::Null
+                        };
+                    }
                     value["categoryName"] = json!(cat.name);
                     value["pages"] = json!(i + 1);
                     value
@@ -864,6 +883,9 @@ fn analyze_contexts_with_rows(
                 let mut finding = rules::group1::redirect_loop_result(chain);
                 finding["details"]["pageUrl"] = json!(url);
                 finding["weight"] = json!(rule.weight);
+                if scientific.is_some() {
+                    scoring::advisory(&mut finding);
+                }
                 scores.entry(rule.category).or_default().record(&finding);
                 rule_coverage.record(&finding);
                 if let Some(disk) = disk.as_deref_mut() {
@@ -879,7 +901,7 @@ fn analyze_contexts_with_rows(
     for cat in cats {
         let rows = by_category.remove(cat.id).unwrap_or_default();
         let score = scores.remove(cat.id).unwrap_or_default();
-        if cat.weight > 0 && score.has_scored_results() {
+        if scientific.is_none() && cat.weight > 0 && score.has_scored_results() {
             let weight = cat.weight as f64;
             sum += weight * score.score() as f64;
             weights += weight;
@@ -903,6 +925,10 @@ fn analyze_contexts_with_rows(
             json!(active_rules.iter().any(|rule| rule.contributes_to_score()));
     }
     result["categoryResults"] = Value::Array(results);
+    result["run"]["scoringVersion"] = json!(scoring_version);
+    if let Some(scientific) = scientific {
+        scientific.publish(&mut result, failures);
+    }
     for index in 0..pages.len() {
         let complete = pages.with_context(index, |page| {
             page.sitemap_inventory
@@ -1071,12 +1097,13 @@ fn analyze_contexts_with_rows(
         crate::config::apply_rule_overrides(&mut result, rules_override);
     }
     if let Some(index) = (0..pages.len()).find(|&index| {
-        !opts.crawl
-            || pages.url(index)
-                == crate::url_filter::UrlFilter::normalize_with_options(
-                    &opts.url,
-                    pages.filters(index),
-                )
+        scoring_version != APPLICABILITY_SCORING_VERSION
+            && (!opts.crawl
+                || pages.url(index)
+                    == crate::url_filter::UrlFilter::normalize_with_options(
+                        &opts.url,
+                        pages.filters(index),
+                    ))
     }) {
         pages.with_context(index, |page| apply_caps(&mut result, page, opts))?;
     }

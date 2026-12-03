@@ -1190,7 +1190,14 @@ fn security_cookies(c: &Context) -> Vec<Value> {
         .filter(|v| v["sameSite"] == "None" && v["secure"] != true)
         .collect();
     let mut d = json!({"cookieCount":cookies.len(),"sessionCookieCount":sessions.len(),"cookieNames":cookies.iter().map(|v|&v["name"]).collect::<Vec<_>>(),"missingSecure":names(&missing_secure),"missingHttpOnly":names(&missing_http),"missingSameSite":names(&missing_same),"invalidSameSiteNone":names(&invalid)});
-    let flags = if !missing_http.is_empty() {
+    let evidence_aware = c.uses_scoring_v10();
+    if evidence_aware {
+        d["sessionCookieIdentification"] = json!("name-heuristic");
+        if !missing_http.is_empty() {
+            d["httpOnlyNote"] = json!("Cookie names cannot establish authentication purpose. Check whether each cookie carries a session identifier or supports a client-readable token.");
+        }
+    }
+    let flags = if !evidence_aware && !missing_http.is_empty() {
         d["impact"]=json!("A session cookie without HttpOnly can be read by any JavaScript on the page, so a single XSS becomes account takeover.");
         fail(
             "security-cookie-flags",
@@ -1224,6 +1231,13 @@ fn security_cookies(c: &Context) -> Vec<Value> {
             ),
             d,
         )
+    } else if !missing_http.is_empty() {
+        not_measured(
+            "security-cookie-flags",
+            "Could not verify whether the cookies without HttpOnly carry authentication sessions",
+            d,
+            "could-not-verify",
+        )
     } else {
         pass(
             "security-cookie-flags",
@@ -1242,8 +1256,11 @@ fn security_cookies(c: &Context) -> Vec<Value> {
                 .as_str()
                 .and_then(|s| chrono::DateTime::parse_from_rfc2822(s).ok())
                 .map(|d| {
-                    (d.timestamp_millis() - chrono::Utc::now().timestamp_millis()) as f64
-                        / 86400000.
+                    let now = c
+                        .now
+                        .filter(|_| evidence_aware)
+                        .unwrap_or_else(|| chrono::Utc::now().timestamp_millis());
+                    d.timestamp_millis().saturating_sub(now) as f64 / 86400000.
                 })
         });
         if let Some(days) = days {
@@ -3675,6 +3692,49 @@ mod tests {
             .unwrap_or_else(|| panic!("missing {id}"))
             .clone()
     }
+
+    #[test]
+    fn model_10_cookie_purpose_needs_more_than_a_name() {
+        let mut context = Context::from_html("https://example.test/", "<title>Guide</title>");
+        context.scoring_version = 10;
+        context.cookies = Some(vec![
+            json!({"name":"XSRF-TOKEN","httpOnly":false,"sameSite":"Lax","secure":true}),
+            json!({"name":"auth_session","httpOnly":false,"sameSite":"Lax","secure":true}),
+        ]);
+        let rows = security_cookies(&context);
+        let flags = result(&rows, "security-cookie-flags");
+        assert_eq!(flags["reason"], "could-not-verify");
+        assert_eq!(
+            flags["details"]["missingHttpOnly"],
+            json!(["XSRF-TOKEN", "auth_session"])
+        );
+        context.cookies.as_mut().unwrap()[0]["secure"] = json!(false);
+        context.cookies.as_mut().unwrap()[0]["sameSite"] = json!("None");
+        let flags = result(&security_cookies(&context), "security-cookie-flags");
+        assert_eq!(flags["status"], "fail");
+        assert_eq!(
+            flags["details"]["invalidSameSiteNone"],
+            json!(["XSRF-TOKEN"])
+        );
+    }
+
+    #[test]
+    fn model_10_cookie_expiry_uses_the_captured_audit_time() {
+        let mut context = ctx("<title>Guide</title>");
+        context.scoring_version = 10;
+        context.now = Some(1_704_067_200_000);
+        context.cookies = Some(vec![
+            json!({"name":"prefs","expires":"Sun, 01 Jun 2025 00:00:00 GMT","sameSite":"Lax"}),
+            json!({"name":"other","expires":"Sun, 01 Jun 2025 00:00:00 GMT","maxAge":60}),
+        ]);
+        let lifetime = result(&security_cookies(&context), "security-cookie-lifetime");
+        assert_eq!(lifetime["status"], "warn");
+        assert_eq!(
+            lifetime["details"]["excessiveLifetime"],
+            json!([{"name":"prefs","days":517.0}])
+        );
+    }
+
     #[test]
     fn absent_metrics_are_unmeasured_not_penalties() {
         let c = ctx("<p>Fixture</p>");

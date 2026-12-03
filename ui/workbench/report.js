@@ -362,6 +362,26 @@ function reportSummary(host, context, entries, fixes) {
   const components = el('div', { class: 'report-summary-side' });
   const coverage = coverageBlock(context);
   if (coverage) components.append(coverage);
+  const reliability = result.scoreReliability;
+  if (reliability?.state) {
+    const qualifier = {
+      incomplete: 'Some required measurements are incomplete.',
+      unavailable: 'A score could not be calculated from the available evidence.',
+    }[reliability.state];
+    const bounds = Number.isFinite(reliability.lowerBound) && Number.isFinite(reliability.upperBound)
+      && reliability.lowerBound < reliability.upperBound
+      ? `${reliability.lowerBound}–${reliability.upperBound} / 100` : null;
+    components.append(el('section', { class: 'report-summary-block' }, el('h3', {}, 'Score coverage'),
+      qualifier ? el('p', { class: 'muted' }, qualifier) : null,
+      descriptionList([
+        ['Pages measured for scoring', reliability.measuredPages],
+        ['Pages with verified eligibility blockers', reliability.blockedPages],
+        ['Pages missing required measurements', reliability.unmeasuredPages],
+        ['Pages with unknown applicability', reliability.unknownApplicabilityPages],
+        ['Pages outside scoring scope', reliability.notApplicablePages],
+        ['Bounds from available measurements', bounds],
+      ], 'report-small-facts')));
+  }
   const focusAreas = result.reportSummary?.focusAreas ?? [];
   if (focusAreas.length) {
     const focus = focusAreas.map((area) => {
@@ -593,7 +613,8 @@ function copyBrief(context, fix, examplePage, recommendation) {
       }
       const lines = [
         `${fix.ruleName} (${fix.ruleId})`,
-        `${statusLabels[fix.status]} · ${fix.affectedUrls} affected URLs · ${fix.estimatedPoints} estimated points`,
+        `${statusLabels[fix.status]} · ${fix.affectedUrls} affected URLs`
+          + (Number.isFinite(fix.estimatedPoints) ? ` · ${fix.estimatedPoints} estimated points` : ''),
         (examplePage ? `Example from ${examplePage} · ` : 'Evidence · ') + fix.evidence,
         'Suggested fix · ' + recommendation, 'Affected URLs and evidence',
       ];
@@ -803,7 +824,9 @@ function issueWorkspace(host, context, entries, fixes, fixQueue) {
         const rank = el('span', { class: 'report-issue-rank', 'aria-label': 'Priority ' + (offset + position + 1) },
           offset + position + 1);
         anchor.prepend(rank);
-        anchor.append(el('small', { class: 'report-issue-points' }, fix.estimatedPoints + ' pts'));
+        if (Number.isFinite(fix.estimatedPoints)) {
+          anchor.append(el('small', { class: 'report-issue-points' }, fix.estimatedPoints + ' pts'));
+        }
       }
       items.append(el('li', {}, anchor));
     }

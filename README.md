@@ -85,6 +85,8 @@ These exports are a saved Sonjoo 0.1.0 crawl of a synthetic four-page site on lo
 - **Accessibility and page experience.** Inspect available page evidence. Install Chromium to add rendered-page checks and lab performance measurements.
 - **Observable trust and AI search evidence.** Inspect crawler access by provider and purpose, page-level E-E-A-T observations, and local answer passage matching (AEO). E-E-A-T and GEO findings are advisory in scoring model 9. Verify actual indexing, rankings, and citations through provider data.
 
+The [scoring methodology](docs/SCORING.md) explains how measured results become scores and links to the evidence for all 398 rules.
+
 Browse [Sonjoo features](https://sajaddehshiri.ir/sonjoo-seo-audit/features/) for supported workflows and their prerequisites. The [audit rule catalog](https://sajaddehshiri.ir/sonjoo-seo-audit/features/rules/) describes 398 rules across 20 categories. Run `sonjoo explain --list` to check the installed version's catalog. Read [findings and coverage](https://sajaddehshiri.ir/sonjoo-seo-audit/guides/reports-and-coverage/) to see why a rule was unmeasured, and see [rule validation](https://sajaddehshiri.ir/sonjoo-seo-audit/contribute/rule-validation/) and the [crawl benchmark](https://sajaddehshiri.ir/sonjoo-seo-audit/contribute/crawl-benchmark/) for reproducible evidence.
 
 ## Project links
