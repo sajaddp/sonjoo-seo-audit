@@ -31,6 +31,10 @@ The graph and reporting follow-up measures link scoring, cross-page analysis,
 stored comparisons, and saved HTML downloads.
 [Graph, cross-page analysis, and report benchmarks](benchmark-results/graph-report-follow-up.md)
 
+The final independent audit compares the tagged release and the optimized branch,
+including the stock workloads, isolated million-record workloads, and release gates.
+[Final independent scalability audit](benchmark-results/final-independent-audit.md)
+
 ## Release 1.2.1 reference measurements
 
 The 2026-11-28 benchmark measured commit
