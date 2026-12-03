@@ -109,6 +109,7 @@ struct App {
     active: Arc<AtomicBool>,
     streams: Arc<std::sync::atomic::AtomicUsize>,
     export_slots: Arc<Semaphore>,
+    html_slots: Arc<Semaphore>,
     pdf_slot: Arc<Semaphore>,
     extraction_preview_slots: Arc<Semaphore>,
     architecture: Arc<Mutex<Option<CachedArchitecture>>>,
@@ -1047,7 +1048,7 @@ async fn html_download(
     retained: bool,
 ) -> Response {
     // Queue instead of changing the legacy HTML route's status under load.
-    let Ok(permit) = app.export_slots.clone().acquire_owned().await else {
+    let Ok(permit) = app.html_slots.clone().acquire_owned().await else {
         return option_error("The HTML export could not be prepared.");
     };
     let store = app.store.clone();
@@ -3277,6 +3278,7 @@ async fn serve_dashboard(
         active: Arc::new(AtomicBool::new(false)),
         streams: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
         export_slots: Arc::new(Semaphore::new(2)),
+        html_slots: Arc::new(Semaphore::new(2)),
         pdf_slot: Arc::new(Semaphore::new(1)),
         extraction_preview_slots: Arc::new(Semaphore::new(2)),
         architecture: Arc::new(Mutex::new(None)),
@@ -3685,6 +3687,7 @@ mod interface_tests {
             active: Arc::new(AtomicBool::new(false)),
             streams: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
             export_slots: Arc::new(Semaphore::new(2)),
+            html_slots: Arc::new(Semaphore::new(2)),
             pdf_slot: Arc::new(Semaphore::new(1)),
             extraction_preview_slots: Arc::new(Semaphore::new(2)),
             architecture: Arc::new(Mutex::new(None)),
