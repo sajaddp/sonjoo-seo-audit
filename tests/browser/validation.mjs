@@ -92,6 +92,11 @@ try {
   assert.equal(titleFinding?.status, 'fail');
   const baselineDuplicates = await json(`/api${baselinePath}/rules/${duplicateRule}/pages?status=issues`);
   assert([duplicateA, duplicateB].every((url) => baselineDuplicates.pages.some((result) => result.pageUrl === url && result.status === 'warn')));
+  const baselineTitleComparisons = await json(`/api${baselinePath}/rules/${duplicateRule}/pages`);
+  const missingComparison = baselineTitleComparisons.pages.find(({ pageUrl }) => pageUrl === missing);
+  assert.equal(missingComparison?.status, 'not-measured');
+  assert.equal(missingComparison?.reason, 'not-applicable');
+  assert(!baseline.result.reportSummary.fixQueue.some(({ ruleId }) => ruleId === duplicateRule));
   const endpoint = `/api${baselinePath}/validation`;
   const outside = await page.request.post(base + endpoint, { data: { ruleId: titleRule, url: fixture('/not-in-original') } });
   assert.equal(outside.status(), 422, 'Unrecorded URLs cannot start validation');
@@ -166,9 +171,11 @@ try {
 
   // A page missing from the new crawl cannot clear a site-wide finding.
   await phase('gap');
-  await page.goto(`${base}${baselinePath}#fix-${duplicateRule}`);
-  await main.locator(`#fix-${duplicateRule}`).waitFor();
-  const crossAction = await openAction(main.locator('#fix-queue .report-inspector summary[aria-label="Validate fix"]'), 'Website crawl');
+  await page.goto(`${base}${baselinePath}#finding-${duplicateRule}`);
+  const findings = main.locator('#report-findings .report-inspector');
+  await findings.locator(`#finding-${duplicateRule}`).waitFor();
+  await findings.getByText('Diagnostic only', { exact: true }).waitFor();
+  const crossAction = await openAction(findings.locator('summary[aria-label="Validate fix"]'), 'Website crawl');
   await crossAction.getByText('Page limit: 12', { exact: true }).waitFor();
   const scansBefore = await requests();
   const gap = await validate(crossAction, { ruleId: duplicateRule });
@@ -190,12 +197,20 @@ try {
   // With the full original scope restored, the same linked rule is verifiable.
   await phase('repaired');
   await page.setViewportSize({ width: 1360, height: 900 });
-  await page.goto(`${base}${baselinePath}#fix-${duplicateRule}`);
-  const repairedAction = await openAction(main.locator('#fix-queue .report-inspector summary[aria-label="Validate fix"]'), 'Website crawl');
+  await page.goto(`${base}${baselinePath}#finding-${duplicateRule}`);
+  const repairedAction = await openAction(findings.locator('summary[aria-label="Validate fix"]'), 'Website crawl');
   const wide = await validate(repairedAction, { ruleId: duplicateRule });
-  assert.equal(wide.validation.outcome.counts.resolved, 3, JSON.stringify({
+  assert.equal(wide.validation.outcome.counts.resolved, 2, JSON.stringify({
     before: baseline.audit.run, after: wide.run, plan: wide.validation.plan, outcome: wide.validation.outcome,
   }));
+  assert.equal(narrow.validation.outcome.counts.resolved + wide.validation.outcome.counts.resolved, 3);
+  assert.deepEqual(wide.validation.outcome.items.map(({ url }) => url).sort(), [duplicateA, duplicateB]);
+  for (const item of wide.validation.outcome.items) {
+    assert.equal(item.ruleId, duplicateRule);
+    assert.equal(item.status, 'resolved');
+    assert.equal(item.before.status, 'warn');
+    assert.equal(item.after.status, 'pass');
+  }
   assert.equal(wide.validation.outcome.status, 'resolved');
   assert.deepEqual((await json('/api' + baselinePath)).result, baseline.result, 'Validation never changes the original audit');
   const linkedHistory = (await json(endpoint)).validations;

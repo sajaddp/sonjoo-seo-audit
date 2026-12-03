@@ -57,10 +57,10 @@
         }
       },
       "review": {
-        "content_digest": "c1233d9b32b35fa119ec420cd8f7ceead8b891c545c14a38a3d94549a2407edb",
-        "reviewer": "Independent PR 30 differential audit agent",
-        "date": "2026-12-02",
-        "note": "Checked web.dev’s 2500/4000 ms cutoffs and the field 75th-percentile caveat. Deterministic cases bracket both edges; Chromium checks an observed local measurement separately. The invalid sample keeps its original rule evidence and leaves the overall score unavailable with a scored rule selected.",
+        "content_digest": "eb9d9882d74ab56124a1b5868dee216f6d6e72e506679aa53b2062ba440bf278",
+        "reviewer": "Independent final acceptance auditor",
+        "date": "2026-12-03",
+        "note": "Checked web.dev’s 2500/4000 ms cutoffs and the field 75th-percentile caveat. Deterministic cases bracket both edges; Chromium checks an observed local measurement separately. The invalid sample retains its diagnostic role and original evidence with no scoring rule selected.",
         "case_ids": [
           "cwv-lcp.boundary-2499",
           "cwv-lcp.boundary-2500",
@@ -132,10 +132,10 @@
         }
       },
       "review": {
-        "content_digest": "0972cf89a774a5a83f8be76104fcfa19d80bee0e4ffc79b3c68bea8ac0ad2a60",
-        "reviewer": "Independent PR 30 differential audit agent",
-        "date": "2026-12-02",
-        "note": "Checked web.dev’s unitless 0.10/0.25 cutoffs and data provenance. Cases cover both sides and at each cutoff, a valid zero local result, and unavailable or invalid readings. The invalid sample keeps its original rule evidence and leaves the overall score unavailable with a scored rule selected.",
+        "content_digest": "d5d3e97fd18615f927e44aab3a39ff9b37c99b2bfb9d412dd9c56c46613ba109",
+        "reviewer": "Independent final acceptance auditor",
+        "date": "2026-12-03",
+        "note": "Checked web.dev’s unitless 0.10/0.25 cutoffs and data provenance. Cases cover both sides and at each cutoff, a valid zero local result, and unavailable or invalid readings. The invalid sample retains its diagnostic role and original evidence with no scoring rule selected.",
         "case_ids": [
           "cwv-cls.boundary-0-099",
           "cwv-cls.boundary-0-1",
@@ -203,10 +203,10 @@
         }
       },
       "review": {
-        "content_digest": "677e53fede37094b44ca971f8c51f016eefb8633c42194e90ab6c4d7ec54fe51",
-        "reviewer": "Independent PR 30 differential audit agent",
-        "date": "2026-12-02",
-        "note": "Checked web.dev’s 200/500 ms cutoffs and interaction semantics. Deterministic context cases bracket each limit; actual synthetic interaction produces evidence with zero scoring weight. The invalid sample keeps its original rule evidence and leaves the overall score unavailable with a scored rule selected. The real Chromium synthetic-interaction case also leaves the overall score unavailable and preserves the captured timing.",
+        "content_digest": "88415875bf8b4b92443d3b96419d82b377de09cc69091af4cab6f5a730450959",
+        "reviewer": "Independent final acceptance auditor",
+        "date": "2026-12-03",
+        "note": "Checked web.dev’s 200/500 ms cutoffs and interaction semantics. Deterministic context cases bracket each limit; actual synthetic interaction produces evidence with zero scoring weight. The invalid sample retains its diagnostic role and original evidence with no scoring rule selected. The real Chromium synthetic-interaction case also leaves the overall score unavailable and preserves the captured timing. The Chromium observation also retains its diagnostic role.",
         "case_ids": [
           "cwv-inp.boundary-199",
           "cwv-inp.boundary-200",
@@ -278,10 +278,10 @@
         }
       },
       "review": {
-        "content_digest": "fc8b0895f5f3ca6d28c7842cff76867324da922f2937e7c58edb5b1f4daafd51",
-        "reviewer": "Independent PR 30 differential audit agent",
-        "date": "2026-12-02",
-        "note": "Checked web.dev’s 800/1800 ms rough guidance and reviewed exact threshold states. Local browser collection is distinct from robust field latency and total response time. The invalid sample keeps its original rule evidence and leaves the overall score unavailable with a scored rule selected.",
+        "content_digest": "38eb448663a997d6859707bc156d437022dfa3ad905adc441f8a9e4e210de604",
+        "reviewer": "Independent final acceptance auditor",
+        "date": "2026-12-03",
+        "note": "Checked web.dev’s 800/1800 ms rough guidance and reviewed exact threshold states. Local browser collection is distinct from robust field latency and total response time. The invalid sample retains its diagnostic role and original evidence with no scoring rule selected.",
         "case_ids": [
           "cwv-ttfb.boundary-1799",
           "cwv-ttfb.boundary-1800",
@@ -353,10 +353,10 @@
         }
       },
       "review": {
-        "content_digest": "3f5b77e9501f4b288dc477ac3861454a63e155d350d6a93f3239147e9c16ead9",
-        "reviewer": "Independent PR 30 differential audit agent",
-        "date": "2026-12-02",
-        "note": "Checked web.dev’s 1800/3000 ms guidance and exact boundary evidence. Browser test requires an observed metric without coupling it to exact elapsed time. The invalid sample keeps its original rule evidence and leaves the overall score unavailable with a scored rule selected.",
+        "content_digest": "5069216ce49e778286a98d8d4731f25002f05a1a032adb5568271677ce865586",
+        "reviewer": "Independent final acceptance auditor",
+        "date": "2026-12-03",
+        "note": "Checked web.dev’s 1800/3000 ms guidance and exact boundary evidence. Browser test requires an observed metric without coupling it to exact elapsed time. The invalid sample retains its diagnostic role and original evidence with no scoring rule selected.",
         "case_ids": [
           "cwv-fcp.boundary-1799",
           "cwv-fcp.boundary-1800",
@@ -3164,7 +3164,8 @@
         "evidence": {
           "/details/metric": "INP",
           "/details/synthetic": true,
-          "/weight": 0
+          "/weight": 0,
+          "/scoringRole": "diagnostic"
         },
         "reason": "synthetic-only",
         "numeric_evidence": {
@@ -3176,7 +3177,7 @@
           "/categoryResults/0/notMeasuredCount": 1,
           "/categoryResults/0/passCount": 0,
           "/overallScore": null,
-          "/run/scoringRulesSelected": true
+          "/run/scoringRulesSelected": false
         }
       },
       "fixture": "synthetic-interaction",
@@ -7565,13 +7566,14 @@
         "evidence": {
           "/details/metric": "LCP",
           "/details/value": -1,
-          "/weight": 0
+          "/weight": 0,
+          "/scoringRole": "diagnostic"
         },
         "report": {
           "/categoryResults/0/notMeasuredCount": 1,
           "/categoryResults/0/passCount": 0,
           "/overallScore": null,
-          "/run/scoringRulesSelected": true
+          "/run/scoringRulesSelected": false
         }
       }
     },
@@ -7596,13 +7598,14 @@
         "evidence": {
           "/details/metric": "CLS",
           "/details/value": -1,
-          "/weight": 0
+          "/weight": 0,
+          "/scoringRole": "diagnostic"
         },
         "report": {
           "/categoryResults/0/notMeasuredCount": 1,
           "/categoryResults/0/passCount": 0,
           "/overallScore": null,
-          "/run/scoringRulesSelected": true
+          "/run/scoringRulesSelected": false
         }
       }
     },
@@ -7627,13 +7630,14 @@
         "evidence": {
           "/details/metric": "INP",
           "/details/value": -1,
-          "/weight": 0
+          "/weight": 0,
+          "/scoringRole": "diagnostic"
         },
         "report": {
           "/categoryResults/0/notMeasuredCount": 1,
           "/categoryResults/0/passCount": 0,
           "/overallScore": null,
-          "/run/scoringRulesSelected": true
+          "/run/scoringRulesSelected": false
         }
       }
     },
@@ -7658,13 +7662,14 @@
         "evidence": {
           "/details/metric": "TTFB",
           "/details/value": -1,
-          "/weight": 0
+          "/weight": 0,
+          "/scoringRole": "diagnostic"
         },
         "report": {
           "/categoryResults/0/notMeasuredCount": 1,
           "/categoryResults/0/passCount": 0,
           "/overallScore": null,
-          "/run/scoringRulesSelected": true
+          "/run/scoringRulesSelected": false
         }
       }
     },
@@ -7689,13 +7694,14 @@
         "evidence": {
           "/details/metric": "FCP",
           "/details/value": -1,
-          "/weight": 0
+          "/weight": 0,
+          "/scoringRole": "diagnostic"
         },
         "report": {
           "/categoryResults/0/notMeasuredCount": 1,
           "/categoryResults/0/passCount": 0,
           "/overallScore": null,
-          "/run/scoringRulesSelected": true
+          "/run/scoringRulesSelected": false
         }
       }
     },

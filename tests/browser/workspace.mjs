@@ -140,12 +140,19 @@ try {
     assert.equal(await file.failure(), null);
     assert.match(await readFile(await file.path(), 'utf8'), expected, label);
   }
+  const { result: crawlResult } = await api('/api' + crawl);
+  const schemaPresence = crawlResult.categoryResults
+    .flatMap(({ results }) => results).find(({ ruleId }) => ruleId === 'schema-present');
+  assert.equal(schemaPresence?.scoringRole, 'diagnostic');
+  assert(!crawlResult.reportSummary.fixQueue.some(({ ruleId }) => ruleId === 'schema-present'));
+  const brokenLinkFix = crawlResult.reportSummary.fixQueue.find(({ ruleId }) => ruleId === 'links-broken-internal');
+  assert.equal(brokenLinkFix?.status, 'fail');
   await tab('Fix queue').click();
   await page.waitForURL(/#fix-queue$/);
-  await main.locator('#fix-queue a[href="#fix-schema-present"]').click();
-  await page.waitForFunction(() => document.activeElement?.id === 'fix-schema-present');
-  await main.getByRole('heading', { name: 'Structured data presence', exact: true }).waitFor();
-  await main.getByText('Add JSON-LD to each affected page', { exact: false }).waitFor();
+  await main.locator('#fix-queue a[href="#fix-links-broken-internal"]').click();
+  await page.waitForFunction(() => document.activeElement?.id === 'fix-links-broken-internal');
+  await main.getByRole('heading', { name: brokenLinkFix.ruleName, exact: true }).waitFor();
+  await main.getByText('Update each source link to a working internal URL', { exact: false }).waitFor();
   const pageEvidence = main.locator('#fix-queue .report-evidence-pages');
   await pageEvidence.getByRole('button', { name: 'Load page-level evidence' }).press('Enter');
   const evidenceList = pageEvidence.getByRole('list', { name: 'Page evidence' });

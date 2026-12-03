@@ -718,9 +718,12 @@ function issueDetails(context, entry, fix, fixQueue) {
         context.pdfAvailable && el('li', {}, downloadIssue(`${type} PDF`, 'pdf'))));
     panel.append(exports);
   }
-  if (fixQueue && fix) {
+  const diagnosticIssue = row.scoringRole === 'diagnostic' && ['fail', 'warn'].includes(entry.status);
+  if ((fixQueue && fix) || (!fixQueue && diagnosticIssue)) {
     const validate = fixValidationAction(context, { ruleId: entry.id });
     if (validate) panel.append(validate);
+  }
+  if (fixQueue && fix) {
     panel.append(el('div', { class: 'row' }, link(findingHash(entry.id), 'Review finding evidence', 'button')));
     panel.append(copyBrief(context, fix, examplePage, recommendation));
   } else {

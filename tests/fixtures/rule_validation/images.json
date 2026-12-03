@@ -506,19 +506,20 @@
         },
         "boundary": {
           "outcomes": [
-            "pass"
+            "pass",
+            "not-measured"
           ]
         }
       },
-      "policy": "The first 20 image elements are probed using production HTTP collection. A definite 404 or 410 outranks incomplete evidence.",
+      "policy": "The first 20 image elements are probed using production HTTP collection. A definite 404 or 410 outranks incomplete evidence. A successful sample of a larger image inventory cannot establish full availability.",
       "binary_defect_statuses": [
         "fail"
       ],
       "review": {
-        "content_digest": "5980a1695fa3e9e87204f160452c4d2851c79350866ef6b85b921e77a79a625e",
-        "reviewer": "Independent content and standards reviewer",
-        "date": "2026-11-26",
-        "note": "Checked real HTTP 200, 404, 410 and temporary failure cases under the availability policy; verified the probe sampling boundaries place the 21st target outside required evidence.",
+        "content_digest": "d38f9d7576fdbb538ece4862342c92a7186f8eed0389abaa3a3abe68d7a89918",
+        "reviewer": "Independent final acceptance auditor",
+        "date": "2026-12-03",
+        "note": "Checked real HTTP 200, 404, 410 and temporary failure cases under the availability policy. Checked that the 19- and 20-image inventories retain verified passes and that the 21-image inventory remains unmeasured with all original request bounds and evidence.",
         "case_ids": [
           "images-broken.available",
           "images-broken.gone",
@@ -2834,10 +2835,13 @@
         }
       },
       "expected": {
-        "status": "pass",
+        "status": "not-measured",
+        "reason": "could-not-verify",
         "evidence": {
           "/details/totalImages": 21,
-          "/details/checkedCount": 20
+          "/details/checkedCount": 20,
+          "/details/note": "Only the first 20 images were sampled",
+          "/scoringRole": "unmeasured"
         },
         "advisory": false,
         "requests": {

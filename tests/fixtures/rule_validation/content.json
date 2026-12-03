@@ -55,10 +55,10 @@
         "fail"
       ],
       "review": {
-        "content_digest": "59b991c92d0fdacd3caf35b6d95cb130d8b754f06028e7f6fe7969b9ad91fa71",
-        "reviewer": "Independent images, links and security implementation agent",
-        "date": "2026-11-26",
-        "note": "Search Central explicitly disclaims a preferred word count. The fixture labels present independent counted prose and use the documented local 100/300-word severity and 500/2500-word guidance edges, with navigation, hidden HTML and multiscript terms as controls.",
+        "content_digest": "ba8d4fe516a1d9837417dff54af0a954b640140ad60514899fa1874edccc4c14",
+        "reviewer": "Independent final acceptance auditor",
+        "date": "2026-12-03",
+        "note": "Search Central explicitly disclaims a preferred word count. The fixture labels present independent counted prose and use the documented local 100/300-word severity and 500/2500-word guidance edges, with navigation, hidden HTML and multiscript terms as controls. Model 10 retains the exact 301-word Persian evidence as diagnostic without making an overall score available.",
         "case_ids": [
           "content-word-count.article-length",
           "content-word-count.guidance-2499",
@@ -1893,7 +1893,7 @@
       "case_id": "content-word-count.multilingual-scoring",
       "rule_id": "content-word-count",
       "intent": "healthy",
-      "scenario": "A sufficiently long Persian page must not receive a thin-content score cap from an ASCII-only word counter.",
+      "scenario": "Persian prose retains its verified word count without using a length heuristic to determine technical SEO health.",
       "mode": "context",
       "prerequisites": "HTML source was collected.",
       "expected": {
@@ -1901,11 +1901,13 @@
         "evidence": {
           "/details/pageUrl": "https://example.test/",
           "/details/wordCount": 301,
-          "/details/isOptimal": false
+          "/details/isOptimal": false,
+          "/scoringRole": "diagnostic"
         },
         "advisory": false,
         "report": {
-          "/overallScore": 100
+          "/overallScore": null,
+          "/run/scoringRulesSelected": false
         }
       },
       "input": {
