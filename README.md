@@ -74,7 +74,7 @@ See the [installation guide](https://sajaddehshiri.ir/sonjoo-seo-audit/start/ins
 
 ## Sample reports
 
-These exports are a saved Sonjoo 0.1.0 crawl of a synthetic four-page site on loopback. The run selected the Core and Links categories and measured all four attempted pages. Look for `links-broken-internal` to see the broken target, the page that links to it, and the reported fix. The reproduction guide runs the same scenario with the current CLI.
+These sample reports come from a four-page local fixture using scoring model 10. Look for `links-broken-internal` to see the broken target, the source page, and the reported fix.
 
 [HTML](docs/examples/crawl-report.html) (download and open in a browser) · [JSON](docs/examples/crawl-report.json) · [Markdown](docs/examples/crawl-report.md) · [AI-readable text](docs/examples/crawl-report.txt) · [Reproduce the crawl](docs/examples/README.md)
 
@@ -87,10 +87,10 @@ These exports are a saved Sonjoo 0.1.0 crawl of a synthetic four-page site on lo
 
 The [scoring methodology](docs/SCORING.md) explains how measured results become scores and links to the evidence for all 398 rules.
 
-Browse [Sonjoo features](https://sajaddehshiri.ir/sonjoo-seo-audit/features/) for supported workflows and their prerequisites. The [audit rule catalog](https://sajaddehshiri.ir/sonjoo-seo-audit/features/rules/) describes 398 rules across 20 categories. Run `sonjoo explain --list` to check the installed version's catalog. Read [findings and coverage](https://sajaddehshiri.ir/sonjoo-seo-audit/guides/reports-and-coverage/) to see why a rule was unmeasured, and see [rule validation](https://sajaddehshiri.ir/sonjoo-seo-audit/contribute/rule-validation/) and the [crawl benchmark](https://sajaddehshiri.ir/sonjoo-seo-audit/contribute/crawl-benchmark/) for reproducible evidence.
+Browse [Sonjoo features](https://sajaddehshiri.ir/sonjoo-seo-audit/features/) for supported workflows and their prerequisites. The [audit rule catalog](https://sajaddehshiri.ir/sonjoo-seo-audit/features/rules/) describes 398 rules across 20 categories. Run `sonjoo explain --list` to check the installed version's catalog. Read [findings and coverage](https://sajaddehshiri.ir/sonjoo-seo-audit/guides/reports-and-coverage/) to see why a rule was unmeasured, and see [rule validation](https://sajaddehshiri.ir/sonjoo-seo-audit/contribute/rule-validation/) for reproducible rule evidence. The [crawl benchmark guide](https://sajaddehshiri.ir/sonjoo-seo-audit/contribute/crawl-benchmark/) describes the workloads. [Current benchmark results](docs/benchmark-results/current.md)
 
 ## Project links
 
-[Contribute](https://sajaddehshiri.ir/sonjoo-seo-audit/contribute/development/) · [Report an issue](https://github.com/sajaddp/sonjoo-seo-audit/issues) · [Roadmap](docs/todo.md) · [FAQ](https://sajaddehshiri.ir/sonjoo-seo-audit/resources/faq/) · [Third-party notices](THIRD_PARTY_NOTICES.md)
+[Contribute](https://sajaddehshiri.ir/sonjoo-seo-audit/contribute/development/) · [Report an issue](https://github.com/sajaddp/sonjoo-seo-audit/issues) · [FAQ](https://sajaddehshiri.ir/sonjoo-seo-audit/resources/faq/) · [Third-party notices](THIRD_PARTY_NOTICES.md)
 
 If Sonjoo helped with an audit, consider starring the repository or [supporting its development](SUPPORT.md). [Created by Sajad Dehshiri](https://sajaddehshiri.ir/)

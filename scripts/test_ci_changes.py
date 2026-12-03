@@ -24,6 +24,7 @@ class PathRoutingTests(unittest.TestCase):
             "docs/site/examples/cli/verify.py": {"examples"},
             "docs/site/examples/mcp/verify.mjs": {"mcp"},
             "docs/DEVELOPMENT.md": {"markdown", "docs"},
+            "docs/SCORING.md": {"markdown", "docs"},
         }
         for path, jobs in expected.items():
             with self.subTest(path=path):

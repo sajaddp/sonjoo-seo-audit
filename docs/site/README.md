@@ -18,16 +18,16 @@ npm run preview --prefix docs/site -- --host 127.0.0.1
 Open [http://127.0.0.1:4321/sonjoo-seo-audit/](http://127.0.0.1:4321/sonjoo-seo-audit/).
 Use `npm run dev --prefix docs/site` for editing. Use a fresh build and
 preview to check Pagefind search, the sitemap and the static output.
-Stop the preview with `npm run preview --prefix docs/site -- stop`.
+Press Ctrl+C in the preview terminal to stop it.
 
 ## Edit and verify
 
 - Add public pages to the sidebar in `site.config.mjs`. The sidebar is
   also the inventory for the sitemap, Markdown downloads, `llms.txt` and
   `docs_map.md`. Keep stable slugs and use descriptive heading links.
-- Edit the contributor development, rule validation and crawl benchmark
-  guides in [the repository docs directory](../). The content preparation
-  step imports those three files and updates their links for Pages.
+- Edit the development, rule validation, crawl benchmark and scoring guides
+  in [the repository docs directory](../). The content preparation step
+  imports these sources and updates their links for Pages.
 - Edit capability pages in `src/content/docs/features/`. The rule reference
   in its generated `rules/` directory combines the runtime IDs and categories
   in [the audit registry](../../assets/audit/) with behavior and evidence from
@@ -73,10 +73,10 @@ The runner finds `target/debug/sonjoo` or `target/debug/sonjoo.exe`. Pass
 
 1. Review the static build and check the site URL and base path in
    `site.config.mjs` against the public Pages address.
-2. Keep the GitHub Pages source set to **GitHub Actions**. Each push to `main`
-   triggers **Publish documentation to GitHub Pages**, which builds with
-   Node.js 24 and publishes only `docs/site/dist/`. To redeploy, run the same
-   workflow manually on `main` from the Actions tab.
+2. Keep the GitHub Pages source set to **GitHub Actions**. **Publish
+   documentation to GitHub Pages** deploys changes to site inputs on `main`.
+   It builds with Node.js 24 and publishes only `docs/site/dist/`. To
+   redeploy the current site, run the same workflow manually from `main`.
 3. Wait for the deployment and public URL checks to pass. To repeat the checks
    from the repository root after installing the site dependencies, run
    `node docs/site/scripts/verify-pages.mjs`. Review crawler policy at the

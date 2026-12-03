@@ -17,7 +17,7 @@ The dashboard uses the default web browser and needs JavaScript. Sonjoo offers s
 
 ## Understand scores and coverage
 
-Sonjoo scores independently measured technical SEO constructs within the audit scope. Applicable passes, warnings and failures contribute full, half or zero credit. Related checks share a construct and applicable categories have equal weight. A verified access blocker reduces health in proportion to the affected pages. Optional features, diagnostics and advisory observations retain their evidence. They earn no credit merely for being present. [Scoring methodology and rule evidence](https://github.com/sajaddp/sonjoo-seo-audit/blob/main/docs/SCORING.md)
+Sonjoo scores independently measured technical SEO constructs within the audit scope. Related checks share a construct and applicable categories have equal weight. A verified access blocker reduces health in proportion to the affected pages. Optional features, diagnostics and advisory observations retain their evidence. [Scoring methodology and rule evidence](../../guides/scoring-methodology/)
 
 A provisional score describes the measured subset. Its evidence bounds show the possible range under the selected scope and it cannot satisfy a numeric CI score gate. An unavailable score supplies no overall number. Read rule and page coverage, applicability and crawl stop reasons alongside the score. **E-E-A-T Evidence** and **AI Search Evidence (GEO)** remain advisory and carry no points.
 
@@ -29,7 +29,7 @@ Page coverage relates measured pages to the crawl's attempted set, which can inc
 
 ## Prioritize and investigate findings
 
-Start with **Start with these fixes** in the report overview or open the full **Fix queue**. The queue groups scored failures and warnings by rule and orders them by severity, affected URLs and then estimated points. The points estimate describes the uncapped score. Open the finding from a queue item to verify the evidence on the affected URLs.
+Start with **Start with these fixes** in the report overview or open the full **Fix queue**. The queue groups scored failures and warnings by rule and orders them by severity, affected URLs and then estimated points. Where available, the estimate describes the score change from correcting that finding while holding the other measured evidence constant. Open the finding from a queue item to verify the evidence on the affected URLs.
 
 Expand a Fix queue item and choose **Copy developer brief** to hand off one issue. The brief contains the rule ID, status, estimated points, suggested fix, and available per-URL issue evidence from the saved or retained report. If clipboard access fails, select the displayed text manually. In an offline HTML report, open **Developer briefs** to read the briefs included in that export.
 
@@ -82,10 +82,10 @@ Completed validations appear in **Reports** alongside the original audit. Their 
 | JSON | Dashboard, HTTP or CLI `--format json` | Structured categories, coverage and recorded details for automation. Includes a CLI gate result when recorded. |
 | AI-readable text | Dashboard, HTTP or CLI `--format llm`; MCP can return bounded excerpts | Prioritized text for review by a person or agent. Use JSON or per-rule results when full evidence is required. |
 | Console | CLI `--format console` | Terminal-oriented output. |
+| Crawl CSV | **Crawl Explorer** or its HTTP route | The filtered page inventory, URL rows, or broken-link inlinks. |
 
-Choose **Client PDF** for a ready-to-share audit summary with prioritized fixes and coverage limitations. **Branded PDF…** lets you add an agency name, a client name and a PNG logo for that copy. The export runs on your machine, and the branding does not change the stored report.
+Choose **Client PDF** for a ready-to-share audit summary with prioritized fixes and coverage limitations. **Branded PDF** lets you add an agency name, a client name and a PNG logo for that copy. Branding applies to the downloaded copy.
 
 In **URL inventory**, Excel and PDF downloads use the current search, filters and sort across the full selection, including rows on other pages. Choose Excel for the complete analysis columns or PDF for the primary page columns. **Export issue** includes recorded affected URL evidence for a scored failure or warning. **Export evidence** includes recorded observations for an advisory finding, including unmeasured rows. Both label gaps or historical samples. Professional downloads exclude private configuration and redact recognizable secrets in recorded evidence. Review client-facing files before sharing. [Professional download routes](../../api/reference/#professional-downloads)
-| Crawl CSV | **Crawl Explorer** or its HTTP route | The filtered page inventory, URL rows, or broken-link inlinks. |
 
 Exporting a file and saving to audit history are independent. A live CLI audit returns the result directly. A saved report read via `sonjoo report <audit-id> --format json` wraps it under `result`, along with audit metadata. Export an unsaved dashboard result while it remains available or choose **Save report**. Review any export before sharing because it can contain private URLs and page evidence. [CLI formats and JSON shapes](../../cli/exports/) · [History retention and comparison](../history-scheduling/)

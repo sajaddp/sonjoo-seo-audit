@@ -6,6 +6,24 @@ file. The shared dashboard palette is in `ui/workbench/base.css`. The offline
 HTML export embeds `assets/report/theme.css` so downloaded reports can open
 without the application running.
 
+## Dashboard design
+
+The local dashboard keeps **Sites**, **Reports**, **Schedules**, and
+**Activity** accessible throughout an audit. Use normal route links for
+workspaces and stable report fragments for sections and findings. Keep a direct
+path from audit setup to progress and from progress to the saved or retained
+result. On narrow screens, expose navigation through a labeled control with
+keyboard focus and dismissal.
+
+Use the shared palette and typography in `ui/workbench/base.css`. Use text and
+semantic color together for findings, tabular numerals for time and counts, and
+monospace for URLs and code evidence. Prefer native forms and tables, concise
+statuses, and recovery actions beside the affected work. Keep recorded
+observations and coverage gaps visible as separate states, including inventory
+pages that did not produce completed rule measurements.
+
+## Local checks
+
 Run the Rust checks:
 
 ```sh
@@ -33,43 +51,11 @@ check repeats an audit and verifies history and filtering at a narrow viewport.
 
 ## GitHub Actions checks
 
-**Sonjoo CI** is the aggregate status to require in branch protection or a
-ruleset. It runs for pull requests and merge queues. It checks that each
-selected job succeeded and that every other job was intentionally skipped.
-Use the aggregate status when migrating any rules that require individual jobs.
+**Sonjoo CI** is the aggregate review-ready check. See the [CI guide](CI.md)
+for change selection, check coverage, package verification, and publishing.
+Test routing from the repository root with `python3 -B scripts/test_ci_changes.py`.
 
-Draft pull requests run selected fast checks under **Sonjoo draft feedback**.
-Marking a pull request ready for review starts comprehensive validation. A
-base retarget also starts the appropriate check suite. Title and description
-edits allocate no runners and leave a substantive run in progress.
-
-The classifier compares the complete pull request against its base and checks
-the tree GitHub tests. Main pushes and merge groups use their own event ranges
-and finish independently. Workflow changes, unfamiliar paths, and unavailable
-or ambiguous diffs select all applicable checks for the event. New commits
-cancel superseded runs in the same pull request and validation stage.
-[CI coverage and measurement method](CI.md)
-
-| Change | Checks selected |
-| --- | --- |
-| README, TODO, support, and known repository Markdown | Local links and static documentation assertions |
-| Documentation site | Site build and browser tests, plus examples when their source or harness changes |
-| Rust and dependency changes | Formatting, Clippy, and all-target tests, plus dependent runtime and packaging checks |
-| Audit engine, rule fixtures, or Playwright dependencies | Chromium-backed SEO rule validation and its coverage report |
-| Dashboard and API | Browser and HTTP workflows, plus affected CLI/API examples |
-| MCP implementation or SDK fixtures | MCP interoperability on Linux, macOS, and Windows, plus affected examples |
-| Packaging | Platform builds, checksum verification, installation tests, and affected Rust or runtime checks |
-| Release tags | All development, documentation, MCP, and package checks before publication |
-
-Linux dashboard, rule validation, examples, and MCP checks share one runner
-and Cargo target directory. The standalone documentation build uses Node.js
-24. To test routing without starting GitHub Actions, run
-`python3 -B scripts/test_ci_changes.py` from the repository root. The
-classifier lives in `scripts/ci_changes.py`.
-
-The Pages workflow publishes the documentation on each push to `main`. The crawl
-benchmark has a manual workflow, and the release workflow can be run manually
-to build and smoke-test the package bundle for QA.
+## Local application data
 
 The dashboard binds to loopback. It uses a per-launch session cookie. For
 local API clients, the token in `serve.json` can be sent as

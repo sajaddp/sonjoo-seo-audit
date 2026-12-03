@@ -38,13 +38,14 @@ Report detail routes aggregate results by rule for both single-page and crawl au
       },
       "advisory": true,
       "notMeasured": true,
+      "scoringRole": "advisory",
       "reason": "not-applicable"
     }
   ]
 }
 ```
 
-Check `result.completionState`, `result.coverage`, and `result.ruleCoverage` before drawing conclusions. A complete run can contain partial measurement, warnings, or failed rules. If saving fails, the run can complete with a retained report and a `save-failed` status in `state.error.code`. The result view provides its own measurement coverage.
+Check `result.completionState`, `result.coverage`, `result.ruleCoverage`, and `result.scoreReliability` before drawing conclusions. A complete run can contain partial measurement, warnings, or failed rules. Model 10 rows include `scoringRole` to distinguish measured, diagnostic, advisory, unmeasured, not-applicable, and unknown-applicability evidence. If saving fails, the run can complete with a retained report and a `save-failed` status in `state.error.code`. [Scoring methodology](../../guides/scoring-methodology/)
 
 ## Query the page inventory
 
@@ -80,7 +81,7 @@ Send `POST /api/audits/:id/validation` with a JSON object containing `ruleId`, `
 
 API audits save by default. Use `save: false` for a temporary result. The current or most recent result can be retrieved for up to 15 minutes or until another run starts. Use the saved audit ID when an integration needs a durable result.
 
-- Export with `GET /api/audits/:id/export?format=json` for the saved report envelope. The retained download at `GET /api/runs/:runId/export?format=json` puts the report result directly at the top level and uses `application/octet-stream`. These downloads preserve the recorded detail level, which is `per-page` for new audit results. Both routes default to HTML and also accept `markdown` and `llm`.
+- Export with `GET /api/audits/:id/export?format=json` for the saved report envelope. The retained download at `GET /api/runs/:runId/export?format=json` puts the report result directly at the top level and uses `application/octet-stream`. These downloads preserve the recorded detail level, which is `per-page` for new audit results. Both routes default to HTML and also accept `json.gz`, `markdown` and `llm`.
 - Use `POST /api/runs/:runId/save` to save an available unsaved result. Capture the returned `auditId`.
 - Use `GET /api/audits/:id/compare?against=<id>` for a saved report comparison. Omit `against` to use the prior audit chosen by Sonjoo. `current` and `previous` are audit summaries. The top-level `scoreDelta` and each `categoryDeltas[].delta` can be `null` when the scores cannot be compared. `scoringModelChanged` identifies a model boundary and `comparisonCoverage` describes comparability. `rules` contains scored outcome changes. When present, `evidenceChanges` contains changes in advisory E-E-A-T and GEO observations between comparable evidence reports.
 - Use the `crawl` routes for a crawl's URL inventory, filters, link views, and CSV output. The [route reference](../reference/#routes) lists both forms.

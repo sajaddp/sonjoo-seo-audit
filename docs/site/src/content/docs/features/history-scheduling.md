@@ -25,7 +25,7 @@ Open a saved report and use **Compare audits** to choose another audit for the s
 
 Run `sonjoo compare example.com --json` for CLI comparisons. Use `--against <audit-id>` for a particular baseline or `--trend` for saved score history. The dashboard API also accepts an explicit `against` audit ID and can select a preceding completed same-domain audit when a baseline is omitted. Check runtime profile and version differences such as rules, rendering, limits or staging. The same issue can appear or disappear when the two runs cover different pages or measure different rules. [Report coverage](../dashboard-reports/#distinguish-crawl-results-from-rule-results) · [CI regression gating](../../guides/ci-gates/)
 
-Saved values remain tied to the scoring model recorded in `run.scoringVersion`. Model 9 removes E-E-A-T and GEO from the weighted score. When a comparison crosses the model boundary, the original scores remain available and the overall score delta and affected rule deltas are unavailable. Score history marks the model boundary, and scheduled comparisons require a compatible baseline. [Scoring and evidence](../dashboard-reports/#understand-scores-and-coverage)
+Saved values remain tied to the scoring model recorded in `run.scoringVersion`. Compatible measured reports with comparable scope produce numeric deltas. Score history marks model boundaries, and scheduled comparisons require a compatible baseline. Older reports retain their recorded scores and findings. An estimate is unavailable when the archive lacks a recorded impact. [Scoring methodology](../../guides/scoring-methodology/)
 
 ## Filter and compare crawl inventories
 

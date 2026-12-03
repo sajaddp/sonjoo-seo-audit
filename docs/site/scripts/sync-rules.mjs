@@ -11,19 +11,18 @@ if (JSON.stringify(registryCategories.map(([id, name]) => [id, name])) !==
     JSON.stringify(ruleCategories.map(({ id, name }) => [id, name]))) {
   throw new Error('The rule category routes in site.config.mjs must match the runtime categories.');
 }
-const categoryWeights = new Map(registryCategories.map(([id, , weight]) => [id, weight]));
 const rules = new Map(ruleCategories.map(({ id }) => [id, []]));
 const ids = new Set();
 const options = JSON.parse(read('options.json', registryRoot));
 
 for (const row of read('checks.tsv', registryRoot).trimEnd().split(/\r?\n/)) {
-  const [id, category, weight, flags] = row.split('\t');
+  const [id, category, flags, extra] = row.split('\t');
   if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(id) || ids.has(id) || !rules.has(category) ||
-      !/^\d+$/.test(weight) || !['-', 'A', 'B', 'BA'].includes(flags)) {
+      extra !== undefined || !['-', 'A', 'B', 'BA'].includes(flags)) {
     throw new Error('Invalid rule registry row: ' + row);
   }
   ids.add(id);
-  rules.get(category).push({ id, weight, flags });
+  rules.get(category).push({ id, flags });
 }
 
 // Replace fixture-specific setup with the equivalent input needed in a real audit.
@@ -87,12 +86,12 @@ function rulesIn({ id, name }) {
 
   const paragraphs = [
     `Sonjoo groups ${entries.length} checks under **${name}** (\`${id}\`). Select this category with \`sonjoo audit <url> --categories ${id}\`, or pass the category ID in an [HTTP audit request](../../../api/reference/#start-request-options).`,
-    categoryWeights.get(id) === '0'
-      ? 'This category provides advisory evidence and has no score.'
-      : `This category has weight **${categoryWeights.get(id)}** in the overall audit score when it has scored results. Sonjoo normalizes category weights over the categories with scored results.`,
+    ['eeat', 'geo'].includes(id)
+      ? 'This category provides advisory evidence.'
+      : 'Report rows indicate whether the evidence contributes to a scored construct or provides diagnostic or advisory context. See [the scoring methodology](../../../guides/scoring-methodology/).',
     '[All audit categories](../) · [Rule settings and interpretation](../#use-a-rule-id)',
   ];
-  for (const { id: ruleId, weight, flags } of entries) {
+  for (const { id: ruleId, flags } of entries) {
     const contract = descriptions.get(ruleId);
     if (!contract || !['behavior', 'evidence', 'prerequisites'].every((field) => contract[field]?.trim())) {
       throw new Error('Missing rule documentation contract for ' + ruleId);
@@ -101,11 +100,10 @@ function rulesIn({ id, name }) {
       ? 'The received Content-Encoding header and recognized encoding.' : contract.evidence;
     const inputs = reusedInputs.get(contract.prerequisites) ?? contract.prerequisites;
     const details = [`**Inputs.** ${sentence(inputs)}`, `**Evidence.** ${sentence(evidence)}`];
-    const conditions = [flags.includes('A')
-      ? 'Advisory. Excluded from scoring.' : `Base scoring weight **${weight}** when measured.`];
+    const conditions = flags.includes('A') ? ['Advisory.'] : [];
     if (flags.includes('B')) conditions.push('Requires Chromium rendering.');
     if (Object.hasOwn(options, ruleId)) conditions.push('Has configurable thresholds or options.');
-    details.push(conditions.join(' '));
+    if (conditions.length) details.push(conditions.join(' '));
 
     if (ruleId.startsWith('cwv-')) details.unshift(sentence(contract.policy.replace('; poor', '. Poor')));
     paragraphs.push(`## ${ruleId}`, sentence(clarified[ruleId] ?? contract.behavior), details.join('\n\n'));
@@ -126,7 +124,7 @@ const pages = new Map([['index.md', document('Sonjoo audit rule catalog',
     '~~~sh\nsonjoo explain --list\nsonjoo explain --list core\nsonjoo explain core-title-present --json\n~~~',
     'The local [HTTP API](../../api/reference/#routes) lists category IDs and runtime capabilities at `GET /api/info`. An [MCP client](../mcp-agent-skills/) can search the rules with `list_rules`. The CLI [configuration guide](../../cli/configuration/) explains rule options and overrides.',
     '## Interpret scope and coverage',
-    'Prerequisites describe the information that must be collected for a rule to run. Some checks use raw HTML or response headers. Others depend on Chromium, optional probes, or multiple collected pages. Advisory checks publish observations without contributing to the score. See [scoring and evidence](../dashboard-reports/) and the [rule validation fixtures](../../contribute/rule-validation/) for how Sonjoo verifies check behavior.',
+    'Prerequisites describe the information that must be collected for a rule to run. Some checks use raw HTML or response headers. Others depend on Chromium, optional probes, or multiple collected pages. See the [scoring methodology](../../guides/scoring-methodology/) for eligibility and the [rule validation fixtures](../../contribute/rule-validation/) for how Sonjoo verifies check behavior.',
   ])]]);
 for (const category of ruleCategories) pages.set(`${category.id}.md`, rulesIn(category));
 

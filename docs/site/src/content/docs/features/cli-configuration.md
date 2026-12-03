@@ -48,4 +48,4 @@ For commands that load configuration, values apply in order from built-in defaul
 | `sonjoo serve --no-open --port 7360` | Run the dashboard and [local HTTP API](../http-api/) in the current terminal. `--audit URL` can start an audit at launch. |
 | `sonjoo mcp` | Start the [stdio MCP server](../mcp-agent-skills/) for a local client. |
 | `sonjoo self doctor --verbose` and `sonjoo db stats --verbose` | Check the installation, browser discovery, rule inventory, and local SQLite history or link-cache data. Doctor reports Chromium as optional until a browser measurement requires it. |
-| `sonjoo donate` | Show optional Sonjoo project support instructions. The dashboard Donate page lists available dashboard transfer options. |
+| `sonjoo donate` | Show optional Sonjoo project support instructions. The dashboard’s **Support Sonjoo** page lists the supported wallet addresses. |
