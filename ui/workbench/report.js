@@ -174,7 +174,7 @@ function reportTools(context) {
     formats.append(el('li', {}, el('button', { type: 'button', onClick: () => {
       exports.open = false;
       branding.showModal();
-    } }, 'Branded PDF…')));
+    } }, 'Branded PDF')));
     addFormat('Client PDF', 'pdf');
   }
   for (const [title, format] of [['Excel workbook', 'xlsx'], ['JSON', 'json'], ['Markdown', 'markdown'], ['Offline HTML', 'html']]) {

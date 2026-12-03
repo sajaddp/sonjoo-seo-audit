@@ -78,7 +78,7 @@ with ZipFile(argv[1]) as archive:
   await exportReport.click();
   await download(main.getByRole('link', { name: 'Client PDF', exact: true }), 'report', 'pdf');
   await exportReport.click();
-  await main.getByRole('button', { name: 'Branded PDF…', exact: true }).click();
+  await main.getByRole('button', { name: 'Branded PDF', exact: true }).click();
   const dialog = main.getByRole('dialog', { name: 'Brand the PDF report' });
   await dialog.getByLabel('Agency name').fill('Morgan & Birch <SEO>');
   await dialog.getByLabel('Client name').fill('Northwind Market');
