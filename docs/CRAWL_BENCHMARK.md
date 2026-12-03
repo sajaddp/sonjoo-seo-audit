@@ -35,6 +35,10 @@ The final independent audit compares the tagged release and the optimized branch
 including the stock workloads, isolated million-record workloads, and release gates.
 [Final independent scalability audit](benchmark-results/final-independent-audit.md)
 
+The Task 5 acceptance audit records the fresh comparisons, the forced-exit
+cleanup correction, and the release and storage acceptance decisions.
+[Task 5 acceptance audit](benchmark-results/task-5-acceptance-audit.md)
+
 ## Release 1.2.1 reference measurements
 
 The 2026-11-28 benchmark measured commit
