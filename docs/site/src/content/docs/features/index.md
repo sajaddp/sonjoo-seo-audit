@@ -27,7 +27,7 @@ Sonjoo audits a web page, a bounded set of linked pages, or a submitted URL list
 
 The feature pages describe implemented behavior in the documented checkout. Check `sonjoo --version` and your command help when using another release. A capability can be implemented and still need an explicit option, an installed Chromium browser, observable HTTP evidence, multiple pages, or a saved report. Use [rule and page coverage](../guides/reports-and-coverage/#what-does-coverage-mean) to see what was measured.
 
-Simulated interaction and heuristic checks are labeled where relevant. They describe local observations and should be interpreted with the stated limits. Planned work is tracked in the [repository roadmap](https://github.com/sajaddp/sonjoo-seo-audit/blob/main/docs/todo.md).
+Simulated interaction and heuristic checks identify their measurement limits. Use the [rule catalog](rules/) to see each check's evidence and prerequisites.
 
 ## Cite the evidence
 

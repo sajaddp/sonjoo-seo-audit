@@ -202,12 +202,7 @@ impl<'a> Evidence<'a> {
 fn settings_match(before: &Value, after: &Value, rule: &str, site_rule: bool) -> bool {
     let (a, b) = (&before["run"], &after["run"]);
     let flag = |row: &Value, key| row[key].as_bool().unwrap_or(false);
-    let matching_rule_model = a["scoringVersion"] == b["scoringVersion"]
-        || (a["scoringVersion"] == crate::engine::PRIOR_SCORING_VERSION
-            && b["scoringVersion"] == crate::engine::EVIDENCE_SCORING_VERSION
-            && rule
-                .split_once('-')
-                .is_some_and(|(category, _)| !crate::engine::is_evidence_category(category)));
+    let matching_rule_model = crate::reports::reports_share_scoring_model(before, after);
     a.is_object()
         && b.is_object()
         && matching_rule_model
@@ -581,7 +576,7 @@ mod tests {
     const B: &str = "https://example.test/a?variant=100%25&ref=ab";
     const C: &str = "https://example.test/c";
     const TITLE: &str = "core-title-present";
-    const LENGTH: &str = "core-title-length";
+    const CANONICAL_REDIRECT: &str = "crawl-canonical-redirect";
     const UNIQUE: &str = "core-title-unique";
 
     fn row(rule: &str, url: &str, status: &str) -> Value {
@@ -597,6 +592,7 @@ mod tests {
         json!({"url":"https://example.test/","run":{"crawl":true,"maxPages":200,"timeout":30_000,
             "scoringVersion":crate::engine::SCORING_VERSION,"measureCwv":false,"mobile":false,
             "simulateInteraction":false,"discoverSitemaps":false,"discoverJavascript":false},
+            "scoringCategoryWeights":{"core":1},
             "completionState":"completed", "coverage":{"detail":"per-page","pages":urls,
             "attempted":urls.len(),"measured":urls.len(),"failed":0,"notFetched":0,"rateLimited":0},
             "extras":{"crawlIndex":{"scope":{"mode":"linked"},"rows":inventory}},
@@ -639,7 +635,7 @@ mod tests {
         legacy["run"]["scoringVersion"] = json!(8);
         let after = report(&[A], vec![row(TITLE, A, "pass")]);
         let planned = plan(&legacy, Some(TITLE), Some(A));
-        assert_eq!(compare(&legacy, &after, &planned)["status"], "resolved");
+        assert_eq!(compare(&legacy, &after, &planned)["status"], "inconclusive");
     }
 
     #[test]
@@ -685,7 +681,10 @@ mod tests {
         legacy["run"]["scoringVersion"] = json!(8);
         let planned = plan(&legacy, None, Some(A));
         assert_eq!(planned.rule_ids, vec![TITLE]);
-        assert_eq!(compare(&legacy, &current, &planned)["status"], "resolved");
+        assert_eq!(
+            compare(&legacy, &current, &planned)["status"],
+            "inconclusive"
+        );
     }
 
     #[test]
@@ -713,14 +712,32 @@ mod tests {
         assert_eq!(mismatch["items"][0]["reason"], NO_CURRENT);
         assert!(mismatch["items"][0]["after"].is_null());
 
-        let before = report(&[A], vec![row(TITLE, A, "warn"), row(LENGTH, A, "pass")]);
+        let before = report(
+            &[A],
+            vec![row(TITLE, A, "warn"), row(CANONICAL_REDIRECT, A, "pass")],
+        );
         let planned = plan(&before, None, Some(A));
-        let after = report(&[A], vec![row(TITLE, A, "fail"), row(LENGTH, A, "warn")]);
+        let after = report(
+            &[A],
+            vec![row(TITLE, A, "fail"), row(CANONICAL_REDIRECT, A, "warn")],
+        );
         let comparison = compare(&before, &after, &planned);
         assert_eq!(comparison["status"], "regressed");
         assert_eq!(comparison["counts"]["regressed"], 1);
         assert_eq!(comparison["counts"]["newlyDetected"], 1);
         assert_eq!(comparison["items"][1]["status"], "newly-detected");
+
+        let length = "core-title-length";
+        let diagnostic = |status| {
+            let mut finding = row(length, A, status);
+            finding["scoringRole"] = json!("diagnostic");
+            finding["weight"] = json!(0);
+            finding
+        };
+        let before = report(&[A], vec![diagnostic("warn")]);
+        let after = report(&[A], vec![diagnostic("pass")]);
+        let explicit = plan(&before, Some(length), Some(A));
+        assert_eq!(compare(&before, &after, &explicit)["status"], "resolved");
     }
 
     #[test]

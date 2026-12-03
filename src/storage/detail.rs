@@ -1,0 +1,742 @@
+//! Saved audit detail and comparison projections. Consume findings in their
+//! recorded order and retain only the public per-rule aggregates.
+use super::rank;
+use crate::{crawl_store::DiscardJson, engine, reports::summary};
+use anyhow::Result;
+use rusqlite::{params, Connection, Statement};
+use serde::{
+    de::{DeserializeSeed, Error as _, MapAccess, SeqAccess, Visitor},
+    Deserializer,
+};
+use serde_json::{json, Map, Value};
+use std::{collections::HashMap, fmt, io::Read};
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Projection {
+    Dashboard,
+    Comparison,
+}
+
+#[derive(Default)]
+struct Rules {
+    order: Vec<String>,
+    groups: HashMap<String, Rule>,
+}
+
+#[derive(Default)]
+struct Rule {
+    total: usize,
+    measured: usize,
+    affected: usize,
+    failed: usize,
+    worst_rank: u8,
+    worst: Value,
+    max_reason: Option<String>,
+    samples: Vec<(u8, Value)>,
+}
+
+impl Rules {
+    fn record(&mut self, id: &str, row: &Value, projection: Projection) {
+        let rule = match self.groups.get_mut(id) {
+            Some(rule) => rule,
+            None => {
+                self.order.push(id.to_owned());
+                self.groups.entry(id.to_owned()).or_default()
+            }
+        };
+        // A legacy row can be unscored and still retain a literal failure in
+        // the evidence sample. Keep its recorded status separate from coverage.
+        let status = &row["status"];
+        let status_rank = rank(status.as_str().unwrap_or(""));
+        if rule.total == 0
+            || status_rank > rule.worst_rank
+            || (status_rank == rule.worst_rank
+                && row["scoringRole"] == "measured"
+                && rule.worst["scoringRole"] != "measured")
+        {
+            rule.worst = match projection {
+                Projection::Dashboard => row.clone(),
+                Projection::Comparison => {
+                    json!({"ruleId":id,"status":status,"message":row["message"],"advisory":row["advisory"],
+                        "scoringRole":row["scoringRole"]})
+                }
+            };
+            rule.worst_rank = status_rank;
+        }
+        let measured = if row["scoringRole"].as_str().is_none() {
+            status != "not-measured" && (row["weight"] != 0 || row["advisory"] == true)
+        } else {
+            matches!(status.as_str(), Some("pass" | "warn" | "fail"))
+        };
+        rule.total += 1;
+        rule.measured += usize::from(measured);
+        rule.affected += usize::from(measured && status != "pass");
+        rule.failed += usize::from(measured && status == "fail");
+        if projection == Projection::Comparison {
+            return;
+        }
+        if rule.measured == 0 {
+            if let Some(reason) = row["reason"].as_str() {
+                if rule.max_reason.as_deref().is_none_or(|old| reason > old) {
+                    rule.max_reason = Some(reason.to_owned());
+                }
+            }
+        }
+        // Insert after equal severities to preserve the original stable sort.
+        let position = rule
+            .samples
+            .partition_point(|(rank, _)| *rank >= status_rank);
+        if position < 5 {
+            let details = &row["details"];
+            let mut sample = json!({
+                "pageUrl":details["pageUrl"],"status":status,"message":row["message"],
+            });
+            if ["pageType", "access", "direct"]
+                .iter()
+                .any(|key| details.get(key).is_some())
+            {
+                sample["details"] = details.clone();
+            }
+            if row["advisory"] == true {
+                sample["advisory"] = json!(true);
+            }
+            if rule.samples.len() == 5 {
+                rule.samples.pop();
+            }
+            rule.samples.insert(position, (status_rank, sample));
+        }
+    }
+
+    fn finish(mut self, metadata: &HashMap<String, Value>, projection: Projection) -> Vec<Value> {
+        self.order
+            .into_iter()
+            .map(|id| {
+                let rule = self.groups.remove(&id).expect("rule was recorded");
+                let mut worst = rule.worst;
+                worst["ruleName"] = metadata
+                    .get(&id)
+                    .map(|meta| meta["name"].clone())
+                    .unwrap_or_else(|| json!(id));
+                if projection == Projection::Comparison {
+                    worst["totalPages"] = json!(rule.total);
+                    worst["affectedPages"] = json!(rule.affected);
+                    worst["notMeasured"] = json!(rule.measured == 0);
+                    return worst;
+                }
+                if worst["scoringRole"].is_null() {
+                    worst["weight"] = json!(if rule.measured == 0 || worst["advisory"] == true {
+                        0
+                    } else {
+                        1
+                    });
+                }
+                if rule.measured == 0 {
+                    if let Some(reason) = rule.max_reason {
+                        worst["reason"] = json!(reason);
+                    }
+                } else {
+                    worst
+                        .as_object_mut()
+                        .expect("finding object")
+                        .remove("reason");
+                }
+                worst["totalPages"] = json!(rule.total);
+                worst["measuredPages"] = json!(rule.measured);
+                worst["affectedPages"] = json!(rule.affected);
+                worst["failedPages"] = json!(rule.failed);
+                worst["notMeasured"] = json!(rule.measured == 0);
+                worst["samplePages"] =
+                    Value::Array(rule.samples.into_iter().map(|(_, row)| row).collect());
+                worst
+            })
+            .collect()
+    }
+}
+
+fn finish_category(
+    category: &mut Value,
+    rules: Rules,
+    metadata: &HashMap<String, Value>,
+    projection: Projection,
+) {
+    category["results"] = Value::Array(rules.finish(metadata, projection));
+    category.as_object_mut().unwrap().remove("advisoryCount");
+}
+
+fn apply_recorded_impacts(raw: &mut Value) {
+    let impacts = crate::reports::scoring_impacts(raw).clone();
+    for row in raw["categoryResults"]
+        .as_array_mut()
+        .into_iter()
+        .flatten()
+        .flat_map(|category| category["results"].as_array_mut().into_iter().flatten())
+    {
+        let points = if row["scoringRole"]
+            .as_str()
+            .is_none_or(|role| role == "measured")
+        {
+            row["ruleId"]
+                .as_str()
+                .and_then(|id| impacts[id].as_f64())
+                .or_else(|| row["points"].as_f64())
+        } else {
+            None
+        };
+        row["priority"] = json!(crate::reports::finding_priority(row, &impacts));
+        row["points"] = json!(points);
+    }
+}
+
+pub(super) fn aggregate(raw: &mut Value, metadata: &HashMap<String, Value>) {
+    let categories = raw["categoryResults"].as_array_mut().unwrap();
+    for category in categories {
+        let mut rules = Rules::default();
+        for row in category["results"].as_array().unwrap() {
+            rules.record(row["ruleId"].as_str().unwrap(), row, Projection::Dashboard);
+        }
+        finish_category(category, rules, metadata, Projection::Dashboard);
+    }
+    apply_recorded_impacts(raw);
+    raw["coverage"]["detail"] = json!("aggregated");
+}
+
+pub(super) fn spooled(
+    report: &engine::SpooledAudit,
+    metadata: &HashMap<String, Value>,
+) -> Result<Value> {
+    let fields = report.header.as_object().expect("spooled audit header");
+    let mut raw = Value::Object(
+        fields
+            .iter()
+            .map(|(key, value)| {
+                let projected = if let ("extras", Some(extras)) = (key.as_str(), value.as_object())
+                {
+                    Value::Object(
+                        extras
+                            .iter()
+                            .map(|(name, item)| {
+                                let item = if name == "crawlIndex" {
+                                    crawl_index(item)
+                                } else {
+                                    item.clone()
+                                };
+                                (name.clone(), item)
+                            })
+                            .collect(),
+                    )
+                } else {
+                    value.clone()
+                };
+                (key.clone(), projected)
+            })
+            .collect(),
+    );
+    if !summary::refresh_legacy(&mut raw) {
+        raw["reportSummary"] = report.report_summary.clone();
+    }
+    let categories = raw["categoryResults"]
+        .as_array_mut()
+        .expect("spooled audit categories");
+    for (index, category) in categories.iter_mut().enumerate() {
+        let mut rules = Rules::default();
+        let mut rows = report.rows(index)?;
+        while let Some(bytes) = rows.raw_row()? {
+            // Recent run details use the same JSON decoding as saved reports.
+            let row: Value = serde_json::from_slice(bytes)?;
+            let id = row["ruleId"].as_str().expect("spooled rule ID");
+            rules.record(id, &row, Projection::Dashboard);
+        }
+        finish_category(category, rules, metadata, Projection::Dashboard);
+    }
+    apply_recorded_impacts(&mut raw);
+    raw["coverage"]["detail"] = json!("aggregated");
+    Ok(raw)
+}
+
+pub(super) struct StoredDetail {
+    pub(super) raw: Value,
+    pub(super) finding_count: usize,
+}
+
+/// Exact sets for comparing coverage. SQLite's temporary database is private
+/// to the comparison and spills past its bounded page cache.
+pub(super) fn coverage_database() -> Result<Connection> {
+    let db = Connection::open("")?;
+    db.execute_batch(
+        "PRAGMA journal_mode=OFF;
+         PRAGMA cache_size=-2048;
+         CREATE TABLE coverage_pages (
+           side INTEGER NOT NULL, url TEXT NOT NULL, PRIMARY KEY (side, url)
+         ) WITHOUT ROWID;",
+    )?;
+    Ok(db)
+}
+
+pub(super) struct CoveragePages<'db> {
+    db: &'db Connection,
+    insert: Statement<'db>,
+    side: i64,
+    count: Option<usize>,
+}
+
+impl<'db> CoveragePages<'db> {
+    pub(super) fn new(db: &'db Connection, side: i64) -> Result<Self> {
+        Ok(Self {
+            db,
+            side,
+            count: None,
+            insert: db.prepare("INSERT OR IGNORE INTO coverage_pages(side,url) VALUES (?1,?2)")?,
+        })
+    }
+
+    fn reset(&mut self, array: bool) -> Result<()> {
+        self.db
+            .execute("DELETE FROM coverage_pages WHERE side=?1", [self.side])?;
+        self.count = array.then_some(0);
+        Ok(())
+    }
+
+    fn push(&mut self, url: Option<&str>) -> Result<()> {
+        if let (Some(count), Some(url)) = (&mut self.count, url) {
+            *count += self.insert.execute(params![self.side, url])?;
+        } else {
+            self.count = None;
+        }
+        Ok(())
+    }
+
+    pub(super) fn collect_value(&mut self, coverage: &Value) -> Result<()> {
+        let rows = coverage["pages"].as_array();
+        self.reset(rows.is_some())?;
+        for row in rows.into_iter().flatten() {
+            self.push(row.as_str())?;
+        }
+        Ok(())
+    }
+
+    pub(super) fn count(&self) -> Option<usize> {
+        self.count
+    }
+}
+
+pub(super) fn page_sets_differ(
+    db: &Connection,
+    current: Option<usize>,
+    previous: Option<usize>,
+) -> Result<bool> {
+    let Some((current, previous)) = current.zip(previous) else {
+        return Ok(false);
+    };
+    if current != previous {
+        return Ok(true);
+    }
+    // Both sets have the same size, so one exact containment check suffices.
+    Ok(db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM coverage_pages AS current WHERE current.side=0
+         AND NOT EXISTS(SELECT 1 FROM coverage_pages AS previous
+                        WHERE previous.side=1 AND previous.url=current.url))",
+        [],
+        |row| row.get(0),
+    )?)
+}
+
+pub(super) fn read(
+    input: impl Read,
+    projection: Projection,
+    metadata: &HashMap<String, Value>,
+    pages: Option<&mut CoveragePages<'_>>,
+) -> Result<Option<StoredDetail>> {
+    let mut scan = Scan::new(projection, metadata.len(), pages);
+    let mut parser = serde_json::Deserializer::from_reader(input);
+    let result = Seed {
+        scan: &mut scan,
+        part: Part::Report,
+    }
+    .deserialize(&mut parser);
+    if scan.fallback {
+        // Preserve last-key-wins behavior for duplicate results in legacy data.
+        return Ok(None);
+    }
+    let mut raw = result?;
+    parser.end()?;
+    let finding_count = scan.counts.iter().sum();
+    if projection == Projection::Dashboard {
+        if !raw["ruleCoverage"].is_object() {
+            raw["ruleCoverage"] = scan.coverage.finish();
+        }
+        if !summary::refresh_legacy(&mut raw) {
+            raw["reportSummary"] = scan.summary.finish(&raw, |index| scan.counts[index]);
+        }
+    }
+    let categories = raw["categoryResults"]
+        .as_array_mut()
+        .ok_or_else(|| anyhow::anyhow!("Audit categories are missing"))?;
+    for (category, rules) in categories.iter_mut().zip(scan.rules) {
+        finish_category(category, rules, metadata, projection);
+    }
+    if projection == Projection::Dashboard {
+        apply_recorded_impacts(&mut raw);
+    }
+    raw["coverage"]["detail"] = json!("aggregated");
+    Ok(Some(StoredDetail { raw, finding_count }))
+}
+
+struct Scan<'a, 'db> {
+    projection: Projection,
+    fallback: bool,
+    rules: Vec<Rules>,
+    counts: Vec<usize>,
+    coverage: summary::RuleCoverage,
+    summary: summary::ReportSummary,
+    pages: Option<&'a mut CoveragePages<'db>>,
+}
+
+impl<'a, 'db> Scan<'a, 'db> {
+    fn new(
+        projection: Projection,
+        catalog_size: usize,
+        pages: Option<&'a mut CoveragePages<'db>>,
+    ) -> Self {
+        Self {
+            projection,
+            fallback: false,
+            rules: Vec::new(),
+            counts: Vec::new(),
+            coverage: summary::RuleCoverage::new(catalog_size, None),
+            summary: summary::ReportSummary::default(),
+            pages,
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Part {
+    Report,
+    Categories,
+    Category,
+    Rows,
+    Extras,
+    CrawlIndex,
+    Coverage,
+    CoveredPages,
+}
+
+struct Seed<'s, 'a, 'db> {
+    scan: &'s mut Scan<'a, 'db>,
+    part: Part,
+}
+
+impl<'de> DeserializeSeed<'de> for Seed<'_, '_, '_> {
+    type Value = Value;
+
+    fn deserialize<D: Deserializer<'de>>(self, deserializer: D) -> Result<Value, D::Error> {
+        match self.part {
+            Part::Categories | Part::Rows => deserializer.deserialize_seq(self),
+            Part::Extras | Part::CrawlIndex | Part::Coverage | Part::CoveredPages => {
+                deserializer.deserialize_any(self)
+            }
+            _ => deserializer.deserialize_map(self),
+        }
+    }
+}
+
+impl<'de> Visitor<'de> for Seed<'_, '_, '_> {
+    type Value = Value;
+
+    fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("a stored audit")
+    }
+
+    fn visit_map<M: MapAccess<'de>>(self, mut map: M) -> Result<Value, M::Error> {
+        let mut fields = Map::new();
+        while let Some(key) = map.next_key::<String>()? {
+            let part = match (self.part, key.as_str()) {
+                (Part::Report, "categoryResults") => Some(Part::Categories),
+                (Part::Category, "results") => Some(Part::Rows),
+                (Part::Report, "extras") if self.scan.projection == Projection::Dashboard => {
+                    Some(Part::Extras)
+                }
+                (Part::Extras, "crawlIndex") => Some(Part::CrawlIndex),
+                (Part::Report, "coverage") if self.scan.projection == Projection::Comparison => {
+                    Some(Part::Coverage)
+                }
+                (Part::Coverage, "pages") if self.scan.pages.is_some() => Some(Part::CoveredPages),
+                _ => None,
+            };
+            if let Some(part) = part {
+                if matches!(part, Part::Coverage | Part::CoveredPages) {
+                    if let Some(pages) = &mut self.scan.pages {
+                        pages.reset(false).map_err(M::Error::custom)?;
+                    }
+                }
+                if matches!(part, Part::Categories | Part::Rows) && fields.contains_key(&key) {
+                    self.scan.fallback = true;
+                    return Err(M::Error::custom("Duplicate results in stored audit"));
+                }
+                fields.insert(
+                    key,
+                    map.next_value_seed(Seed {
+                        scan: self.scan,
+                        part,
+                    })?,
+                );
+            } else if match self.part {
+                Part::CrawlIndex => matches!(key.as_str(), "scope" | "coverage"),
+                Part::Coverage => key == "measured",
+                Part::CoveredPages => false,
+                Part::Report if self.scan.projection == Projection::Comparison => {
+                    matches!(
+                        key.as_str(),
+                        "run" | "coverage" | "scoreReliability" | "scoringCategoryWeights"
+                    )
+                }
+                _ => true,
+            } {
+                fields.insert(key, map.next_value()?);
+            } else {
+                map.next_value::<DiscardJson>()?;
+            }
+        }
+        let raw = Value::Object(fields);
+        Ok(if matches!(self.part, Part::CrawlIndex) {
+            crawl_index(&raw)
+        } else {
+            raw
+        })
+    }
+
+    fn visit_seq<S: SeqAccess<'de>>(self, mut input: S) -> Result<Value, S::Error> {
+        match self.part {
+            Part::Categories => {
+                let mut categories = Vec::new();
+                while let Some(category) = input.next_element_seed(Seed {
+                    scan: self.scan,
+                    part: Part::Category,
+                })? {
+                    if category.get("results").is_none() {
+                        return Err(S::Error::custom("Audit category results are missing"));
+                    }
+                    categories.push(category);
+                }
+                Ok(Value::Array(categories))
+            }
+            Part::Rows => {
+                let index = self.scan.rules.len();
+                let mut rules = Rules::default();
+                let mut count = 0;
+                while let Some(row) = input.next_element::<Value>()? {
+                    let id = row["ruleId"]
+                        .as_str()
+                        .ok_or_else(|| S::Error::custom("Stored rule ID is missing"))?;
+                    rules.record(id, &row, self.scan.projection);
+                    if self.scan.projection == Projection::Dashboard {
+                        self.scan.coverage.record(&row);
+                        // Attribution is finished after the root URL is read.
+                        self.scan.summary.record_optional_url(index, &row, None);
+                    }
+                    count += 1;
+                }
+                self.scan.rules.push(rules);
+                self.scan.counts.push(count);
+                Ok(Value::Array(Vec::new()))
+            }
+            Part::CoveredPages => {
+                let pages = self.scan.pages.as_mut().expect("comparison coverage sets");
+                pages.reset(true).map_err(S::Error::custom)?;
+                while let Some(url) = input.next_element::<Value>()? {
+                    pages.push(url.as_str()).map_err(S::Error::custom)?;
+                }
+                Ok(Value::Null)
+            }
+            Part::Coverage => {
+                while input.next_element::<DiscardJson>()?.is_some() {}
+                Ok(Value::Null)
+            }
+            _ => {
+                // Older reports could store a non-object extras or crawl index.
+                self.scan.fallback = true;
+                Err(S::Error::custom("Legacy audit extras layout"))
+            }
+        }
+    }
+
+    fn visit_unit<E: serde::de::Error>(self) -> Result<Value, E> {
+        Ok(if matches!(self.part, Part::CrawlIndex) {
+            crawl_index(&Value::Null)
+        } else {
+            Value::Null
+        })
+    }
+
+    fn visit_bool<E: serde::de::Error>(self, _: bool) -> Result<Value, E> {
+        if matches!(self.part, Part::Coverage | Part::CoveredPages) {
+            return Ok(Value::Null);
+        }
+        self.scan.fallback = true;
+        Err(E::custom("Legacy audit extras layout"))
+    }
+
+    fn visit_i64<E: serde::de::Error>(self, _: i64) -> Result<Value, E> {
+        self.visit_bool(false)
+    }
+
+    fn visit_u64<E: serde::de::Error>(self, _: u64) -> Result<Value, E> {
+        self.visit_bool(false)
+    }
+
+    fn visit_f64<E: serde::de::Error>(self, _: f64) -> Result<Value, E> {
+        self.visit_bool(false)
+    }
+
+    fn visit_str<E: serde::de::Error>(self, _: &str) -> Result<Value, E> {
+        self.visit_bool(false)
+    }
+}
+
+fn crawl_index(index: &Value) -> Value {
+    json!({"available":true,"coverage":index["coverage"],"scope":{"mode":index["scope"]["mode"]}})
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::storage::{audit_rule_metadata, detail};
+
+    #[test]
+    fn discarded_comparison_fields_keep_full_json_validation() {
+        let metadata = HashMap::new();
+        for field in [
+            br#"{"key":"\uD800"}"#.as_slice(),
+            br#"{"\uD800":"value"}"#,
+            br#"[1e999]"#,
+            b"[\"\xff\"]",
+        ] {
+            let mut raw = br#"{"categoryResults":[],"ignored":"#.to_vec();
+            raw.extend_from_slice(field);
+            raw.push(b'}');
+            assert!(serde_json::from_slice::<Value>(&raw).is_err());
+            assert!(read(raw.as_slice(), Projection::Comparison, &metadata, None).is_err());
+        }
+    }
+
+    #[test]
+    fn stored_projection_preserves_early_ties_weight_rules_and_late_report_url() {
+        let own = "https://example.test/a";
+        let peer = "https://example.test/b";
+        let raw = json!({
+            "categoryResults": [{
+                "categoryId":"core","score":43,"passCount":1,"warnCount":1,"failCount":3,
+                "results":[
+                    {"ruleId":"core-title-present","status":"warn","message":"first warning",
+                        "details":{"pageUrl":own}},
+                    {"ruleId":"custom-first","status":"not-measured","weight":0,
+                        "reason":"z-reason","message":"unmeasured"},
+                    {"ruleId":"core-title-present","status":"fail","message":"first failure",
+                        "details":{"pageUrl":peer,"pageType":"measured","precise":0.123456}},
+                    {"ruleId":"core-title-present","status":"fail","message":"second failure",
+                        "details":{"unrelated":"preserve in the raw saved result"}},
+                    {"ruleId":"core-title-present","status":"fail","weight":0,
+                        "message":"third failure without score","details":{"pageUrl":own}},
+                    {"ruleId":"custom-first","status":"not-measured","weight":0,
+                        "reason":"a-reason","message":"do not replace first"},
+                    {"ruleId":"core-title-present","status":"pass","message":"first passing check"},
+                    {"ruleId":"core-title-present","status":"pass","message":"outside sample"}
+                ]
+            }],
+            "extras":{"crawlIndex":{"rows":[{"url":own}],"links":[{"targetUrl":peer}],
+                "coverage":{"measured":2},"scope":{"mode":"linked"}}, "custom": {"active":true}},
+            "run":{"scoringVersion":9},
+            "url":own
+        });
+        let stream = serde_json::to_vec(&raw).unwrap();
+        let metadata = audit_rule_metadata();
+        let aggregate = read(stream.as_slice(), Projection::Dashboard, &metadata, None)
+            .unwrap()
+            .unwrap();
+        assert_eq!(aggregate.finding_count, 8);
+        let expected = detail(raw, Value::Null);
+        assert_eq!(aggregate.raw, expected["result"]);
+        let rule = &aggregate.raw["categoryResults"][0]["results"][0];
+        let messages: Vec<_> = rule["samplePages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|sample| sample["message"].as_str().unwrap())
+            .collect();
+        assert_eq!(
+            messages,
+            [
+                "first failure",
+                "second failure",
+                "third failure without score",
+                "first warning",
+                "first passing check"
+            ]
+        );
+        assert_eq!(rule["message"], "first failure");
+        assert_eq!(rule["measuredPages"], 5);
+        assert_eq!(rule["affectedPages"], 3);
+        assert_eq!(rule["samplePages"][0]["details"]["pageType"], "measured");
+        assert_eq!(
+            aggregate.raw["categoryResults"][0]["results"][1]["reason"],
+            "z-reason"
+        );
+        assert_eq!(
+            aggregate.raw["reportSummary"]["fixQueue"][0]["affectedUrls"],
+            2
+        );
+    }
+
+    #[test]
+    fn historical_coverage_uses_exact_sets_and_legacy_array_validity() {
+        let mut db = coverage_database().unwrap();
+        let tx = db.transaction().unwrap();
+        let mut a = CoveragePages::new(&tx, 0).unwrap();
+        let mut b = CoveragePages::new(&tx, 1).unwrap();
+        let load = |pages: &[Value], into: &mut CoveragePages<'_>| {
+            let raw = json!({
+                "categoryResults":[],
+                "coverage":{"pages":pages,"measured":2},
+                "run":{"scoringVersion":9}
+            });
+            let body = serde_json::to_vec(&raw).unwrap();
+            let projected = read(
+                body.as_slice(),
+                Projection::Comparison,
+                &HashMap::new(),
+                Some(into),
+            )
+            .unwrap()
+            .unwrap();
+            assert!(projected.raw["coverage"]["pages"].is_null());
+            assert_eq!(projected.raw["coverage"]["measured"], 2);
+        };
+        load(
+            &[
+                json!("https://example.test/a"),
+                json!("https://example.test/界"),
+            ],
+            &mut a,
+        );
+        load(
+            &[
+                json!("https://example.test/界"),
+                json!("https://example.test/a"),
+                json!("https://example.test/界"),
+            ],
+            &mut b,
+        );
+        assert!(!page_sets_differ(&tx, a.count(), b.count()).unwrap());
+        load(
+            &[
+                json!("https://example.test/界"),
+                json!("https://example.test/b"),
+            ],
+            &mut b,
+        );
+        assert!(page_sets_differ(&tx, a.count(), b.count()).unwrap());
+        load(&[json!("https://example.test/界"), json!(null)], &mut b);
+        assert!(!page_sets_differ(&tx, a.count(), b.count()).unwrap());
+        assert_eq!(b.count(), None);
+    }
+}

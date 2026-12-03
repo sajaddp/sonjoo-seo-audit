@@ -9,11 +9,35 @@ permissions: {}
 
 concurrency:
   group: github-pages
-  cancel-in-progress: false
+  # Keep queued pushes: a later unrelated push must not evict an earlier deployment.
+  queue: max
 
 jobs:
-  build:
+  changes:
+    name: Select site changes
     if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      docs: ${{ steps.select.outputs.docs }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: select
+        env:
+          CI_EVENT: ${{ github.event_name }}
+        run: |
+          set -o pipefail
+          python3 -B scripts/ci_changes.py --workflow-selection --event "$CI_EVENT" \
+            --event-path "$GITHUB_EVENT_PATH" | tee -a "$GITHUB_OUTPUT"
+
+  build:
+    needs: changes
+    if: needs.changes.outputs.docs == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

@@ -9,6 +9,7 @@ Use `--format` for the output format and `--output` for a report file. Without a
 | --- | --- |
 | `console` | Inspect the report in a terminal or plain text file. |
 | `json` | Process findings, page coverage, and the gate result in scripts. |
+| `json.gz` | Export the same JSON as a standard gzip file. |
 | `html` | Open or share a report offline. |
 | `markdown` | Paste findings into an issue or project document. |
 | `llm` | Give a human or AI assistant focused findings and evidence in a text format. |
@@ -23,6 +24,17 @@ sonjoo audit https://example.com/ --no-save --format html --output reports/audit
 
 Specify the output file whenever you set an explicit format and want a file. `--output` overrides the configured path. `--format` or `--json` without `--output` writes to stdout instead of using the configured path. When both format flags appear, `--format` takes precedence over `--json`. With neither format flag, `[output]` in `sonjoo.toml` can supply both the format and the path. Its `text` alias selects `console` and is available only in configuration.
 
+## Export gzip JSON
+
+Set `audit_id` to an ID shown by `sonjoo report --list` before running the saved-report command.
+
+~~~sh
+sonjoo audit https://example.com/ --format json.gz --output audit.json.gz
+sonjoo report "$audit_id" --format json.gz > saved.json.gz
+~~~
+
+The CLI streams JSON into gzip. An audit written with `--output` is published after the compressed file is complete. Saved and retained JSON downloads also accept `format=json.gz` in the local API and return `application/gzip`. Use `gzip -dc` to read the JSON with existing tools.
+
 ## Read live and saved JSON
 
 - `sonjoo audit <url> --format json` returns the live report directly. Read `categoryResults`, `ruleCoverage`, `reportSummary`, and `gate` at the top level. Crawl reports also contain page `coverage`.
@@ -33,7 +45,7 @@ Specify the output file whenever you set an explicit format and want a file. `--
 
 When processing JSON, check for an error object before reading findings. Keep `ruleId`, `status`, `message`, and the URL from `details.pageUrl` when available. For aggregated crawl findings, inspect the [coverage and drill-down evidence](../../guides/reports-and-coverage/).
 
-Use `run.scoringVersion` when comparing scores from live or saved audits. In model 9, the `eeat` and `geo` category and rule scores are JSON `null`. Reports without measured scoring results also have `overallScore: null`. In those reports, `run.scoringRulesSelected` indicates whether the selected scope contained any scoring rules. The `analyze` JSON output places `scoringVersion` and `scoringRulesSelected` at the top level. Read the advisory status and evidence to interpret the E-E-A-T and GEO checks. Earlier scores remain recorded under the model that produced them. [Scoring and evidence](../../features/dashboard-reports/#understand-scores-and-score-caps)
+Check `run.scoringVersion` and `scoreReliability` before comparing live or saved scores. The `analyze` JSON output places `scoringVersion` and `scoringRulesSelected` at the top level. `scoringRulesSelected` indicates whether the selected scope contained a scoring construct. Use each row’s `scoringRole` and evidence to interpret diagnostic and advisory findings. Earlier scores and evidence remain tied to the model that produced them. [Scoring methodology](../../guides/scoring-methodology/)
 
 To see both shapes locally, start the [fixture](../../start/first-audit/#read-the-title-finding). Run these commands from an empty directory. They save one audit in an isolated history, read it back, and produce a separate HTML report.
 

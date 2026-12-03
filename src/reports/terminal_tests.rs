@@ -1,0 +1,54 @@
+use super::*;
+use serde_json::json;
+
+#[test]
+fn terminal_counts_distinct_pages_and_details_in_first_seen_order() {
+    let report = json!({
+        "url":"https://example.test/",
+        "categoryResults":[
+            {"categoryId":"core","results":[{
+                "ruleId":"core-title-present","status":"warn","message":"Missing 1 title",
+                "details":{"duplicate":"not printed when a page exists"}
+            }, {
+                "ruleId":"core-title-present","status":"fail","message":"Missing 2 title",
+                "details":{"pageUrl":"https://example.test/first"}
+            }]},
+            {"categoryId":"core","results":(0..3000).map(|id| json!({
+                "ruleId":"core-title-present","status":"warn","message":format!("Missing {} title", id+3),
+                "details":{"pageUrl":format!("https://example.test/p{}", id % 1200)}
+            })).collect::<Vec<_>>()},
+            {"categoryId":"core","results":(0..1024).map(|id| json!({
+                "ruleId":"core-meta-description","status":"warn","message":"Missing description",
+                "details":{"distinct":format!("description {}", id % 9)}
+            })).collect::<Vec<_>>()}
+        ]
+    });
+    let text = render_owned(report, "console", false).unwrap();
+    let issue = text.find("Missing 1 title (1201 pages)").unwrap();
+    let issue = &text[issue..];
+    assert!(issue.starts_with(
+        "Missing 1 title (1201 pages)\n      → /first\n      → /p0\n      → /p1\n      → /p2\n      → /p3\n      ... +1196 more"
+    ));
+    assert!(issue.contains(
+        "Missing description\n      → description 0\n      → description 1\n      → description 2\n      → description 3\n      → description 4\n      ... +4 more"
+    ));
+    assert!(!text.contains("not printed when a page exists"));
+    assert!(text.contains("Core (1 errors, 4025 warnings)"));
+}
+
+#[test]
+fn terminal_sanitizer_removes_controls_without_changing_keys_or_printable_unicode() {
+    let report = json!({
+        "url":"https://example.test/",
+        "categoryResults":[{"categoryId":"core","results":[{
+            "ruleId":"core-title-present","status":"warn","message":"Raw\u{001b}\u{0080} ü蟹",
+            "details":{"control\u{001b}":"value\u{0007}"}
+        }]}],
+    });
+    let text = render_owned(report, "console", false).unwrap();
+    assert!(text.contains("Raw ü蟹"));
+    assert!(text.contains("      → value"));
+    assert!(!text.contains('\u{001b}'));
+    assert!(!text.contains('\u{0080}'));
+    assert!(!text.contains('\u{0007}'));
+}

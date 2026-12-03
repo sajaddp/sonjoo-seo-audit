@@ -35,14 +35,27 @@ jobs:
     permissions:
       contents: write
     steps:
+      - name: Require the verified bundle ID
+        env:
+          BUNDLE_ID: ${{ needs.validate.outputs.bundle-id }}
+        run: |
+          if [[ ! "$BUNDLE_ID" =~ ^[0-9]+$ ]]; then
+            echo 'Release validation did not produce an artifact ID.' >&2
+            exit 1
+          fi
       - uses: actions/download-artifact@v8
         with:
-          name: sonjoo-release-bundle
+          artifact-ids: ${{ needs.validate.outputs.bundle-id }}
           path: release
       - name: Publish GitHub Release from the existing tag
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           (cd release && sha256sum --check SHA256SUMS)
+          tag_sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF" --jq '.sha')
+          if [[ "$tag_sha" != "$GITHUB_SHA" ]]; then
+            echo 'The release tag no longer points to the validated commit.' >&2
+            exit 1
+          fi
           gh release create "$GITHUB_REF_NAME" release/* \
             --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes

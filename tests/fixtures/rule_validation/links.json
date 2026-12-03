@@ -4,7 +4,7 @@
   "contracts": [
     {
       "rule_id": "links-broken-internal",
-      "behavior": "Check distinct internal HTTP(S) targets for observed missing or server error responses. Uncertainty cannot establish availability or permanent absence.",
+      "behavior": "Check distinct internal HTTP(S) targets for observed missing or server-error responses. Access restrictions, transient responses and transport failures leave completion unmeasured, while observed defects stay visible.",
       "page_types": "Any HTML document",
       "prerequisites": "Local transport can probe an internal link target",
       "kinds": [
@@ -36,13 +36,12 @@
         },
         "unavailable": {
           "outcomes": [
-            "not-measured",
-            "warn"
+            "not-measured"
           ]
         },
         "not-applicable": {
           "outcomes": [
-            "pass"
+            "not-measured"
           ]
         },
         "boundary": {
@@ -51,16 +50,15 @@
           ]
         }
       },
-      "policy": "404, 410 and server errors other than 503 are actionable failed responses; a 404 is not proof of permanent removal. Rate-limited and unavailable targets are not confirmed. Partial verification may warn, while zero verified targets are not measured.",
+      "policy": "Observed 404, 410 and server errors other than 503 are actionable responses. Access restrictions, rate limits and transport failures leave completion unmeasured when no concrete failure was observed.",
       "binary_defect_statuses": [
-        "warn",
         "fail"
       ],
       "review": {
-        "content_digest": "32ea6f8de7f44ed01f37ef221b55e15b6cca2a23d3464351068241865c8a130a",
-        "reviewer": "Independent content and standards reviewer",
-        "date": "2026-11-26",
-        "note": "Compared HTTP 404, 410 and 5xx against RFC 9110 and reviewed both definite-failure and indeterminate controls. All-unavailable probes are excluded from scoring; partial evidence cannot hide a confirmed missing target.",
+        "content_digest": "0bcb1117b5daa0153e9cf5e1f046cf6739edf1ae4eb592d3abe2aa1388c4be2f",
+        "reviewer": "score_review",
+        "date": "2026-12-03",
+        "note": "Independently reviewed revised rule semantics and evidence assertions. Preserved existing case IDs, order, options, request assertions and measured-defect controls. Existing input changes are confined to millisecond timestamp encodings for the same instant.",
         "case_ids": [
           "links-broken-internal.defect-with-unavailable-peer",
           "links-broken-internal.duplicate-and-fragment",
@@ -1979,11 +1977,12 @@
         }
       },
       "expected": {
-        "status": "pass",
+        "status": "not-measured",
         "evidence": {
           "/details/totalLinks": 0
         },
-        "advisory": false
+        "advisory": false,
+        "reason": "not-applicable"
       }
     },
     {
@@ -6302,7 +6301,7 @@
       "case_id": "links-broken-internal.partially-unavailable",
       "rule_id": "links-broken-internal",
       "intent": "unavailable",
-      "scenario": "One target responds successfully but a peer remains rate-limited. Keep verification counts and the outstanding target visible.",
+      "scenario": "One reachable destination and one temporarily unavailable target leave the assessment incomplete.",
       "mode": "http",
       "prerequisites": "Local transport can probe an internal link target",
       "input": {
@@ -6341,7 +6340,7 @@
         }
       },
       "expected": {
-        "status": "warn",
+        "status": "not-measured",
         "evidence": {
           "/details/totalChecked": 1,
           "/details/uncheckedCount": 1,
@@ -6355,7 +6354,8 @@
           "/unavailable": {
             "min": 1
           }
-        }
+        },
+        "reason": "could-not-verify"
       }
     },
     {

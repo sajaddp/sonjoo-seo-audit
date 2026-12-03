@@ -16,7 +16,7 @@ sonjoo audit 'https://example.com/' --crawl --max-pages 10 --max-duration 120 \
 
 | Gate | What causes a failure | Where to configure it |
 | --- | --- | --- |
-| Minimum audit score | Overall Sonjoo score falls below the threshold. | `--fail-under` or `[ci].fail_under`. The built-in threshold is 70; a score equal to the threshold meets the score gate. |
+| Minimum audit score | A measured score falls below the threshold, or a positive threshold requires a measured score and the selected scoring rules produce an unavailable or provisional score. | `--fail-under` or `[ci].fail_under`. The default threshold is 70. A measured score equal to the threshold passes. |
 | Minimum crawl coverage | The percentage of measured pages among attempted pages, rounded down to a whole percent, falls below an active threshold. | `--min-coverage` with `--crawl`, or `[ci].min_coverage`. Check that a measured/attempted page count is available. |
 | Required rule | The selected rule fails or a required check is unevaluated in a way that prevents the gate from being assessed. | `[rules.override]`, for example `core-title-present = { fail_ci = true }`. Sonjoo rejects configurations that disable a required rule or exclude its category. |
 | Required custom search | A search marked `fail_ci` has failing results, it checked zero pages, or the regex time limit stopped it on at least one page. | `[custom]` search entries. [Custom search and extraction](../ai-search-extraction/) |

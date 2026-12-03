@@ -1,6 +1,6 @@
 # Sonjoo sample crawl report
 
-These four exports are a saved dashboard audit of the repository's synthetic loopback fixture from Sonjoo 0.1.0. The run selected the Core and Links categories and measured four of four attempted pages. Since the fixture uses loopback URLs, the localhost-link finding is expected. The exported timestamps and timings record the original run. Whitespace in the HTML export is normalized for version control.
+These four exports come from one saved model-10 audit of the repository's synthetic loopback fixture. The run selected Core and Links. Sonjoo measured four of four attempted URLs, and three pages contributed to the score. The loopback-link findings identify the fixture address. Timestamps and timings record the sample run.
 
 | Export | Use it to |
 | --- | --- |
@@ -22,8 +22,19 @@ python3 tests/fixtures/sites.py --port 18765
 Run this command from a separate shell in an empty working directory.
 
 ```sh
+cat > sample.toml <<'TOML'
+[crawler]
+per_host_concurrency = 1
+per_host_delay_ms = 0
+delay_ms = 0
+
+[external_links]
+enabled = false
+TOML
+
 sonjoo audit http://127.0.0.1:18765/crawl --crawl --max-pages 4 --max-duration 30 \
-  --concurrency 1 --categories core,links --no-save --format json --output crawl-report.json
+  --concurrency 1 --categories core,links --config sample.toml \
+  --no-save --format json --output crawl-report.json
 ```
 
-The commands reproduce the scenario with your installed version. Compare the four-page coverage and the `links-broken-internal` evidence. To generate a different format, replace `json` with `html`, `markdown`, or `llm`, and change the output extension. To export multiple formats from one run, save the crawl and use **Export report** in the dashboard or the [saved-audit export endpoint](https://sajaddehshiri.ir/sonjoo-seo-audit/api/reference/#routes). See the [report interpretation guide](https://sajaddehshiri.ir/sonjoo-seo-audit/guides/reports-and-coverage/) before comparing results across runs.
+Compare the four-page coverage and the `links-broken-internal` evidence. To generate a different format, replace `json` with `html`, `markdown`, or `llm`, and change the output extension. To export several formats from one stored report, use `--save` and select **Export report** in the dashboard, or call the [saved-audit export route](https://sajaddehshiri.ir/sonjoo-seo-audit/api/reference/#routes). [Report interpretation guide](https://sajaddehshiri.ir/sonjoo-seo-audit/guides/reports-and-coverage/)

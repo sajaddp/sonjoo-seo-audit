@@ -19,6 +19,7 @@ from tempfile import TemporaryDirectory
 ROOT = Path(__file__).resolve().parents[4]
 CONTENT = ROOT / "docs/site/src/content/docs"
 TITLE_RULE = "core-title-present"
+CURRENT_SCORING_MODEL = 10
 HTTP = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 
@@ -133,23 +134,23 @@ def check_evidence_responses(base, token, target):
     path, audit_id = run(False, *evidence_scope)
     assert audit_id is None
     retained = api(path + "/result")
-    assert set(retained) == envelope and retained["audit"]["scoringVersion"] == 9
-    assert retained["result"]["run"]["scoringVersion"] == 9
+    assert set(retained) == envelope and retained["audit"]["scoringVersion"] == CURRENT_SCORING_MODEL
+    assert retained["result"]["run"]["scoringVersion"] == CURRENT_SCORING_MODEL
     assert retained["result"]["run"]["scoringRulesSelected"] is False
     assert retained["result"]["coverage"]["detail"] == "aggregated"
     assert api(path + pages) == example
     assert api(path + pages + "?status=issues") == {"total": 0, "pages": []}
 
     retained_export = api(path + "/export?format=json")
-    assert "result" not in retained_export and retained_export["run"]["scoringVersion"] == 9
+    assert "result" not in retained_export and retained_export["run"]["scoringVersion"] == CURRENT_SCORING_MODEL
     assert retained_export["coverage"]["detail"] == "per-page"
     before = api(path + "/save", payload={})["auditId"]
 
     _, after = run(True, *evidence_scope)
     path = f"/audits/{after}"
     saved = api(path)
-    assert set(saved) == envelope and saved["audit"]["scoringVersion"] == 9
-    assert saved["audit"]["run"]["scoringVersion"] == saved["result"]["scoringVersion"] == 9
+    assert set(saved) == envelope and saved["audit"]["scoringVersion"] == CURRENT_SCORING_MODEL
+    assert saved["audit"]["run"]["scoringVersion"] == saved["result"]["scoringVersion"] == CURRENT_SCORING_MODEL
     assert saved["audit"]["run"]["scoringRulesSelected"] is False
     assert saved["result"]["scoringRulesSelected"] is False
     assert "run" not in saved["result"] and saved["result"]["coverage"]["detail"] == "aggregated"
@@ -161,22 +162,31 @@ def check_evidence_responses(base, token, target):
     assert api(path + pages) == example
 
     saved_export = api(path + "/export?format=json")
-    assert set(saved_export) == envelope and saved_export["result"]["run"]["scoringVersion"] == 9
+    assert set(saved_export) == envelope and saved_export["result"]["run"]["scoringVersion"] == CURRENT_SCORING_MODEL
     assert saved_export["result"]["coverage"]["detail"] == "per-page"
     comparison = api(path + f"/compare?against={before}")
-    assert comparison["current"]["scoringVersion"] == comparison["previous"]["scoringVersion"] == 9
+    assert comparison["current"]["scoringVersion"] == comparison["previous"]["scoringVersion"] == CURRENT_SCORING_MODEL
     assert comparison["scoreDelta"] is None and comparison["scoringModelChanged"] is False
     assert comparison["categoryDeltas"][0]["currentState"] == "evidence-only"
     assert comparison["categoryDeltas"][0]["delta"] is None
-    assert api("/audits")[0]["scoringVersion"] == 9
-    assert api("/domains")[0]["latest"]["scoringVersion"] == 9
-    assert api("/domains/127.0.0.1/trend")[0]["scoringVersion"] == 9
+    assert api("/audits")[0]["scoringVersion"] == CURRENT_SCORING_MODEL
+    assert api("/domains")[0]["latest"]["scoringVersion"] == CURRENT_SCORING_MODEL
+    assert api("/domains/127.0.0.1/trend")[0]["scoringVersion"] == CURRENT_SCORING_MODEL
 
-    _, mixed_id = run(True, ["geo", "js"], ["geo-semantic-html", "js-rendered-canonical"])
-    mixed = api(f"/audits/{mixed_id}")
-    assert mixed["audit"]["run"]["scoringRulesSelected"] is True
-    assert mixed["result"]["scoringRulesSelected"] is True
-    assert mixed["result"]["overallScore"] is None
+    for rule, selected, role in (
+        ("js-rendered-canonical", False, "diagnostic"),
+        ("js-rendered-title", True, "not-applicable"),
+    ):
+        _, mixed_id = run(True, ["geo", "js"], ["geo-semantic-html", rule])
+        path = f"/audits/{mixed_id}"
+        mixed = api(path)
+        assert mixed["audit"]["run"]["scoringRulesSelected"] is selected
+        assert mixed["result"]["scoringRulesSelected"] is selected
+        assert mixed["result"]["overallScore"] is None
+        assert mixed["result"]["scoreReliability"]["state"] == "unavailable"
+        row, = api(path + f"/rules/{rule}/pages")["pages"]
+        assert row["status"] == "not-measured" and row["score"] is None
+        assert row["scoringRole"] == role and row["reason"] == "needs-render"
     print("Verified documented rule-page, report, export, comparison, and history response shapes.")
 
 

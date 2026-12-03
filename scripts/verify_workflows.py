@@ -78,6 +78,7 @@ def verify_rule_reporting(cli, workdir, target, catalog_size):
         'catalogSize': catalog_size, 'selectedRules': 4, 'measuredResults': 1,
         'advisoryResults': 0, 'notMeasuredResults': 3, 'inferred': False,
         'unmeasuredReasons': {'needs-crawl': 1, 'needs-render': 1, 'not-applicable': 1},
+        'diagnosticResults': 0, 'notApplicableResults': 0, 'unknownApplicabilityResults': 0,
     }
 
     html = run(defect, [title, browser_only], fmt='html')
@@ -277,11 +278,14 @@ def main():
             invalid = cli(['config', '--list', '--json', '--config', str(explicit_config.with_suffix('.missing'))], 2)
             assert json.loads(invalid.stdout)['error'] is True
             checks.append('CLI config listing honors the requested config file and emits machine-readable JSON')
-            gated=cli(['audit',target,'--no-save','--timeout','1000','--fail-under','100','--format','json'],1)
+            gated=cli(['audit',f'{target}?remove-title=1','--no-save','--timeout','1000','--fail-under','100','--format','json'],1)
             assert json.loads(gated.stdout)['gate']['exitCode']==1
             explained=json.loads(cli(['explain','core-title-present','--json']).stdout);assert explained['id']=='core-title-present'
             crawled=cli(['crawl',target,'--max-pages','1']);assert '1' in crawled.stdout and 'crawl' in crawled.stdout.lower()
-            analyzed=json.loads(cli(['analyze','--latest','--json','--no-save']).stdout);assert analyzed['crawledPages']==1;assert sum(len(c['results']) for c in analyzed['categoryResults'])==398
+            analyzed=json.loads(cli(['analyze','--latest','--json','--no-save'],1).stdout)
+            assert analyzed['crawledPages']==1 and sum(len(c['results']) for c in analyzed['categoryResults'])==398
+            assert analyzed['scoreReliability']['state']=='incomplete'
+            assert analyzed['gate']['exitCode']==1 and analyzed['gate']['scoreGateApplied'] is False
             assert any(row['url'] == target and row['status'] == 200
                        for row in analyzed['extras']['crawlIndex']['rows'])
             history=json.loads(cli(['report','--list','--format','json']).stdout);assert len(history)==2

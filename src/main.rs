@@ -27,6 +27,8 @@ struct Cli {
 enum Format {
     Console,
     Json,
+    #[value(name = "json.gz")]
+    JsonGzip,
     Html,
     Markdown,
     Llm,
@@ -48,6 +50,7 @@ impl Format {
         match self {
             Self::Console => "console",
             Self::Json => "json",
+            Self::JsonGzip => "json.gz",
             Self::Html => "html",
             Self::Markdown => "markdown",
             Self::Llm => "llm",
@@ -125,7 +128,7 @@ struct ReportArgs {
     /// Read an exported JSON audit file.
     #[arg(long, conflicts_with_all = ["query", "list", "project", "since"])]
     input: Option<PathBuf>,
-    #[arg(long, default_value = "table", value_parser = ["table", "json", "summary-json", "summary-v2-json", "evidence-json"])]
+    #[arg(long, default_value = "table", value_parser = ["table", "json", "json.gz", "summary-json", "summary-v2-json", "evidence-json"])]
     format: String,
     #[arg(long)]
     rule_id: Option<String>,
@@ -491,8 +494,12 @@ fn persist_audit(
 fn write_audit_json_output(
     output: Option<&Path>,
     new_file: bool,
+    gzip: bool,
     write: impl FnOnce(&mut dyn Write) -> Result<()>,
 ) -> Result<()> {
+    if gzip {
+        return write_gzip_audit_output(output, new_file, write);
+    }
     if let Some(path) = output {
         if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
             std::fs::create_dir_all(parent)?;
@@ -514,6 +521,38 @@ fn write_audit_json_output(
     } else {
         write_json_stdout(write)
     }
+}
+
+fn write_gzip_audit_output(
+    output: Option<&Path>,
+    new_file: bool,
+    write: impl FnOnce(&mut dyn Write) -> Result<()>,
+) -> Result<()> {
+    if let Some(path) = output {
+        let parent = path
+            .parent()
+            .filter(|parent| !parent.as_os_str().is_empty())
+            .unwrap_or_else(|| Path::new("."));
+        std::fs::create_dir_all(parent)?;
+        let mut file = tempfile::NamedTempFile::new_in(parent)?;
+        reports::write_gzip_json(file.as_file_mut(), write)?;
+        file.as_file().sync_all()?;
+        if new_file {
+            file.persist_noclobber(path).map_err(|error| error.error)?;
+        } else {
+            file.persist(path).map_err(|error| error.error)?;
+        }
+        #[cfg(unix)]
+        std::fs::File::open(parent)?.sync_all()?;
+        eprintln!("Report saved to: {}", path.display());
+    } else {
+        reports::write_gzip_json(io::stdout().lock(), |writer| {
+            write(&mut *writer)?;
+            writeln!(writer)?;
+            Ok(())
+        })?;
+    }
+    Ok(())
 }
 
 fn text(v: &Value) -> String {
@@ -623,7 +662,6 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
             let loaded = loaded(a.config.as_deref(), &overrides, &cats)?;
             let config_path = loaded.config_path;
             let mut config = loaded.config;
-            config["_runtime"]["cliProgress"] = json!(true);
             let mut opts = audit_options(a.url, &config);
             opts.question = a.question.map(|q| q.trim().to_owned());
             opts.crawl = a.crawl;
@@ -645,13 +683,20 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
             });
             if a.summary
                 && a.format
-                    .is_some_and(|format| !matches!(format, Format::Json))
+                    .is_some_and(|format| !matches!(format, Format::Json | Format::JsonGzip))
             {
                 return Err(failure("usage", "--summary requires JSON output", None));
             }
             let (format, output) =
                 resolve_output_target(a.format, a.json || a.summary, a.output, &config["output"]);
             let format = format.as_str();
+            let gzip = format == "json.gz";
+            // Console crawls report page progress. Structured output shows rule events in verbose mode.
+            config["_runtime"]["cliProgress"] = json!(if format == "console" {
+                !opts.crawl
+            } else {
+                a.verbose
+            });
             if format == "console" {
                 println!(
                     "\n {}\n\n  v{}  •  {}\n{}",
@@ -689,7 +734,7 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
                     eprintln!("{message}")
                 }
             }
-            if opts.crawl && format == "json" {
+            if opts.crawl && (format == "json" || gzip) {
                 let mut report = engine::audit_spooled(&opts, &config, cancel.clone(), |state| {
                     cli_progress(&state, format, a.verbose, opts.crawl)
                 })?;
@@ -710,7 +755,7 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
                         store.save_spooled_with(&report, "cli", Some(project), Some(&config))
                     },
                 );
-                write_audit_json_output(output.as_deref(), a.summary, |writer| {
+                write_audit_json_output(output.as_deref(), a.summary, gzip, |writer| {
                     reports::write_spooled_audit(&report, writer)
                 })?;
                 if a.summary {
@@ -758,8 +803,8 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
                 .as_str()
                 .filter(|s| !s.is_empty())
                 .map(str::to_owned);
-            if format == "json" {
-                write_audit_json_output(output.as_deref(), a.summary, |writer| {
+            if format == "json" || gzip {
+                write_audit_json_output(output.as_deref(), a.summary, gzip, |writer| {
                     reports::write_audit_json(&mut result, writer)
                 })?;
                 if a.summary {
@@ -847,20 +892,40 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
                 println!("  Use the same --output directory: {}", directory.display());
             }
             let started = std::time::Instant::now();
-            let collected = engine::collect_pages_with_journal(
-                &opts,
-                &config,
-                cancel,
-                Some(&journal),
-                |state| {
-                    if verbose {
-                        eprintln!("{state}")
-                    }
-                },
-            )?;
-            crawl_store::save_journal_snapshot(&journal, &opts, &collected, &config, output)?;
-            println!("\nCrawl complete!\n  Pages crawled: {}\n  Errors: {}\n  Duration: {:.1}s\n  Crawl ID: {id}",collected.pages.len(),collected.failures,started.elapsed().as_secs_f64());
-            for line in reports::discovery_coverage_lines(&collected.crawl_report["discovery"]) {
+            let progress = |state| {
+                if verbose {
+                    eprintln!("{state}")
+                }
+            };
+            let (page_count, failures, coverage) = if opts.seed_urls.is_empty() {
+                let run =
+                    engine::collect_journal_snapshot(&opts, &config, cancel, &journal, progress)?;
+                let counts = (
+                    run.page_count(),
+                    run.collected.failures,
+                    reports::discovery_coverage_lines(&run.collected.crawl_report["discovery"])
+                        .collect::<Vec<_>>(),
+                );
+                crawl_store::save_streamed_journal_snapshot(&journal, &opts, run, &config, output)?;
+                counts
+            } else {
+                let collected = engine::collect_pages_with_journal(
+                    &opts,
+                    &config,
+                    cancel,
+                    Some(&journal),
+                    progress,
+                )?;
+                crawl_store::save_journal_snapshot(&journal, &opts, &collected, &config, output)?;
+                (
+                    collected.pages.len(),
+                    collected.failures,
+                    reports::discovery_coverage_lines(&collected.crawl_report["discovery"])
+                        .collect::<Vec<_>>(),
+                )
+            };
+            println!("\nCrawl complete!\n  Pages crawled: {page_count}\n  Errors: {failures}\n  Duration: {:.1}s\n  Crawl ID: {id}",started.elapsed().as_secs_f64());
+            for line in coverage {
                 println!("  {line}");
             }
             println!("\nRun analysis with:\n  sonjoo analyze {id}");
@@ -884,7 +949,7 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
             let cats = categories(cats)?;
             let mut config = loaded(config_path.as_deref(), &json!({}), &cats)?.config;
             config["_runtime"]["storedAnalysis"] = json!(true);
-            let (mut opts, collected) = crawl_store::load(if latest {
+            let (mut opts, collected) = crawl_store::load_spooled(if latest {
                 None
             } else {
                 crawl_id.as_deref()
@@ -908,7 +973,7 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
                     }),
                 )
             })?;
-            if collected.pages.is_empty() {
+            if collected.page_count() == 0 {
                 return Err(failure(
                     "empty-crawl",
                     "No pages in crawl data.",
@@ -917,13 +982,9 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
             }
             eprintln!(
                 "Analyzing crawl...\n  Crawl ID: {}\n  URL: {}\n  Pages: {}\n",
-                collected
-                    .crawl_snapshot
-                    .as_ref()
-                    .and_then(|v| v["id"].as_str())
-                    .unwrap_or(""),
+                collected.id(),
                 opts.url,
-                collected.pages.len()
+                collected.page_count()
             );
             opts.measure_cwv = false;
             opts.mobile = false;
@@ -933,34 +994,44 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
             opts.timeout = config["crawler"]["timeout_ms"]
                 .as_f64()
                 .unwrap_or(opts.timeout as f64) as u64;
-            let mut result =
-                engine::analyze_contexts_configured(&opts, &config, collected, cancel, |state| {
-                    if verbose {
-                        eprintln!("{state}")
-                    }
-                })?;
-            let gate = config::result_gate(&result, &config, fail_under.map(f64::from), None);
+            let mut report = collected.analyze(&opts, &config, cancel, |state| {
+                if verbose {
+                    eprintln!("{state}")
+                }
+            })?;
+            let gate = report.gate(&config, fail_under.map(f64::from), None);
             let code = gate["exitCode"].as_u64().unwrap_or(0) as u8;
             let gate_reason = gate["reason"].as_str().map(str::to_owned);
-            result["gate"] = gate;
-            persist(&result, &config, no_save, save, false);
-            if let Some(o) = result.as_object_mut() {
+            report.header["gate"] = gate;
+            persist_audit(
+                &report.header,
+                &config,
+                no_save,
+                save,
+                false,
+                |store, project| {
+                    store.save_spooled_with(&report, "cli", Some(project), Some(&config))
+                },
+            );
+            if let Some(o) = report.header.as_object_mut() {
                 o.remove("completionState");
             }
-            if let Some(e) = result["extras"].as_object_mut() {
+            if let Some(e) = report.header["extras"].as_object_mut() {
                 for k in ["crawl", "linkScores", "linkScoreSummary", "completion"] {
                     e.remove(k);
                 }
                 if e.is_empty() {
-                    result.as_object_mut().unwrap().remove("extras");
+                    report.header.as_object_mut().unwrap().remove("extras");
                 }
             }
             if json {
-                write_json_stdout(|writer| {
-                    reports::write_crawl_analysis_json(&mut result, writer)
-                })?;
+                reports::omit_analysis_run(&mut report.header);
+                write_json_stdout(|writer| reports::write_spooled_audit(&report, writer))?;
             } else {
-                println!("{}", reports::render_crawl_analysis(result, "console")?);
+                println!(
+                    "{}",
+                    reports::render_crawl_analysis(report.into_value()?, "console")?
+                );
             }
             if let Some(reason) = gate_reason {
                 eprintln!("Exit 1: {reason}");
@@ -1610,6 +1681,10 @@ fn report_command(args: ReportArgs) -> Result<u8> {
         let audits = store.list_filtered(None, project.as_deref(), since.as_deref(), 100, 0)?;
         if format == "json" {
             println!("{}", serde_json::to_string_pretty(&audits)?)
+        } else if format == "json.gz" {
+            write_gzip_audit_output(None, false, |writer| {
+                Ok(serde_json::to_writer_pretty(writer, &audits)?)
+            })?;
         } else if audits.is_empty() {
             println!(
                 "{}",
@@ -1652,6 +1727,20 @@ fn report_command(args: ReportArgs) -> Result<u8> {
         return Ok(0);
     }
     let id = query.unwrap();
+    if format == "json.gz" {
+        let (mut file, _) = store.spool_gzip_json_report(&id, true)?;
+        io::copy(&mut file, &mut io::stdout().lock())?;
+        return Ok(0);
+    }
+    if format == "json" {
+        if let Some((mut file, _)) = store.spool_json_report(&id) {
+            write_json_stdout(|writer| {
+                io::copy(&mut file, writer).map_err(serde_json::Error::io)?;
+                Ok(())
+            })?;
+            return Ok(0);
+        }
+    }
     let mut detail = store.report(&id).map_err(|_| {
         failure(
             "audit-not-found",
@@ -1783,10 +1872,7 @@ fn compare_command(
         }
         return Ok(0);
     }
-    let cmp=s.compare(current["auditId"].as_str().unwrap(),against.as_deref()).map_err(|_|if let Some(id)=&against{failure("audit-not-found",format!("Audit not found: {id}"),Some("List what is stored with: sonjoo report --list".into()))}else{failure("nothing-to-compare",format!("Only one stored audit for {domain}, so there is nothing to compare against."),Some(format!("Run another: sonjoo audit https://{domain}")))})?;
-    let a = s.raw(cmp["current"]["auditId"].as_str().unwrap())?;
-    let b = s.raw(cmp["previous"]["auditId"].as_str().unwrap())?;
-    let differences = storage::compare_run_profiles(&b["run"], &a["run"]);
+    let (cmp,differences)=s.compare_with_settings(current["auditId"].as_str().unwrap(),against.as_deref()).map_err(|_|if let Some(id)=&against{failure("audit-not-found",format!("Audit not found: {id}"),Some("List what is stored with: sonjoo report --list".into()))}else{failure("nothing-to-compare",format!("Only one stored audit for {domain}, so there is nothing to compare against."),Some(format!("Run another: sonjoo audit https://{domain}")))})?;
     let comparable = cmp["comparisonCoverage"]["comparable"]
         .as_bool()
         .unwrap_or_else(|| {
@@ -2088,5 +2174,25 @@ mod interface_tests {
         );
         assert_eq!(config["crawler"]["timeout_ms"], 1000.5);
         assert!(!opts.save);
+    }
+
+    #[test]
+    fn gzip_output_preserves_destination_on_failure_and_honors_no_clobber() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("report.json.gz");
+        std::fs::write(&path, "original").unwrap();
+        let result = write_gzip_audit_output(Some(&path), false, |writer| {
+            writer.write_all(br#"{"partial": true}"#)?;
+            Err(io::Error::from(io::ErrorKind::StorageFull).into())
+        });
+        assert!(result.is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), b"original");
+        let result = write_gzip_audit_output(Some(&path), true, |writer| {
+            writer.write_all(br#"{"complete": true}"#)?;
+            Ok(())
+        });
+        assert!(result.is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), b"original");
+        assert_eq!(directory.path().read_dir().unwrap().count(), 1);
     }
 }

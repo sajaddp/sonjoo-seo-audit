@@ -78,6 +78,7 @@ The finding contains `ruleId: "core-title-present"`, `status: "fail"`, and the a
 | `engine::AuditOptions` | Select the URL, audit mode, categories, and limits. |
 | `engine::audit` | Run with the default engine configuration. |
 | `engine::audit_configured` | Pass the engine a configuration value explicitly. Start with `config::default_config()` when composing overrides. |
+| `engine::audit_spooled` | Read audit metadata through `SpooledAudit::header` and iterate one category’s results at a time with `SpooledAudit::rows`. This keeps rule rows in temporary files instead of building one complete report value. |
 | `reports::findings_json` | Extract the fix-oriented finding list from a report. |
 | `reports::render` | Render a report into a format such as `json`, `html`, `markdown`, or `llm`. |
 

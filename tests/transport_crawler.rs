@@ -983,10 +983,12 @@ fn noindex_scope_resets_between_http_header_fields_and_survives_replay() {
             "{label}"
         );
         if source.is_some() {
-            assert_eq!(report["scoreCap"]["caps"][0]["id"], "noindex", "{label}");
-            assert_eq!(report["overallScore"], 20, "{label}");
+            assert!(report["overallScore"].is_null(), "{label}");
+            assert_eq!(
+                report["scoreReliability"]["notApplicablePages"], 1,
+                "{label}"
+            );
         } else {
-            assert!(report["scoreCap"].is_null(), "{label}");
             assert_eq!(report["overallScore"], 100, "{label}");
         }
     };

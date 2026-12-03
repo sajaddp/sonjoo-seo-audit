@@ -77,7 +77,7 @@ try {
   assert.equal((await json('/api' + legacy)).result.overallScore, 71);
 
   const retained = await audit(labels);
-  await exact(main, 'Scoring model v9').waitFor();
+  await exact(main, 'Scoring model v10').waitFor();
   await exact(main, 'No score').waitFor();
   assert.equal(await main.getByRole('meter', { name: 'Audit score' }).count(), 0);
   for (const label of labels) await exact(focus, label).waitFor();
@@ -107,7 +107,7 @@ try {
   const exported = JSON.parse(await readFile(await download('JSON'), 'utf8'));
   const result = exported.result ?? exported;
   assert.equal(result.overallScore, null);
-  assert.equal(result.run.scoringVersion, 9);
+  assert.equal(result.run.scoringVersion, 10);
   assert.equal(result.ruleCoverage.measuredResults, 0);
   assert.equal(result.reportSummary.fixQueue.length, 0);
   assert.deepEqual(result.categoryResults.map(({ categoryId }) => categoryId).sort(), ['eeat', 'geo']);
@@ -155,7 +155,7 @@ try {
     await heading(path === '/sites' ? 'Sites' : path.startsWith('/history') ? 'Reports' : 'Audit report').waitFor();
     if (path.includes('#audit-comparison')) await exact(main, 'Not comparable').waitFor();
     if (path.startsWith('/history')) {
-      await exact(main, 'No recorded scores for the latest scoring model.').waitFor();
+      await exact(main, 'No comparable scores available to plot.').waitFor();
       assert.equal(await main.getByRole('img', { name: /audit score over time/i }).count(), 0);
       await exact(main, 'View 1 recorded score').click();
       const historicalScores = main.getByRole('table', { name: 'Recorded scores' });

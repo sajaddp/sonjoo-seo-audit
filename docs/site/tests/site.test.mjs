@@ -136,6 +136,7 @@ test('the final Features section publishes every runtime rule with a stable head
     const expected = registry.filter(([, category]) => category === id).map(([ruleId]) => ruleId);
     const markdown = readBuilt(markdownPath(slug));
     const $ = page(slug);
+    assert.doesNotMatch(markdown, /Base scoring weight|normalizes category weights/i, slug);
     const headings = $('.sl-markdown-content h2[id]').toArray().map((heading) => heading.attribs.id);
     assert.ok(catalogPage(`.sl-markdown-content a[href="./${id}/"]`).length, slug);
     assert.deepEqual(headings, expected);
@@ -149,6 +150,16 @@ test('the final Features section publishes every runtime rule with a stable head
     }
   }
   assert.equal(found.size, registry.length);
+});
+
+test('the scoring methodology is generated from the repository guide', () => {
+  const slug = 'guides/scoring-methodology';
+  const markdown = readBuilt(markdownPath(slug));
+  assert.match(markdown, /## Model 10/);
+  assert.match(markdown, /provisional scores/i);
+  assert.match(markdown, /SCORING_RULE_EVIDENCE\.md/);
+  const $ = page('features/rules');
+  assert.equal($(`main a[href="../../${slug}/"]`).length, 1);
 });
 
 const answers = [

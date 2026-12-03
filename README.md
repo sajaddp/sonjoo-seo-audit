@@ -1,7 +1,6 @@
 # Sonjoo: Free, open-source SEO audit tool and website crawler
 
 [![Development checks](https://github.com/sajaddp/sonjoo-seo-audit/actions/workflows/checks.yml/badge.svg?branch=main)](https://github.com/sajaddp/sonjoo-seo-audit/actions/workflows/checks.yml)
-[![M8ven Live Monitored](https://m8ven.ai/badge/mcp/sajaddp-sonjoo-seo-audit-apecdq?variant=verified)](https://m8ven.ai/mcp/sajaddp-sonjoo-seo-audit-apecdq?s=readme)
 
 Sonjoo helps SEO professionals, site owners, and developers find technical SEO issues, see which URLs are affected, and decide what to fix first. Audit one page, crawl internal links, or check a list of URLs. Sonjoo runs locally and is free under the [MIT License](LICENSE). Audits require no Sonjoo account or third-party API key.
 
@@ -45,7 +44,7 @@ All desktop installers include the Sonjoo CLI and MCP server. No Rust toolchain 
 npx --yes skills@1.9.1 add sajaddp/sonjoo-seo-audit --skill sonjoo-audit --agent codex claude-code antigravity --copy --yes
 ```
 
-Start a new session. Try “Audit the technical SEO of this URL as one page, keep it out of history, and show the rule IDs, affected URLs, and evidence.” Give the agent a URL you have permission to audit. To review an existing report, give it the JSON or AI-readable text file. [Client setup and invocation](https://sajaddehshiri.ir/sonjoo-seo-audit/ai/agent-skills/) · [Skills.sh listing](https://www.skills.sh/sajaddp/sonjoo-seo-audit/sonjoo-audit)
+Start a new session. Try “Audit the technical SEO of this URL as one page, keep it out of history, and show the rule IDs, affected URLs, and evidence.” Give the agent a URL you have permission to audit. Use a JSON export for the skill's structured review, or provide an excerpt from an AI-readable text export to ask about specific evidence. [Client setup and invocation](https://sajaddehshiri.ir/sonjoo-seo-audit/ai/agent-skills/) · [Skills.sh listing](https://www.skills.sh/sajaddp/sonjoo-seo-audit/sonjoo-audit)
 
 **MCP.** Configure your client to launch the installed executable with `sonjoo mcp` over local stdio. For example, in Codex:
 
@@ -74,7 +73,7 @@ See the [installation guide](https://sajaddehshiri.ir/sonjoo-seo-audit/start/ins
 
 ## Sample reports
 
-These exports are a saved Sonjoo 0.1.0 crawl of a synthetic four-page site on loopback. The run selected the Core and Links categories and measured all four attempted pages. Look for `links-broken-internal` to see the broken target, the page that links to it, and the reported fix. The reproduction guide runs the same scenario with the current CLI.
+These sample reports come from a four-page local fixture using scoring model 10. Look for `links-broken-internal` to see the broken target, the source page, and the reported fix.
 
 [HTML](docs/examples/crawl-report.html) (download and open in a browser) · [JSON](docs/examples/crawl-report.json) · [Markdown](docs/examples/crawl-report.md) · [AI-readable text](docs/examples/crawl-report.txt) · [Reproduce the crawl](docs/examples/README.md)
 
@@ -83,9 +82,11 @@ These exports are a saved Sonjoo 0.1.0 crawl of a synthetic four-page site on lo
 - **Crawlability and indexability.** Inspect HTTP statuses, redirects, sitemaps, `robots.txt`, `noindex`, and canonicals.
 - **On-page SEO and internal links.** Check titles, descriptions, headings, structured data, and broken links. Trace broken URLs to their source pages and review orphan-page candidates within the crawl's coverage.
 - **Accessibility and page experience.** Inspect available page evidence. Install Chromium to add rendered-page checks and lab performance measurements.
-- **Observable trust and AI search evidence.** Inspect crawler access by provider and purpose, page-level E-E-A-T observations, and local answer passage matching (AEO). E-E-A-T and GEO findings are advisory in scoring model 9. Verify actual indexing, rankings, and citations through provider data.
+- **Observable trust and AI search evidence.** Inspect crawler access by provider and purpose, page-level E-E-A-T observations, and local answer passage matching (AEO). E-E-A-T and GEO findings are advisory. Verify actual indexing, rankings, and citations through provider data.
 
-Browse [Sonjoo features](https://sajaddehshiri.ir/sonjoo-seo-audit/features/) for supported workflows and their prerequisites. The [audit rule catalog](https://sajaddehshiri.ir/sonjoo-seo-audit/features/rules/) describes 398 rules across 20 categories. Run `sonjoo explain --list` to check the installed version's catalog. Read [findings and coverage](https://sajaddehshiri.ir/sonjoo-seo-audit/guides/reports-and-coverage/) to see why a rule was unmeasured, and see [rule validation](https://sajaddehshiri.ir/sonjoo-seo-audit/contribute/rule-validation/) and the [crawl benchmark](https://sajaddehshiri.ir/sonjoo-seo-audit/contribute/crawl-benchmark/) for reproducible evidence.
+The [scoring methodology](docs/SCORING.md) explains how measured results become scores and links to the evidence for all 398 rules.
+
+Browse [Sonjoo features](https://sajaddehshiri.ir/sonjoo-seo-audit/features/) for supported workflows and their prerequisites. The [audit rule catalog](https://sajaddehshiri.ir/sonjoo-seo-audit/features/rules/) describes 398 rules across 20 categories. Run `sonjoo explain --list` to check the installed version's catalog. Read [findings and coverage](https://sajaddehshiri.ir/sonjoo-seo-audit/guides/reports-and-coverage/) to see why a rule was unmeasured, and see [rule validation](https://sajaddehshiri.ir/sonjoo-seo-audit/contribute/rule-validation/) for reproducible rule evidence. The [crawl benchmark guide](https://sajaddehshiri.ir/sonjoo-seo-audit/contribute/crawl-benchmark/) describes the workloads. [Current benchmark results](docs/benchmark-results/current.md)
 
 ## Project links
 

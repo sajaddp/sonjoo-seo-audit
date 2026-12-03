@@ -13,10 +13,10 @@ JOBS = ("markdown", "rust", "browser", "rules", "docs", "examples", "mcp", "pack
 ALL = frozenset(JOBS)
 RUNTIME = frozenset({"rust", "browser", "rules", "examples", "mcp"})
 MARKDOWN_ONLY = {
-    "README.md", "SECURITY.md", "SUPPORT.md", "docs/todo.md",
+    "README.md", "SECURITY.md", "SUPPORT.md",
     "docs/AGENT_SKILLS.md", "docs/RELEASING.md",
 }
-SYNCED_DOCS = {"docs/DEVELOPMENT.md", "docs/RULE_VALIDATION.md", "docs/CRAWL_BENCHMARK.md"}
+SYNCED_DOCS = {"docs/DEVELOPMENT.md", "docs/RULE_VALIDATION.md", "docs/CRAWL_BENCHMARK.md", "docs/SCORING.md"}
 # These are read by the CLI, API, and AI documentation verifiers.
 EXAMPLE_DOCS = {
     "ai/mcp.md", "ai/review-reports.md", "api/quickstart.md", "api/reference.md",
@@ -31,10 +31,16 @@ PACKAGE_SOURCES = {
 }
 PACKAGE_NOTICES = {
     "assets/browser/AXE_LICENSE", "assets/browser/NOTICE.md", "assets/browser/WEB_VITALS_LICENSE",
-    "assets/browser/axe.source.js", ".agents/skills/impeccable/LICENSE", ".agents/skills/impeccable/NOTICE.md",
+    "assets/browser/axe.source.js",
 }
 BUILD_INPUTS = {"Cargo.toml", "Cargo.lock", "build.rs", "rust-toolchain", "rust-toolchain.toml"}
 CI_FILES = {"scripts/ci_changes.py", "scripts/test_ci_changes.py", "scripts/ci_markdown.py", "scripts/test_ci_markdown.py"}
+WORKFLOW_CI_FILES = {"scripts/ci_rust_tests.py", "scripts/test_ci_workflow_selection.py"}
+WORKFLOW_MARKDOWN = {"docs/CI.md", ".github/FUNDING.yml"}
+RULE_DOCS_INPUTS = {"assets/audit/areas.tsv", "assets/audit/checks.tsv", "assets/audit/options.json"}
+RULE_DOCS_CONTRACT = re.compile(r"tests/fixtures/rule_validation/[^/]+\.json\Z")
+BENCHMARK_EVIDENCE = re.compile(r"docs/benchmark-results/[^/]+(?:\.md|\.tar\.gz)\Z")
+DRAFT_JOBS = frozenset({"markdown", "rust", "docs"})
 RULE_CHECKS = {"scripts/verify_rule_validation.py", "scripts/test_verify_rule_validation.py", "tests/rule_validation.rs"}
 CHROMIUM_INPUTS = {"tests/browser/package.json", "tests/browser/package-lock.json", "tests/fixtures/browser_sites.py"}
 BROWSER_CHECKS = {
@@ -101,14 +107,29 @@ def jobs_for_path(path):
     return None
 
 
-def classify(paths):
+def workflow_jobs_for_path(path):
+    if path in WORKFLOW_MARKDOWN or BENCHMARK_EVIDENCE.fullmatch(path):
+        return {"markdown"}
+    jobs = jobs_for_path(path)
+    if jobs is None:
+        return None
+    if path in RULE_DOCS_INPUTS or RULE_DOCS_CONTRACT.fullmatch(path):
+        return jobs | {"docs"}
+    if path == "docs/site/src/content/docs/api/runs-and-findings.md":
+        return jobs | {"examples"}
+    return jobs
+
+
+def classify(paths, *, workflow_selection=False):
     if not paths:
         return ALL, "empty-diff"
-    if CI_FILES.intersection(paths) or any(path.startswith(".github/workflows/") for path in paths):
+    ci_files = CI_FILES | WORKFLOW_CI_FILES if workflow_selection else CI_FILES
+    if ci_files.intersection(paths) or any(path.startswith(".github/workflows/") for path in paths):
         return ALL, "workflow-change"
+    route = workflow_jobs_for_path if workflow_selection else jobs_for_path
     changed = set()
     for path in paths:
-        jobs = jobs_for_path(path)
+        jobs = route(path)
         if jobs is None:
             return ALL, "unmapped-path"
         changed.update(jobs)
@@ -167,7 +188,7 @@ def changed_paths(repo, event_name, event):
     return file_changes(repo, base, head)
 
 
-def select_jobs(repo, event_name, event_path):
+def select_jobs(repo, event_name, event_path, *, workflow_selection=False):
     if event_name not in {"pull_request", "push", "merge_group"}:
         return ALL, "unhandled-event"
     try:
@@ -175,7 +196,7 @@ def select_jobs(repo, event_name, event_path):
         paths = changed_paths(repo, event_name, event)
     except (KeyError, TypeError, ValueError, OSError, subprocess.SubprocessError):
         return ALL, "unavailable-diff"
-    return classify(paths)
+    return classify(paths, workflow_selection=workflow_selection)
 
 
 def main():
@@ -183,8 +204,14 @@ def main():
     parser.add_argument("--event", required=True)
     parser.add_argument("--event-path", type=Path, required=True)
     parser.add_argument("--repo", type=Path, default=Path.cwd())
+    parser.add_argument("--workflow-selection", action="store_true", help="include additional workflow input paths")
+    parser.add_argument("--draft", action="store_true", help="select fast checks for a draft pull request")
     args = parser.parse_args()
-    selected, reason = select_jobs(args.repo, args.event, args.event_path)
+    if args.draft and (not args.workflow_selection or args.event != "pull_request"):
+        parser.error("--draft requires --workflow-selection and a pull_request event")
+    selected, reason = select_jobs(args.repo, args.event, args.event_path, workflow_selection=args.workflow_selection)
+    if args.draft:
+        selected = selected & DRAFT_JOBS or {"markdown"}
     for job in JOBS:
         print(f"{job}={'true' if job in selected else 'false'}")
     print(f"reason={reason}")

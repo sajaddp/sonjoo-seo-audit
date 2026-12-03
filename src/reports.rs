@@ -5,11 +5,17 @@ use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
 pub mod agent;
+pub(crate) mod download;
+mod html;
 pub(crate) mod professional;
 mod spooled;
 pub(crate) mod summary;
 pub(crate) mod url_detail;
 
+#[cfg(test)]
+mod terminal_tests;
+
+pub(crate) use html::archive::{write as write_archived_html_report, ArchiveReadError};
 pub use spooled::write_spooled_audit;
 pub(crate) use spooled::write_spooled_audit_raw;
 
@@ -136,10 +142,16 @@ fn category_name(id: &str) -> &str {
         _ => id,
     }
 }
-pub(crate) fn recorded_category_weight(id: &str, scoring_version: u64) -> f64 {
-    if scoring_version >= crate::engine::EVIDENCE_SCORING_VERSION
-        && crate::engine::is_evidence_category(id)
-    {
+pub(crate) fn report_category_weight(result: &Value, id: &str) -> f64 {
+    if let Some(weights) = result["scoringCategoryWeights"].as_object() {
+        return weights.get(id).and_then(Value::as_f64).unwrap_or(0.);
+    }
+    let scoring_version = scoring_version(result).unwrap_or(0);
+    // Display metadata for reports written before weights were recorded.
+    if scoring_version == crate::engine::SCORING_VERSION {
+        return if id == "core" { 1. } else { 0. };
+    }
+    if scoring_version >= 9 && crate::engine::is_evidence_category(id) {
         return 0.;
     }
     match id {
@@ -161,6 +173,21 @@ pub(crate) fn scoring_version(result: &Value) -> Option<u64> {
         .or_else(|| result["scoringVersion"].as_u64())
 }
 
+pub(crate) fn is_weighted_scoring_report(result: &Value) -> bool {
+    scoring_version(result) == Some(crate::engine::SCORING_VERSION)
+        && result["scoringCategoryWeights"].is_object()
+}
+
+pub(crate) fn reports_share_scoring_model(before: &Value, after: &Value) -> bool {
+    scoring_version(before) == scoring_version(after)
+        && is_weighted_scoring_report(before) == is_weighted_scoring_report(after)
+}
+
+/// Read a recorded per-rule estimate. Reports without a ledger carry no estimate.
+pub(crate) fn scoring_impacts(result: &Value) -> &Value {
+    &result["scoringImpact"]
+}
+
 pub(crate) fn scoring_rules_selected(result: &Value) -> Option<bool> {
     result["run"]["scoringRulesSelected"]
         .as_bool()
@@ -173,8 +200,7 @@ fn is_evidence_only_category(result: &Value, category: &Value) -> bool {
 
 fn is_current_focus_observation(result: &Value, category_id: &str) -> bool {
     crate::engine::is_evidence_category(category_id)
-        && scoring_version(result)
-            .is_some_and(|version| version >= crate::engine::EVIDENCE_SCORING_VERSION)
+        && scoring_version(result).is_some_and(|version| version >= 9)
 }
 
 fn score_label(result: &Value) -> &'static str {
@@ -223,19 +249,17 @@ fn rule_metadata(id: &str, field: &str) -> &'static str {
         .map(|r| s(r, field))
         .unwrap_or("")
 }
-fn reported_rule_weight(id: &str, row: &Value) -> f64 {
-    if matches!(id.split_once('-'), Some(("eeat" | "geo", _))) {
-        return row["weight"].as_f64().unwrap_or(0.);
+pub(crate) fn finding_priority(row: &Value, impacts: &Value) -> f64 {
+    if row["scoringRole"]
+        .as_str()
+        .is_some_and(|role| role != "measured")
+    {
+        return 0.;
     }
-    rule_weight(id)
-}
-
-fn rule_weight(id: &str) -> f64 {
-    registry()
-        .iter()
-        .find(|r| s(r, "id") == id)
-        .and_then(|r| r.get("weight"))
-        .and_then(Value::as_f64)
+    impacts[s(row, "ruleId")]
+        .as_f64()
+        .map(|points| points * override_factor(row))
+        .or_else(|| row["priority"].as_f64())
         .unwrap_or(0.)
 }
 fn local_timestamp(result: &Value) -> String {
@@ -283,9 +307,11 @@ fn suggested_fix(row: &Value, rule: &str, rule_name: &str) -> String {
         format!("Resolve the condition described in the evidence and rerun the {rule_name} check.")
     })
 }
-fn status(v: &Value) -> &str {
+pub(crate) fn status(v: &Value) -> &str {
     if s(v, "status") == "not-measured"
-        || (v["advisory"] != true && v.get("weight").and_then(Value::as_f64) == Some(0.))
+        || (v.get("scoringRole").is_none()
+            && v["advisory"] != true
+            && v.get("weight").and_then(Value::as_f64) == Some(0.))
     {
         "not-measured"
     } else {
@@ -398,149 +424,136 @@ fn normalize_message(message: &str) -> String {
     out.push_str(&message[end..]);
     out
 }
-fn findings(result: &Value, include_pass: bool) -> Vec<Finding> {
-    let mut groups: Vec<Finding> = vec![];
-    let mut indices: HashMap<String, usize> = HashMap::new();
-    for cat in array(result, "categoryResults") {
-        let cid = s(cat, "categoryId");
-        let rows = array(cat, "results");
-        let mut measured: HashMap<&str, u64> = HashMap::new();
-        for r in rows {
-            if status(r) != "not-measured" {
-                *measured.entry(s(r, "ruleId")).or_default() += 1;
+#[derive(Default)]
+struct FindingGroups {
+    groups: Vec<Finding>,
+    indices: HashMap<String, usize>,
+    measured: HashMap<String, u64>,
+}
+
+impl FindingGroups {
+    fn record(&mut self, cid: &str, row: &Value, include_pass: bool) {
+        let st = status(row);
+        let id = s(row, "ruleId");
+        if st != "not-measured" {
+            if let Some(count) = self.measured.get_mut(id) {
+                *count += 1;
+            } else {
+                self.measured.insert(id.to_owned(), 1);
             }
         }
-        for r in rows {
-            let st = status(r);
-            if !include_pass
-                && (st == "pass"
-                    || r.pointer("/overridden/priority").and_then(Value::as_str) == Some("ignore"))
-            {
-                continue;
+        if !include_pass
+            && (st == "pass"
+                || row.pointer("/overridden/priority").and_then(Value::as_str) == Some("ignore"))
+        {
+            return;
+        }
+        let mut key = if include_pass {
+            format!("{cid}:{id}:{st}")
+        } else {
+            format!("{cid}:{id}:{st}:{}", normalize_message(s(row, "message")))
+        };
+        if let Some(role) = row["scoringRole"].as_str() {
+            key.push(':');
+            key.push_str(role);
+        }
+        let index = *self.indices.entry(key).or_insert_with(|| {
+            let mut rule = row.clone();
+            if rule.get("ruleName").is_none() {
+                rule["ruleName"] = Value::String(rule_metadata(id, "name").to_owned());
             }
-            let id = s(r, "ruleId");
-            let key = if include_pass {
-                format!("{cid}:{id}:{st}")
-            } else {
-                format!("{cid}:{id}:{st}:{}", normalize_message(s(r, "message")))
-            };
-            let index = if let Some(index) = indices.get(&key) {
-                *index
-            } else {
-                let loss = if r.get("advisory") == Some(&Value::Bool(true)) {
-                    0.
-                } else if st == "fail" {
-                    1.
-                } else if st == "warn" {
-                    0.5
-                } else {
-                    0.
-                };
-                let measured_pages = r
-                    .get("measuredPages")
-                    .and_then(Value::as_u64)
-                    .unwrap_or(*measured.get(id).unwrap_or(&0));
-                let affected_pages = r.get("affectedPages").and_then(Value::as_u64).unwrap_or(1);
-                let priority = r
-                    .get("priority")
-                    .and_then(Value::as_f64)
-                    .unwrap_or_else(|| {
-                        if measured_pages > 0 {
-                            reported_rule_weight(id, r)
-                                * recorded_category_weight(
-                                    cid,
-                                    scoring_version(result).unwrap_or(0),
-                                )
-                                * loss
-                                * affected_pages as f64
-                                / measured_pages as f64
-                        } else {
-                            0.
-                        }
-                    });
-                let mut rule = r.clone();
-                if rule.get("ruleName").is_none() {
-                    rule["ruleName"] = Value::String(rule_metadata(id, "name").to_owned());
-                }
-                if rule.get("ruleDescription").is_none() {
-                    rule["ruleDescription"] =
-                        Value::String(rule_metadata(id, "description").to_owned());
-                }
-                let i = groups.len();
-                groups.push(Finding {
-                    rule,
-                    category: cid.into(),
-                    status: st.into(),
-                    pages: vec![],
-                    page_count: n(r, "affectedPages"),
-                    measured_pages: r
-                        .get("measuredPages")
-                        .and_then(Value::as_u64)
-                        .unwrap_or(*measured.get(id).unwrap_or(&0)),
-                    priority,
-                });
-                indices.insert(key, i);
-                i
-            };
-            let f = &mut groups[index];
-            let page = r
-                .pointer("/details/pageUrl")
-                .or_else(|| r.pointer("/details/url"))
-                .and_then(Value::as_str)
-                .filter(|u| u.starts_with("http"));
-            if let Some(page) = page {
-                if !f.pages.iter().any(|p| p == page) {
-                    f.pages.push(page.into());
-                    if r.get("affectedPages").is_none() {
-                        f.page_count += 1;
-                    }
+            if rule.get("ruleDescription").is_none() {
+                rule["ruleDescription"] =
+                    Value::String(rule_metadata(id, "description").to_owned());
+            }
+            let index = self.groups.len();
+            self.groups.push(Finding {
+                rule,
+                category: cid.into(),
+                status: st.into(),
+                pages: Vec::new(),
+                page_count: n(row, "affectedPages"),
+                measured_pages: 0,
+                priority: 0.,
+            });
+            index
+        });
+        let group = &mut self.groups[index];
+        if let Some(page) = row
+            .pointer("/details/pageUrl")
+            .or_else(|| row.pointer("/details/url"))
+            .and_then(Value::as_str)
+            .filter(|url| url.starts_with("http"))
+        {
+            if !group.pages.iter().any(|url| url == page) {
+                group.pages.push(page.into());
+                if row.get("affectedPages").is_none() {
+                    group.page_count += 1;
                 }
             }
-            for sample in array(r, "samplePages") {
-                let page = s(sample, "pageUrl");
-                if !page.is_empty() && !f.pages.iter().any(|p| p == page) {
-                    f.pages.push(page.into());
-                }
+        }
+        for sample in array(row, "samplePages") {
+            let page = s(sample, "pageUrl");
+            if !page.is_empty() && !group.pages.iter().any(|url| url == page) {
+                group.pages.push(page.into());
             }
         }
     }
-    for f in &mut groups {
-        if f.rule.get("priority").is_none() {
-            let loss = match f.status.as_str() {
-                "fail" => 1.,
-                "warn" => 0.5,
-                _ => 0.,
-            };
-            let factor = match f
+
+    fn finish_category(&mut self, first_group: usize) {
+        for group in &mut self.groups[first_group..] {
+            group.measured_pages = group
                 .rule
-                .pointer("/overridden/priority")
-                .and_then(Value::as_str)
-            {
-                Some("high") => 4.,
-                Some("low") => 0.25,
-                Some("ignore") => 0.,
-                _ => 1.,
-            };
-            f.priority = if f.measured_pages > 0 {
-                reported_rule_weight(f.id(), &f.rule)
-                    * recorded_category_weight(&f.category, scoring_version(result).unwrap_or(0))
-                    * loss
-                    * f.page_count as f64
-                    / f.measured_pages as f64
-                    * factor
-            } else {
-                0.
-            };
+                .get("measuredPages")
+                .and_then(Value::as_u64)
+                .unwrap_or_else(|| self.measured.get(group.id()).copied().unwrap_or(0));
         }
+        self.measured.clear();
     }
-    groups.sort_by(|a, b| {
-        severity(&a.status)
-            .cmp(&severity(&b.status))
-            .then_with(|| b.priority.total_cmp(&a.priority))
-            .then_with(|| b.page_count.cmp(&a.page_count))
-            .then_with(|| a.id().cmp(b.id()))
-    });
-    groups
+
+    fn finish(mut self, result: &Value) -> Vec<Finding> {
+        let impacts = scoring_impacts(result);
+        for finding in &mut self.groups {
+            finding.priority = finding_priority(&finding.rule, impacts);
+        }
+        self.groups.sort_by(|a, b| {
+            severity(&a.status)
+                .cmp(&severity(&b.status))
+                .then_with(|| b.priority.total_cmp(&a.priority))
+                .then_with(|| b.page_count.cmp(&a.page_count))
+                .then_with(|| a.id().cmp(b.id()))
+        });
+        self.groups
+    }
+}
+
+fn findings(result: &Value, include_pass: bool) -> Vec<Finding> {
+    let mut groups = FindingGroups::default();
+    for category in array(result, "categoryResults") {
+        let first_group = groups.groups.len();
+        for row in array(category, "results") {
+            groups.record(s(category, "categoryId"), row, include_pass);
+        }
+        groups.finish_category(first_group);
+    }
+    groups.finish(result)
+}
+
+fn spooled_findings(
+    report: &crate::engine::SpooledAudit,
+    mut visit: impl FnMut(&Value) -> Result<()>,
+) -> Result<Vec<Finding>> {
+    let mut groups = FindingGroups::default();
+    for (index, category) in array(&report.header, "categoryResults").iter().enumerate() {
+        let first_group = groups.groups.len();
+        for row in report.rows(index)? {
+            let row = row?;
+            visit(&row)?;
+            groups.record(s(category, "categoryId"), &row, false);
+        }
+        groups.finish_category(first_group);
+    }
+    Ok(groups.finish(&report.header))
 }
 fn page_attribution(f: &Finding) -> String {
     if f.page_count <= 1 && f.pages.len() <= 1 {
@@ -782,6 +795,39 @@ fn llm_report(result: &Value) -> String {
     llm_report_with_limit(result, 150)
 }
 fn llm_report_with_limit(result: &Value, max_issues: usize) -> String {
+    let findings = findings(result, false);
+    let mut passed = Vec::new();
+    for row in array(result, "categoryResults")
+        .iter()
+        .flat_map(|category| array(category, "results"))
+    {
+        let id = s(row, "ruleId");
+        if status(row) == "pass" && !passed.contains(&id) {
+            passed.push(id);
+        }
+    }
+    let ignored = ignored_findings(result)
+        .into_iter()
+        .map(|finding| finding.0)
+        .collect::<Vec<_>>();
+    llm_report_from(
+        result,
+        &result["reportSummary"],
+        max_issues,
+        &findings,
+        &passed,
+        &ignored,
+    )
+}
+
+fn llm_report_from(
+    result: &Value,
+    summary: &Value,
+    max_issues: usize,
+    findings: &[Finding],
+    passed: &[impl AsRef<str>],
+    ignored: &[String],
+) -> String {
     let nonce = hex::encode(rand::random::<[u8; 16]>());
     let score_attr = result["overallScore"].as_u64().map_or_else(
         || format!(" scoreState=\"{}\"", xml(score_label(result))),
@@ -846,7 +892,6 @@ fn llm_report_with_limit(result: &Value, max_issues: usize) -> String {
         );
     }
     out += "</categories>";
-    let findings = findings(result, false);
     let ranked = findings
         .iter()
         .filter(|f| {
@@ -860,14 +905,14 @@ fn llm_report_with_limit(result: &Value, max_issues: usize) -> String {
             xml(&clean(text, true))
         )
     };
-    for (title, lines) in summary::sections(result, max_issues) {
+    for (title, lines) in summary::sections_from(result, summary, max_issues) {
         out += &format!(
             "<report-section name=\"{}\">{}</report-section>",
             xml(title),
             untrusted(&lines.join("\n"))
         );
     }
-    let evidence = summary::focus_evidence(result, max_issues);
+    let evidence = summary::focus_evidence_from(result, summary, max_issues);
     if !evidence.is_empty() {
         out += &format!(
             "<focus-evidence>{}</focus-evidence>",
@@ -941,64 +986,94 @@ fn llm_report_with_limit(result: &Value, max_issues: usize) -> String {
         out += &format!("<coverage>{}</coverage>", xml(&c));
     }
     let mut nm = vec![];
-    for f in &findings {
+    for f in findings {
         if f.status == "not-measured" && !nm.contains(&f.id()) {
             nm.push(f.id());
         }
     }
     out += &llm_extras(result, &nonce);
+    if !ignored.is_empty() {
+        out += &format!(
+            "<ignored-by-config>{}</ignored-by-config>",
+            xml(&ignored.join(", "))
+        );
+    }
     if !nm.is_empty() {
         out += &format!("<not-measured>{}</not-measured>", xml(&nm.join(", ")));
     }
-    let mut passed = vec![];
-    for c in array(result, "categoryResults") {
-        for r in array(c, "results") {
-            let id = s(r, "ruleId");
-            if status(r) == "pass" && !passed.contains(&id) {
-                passed.push(id);
-            }
-        }
-    }
     if !passed.is_empty() {
-        out += &format!("<passed>{}</passed>", xml(&passed.join(", ")));
+        let ids = passed
+            .iter()
+            .map(AsRef::as_ref)
+            .collect::<Vec<_>>()
+            .join(", ");
+        out += &format!("<passed>{}</passed>", xml(&ids));
     }
     out += "</seo-audit>";
     out
 }
-fn clean_report_value(value: &Value, depth: usize) -> Value {
+fn clean_report_value(value: &mut Value, depth: usize) {
     if depth > 32 && (value.is_string() || value.is_object() || value.is_array()) {
-        return Value::String("[nested too deep to show]".into());
+        *value = Value::String("[nested too deep to show]".into());
+        return;
     }
     match value {
-        Value::String(v) => Value::String(clean(v, false)),
-        Value::Array(a) => {
-            Value::Array(a.iter().map(|v| clean_report_value(v, depth + 1)).collect())
-        }
-        Value::Object(o) => Value::Object(
-            o.iter()
-                .map(|(k, v)| (k.clone(), clean_report_value(v, depth + 1)))
-                .collect(),
-        ),
-        _ => value.clone(),
+        Value::String(text) => text.retain(|c| !matches!(c as u32, 0..=8 | 11..=31 | 127..=159)),
+        Value::Array(values) => values
+            .iter_mut()
+            .for_each(|value| clean_report_value(value, depth + 1)),
+        Value::Object(fields) => fields
+            .values_mut()
+            .for_each(|value| clean_report_value(value, depth + 1)),
+        _ => {}
     }
 }
-struct TerminalIssue {
-    rule: Value,
-    status: String,
-    pages: Vec<String>,
-    details: Vec<(String, String)>,
-    measured: usize,
+
+const TERMINAL_SAMPLE_LIMIT: usize = 5;
+
+#[derive(Default)]
+struct TerminalSamples<T> {
+    seen: HashSet<T>,
+    first: Vec<T>,
+}
+
+impl<T: Eq + std::hash::Hash + Clone> TerminalSamples<T> {
+    fn record(&mut self, value: T) {
+        if self.first.len() == TERMINAL_SAMPLE_LIMIT {
+            self.seen.insert(value);
+        } else if self.seen.insert(value.clone()) {
+            self.first.push(value);
+        }
+    }
+
+    fn len(&self) -> usize {
+        self.seen.len()
+    }
+
+    fn is_empty(&self) -> bool {
+        self.first.is_empty()
+    }
+}
+
+struct TerminalIssue<'a> {
+    rule: &'a Value,
+    status: &'a str,
+    pages: TerminalSamples<&'a str>,
+    details: TerminalSamples<(&'a str, String)>,
     priority: f64,
 }
-struct TerminalCategory {
-    id: String,
+
+struct TerminalCategory<'a> {
+    id: &'a str,
     errors: usize,
     warnings: usize,
     not_measured: usize,
-    issues: Vec<TerminalIssue>,
+    issues: Vec<TerminalIssue<'a>>,
 }
-fn terminal_groups(result: &Value) -> Vec<TerminalCategory> {
-    let mut cats: Vec<TerminalCategory> = vec![];
+
+fn terminal_groups(result: &Value) -> Vec<TerminalCategory<'_>> {
+    let mut cats: Vec<TerminalCategory<'_>> = vec![];
+    let mut by_rule = HashMap::<_, HashMap<String, usize>>::new();
     for cat in array(result, "categoryResults") {
         for row in array(cat, "results") {
             if is_evidence_only_category(result, cat) {
@@ -1013,7 +1088,7 @@ fn terminal_groups(result: &Value) -> Vec<TerminalCategory> {
                 i
             } else {
                 cats.push(TerminalCategory {
-                    id: cid.into(),
+                    id: cid,
                     errors: 0,
                     warnings: 0,
                     not_measured: 0,
@@ -1027,70 +1102,55 @@ fn terminal_groups(result: &Value) -> Vec<TerminalCategory> {
                 "not-measured" => c.not_measured += 1,
                 _ => c.warnings += 1,
             }
-            let key = normalize_message(s(row, "message"));
-            let ii = if let Some(i) = c.issues.iter().position(|i| {
-                s(&i.rule, "ruleId") == s(row, "ruleId")
-                    && normalize_message(s(&i.rule, "message")) == key
-            }) {
-                i
-            } else {
+            let rule = s(row, "ruleId");
+            let message = normalize_message(s(row, "message"));
+            let groups = by_rule.entry((cid, rule)).or_default();
+            let index = *groups.entry(message).or_insert_with(|| {
                 c.issues.push(TerminalIssue {
-                    rule: row.clone(),
-                    status: st.into(),
-                    pages: vec![],
-                    details: vec![],
-                    measured: 0,
+                    rule: row,
+                    status: st,
+                    pages: TerminalSamples::default(),
+                    details: TerminalSamples::default(),
                     priority: 0.,
                 });
                 c.issues.len() - 1
-            };
-            let i = &mut c.issues[ii];
-            if let Some(p) = row
+            });
+            let issue = &mut c.issues[index];
+            if let Some(page) = row
                 .pointer("/details/pageUrl")
                 .or_else(|| row.pointer("/details/url"))
                 .and_then(Value::as_str)
-                .filter(|p| !p.is_empty())
+                .filter(|page| !page.is_empty())
             {
-                if !i.pages.iter().any(|v| v == p) {
-                    i.pages.push(p.into());
+                if issue.pages.is_empty() {
+                    // The terminal displays page paths instead of detail samples
+                    // as soon as the issue has any recorded URL.
+                    issue.details = TerminalSamples::default();
                 }
+                issue.pages.record(page);
             }
-            if st != "not-measured" {
-                i.measured += 1;
-            }
-            if let Some(details) = row["details"].as_object() {
-                for (k, v) in details {
-                    if k == "pageUrl" || k == "url" {
-                        continue;
-                    }
-                    let pair = (k.clone(), display(v));
-                    if !i.details.contains(&pair) {
-                        i.details.push(pair);
+            if issue.pages.is_empty() {
+                if let Some(details) = row["details"].as_object() {
+                    for (key, value) in details {
+                        if key != "pageUrl" && key != "url" {
+                            issue.details.record((key, display(value)));
+                        }
                     }
                 }
             }
         }
     }
+    let impacts = scoring_impacts(result);
     for c in &mut cats {
         for i in &mut c.issues {
-            let loss = match i.status.as_str() {
-                "fail" => 1.,
-                "warn" => 0.5,
-                _ => 0.,
-            };
-            i.priority = reported_rule_weight(s(&i.rule, "ruleId"), &i.rule)
-                * recorded_category_weight(&c.id, scoring_version(result).unwrap_or(0))
-                * loss
-                * i.pages.len().max(1) as f64
-                / i.measured.max(1) as f64
-                * override_factor(&i.rule);
+            i.priority = finding_priority(i.rule, impacts);
         }
         c.issues.sort_by(|a, b| {
-            severity(&a.status)
-                .cmp(&severity(&b.status))
+            severity(a.status)
+                .cmp(&severity(b.status))
                 .then_with(|| b.priority.total_cmp(&a.priority))
                 .then_with(|| b.pages.len().cmp(&a.pages.len()))
-                .then_with(|| s(&a.rule, "ruleId").cmp(s(&b.rule, "ruleId")))
+                .then_with(|| s(a.rule, "ruleId").cmp(s(b.rule, "ruleId")))
         });
     }
     cats.sort_by(|a, b| {
@@ -1119,19 +1179,20 @@ fn terminal_pages(lines: &mut Vec<String>, pages: &[String], limit: usize) {
         lines.push(format!("      ... +{} more", pages.len() - limit));
     }
 }
-fn console_report(result: &Value) -> String {
-    let result = clean_report_value(result, 0);
+fn console_report(result: &mut Value) -> String {
+    clean_report_value(result, 0);
+    let result: &Value = result;
     let score = result["overallScore"].as_u64().map_or_else(
-        || score_label(&result).into(),
+        || score_label(result).into(),
         |score| format!("{score}/100 ({})", grade(score).0),
     );
-    let totals = counts(&result);
+    let totals = counts(result);
     let separator = "─".repeat(50);
-    let domain = url::Url::parse(s(&result, "url"))
+    let domain = url::Url::parse(s(result, "url"))
         .ok()
         .and_then(|u| u.host_str().map(String::from))
-        .unwrap_or_else(|| s(&result, "url").into());
-    let pages = n(&result, "crawledPages").max(1);
+        .unwrap_or_else(|| s(result, "url").into());
+    let pages = n(result, "crawledPages").max(1);
     let mut lines = vec![
         String::new(),
         separator.clone(),
@@ -1144,7 +1205,7 @@ fn console_report(result: &Value) -> String {
         String::new(),
         format!("Health Score: {score}"),
     ];
-    if let Some(version) = scoring_version(&result) {
+    if let Some(version) = scoring_version(result) {
         lines.push(format!("Scoring model {version}"));
     }
     if let Some(cap) = result.get("scoreCap") {
@@ -1156,14 +1217,14 @@ fn console_report(result: &Value) -> String {
             lines.push(format!("  • {}", s(c, "reason")));
         }
     }
-    if let Some(c) = coverage(&result) {
+    if let Some(c) = coverage(result) {
         lines.push(format!("  {c}"));
     }
-    for (title, section) in summary::sections(&result, usize::MAX) {
+    for (title, section) in summary::sections(result, usize::MAX) {
         lines.extend([String::new(), title.into()]);
         lines.extend(section.iter().map(|line| format!("  {line}")));
     }
-    let evidence = summary::focus_evidence(&result, usize::MAX);
+    let evidence = summary::focus_evidence(result, usize::MAX);
     if !evidence.is_empty() {
         lines.extend([String::new(), "E-E-A-T and GEO evidence".into()]);
         lines.extend(evidence);
@@ -1175,19 +1236,19 @@ fn console_report(result: &Value) -> String {
         }
     }
     lines.extend([String::new(), "Category Breakdown:".into(), "-".repeat(50)]);
-    let mut categories = array(&result, "categoryResults").iter().collect::<Vec<_>>();
+    let mut categories = array(result, "categoryResults").iter().collect::<Vec<_>>();
     categories.sort_by_key(|c| n(c, "score"));
     for c in categories {
         let score =
             if crate::engine::is_evidence_category(s(c, "categoryId")) || c["score"].is_null() {
-                category_score_label(&result, c)
+                category_score_label(result, c)
             } else {
                 let score = n(c, "score");
                 let filled = ((score as f64 / 100.) * 10.).round().clamp(0., 10.) as usize;
                 format!("{}{} {score}%", "█".repeat(filled), "░".repeat(10 - filled))
             };
         lines.push(format!("{:<20} {score}", category_name(s(c, "categoryId"))));
-        if is_evidence_only_category(&result, c) {
+        if is_evidence_only_category(result, c) {
             lines.push(format!(
                 "  Observations: {} | Not measured: {}",
                 n(c, "advisoryCount"),
@@ -1220,7 +1281,7 @@ fn console_report(result: &Value) -> String {
         }
     ));
     lines.push(String::new());
-    let grouped = terminal_groups(&result);
+    let grouped = terminal_groups(result);
     if !grouped.is_empty() {
         lines.extend(["ISSUES".into(), String::new()]);
         for c in grouped {
@@ -1234,16 +1295,16 @@ fn console_report(result: &Value) -> String {
                     counts.push(format!("{count} {label}"));
                 }
             }
-            lines.push(format!("{} ({})", category_name(&c.id), counts.join(", ")));
+            lines.push(format!("{} ({})", category_name(c.id), counts.join(", ")));
             for i in c.issues {
-                let id = s(&i.rule, "ruleId");
+                let id = s(i.rule, "ruleId");
                 let name = rule_metadata(id, "name");
-                let label = match i.status.as_str() {
+                let label = match i.status {
                     "fail" => "error",
                     "warn" => "warning",
                     _ => "not measured",
                 };
-                let icon = match i.status.as_str() {
+                let icon = match i.status {
                     "fail" => "✗",
                     "warn" => "⚠",
                     _ => "–",
@@ -1257,7 +1318,7 @@ fn console_report(result: &Value) -> String {
                 lines.push(format!("  {id} {name} ({label}){priority}"));
                 lines.push(format!(
                     "    {icon} {id}: {}{}",
-                    s(&i.rule, "message"),
+                    s(i.rule, "message"),
                     if i.pages.len() > 1 {
                         format!(" ({} pages)", i.pages.len())
                     } else {
@@ -1265,26 +1326,36 @@ fn console_report(result: &Value) -> String {
                     }
                 ));
                 if !i.pages.is_empty() {
-                    terminal_pages(&mut lines, &i.pages, 5);
+                    for page in &i.pages.first {
+                        lines.push(format!("      → {}", terminal_path(page)));
+                    }
                 } else {
-                    for (_, v) in i.details.iter().take(5) {
-                        lines.push(format!("      → {}", truncate(v, 60)));
+                    for (_, value) in &i.details.first {
+                        lines.push(format!("      → {}", truncate(value, 60)));
                     }
-                    if i.details.len() > 5 {
-                        lines.push(format!("      ... +{} more", i.details.len() - 5));
-                    }
+                }
+                let recorded = if i.pages.is_empty() {
+                    i.details.len()
+                } else {
+                    i.pages.len()
+                };
+                if recorded > TERMINAL_SAMPLE_LIMIT {
+                    lines.push(format!(
+                        "      ... +{} more",
+                        recorded - TERMINAL_SAMPLE_LIMIT
+                    ));
                 }
             }
             lines.push(String::new());
         }
     }
-    lines.extend(console_extras_lines(&result));
+    lines.extend(console_extras_lines(result));
     let mut needs = vec![];
     for (reason, kind, flag) in [
         ("needs-render", "browser render", "--render"),
         ("needs-crawl", "crawl", "--crawl"),
     ] {
-        let ids = array(&result, "categoryResults")
+        let ids = array(result, "categoryResults")
             .iter()
             .flat_map(|c| array(c, "results"))
             .filter(|r| s(r, "reason") == reason)
@@ -1413,294 +1484,6 @@ fn console_extras_lines(result: &Value) -> Vec<String> {
     lines
 }
 
-fn html_report(result: &Value) -> String {
-    use base64::Engine as _;
-    use std::fmt::Write as _;
-
-    let url = s(result, "url");
-    let mut groups = array(result, "categoryResults")
-        .iter()
-        .filter(|category| !array(category, "results").is_empty())
-        .collect::<Vec<_>>();
-    let best_status = |category: &Value| {
-        array(category, "results")
-            .iter()
-            .map(|row| severity(s(row, "status")))
-            .min()
-            .unwrap_or(3)
-    };
-    groups.sort_by_key(|category| best_status(category));
-
-    // The dashboard summarizes each rule by its worst page result.
-    let mut rules = std::collections::BTreeMap::new();
-    for row in groups
-        .iter()
-        .flat_map(|category| array(category, "results"))
-        .filter(|row| row["advisory"] != true || row["status"] == "not-measured")
-    {
-        let rank = severity(s(row, "status"));
-        rules
-            .entry(s(row, "ruleId"))
-            .and_modify(|best: &mut u8| *best = (*best).min(rank))
-            .or_insert(rank);
-    }
-    let mut totals = [0; 4];
-    for rank in rules.values() {
-        totals[*rank as usize] += 1;
-    }
-    let [failed, warned, unmeasured, passed] = totals;
-    let pages = result["coverage"]["measured"]
-        .as_u64()
-        .unwrap_or_else(|| n(result, "crawledPages"));
-    let font = base64::engine::general_purpose::STANDARD
-        .encode(include_bytes!("../ui/fonts/dm-sans.woff2"));
-    let mark = base64::engine::general_purpose::STANDARD
-        .encode(include_bytes!("../ui/images/sonjoo-mark.png"));
-    let theme = include_str!("../assets/report/theme.css");
-    let name = crate::PRODUCT_NAME;
-    let mut html = format!(
-        r#"<!doctype html><html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; font-src data:; img-src data:; base-uri 'none'; form-action 'none'">
-<title>{name} — SEO Audit Report</title>
-<style>
-{theme}
-@font-face{{font-family:"DM Sans";src:url("data:font/woff2;base64,{font}") format("woff2");font-weight:400 700;font-display:swap}}
-:root{{color-scheme:light;font:16px/1.55 "DM Sans",system-ui,sans-serif;background:var(--color-surface);color:var(--color-ink)}}
-*{{box-sizing:border-box}}
-body{{width:min(100% - 2rem,68rem);margin:auto;padding-block:2rem}}
-a{{color:var(--color-accent);text-underline-offset:3px}}
-:focus-visible{{outline:2px solid var(--color-accent);outline-offset:3px}}
-h1{{color:var(--color-accent);font-size:clamp(2.5rem,6vw,4.5rem);font-weight:650;line-height:1.15;letter-spacing:-.025em}}
-h1,h2,p{{margin:.35rem 0}}
-.report-brand{{display:flex;align-items:center;gap:.35rem;font-weight:700}}
-.address,li,pre{{overflow-wrap:anywhere}}
-.address{{color:var(--color-muted);font: .875rem/1.55 ui-monospace,monospace}}
-.metrics{{display:grid;grid-template-columns:repeat(auto-fit,minmax(8rem,1fr));gap:2px;margin:1.5rem 0 .5rem;background:var(--color-surface)}}
-.metrics div{{background:var(--color-accent-soft);padding:1rem}}
-.metrics dt{{font-size:.875rem;color:var(--color-muted)}}
-.metrics dd{{font-size:1.6rem;font-weight:650;margin:0;font-variant-numeric:tabular-nums}}
-.metrics .score{{border-radius:10px 0 0 10px;background:var(--color-night);color:var(--color-gold)}}
-.metrics .score dt{{color:var(--color-night-muted)}}
-.coverage{{color:var(--color-muted);font-size:.875rem}}
-section{{margin-block:1.5rem}}
-.group{{border:1px solid var(--color-line);border-radius:9px;background:#fff;padding:0 .75rem;margin:.6rem 0}}
-summary{{cursor:pointer;min-height:44px;padding-block:.6rem;font-weight:650}}
-.jump ul{{display:flex;flex-wrap:wrap;gap:.45rem 1.125rem;padding-inline-start:1.1rem}}
-ul.rows{{padding:0;list-style:none;margin:0}}
-.crawl-table{{overflow:auto}}
-.crawl-table table{{width:100%;border-collapse:collapse}}
-.crawl-table th,.crawl-table td{{padding:.4em .6em;text-align:start;vertical-align:top;border-bottom:1px solid var(--color-line);overflow-wrap:anywhere}}
-.rows li{{border-block-start:1px solid var(--color-line);padding-inline:.2rem}}
-.rows li p{{max-width:70ch}}
-.rows li details[open]{{padding-block-end:.5rem}}
-.tag{{margin-inline:.2em .4em;padding:.15em .35em;border-radius:4px;background:var(--color-soft);color:var(--color-muted);font-size:.8125rem}}
-.tag.fail{{background:var(--color-fail-bg);color:var(--color-fail)}}
-.tag.warn{{background:var(--color-warn-bg);color:var(--color-warn)}}
-.tag.pass{{background:var(--color-pass-bg);color:var(--color-pass)}}
-pre{{max-height:24rem;overflow:auto;white-space:pre-wrap;padding:.6rem;background:var(--color-soft);border:1px solid var(--color-line);border-radius:5px}}
-footer{{border-block-start:1px solid var(--color-line);padding-block:1rem;color:var(--color-muted)}}
-</style></head><body><header>
-<div class="report-brand"><img src="data:image/png;base64,{mark}" width="32" height="32" alt=""><p>{name}</p></div>
-<h1>SEO Audit Report</h1><p class="address">{}</p>
-<dl class="metrics"><div class="score"><dt>Audit score</dt><dd>{}</dd></div>
-<div><dt>Pages checked</dt><dd>{pages}</dd></div>
-<div><dt>Failed rules</dt><dd>{failed}</dd></div><div><dt>Rules with warnings</dt><dd>{warned}</dd></div>
-<div><dt>Passed rules</dt><dd>{passed}</dd></div><div><dt>Rules not measured</dt><dd>{unmeasured}</dd></div></dl>
-"#,
-        xml(url),
-        result["overallScore"].as_u64().map_or_else(
-            || score_label(result).into(),
-            |score| format!("{score} / 100")
-        ),
-    );
-    if let Some(version) = scoring_version(result) {
-        let _ = write!(html, "<p>Scoring model {version}</p>");
-    }
-    if let Some(text) = coverage(result) {
-        let _ = write!(html, "<p class=\"coverage\">{}</p>", xml(&text));
-    }
-    if let Some(cap) = result.get("scoreCap").filter(|cap| !cap.is_null()) {
-        let _ = write!(html, "<p>Score limit: {}</p>", xml(&display(cap)));
-    }
-    let catalog = crate::engine::categories();
-    let names = groups
-        .iter()
-        .map(|category| {
-            let id = s(category, "categoryId");
-            catalog
-                .iter()
-                .find(|item| item["id"] == id)
-                .map_or_else(|| category_name(id), |item| s(item, "name"))
-        })
-        .collect::<Vec<_>>();
-    html.push_str("</header><main>");
-    let crawl = &result["extras"]["crawlIndex"];
-    if let Some(pages) = crawl["rows"].as_array() {
-        let _ = write!(html, "<section><details><summary>Crawl Explorer · {} URLs</summary><p>{} pages checked</p><div class=\"crawl-table\" tabindex=\"0\" role=\"region\" aria-label=\"Crawl URLs\"><table><thead><tr><th>URL</th><th>HTTP</th><th>Final URL</th><th>Final HTTP</th><th>Canonical</th><th>Indexability</th><th>Discovery</th><th>Depth</th><th>Inlinks</th><th>Orphan candidate</th></tr></thead><tbody>",
-            pages.len(), n(&crawl["coverage"], "measured"));
-        for page in pages {
-            html.push_str("<tr>");
-            for key in [
-                "url",
-                "status",
-                "finalUrl",
-                "finalStatus",
-                "canonical",
-                "indexability",
-                "sources",
-                "depth",
-                "inlinkCount",
-                "orphanCandidate",
-            ] {
-                let value = &page[key];
-                let cell = match value {
-                    Value::Null => "—".to_owned(),
-                    Value::Array(values) => values
-                        .iter()
-                        .filter_map(Value::as_str)
-                        .collect::<Vec<_>>()
-                        .join(", "),
-                    value => display(value),
-                };
-                let _ = write!(html, "<td>{}</td>", xml(&cell));
-            }
-            html.push_str("</tr>");
-        }
-        html.push_str("</tbody></table></div></details></section>");
-    }
-    for (title, lines) in summary::sections(result, usize::MAX) {
-        let _ = write!(html, "<section><h2>{}</h2><ul>", xml(title));
-        for line in lines {
-            let _ = write!(html, "<li>{}</li>", xml(&line));
-        }
-        html.push_str("</ul></section>");
-    }
-    let queue = array(&result["reportSummary"], "fixQueue");
-    if !queue.is_empty() {
-        let mut pages: HashMap<&str, Vec<&Value>> = HashMap::new();
-        for row in array(result, "categoryResults")
-            .iter()
-            .flat_map(|c| array(c, "results"))
-        {
-            if matches!(s(row, "status"), "fail" | "warn") && row["advisory"] != true {
-                pages.entry(s(row, "ruleId")).or_default().push(row);
-            }
-        }
-        html.push_str("<section><details><summary>Developer briefs</summary>");
-        for row in queue {
-            let id = s(row, "ruleId");
-            let matching = pages.get(id).map(Vec::as_slice).unwrap_or_default();
-            let _ = write!(
-                html,
-                "<details><summary>{}</summary><pre tabindex=\"0\">{}</pre></details>",
-                xml(s(row, "ruleName")),
-                xml(&summary::brief_text(result, row, matching))
-            );
-        }
-        html.push_str("</details></section>");
-    }
-    html.push_str("<section><h2>Findings</h2>");
-    if names.is_empty() {
-        html.push_str("<p>There are no findings in this report.</p>");
-    } else {
-        html.push_str("<details class=\"jump\"><summary>Jump to a category</summary><nav aria-label=\"Report categories\"><ul>");
-        for (index, title) in names.iter().enumerate() {
-            let _ = write!(
-                html,
-                "<li><a href=\"#category-{index}\">{}</a></li>",
-                xml(title)
-            );
-        }
-        html.push_str("</ul></nav></details>");
-    }
-    for (index, (category, title)) in groups.into_iter().zip(names).enumerate() {
-        let open = if index == 0 { " open" } else { "" };
-        let _ = write!(
-            html,
-            "<details class=\"group\" id=\"category-{index}\"{open}><summary>{} · {}</summary><ul class=\"rows\" role=\"list\">",
-            xml(title),
-            xml(&category_score_label(result, category))
-        );
-        let mut rows = array(category, "results").iter().collect::<Vec<_>>();
-        rows.sort_by_key(|row| severity(s(row, "status")));
-        for row in rows {
-            let id = s(row, "ruleId");
-            let name = row["ruleName"]
-                .as_str()
-                .unwrap_or_else(|| rule_metadata(id, "name"));
-            let name = if name.is_empty() { id } else { name };
-            let (class, label) = match s(row, "status") {
-                _ if row["advisory"] == true && row["status"] != "not-measured" => {
-                    ("unmeasured", "Advisory")
-                }
-                "fail" => ("fail", "Failed"),
-                "warn" => ("warn", "Warning"),
-                "pass" => ("pass", "Passed"),
-                _ => ("unmeasured", "Not measured"),
-            };
-            let _ = write!(
-                html,
-                "<li data-rule-id=\"{}\" data-page-url=\"{}\"><details><summary><strong class=\"tag {class}\">{label}</strong> {}</summary><p>{}</p>",
-                xml(id),
-                xml(s(&row["details"], "pageUrl")),
-                xml(name),
-                xml(s(row, "message"))
-            );
-            if let Some(reason) = row["reason"].as_str() {
-                let _ = write!(html, "<p>{}</p>", xml(reason));
-            }
-            let recommendation = row["details"]["recommendation"]
-                .as_str()
-                .or_else(|| row["details"]["suggestion"].as_str())
-                .unwrap_or_else(|| fix(id));
-            if !recommendation.is_empty() && row["status"] != "pass" {
-                let heading = if is_evidence_only_category(result, category) {
-                    "Guidance"
-                } else {
-                    "How to fix it"
-                };
-                let _ = write!(
-                    html,
-                    "<p><strong>{heading}</strong></p><p>{}</p>",
-                    xml(recommendation)
-                );
-            }
-            if let Some(details) = row.get("details").filter(|details| !details.is_null()) {
-                let lines = summary::evidence_lines(details);
-                if !lines.is_empty() {
-                    html.push_str("<details><summary>Page evidence</summary><ul>");
-                    for line in lines {
-                        let _ = write!(html, "<li>{}</li>", xml(&line));
-                    }
-                    html.push_str("</ul></details>");
-                }
-                let _ = write!(html, "<details><summary>Technical evidence</summary><pre tabindex=\"0\" aria-label=\"Technical evidence\">{}</pre></details>", xml(&format!("{details:#}")));
-            }
-            html.push_str("</details></li>");
-        }
-        html.push_str("</ul></details>");
-    }
-    html.push_str("</section>");
-    for (title, field) in [("Page snapshot", "page"), ("Additional evidence", "extras")] {
-        if let Some(value) = result.get(field).filter(|value| !value.is_null()) {
-            let _ = write!(
-                html,
-                "<section><details><summary>{title}</summary><pre tabindex=\"0\" aria-label=\"{title}\">{}</pre></details></section>",
-                xml(&format!("{value:#}"))
-            );
-        }
-    }
-    let _ = write!(
-        html,
-        r#"</main><footer><a href="https://sajaddehshiri.ir/">Created by Sajad Dehshiri</a><details><summary>DM Sans font license</summary><pre tabindex="0">{}</pre></details><details><summary>Tailwind CSS license</summary><pre tabindex="0">{}</pre></details></footer></body></html>"#,
-        xml(include_str!("../ui/fonts/OFL-DM-Sans.txt")),
-        xml(include_str!("../LICENSES/tailwindcss.txt")),
-    );
-    html
-}
-
 pub fn render(result: &Value, format: &str) -> Result<String> {
     render_owned(result.clone(), format, false)
 }
@@ -1716,13 +1499,52 @@ pub fn write_audit_json(result: &mut Value, writer: impl std::io::Write) -> Resu
     Ok(())
 }
 
+#[derive(Debug)]
+pub(crate) struct MissingHtmlCategories;
+
+impl std::fmt::Display for MissingHtmlCategories {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("Report input must contain categoryResults")
+    }
+}
+
+impl std::error::Error for MissingHtmlCategories {}
+
+pub(crate) fn write_html_report(result: &mut Value, mut writer: impl std::io::Write) -> Result<()> {
+    let result = prepare_report(result, false);
+    if !result["categoryResults"].is_array() {
+        return Err(MissingHtmlCategories.into());
+    }
+    html::write(result, &mut writer)
+}
+
+/// Finish one standard gzip member containing the streamed JSON document.
+pub fn write_gzip_json<T>(
+    writer: impl std::io::Write,
+    write: impl FnOnce(&mut dyn std::io::Write) -> Result<T>,
+) -> Result<T> {
+    use std::io::{BufWriter, Write};
+
+    let mut gzip = flate2::write::GzEncoder::new(writer, flate2::Compression::fast());
+    // Write the member header up front to detect an unwritable sink before rendering.
+    let _ = gzip.write(&[])?;
+    let result = {
+        let mut buffered = BufWriter::with_capacity(64 * 1024, &mut gzip);
+        let result = write(&mut buffered)?;
+        buffered.flush()?;
+        result
+    };
+    gzip.finish()?.flush()?;
+    Ok(result)
+}
+
 pub fn write_crawl_analysis_json(result: &mut Value, writer: impl std::io::Write) -> Result<()> {
     prepare_report(result, true);
     serde_json::to_writer_pretty(writer, result)?;
     Ok(())
 }
 
-fn prepare_report(report: &mut Value, omit_run: bool) -> &Value {
+fn prepare_report(report: &mut Value, omit_run: bool) -> &mut Value {
     let wrapped = report["result"]["categoryResults"].is_array();
     let audit = if wrapped {
         &mut report["result"]
@@ -1731,19 +1553,23 @@ fn prepare_report(report: &mut Value, omit_run: bool) -> &Value {
     };
     summary::prepare(audit);
     if omit_run {
-        let version = scoring_version(audit);
-        let selected = scoring_rules_selected(audit);
-        if let Some(audit) = audit.as_object_mut() {
-            audit.remove("run");
-            if let Some(version) = version {
-                audit.insert("scoringVersion".into(), serde_json::json!(version));
-            }
-            if let Some(selected) = selected {
-                audit.insert("scoringRulesSelected".into(), serde_json::json!(selected));
-            }
-        }
+        omit_analysis_run(audit);
     }
     audit
+}
+
+pub fn omit_analysis_run(audit: &mut Value) {
+    let version = scoring_version(audit);
+    let selected = scoring_rules_selected(audit);
+    if let Some(audit) = audit.as_object_mut() {
+        audit.remove("run");
+        if let Some(version) = version {
+            audit.insert("scoringVersion".into(), serde_json::json!(version));
+        }
+        if let Some(selected) = selected {
+            audit.insert("scoringRulesSelected".into(), serde_json::json!(selected));
+        }
+    }
 }
 
 pub fn render_owned(mut report: Value, format: &str, omit_run: bool) -> Result<String> {
@@ -1760,7 +1586,11 @@ pub fn render_owned(mut report: Value, format: &str, omit_run: bool) -> Result<S
     }
     match format {
         "console" | "terminal" | "table" => Ok(console_report(result)),
-        "html" => Ok(html_report(result)),
+        "html" => {
+            let mut output = Vec::new();
+            html::write(result, &mut output)?;
+            Ok(String::from_utf8(output)?)
+        }
         "markdown" | "md" => Ok(markdown_report(result)),
         "llm" => Ok(llm_report(result)),
         _ => bail!("Unsupported report format: {format}"),
@@ -1774,6 +1604,23 @@ mod tests {
     fn fixture() -> Value {
         json!({"schemaVersion":"1.0","url":"https://example.com/","overallScore":55,"timestamp":"2026-05-08T00:00:00.000Z","crawledPages":1,"categoryResults":[{"categoryId":"core","score":55,"passCount":1,"warnCount":0,"failCount":1,"notMeasuredCount":1,"results":[{"ruleId":"core-title-present","ruleName":"Title Tag Present","status":"fail","score":0,"weight":25,"message":"Title contains <script>alert('x')</script>\u{1b}]0;bad\u{7}","details":{"pageUrl":"https://example.com/","value":"<img src=x onerror=alert(1)>"}},{"ruleId":"core-h1-present","status":"pass","score":100,"weight":20,"message":"OK"},{"ruleId":"core-title-unique","status":"not-measured","score":50,"weight":0,"message":"Crawl required"}]}]})
     }
+    #[test]
+    fn stored_finding_projection_checks_archive_shape() {
+        let archive = br#"{"categoryResults":[{"results":[{"ruleId":"core-title-present","status":"fail"}],"categoryId":"core"}]}"#;
+        assert_eq!(
+            read_findings_json(archive.as_slice()).unwrap(),
+            findings_json(&serde_json::from_slice(archive).unwrap())
+        );
+        for invalid in [
+            br#"{"categoryResults":[],"extras":{"bad":"\ud800"}}"#.as_slice(),
+            br#"{"categoryResults":[{"categoryId":"core","extras":{"bad":"\ud800"}}]}"#.as_slice(),
+            br#"{"categoryResults":[{"categoryId":"core","results":[],"results":[]}]}"#.as_slice(),
+            br#"{"categoryResults":[{"categoryId":"core"},{"categoryId":"core"}]}"#.as_slice(),
+        ] {
+            assert!(read_findings_json(invalid).is_err());
+        }
+    }
+
     #[test]
     fn evidence_only_reports_keep_observations_and_absent_scores() {
         let version = crate::engine::SCORING_VERSION;
@@ -1848,7 +1695,7 @@ mod tests {
 
     #[test]
     fn historical_focus_scores_and_weights_remain_recorded() {
-        let version = crate::engine::PRIOR_SCORING_VERSION;
+        let version = 8;
         let result = json!({
             "url":"https://example.com/","timestamp":"2026-05-08T00:00:00.000Z","overallScore":0,"crawledPages":1,
             "run":{"scoringVersion":version},
@@ -1865,8 +1712,13 @@ mod tests {
         let value: Value = serde_json::from_str(&render(&result, "json").unwrap()).unwrap();
         assert_eq!(value["categoryResults"][1]["score"], 34);
         assert_eq!(value["reportSummary"]["focusAreas"][1]["score"], 34);
+        assert!(value["reportSummary"]["fixQueue"][0]["estimatedPoints"].is_null());
+        let mut recorded = result.clone();
+        recorded["reportSummary"] = value["reportSummary"].clone();
+        recorded["reportSummary"]["fixQueue"][0]["estimatedPoints"] = json!(84.62);
+        let archived: Value = serde_json::from_str(&render(&recorded, "json").unwrap()).unwrap();
         assert_eq!(
-            value["reportSummary"]["fixQueue"][0]["estimatedPoints"],
+            archived["reportSummary"]["fixQueue"][0]["estimatedPoints"],
             84.62
         );
         let markdown = render(&result, "markdown").unwrap();
@@ -2020,7 +1872,72 @@ pub fn findings_json(result: &Value) -> Vec<Value> {
         .get("result")
         .filter(|r| r.get("categoryResults").is_some())
         .unwrap_or(result);
-    findings(result,false).into_iter().map(|f|serde_json::json!({"ruleId":f.id(),"ruleName":s(&f.rule,"ruleName"),"categoryId":f.category,"categoryName":category_name(&f.category),"status":f.status,"message":f.message(),"pageCount":f.page_count,"pages":f.pages,"measuredPages":f.measured_pages,"priority":f.priority,"advisory":f.rule.get("advisory").and_then(Value::as_bool).unwrap_or(false),"details":f.rule.get("details")})).collect()
+    findings(result, false)
+        .into_iter()
+        .map(finding_json)
+        .collect()
+}
+
+pub(crate) fn spooled_findings_json(
+    report: &crate::engine::SpooledAudit,
+    visit: impl FnMut(&Value) -> Result<()>,
+) -> Result<Vec<Value>> {
+    Ok(spooled_findings(report, visit)?
+        .into_iter()
+        .map(finding_json)
+        .collect())
+}
+
+pub(crate) fn read_findings_json(reader: impl std::io::Read) -> Result<Vec<Value>> {
+    let mut groups = FindingGroups::default();
+    let mut current = None;
+    let mut first_group = 0;
+    let mut category_key = String::new();
+    let header = agent::read_finding_rows(reader, &mut |index, row| {
+        if current != Some(index) {
+            groups.finish_category(first_group);
+            first_group = groups.groups.len();
+            current = Some(index);
+            category_key = index.to_string();
+        }
+        groups.record(&category_key, row, false);
+        Ok(())
+    })?;
+    groups.finish_category(first_group);
+    // Historical duplicate or delimited category IDs can merge groups across categories.
+    // Let the compatibility path use the complete report for those inputs.
+    let mut seen = HashSet::new();
+    let categories = array(&header, "categoryResults");
+    for category in categories {
+        let id = s(category, "categoryId");
+        if id.contains(':') || !seen.insert(id) {
+            bail!("Audit categories require legacy findings grouping");
+        }
+    }
+    for group in &mut groups.groups {
+        let index = group.category.parse::<usize>()?;
+        group.category = s(&categories[index], "categoryId").to_owned();
+    }
+    Ok(groups
+        .finish(&header)
+        .into_iter()
+        .map(finding_json)
+        .collect())
+}
+
+fn finding_json(mut finding: Finding) -> Value {
+    let details = finding.rule["details"].take();
+    let mut result = serde_json::json!({
+        "ruleId":finding.id(),"ruleName":s(&finding.rule,"ruleName"),
+        "categoryId":finding.category,"categoryName":category_name(&finding.category),
+        "status":finding.status,"message":finding.message(),"pageCount":finding.page_count,
+        "pages":finding.pages,"measuredPages":finding.measured_pages,"priority":finding.priority,
+        "advisory":finding.rule["advisory"].as_bool().unwrap_or(false),"details":details
+    });
+    if let Some(role) = finding.rule["scoringRole"].as_str() {
+        result["scoringRole"] = serde_json::json!(role);
+    }
+    result
 }
 
 pub(crate) fn rule_pages_json(
@@ -2031,21 +1948,93 @@ pub(crate) fn rule_pages_json(
     offset: usize,
     limit: usize,
 ) -> Value {
-    let mut total = 0;
-    let mut pages = Vec::new();
-    for row in array(result, "categoryResults")
+    let rows = array(result, "categoryResults")
         .iter()
         .flat_map(|category| array(category, "results"))
-        .filter(|row| row["ruleId"] == rule_id)
-        .filter(|row| url.is_none_or(|url| row["details"]["pageUrl"] == url))
-        .filter(|row| rule_page_matches_status(row, status))
-    {
+        .map(Ok);
+    collect_rule_pages(rows, rule_id, status, url, offset, limit)
+        .expect("in-memory rule rows are infallible")
+}
+
+pub(crate) fn spooled_rule_pages_json(
+    report: &crate::engine::SpooledAudit,
+    rule_id: &str,
+    status: Option<&str>,
+    url: Option<&str>,
+    offset: usize,
+    limit: usize,
+) -> Result<Value> {
+    let rows = spooled_rule_rows(report, rule_id)?;
+    collect_rule_pages(
+        rows.into_iter().flatten(),
+        rule_id,
+        status,
+        url,
+        offset,
+        limit,
+    )
+}
+
+pub(crate) fn dashboard_spooled_rule_pages_json(
+    report: &crate::engine::SpooledAudit,
+    rule_id: &str,
+    status: Option<&str>,
+    url: Option<&str>,
+    offset: usize,
+    limit: usize,
+) -> Result<Value> {
+    let mut rows = spooled_rule_rows(report, rule_id)?;
+    // The dashboard historically read a serialized report using serde_json's default parser.
+    let rows = std::iter::from_fn(|| {
+        rows.as_mut()?
+            .raw_row()
+            .transpose()
+            .map(|line| Ok(serde_json::from_slice::<Value>(line?)?))
+    });
+    collect_rule_pages(rows, rule_id, status, url, offset, limit)
+}
+
+fn spooled_rule_rows(
+    report: &crate::engine::SpooledAudit,
+    rule_id: &str,
+) -> Result<Option<crate::engine::SpooledRows>> {
+    crate::engine::rule_definitions()
+        .iter()
+        .find(|rule| rule.id == rule_id)
+        .and_then(|rule| {
+            array(&report.header, "categoryResults")
+                .iter()
+                .position(|category| category["categoryId"] == rule.category)
+        })
+        .map(|index| report.rows(index))
+        .transpose()
+}
+
+fn collect_rule_pages<T: std::borrow::Borrow<Value>>(
+    rows: impl Iterator<Item = Result<T>>,
+    rule_id: &str,
+    status: Option<&str>,
+    url: Option<&str>,
+    offset: usize,
+    limit: usize,
+) -> Result<Value> {
+    let mut total = 0;
+    let mut pages = Vec::new();
+    for row in rows {
+        let row = row?;
+        let row = row.borrow();
+        if row["ruleId"] != rule_id
+            || url.is_some_and(|url| row["details"]["pageUrl"] != url)
+            || !rule_page_matches_status(row, status)
+        {
+            continue;
+        }
         if total >= offset && pages.len() < limit {
             pages.push(rule_page_row(row));
         }
         total += 1;
     }
-    serde_json::json!({"total":total,"pages":pages})
+    Ok(serde_json::json!({"total":total,"pages":pages}))
 }
 
 fn rule_page_matches_status(row: &Value, status: Option<&str>) -> bool {
@@ -2064,7 +2053,11 @@ fn rule_page_row(row: &Value) -> Value {
         "message":row["message"],"details":row["details"],"advisory":row["advisory"] == true,
         "notMeasured":row["status"] == "not-measured"
     });
-    if matches!(s(row, "ruleId").split_once('-'), Some(("eeat" | "geo", _)))
+    if let Some(role) = row["scoringRole"].as_str() {
+        page["scoringRole"] = serde_json::json!(role);
+    }
+    if (row["scoringRole"].is_string()
+        || matches!(s(row, "ruleId").split_once('-'), Some(("eeat" | "geo", _))))
         && row["reason"].is_string()
     {
         page["reason"] = row["reason"].clone();
@@ -2083,6 +2076,35 @@ pub fn render_llm_limited(result: &Value, max_findings: usize) -> Result<String>
     let mut presentation = result.clone();
     summary::prepare(&mut presentation);
     Ok(llm_report_with_limit(&presentation, max_findings))
+}
+
+pub(crate) fn render_spooled_llm_limited(
+    report: &crate::engine::SpooledAudit,
+    max_findings: usize,
+) -> Result<String> {
+    let mut passed = Vec::<String>::new();
+    let mut ignored = Vec::<String>::new();
+    let findings = spooled_findings(report, |row| {
+        let id = s(row, "ruleId");
+        let status = status(row);
+        if status == "pass" && !passed.iter().any(|seen| seen == id) {
+            passed.push(id.to_owned());
+        } else if matches!(status, "fail" | "warn")
+            && override_factor(row) == 0.
+            && !ignored.iter().any(|seen| seen == id)
+        {
+            ignored.push(id.to_owned());
+        }
+        Ok(())
+    })?;
+    Ok(llm_report_from(
+        &report.header,
+        &report.report_summary,
+        max_findings,
+        &findings,
+        &passed,
+        &ignored,
+    ))
 }
 /// Source live objects retain explicit undefined keys which serialized JSON omits.
 pub fn render_live(result: &Value, format: &str) -> Result<String> {
@@ -2554,17 +2576,6 @@ fn llm_extras(result: &Value, nonce: &str) -> String {
             out += &format!("<{tag}>{}</{tag}>", wrap_untrusted(&list, nonce));
         }
         out += "</link-score>";
-    }
-    let ignored = ignored_findings(result);
-    if !ignored.is_empty() {
-        out += &format!(
-            "<ignored-by-config>{}</ignored-by-config>",
-            xml(&ignored
-                .into_iter()
-                .map(|v| v.0)
-                .collect::<Vec<_>>()
-                .join(", "))
-        );
     }
     out
 }

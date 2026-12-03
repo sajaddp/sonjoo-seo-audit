@@ -3,6 +3,7 @@
 use super::{measurement, text, InventoryQuery};
 use crate::{
     context::validate_url,
+    engine::SpooledAudit,
     rules::group3::is_broken_internal_status,
     url_filter::{UrlFilter, UrlFilterOptions},
 };
@@ -13,6 +14,8 @@ use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt;
 use std::io::Read;
+use std::ops::Range;
+use std::sync::OnceLock;
 
 const DEFAULT_NODES: usize = 36;
 const MAX_NODES: usize = 80;
@@ -192,6 +195,22 @@ struct RecordedRule {
     affected_pages: Option<IgnoredAny>,
 }
 
+impl RecordedRule {
+    fn into_broken_details(self) -> Option<BrokenDetails> {
+        if self.rule_id.as_deref() == Some("links-broken-internal")
+            && self.status.as_deref() == Some("fail")
+            && self.advisory != Some(true)
+            && self.sample_pages.is_none()
+            && self.measured_pages.is_none()
+            && self.affected_pages.is_none()
+        {
+            self.details
+        } else {
+            None
+        }
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct BrokenDetails {
@@ -264,15 +283,7 @@ impl<'de> Deserialize<'de> for BrokenFindings {
                     fn visit_seq<S: SeqAccess<'de>>(self, mut rows: S) -> Result<Rules, S::Error> {
                         let mut findings = BrokenFindings::default();
                         while let Some(row) = rows.next_element::<RecordedRule>()? {
-                            if row.rule_id.as_deref() == Some("links-broken-internal")
-                                && row.status.as_deref() == Some("fail")
-                                && row.advisory != Some(true)
-                                && row.sample_pages.is_none()
-                                && row.measured_pages.is_none()
-                                && row.affected_pages.is_none()
-                            {
-                                findings.0.extend(row.details);
-                            }
+                            findings.0.extend(row.into_broken_details());
                         }
                         Ok(Rules(findings))
                     }
@@ -481,13 +492,133 @@ impl Totals {
     }
 }
 
+// Outgoing adjacency is already sorted in the edge array. Incoming
+// adjacency uses one stable permutation of those same edges.
+struct Adjacency {
+    outgoing: Vec<usize>,
+    incoming: Vec<usize>,
+    incoming_edges: Vec<usize>,
+}
+
+impl Adjacency {
+    fn new(nodes: usize, edges: &[Edge]) -> Self {
+        let mut outgoing = vec![0; nodes + 1];
+        let mut incoming = vec![0; nodes + 1];
+        for edge in edges {
+            outgoing[edge.source + 1] += 1;
+            incoming[edge.target + 1] += 1;
+        }
+        for node in 1..=nodes {
+            outgoing[node] += outgoing[node - 1];
+            incoming[node] += incoming[node - 1];
+        }
+        let mut incoming_edges = vec![0; edges.len()];
+        // Fill backward to keep the original (source, target) edge order
+        // inside each target. The end offsets double as insertion cursors.
+        for (index, edge) in edges.iter().enumerate().rev() {
+            incoming[edge.target + 1] -= 1;
+            incoming_edges[incoming[edge.target + 1]] = index;
+        }
+        incoming.copy_within(1.., 0);
+        incoming[nodes] = edges.len();
+        Self {
+            outgoing,
+            incoming,
+            incoming_edges,
+        }
+    }
+
+    fn outward(&self, node: usize) -> Range<usize> {
+        self.outgoing[node]..self.outgoing[node + 1]
+    }
+
+    fn inward(&self, node: usize) -> &[usize] {
+        &self.incoming_edges[self.incoming[node]..self.incoming[node + 1]]
+    }
+}
+
+struct Summary {
+    totals: Totals,
+    groups: BTreeMap<String, Totals>,
+    leading_groups: Vec<String>,
+    depths: Vec<Value>,
+    depth_count: usize,
+}
+
+impl Summary {
+    fn new(nodes: &[Node]) -> Self {
+        let mut totals = Totals::default();
+        let mut by_group = BTreeMap::<&str, Totals>::new();
+        let mut by_depth = BTreeMap::<u64, usize>::new();
+        let mut unknown_depth = 0;
+        for node in nodes {
+            totals.record(node);
+            by_group.entry(&node.group).or_default().record(node);
+            if let Some(depth) = node.depth() {
+                *by_depth.entry(depth).or_default() += 1;
+            } else {
+                unknown_depth += 1;
+            }
+        }
+        let mut ranked = by_group.iter().collect::<Vec<_>>();
+        let rank = |(left, a): &(&&str, &Totals), (right, b): &(&&str, &Totals)| {
+            b.urls.cmp(&a.urls).then_with(|| left.cmp(right))
+        };
+        if ranked.len() > MAX_GROUPS {
+            ranked.select_nth_unstable_by(MAX_GROUPS, rank);
+            ranked.truncate(MAX_GROUPS);
+        }
+        ranked.sort_unstable_by(rank);
+        let leading_groups = ranked
+            .into_iter()
+            .map(|(key, _)| (*key).to_owned())
+            .collect();
+        let groups = by_group
+            .into_iter()
+            .map(|(group, totals)| (group.to_owned(), totals))
+            .collect();
+        let depth_count = by_depth.len() + usize::from(unknown_depth > 0);
+        let known_budget = MAX_GROUPS - usize::from(unknown_depth > 0);
+        let mut depths: Vec<_> = by_depth
+            .into_iter()
+            .take(known_budget)
+            .map(|(depth, count)| json!({"depth":depth,"count":count}))
+            .collect();
+        if unknown_depth > 0 {
+            depths.push(json!({"depth":null,"count":unknown_depth}));
+        }
+        Self {
+            totals,
+            groups,
+            leading_groups,
+            depths,
+            depth_count,
+        }
+    }
+
+    fn groups(&self, selected: Option<&str>) -> Vec<Value> {
+        let leading = selected.and_then(|key| self.groups.get_key_value(key));
+        leading
+            .map(|(key, _)| key)
+            .into_iter()
+            .chain(self.leading_groups.iter().filter(|key| Some(key.as_str()) != selected))
+            .take(MAX_GROUPS)
+            .map(|key| {
+                let totals = &self.groups[key];
+                json!({"key":key,"label":key,"count":totals.urls,"brokenTargets":totals.broken_targets,
+                    "orphanCandidates":totals.orphan_candidates,"unmeasured":totals.unmeasured})
+            })
+            .collect()
+    }
+}
+
 pub(crate) struct Architecture {
     scope: Scope,
     coverage: Value,
     nodes: Vec<Node>,
     edges: Vec<Edge>,
-    incoming: Vec<Vec<usize>>,
-    outgoing: Vec<Vec<usize>>,
+    adjacency: Adjacency,
+    summary: OnceLock<Summary>,
     ordered: Vec<usize>,
     scores_recorded: bool,
     crawl_filters: Option<UrlFilterOptions>,
@@ -510,6 +641,44 @@ impl Architecture {
 
     pub(crate) fn from_value(input: &Value) -> Result<Option<Self>> {
         Ok(Self::from_archive(Archive::deserialize(input)?))
+    }
+
+    pub(crate) fn from_spooled(report: &SpooledAudit) -> Result<Option<Self>> {
+        let mut archive = Archive::<IgnoredAny>::deserialize(&report.header)?;
+        if let Some(scores) = archive
+            .extras
+            .as_mut()
+            .and_then(|extras| extras.link_scores.as_mut())
+        {
+            // Link scores keep the same float decoding as the archived graph view.
+            let mut decimal = Vec::with_capacity(32);
+            for score in scores.values_mut() {
+                decimal.clear();
+                serde_json::to_writer(&mut decimal, score)?;
+                *score = serde_json::from_slice(&decimal)?;
+            }
+        }
+        let Some(mut graph) = Self::build(archive) else {
+            return Ok(None);
+        };
+        if report.header["coverage"]["detail"] != "aggregated" {
+            for (index, category) in super::rows(&report.header["categoryResults"])
+                .iter()
+                .enumerate()
+            {
+                if category["categoryId"] != "links" {
+                    continue;
+                }
+                let mut rows = report.rows(index)?;
+                while let Some(row) = rows.raw_row()? {
+                    let row: RecordedRule = serde_json::from_slice(row)?;
+                    if let Some(details) = row.into_broken_details() {
+                        graph.record_link_checks(details);
+                    }
+                }
+            }
+        }
+        Ok(Some(graph))
     }
 
     pub(crate) fn apply_archived_metadata(
@@ -546,6 +715,7 @@ impl Architecture {
     }
 
     fn apply_scores(&mut self, scores: Scores) {
+        self.summary.take();
         let ranking = scores
             .link_score_summary
             .as_ref()
@@ -603,6 +773,7 @@ impl Architecture {
     }
 
     fn record_link_checks(&mut self, details: BrokenDetails) {
+        self.summary.take();
         let Some(source) = details
             .page_url
             .as_deref()
@@ -622,10 +793,11 @@ impl Architecture {
             };
             let find = |url: &str| {
                 let target = node_id(&self.nodes, url)?;
-                let position = self.outgoing[source]
-                    .binary_search_by_key(&target, |&edge| self.edges[edge].target)
+                let outgoing = self.adjacency.outward(source);
+                let position = self.edges[outgoing.clone()]
+                    .binary_search_by_key(&target, |edge| edge.target)
                     .ok()?;
-                Some((target, self.outgoing[source][position]))
+                Some((target, outgoing.start + position))
             };
             // Link checks retain the anchor href. The inventory can use a
             // tracking-free or otherwise normalized identity for that anchor.
@@ -688,11 +860,8 @@ impl Architecture {
                 .collect();
             edges.sort_unstable_by_key(|edge| (edge.source, edge.target));
         }
-        let mut incoming = vec![Vec::new(); nodes.len()];
-        let mut outgoing = vec![Vec::new(); nodes.len()];
-        for (index, edge) in edges.iter().enumerate() {
-            incoming[edge.target].push(index);
-            outgoing[edge.source].push(index);
+        let adjacency = Adjacency::new(nodes.len(), &edges);
+        for edge in &edges {
             if nodes[edge.target].bad_http {
                 nodes[edge.target].broken_inlinks += 1;
                 nodes[edge.source].broken_outlinks += 1;
@@ -754,8 +923,8 @@ impl Architecture {
                 "eligible":discovery.eligible,"unmeasured":discovery.unmeasured,"graphAvailable":graph_available,"limited":limited}),
             nodes,
             edges,
-            incoming,
-            outgoing,
+            adjacency,
+            summary: OnceLock::new(),
             ordered,
             scores_recorded: false,
             crawl_filters: archive.run.and_then(|run| run.crawl_filters),
@@ -772,43 +941,8 @@ impl Architecture {
             Some(url) => Some(node_id(&self.nodes, url)?),
             None => None,
         };
-        let mut totals = Totals::default();
-        let mut groups = BTreeMap::<&str, Totals>::new();
-        let mut depths = BTreeMap::<u64, usize>::new();
-        let mut unknown_depth = 0;
-        for node in &self.nodes {
-            totals.record(node);
-            groups.entry(&node.group).or_default().record(node);
-            if let Some(depth) = node.depth() {
-                *depths.entry(depth).or_default() += 1;
-            } else {
-                unknown_depth += 1;
-            }
-        }
-        let group_count = groups.len();
-        let mut groups: Vec<_> = groups.into_iter().collect();
-        groups.sort_unstable_by_key(|(key, totals)| {
-            (
-                Some(*key) != query.group,
-                std::cmp::Reverse(totals.urls),
-                *key,
-            )
-        });
-        let groups: Vec<_> = groups.into_iter().take(MAX_GROUPS).map(|(key, totals)| {
-            json!({"key":key,"label":key,"count":totals.urls,"brokenTargets":totals.broken_targets,
-                "orphanCandidates":totals.orphan_candidates,"unmeasured":totals.unmeasured})
-        }).collect();
-
-        let depth_count = depths.len() + usize::from(unknown_depth > 0);
-        let known_budget = MAX_GROUPS - usize::from(unknown_depth > 0);
-        let mut depths: Vec<_> = depths
-            .into_iter()
-            .take(known_budget)
-            .map(|(depth, count)| json!({"depth":depth,"count":count}))
-            .collect();
-        if unknown_depth > 0 {
-            depths.push(json!({"depth":null,"count":unknown_depth}));
-        }
+        let summary = self.summary.get_or_init(|| Summary::new(&self.nodes));
+        let groups = summary.groups(query.group);
 
         let mut visible = Vec::with_capacity(query.limit);
         let mut included = HashSet::with_capacity(query.limit);
@@ -821,24 +955,40 @@ impl Architecture {
             include(id);
             // Balance incoming and outgoing neighbors. Filter matches remain
             // separate from the neighborhood around the selected URL.
-            for index in 0..query.limit {
-                if let Some(&edge) = self.outgoing[id].get(index) {
-                    include(self.edges[edge].target);
+            let outgoing = self.adjacency.outward(id);
+            let incoming = self.adjacency.inward(id);
+            for index in 0..query.limit.min(outgoing.len().max(incoming.len())) {
+                if let Some(edge) = self.edges[outgoing.clone()].get(index) {
+                    include(edge.target);
                 }
-                if let Some(&edge) = self.incoming[id].get(index) {
+                if let Some(&edge) = incoming.get(index) {
                     include(self.edges[edge].source);
                 }
             }
         }
-        let mut matches = 0;
-        for &id in &self.ordered {
-            if query.matches(&self.nodes[id]) {
-                if focus.is_none() && matches >= query.offset {
+        let matches = if query.issue.is_none()
+            && query.group.is_none()
+            && query.depth.is_none()
+            && !query.inventory.has_filters()
+        {
+            if focus.is_none() {
+                for &id in self.ordered.iter().skip(query.offset).take(query.limit) {
                     include(id);
                 }
-                matches += 1;
             }
-        }
+            self.nodes.len()
+        } else {
+            let mut matches = 0;
+            for &id in &self.ordered {
+                if query.matches(&self.nodes[id]) {
+                    if focus.is_none() && matches >= query.offset {
+                        include(id);
+                    }
+                    matches += 1;
+                }
+            }
+            matches
+        };
 
         let mut edges = Vec::new();
         let mut visible_total = 0;
@@ -851,8 +1001,7 @@ impl Architecture {
                 continue;
             }
             for &id in &visible {
-                for &edge in &self.outgoing[id] {
-                    let edge = self.edges[edge];
+                for edge in &self.edges[self.adjacency.outward(id)] {
                     let touches_focus = focus == Some(edge.source) || focus == Some(edge.target);
                     if touches_focus != focused_only || !included.contains(&edge.target) {
                         continue;
@@ -869,16 +1018,16 @@ impl Architecture {
                 }
             }
         }
-        let focused = focus.map(|id| json!({"url":self.nodes[id].url(),"incoming":self.incoming[id].len(),
-            "outgoing":self.outgoing[id].len(),"shownIncoming":shown_incoming,"shownOutgoing":shown_outgoing}));
+        let focused = focus.map(|id| json!({"url":self.nodes[id].url(),"incoming":self.adjacency.inward(id).len(),
+            "outgoing":self.adjacency.outward(id).len(),"shownIncoming":shown_incoming,"shownOutgoing":shown_outgoing}));
         let edge_count = edges.len();
         let nodes: Vec<_> = visible
             .into_iter()
             .map(|id| self.nodes[id].view())
             .collect();
         Some(json!({
-            "scope":self.scope,"coverage":self.coverage,"summary":totals,"matches":matches,"groups":groups,
-            "groupCount":group_count,"depths":depths,"depthCount":depth_count,"nodes":nodes,"edges":edges,"focused":focused,
+            "scope":self.scope,"coverage":self.coverage,"summary":summary.totals,"matches":matches,"groups":groups,
+            "groupCount":summary.groups.len(),"depths":summary.depths,"depthCount":summary.depth_count,"nodes":nodes,"edges":edges,"focused":focused,
             "links":{"visible":edge_count,"total":visible_total,"recordedTotal":self.edges.len(),"truncated":edge_count < visible_total},
         }))
     }
@@ -1165,5 +1314,35 @@ mod tests {
         assert_eq!(view["links"]["truncated"], true);
         assert_eq!(view["focused"]["shownIncoming"], DEFAULT_NODES - 1);
         assert_eq!(view["focused"]["shownOutgoing"], DEFAULT_NODES - 1);
+    }
+}
+
+#[cfg(test)]
+mod adjacency_tests {
+    use super::*;
+
+    #[test]
+    fn compressed_adjacency_preserves_source_and_target_edge_order() {
+        let edges =
+            [(0, 0), (0, 2), (0, 4), (2, 0), (2, 2), (4, 2), (4, 4)].map(|(source, target)| Edge {
+                source,
+                target,
+                counts: Default::default(),
+                broken_link_status: None,
+            });
+        let adjacency = Adjacency::new(6, &edges);
+        for id in 0..6 {
+            let matching = |incoming| {
+                edges
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(index, edge)| {
+                        (if incoming { edge.target } else { edge.source } == id).then_some(index)
+                    })
+                    .collect::<Vec<_>>()
+            };
+            assert_eq!(adjacency.outward(id).collect::<Vec<_>>(), matching(false));
+            assert_eq!(adjacency.inward(id), matching(true));
+        }
     }
 }

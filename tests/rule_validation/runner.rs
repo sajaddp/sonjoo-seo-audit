@@ -730,19 +730,37 @@ fn assert_case(scenario: &Scenario<'_>, output: &Output) -> Value {
             Status::Fail => Some(0),
             Status::NotMeasured => None,
         };
+        let role = actual["scoringRole"].as_str().unwrap_or_default();
         if matches!(scenario.category, "eeat" | "geo") {
             compare_at("result", &actual, "/weight", json!(0), &mut diagnostics);
             compare_at("result", &actual, "/score", Value::Null, &mut diagnostics);
-        } else if let Some(score) = score {
-            compare_at("result", &actual, "/score", json!(score), &mut diagnostics);
+            compare_at(
+                "result",
+                &actual,
+                "/scoringRole",
+                json!("advisory"),
+                &mut diagnostics,
+            );
+        } else if role == "measured" {
+            if let Some(score) = score {
+                compare_at("result", &actual, "/score", json!(score), &mut diagnostics);
+            } else {
+                diagnostics.push("a measured scoring result must have a verified status".into());
+            }
             if !actual["weight"].as_f64().is_some_and(|weight| weight > 0.) {
                 diagnostics.push(format!(
                     "measured result has invalid weight {}",
                     actual["weight"]
                 ));
             }
-        } else {
+        } else if matches!(
+            role,
+            "diagnostic" | "advisory" | "not-applicable" | "unmeasured" | "unknown-applicability"
+        ) {
             compare_at("result", &actual, "/weight", json!(0), &mut diagnostics);
+            compare_at("result", &actual, "/score", Value::Null, &mut diagnostics);
+        } else {
+            diagnostics.push(format!("missing or invalid scoring role {role:?}"));
         }
         for (pointer, value) in &expected.evidence {
             compare_at(
@@ -1031,7 +1049,7 @@ mod assertion_tests {
             category: "core",
         };
         let healthy_report = json!({"ruleId":"core-title-present", "status":"fail", "score":0,
-            "weight":7, "details":{"pageUrl":url}});
+            "weight":7, "scoringRole":"measured", "details":{"pageUrl":url}});
         let mut incorrect = healthy_report.clone();
         incorrect["status"] = json!("pass");
         let mut incorrect_score = healthy_report.clone();

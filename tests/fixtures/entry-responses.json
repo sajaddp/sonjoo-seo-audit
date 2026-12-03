@@ -7,7 +7,30 @@
       "advisoryResults": 0,
       "notMeasuredResults": 0,
       "unmeasuredReasons": {},
-      "inferred": false
+      "inferred": false,
+      "diagnosticResults": 0,
+      "notApplicableResults": 0,
+      "unknownApplicabilityResults": 0
+    },
+    "scoreReliability": {
+      "state": "measured",
+      "measuredPages": 1,
+      "blockedPages": 0,
+      "blockedBy": {
+        "noindex": 0,
+        "robots": 0,
+        "httpStatus": 0
+      },
+      "unmeasuredPages": 0,
+      "unknownApplicabilityPages": 0,
+      "notApplicablePages": 0,
+      "unresolvedConstructs": 0,
+      "lowerBound": 100.0,
+      "upperBound": 100.0
+    },
+    "scoringImpact": {},
+    "scoringCategoryWeights": {
+      "core": 1
     },
     "reportSummary": {
       "focusAreas": [
@@ -378,6 +401,10 @@
           "warnCount": 0,
           "failCount": 0,
           "notMeasuredCount": 0,
+          "scoreCoverage": {
+            "measuredWeight": 2,
+            "applicableWeight": 2
+          },
           "results": [
             {
               "ruleId": "core-title-present",
@@ -389,7 +416,8 @@
                 "title": "Entry response fixture",
                 "pageUrl": "http://fixture.test/missing-type-html"
               },
-              "weight": 25
+              "weight": 2,
+              "scoringRole": "measured"
             }
           ]
         }
@@ -422,7 +450,8 @@
         "mobile": false,
         "simulateInteraction": false,
         "categories": [],
-        "scoringVersion": 9,
+        "scoringVersion": 10,
+        "scoringRulesSelected": true,
         "enableRules": [
           "core-title-present"
         ],
@@ -496,6 +525,10 @@
           "warnCount": 0,
           "failCount": 0,
           "notMeasuredCount": 0,
+          "scoreCoverage": {
+            "measuredWeight": 2,
+            "applicableWeight": 2
+          },
           "results": [
             {
               "ruleId": "core-title-present",
@@ -507,7 +540,8 @@
                 "title": "Entry response fixture",
                 "pageUrl": "http://fixture.test/missing-type-nonascii-tag-boundary"
               },
-              "weight": 25
+              "weight": 2,
+              "scoringRole": "measured"
             }
           ]
         }
@@ -540,7 +574,8 @@
         "mobile": false,
         "simulateInteraction": false,
         "categories": [],
-        "scoringVersion": 9,
+        "scoringVersion": 10,
+        "scoringRulesSelected": true,
         "enableRules": [
           "core-title-present"
         ],
@@ -642,6 +677,10 @@
           "warnCount": 0,
           "failCount": 0,
           "notMeasuredCount": 0,
+          "scoreCoverage": {
+            "measuredWeight": 2,
+            "applicableWeight": 2
+          },
           "results": [
             {
               "ruleId": "core-title-present",
@@ -653,7 +692,8 @@
                 "title": "Entry response fixture",
                 "pageUrl": "http://fixture.test/missing-type-uppercase-html"
               },
-              "weight": 25
+              "weight": 2,
+              "scoringRole": "measured"
             }
           ]
         }
@@ -686,7 +726,8 @@
         "mobile": false,
         "simulateInteraction": false,
         "categories": [],
-        "scoringVersion": 9,
+        "scoringVersion": 10,
+        "scoringRulesSelected": true,
         "enableRules": [
           "core-title-present"
         ],
@@ -760,6 +801,10 @@
           "warnCount": 0,
           "failCount": 0,
           "notMeasuredCount": 0,
+          "scoreCoverage": {
+            "measuredWeight": 2,
+            "applicableWeight": 2
+          },
           "results": [
             {
               "ruleId": "core-title-present",
@@ -771,7 +816,8 @@
                 "title": "Entry response fixture",
                 "pageUrl": "http://fixture.test/recover-429-missing-retry-after"
               },
-              "weight": 25
+              "weight": 2,
+              "scoringRole": "measured"
             }
           ]
         }
@@ -804,7 +850,8 @@
         "mobile": false,
         "simulateInteraction": false,
         "categories": [],
-        "scoringVersion": 9,
+        "scoringVersion": 10,
+        "scoringRulesSelected": true,
         "enableRules": [
           "core-title-present"
         ],
@@ -878,6 +925,10 @@
           "warnCount": 0,
           "failCount": 0,
           "notMeasuredCount": 0,
+          "scoreCoverage": {
+            "measuredWeight": 2,
+            "applicableWeight": 2
+          },
           "results": [
             {
               "ruleId": "core-title-present",
@@ -889,7 +940,8 @@
                 "title": "Entry response fixture",
                 "pageUrl": "http://fixture.test/recover-429-zero-retry-after"
               },
-              "weight": 25
+              "weight": 2,
+              "scoringRole": "measured"
             }
           ]
         }
@@ -922,7 +974,8 @@
         "mobile": false,
         "simulateInteraction": false,
         "categories": [],
-        "scoringVersion": 9,
+        "scoringVersion": 10,
+        "scoringRulesSelected": true,
         "enableRules": [
           "core-title-present"
         ],
@@ -996,6 +1049,10 @@
           "warnCount": 0,
           "failCount": 0,
           "notMeasuredCount": 0,
+          "scoreCoverage": {
+            "measuredWeight": 2,
+            "applicableWeight": 2
+          },
           "results": [
             {
               "ruleId": "core-title-present",
@@ -1007,7 +1064,8 @@
                 "title": "Entry response fixture",
                 "pageUrl": "http://fixture.test/recover-503-missing-retry-after"
               },
-              "weight": 25
+              "weight": 2,
+              "scoringRole": "measured"
             }
           ]
         }
@@ -1040,7 +1098,8 @@
         "mobile": false,
         "simulateInteraction": false,
         "categories": [],
-        "scoringVersion": 9,
+        "scoringVersion": 10,
+        "scoringRulesSelected": true,
         "enableRules": [
           "core-title-present"
         ],
@@ -1114,6 +1173,10 @@
           "warnCount": 0,
           "failCount": 0,
           "notMeasuredCount": 0,
+          "scoreCoverage": {
+            "measuredWeight": 2,
+            "applicableWeight": 2
+          },
           "results": [
             {
               "ruleId": "core-title-present",
@@ -1125,7 +1188,8 @@
                 "title": "Entry response fixture",
                 "pageUrl": "http://fixture.test/recover-503-zero-retry-after"
               },
-              "weight": 25
+              "weight": 2,
+              "scoringRole": "measured"
             }
           ]
         }
@@ -1158,7 +1222,8 @@
         "mobile": false,
         "simulateInteraction": false,
         "categories": [],
-        "scoringVersion": 9,
+        "scoringVersion": 10,
+        "scoringRulesSelected": true,
         "enableRules": [
           "core-title-present"
         ],
@@ -1306,6 +1371,10 @@
           "warnCount": 0,
           "failCount": 0,
           "notMeasuredCount": 0,
+          "scoreCoverage": {
+            "measuredWeight": 2,
+            "applicableWeight": 2
+          },
           "results": [
             {
               "ruleId": "core-title-present",
@@ -1317,7 +1386,8 @@
                 "title": "Entry response fixture",
                 "pageUrl": "http://fixture.test/uppercase-html-type"
               },
-              "weight": 25
+              "weight": 2,
+              "scoringRole": "measured"
             }
           ]
         }
@@ -1350,7 +1420,8 @@
         "mobile": false,
         "simulateInteraction": false,
         "categories": [],
-        "scoringVersion": 9,
+        "scoringVersion": 10,
+        "scoringRulesSelected": true,
         "enableRules": [
           "core-title-present"
         ],

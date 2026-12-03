@@ -11,40 +11,10 @@ in its configuration file. The `sonjoo audit --max-pages` flag and
 dashboard HTTP API accept up to 1,000 records. List mode accepts up to
 1,000 seeds, and the engine accepts concurrency up to 20.
 
-## Latest benchmark results
+## Current measurements
 
-The 2026-11-28 benchmark measured commit
-`b94cda4a6cf772e1661faa9b05c9180e349758f3` on an Apple M4 using Rust 1.100.1
-and `--release --locked`. Each workload ran once. Disk usage is unavailable
-in the recorded results.
-
-### CLI audit
-
-The healthy fixture used version 1 and seed 719777 with all 398 default
-rules. Configured concurrency was 10 for 1,000 pages and 20 for 10,000,
-with per-host concurrency of 5, zero configured crawl delays, and
-external link checks disabled.
-
-| Workload | Wall time | Peak RSS |
-| --- | ---: | ---: |
-| 1,000 pages, SQLite and JSON | 16.03 s | 157 MiB |
-| 10,000 pages, SQLite and JSON | 237.77 s | 1.12 GiB |
-| 10,000 pages, JSON with `--no-save` | 209.63 s | 1.14 GiB |
-
-The saved audits passed SQLite and JSON round-trip checks. The
-`--no-save` run exported a complete 10,000-page report.
-
-### Saved audit reads
-
-Each request workload ran in a fresh process against the same saved
-1,000-page audit. Download timing includes the request, response body
-delivery, and checksum calculation.
-
-| Workload | Request time | Peak RSS |
-| --- | ---: | ---: |
-| MCP, one rule-page request | 0.6 ms | 10.6 MiB |
-| MCP, two concurrent rule-page requests | 0.7 ms | 10.9 MiB |
-| Dashboard JSON download | 892 ms | 881 MiB |
+The benchmark report records measured workloads, the environment, raw
+samples, and reproduction commands. [Current benchmark results](benchmark-results/current.md)
 
 ## Reproduce the workloads
 
@@ -134,7 +104,8 @@ the timed workload.
 - **Peak memory.** The runner uses the greater of the highest simultaneous
   process-group RSS sampled every 200 ms and the worker's `wait4` RSS
   high-water mark. The sampled group includes Chromium processes that
-  remain in it. The reported figure is a lower-bound observation.
+  remain in it. This estimate can miss brief peaks and count shared pages
+  more than once.
 - **Disk usage.** Peak disk is the highest observed sum of logical file
   sizes in the worker's isolated workspace, sampled during the run and
   checked at process exit. It includes generated outputs, including

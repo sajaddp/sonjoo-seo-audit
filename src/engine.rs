@@ -12,7 +12,6 @@ use std::{
         Arc, LazyLock,
     },
 };
-use unicode_segmentation::UnicodeSegmentation;
 
 pub(crate) fn readable_key(key: &str) -> String {
     key.split(['-', '_'])
@@ -25,10 +24,7 @@ pub(crate) fn readable_key(key: &str) -> String {
         .join(" ")
 }
 
-pub(crate) const ADVISORY_SCORING_VERSION: u64 = 7;
-pub(crate) const PRIOR_SCORING_VERSION: u64 = 8;
-pub(crate) const EVIDENCE_SCORING_VERSION: u64 = 9;
-pub(crate) const SCORING_VERSION: u64 = EVIDENCE_SCORING_VERSION;
+pub(crate) const SCORING_VERSION: u64 = 10;
 
 pub(crate) fn is_evidence_category(id: &str) -> bool {
     matches!(id, "eeat" | "geo")
@@ -66,12 +62,8 @@ pub(crate) fn rule_definitions() -> &'static [RuleDefinition] {
                 let mut columns = line.split('\t');
                 let id = columns.next().expect("check id");
                 let category = columns.next().expect("check category");
-                let weight = columns
-                    .next()
-                    .expect("check weight")
-                    .parse()
-                    .expect("numeric weight");
                 let flags = columns.next().expect("check flags");
+                let weight = scoring_policy::policy(id).map_or(0, |policy| policy.weight);
                 let key = id
                     .strip_prefix(category)
                     .and_then(|key| key.strip_prefix('-'))
@@ -136,11 +128,9 @@ fn category_definitions() -> &'static [CategoryDefinition] {
                 let mut columns = line.split('\t');
                 let id = columns.next().expect("category id");
                 let name = columns.next().expect("category name");
-                let weight = columns
-                    .next()
-                    .expect("category weight")
-                    .parse()
-                    .expect("numeric weight");
+                let weight = u64::from(rule_definitions().iter().any(|rule| {
+                    scoring_policy::policy(rule.id).is_some_and(|policy| policy.category == id)
+                }));
                 CategoryDefinition {
                     id,
                     name,
@@ -309,88 +299,9 @@ pub fn robots_allowed(content: &str, url: &url::Url, agent: &str) -> bool {
     crate::crawler::RobotsMatcher::new(content, agent).is_allowed(url.as_str())
 }
 
-#[derive(Clone, Default)]
-struct CategoryScore {
-    weighted_score: f64,
-    total_weight: f64,
-    passed: u64,
-    warned: u64,
-    failed: u64,
-    not_measured: u64,
-    advisory: u64,
-}
-
-impl CategoryScore {
-    fn calculate(results: &[Value]) -> Self {
-        let mut summary = Self::default();
-        for row in results {
-            summary.record(row);
-        }
-        summary
-    }
-
-    fn record(&mut self, row: &Value) {
-        let status = row["status"].as_str().unwrap_or("not-measured");
-        if status == "not-measured" {
-            self.not_measured += 1;
-            return;
-        }
-        if row["advisory"] == true {
-            self.advisory += 1;
-            return;
-        }
-        if row["weight"] == 0 {
-            self.not_measured += 1;
-            return;
-        }
-        let row_weight = row["weight"].as_f64().unwrap_or(1.);
-        self.weighted_score += match status {
-            "pass" => {
-                self.passed += 1;
-                100.
-            }
-            "warn" => {
-                self.warned += 1;
-                50.
-            }
-            _ => {
-                self.failed += 1;
-                0.
-            }
-        } * row_weight;
-        self.total_weight += row_weight;
-    }
-
-    fn score(&self) -> u64 {
-        if self.total_weight > 0. {
-            (self.weighted_score / self.total_weight).round() as u64
-        } else {
-            0
-        }
-    }
-
-    fn has_scored_results(&self) -> bool {
-        self.passed > 0 || self.warned > 0 || self.failed > 0
-    }
-
-    fn into_report(self, id: &str, results: Option<Vec<Value>>) -> Value {
-        let score = (!is_evidence_category(id)).then(|| self.score());
-        let mut report = json!({
-            "categoryId": id, "score": score, "passCount": self.passed,
-            "warnCount": self.warned, "failCount": self.failed, "notMeasuredCount": self.not_measured,
-        });
-        if let Some(results) = results {
-            report["results"] = Value::Array(results);
-        }
-        if self.advisory > 0 {
-            report["advisoryCount"] = json!(self.advisory);
-        }
-        report
-    }
-}
-
-pub fn category_result(id: &str, results: Vec<Value>) -> Value {
-    CategoryScore::calculate(&results).into_report(id, Some(results))
+#[cfg(test)]
+pub(crate) fn category_result(id: &str, results: Vec<Value>) -> Value {
+    scoring::fixture_category(id, results)
 }
 
 pub(crate) fn category_has_scored_results(category: &Value) -> bool {
@@ -451,6 +362,10 @@ fn run_rules(
                 );
             }
         }
+        if let Some(bodies) = &ctx.crawl_bodies {
+            bodies.check()?;
+        }
+        ctx.fetcher.check_body_staging()?;
         let mut rows = vec![];
         for rule in &selected_rules {
             let rule_id = rule.id;
@@ -496,12 +411,9 @@ fn run_rules(
             }
             rows.push(row);
         }
-        if cli_progress {
-            progress(
-                json!({"event":"category-complete","categoryId":id,"categoryName":category.name,"result":category_result(id,rows.clone())}),
-            );
-        } else if last_category_update
-            .is_none_or(|last| last.elapsed() >= std::time::Duration::from_secs(1))
+        if !cli_progress
+            && last_category_update
+                .is_none_or(|last| last.elapsed() >= std::time::Duration::from_secs(1))
         {
             *last_category_update = Some(std::time::Instant::now());
             progress(json!({"lastCheckedCategory":category.name}));
@@ -649,70 +561,18 @@ pub fn google_directives(c: &Context) -> Vec<String> {
     ));
     tokens
 }
-fn apply_caps(r: &mut Value, c: &Context, opts: &AuditOptions) {
-    let mut caps = vec![];
-    let mut waived = vec![];
-    let subject = if opts.crawl {
-        format!("the start page ({})", opts.url)
-    } else {
-        "this page".into()
-    };
-    let noindex = google_directives(c)
-        .iter()
-        .any(|t| t == "noindex" || t == "none");
-    if noindex {
-        caps.push(json!({"id":"noindex","ceiling":20,"reason":format!("A noindex directive (robots meta tag or X-Robots-Tag) keeps {subject} out of Google's index. {}",if opts.staging{"Remove it at launch."}else{"On a staging site that is expected: audit it with --staging."})}));
-    }
-    if !robots_allowed(c.robots_txt.as_deref().unwrap_or(""), &c.url, "googlebot") {
-        caps.push(json!({"id":"robots-disallowed","ceiling":20,"reason":format!("robots.txt blocks Googlebot from fetching {subject}, so search engines cannot read its content. {}",if opts.staging{"Remove the Disallow rule that matches it at launch."}else{"Remove or narrow the Disallow rule that matches it, or audit a staging site with --staging."})}));
-    }
-    if opts.staging {
-        waived = std::mem::take(&mut caps);
-    }
-    if !opts.crawl {
-        let rendered = c
-            .rendered_html
-            .as_ref()
-            .map(|html| Context::from_html(c.url.as_str(), html));
-        let page = rendered.as_ref().unwrap_or(c);
-        let words = page
-            .main_text_with_block_boundaries()
-            .unicode_words()
-            .count();
-        let title = page.document_title().is_some_and(|title| !title.is_empty());
-        let shell = c.rendered_html.is_none()
-            && ["#root", "#app", "#__next", "#__nuxt", "#__svelte"]
-                .iter()
-                .any(|s| {
-                    c.select(s).iter().any(|e| {
-                        e.text().collect::<String>().trim().len() < 50
-                            && e.child_elements().count() <= 2
-                    })
-                });
-        if !shell && words < 20 {
-            let noun = if words == 1 { "word" } else { "words" };
-            caps.push(if title{json!({"id":"thin-content","ceiling":49,"reason":format!("The page has {words} {noun} of main content: too little for a search engine to match to any query.")})}else{json!({"id":"empty-page","ceiling":30,"reason":format!("The page has no <title> and {words} {noun} of main content: nothing for a search engine to index.")})});
-        } else if !title {
-            caps.push(json!({"id":"no-title","ceiling":69,"reason":"The page has no <title>, which search engines use as the headline of its result; they will write one of their own."}));
-        }
-    }
-    if !waived.is_empty() {
-        r["waivedCaps"] = json!(waived);
-    }
-    let score = r["overallScore"].as_u64().unwrap_or(0);
-    caps.retain(|c| c["ceiling"].as_u64().unwrap_or(100) < score);
-    caps.sort_by_key(|c| c["ceiling"].as_u64().unwrap_or(100));
-    if !caps.is_empty() {
-        r["overallScore"] = caps[0]["ceiling"].clone();
-        r["scoreCap"] = json!({"uncappedScore":score,"caps":caps});
-    }
-}
+pub(crate) mod pipeline;
 mod runtime;
+mod scoring;
+mod scoring_policy;
 mod spooled;
+pub use pipeline::SpoolCollected;
 pub use runtime::{
-    analyze_contexts, analyze_contexts_configured, audit, audit_configured, audit_spooled,
-    collect_pages, collect_pages_configured, collect_pages_with_journal, Collected,
+    analyze_contexts, analyze_contexts_configured, analyze_spooled_contexts, audit,
+    audit_configured, audit_spooled, collect_journal_snapshot, collect_pages,
+    collect_pages_configured, collect_pages_with_journal, Collected, JournalCollection,
 };
+pub(crate) use spooled::parse_row as parse_preserved_row;
 pub use spooled::{SpooledAudit, SpooledRows};
 #[cfg(test)]
 mod tests {
@@ -733,9 +593,9 @@ mod tests {
                 let mut config = crate::config::default_config();
                 config["external_links"]["enabled"] = json!(false);
                 config["rules"]["enable"] = if advisory {
-                    json!(["content-word-count", "core-canonical-fragment"])
+                    json!(["core-title-present", "geo-semantic-html"])
                 } else {
-                    json!(["content-word-count"])
+                    json!(["core-title-present"])
                 };
                 let collected = Collected {
                     pages: vec![Context::from_html(&opts.url, &html)],
@@ -768,8 +628,8 @@ mod tests {
                     .cloned()
                     .unwrap()
             };
-            assert_eq!(category(&a, "content"), category(&b, "content"));
-            assert_eq!(category(&b, "core")["results"][0]["advisory"], true);
+            assert_eq!(category(&a, "core"), category(&b, "core"));
+            assert_eq!(category(&b, "geo")["results"][0]["advisory"], true);
             assert_eq!(b["ruleCoverage"]["selectedRules"], 2);
         }
     }
@@ -798,13 +658,10 @@ mod tests {
             .partition(|row| row["id"].as_str().is_some_and(is_evidence_category));
         assert_eq!(evidence.len(), 2);
         assert!(evidence.iter().all(|row| row["weight"] == 0));
-        assert_eq!(
-            scored
-                .iter()
-                .map(|row| row["weight"].as_u64().unwrap())
-                .sum::<u64>(),
-            95
-        );
+        assert!(scored
+            .iter()
+            .all(|row| matches!(row["weight"].as_u64(), Some(0 | 1))));
+        assert!(scored.iter().filter(|row| row["weight"] == 1).count() >= 7);
     }
     #[test]
     fn score_excludes_advisory_and_unmeasured() {
@@ -840,7 +697,7 @@ mod tests {
                 let mut config = crate::config::default_config();
                 config["external_links"]["enabled"] = json!(false);
                 config["rules"]["enable"] = json!([
-                    "content-word-count",
+                    "core-title-present",
                     "eeat-affiliate-disclosure",
                     "eeat-author-byline",
                     "eeat-trust-signals",
@@ -861,12 +718,12 @@ mod tests {
                 analyze_contexts_configured(&opts, &config, collected, Arc::default(), |_| {})
                     .unwrap()
             };
-            let scored = run(vec!["content".into()]);
-            let with_evidence = run(vec!["content".into(), "eeat".into(), "geo".into()]);
+            let scored = run(vec!["core".into()]);
+            let with_evidence = run(vec!["core".into(), "eeat".into(), "geo".into()]);
             assert!(scored["overallScore"].is_number());
             assert_eq!(with_evidence["overallScore"], scored["overallScore"]);
             let evidence = run(vec!["eeat".into(), "geo".into()]);
-            assert_eq!(evidence["run"]["scoringVersion"], 9);
+            assert_eq!(evidence["run"]["scoringVersion"], SCORING_VERSION);
             assert_eq!(evidence["overallScore"], Value::Null);
             assert_eq!(evidence["ruleCoverage"]["measuredResults"], 0);
             for category in evidence["categoryResults"].as_array().unwrap() {
@@ -905,48 +762,6 @@ mod tests {
             &u,
             "Googlebot"
         ));
-    }
-    #[test]
-    fn noindex_caps_ignore_other_bots_but_obey_googlebot_and_staging() {
-        let mut c=Context::from_html("https://example.com/","<title>Page</title><p>one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty</p>");
-        let mut opts = AuditOptions {
-            url: c.url.to_string(),
-            ..Default::default()
-        };
-        c.headers
-            .insert("x-robots-tag".into(), "bingbot: noindex".into());
-        let mut r = json!({"overallScore":95});
-        apply_caps(&mut r, &c, &opts);
-        assert_eq!(r["overallScore"], 95);
-        c.headers
-            .insert("x-robots-tag".into(), "googlebot: noindex".into());
-        let mut r = json!({"overallScore":95});
-        apply_caps(&mut r, &c, &opts);
-        assert_eq!(r["overallScore"], 20);
-        opts.staging = true;
-        let mut r = json!({"overallScore":95});
-        apply_caps(&mut r, &c, &opts);
-        assert_eq!(r["overallScore"], 95);
-        assert_eq!(r["waivedCaps"][0]["id"], "noindex");
-    }
-    #[test]
-    fn rendered_dom_governs_thin_content_caps() {
-        let mut c = Context::from_html(
-            "https://example.com",
-            "<title>Raw</title><div id='root'></div>",
-        );
-        c.rendered_html=Some("<title>Rendered</title><main>one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty</main>".into());
-        let mut r = json!({"overallScore":95});
-        apply_caps(
-            &mut r,
-            &c,
-            &AuditOptions {
-                url: c.url.to_string(),
-                measure_cwv: true,
-                ..Default::default()
-            },
-        );
-        assert_eq!(r["overallScore"], 95);
     }
     #[test]
     fn run_profile_preserves_staging_and_bounds_duration() {

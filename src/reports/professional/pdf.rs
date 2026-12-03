@@ -423,6 +423,9 @@ fn write_report(out: &mut impl Write, metadata: &Value) -> Result<()> {
             xml(s(&metadata["scoreCap"]["caps"][0], "reason"))
         )?;
     }
+    for line in summary::score_reliability_lines(metadata) {
+        write!(out, "<p class=\"note\">{}</p>", xml(&line))?;
+    }
     write!(out, "</section>")?;
     write_coverage(out, metadata)?;
     write!(out, "<section><h2>Prioritized findings</h2>")?;
@@ -473,7 +476,8 @@ fn write_report(out: &mut impl Write, metadata: &Value) -> Result<()> {
                 .as_str()
                 .unwrap_or_else(|| category_name(id));
             let counts = ["passCount", "failCount", "warnCount"].map(|key| category[key].as_u64());
-            let assessed = counts.iter().flatten().any(|&count| count > 0);
+            let assessed = counts.iter().flatten().any(|&count| count > 0)
+                || metadata["scoringVersion"] == crate::engine::SCORING_VERSION;
             let score = if crate::engine::is_evidence_category(id) {
                 super::super::category_score_label(metadata, category)
             } else {

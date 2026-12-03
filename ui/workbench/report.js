@@ -25,6 +25,12 @@ const link = (href, text, className) => el('a', { href, ...(className ? { class:
 const button = (text, action, className = 'button') =>
   el('button', { type: 'button', class: className, onClick: action }, text);
 const ruleStatus = (row) => row.advisory && row.status !== 'not-measured' ? 'advisory' : row.status;
+const scoringRoleLabels = {
+  diagnostic: 'Diagnostic only',
+  'not-applicable': 'Outside scoring scope',
+  unmeasured: 'Missing score evidence',
+  'unknown-applicability': 'Unknown scoring applicability',
+};
 const findingHash = (id) => '#finding-' + encodeURIComponent(id);
 const fixHash = (id) => '#fix-' + encodeURIComponent(id);
 const architectureIssues = {
@@ -161,20 +167,21 @@ function reportTools(context) {
     anchor.addEventListener('click', () => { exports.open = false; toggle.focus(); });
     formats.append(el('li', {}, anchor));
   }
-  addFormat('Excel workbook', 'xlsx');
+  addFormat('AI-readable text', 'llm');
   if (context.pdfAvailable) {
-    addFormat('Client PDF', 'pdf');
     const branding = brandingDialog(context, toggle);
     actions.append(branding);
-    formats.append(el('li', {}, button('Branded PDF…', () => {
+    formats.append(el('li', {}, el('button', { type: 'button', onClick: () => {
       exports.open = false;
       branding.showModal();
-    }, 'report-download-action')));
-  } else {
-    formats.append(el('li', { class: 'report-download-hint' }, 'PDF requires Chromium'));
+    } }, 'Branded PDF')));
+    addFormat('Client PDF', 'pdf');
   }
-  for (const [title, format] of [['Offline HTML', 'html'], ['JSON', 'json'], ['Markdown', 'markdown'], ['AI-readable text', 'llm']]) {
+  for (const [title, format] of [['Excel workbook', 'xlsx'], ['JSON', 'json'], ['Markdown', 'markdown'], ['Offline HTML', 'html']]) {
     addFormat(title, format);
+  }
+  if (!context.pdfAvailable) {
+    formats.append(el('li', { class: 'report-download-hint' }, 'PDF requires Chromium'));
   }
   exports.append(formats);
   exports.addEventListener('keydown', (event) => {
@@ -250,7 +257,10 @@ function coverageBlock(context) {
   const entries = [
     ['Measured', coverage.measuredResults, 'measured'],
     ['Advisory', coverage.advisoryResults, 'advisory'],
+    ['Diagnostic', coverage.diagnosticResults, 'advisory'],
     ['Not measured', coverage.notMeasuredResults, 'unmeasured'],
+    ['Not applicable', coverage.notApplicableResults, 'unmeasured'],
+    ['Unknown applicability', coverage.unknownApplicabilityResults, 'unmeasured'],
   ].filter(([, count]) => Number.isFinite(count));
   const description = el('div', { class: 'report-coverage-legend' });
   const bar = el('div', { class: 'report-coverage-bar', 'aria-hidden': 'true' });
@@ -325,14 +335,16 @@ function reportSummary(host, context, entries, fixes) {
   const count = (status) => entries.filter((entry) => entry.status === status).length;
   const score = result.overallScore;
   const measured = Number.isFinite(score);
+  const reliability = result.scoreReliability;
+  const scoreLabel = measured && reliability?.state === 'incomplete' ? 'Provisional audit score' : 'Audit score';
   const status = result.completionState === 'completed-with-gaps' ? 'Completed with gaps' : null;
   const overview = el('section', { class: 'report-snapshot panel' }, el('h2', { tabindex: '-1' }, 'Summary'));
   const scoreLine = el('div', { class: 'report-score-main' },
-    el('div', {}, el('span', { class: 'report-fact-label' }, 'Audit score'),
+    el('div', {}, el('span', { class: 'report-fact-label' }, scoreLabel),
       measured ? el('strong', { class: 'report-score' }, score) : el('strong', {}, 'No score'),
       measured && el('span', { class: 'muted' }, ' / 100')));
   if (measured) {
-    const meter = el('meter', { min: '0', max: '100', value: score, 'aria-label': 'Audit score' });
+    const meter = el('meter', { min: '0', max: '100', value: score, 'aria-label': scoreLabel });
     scoreLine.append(meter);
   }
   overview.append(scoreLine, descriptionList([
@@ -362,6 +374,25 @@ function reportSummary(host, context, entries, fixes) {
   const components = el('div', { class: 'report-summary-side' });
   const coverage = coverageBlock(context);
   if (coverage) components.append(coverage);
+  if (reliability?.state) {
+    const qualifier = {
+      incomplete: 'Some required measurements are incomplete.',
+      unavailable: 'A score could not be calculated from the available evidence.',
+    }[reliability.state];
+    const bounds = Number.isFinite(reliability.lowerBound) && Number.isFinite(reliability.upperBound)
+      && reliability.lowerBound < reliability.upperBound
+      ? `${reliability.lowerBound.toLocaleString(undefined, { maximumFractionDigits: 2 })}–${reliability.upperBound.toLocaleString(undefined, { maximumFractionDigits: 2 })} / 100` : null;
+    components.append(el('section', { class: 'report-summary-block' }, el('h3', {}, 'Score coverage'),
+      qualifier ? el('p', { class: 'muted' }, qualifier) : null,
+      descriptionList([
+        ['Pages measured for scoring', reliability.measuredPages],
+        ['Pages with verified eligibility blockers', reliability.blockedPages],
+        ['Pages missing required measurements', reliability.unmeasuredPages],
+        ['Pages with unknown applicability', reliability.unknownApplicabilityPages],
+        ['Pages outside scoring scope', reliability.notApplicablePages],
+        ['Bounds from available measurements', bounds],
+      ], 'report-small-facts')));
+  }
   const focusAreas = result.reportSummary?.focusAreas ?? [];
   if (focusAreas.length) {
     const focus = focusAreas.map((area) => {
@@ -522,6 +553,8 @@ function evidencePages(context, entry, fixQueue) {
       if (!page.pageUrl) continue;
       const item = el('li', {}, el('div', {}, address(page.pageUrl), statusChip(ruleStatus(page)),
         inspectPageLink(context, entry, page.pageUrl, fixQueue)));
+      const scoringRole = scoringRoleLabels[page.scoringRole];
+      if (scoringRole) item.append(el('small', { class: 'muted' }, scoringRole));
       if (page.message) item.append(el('p', { class: 'muted' }, page.message));
       if (page.reason) item.append(el('p', { class: 'muted' }, reasons[page.reason] ?? page.reason.replaceAll('-', ' ')));
       const evidence = structuredEvidence(page.details);
@@ -593,7 +626,8 @@ function copyBrief(context, fix, examplePage, recommendation) {
       }
       const lines = [
         `${fix.ruleName} (${fix.ruleId})`,
-        `${statusLabels[fix.status]} · ${fix.affectedUrls} affected URLs · ${fix.estimatedPoints} estimated points`,
+        `${statusLabels[fix.status]} · ${fix.affectedUrls} affected URLs`
+          + (Number.isFinite(fix.estimatedPoints) ? ` · ${fix.estimatedPoints} estimated points` : ''),
         (examplePage ? `Example from ${examplePage} · ` : 'Evidence · ') + fix.evidence,
         'Suggested fix · ' + recommendation, 'Affected URLs and evidence',
       ];
@@ -623,13 +657,14 @@ function copyBrief(context, fix, examplePage, recommendation) {
 }
 
 function issueDetails(context, entry, fix, fixQueue) {
+  const { row } = entry;
   const heading = el('h3', {
     tabindex: '-1', id: (fixQueue ? 'fix-' : 'finding-') + entry.id,
   }, entry.name);
   const panel = el('div', { class: 'report-issue-details' }, heading,
     el('div', { class: 'row report-issue-meta' }, statusChip(entry.status),
-      el('span', { class: 'muted' }, entry.categoryName), el('code', {}, entry.id)));
-  const { row } = entry;
+      el('span', { class: 'muted' }, entry.categoryName), el('code', {}, entry.id),
+      !fix && scoringRoleLabels[row.scoringRole] && el('span', { class: 'muted' }, scoringRoleLabels[row.scoringRole])));
   const evidenceOnly = context.evidenceCategories.has(entry.categoryId);
   const architectureIssue = architectureIssues[entry.id];
   let architectureFilter = architectureIssue ? { issue: architectureIssue } : null;
@@ -683,9 +718,12 @@ function issueDetails(context, entry, fix, fixQueue) {
         context.pdfAvailable && el('li', {}, downloadIssue(`${type} PDF`, 'pdf'))));
     panel.append(exports);
   }
-  if (fixQueue && fix) {
+  const diagnosticIssue = row.scoringRole === 'diagnostic' && ['fail', 'warn'].includes(entry.status);
+  if ((fixQueue && fix) || (!fixQueue && diagnosticIssue)) {
     const validate = fixValidationAction(context, { ruleId: entry.id });
     if (validate) panel.append(validate);
+  }
+  if (fixQueue && fix) {
     panel.append(el('div', { class: 'row' }, link(findingHash(entry.id), 'Review finding evidence', 'button')));
     panel.append(copyBrief(context, fix, examplePage, recommendation));
   } else {
@@ -803,7 +841,9 @@ function issueWorkspace(host, context, entries, fixes, fixQueue) {
         const rank = el('span', { class: 'report-issue-rank', 'aria-label': 'Priority ' + (offset + position + 1) },
           offset + position + 1);
         anchor.prepend(rank);
-        anchor.append(el('small', { class: 'report-issue-points' }, fix.estimatedPoints + ' pts'));
+        if (Number.isFinite(fix.estimatedPoints)) {
+          anchor.append(el('small', { class: 'report-issue-points' }, fix.estimatedPoints + ' pts'));
+        }
       }
       items.append(el('li', {}, anchor));
     }

@@ -113,6 +113,8 @@ impl ExportReport {
                 "ruleCoverage",
                 "reportSummary",
                 "scoreCap",
+                "scoreReliability",
+                "scoringImpact",
                 "run",
                 "page",
             ],
@@ -209,6 +211,7 @@ impl ExportReport {
                 "ruleCoverage",
                 "reportSummary",
                 "scoreCap",
+                "scoreReliability",
             ],
         );
         header["scoringVersion"] = json!(super::scoring_version(result));

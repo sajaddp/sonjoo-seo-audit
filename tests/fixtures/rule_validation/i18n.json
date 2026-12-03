@@ -98,7 +98,7 @@
     },
     {
       "rule_id": "i18n-hreflang",
-      "behavior": "Check authored HTML hreflang annotations for recognized language forms, duplicate codes, absolute targets and an appropriate self entry. Separately flag missing markup when linked same-path locales imply alternatives.",
+      "behavior": "Check HTML hreflang codes, duplicate declarations, absolute targets and a self entry. An x-default fallback is optional. Separately flag suspected alternate URLs without annotations.",
       "page_types": "Pages served as HTML.",
       "prerequisites": "HTML source was collected.",
       "kinds": [
@@ -166,16 +166,16 @@
           "exemption": "The required source is provided directly in each offline fixture; source-fetch failure does not produce a page on this execution path."
         }
       },
-      "policy": "Invalid or duplicate language tokens fail; omissions, relative target and fallback recommendations warn. An ordinary page with no alternate signals can pass without declaring hreflang.",
+      "policy": "Invalid or duplicate language tokens fail. Relative or missing self targets warn. The x-default fallback is optional. A page with no alternate signals may have no hreflang declarations.",
       "binary_defect_statuses": [
         "warn",
         "fail"
       ],
       "review": {
-        "content_digest": "9298f0508e7096e59f316bd4cd4412157be14f0336c0ca80db7a236c9d28b7ac",
-        "reviewer": "Independent review of supplemental cases",
-        "date": "2026-11-26",
-        "note": "Reviewed Google’s self-reference, language code and fully-qualified target guidelines plus RFC 8288 Link parameter parsing. Verified the real locale pattern, distinct x-default controls and incidental-header negative evidence.",
+        "content_digest": "75c64504e88d0285a827e9107e1499557340928ad4768399419079f38243e92a",
+        "reviewer": "score_review",
+        "date": "2026-12-03",
+        "note": "Independently reviewed revised rule semantics and evidence assertions. Preserved existing case IDs, order, options, request assertions and measured-defect controls. Existing input changes are confined to millisecond timestamp encodings for the same instant.",
         "case_ids": [
           "i18n-hreflang.competing-fallback",
           "i18n-hreflang.incidental-header-text",
@@ -190,7 +190,7 @@
     },
     {
       "rule_id": "i18n-hreflang-return-links",
-      "behavior": "Check the self-reference of a localized page, and verify reciprocal alternate links on collected HTML pages in crawl mode.",
+      "behavior": "Verify reciprocal HTML alternate links on collected peers. A local self-reference alone cannot establish return-link behavior.",
       "page_types": "Pages served as HTML.",
       "prerequisites": "HTML source was collected.",
       "kinds": [
@@ -227,7 +227,7 @@
         },
         "not-applicable": {
           "outcomes": [
-            "pass"
+            "not-measured"
           ]
         },
         "unavailable": {
@@ -241,10 +241,10 @@
         "warn"
       ],
       "review": {
-        "content_digest": "2ec1d6017ad6de7eedfb5e0ff23a9e321f331c5439957feb51dcbe31f0b67d0d",
-        "reviewer": "coverage_ci",
-        "date": "2026-11-26",
-        "note": "Reviewed source guidance on reciprocal alternate declarations and exact self URLs. Verified the collected French counterpart, missing reciprocal annotation, distinct query variant, and independently uncollected destination.",
+        "content_digest": "e70fb00ebb56245b656d28404c24ec57b25e25dfba870742fb3b7317c24e10fe",
+        "reviewer": "score_review",
+        "date": "2026-12-03",
+        "note": "Independently reviewed revised rule semantics and evidence assertions. Preserved existing case IDs, order, options, request assertions and measured-defect controls. Existing input changes are confined to millisecond timestamp encodings for the same instant.",
         "case_ids": [
           "i18n-hreflang-return-links.different-query",
           "i18n-hreflang-return-links.missing-self",
@@ -332,7 +332,7 @@
     },
     {
       "rule_id": "i18n-hreflang-to-non-canonical",
-      "behavior": "Compare HTML hreflang pointing to the current document against its declared canonical and identify exact disagreements.",
+      "behavior": "Compare valid HTML hreflang self-references against an observed canonical destination. Missing canonical or self-reference evidence is unmeasured.",
       "page_types": "Pages served as HTML.",
       "prerequisites": "HTML source was collected.",
       "kinds": [
@@ -374,11 +374,13 @@
         },
         "not-applicable": {
           "outcomes": [
-            "pass"
+            "not-measured"
           ]
         },
         "unavailable": {
-          "exemption": "The required source is provided directly in each offline fixture; source-fetch failure does not produce a page on this execution path."
+          "outcomes": [
+            "not-measured"
+          ]
         }
       },
       "policy": "Sonjoo warns when the current page's hreflang self target disagrees with its own canonical; neither signal establishes Google's selected canonical.",
@@ -386,20 +388,21 @@
         "warn"
       ],
       "review": {
-        "content_digest": "3c3d1e53ac1d35b3e56a17dcbc429292db92a64ed63d7f4582bf518b1bcfe0ba",
-        "reviewer": "coverage_ci",
-        "date": "2026-11-26",
-        "note": "Reviewed localization and canonical source roles. Verified exact query identity for the self alternate and scope when the canonical was not declared.",
+        "content_digest": "0bf85431173dab34fff7b9e0a785b8b04bdc76be9321d900c210677a7a55b350",
+        "reviewer": "score_review",
+        "date": "2026-12-03",
+        "note": "Independently reviewed revised rule semantics and evidence assertions. Preserved existing case IDs, order, options, request assertions and measured-defect controls. Existing input changes are confined to millisecond timestamp encodings for the same instant.",
         "case_ids": [
           "i18n-hreflang-to-non-canonical.agree",
           "i18n-hreflang-to-non-canonical.canonical-not-asserted",
-          "i18n-hreflang-to-non-canonical.canonical-query-disagreement"
+          "i18n-hreflang-to-non-canonical.canonical-query-disagreement",
+          "i18n-hreflang-to-non-canonical.no-annotations"
         ]
       }
     },
     {
       "rule_id": "i18n-hreflang-to-broken",
-      "behavior": "Check syntactic href failures and observed HTTP target failures in a real crawl.",
+      "behavior": "Check syntactic href failures and observed HTTP target failures. Missing peer responses and transient 408, 429 or 5xx statuses leave reachability unverified.",
       "page_types": "Pages served as HTML.",
       "prerequisites": "HTML source was collected.",
       "kinds": [
@@ -442,7 +445,7 @@
         },
         "not-applicable": {
           "outcomes": [
-            "pass"
+            "not-measured"
           ]
         },
         "unavailable": {
@@ -451,15 +454,15 @@
           ]
         }
       },
-      "policy": "A definitely malformed or observed HTTP error target fails. A URL that has not been collected cannot provide affirmative reachability evidence.",
+      "policy": "Malformed or verified missing targets fail. Uncollected targets and transient responses do not establish reachability.",
       "binary_defect_statuses": [
         "fail"
       ],
       "review": {
-        "content_digest": "774bb1d2990c17694a506ed679c6ee719e7fda4b06f04ccff1585c19aaae204e",
-        "reviewer": "coverage_ci",
-        "date": "2026-11-26",
-        "note": "Reviewed HTTP reachability and complete URL scope. Verified the actual local 200 and 404 responses, unsuitable fragment, and uncollected target without affirmative evidence.",
+        "content_digest": "1d9dda0e779653037b9d873ac1d8b19e451a1eb217744140178906f9fb15ff27",
+        "reviewer": "score_review",
+        "date": "2026-12-03",
+        "note": "Independently reviewed revised rule semantics and evidence assertions. Preserved existing case IDs, order, options, request assertions and measured-defect controls. Existing input changes are confined to millisecond timestamp encodings for the same instant.",
         "case_ids": [
           "i18n-hreflang-to-broken.fragment-only",
           "i18n-hreflang-to-broken.no-annotations",
@@ -471,7 +474,7 @@
     },
     {
       "rule_id": "i18n-hreflang-to-redirect",
-      "behavior": "Report observed 301, 302, 303, 307 or 308 on targets, including HTTP chains ending in 200. Separately identify HTTP targets on HTTPS pages as a migration advisory.",
+      "behavior": "Report observed 301, 302, 303, 307 or 308 on declared targets. An HTTP target on an HTTPS page documents protocol difference without establishing a redirect.",
       "page_types": "Pages served as HTML.",
       "prerequisites": "HTML source was collected.",
       "kinds": [
@@ -514,22 +517,24 @@
         },
         "not-applicable": {
           "outcomes": [
-            "pass"
+            "not-measured"
           ]
         },
         "unavailable": {
-          "exemption": "The required source is provided directly in each offline fixture; source-fetch failure does not produce a page on this execution path."
+          "outcomes": [
+            "not-measured"
+          ]
         }
       },
-      "policy": "Warn on observed redirect or a possible insecure-to-secure migration. Source-only checks of protocol make no claim about redirects on uncollected destinations.",
+      "policy": "Only an observed redirect produces a redirect warning. Protocol differences remain visible without asserting a redirect.",
       "binary_defect_statuses": [
         "warn"
       ],
       "review": {
-        "content_digest": "572854028dd9ab500808d984c204d9aeb55851265569845a1086d73121b29874",
-        "reviewer": "coverage_ci",
-        "date": "2026-11-26",
-        "note": "Reviewed scope and warning interpretation. The observed 301 survives final 200, while a static scheme mismatch carries evidence distinct from an observed redirect.",
+        "content_digest": "ba3e54350354f3495fb3d5864b237d30bd460e2219bca2d759bae926e8bfe156",
+        "reviewer": "score_review",
+        "date": "2026-12-03",
+        "note": "Independently reviewed revised rule semantics and evidence assertions. Preserved existing case IDs, order, options, request assertions and measured-defect controls. Existing input changes are confined to millisecond timestamp encodings for the same instant.",
         "case_ids": [
           "i18n-hreflang-to-redirect.different-protocol",
           "i18n-hreflang-to-redirect.followed-redirect",
@@ -540,7 +545,7 @@
     },
     {
       "rule_id": "i18n-hreflang-conflicting",
-      "behavior": "Identify one locale code assigned to multiple different destinations and one URL used by multiple non-default codes. A paired x-default is permitted.",
+      "behavior": "Identify valid locale codes assigned to multiple distinct valid destinations. Shared targets across locale codes remain visible without constituting conflicting destinations.",
       "page_types": "Pages served as HTML.",
       "prerequisites": "HTML source was collected.",
       "kinds": [
@@ -562,7 +567,7 @@
           "basis": "requirement"
         }
       ],
-      "evidence": "Conflicting code and exact distinct URL list.",
+      "evidence": "Conflicting locale codes, distinct URLs and shared destinations reported separately.",
       "required_modes": [
         "context"
       ],
@@ -580,32 +585,34 @@
         "boundary": {
           "outcomes": [
             "pass",
-            "fail"
+            "fail",
+            "not-measured"
           ]
         },
         "not-applicable": {
           "outcomes": [
-            "pass"
+            "not-measured"
           ]
         },
         "unavailable": {
           "exemption": "The required source is provided directly in each offline fixture; source-fetch failure does not produce a page on this execution path."
         }
       },
-      "policy": "Sonjoo treats each non-default code as one canonical locale assignment. Normalize scheme, host, percent escapes and fragments when comparing resources while preserving path case, slash and query distinctions. Exclude x-default only from conflicts between codes sharing a URL.",
+      "policy": "Each locale code should map to one destination. Normalize scheme, host, percent escapes and fragments while preserving path case, slash and query distinctions. A shared target can be legitimate.",
       "binary_defect_statuses": [
         "fail"
       ],
       "review": {
-        "content_digest": "aa7e1ded8c13e85f931dbb2cf9dd8d07d93e95a97b4a33906f501e2dfbf408fb",
-        "reviewer": "coverage_ci and content_rules",
-        "date": "2026-11-26",
-        "note": "Checked RFC 3986 percent and origin identity, the distinct trailing-slash paths, and duplicate/self destination counting. Verified outgoing ambiguity and the intentional x-default overlap separately.",
+        "content_digest": "7842b84f57d53cc367f07f191943f82e8ef29258f312b6a676097a486c951efc",
+        "reviewer": "score_review",
+        "date": "2026-12-03",
+        "note": "Independently reviewed shared locale targets and strict absolute-target evidence. The preserved relative and fragment input remains unmeasured, and an equivalent absolute primary proves the fragment does not create another destination.",
         "case_ids": [
           "i18n-hreflang-conflicting.code-points-to-two-pages",
           "i18n-hreflang-conflicting.default-overlap",
           "i18n-hreflang-conflicting.different-trailing-slash",
           "i18n-hreflang-conflicting.equivalent-url-spelling",
+          "i18n-hreflang-conflicting.fragment-after-absolute-target",
           "i18n-hreflang-conflicting.fragment-only-isnt-another-destination",
           "i18n-hreflang-conflicting.no-annotations",
           "i18n-hreflang-conflicting.same-code-and-url",
@@ -740,7 +747,7 @@
     },
     {
       "rule_id": "i18n-hreflang-lang-mismatch",
-      "behavior": "Compare the primary root lang against the non-default locale code for the exact same current URL. Different subtags within one language are allowed by this check.",
+      "behavior": "Compare the primary root lang against valid non-default self-reference codes for the current document URL. Missing language or usable comparison evidence is reported as unmeasured.",
       "page_types": "Pages served as HTML.",
       "prerequisites": "HTML source was collected.",
       "kinds": [
@@ -774,16 +781,18 @@
         "boundary": {
           "outcomes": [
             "warn",
-            "pass"
+            "not-measured"
           ]
         },
         "not-applicable": {
           "outcomes": [
-            "pass"
+            "not-measured"
           ]
         },
         "unavailable": {
-          "exemption": "The required source is provided directly in each offline fixture; source-fetch failure does not produce a page on this execution path."
+          "outcomes": [
+            "not-measured"
+          ]
         }
       },
       "policy": "Sonjoo warns on visibly conflicting language declarations. The comparison is a consistency signal; Google does not determine page language from these declarations.",
@@ -791,14 +800,16 @@
         "warn"
       ],
       "review": {
-        "content_digest": "d31df56c77b69472c9ca2d68a070d2ebf28c4a337c4ac712b313dda60417a0f8",
-        "reviewer": "coverage_ci and content_rules",
-        "date": "2026-11-26",
-        "note": "Reviewed primary-language comparisons, unsupported declarations, and exact self target scope. The negative control puts a matching language after a contradictory self annotation.",
+        "content_digest": "d7738a1cbdc923e6c706d5199c1e13bc4450afef7d8aa355b78f8815eb8696e6",
+        "reviewer": "score_review",
+        "date": "2026-12-03",
+        "note": "Independently reviewed revised rule semantics and evidence assertions. Preserved existing case IDs, order, options, request assertions and measured-defect controls. Existing input changes are confined to millisecond timestamp encodings for the same instant.",
         "case_ids": [
           "i18n-hreflang-lang-mismatch.different-primary",
           "i18n-hreflang-lang-mismatch.fallback-isnt-language",
+          "i18n-hreflang-lang-mismatch.first-absolute-self-disagrees",
           "i18n-hreflang-lang-mismatch.first-self-disagrees",
+          "i18n-hreflang-lang-mismatch.no-annotations",
           "i18n-hreflang-lang-mismatch.no-root-lang",
           "i18n-hreflang-lang-mismatch.no-self",
           "i18n-hreflang-lang-mismatch.same-primary"
@@ -1357,18 +1368,19 @@
     {
       "case_id": "i18n-hreflang-return-links.self",
       "rule_id": "i18n-hreflang-return-links",
-      "intent": "healthy",
-      "scenario": "The selected localized URL explicitly identifies itself in the set.",
+      "intent": "unavailable",
+      "scenario": "The exact self-reference is present, but the alternate has not been collected.",
       "mode": "context",
       "prerequisites": "HTML source was collected.",
       "expected": {
-        "status": "pass",
+        "status": "not-measured",
         "evidence": {
           "/details/pageUrl": "https://example.test/en/pond",
           "/details/hasSelfReference": true,
           "/details/count": 2
         },
-        "advisory": false
+        "advisory": false,
+        "reason": "could-not-verify"
       },
       "input": {
         "url": "https://example.test/en/pond",
@@ -1425,12 +1437,13 @@
       "mode": "context",
       "prerequisites": "HTML source was collected.",
       "expected": {
-        "status": "pass",
+        "status": "not-measured",
         "evidence": {
           "/details/pageUrl": "https://example.test/",
           "/details/count": 0
         },
-        "advisory": false
+        "advisory": false,
+        "reason": "not-applicable"
       },
       "input": {
         "html": "<!DOCTYPE html><html lang=\"en\"><head><meta charset=utf-8><title>Garden field notes</title></head><body><main><p>Dragonflies travel between pools.</p></main></body></html>"
@@ -1856,18 +1869,19 @@
     {
       "case_id": "i18n-hreflang-to-non-canonical.canonical-not-asserted",
       "rule_id": "i18n-hreflang-to-non-canonical",
-      "intent": "not-applicable",
-      "scenario": "No authored canonical exists to disagree with the locale URL.",
+      "intent": "unavailable",
+      "scenario": "A self-reference is present without a measured canonical preference.",
       "mode": "context",
       "prerequisites": "HTML source was collected.",
       "expected": {
-        "status": "pass",
+        "status": "not-measured",
         "evidence": {
           "/details/pageUrl": "https://example.test/en/pond",
           "/details/hasHreflang": true,
           "/details/hasCanonical": false
         },
-        "advisory": false
+        "advisory": false,
+        "reason": "could-not-verify"
       },
       "input": {
         "url": "https://example.test/en/pond",
@@ -1997,12 +2011,13 @@
       "mode": "context",
       "prerequisites": "HTML source was collected.",
       "expected": {
-        "status": "pass",
+        "status": "not-measured",
         "evidence": {
           "/details/pageUrl": "{{url}}",
           "/details/count": 0
         },
-        "advisory": false
+        "advisory": false,
+        "reason": "not-applicable"
       },
       "input": {
         "html": "<!DOCTYPE html><html lang=\"en\"><head><meta charset=utf-8><title>Garden field notes</title></head><body><main><p>Dragonflies travel between pools.</p></main></body></html>"
@@ -2145,19 +2160,20 @@
     {
       "case_id": "i18n-hreflang-to-redirect.different-protocol",
       "rule_id": "i18n-hreflang-to-redirect",
-      "intent": "defect",
-      "scenario": "An HTTPS source annotates an HTTP alternate; Sonjoo identifies protocol, not actual redirect.",
+      "intent": "unavailable",
+      "scenario": "An HTTP alternate is declared on an HTTPS page, but the response is unobserved.",
       "mode": "context",
       "prerequisites": "HTML source was collected.",
       "expected": {
-        "status": "warn",
+        "status": "not-measured",
         "evidence": {
           "/details/pageUrl": "{{url}}",
           "/details/httpCount": 1,
           "/details/redirectCount": 0,
           "/details/httpUrls/0/href": "http://example.test/fr/pond"
         },
-        "advisory": false
+        "advisory": false,
+        "reason": "could-not-verify"
       },
       "input": {
         "url": "https://example.test/en/pond",
@@ -2172,12 +2188,13 @@
       "mode": "context",
       "prerequisites": "HTML source was collected.",
       "expected": {
-        "status": "pass",
+        "status": "not-measured",
         "evidence": {
           "/details/pageUrl": "{{url}}",
           "/details/count": 0
         },
-        "advisory": false
+        "advisory": false,
+        "reason": "not-applicable"
       },
       "input": {
         "html": "<!DOCTYPE html><html lang=\"en\"><head><meta charset=utf-8><title>Garden field notes</title></head><body><main><p>Dragonflies travel between pools.</p></main></body></html>"
@@ -2255,14 +2272,14 @@
       "case_id": "i18n-hreflang-conflicting.same-target-different-codes",
       "rule_id": "i18n-hreflang-conflicting",
       "intent": "boundary",
-      "scenario": "Two distinct non-default codes map to one non-self target.",
+      "scenario": "A single alternate target represents two locale codes without a conflicting destination.",
       "mode": "context",
       "prerequisites": "HTML source was collected.",
       "expected": {
-        "status": "fail",
+        "status": "pass",
         "evidence": {
           "/details/pageUrl": "https://example.test/en/pond",
-          "/details/conflictCount": 1,
+          "/details/conflictCount": 0,
           "/details/urlConflicts/0/url": "https://example.test/fr/pond",
           "/details/urlConflicts/0/hreflangs": [
             "fr",
@@ -2284,12 +2301,13 @@
       "mode": "context",
       "prerequisites": "HTML source was collected.",
       "expected": {
-        "status": "pass",
+        "status": "not-measured",
         "evidence": {
           "/details/pageUrl": "https://example.test/",
           "/details/count": 0
         },
-        "advisory": false
+        "advisory": false,
+        "reason": "not-applicable"
       },
       "input": {
         "html": "<!DOCTYPE html><html lang=\"en\"><head><meta charset=utf-8><title>Garden field notes</title></head><body><main><p>Dragonflies travel between pools.</p></main></body></html>"
@@ -2342,7 +2360,7 @@
       "case_id": "i18n-hreflang-conflicting.self-conflict-once",
       "rule_id": "i18n-hreflang-conflicting",
       "intent": "boundary",
-      "scenario": "A self destination with conflicting codes counts once, with separate self-reference evidence.",
+      "scenario": "The current URL serves two locale codes without a conflicting destination.",
       "mode": "context",
       "prerequisites": "The fixture HTML was collected.",
       "input": {
@@ -2350,10 +2368,10 @@
         "url": "https://example.test/en/pond"
       },
       "expected": {
-        "status": "fail",
+        "status": "pass",
         "advisory": false,
         "evidence": {
-          "/details/conflictCount": 1,
+          "/details/conflictCount": 0,
           "/details/selfReferencingLangs": [
             "en",
             "fr"
@@ -2365,17 +2383,18 @@
       "case_id": "i18n-hreflang-conflicting.fragment-only-isnt-another-destination",
       "rule_id": "i18n-hreflang-conflicting",
       "intent": "boundary",
-      "scenario": "A fragment-only href is not another localized page.",
+      "scenario": "Neither the relative primary href nor the fragment-only href establishes a valid absolute alternate.",
       "mode": "context",
       "prerequisites": "HTML source was collected.",
       "expected": {
-        "status": "pass",
+        "status": "not-measured",
         "evidence": {
           "/details/pageUrl": "https://example.test/en/pond",
           "/details/count": 2,
-          "/details/uniqueLanguages": 1
+          "/details/uniqueLanguages": 0
         },
-        "advisory": false
+        "advisory": false,
+        "reason": "could-not-verify"
       },
       "input": {
         "url": "https://example.test/en/pond",
@@ -2649,17 +2668,18 @@
     {
       "case_id": "i18n-hreflang-lang-mismatch.no-self",
       "rule_id": "i18n-hreflang-lang-mismatch",
-      "intent": "not-applicable",
+      "intent": "unavailable",
       "scenario": "The only annotation points to another page and cannot be compared against the local root lang.",
       "mode": "context",
       "prerequisites": "HTML source was collected.",
       "expected": {
-        "status": "pass",
+        "status": "not-measured",
         "evidence": {
           "/details/pageUrl": "https://example.test/en/pond",
           "/details/hasSelfReference": false
         },
-        "advisory": false
+        "advisory": false,
+        "reason": "could-not-verify"
       },
       "input": {
         "url": "https://example.test/en/pond",
@@ -2669,17 +2689,18 @@
     {
       "case_id": "i18n-hreflang-lang-mismatch.no-root-lang",
       "rule_id": "i18n-hreflang-lang-mismatch",
-      "intent": "not-applicable",
+      "intent": "unavailable",
       "scenario": "The root language is not authored, so there are no two declarations to compare.",
       "mode": "context",
       "prerequisites": "HTML source was collected.",
       "expected": {
-        "status": "pass",
+        "status": "not-measured",
         "evidence": {
           "/details/pageUrl": "https://example.test/en/pond",
           "/details/hasLang": false
         },
-        "advisory": false
+        "advisory": false,
+        "reason": "could-not-verify"
       },
       "input": {
         "url": "https://example.test/en/pond",
@@ -2690,7 +2711,7 @@
       "case_id": "i18n-hreflang-lang-mismatch.first-self-disagrees",
       "rule_id": "i18n-hreflang-lang-mismatch",
       "intent": "boundary",
-      "scenario": "A matching final self annotation cannot hide an earlier disagreement on the same document.",
+      "scenario": "Relative nominal self-references cannot establish measured hreflang language agreement.",
       "mode": "context",
       "prerequisites": "The fixture HTML was collected.",
       "input": {
@@ -2698,13 +2719,13 @@
         "url": "https://example.test/pond"
       },
       "expected": {
-        "status": "warn",
+        "status": "not-measured",
         "advisory": false,
         "evidence": {
-          "/details/langPrimary": "fa",
-          "/details/hreflangPrimary": "ru",
-          "/details/match": false
-        }
+          "/details/htmlLang": "fa",
+          "/details/hasSelfReference": false
+        },
+        "reason": "could-not-verify"
       }
     },
     {
@@ -2719,11 +2740,12 @@
         "url": "https://example.test/pond"
       },
       "expected": {
-        "status": "pass",
+        "status": "not-measured",
         "advisory": false,
         "evidence": {
           "/details/hasSelfReference": false
-        }
+        },
+        "reason": "could-not-verify"
       }
     },
     {
@@ -3404,6 +3426,88 @@
             "body": "<!doctype html><html lang=\"fr\"><head><title>Étang</title><link rel=\"ALTERNATE\" hreflang=\"zh-Bbbb-TW\" href=\"{{origin}}/en/pond\"></head></html>"
           }
         }
+      }
+    },
+    {
+      "case_id": "i18n-hreflang-to-non-canonical.no-annotations",
+      "rule_id": "i18n-hreflang-to-non-canonical",
+      "intent": "not-applicable",
+      "scenario": "The document declares a canonical preference with no HTML hreflang annotations.",
+      "prerequisites": "The supplied fixture contains the relevant HTML or HTTP evidence.",
+      "mode": "context",
+      "input": {
+        "url": "https://example.test/en/pond",
+        "html": "<link rel=canonical href=\"/en/pond\"><title>Pond observations</title>"
+      },
+      "expected": {
+        "status": "not-measured",
+        "reason": "not-applicable",
+        "evidence": {
+          "/details/hasHreflang": false
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "i18n-hreflang-lang-mismatch.no-annotations",
+      "rule_id": "i18n-hreflang-lang-mismatch",
+      "intent": "not-applicable",
+      "scenario": "The document has a language without HTML hreflang annotations.",
+      "prerequisites": "The supplied fixture contains the relevant HTML or HTTP evidence.",
+      "mode": "context",
+      "input": {
+        "url": "https://example.test/en/pond",
+        "html": "<html lang=en><head><title>Pond observations</title></head></html>"
+      },
+      "expected": {
+        "status": "not-measured",
+        "reason": "not-applicable",
+        "evidence": {
+          "/details/hasHreflang": false
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "i18n-hreflang-lang-mismatch.first-absolute-self-disagrees",
+      "rule_id": "i18n-hreflang-lang-mismatch",
+      "intent": "boundary",
+      "scenario": "Among two valid absolute self-references, the one that differs from the HTML language remains visible.",
+      "prerequisites": "The supplied fixture contains the relevant HTML or HTTP evidence.",
+      "mode": "context",
+      "input": {
+        "url": "https://example.test/pond",
+        "html": "<!doctype html><html lang=\"fa\"><head><link rel=\"alternate\" hreflang=\"ru\" href=\"https://example.test/pond\"><link rel=\"alternate\" hreflang=\"fa-IR\" href=\"https://example.test/pond\"></head></html>"
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/langPrimary": "fa",
+          "/details/hreflangPrimary": "ru",
+          "/details/match": false
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "i18n-hreflang-conflicting.fragment-after-absolute-target",
+      "rule_id": "i18n-hreflang-conflicting",
+      "intent": "boundary",
+      "scenario": "A fragment-only alternate does not create a second valid destination beside the absolute primary target.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/pageUrl": "https://example.test/en/pond",
+          "/details/count": 2,
+          "/details/uniqueLanguages": 1
+        },
+        "advisory": false
+      },
+      "input": {
+        "url": "https://example.test/en/pond",
+        "html": "<!doctype html><html lang=\"en\"><head><link rel=\"alternate\" hreflang=\"en\" href=\"https://example.test/en/pond\"><link rel=\"alternate\" hreflang=\"fr\" href=\"#details\"></head></html>"
       }
     }
   ]

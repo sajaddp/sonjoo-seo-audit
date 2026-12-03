@@ -219,6 +219,37 @@ impl Findings {
         first.next_page(request).map_or(first, scan)
     }
 
+    pub(crate) fn from_spooled(
+        report: &crate::engine::SpooledAudit,
+        request: Request<'_>,
+    ) -> Result<Self> {
+        let url_token = serde_json::to_string(request.url)?;
+        let scan = |window| -> Result<_> {
+            let mut findings = Self {
+                window,
+                aggregate: report.header["coverage"]["detail"] == "aggregated",
+                ..Self::default()
+            };
+            if !findings.aggregate {
+                for (index, category) in super::array(&report.header, "categoryResults")
+                    .iter()
+                    .enumerate()
+                {
+                    let mut rows = report.rows(index)?;
+                    while let Some(row) = rows.raw_row()? {
+                        if std::str::from_utf8(row)?.contains(&url_token) {
+                            let row = serde_json::from_slice(row)?;
+                            findings.record(&row, category["categoryId"].as_str(), request);
+                        }
+                    }
+                }
+            }
+            Ok(findings.finish(request.limit))
+        };
+        let first = scan(Window::initial(request))?;
+        first.next_page(request).map_or(Ok(first), scan)
+    }
+
     pub fn next_page(&self, request: Request<'_>) -> Option<Window> {
         if request.offset == 0 || request.offset >= self.total {
             return None;
@@ -330,9 +361,13 @@ pub(crate) fn issue_row(row: &Value, category: Option<&str>) -> Value {
         background_samples: rule_id == "images-background-seo",
     };
     let details = compact_details(&row["details"], 0, false, &mut budget);
-    json!({"ruleId":rule_id,"ruleName":rule_name,
+    let mut issue = json!({"ruleId":rule_id,"ruleName":rule_name,
         "categoryId":category,"status":row["status"],"message":text(&row["message"],650),
-        "recommendation":recommendation,"details":details,"advisory":row["advisory"] == true})
+        "recommendation":recommendation,"details":details,"advisory":row["advisory"] == true});
+    if let Some(role) = row["scoringRole"].as_str() {
+        issue["scoringRole"] = json!(role);
+    }
+    issue
 }
 
 struct EvidenceBudget {

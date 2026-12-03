@@ -123,9 +123,12 @@ fn row_url(row: &Value) -> Option<&str> {
 }
 
 pub(super) fn measured(row: &Value) -> bool {
-    (row["advisory"] == true || row["weight"].as_f64().is_none_or(|weight| weight > 0.))
-        && row["notMeasured"] != true
-        && matches!(row["status"].as_str(), Some("fail" | "warn" | "pass"))
+    row["notMeasured"] != true
+        && !matches!(
+            row["scoringRole"].as_str(),
+            Some("unmeasured" | "unknown-applicability")
+        )
+        && matches!(crate::reports::status(row), "fail" | "warn" | "pass")
 }
 
 fn settings(profile: &Value, entry: String, source_mode: Option<&str>) -> AuditOptions {
@@ -251,7 +254,11 @@ pub(crate) fn build(
         };
         if !measured(row)
             || (rule_id.is_none()
-                && (row["advisory"] == true || !definition.contributes_to_score()))
+                && (row["advisory"] == true
+                    || row["scoringRole"].as_str().map_or_else(
+                        || !definition.contributes_to_score(),
+                        |role| role != "measured",
+                    )))
         {
             continue;
         }
@@ -300,10 +307,7 @@ pub(crate) fn build(
         .collect::<BTreeSet<_>>()
         .into_iter()
         .collect();
-    let comparable_model = matches!(
-        profile["scoringVersion"].as_u64(),
-        Some(engine::PRIOR_SCORING_VERSION | engine::SCORING_VERSION)
-    );
+    let comparable_model = crate::reports::is_weighted_scoring_report(baseline);
     let profile_comparable = comparable_model
         && profile["crawl"].is_boolean()
         && profile["measureCwv"].is_boolean()
@@ -370,12 +374,31 @@ mod tests {
                 &config["crawler"]
             ));
         }
-        json!({"url":ENTRY,"run":run,"coverage":{"detail":"per-page"},
+        json!({"url":ENTRY,"run":run,"scoringCategoryWeights":{"core":1},"coverage":{"detail":"per-page"},
           "extras":{"crawlIndex":{"scope":{"mode":mode}}}})
     }
 
     fn row(id: &str, url: &str, status: &str) -> Value {
         json!({"ruleId":id,"pageUrl":url,"status":status,"weight":10})
+    }
+
+    #[test]
+    fn scoped_validation_uses_current_scoring_and_does_not_replay_archived_models() {
+        let mut config = crate::config::default_config();
+        config["_runtime"] = json!({"scoringVersion":9,"network":{"mode":"open"}});
+        let rows = [row("core-title-present", ENTRY, "fail")];
+        let baseline = report("single", &config);
+        let plan = build(&baseline, Some("core-title-present"), None, &rows, &config).unwrap();
+        assert!(plan.config.get("_runtime").is_none());
+        assert!(plan.baseline_comparable);
+        let mut archived = baseline;
+        archived
+            .as_object_mut()
+            .unwrap()
+            .remove("scoringCategoryWeights");
+        let plan = build(&archived, Some("core-title-present"), None, &rows, &config).unwrap();
+        assert!(plan.config.get("_runtime").is_none());
+        assert!(!plan.baseline_comparable);
     }
 
     #[test]
@@ -433,15 +456,18 @@ mod tests {
             Some(A),
             &[
                 row("core-title-present", A, "fail"),
-                row("core-h1-present", A, "pass"),
-                row("links-orphan-pages", A, "pass"),
+                row("core-canonical-valid", A, "pass"),
+                row("crawl-canonical-to-noindex", A, "pass"),
                 row("links-weak-inbound", B, "warn"),
             ],
             &config,
         )
         .unwrap();
         assert_eq!(plan.scope, Scope::AffectedUrls);
-        assert_eq!(plan.rule_ids, ["core-h1-present", "core-title-present"]);
+        assert_eq!(
+            plan.rule_ids,
+            ["core-canonical-valid", "core-title-present"]
+        );
         assert_eq!(plan.selected_url.as_deref(), Some(A));
 
         let plan = build(
@@ -449,16 +475,29 @@ mod tests {
             None,
             Some(A),
             &[
-                row("links-orphan-pages", A, "warn"),
-                row("core-h1-present", A, "pass"),
+                row("crawl-canonical-to-noindex", A, "fail"),
+                row("core-canonical-valid", A, "pass"),
             ],
             &config,
         )
         .unwrap();
         assert_eq!(plan.scope, Scope::SiteCrawl);
-        assert_eq!(plan.rule_ids, ["links-orphan-pages"]);
+        assert_eq!(plan.rule_ids, ["crawl-canonical-to-noindex"]);
         assert_eq!(plan.selected_url.as_deref(), Some(A));
         assert!(plan.baseline_comparable);
+
+        let heading = json!({"ruleId":"core-h1-present","pageUrl":A,"status":"fail",
+            "weight":0,"scoringRole":"diagnostic"});
+        let explicit = build(
+            &original,
+            Some("core-h1-present"),
+            Some(A),
+            &[heading],
+            &config,
+        )
+        .unwrap();
+        assert_eq!(explicit.scope, Scope::AffectedUrls);
+        assert_eq!(explicit.rule_ids, ["core-h1-present"]);
     }
 
     #[test]

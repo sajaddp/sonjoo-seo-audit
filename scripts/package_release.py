@@ -36,8 +36,6 @@ NOTICES = (
     "assets/browser/axe.source.js",
     "ui/fonts/OFL-Bricolage-Grotesque.txt",
     "ui/fonts/OFL-DM-Sans.txt",
-    ".agents/skills/impeccable/LICENSE",
-    ".agents/skills/impeccable/NOTICE.md",
 )
 
 

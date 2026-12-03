@@ -2,7 +2,7 @@
 use crate::reports::agent::SummaryVersion;
 use crate::{
     config,
-    engine::{self, AuditOptions},
+    engine::{self, AuditOptions, SpooledAudit},
     reports,
     storage::{self, Store},
 };
@@ -31,7 +31,7 @@ struct Run {
     summary: Option<Value>,
     agent_summary: Option<Value>,
     failure: Option<Value>,
-    retained_result: Option<Arc<Value>>,
+    retained_result: Option<Arc<AuditReport>>,
     config_path: Option<PathBuf>,
     cancel: Arc<AtomicBool>,
 }
@@ -45,7 +45,55 @@ struct Service {
 }
 enum ReportSource {
     Stored(String),
-    Retained(Arc<Value>),
+    Retained(Arc<AuditReport>),
+}
+
+enum AuditReport {
+    Single(Value),
+    Crawl(SpooledAudit),
+}
+
+impl AuditReport {
+    fn summary(&self, cancel: &AtomicBool) -> Result<Value> {
+        match self {
+            Self::Single(report) => Ok(summary(report, &Value::Null)),
+            Self::Crawl(report) => {
+                let mut unmeasured = HashMap::new();
+                let findings = reports::spooled_findings_json(report, |row| {
+                    if cancel.load(Ordering::Relaxed) {
+                        bail!("Audit cancelled");
+                    }
+                    record_unmeasured(&mut unmeasured, row);
+                    Ok(())
+                })?;
+                Ok(legacy_summary(&report.header, &findings, &unmeasured))
+            }
+        }
+    }
+
+    fn agent_summary(&self, version: SummaryVersion) -> Value {
+        match self {
+            Self::Single(report) => reports::agent::summarize_version(report, None, version),
+            Self::Crawl(report) => reports::agent::summarize_version(
+                &report.header,
+                Some(&report.report_summary),
+                version,
+            ),
+        }
+    }
+
+    fn save(&self, store: &Store, config: &Value) -> Result<String> {
+        let project = config["project"]["name"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .unwrap_or("default");
+        match self {
+            Self::Single(report) => store.save_with(report, "mcp", Some(project), Some(config)),
+            Self::Crawl(report) => {
+                store.save_spooled_with(report, "mcp", Some(project), Some(config))
+            }
+        }
+    }
 }
 fn string<'a>(v: &'a Value, key: &str) -> &'a str {
     v[key].as_str().unwrap_or("")
@@ -259,27 +307,59 @@ fn validate_args(name: &str, args: &Value) -> Result<()> {
     check(&descriptor["inputSchema"], args, "arguments")
 }
 fn summary(result: &Value, audit_id: &Value) -> Value {
-    let findings = reports::findings_json(result);
+    let rows = result["categoryResults"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .flat_map(|category| category["results"].as_array().into_iter().flatten());
+    let mut unmeasured = HashMap::new();
+    for row in rows {
+        record_unmeasured(&mut unmeasured, row);
+    }
+    let mut summary = legacy_summary(result, &reports::findings_json(result), &unmeasured);
+    summary["auditId"] = audit_id.clone();
+    summary
+}
+
+fn record_unmeasured(unmeasured: &mut HashMap<String, String>, row: &Value) {
+    let role = row["scoringRole"].as_str();
+    let missing = match role {
+        Some("not-applicable") => false,
+        Some("unmeasured" | "unknown-applicability") => true,
+        _ => reports::status(row) == "not-measured",
+    };
+    if missing {
+        unmeasured.insert(
+            string(row, "ruleId").to_owned(),
+            row["reason"]
+                .as_str()
+                .or(role.filter(|role| *role == "unknown-applicability"))
+                .unwrap_or("could-not-verify")
+                .to_owned(),
+        );
+    }
+}
+
+fn legacy_summary(
+    result: &Value,
+    findings: &[Value],
+    unmeasured: &HashMap<String, String>,
+) -> Value {
     let scored = findings
         .iter()
-        .filter(|f| f["advisory"] != true && ["fail", "warn"].contains(&string(f, "status")))
+        .filter(|f| {
+            f["advisory"] != true
+                && f["scoringRole"].as_str().is_none_or(|role| role == "measured")
+                && ["fail", "warn"].contains(&string(f, "status"))
+        })
+        .take(10)
+        .map(|f| json!({"ruleId":f["ruleId"],"status":f["status"],"message":f["message"],"pages":f["pageCount"]}))
         .collect::<Vec<_>>();
-    let mut unmeasured = HashMap::new();
-    for c in result["categoryResults"].as_array().into_iter().flatten() {
-        for r in c["results"].as_array().into_iter().flatten() {
-            if r["status"] == "not-measured" || (r["advisory"] != true && r["weight"] == 0) {
-                unmeasured.insert(
-                    string(r, "ruleId"),
-                    r["reason"].as_str().unwrap_or("could-not-verify"),
-                );
-            }
-        }
-    }
     let mut counts = json!({});
-    for reason in unmeasured.values() {
-        counts[*reason] = json!(counts[*reason].as_u64().unwrap_or(0) + 1);
+    for reason in unmeasured.values().map(String::as_str) {
+        counts[reason] = json!(counts[reason].as_u64().unwrap_or(0) + 1);
     }
-    let mut v = json!({"auditId":audit_id,"url":result["url"],"score":result["overallScore"],"scoringVersion":reports::scoring_version(result),"pages":result["crawledPages"],"topFindings":scored.iter().take(10).map(|f|json!({"ruleId":f["ruleId"],"status":f["status"],"message":f["message"],"pages":f["pageCount"]})).collect::<Vec<_>>(),"notMeasuredCount":unmeasured.len(),"notMeasuredByReason":counts,"advisoryCount":findings.iter().filter(|f|f["advisory"]==true&&["fail","warn"].contains(&string(f,"status"))).count(),"note":UNTRUSTED});
+    let mut v = json!({"auditId":null,"url":result["url"],"score":reports::agent::verified_summary_score(result),"scoringVersion":reports::scoring_version(result),"pages":result["crawledPages"],"topFindings":scored,"notMeasuredCount":unmeasured.len(),"notMeasuredByReason":counts,"advisoryCount":findings.iter().filter(|f|f["advisory"]==true&&["fail","warn"].contains(&string(f,"status"))).count(),"note":UNTRUSTED});
     for key in ["completionState", "scoreCap"] {
         if let Some(x) = result.get(key) {
             v[key] = x.clone();
@@ -402,23 +482,15 @@ impl Service {
         Ok(ReportSource::Stored(id))
     }
 
-    fn read_report(
-        &self,
-        source: ReportSource,
-        with_report_summary: bool,
-    ) -> Result<Arc<Value>, Value> {
-        let id = match source {
-            ReportSource::Stored(id) => id,
-            ReportSource::Retained(report) => return Ok(report),
-        };
+    fn read_stored_report(&self, id: &str, with_report_summary: bool) -> Result<Value, Value> {
         let report = if with_report_summary {
             self.store
-                .detail(&id)
+                .detail(id)
                 .map(|mut detail| detail["result"].take())
         } else {
-            self.store.raw(&id)
+            self.store.raw(id)
         };
-        report.map(Arc::new).map_err(|error| {
+        report.map_err(|error| {
             if matches!(
                 error.downcast_ref::<rusqlite::Error>(),
                 Some(rusqlite::Error::QueryReturnedNoRows)
@@ -441,19 +513,34 @@ impl Service {
         let url = args["url"].as_str();
         let limit = args["limit"].as_f64().unwrap_or(100.) as usize;
         let offset = args["offset"].as_f64().unwrap_or(0.) as usize;
-        if let ReportSource::Stored(id) = &source {
-            // Older reports and unavailable derived rows can still be read from the payload.
-            if let Ok(Some(pages)) =
-                self.store
-                    .indexed_rule_pages(id, rule, status, url, limit as i64, offset as i64)
-            {
-                return Ok(pages);
+        match source {
+            ReportSource::Retained(report) => match report.as_ref() {
+                AuditReport::Single(report) => Ok(reports::rule_pages_json(
+                    report, rule, status, url, offset, limit,
+                )),
+                AuditReport::Crawl(report) => {
+                    reports::spooled_rule_pages_json(report, rule, status, url, offset, limit)
+                        .map_err(|error| unexpected(&error))
+                }
+            },
+            ReportSource::Stored(id) => {
+                // Older reports and unavailable derived rows can still be read from the payload.
+                if let Ok(Some(pages)) = self.store.indexed_rule_pages(
+                    &id,
+                    rule,
+                    status,
+                    url,
+                    limit as i64,
+                    offset as i64,
+                ) {
+                    return Ok(pages);
+                }
+                let report = self.read_stored_report(&id, false)?;
+                Ok(reports::rule_pages_json(
+                    &report, rule, status, url, offset, limit,
+                ))
             }
         }
-        let report = self.read_report(source, false)?;
-        Ok(reports::rule_pages_json(
-            &report, rule, status, url, offset, limit,
-        ))
     }
 
     fn status(&self, id: &str, warnings: Vec<String>, version: Option<SummaryVersion>) -> Value {
@@ -739,7 +826,7 @@ impl Service {
                 let thread_id = id.clone();
                 thread::spawn(move || {
                     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                        engine::audit_configured(&opts, &config, cancel.clone(), |update| {
+                        let progress = |update: Value| {
                             if let Some(run) = service.runs.lock().unwrap().get_mut(&thread_id) {
                                 if let Some(fields) = update.as_object() {
                                     for (k, v) in fields {
@@ -750,7 +837,17 @@ impl Service {
                                     }
                                 }
                             }
-                        })
+                        };
+                        let report = if opts.crawl {
+                            engine::audit_spooled(&opts, &config, cancel.clone(), progress)
+                                .map(AuditReport::Crawl)?
+                        } else {
+                            engine::audit_configured(&opts, &config, cancel.clone(), progress)
+                                .map(AuditReport::Single)?
+                        };
+                        let summary = report.summary(&cancel)?;
+                        let agent_summary = report.agent_summary(SummaryVersion::V2);
+                        Ok::<_, anyhow::Error>((report, summary, agent_summary))
                     }));
                     let mut runs = service.runs.lock().unwrap();
                     let run = runs.get_mut(&thread_id).unwrap();
@@ -761,30 +858,17 @@ impl Service {
                         run.failure = Some(json!({"code":"aborted","message":"Audit cancelled"}));
                     } else {
                         match result {
-                            Ok(Ok(result)) => {
+                            Ok(Ok((result, mut summary, agent_summary))) => {
                                 if opts.save {
-                                    match service.store.save_with(
-                                        &result,
-                                        "mcp",
-                                        Some(
-                                            config["project"]["name"]
-                                                .as_str()
-                                                .filter(|s| !s.is_empty())
-                                                .unwrap_or("default"),
-                                        ),
-                                        Some(&config),
-                                    ) {
+                                    match result.save(&service.store, &config) {
                                         Ok(id) => run.state["auditId"] = json!(id),
                                         Err(e) => run.state["saveError"] = json!(e.to_string()),
                                     }
                                 }
                                 run.state["status"] = json!("complete");
-                                run.summary = Some(summary(&result, &run.state["auditId"]));
-                                run.agent_summary = Some(reports::agent::summarize_version(
-                                    &result,
-                                    None,
-                                    SummaryVersion::V2,
-                                ));
+                                summary["auditId"] = run.state["auditId"].clone();
+                                run.summary = Some(summary);
+                                run.agent_summary = Some(agent_summary);
                                 if run.state["auditId"].is_null() {
                                     run.retained_result = Some(Arc::new(result));
                                 }
@@ -890,9 +974,7 @@ impl Service {
                         ));
                     }
                     let report = match self.report_source(args) {
-                        Ok(ReportSource::Retained(report)) => {
-                            reports::agent::summarize_version(&report, None, version)
-                        }
+                        Ok(ReportSource::Retained(report)) => report.agent_summary(version),
                         Ok(ReportSource::Stored(id)) => {
                             match self.store.agent_summary_version(&id, version) {
                                 Ok(report) => report,
@@ -915,35 +997,63 @@ impl Service {
                     };
                     return Ok(ok(json!({"view":summary_view(version), "summary":report})));
                 }
-                let report = self
-                    .report_source(args)
-                    .and_then(|source| self.read_report(source, name == "get_audit"));
-                let result = match report {
-                    Ok(result) => result,
+                let source = match self.report_source(args) {
+                    Ok(source) => source,
                     Err(error) => return Ok(error),
                 };
                 if name == "get_audit" {
-                    let report = reports::render_llm_limited(
-                        &result,
-                        args["maxFindings"].as_f64().unwrap_or(50.) as usize,
-                    )?;
+                    let limit = args["maxFindings"].as_f64().unwrap_or(50.) as usize;
+                    let report = match source {
+                        ReportSource::Stored(id) => {
+                            let report = match self.read_stored_report(&id, true) {
+                                Ok(report) => report,
+                                Err(error) => return Ok(error),
+                            };
+                            reports::render_llm_limited(&report, limit)?
+                        }
+                        ReportSource::Retained(report) => match report.as_ref() {
+                            AuditReport::Single(report) => {
+                                reports::render_llm_limited(report, limit)?
+                            }
+                            AuditReport::Crawl(report) => {
+                                reports::render_spooled_llm_limited(report, limit)?
+                            }
+                        },
+                    };
                     return Ok(
                         json!({"content":[{"type":"text","text":report}],"structuredContent":{"report":report,"note":UNTRUSTED}}),
                     );
                 }
                 let page_filter = args["url"].as_str();
-                let findings = reports::findings_json(&result)
-                    .into_iter()
-                    .filter(|f| {
-                        args["ruleId"].as_str().is_none_or(|v| f["ruleId"] == v)
-                            && args["status"].as_str().is_none_or(|v| f["status"] == v)
-                            && page_filter.is_none_or(|u| {
-                                f["pages"]
-                                    .as_array()
-                                    .is_some_and(|p| p.iter().any(|v| v == u))
-                            })
-                    })
-                    .collect::<Vec<_>>();
+                let findings = match source {
+                    ReportSource::Stored(id) => match self
+                        .store
+                        .read_agent_report(&id, |reader| reports::read_findings_json(reader))
+                    {
+                        Ok(findings) => findings,
+                        Err(_) => match self.read_stored_report(&id, false) {
+                            Ok(report) => reports::findings_json(&report),
+                            Err(error) => return Ok(error),
+                        },
+                    },
+                    ReportSource::Retained(report) => match report.as_ref() {
+                        AuditReport::Single(report) => reports::findings_json(report),
+                        AuditReport::Crawl(report) => {
+                            reports::spooled_findings_json(report, |_| Ok(()))?
+                        }
+                    },
+                }
+                .into_iter()
+                .filter(|f| {
+                    args["ruleId"].as_str().is_none_or(|v| f["ruleId"] == v)
+                        && args["status"].as_str().is_none_or(|v| f["status"] == v)
+                        && page_filter.is_none_or(|u| {
+                            f["pages"]
+                                .as_array()
+                                .is_some_and(|p| p.iter().any(|v| v == u))
+                        })
+                })
+                .collect::<Vec<_>>();
                 let offset = cursor_offset(string(args, "cursor"));
                 let size = args["limit"].as_f64().unwrap_or(50.) as usize;
                 let next = offset + size as f64;
@@ -964,6 +1074,9 @@ impl Service {
                             "message":f["message"],"pageCount":f["pageCount"],"pages":pages,
                             "priority":(f["priority"].as_f64().unwrap_or(0.)*100.).round()/100.
                         });
+                        if let Some(role) = f.get("scoringRole") {
+                            finding["scoringRole"] = role.clone();
+                        }
                         if let Some(details) = f.get("details").filter(|details| {
                             !details.is_null()
                                 && page_filter.is_none_or(|url| {
@@ -1085,6 +1198,43 @@ mod tests {
     }
 
     #[test]
+    fn fixed_agent_summaries_do_not_present_provisional_score_as_verified() {
+        let report = json!({
+            "url":"https://example.test/","overallScore":65,
+            "run":{"scoringVersion":engine::SCORING_VERSION},
+            "scoreReliability":{"state":"incomplete","lowerBound":53.,"upperBound":81.},
+            "scoringCategoryWeights":{"core":1},
+            "categoryResults":[{"categoryId":"core","results":[{
+                "ruleId":"core-title-present","status":"fail","weight":1,"scoringRole":"measured"
+            }, {
+                "ruleId":"core-canonical-present","status":"fail","weight":0,"scoringRole":"diagnostic"
+            }]}]
+        });
+        let legacy = summary(&report, &Value::Null);
+        assert!(legacy["score"].is_null());
+        assert_eq!(legacy["notMeasuredCount"], 0);
+        assert_eq!(legacy["topFindings"].as_array().unwrap().len(), 1);
+        assert_eq!(legacy["topFindings"][0]["ruleId"], "core-title-present");
+
+        let archive = serde_json::to_vec(&report).unwrap();
+        for version in [SummaryVersion::V1, SummaryVersion::V2] {
+            let summary =
+                reports::agent::read_summary_version(archive.as_slice(), version).unwrap();
+            assert!(summary["score"].is_null());
+            assert!(summary.get("scoreReliability").is_none());
+            assert_eq!(summary["schemaVersion"], version as u8);
+        }
+        assert_eq!(report["overallScore"], 65);
+        assert_eq!(report["scoreReliability"]["upperBound"], 81.);
+        let mut historical = report;
+        historical
+            .as_object_mut()
+            .unwrap()
+            .remove("scoreReliability");
+        assert_eq!(summary(&historical, &Value::Null)["score"], 65);
+    }
+
+    #[test]
     fn legacy_summary_reports_only_numeric_discovery_counts() {
         let result = json!({"coverage":{"discovery":{
             "eligible":2,"measured":1,"unmeasured":1,
@@ -1095,6 +1245,111 @@ mod tests {
             json!({"eligible":2,"measured":1,"unmeasured":1,
                 "bySource":{"javascript":{"eligible":1,"measured":1,"unmeasured":0},"sitemap":{"eligible":1,"measured":0,"unmeasured":1}}})
         );
+    }
+
+    #[test]
+    fn spooled_crawl_projects_the_same_mcp_results() {
+        let url = "https://example.test/";
+        let options = AuditOptions {
+            url: url.into(),
+            crawl: true,
+            categories: vec!["core".into(), "geo".into()],
+            ..AuditOptions::default()
+        };
+        let mut config = config::default_config();
+        config["rules"]["enable"] = json!([
+            "core-title-present",
+            "core-description-present",
+            "core-h1-present",
+            "core-title-unique",
+            "geo-content-structure"
+        ]);
+        config["rules"]["override"]["core-description-present"] = json!({"priority":"ignore"});
+        let pages = || {
+            vec![
+                crate::context::Context::from_html(url, "<title>Guide</title><h1>Guide</h1>"),
+                crate::context::Context::from_html(
+                    "https://example.test/next",
+                    "<main><p>Content without a title or a heading.</p></main>",
+                ),
+            ]
+        };
+        let mut spool = engine::pipeline::PageSpool::new().unwrap();
+        for page in pages() {
+            spool.append(page).unwrap();
+        }
+        let report = engine::analyze_spooled_contexts(
+            &options,
+            &config,
+            engine::SpoolCollected {
+                attempted: spool.len(),
+                pages: spool,
+                failures: 0,
+                crawl_report: Value::Null,
+                page_records: Vec::new(),
+                crawl_snapshot: None,
+            },
+            Arc::new(AtomicBool::new(false)),
+            |_| {},
+        )
+        .unwrap();
+        let pages = pages();
+        let mut expected = engine::analyze_contexts_configured(
+            &options,
+            &config,
+            engine::Collected {
+                attempted: pages.len(),
+                pages,
+                ..engine::Collected::default()
+            },
+            Arc::new(AtomicBool::new(false)),
+            |_| {},
+        )
+        .unwrap();
+        expected["timestamp"] = report.header["timestamp"].clone();
+        assert_eq!(
+            reports::spooled_findings_json(&report, |_| Ok(())).unwrap(),
+            reports::findings_json(&expected)
+        );
+        let archive = serde_json::to_vec(&expected).unwrap();
+        let archive_value: Value = serde_json::from_slice(&archive).unwrap();
+        assert_eq!(
+            reports::read_findings_json(archive.as_slice()).unwrap(),
+            reports::findings_json(&archive_value)
+        );
+        assert_eq!(
+            reports::spooled_rule_pages_json(
+                &report,
+                "core-h1-present",
+                Some("issues"),
+                None,
+                0,
+                1
+            )
+            .unwrap(),
+            reports::rule_pages_json(&expected, "core-h1-present", Some("issues"), None, 0, 1)
+        );
+        let normalize_nonce = |text: String| {
+            let pattern = regex::Regex::new(r#"nonce="([0-9a-f]{32})""#).unwrap();
+            let nonce = &pattern.captures(&text).unwrap()[1];
+            text.replace(nonce, "nonce")
+        };
+        assert_eq!(
+            normalize_nonce(reports::render_spooled_llm_limited(&report, 10).unwrap()),
+            normalize_nonce(reports::render_llm_limited(&expected, 10).unwrap())
+        );
+
+        let actual = AuditReport::Crawl(report);
+        assert_eq!(
+            actual.summary(&AtomicBool::new(false)).unwrap(),
+            summary(&expected, &Value::Null)
+        );
+        for version in [SummaryVersion::V1, SummaryVersion::V2] {
+            assert_eq!(
+                actual.agent_summary(version),
+                reports::agent::summarize_version(&expected, None, version)
+            );
+        }
     }
 
     #[test]

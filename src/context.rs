@@ -294,6 +294,71 @@ fn discovery_links(document: &Html, base: Url) -> impl Iterator<Item = (Url, Ele
     })
 }
 
+pub(crate) trait CrawlBodySource: Send + Sync {
+    fn read_body(&self, ordinal: usize) -> anyhow::Result<String>;
+}
+
+pub(crate) trait ContextAccess {
+    fn len(&self) -> usize;
+    fn url(&self, index: usize) -> &str;
+    fn with_context<T>(&self, index: usize, use_context: impl FnOnce(&Context) -> T) -> Result<T>;
+
+    fn site_inventory(&self, index: usize) -> Result<Arc<Vec<Value>>> {
+        self.with_context(index, |page| Arc::clone(&page.site_pages))
+    }
+
+    fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    fn visit(&self, mut visitor: impl FnMut(&Context)) -> Result<()> {
+        for index in 0..self.len() {
+            self.with_context(index, &mut visitor)?;
+        }
+        Ok(())
+    }
+}
+
+impl ContextAccess for [Context] {
+    fn len(&self) -> usize {
+        <[Context]>::len(self)
+    }
+
+    fn url(&self, index: usize) -> &str {
+        self[index].url.as_str()
+    }
+
+    fn with_context<T>(&self, index: usize, use_context: impl FnOnce(&Context) -> T) -> Result<T> {
+        Ok(use_context(&self[index]))
+    }
+}
+
+pub(crate) struct CrawlBodies {
+    source: Arc<dyn CrawlBodySource>,
+    error: Mutex<Option<anyhow::Error>>,
+}
+
+impl CrawlBodies {
+    pub(crate) fn new(source: Arc<dyn CrawlBodySource>) -> Self {
+        Self {
+            source,
+            error: Mutex::default(),
+        }
+    }
+
+    pub(crate) fn check(&self) -> anyhow::Result<()> {
+        if let Some(error) = self
+            .error
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .take()
+        {
+            return Err(error);
+        }
+        Ok(())
+    }
+}
+
 pub struct Context {
     pub url: Url,
     pub html: String,
@@ -311,6 +376,8 @@ pub struct Context {
     /// Shared immutable crawl records; all pages in a run reference one allocation.
     pub site_pages: Arc<Vec<Value>>,
     pub(crate) crawl_links: Option<Arc<crate::rules::group1::CrawlLinksCache>>,
+    pub(crate) crawl_bodies: Option<Arc<CrawlBodies>>,
+    pub(crate) crawl_body_ordinal: Option<usize>,
     pub rendered_html: Option<String>,
     pub(crate) crawl_rendered_links: Option<Vec<LinkInfo>>,
     pub mobile_html: Option<String>,
@@ -334,6 +401,39 @@ pub struct Context {
     pub sitemap_inventory: Option<Arc<Value>>,
 }
 impl Context {
+    pub(crate) fn peer_html<'a>(&'a self, row: &'a Value) -> Option<std::borrow::Cow<'a, str>> {
+        if let Some(html) = row["html"].as_str() {
+            return Some(std::borrow::Cow::Borrowed(html));
+        }
+        let bodies = self.crawl_bodies.as_ref()?;
+        let ordinal = usize::try_from(row["_sonjooBodyOrdinal"].as_u64()?).ok()?;
+        if self.crawl_body_ordinal == Some(ordinal) {
+            // The context and its own inventory row reference the same capture.
+            // The return lifetime must also cover the local context borrow.
+            return Some(std::borrow::Cow::Borrowed(self.html.as_str()));
+        }
+        match bodies.source.read_body(ordinal) {
+            Ok(body) => Some(std::borrow::Cow::Owned(body)),
+            Err(error) => {
+                bodies
+                    .error
+                    .lock()
+                    .unwrap_or_else(|error| error.into_inner())
+                    .get_or_insert_with(|| error.context(format!("Reading crawl body {ordinal}")));
+                None
+            }
+        }
+    }
+
+    pub(crate) fn peer_has_nonblank_html(&self, row: &Value) -> bool {
+        if self.crawl_bodies.is_some() && row["_sonjooBodyOrdinal"].is_u64() {
+            return row["_sonjooBodyNonBlank"] == true;
+        }
+        row["html"]
+            .as_str()
+            .is_some_and(|html| !html.trim().is_empty())
+    }
+
     /// Memoize a crawl-wide result shared by the page contexts in this audit.
     pub(crate) fn crawl_result(&self, key: &str, compute: impl FnOnce() -> Value) -> Value {
         if !self
@@ -395,6 +495,8 @@ impl Context {
             redirect_chain: p.redirect_chain,
             site_pages: Arc::new(vec![]),
             crawl_links: None,
+            crawl_bodies: None,
+            crawl_body_ordinal: None,
             rendered_html: None,
             crawl_rendered_links: None,
             mobile_html: None,
@@ -569,6 +671,41 @@ impl Context {
     }
     pub fn normalize_site_url(&self, url: &str) -> String {
         crate::url_filter::UrlFilter::normalize_with_options(url, &self.url_filter_options)
+    }
+
+    pub(crate) fn exact_crawl_record(&self) -> Option<&Value> {
+        let url = self.url.as_str();
+        if let Some(cache) = self
+            .crawl_links
+            .as_ref()
+            .filter(|cache| cache.matches(self))
+        {
+            return cache
+                .exact_records(self)
+                .get(url)
+                .and_then(|&index| self.site_pages.get(index));
+        }
+        self.site_pages
+            .iter()
+            .find(|page| page["url"].as_str() == Some(url))
+    }
+
+    pub(crate) fn normalized_crawl_record(&self, key: &str) -> Option<&Value> {
+        if let Some(records) = self
+            .crawl_links
+            .as_ref()
+            .filter(|cache| cache.matches(self))
+            .and_then(|cache| cache.normalized_records(self))
+        {
+            return records
+                .get(key)
+                .and_then(|&index| self.site_pages.get(index));
+        }
+        self.site_pages.iter().find(|page| {
+            page["url"]
+                .as_str()
+                .is_some_and(|url| self.normalize_site_url(url) == key)
+        })
     }
 
     pub(crate) fn tls_peer(&self) -> Option<TlsObservation> {
@@ -805,6 +942,48 @@ mod tests {
             assert!(private_ip(s.parse().unwrap()));
         }
         assert!(!private_ip("8.8.8.8".parse().unwrap()));
+    }
+}
+
+#[cfg(test)]
+mod crawl_record_tests {
+    use super::*;
+
+    #[test]
+    fn crawl_record_indexes_respect_first_match_inventory_and_normalization() {
+        let url = "https://example.test/article";
+        let mut context = Context::from_html(url, "");
+        context.site_pages = Arc::new(vec![
+            json!({"url":42,"record":"missing URL"}),
+            json!({"url":format!("{url}?utm_source=first"),"record":"first normalized"}),
+            json!({"url":url,"record":"first exact"}),
+            json!({"url":url,"record":"second exact"}),
+        ]);
+        context.crawl_links = Some(Arc::new(crate::rules::group1::CrawlLinksCache::new(
+            &context.site_pages,
+        )));
+        let exact = |context: &Context| context.exact_crawl_record().unwrap()["record"].clone();
+        let normalized = |context: &Context| {
+            let key = context.normalize_site_url(context.url.as_str());
+            context.normalized_crawl_record(&key).unwrap()["record"].clone()
+        };
+        assert_eq!(exact(&context), "first exact");
+        assert_eq!(normalized(&context), "first normalized");
+        assert!(context.normalized_crawl_record("missing").is_none());
+
+        context.url_filter_options.allow_query_params = vec!["utm_source".into()];
+        assert_eq!(normalized(&context), "first exact");
+        context.url_filter_options.allow_query_params.clear();
+        let drop_prefixes = std::mem::take(&mut context.url_filter_options.drop_query_prefixes);
+        assert_eq!(normalized(&context), "first exact");
+        context.url_filter_options.drop_query_prefixes = drop_prefixes;
+        assert_eq!(normalized(&context), "first normalized");
+
+        Arc::make_mut(&mut context.site_pages).reverse();
+        assert_eq!(exact(&context), "second exact");
+        assert_eq!(normalized(&context), "second exact");
+        context.url.set_path("/missing");
+        assert!(context.exact_crawl_record().is_none());
     }
 }
 

@@ -8,6 +8,7 @@ pub mod engine;
 mod explorer;
 mod profiles;
 pub mod reports;
+mod resource;
 pub mod rules;
 mod schedule;
 pub mod server;

@@ -793,47 +793,54 @@ fn shipped_text(ctx: &Context) -> Vec<Value> {
         .map(|s| truncate(&s.split_whitespace().collect::<Vec<_>>().join(" "), 120))
         .collect();
     out.push(if samples.is_empty(){pass("content-mojibake","No mojibake in visible text",json!({"samples":[]}))}else{fail("content-mojibake",format!("Visible text contains encoding corruption ({} sample{})",samples.len(),if samples.len()==1{""}else{"s"}),json!({"samples":samples,"recommendation":"Serve the HTML as UTF-8 and re-save the source as UTF-8. Typical corruption is a curly quote or accented letter decoded as Latin-1."}))});
-    let patterns = [
-        r"\*\*[^*\n]{1,120}\*\*",
-        r"__[^_\n]{1,120}__",
-        r"\[[^\]\n]{1,120}\]\((?:https?://|/)[^)\s]+\)",
-        r"!\[[^\]]*\]\([^)\s]+\)",
-    ];
+    static MARKUP: LazyLock<[Regex; 4]> = LazyLock::new(|| {
+        [
+            r"\*\*[^*\n]{1,120}\*\*",
+            r"__[^_\n]{1,120}__",
+            r"\[[^\]\n]{1,120}\]\((?:https?://|/)[^)\s]+\)",
+            r"!\[[^\]]*\]\([^)\s]+\)",
+        ]
+        .map(re)
+    });
     let samples: Vec<_> = chunks
         .iter()
         .filter_map(|s| {
-            patterns
+            MARKUP
                 .iter()
-                .find_map(|p| re(p).find(s).map(|m| m.as_str().to_owned()))
+                .find_map(|pattern| pattern.find(s).map(|m| m.as_str().to_owned()))
         })
         .take(3)
         .collect();
     out.push(if samples.is_empty(){pass("content-unrendered-markup","No unrendered Markdown in visible text",json!({"samples":[]}))}else{warn("content-unrendered-markup",format!("Visible text contains unrendered Markdown: {}",samples.join("; ")),json!({"samples":samples,"recommendation":"Render the field as HTML before publishing, or stop storing Markdown in a plain-text slot."}))});
-    let patterns = [
-        r"\{\{[^{}]{1,80}\}\}",
-        r"\{%[^%]{1,80}%\}",
-        r"(?s)<%.{1,80}%>",
-        r"\[object Object\]",
-    ];
+    static TEMPLATE: LazyLock<[Regex; 4]> = LazyLock::new(|| {
+        [
+            r"\{\{[^{}]{1,80}\}\}",
+            r"\{%[^%]{1,80}%\}",
+            r"(?s)<%.{1,80}%>",
+            r"\[object Object\]",
+        ]
+        .map(re)
+    });
     let templates: Vec<_> = chunks
         .iter()
         .filter_map(|s| {
-            patterns
+            TEMPLATE
                 .iter()
-                .find_map(|p| re(p).find(s).map(|m| m.as_str().to_owned()))
+                .find_map(|pattern| pattern.find(s).map(|m| m.as_str().to_owned()))
         })
         .take(3)
         .collect();
+    static NOTE: LazyLock<Regex> = LazyLock::new(|| re(r"\b(?:TODO|FIXME)\s*:"));
     let notes: Vec<_> = chunks
         .iter()
-        .filter(|s| re(r"\b(?:TODO|FIXME)\s*:").is_match(s))
+        .filter(|s| NOTE.is_match(s))
         .take(3)
         .map(|s| truncate(&s.split_whitespace().collect::<Vec<_>>().join(" "), 80))
         .collect();
     out.push(if !templates.is_empty(){fail("content-placeholder-text",format!("Visible text contains unrendered template syntax: {}",templates.join("; ")),json!({"templates":templates,"notes":notes,"recommendation":"Render the template before the page is served. A visitor should not see {{ }}, {% %}, or [object Object]."}))}else if !notes.is_empty(){warn("content-placeholder-text",format!("Visible text contains author notes: {}",notes.join("; ")),json!({"templates":templates,"notes":notes,"recommendation":"Remove TODO and FIXME notes from published copy."}))}else{pass("content-placeholder-text","No template leftovers or author notes in visible text",json!({"templates":[],"notes":[]}))});
     let measured_at = ctx
         .now
-        .and_then(|timestamp| chrono::DateTime::from_timestamp(timestamp, 0))
+        .and_then(chrono::DateTime::from_timestamp_millis)
         .unwrap_or_else(chrono::Utc::now);
     let year = chrono::Datelike::year(&measured_at);
     let footer = ctx
@@ -1031,36 +1038,39 @@ fn cross_page(ctx: &Context) -> Vec<Value> {
         for(id,msg)in [("content-duplicate-exact","Duplicate content detection needs other pages to compare against - run with --crawl"),("content-duplicate-near","Near-duplicate detection needs other pages to compare against - run with --crawl"),("content-duplicate-h1","Cross-page H1 comparison needs the crawl page inventory - run with --crawl to build it")]{out.push(not_measured(id,msg,Value::Null,"needs-crawl"));}
     } else {
         let main = ctx.body_text();
-        let urls = other_pages(ctx, "content-duplicate-exact", &main, Context::body_text);
         let mut d = json!({"url":ctx.url.as_str()});
         if main.len() < 50 {
             d["reason"] = json!("skipped");
-            out.push(pass(
+            out.push(not_measured(
                 "content-duplicate-exact",
                 "Page has insufficient content for duplicate detection",
                 d,
-            ));
-        } else if !urls.is_empty() {
-            d["duplicateOf"] = json!(urls[0]);
-            d["duplicateUrls"] = json!(urls);
-            d["duplicateCount"] = json!(urls.len());
-            d["impact"]=json!("Identical pages compete for the same queries and split the links that point at them");
-            d["recommendation"]=json!("Consolidate duplicate pages using canonical tags, 301 redirects, or by removing the duplicate. Ensure each URL serves unique content.");
-            out.push(fail(
-                "content-duplicate-exact",
-                format!(
-                    "Exact duplicate content detected on {} pages (matches {})",
-                    urls.len() + 1,
-                    urls[0]
-                ),
-                d,
+                "not-compared",
             ));
         } else {
-            out.push(pass(
-                "content-duplicate-exact",
-                "Content is unique (no exact duplicates detected)",
-                d,
-            ));
+            let urls = other_pages(ctx, "content-duplicate-exact", &main, Context::body_text);
+            if urls.is_empty() {
+                out.push(pass(
+                    "content-duplicate-exact",
+                    "No exact duplicates detected in the comparable crawled pages",
+                    d,
+                ));
+            } else {
+                d["duplicateOf"] = json!(urls[0]);
+                d["duplicateCount"] = json!(urls.len());
+                d["duplicateUrls"] = json!(urls);
+                d["impact"] = json!("Multiple URLs carry identical collected text. Review whether they should be consolidated.");
+                d["recommendation"] = json!("Where duplicates are unintentional, select a preferred URL and align relevant canonical or redirect signals.");
+                out.push(fail(
+                    "content-duplicate-exact",
+                    format!(
+                        "Exact duplicate content detected on {} pages (matches {})",
+                        urls.len() + 1,
+                        urls[0]
+                    ),
+                    d,
+                ));
+            }
         }
         out.push(near(ctx));
         let h1 = ctx.text("h1");
@@ -1141,7 +1151,7 @@ fn other_pages(
         let url = page["url"].as_str()?;
         Some(extract(&Context::from_html(
             url,
-            page["html"].as_str().unwrap_or(""),
+            &ctx.peer_html(page).unwrap_or_default(),
         )))
     })
     .into_iter()
@@ -1157,17 +1167,15 @@ fn near(ctx: &Context) -> Value {
         .unwrap_or(0.6)
         .min(fail_above);
     let own_key = ctx.normalize_site_url(ctx.url.as_str());
-    let own = ctx
-        .site_pages
-        .iter()
-        .find(|p| {
-            p["url"]
-                .as_str()
-                .is_some_and(|u| ctx.normalize_site_url(u) == own_key)
-        })
-        .cloned()
-        .unwrap_or_else(|| json!({"url":ctx.url,"html":ctx.html,"statusCode":ctx.status}));
-    if let Some(reason) = crate::config::page_eligibility(ctx, &own, id) {
+    let fallback;
+    let own = match ctx.normalized_crawl_record(&own_key) {
+        Some(record) => record,
+        None => {
+            fallback = json!({"url":ctx.url,"html":ctx.html,"statusCode":ctx.status});
+            &fallback
+        }
+    };
+    if let Some(reason) = crate::config::page_eligibility(ctx, own, id) {
         return not_measured(
             id,
             format!("Not compared: {reason}"),
@@ -1184,62 +1192,45 @@ fn near(ctx: &Context) -> Value {
                     .collect()
             })
             .unwrap_or_else(|| {
-                near_duplicates::shingles_for_html(page["html"].as_str().unwrap_or(""))
+                near_duplicates::shingles_for_html(&ctx.peer_html(page).unwrap_or_default())
             })
     };
-    if shingles(&own).len() < 5 {
+    if shingles(own).len() < 5 {
         return pass(
             id,
             "Page has insufficient content for near-duplicate detection",
             json!({"url":ctx.url,"reason":"skipped"}),
         );
     }
-    let key = format!("near:{}:{warn_above}", options);
-    let cached = ctx
-        .site_analysis_cache
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .get(&key)
-        .cloned();
-    let analysis = cached
-        .and_then(|v| serde_json::from_value::<near_duplicates::Analysis>(v).ok())
-        .unwrap_or_else(|| {
-            let pages = ctx
-                .site_pages
-                .iter()
-                .filter(|p| crate::config::page_eligibility(ctx, p, id).is_none())
-                .filter_map(|p| {
-                    let url = p["url"].as_str()?;
-                    let shingles = shingles(p);
-                    (shingles.len() >= 5).then(|| near_duplicates::ShingledPage {
-                        url: ctx.normalize_site_url(url),
-                        shingles,
-                    })
+    let build = || {
+        let pages = ctx
+            .site_pages
+            .iter()
+            .filter(|p| crate::config::page_eligibility(ctx, p, id).is_none())
+            .filter_map(|p| {
+                let url = p["url"].as_str()?;
+                let shingles = shingles(p);
+                (shingles.len() >= 5).then(|| near_duplicates::ShingledPage {
+                    url: ctx.normalize_site_url(url),
+                    shingles,
                 })
-                .collect();
-            let analysis = near_duplicates::find_near_duplicates(
-                pages,
-                warn_above,
-                near_duplicates::MAX_CANDIDATE_PAIRS,
-            );
-            ctx.site_analysis_cache
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .insert(
-                    key,
-                    serde_json::to_value(&analysis).expect("finite near-duplicate result"),
-                );
-            analysis
-        });
-    let list = match analysis {
-        near_duplicates::Analysis::Compared { similar, .. } => similar
-            .get(&own_key)
-            .cloned()
-            .unwrap_or_default()
-            .into_iter()
-            .filter(|p| p.similarity > warn_above)
-            .collect::<Vec<_>>(),
-        near_duplicates::Analysis::TooManyCandidates { candidate_pairs } => {
+            })
+            .collect();
+        near_duplicates::RuleAnalysis::build(
+            pages,
+            warn_above,
+            near_duplicates::MAX_CANDIDATE_PAIRS,
+        )
+    };
+    let matches = if let Some(cache) = ctx.crawl_links.as_ref().filter(|cache| cache.matches(ctx)) {
+        let key = format!("near:{}:{warn_above}", options);
+        cache.near_duplicates(key, build).for_url(&own_key)
+    } else {
+        build().for_url(&own_key)
+    };
+    let matches = match matches {
+        Ok(matches) => matches,
+        Err(candidate_pairs) => {
             let raw = candidate_pairs.to_string();
             let grouped = raw
                 .chars()
@@ -1259,8 +1250,9 @@ fn near(ctx: &Context) -> Value {
             return not_measured(id,format!("Too many similar pages to compare ({grouped} candidate pairs); run a smaller crawl or narrow it with include/exclude"),json!({"url":ctx.url}),"could-not-verify");
         }
     };
+    let list = matches.first;
     let highest = list.first();
-    let mut details = json!({"url":ctx.url,"highestSimilarity":highest.map(|p|(p.similarity*100.).round()/100.).unwrap_or(0.),"mostSimilarUrl":highest.map(|p|p.url.clone()),"similarUrls":list.iter().take(20).map(|p|p.url.clone()).collect::<Vec<_>>(),"similarCount":list.len(),"thresholds":{"duplicate":fail_above,"similar":warn_above}});
+    let mut details = json!({"url":ctx.url,"highestSimilarity":highest.map(|p|(p.similarity*100.).round()/100.).unwrap_or(0.),"mostSimilarUrl":highest.map(|p|p.url.clone()),"similarUrls":list.iter().map(|p| &p.url).collect::<Vec<_>>(),"similarCount":matches.count,"thresholds":{"duplicate":fail_above,"similar":warn_above}});
     if let Some(highest) = highest {
         if highest.similarity > fail_above {
             details["impact"]=json!("Near-duplicate pages compete for the same queries, and a search engine may rank a different one than you intend");
@@ -1344,11 +1336,11 @@ fn thin_site(ctx: &Context) -> Value {
                     {
                         continue;
                     }
-                    let Some(html) = p["html"].as_str().filter(|html| !html.is_empty()) else {
+                    let Some(html) = ctx.peer_html(p).filter(|html| !html.is_empty()) else {
                         continue;
                     };
                     let page =
-                        Context::from_html(p["url"].as_str().unwrap_or(ctx.url.as_str()), html);
+                        Context::from_html(p["url"].as_str().unwrap_or(ctx.url.as_str()), &html);
                     cohorts.entry(page_kind(&page)).or_default().push(
                         page.main_text_with_block_boundaries()
                             .unicode_words()
@@ -1495,6 +1487,21 @@ fn title_pattern(ctx: &Context) -> Value {
 #[cfg(test)]
 mod unicode_tests {
     use super::*;
+
+    #[test]
+    fn copyright_uses_the_captured_audit_time_in_milliseconds() {
+        let mut context =
+            Context::from_html("https://example.test/", "<footer>Copyright 2023</footer>");
+        context.now = Some(1_704_067_200_000);
+        let rules = shipped_text(&context);
+        let copyright = rules
+            .iter()
+            .find(|row| row["ruleId"] == "content-stale-copyright")
+            .unwrap();
+        assert_eq!(copyright["details"]["currentYear"], 2024);
+        assert_eq!(copyright["details"]["years"], json!([2023]));
+        assert_eq!(copyright["status"], "warn");
+    }
 
     #[test]
     fn mixed_scripts_and_block_boundaries_are_counted() {

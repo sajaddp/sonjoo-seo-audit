@@ -1,7 +1,6 @@
 //! Native ports of the upstream image, link, performance and security rules.
 use crate::context::{anchor_text, has_link_rel, image_source, Context};
-use crate::rules::{fail, not_measured, pass, warn};
-use regex::Regex;
+use crate::rules::{compiled_regex, fail, not_measured, pass, warn};
 use scraper::{ElementRef, Selector};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
@@ -9,7 +8,7 @@ use std::sync::Arc;
 use url::Url;
 
 fn re(p: &str, s: &str) -> bool {
-    crate::rules::compiled_regex(p).is_match(s)
+    compiled_regex(p).is_match(s)
 }
 fn len(s: &str) -> usize {
     s.encode_utf16().count()
@@ -29,7 +28,7 @@ fn has_inline_code_marker(code: &str, marker: &str) -> bool {
     let pattern = format!(
         r#"//[^\r\n]*|/\*(?s:.*?)\*/|"(?:[^"\\]|\\(?s:.))*"|'(?:[^'\\]|\\(?s:.))*'|`(?:[^`\\]|\\(?s:.))*`|(?P<marker>{marker})"#,
     );
-    crate::rules::compiled_regex(&pattern)
+    compiled_regex(&pattern)
         .captures_iter(code)
         .any(|captures| captures.name("marker").is_some())
 }
@@ -58,8 +57,7 @@ fn is_javascript(element: ElementRef<'_>) -> bool {
 }
 fn n(s: Option<&String>) -> i64 {
     s.and_then(|s| {
-        Regex::new(r"^\s*([+-]?\d+)")
-            .unwrap()
+        compiled_regex(r"^\s*([+-]?\d+)")
             .captures(s)
             .and_then(|c| c[1].parse().ok())
     })
@@ -483,8 +481,7 @@ fn images(c: &Context) -> Vec<Value> {
     }
     r.push(if pics.is_empty(){pass("images-picture-element","No picture elements found on page",json!({"pictureCount":0}))}else if noimg>0{fail("images-picture-element",issues.join("; "),json!({"totalPictures":pics.len(),"missingFallback":noimg,"noSources":nosrc,"suggestion":"Every <picture> element must contain an <img> element as fallback for browsers that do not support picture"}))}else if nosrc>0{warn("images-picture-element",issues.join("; "),json!({"totalPictures":pics.len(),"noSources":nosrc,"suggestion":"Add <source> elements inside <picture> to provide alternative image formats"}))}else{let modern=pics.iter().filter(|p|select(**p,"source").iter().any(|e|e.value().attr("type").is_some_and(|s|s.contains("webp")||s.contains("avif")))).count();let sources:usize=pics.iter().map(|p|select(*p,"source").len()).sum();pass("images-picture-element",format!("All {} picture element(s) are valid ({modern} use modern formats)",pics.len()),json!({"totalPictures":pics.len(),"withModernFormats":modern,"avgSourcesPerPicture":format!("{:.1}",sources as f64/pics.len()as f64)}))});
     let mut found = vec![];
-    let bg =
-        Regex::new(r#"(?i)background-image\s*:\s*url\s*\(\s*['"]?([^'")]+)['"]?\s*\)"#).unwrap();
+    let bg = compiled_regex(r#"(?i)background-image\s*:\s*url\s*\(\s*['"]?([^'")]+)['"]?\s*\)"#);
     for e in c.select("[style*=\"background-image\"]") {
         if let Some(cap) = bg.captures(e.value().attr("style").unwrap_or("")) {
             let url = cap[1].trim();
@@ -738,8 +735,7 @@ fn security(c: &Context) -> Vec<Value> {
     let pp = get("permissions-policy");
     let fp = get("feature-policy");
     let features = |s: &str| {
-        Regex::new(r"(?i)(?:^|,)\s*([a-z][a-z0-9-]*)\s*=\s*(?:\*|\([^)]*\))")
-            .unwrap()
+        compiled_regex(r"(?i)(?:^|,)\s*([a-z][a-z0-9-]*)\s*=\s*(?:\*|\([^)]*\))")
             .captures_iter(s)
             .map(|c| c[1].to_lowercase())
             .collect::<Vec<_>>()
@@ -1194,18 +1190,11 @@ fn security_cookies(c: &Context) -> Vec<Value> {
         .filter(|v| v["sameSite"] == "None" && v["secure"] != true)
         .collect();
     let mut d = json!({"cookieCount":cookies.len(),"sessionCookieCount":sessions.len(),"cookieNames":cookies.iter().map(|v|&v["name"]).collect::<Vec<_>>(),"missingSecure":names(&missing_secure),"missingHttpOnly":names(&missing_http),"missingSameSite":names(&missing_same),"invalidSameSiteNone":names(&invalid)});
-    let flags = if !missing_http.is_empty() {
-        d["impact"]=json!("A session cookie without HttpOnly can be read by any JavaScript on the page, so a single XSS becomes account takeover.");
-        fail(
-            "security-cookie-flags",
-            format!(
-                "{} session cookie(s) missing HttpOnly: {}",
-                missing_http.len(),
-                names(&missing_http).join(", ")
-            ),
-            d,
-        )
-    } else if !invalid.is_empty() {
+    d["sessionCookieIdentification"] = json!("name-heuristic");
+    if !missing_http.is_empty() {
+        d["httpOnlyNote"] = json!("Cookie names cannot establish authentication purpose. Check whether each cookie carries a session identifier or supports a client-readable token.");
+    }
+    let flags = if !invalid.is_empty() {
         fail("security-cookie-flags",format!("{} cookie(s) use SameSite=None without Secure and will be rejected by browsers: {}",invalid.len(),names(&invalid).join(", ")),d)
     } else if !missing_secure.is_empty() {
         warn(
@@ -1228,6 +1217,13 @@ fn security_cookies(c: &Context) -> Vec<Value> {
             ),
             d,
         )
+    } else if !missing_http.is_empty() {
+        not_measured(
+            "security-cookie-flags",
+            "Could not verify whether the cookies without HttpOnly carry authentication sessions",
+            d,
+            "could-not-verify",
+        )
     } else {
         pass(
             "security-cookie-flags",
@@ -1246,8 +1242,10 @@ fn security_cookies(c: &Context) -> Vec<Value> {
                 .as_str()
                 .and_then(|s| chrono::DateTime::parse_from_rfc2822(s).ok())
                 .map(|d| {
-                    (d.timestamp_millis() - chrono::Utc::now().timestamp_millis()) as f64
-                        / 86400000.
+                    let now = c
+                        .now
+                        .unwrap_or_else(|| chrono::Utc::now().timestamp_millis());
+                    d.timestamp_millis().saturating_sub(now) as f64 / 86400000.
                 })
         });
         if let Some(days) = days {
@@ -1347,7 +1345,7 @@ fn secrets(c: &Context) -> Value {
     let mut seen = HashSet::new();
     let mut bytype = HashMap::new();
     for (name, p) in patterns {
-        let regex = Regex::new(p).expect("secret pattern");
+        let regex = compiled_regex(p);
         let mut count = 0;
         for m in regex.find_iter(&scan) {
             if !seen.insert(m.as_str().to_string()) {
@@ -1452,7 +1450,9 @@ fn links(c: &Context) -> Vec<Value> {
         .filter(|_| c.rule_enabled("links-broken-internal"))
     {
         match c.fetch_status(href) {
-            Ok(p) if p.status == 429 || p.status == 503 => unchecked.push(href.clone()),
+            Ok(p) if matches!(p.status, 0 | 401 | 403 | 408 | 429 | 503) => {
+                unchecked.push(href.clone())
+            }
             Ok(p) if is_broken_internal_status(p.status) => {
                 broken.push(json!({"href":href,"statusCode":p.status}))
             }
@@ -1467,11 +1467,12 @@ fn links(c: &Context) -> Vec<Value> {
         d["uncheckedLinks"] = json!(unchecked.iter().take(10).collect::<Vec<_>>());
     }
     let id = "links-broken-internal";
-    r.push(if internal.is_empty() {
-        pass(
+    r.push(if targets.is_empty() {
+        not_measured(
             id,
-            "No internal links found to check",
-            json!({"totalLinks":0}),
+            "There are no distinct internal page destinations to check",
+            json!({"totalLinks":internal.len(),"totalChecked":0}),
+            "not-applicable",
         )
     } else if !broken.is_empty() {
         d["brokenCount"] = json!(broken.len());
@@ -1490,11 +1491,7 @@ fn links(c: &Context) -> Vec<Value> {
             unchecked.len(),
             targets.len()
         );
-        if checked == 0 {
-            not_measured(id, message, d, "could-not-verify")
-        } else {
-            warn(id, message, d)
-        }
+        not_measured(id, message, d, "could-not-verify")
     } else {
         pass(
             id,
@@ -1610,7 +1607,7 @@ fn links(c: &Context) -> Vec<Value> {
     });
     let mut invalid = vec![];
     let mut special = vec![];
-    let phone_separators = Regex::new(r"[\s\-()+.]").unwrap();
+    let phone_separators = compiled_regex(r"[\s\-()+.]");
     for e in c.select("a[href]") {
         let href = e.value().attr("href").unwrap_or("");
         let t = text(e);
@@ -1855,7 +1852,7 @@ fn links(c: &Context) -> Vec<Value> {
     let count = white.len() + untrimmed.len();
     r.push(if count==0{pass("links-whitespace-href","All link hrefs are free of whitespace issues",Value::Null)}else{warn("links-whitespace-href",format!("Found {count} link(s) with whitespace issues in href attributes"),json!({"totalIssues":count,"whitespaceOnlyCount":white.len(),"untrimmedCount":untrimmed.len(),"whitespaceOnlyLinks":white.iter().take(5).collect::<Vec<_>>(),"untrimmedLinks":untrimmed.iter().take(5).collect::<Vec<_>>(),"recommendation":"Trim whitespace from href attributes and replace whitespace-only hrefs with valid URLs"}))});
     let mut found = vec![];
-    let scheme = Regex::new(r"(?i)^([a-z][a-z0-9+.-]*):").unwrap();
+    let scheme = compiled_regex(r"(?i)^([a-z][a-z0-9+.-]*):");
     for e in c.select("a[href]") {
         let href = e.value().attr("href").unwrap_or("");
         if let Some(cap) = scheme.captures(href.trim()) {
@@ -2026,7 +2023,7 @@ impl InboundGraph {
         for p in c.site_pages.iter() {
             let from = p["url"].as_str().unwrap_or("");
             let Ok(base) = Url::parse(from) else { continue };
-            let doc = scraper::Html::parse_document(p["html"].as_str().unwrap_or(""));
+            let doc = scraper::Html::parse_document(&c.peer_html(p).unwrap_or_default());
             let sel = Selector::parse("a[href]").unwrap();
             let canonical = doc
                 .select(&Selector::parse("link[rel=canonical]").unwrap())
@@ -2546,8 +2543,7 @@ fn perf(c: &Context) -> Vec<Value> {
     r
 }
 fn max_age(s: &str) -> i64 {
-    Regex::new(r"(?i)max-age\s*=\s*(\d+)")
-        .unwrap()
+    compiled_regex(r"(?i)max-age\s*=\s*(\d+)")
         .captures(s)
         .and_then(|c| c[1].parse().ok())
         .unwrap_or(-1)
@@ -2660,8 +2656,8 @@ fn font_loading(c: &Context) -> Value {
     let mut with = 0;
     let mut without = 0;
     let mut total=c.count("link[rel=\"preload\"][as=\"font\"], link[href*=\".woff\"], link[href*=\".woff2\"], link[href*=\".ttf\"]");
-    let font_faces = Regex::new(r"@font-face\s*\{[^}]*\}").unwrap();
-    let font_sources = Regex::new(r"(?i)url\s*\([^)]*\.(woff2?|ttf|otf|eot)").unwrap();
+    let font_faces = compiled_regex(r"@font-face\s*\{[^}]*\}");
+    let font_sources = compiled_regex(r"(?i)url\s*\([^)]*\.(woff2?|ttf|otf|eot)");
     for e in c.select("style") {
         let code = e.text().collect::<String>();
         for m in font_faces.find_iter(&code) {
@@ -3085,8 +3081,7 @@ fn asset_size(a: &Value) -> Option<usize> {
         .as_str()
         .filter(|s| !s.is_empty())
         .and_then(|s| {
-            Regex::new(r"^\s*(\d+)")
-                .unwrap()
+            compiled_regex(r"^\s*(\d+)")
                 .captures(s)
                 .and_then(|c| c[1].parse().ok())
         })
@@ -3100,7 +3095,7 @@ fn minification_whitespace(code: &str) -> usize {
     code.bytes()
         .filter(|byte| matches!(byte, b'\n' | b'\t'))
         .count()
-        + crate::rules::compiled_regex(" {2,}")
+        + compiled_regex(" {2,}")
             .find_iter(code)
             .map(|run| run.len() - 1)
             .sum::<usize>()
@@ -3154,7 +3149,7 @@ fn minify(c: &Context, js: bool) -> Value {
         let ratio = waste as f64 / size as f64;
         d["whitespaceRatio"] = json!((ratio * 1000.).round() / 1000.);
         let (comments, comment_whitespace) = if js {
-            crate::rules::compiled_regex(
+            compiled_regex(
                 r#"//[^\r\n]*|(?P<block>/\*(?s:.*?)\*/)|"(?:[^"\\]|\\(?s:.))*"|'(?:[^'\\]|\\(?s:.))*'|`(?:[^`\\]|\\(?s:.))*`"#,
             )
             .captures_iter(&code)
@@ -3310,7 +3305,7 @@ fn perf_media(c: &Context) -> Vec<Value> {
             }
         }
     }
-    let gif_pattern = Regex::new(r#"(?i)url\s*\(\s*['"]?([^'")]+\.gif[^'")]*)"#).unwrap();
+    let gif_pattern = compiled_regex(r#"(?i)url\s*\(\s*['"]?([^'")]+\.gif[^'")]*)"#);
     for e in c.select("[style*=\".gif\"]") {
         let s = e.value().attr("style").unwrap_or("");
         for m in gif_pattern.captures_iter(s) {
@@ -3373,7 +3368,7 @@ fn perf_media(c: &Context) -> Vec<Value> {
             found.push(format!("header {header}"));
         }
     }
-    let mapping = Regex::new(r"sourceMappingURL\s*=\s*(\S+)").unwrap();
+    let mapping = compiled_regex(r"sourceMappingURL\s*=\s*(\S+)");
     for e in c.select("script") {
         if let Some(m) = mapping.captures(&e.text().collect::<String>()) {
             if found.len() < 5 {
@@ -3681,6 +3676,47 @@ mod tests {
             .unwrap_or_else(|| panic!("missing {id}"))
             .clone()
     }
+
+    #[test]
+    fn cookie_purpose_needs_more_than_a_name() {
+        let mut context = Context::from_html("https://example.test/", "<title>Guide</title>");
+        context.cookies = Some(vec![
+            json!({"name":"XSRF-TOKEN","httpOnly":false,"sameSite":"Lax","secure":true}),
+            json!({"name":"auth_session","httpOnly":false,"sameSite":"Lax","secure":true}),
+        ]);
+        let rows = security_cookies(&context);
+        let flags = result(&rows, "security-cookie-flags");
+        assert_eq!(flags["reason"], "could-not-verify");
+        assert_eq!(
+            flags["details"]["missingHttpOnly"],
+            json!(["XSRF-TOKEN", "auth_session"])
+        );
+        context.cookies.as_mut().unwrap()[0]["secure"] = json!(false);
+        context.cookies.as_mut().unwrap()[0]["sameSite"] = json!("None");
+        let flags = result(&security_cookies(&context), "security-cookie-flags");
+        assert_eq!(flags["status"], "fail");
+        assert_eq!(
+            flags["details"]["invalidSameSiteNone"],
+            json!(["XSRF-TOKEN"])
+        );
+    }
+
+    #[test]
+    fn cookie_expiry_uses_the_captured_audit_time() {
+        let mut context = ctx("<title>Guide</title>");
+        context.now = Some(1_704_067_200_000);
+        context.cookies = Some(vec![
+            json!({"name":"prefs","expires":"Sun, 01 Jun 2025 00:00:00 GMT","sameSite":"Lax"}),
+            json!({"name":"other","expires":"Sun, 01 Jun 2025 00:00:00 GMT","maxAge":60}),
+        ]);
+        let lifetime = result(&security_cookies(&context), "security-cookie-lifetime");
+        assert_eq!(lifetime["status"], "warn");
+        assert_eq!(
+            lifetime["details"]["excessiveLifetime"],
+            json!([{"name":"prefs","days":517.0}])
+        );
+    }
+
     #[test]
     fn absent_metrics_are_unmeasured_not_penalties() {
         let c = ctx("<p>Fixture</p>");
@@ -3822,7 +3858,14 @@ mod tests {
         c.cookies = Some(vec![]);
         assert_eq!(security_cookies(&c)[0]["status"], "pass");
         c.cookies = Some(vec![json!({"name":"sid","secure":false,"httpOnly":false})]);
-        assert_eq!(security_cookies(&c)[0]["status"], "fail");
+        let flags = result(&security_cookies(&c), "security-cookie-flags");
+        assert_eq!(flags["status"], "warn");
+        assert_eq!(flags["details"]["missingSameSite"], json!(["sid"]));
+        assert_eq!(flags["details"]["missingHttpOnly"], json!(["sid"]));
+        assert_eq!(
+            flags["details"]["sessionCookieIdentification"],
+            "name-heuristic"
+        );
         c.cookies = Some(vec![
             json!({"name":"analytics","secure":false,"httpOnly":false,"sameSite":"Lax","maxAge":401*86400}),
         ]);
@@ -4096,8 +4139,17 @@ fn group3_reference_oracle_parity() {
         c.coverage = spec.get("coverage").cloned();
         c.cwv = spec.get("cwv").cloned();
         let rows = run(&c);
-        for expected in case["results"].as_array().unwrap() {
-            let id = expected["ruleId"].as_str().unwrap();
+        let captured = case["results"].as_array().unwrap();
+        let model_10 = &case["model10Expected"];
+        if let Some(overrides) = model_10.as_object() {
+            for (id, expected) in overrides {
+                assert_eq!(expected["ruleId"], id.as_str());
+                assert!(captured.iter().any(|row| row["ruleId"] == id.as_str()));
+            }
+        }
+        for reference in captured {
+            let id = reference["ruleId"].as_str().unwrap();
+            let expected = model_10.get(id).unwrap_or(reference);
             let actual = rows.iter().find(|v| v["ruleId"] == id).unwrap();
             if actual != expected {
                 mismatches.push(format!(

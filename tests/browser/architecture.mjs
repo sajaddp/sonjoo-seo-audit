@@ -199,9 +199,10 @@ try {
   const sparse = warningReport.result.categoryResults.flatMap((category) => category.results)
     .find((finding) => (finding.ruleId ?? finding.id) === 'links-orphan-pages');
   assert.equal(sparse.status, 'warn');
+  assert.equal(sparse.scoringRole, 'diagnostic');
   const sparsePage = sparse.details.pageUrl;
   assert(sparsePage);
-  await page.goto(base + warnedRecord + '#fix-links-orphan-pages');
+  await page.goto(base + warnedRecord + '#finding-links-orphan-pages');
   await main.getByRole('link', { name: 'View in Site Architecture', exact: true }).click();
   await page.waitForURL((address) => new URLSearchParams(address.hash.split('?')[1]).get('url') === sparsePage);
   await graphNode(sparsePage).waitFor();

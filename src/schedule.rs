@@ -618,11 +618,34 @@ pub(crate) fn save_result(
     result: &Value,
     config: &Value,
 ) -> Result<String> {
+    save_report(store, id, result, config, |conn, audit_id| {
+        storage::insert_record(conn, audit_id, result, "schedule", None, Some(config))
+    })
+}
+
+pub(crate) fn save_spooled_result(
+    store: &Store,
+    id: i64,
+    result: &crate::engine::SpooledAudit,
+    config: &Value,
+) -> Result<String> {
+    save_report(store, id, &result.header, config, |conn, audit_id| {
+        storage::insert_spooled_record(conn, audit_id, result, "schedule", None, Some(config))
+    })
+}
+
+fn save_report(
+    store: &Store,
+    id: i64,
+    header: &Value,
+    config: &Value,
+    insert: impl FnOnce(&Connection, &str) -> Result<()>,
+) -> Result<String> {
     let mut conn = store.connection()?;
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let audit_id = storage::id();
-    storage::insert_record(&tx, &audit_id, result, "schedule", None, Some(config))?;
-    let regression = compare(&tx, id, &audit_id, result, config)?;
+    insert(&tx, &audit_id)?;
+    let regression = compare(&tx, id, &audit_id, header, config)?;
     let (baseline, delta, rules) = match regression {
         Some((baseline, delta, rules)) => (Some(baseline), Some(delta), Some(rules)),
         None => (None, None, None),
@@ -652,9 +675,17 @@ fn compare(
     let Some(current_score) = result["overallScore"].as_i64() else {
         return Ok(None);
     };
-    let Some((baseline, score, profile, url, baseline_config, no_scored_results)) = conn.query_row(
+    if !storage::has_comparable_score_scope(result) {
+        return Ok(None);
+    }
+    let Some((baseline, score, profile, url, baseline_config, no_scored_results, baseline_scope_known, baseline_weighted)) = conn.query_row(
         "SELECT a.audit_id,a.overall_score,a.run_json,a.start_url,a.config_json,
-            COALESCE(a.passed_count=0 AND a.warning_count=0 AND a.failed_count=0, 0)
+            COALESCE(a.passed_count=0 AND a.warning_count=0 AND a.failed_count=0, 0),
+            CASE WHEN (a.run_json ->> '$.scoringVersion') IS ?2 THEN COALESCE(
+                json_extract(n.result,'$.scoreReliability.state')='measured'
+                    AND json_extract(n.result,'$.scoreReliability.notApplicablePages') IS 0,0
+            ) ELSE 1 END,
+            (a.extras_json ->> '$.scoringMethod') IS 'weighted'
          FROM crawl_schedule_runs this JOIN crawl_schedules schedule ON schedule.id=this.schedule_id
          JOIN audits a ON a.audit_id=COALESCE((
              SELECT earlier.audit_id FROM crawl_schedule_runs earlier JOIN native_audits n ON n.audit_id=earlier.audit_id
@@ -664,15 +695,18 @@ fn compare(
          ), schedule.source_audit_id)
          JOIN native_audits n ON n.audit_id=a.audit_id
          WHERE this.id=?1 AND json_extract(n.result,'$.completionState')='completed' AND a.source IS NOT 'mcp'",
-        [id],
+        params![id, engine::SCORING_VERSION],
         |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?, r.get::<_, Option<String>>(2)?,
-            r.get::<_, String>(3)?, r.get::<_, Option<String>>(4)?, r.get::<_, bool>(5)?)),
+            r.get::<_, String>(3)?, r.get::<_, Option<String>>(4)?, r.get::<_, bool>(5)?,
+            r.get::<_, bool>(6)?, r.get::<_, bool>(7)?)),
     ).optional()? else {
         return Ok(None);
     };
     let profile: Value = serde_json::from_str(profile.as_deref().unwrap_or("null"))?;
     let baseline_config = frozen_config(baseline_config.as_deref())?;
     if score == storage::UNAVAILABLE_SCORE
+        || !baseline_scope_known
+        || baseline_weighted != crate::reports::is_weighted_scoring_report(result)
         || storage::is_unmeasured_zero(score, profile["scoringVersion"].as_u64(), no_scored_results)
         || !profile.is_object()
         || result["url"] != url
@@ -723,7 +757,7 @@ pub(crate) fn list(store: &Store) -> Result<Vec<Value>> {
                 CASE WHEN EXISTS (
                     SELECT 1 FROM audits a WHERE a.audit_id IN (r.audit_id,r.baseline_id)
                     AND json_type(a.run_json,'$.scoringVersion')='integer'
-                    AND (a.run_json ->> '$.scoringVersion') >= ?3
+                    AND (a.run_json ->> '$.scoringVersion') IN (8,9)
                     AND a.overall_score=0 AND a.passed_count=0 AND a.warning_count=0 AND a.failed_count=0
                 ) THEN NULL ELSE r.score_delta END,r.regressed_rules,r.error
          FROM crawl_schedule_runs r WHERE r.schedule_id=?1 ORDER BY r.due_at DESC LIMIT ?2",
@@ -761,7 +795,7 @@ pub(crate) fn list(store: &Store) -> Result<Vec<Value>> {
             }
             ProfileSettings::Frozen => {}
         }
-        let outcomes = runs.query_map(params![id, HISTORY_LIMIT, engine::PRIOR_SCORING_VERSION], |row| {
+        let outcomes = runs.query_map(params![id, HISTORY_LIMIT], |row| {
             Ok(json!({
                 "dueAt":date(row.get(0)?),"status":row.get::<_,String>(1)?,
                 "missedCount":row.get::<_,Option<i64>>(2)?,"finishedAt":date(row.get(3)?),
@@ -808,10 +842,17 @@ mod tests {
     }
 
     fn report(status: &str, score: i64) -> Value {
+        // These synthetic archives predate the score-reliability fields.
+        let mut run = AuditOptions {
+            crawl: true,
+            ..AuditOptions::default()
+        }
+        .profile();
+        run["scoringVersion"] = json!(9);
         json!({
             "url":"https://example.com/",
             "crawledPages":2, "overallScore":score, "completionState":"completed",
-            "run":AuditOptions { crawl:true, ..AuditOptions::default() }.profile(),
+            "run":run,
             "categoryResults":[{
                 "categoryId":"core", "score":score,
                 "results":[
@@ -958,6 +999,63 @@ mod tests {
     }
 
     #[test]
+    fn staged_schedule_save_keeps_findings_and_rolls_back_duplicate_completion() {
+        let fixture = Fixture::new();
+        let store = &fixture.store;
+        let mut baseline_report = report("pass", 93);
+        let options = AuditOptions {
+            url: baseline_report["url"].as_str().unwrap().to_owned(),
+            crawl: true,
+            ..AuditOptions::default()
+        };
+        let mut config = config::default_config();
+        config["rules"]["enable"] = json!(["core-title-present"]);
+        let mut pages = crate::engine::pipeline::PageSpool::new().unwrap();
+        pages
+            .append(crate::context::Context::from_html(
+                &options.url,
+                "<html><body>Missing title</body></html>",
+            ))
+            .unwrap();
+        let audit = crate::engine::analyze_spooled_contexts(
+            &options,
+            &config,
+            crate::engine::SpoolCollected {
+                pages,
+                attempted: 1,
+                failures: 0,
+                crawl_report: json!({}),
+                page_records: Vec::new(),
+                crawl_snapshot: None,
+            },
+            std::sync::Arc::default(),
+            |_| {},
+        )
+        .unwrap();
+        baseline_report["run"] = audit.header["run"].clone();
+        baseline_report["scoringCategoryWeights"] = audit.header["scoringCategoryWeights"].clone();
+        baseline_report["scoreReliability"] =
+            json!({"state":"measured","measuredPages":2,"notApplicablePages":0});
+        let baseline = store
+            .save_with(&baseline_report, "dashboard", None, Some(&config))
+            .unwrap();
+        assert!(matches!(
+            create(store, request(baseline.clone(), 24), START).unwrap(),
+            CreateOutcome::Created
+        ));
+        let _lease = audit_lock(store).unwrap().unwrap();
+        let claim = claim_due(store, START + DAY).unwrap().unwrap();
+        let id = save_spooled_result(store, claim.id, &audit, &claim.config).unwrap();
+        assert_eq!(store.raw(&id).unwrap(), audit.to_value().unwrap());
+        let history = list(store).unwrap();
+        assert_eq!(history[0]["runs"][0]["auditId"], id);
+        assert_eq!(history[0]["runs"][0]["baselineId"], baseline);
+        assert_eq!(history[0]["runs"][0]["regressedRules"], 1);
+        assert!(save_spooled_result(store, claim.id, &audit, &claim.config).is_err());
+        assert_eq!(store.list(None, 10, 0).unwrap().len(), 2);
+    }
+
+    #[test]
     fn scheduled_comparison_requires_a_measured_zero_baseline() {
         for (status, fail_count, expected_delta) in
             [("not-measured", 0, Value::Null), ("fail", 1, json!(100))]
@@ -1006,6 +1104,47 @@ mod tests {
                 assert!(list(store).unwrap()[0]["runs"][0]["scoreDelta"].is_null());
             }
         }
+    }
+
+    #[test]
+    fn scheduled_model_ten_comparison_keeps_verified_blocked_zero() {
+        let fixture = Fixture::new();
+        let store = &fixture.store;
+        let mut baseline = report("fail", 0);
+        baseline["run"]["scoringVersion"] = json!(engine::SCORING_VERSION);
+        baseline["scoringCategoryWeights"] = json!({"core":1});
+        baseline["categoryResults"][0]["results"][0]["advisory"] = json!(true);
+        baseline["categoryResults"][0]["results"][0]["weight"] = json!(0);
+        baseline["scoreReliability"] =
+            json!({"state":"measured","blockedPages":1,"notApplicablePages":0});
+        let id = store.save(&baseline, "dashboard").unwrap();
+        assert!(matches!(
+            create(store, request(id.clone(), 24), START).unwrap(),
+            CreateOutcome::Created
+        ));
+        let _lease = audit_lock(store).unwrap().unwrap();
+        let due = claim_due(store, START + DAY).unwrap().unwrap();
+        let mut current = report("pass", 100);
+        current["run"]["scoringVersion"] = json!(engine::SCORING_VERSION);
+        current["scoringCategoryWeights"] = json!({"core":1});
+        current["categoryResults"][0]["passCount"] = json!(1);
+        current["scoreReliability"] =
+            json!({"state":"measured","measuredPages":2,"notApplicablePages":0});
+        save_result(store, due.id, &current, &due.config).unwrap();
+        let schedules = list(store).unwrap();
+        assert_eq!(schedules[0]["runs"][0]["baselineId"], id);
+        assert_eq!(schedules[0]["runs"][0]["scoreDelta"], 100);
+
+        let due = claim_due(store, START + 2 * DAY).unwrap().unwrap();
+        let mut excluded = current.clone();
+        excluded["scoreReliability"]["notApplicablePages"] = json!(1);
+        excluded["scoreReliability"]["measuredPages"] = json!(1);
+        save_result(store, due.id, &excluded, &due.config).unwrap();
+        assert!(list(store).unwrap()[0]["runs"][0]["scoreDelta"].is_null());
+
+        let due = claim_due(store, START + 3 * DAY).unwrap().unwrap();
+        save_result(store, due.id, &current, &due.config).unwrap();
+        assert!(list(store).unwrap()[0]["runs"][0]["scoreDelta"].is_null());
     }
 
     #[test]

@@ -133,13 +133,28 @@ pub fn prepare(
     crawl: bool,
     cancel: Arc<AtomicBool>,
     cache: Option<Arc<LinkCache>>,
+    progress: impl FnMut(Value),
+) -> Result<Value> {
+    prepare_from_source(pages, config, crawl, cancel, cache, progress)
+}
+
+pub(crate) fn prepare_from_source(
+    pages: &(impl crate::context::ContextAccess + ?Sized),
+    config: &Value,
+    crawl: bool,
+    cancel: Arc<AtomicBool>,
+    cache: Option<Arc<LinkCache>>,
     mut progress: impl FnMut(Value),
 ) -> Result<Value> {
     if config["external_links"]["enabled"] == false {
         return Ok(json!({"enabled":false,"results":{},"notChecked":[],"linkedFrom":{}}));
     }
     let mut linked = Map::<String, Value>::new();
-    for page in pages {
+    let mut fetcher = None;
+    pages.visit(|page| {
+        if fetcher.is_none() {
+            fetcher = Some(page.fetcher.clone());
+        }
         for link in page.links.iter().filter(|l| !l.is_internal) {
             if let Some(url) = target(&link.href) {
                 let from = linked
@@ -152,7 +167,7 @@ pub fn prepare(
                 }
             }
         }
-    }
+    })?;
     let mut targets = linked.keys().cloned().collect::<Vec<_>>();
     targets.sort_by(|a, b| {
         linked[b]
@@ -184,8 +199,7 @@ pub fn prepare(
         .unwrap_or(5.)
         .ceil()
         .max(1.) as usize;
-    if let Some(page) = pages.first() {
-        let fetcher = &page.fetcher;
+    if let Some(fetcher) = &fetcher {
         std::thread::scope(|scope| {
             for _ in 0..workers.min(targets.len()) {
                 let targets = &targets;

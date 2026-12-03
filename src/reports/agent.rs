@@ -1,5 +1,6 @@
 //! Restricted report fields for agent workflows. Full exports retain the original evidence.
 use super::{array, registry, s, summary};
+use crate::crawl_store::DiscardJson;
 use anyhow::{bail, Result};
 use serde::de::{DeserializeSeed, Error, IgnoredAny, MapAccess, SeqAccess, Visitor};
 use serde::{Deserialize, Deserializer};
@@ -218,7 +219,7 @@ fn project(result: &Value, report_summary: &Value) -> Value {
     };
     json!({
         "schemaVersion": SummaryVersion::V2 as u8,
-        "score": result["overallScore"].as_f64(),
+        "score": verified_summary_score(result).as_f64(),
         "scoringVersion": super::scoring_version(result),
         "pages": result["crawledPages"].as_u64(),
         "completionState": completion,
@@ -231,12 +232,21 @@ fn project(result: &Value, report_summary: &Value) -> Value {
     })
 }
 
+/// Fixed agent summaries cannot describe a provisional score's reliability.
+pub(crate) fn verified_summary_score(result: &Value) -> &Value {
+    if result["scoreReliability"]["state"] == "incomplete" {
+        &Value::Null
+    } else {
+        &result["overallScore"]
+    }
+}
+
 pub fn read_summary(reader: impl Read) -> Result<Value> {
     read_summary_version(reader, SummaryVersion::V1)
 }
 
 pub fn read_summary_version(reader: impl Read, version: SummaryVersion) -> Result<Value> {
-    let (mut header, scan) = read_report(reader, ReadMode::Summary, &mut |_| Ok(()))?;
+    let (mut header, scan) = read_report(reader, ReadMode::Summary, &mut |_, _| Ok(()))?;
     scan.finish(&mut header, false);
     Ok(version.select(project(&header, &header["reportSummary"])))
 }
@@ -257,7 +267,7 @@ pub fn read_evidence(reader: impl Read, filter: EvidenceFilter<'_>) -> Result<Va
         pages: Vec::new(),
         remaining: EVIDENCE_BYTES - 256,
     };
-    read_report(reader, ReadMode::Evidence, &mut |row| {
+    read_report(reader, ReadMode::Evidence, &mut |_, row| {
         evidence.record(row);
         Ok(())
     })?;
@@ -353,6 +363,7 @@ impl SummaryScan {
 enum ReadMode {
     Summary,
     Evidence,
+    Findings,
     Export {
         inventory: bool,
         inventory_only: bool,
@@ -398,7 +409,7 @@ pub(super) fn read_export(
             inventory,
             inventory_only,
         },
-        visit,
+        &mut |_, row| visit(row),
     )?;
     if !inventory_only {
         scan.finish(&mut header, true);
@@ -406,7 +417,15 @@ pub(super) fn read_export(
     Ok(header)
 }
 
-type RowVisitor<'a> = dyn FnMut(&Value) -> Result<()> + 'a;
+pub(super) fn read_finding_rows(
+    reader: impl Read,
+    visit: &mut impl FnMut(usize, &Value) -> Result<()>,
+) -> Result<Value> {
+    let (header, _) = read_report(reader, ReadMode::Findings, visit)?;
+    Ok(header)
+}
+
+type RowVisitor<'a> = dyn FnMut(usize, &Value) -> Result<()> + 'a;
 
 fn read_report(
     reader: impl Read,
@@ -483,18 +502,21 @@ impl<'de> Visitor<'de> for ReportReader<'_, '_> {
                         visit: self.visit,
                     })?);
                 }
-                "overallScore"
-                | "crawledPages"
+                "run" | "scoringVersion" | "overallScore" | "scoringImpact"
+                    if !matches!(self.mode, ReadMode::Evidence) =>
+                {
+                    header[&key] = map.next_value()?;
+                }
+                "crawledPages"
                 | "completionState"
                 | "coverage"
                 | "ruleCoverage"
+                | "scoreReliability"
                 | "scoreCap"
                 | "gate"
-                | "run"
                 | "reportSummary"
-                | "scoringVersion"
                 | "scoringRulesSelected"
-                    if !matches!(self.mode, ReadMode::Evidence) =>
+                    if !matches!(self.mode, ReadMode::Evidence | ReadMode::Findings) =>
                 {
                     header[&key] = map.next_value()?;
                 }
@@ -546,6 +568,9 @@ impl<'de> Visitor<'de> for ReportReader<'_, '_> {
                             });
                         }
                     }
+                }
+                _ if matches!(self.mode, ReadMode::Findings) => {
+                    map.next_value::<DiscardJson>()?;
                 }
                 _ => {
                     map.next_value::<IgnoredAny>()?;
@@ -616,6 +641,7 @@ impl<'de> Visitor<'de> for Category<'_, '_> {
     fn visit_map<M: MapAccess<'de>>(self, mut map: M) -> Result<Value, M::Error> {
         let mut category = json!({});
         let mut count = 0;
+        let mut saw_rows = false;
         while let Some(key) = map.next_key::<String>()? {
             match key.as_str() {
                 "results"
@@ -627,6 +653,10 @@ impl<'de> Visitor<'de> for Category<'_, '_> {
                         }
                     ) =>
                 {
+                    if matches!(self.mode, ReadMode::Findings) && saw_rows {
+                        return Err(M::Error::custom("Audit category has duplicate results"));
+                    }
+                    saw_rows = true;
                     count = map.next_value_seed(Rows {
                         index: self.index,
                         scan: self.scan,
@@ -634,13 +664,21 @@ impl<'de> Visitor<'de> for Category<'_, '_> {
                         visit: self.visit,
                     })?;
                 }
-                "categoryId" | "passCount" | "warnCount" | "failCount" => {
+                "categoryId" => {
+                    category[&key] = map.next_value()?;
+                }
+                "passCount" | "warnCount" | "failCount"
+                    if !matches!(self.mode, ReadMode::Findings) =>
+                {
                     category[&key] = map.next_value()?;
                 }
                 "categoryName" | "score" | "advisoryCount" | "notMeasuredCount"
                     if matches!(self.mode, ReadMode::Export { .. }) =>
                 {
                     category[&key] = map.next_value()?;
+                }
+                _ if matches!(self.mode, ReadMode::Findings) => {
+                    map.next_value::<DiscardJson>()?;
                 }
                 _ => {
                     map.next_value::<IgnoredAny>()?;
@@ -684,7 +722,7 @@ impl<'de> Visitor<'de> for Rows<'_, '_> {
                 self.scan.coverage.record(&row);
                 self.scan.aggregated |= row["samplePages"].is_array();
             }
-            (self.visit)(&row).map_err(S::Error::custom)?;
+            (self.visit)(self.index, &row).map_err(S::Error::custom)?;
         }
         Ok(count)
     }

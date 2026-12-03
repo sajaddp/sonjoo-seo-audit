@@ -1392,7 +1392,7 @@ fn entity_crawl_site(ctx: &Context) -> Vec<Value> {
     for p in ctx.site_pages.iter() {
         let c = Context::from_html(
             p["url"].as_str().unwrap_or(ctx.url.as_str()),
-            p["html"].as_str().unwrap_or(""),
+            &ctx.peer_html(p).unwrap_or_default(),
         );
         let items = summary_items(&c);
         if ctx.rule_enabled(ids[1]) {

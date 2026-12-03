@@ -103,6 +103,9 @@ fn summary(workbook: &mut Workbook, report: &ExportReport) -> Result<()> {
     if header["scoringVersion"].is_number() {
         table.metric("Scoring model", (&header["scoringVersion"]).into(), "")?;
     }
+    for line in super::super::summary::score_reliability_lines(header) {
+        table.metric("Score reliability", line.as_str().into(), "")?;
+    }
     let completion = match header["completionState"].as_str() {
         Some("completed-with-gaps") => "Completed with gaps",
         Some("completed") => "Completed",
@@ -355,7 +358,8 @@ fn categories(workbook: &mut Workbook, header: &Value) -> Result<()> {
         let name = category["categoryName"]
             .as_str()
             .unwrap_or_else(|| super::super::category_name(id));
-        let scored = crate::engine::category_has_scored_results(category);
+        let scored = crate::engine::category_has_scored_results(category)
+            || header["scoringVersion"] == crate::engine::SCORING_VERSION;
         let legacy_focus = crate::engine::is_evidence_category(id)
             && category["score"].is_number()
             && !super::super::legacy_focus_score_unmeasured(category);

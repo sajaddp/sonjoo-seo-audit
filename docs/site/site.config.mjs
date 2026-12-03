@@ -42,6 +42,7 @@ export const sidebar = [
     items: [
       { label: 'Audit and crawl', slug: 'guides/audit-and-crawl' },
       { label: 'Reports and coverage', slug: 'guides/reports-and-coverage' },
+      { label: 'Scoring methodology', slug: 'guides/scoring-methodology' },
       { label: 'CI gates', slug: 'guides/ci-gates' },
     ],
   },

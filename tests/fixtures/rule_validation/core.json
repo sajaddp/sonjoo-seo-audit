@@ -449,8 +449,8 @@
     },
     {
       "rule_id": "core-canonical-valid",
-      "behavior": "Require an absolute HTTP(S) URL in an HTML canonical tag.",
-      "evidence": "Canonical text and absolute URL flag.",
+      "behavior": "Validate an authored canonical destination from the HTML head or HTTP Link. Relative references can resolve to valid HTTP(S) URLs. An absent declaration is optional.",
+      "evidence": "Authored source and href, resolved destination and absolute URL flag.",
       "page_types": "HTML documents",
       "prerequisites": "A parsed response body is available",
       "kinds": [
@@ -481,28 +481,28 @@
         },
         "boundary": {
           "outcomes": [
-            "fail"
+            "fail",
+            "pass"
           ]
         },
         "not-applicable": {
           "outcomes": [
-            "warn"
+            "not-measured"
           ]
         },
         "unavailable": {
           "exemption": "Successful audit collection supplies the parsed HTML and headers. A missing declaration is an observable input, and a missing response is a collection error before this rule runs."
         }
       },
-      "policy": "Sonjoo enforces the Google recommendation to prefer absolute links. Relative links are supported by Google.",
+      "policy": "Google recommends absolute canonical links. Relative links still resolve against the document base, and absence is not a defect.",
       "binary_defect_statuses": [
-        "warn",
         "fail"
       ],
       "review": {
-        "content_digest": "849c6ea0f3c42123cfa73cbd6d307d62b1bf40c36e32af0669cd1e32946f333d",
-        "reviewer": "browser_rules",
-        "date": "2026-11-26",
-        "note": "Checked Google Search Central’s preference for absolute URL annotations. Reviewed the absolute HTTP URL, rejected relative path and mail scheme, empty markup and missing-element outcomes against the explicit Sonjoo absolute-URL policy.",
+        "content_digest": "f4263a6d008b924c69e05b66d59145ec38ed9849c77da287702e96202e3f1a03",
+        "reviewer": "score_review",
+        "date": "2026-12-03",
+        "note": "Independently reviewed revised rule semantics and evidence assertions. Preserved existing case IDs, order, options, request assertions and measured-defect controls. Existing input changes are confined to millisecond timestamp encodings for the same instant.",
         "case_ids": [
           "core-canonical-valid.absolute",
           "core-canonical-valid.blank",
@@ -634,8 +634,8 @@
     },
     {
       "rule_id": "core-canonical-header",
-      "behavior": "Compare HTML and HTTP Link canonical destinations when both are declared.",
-      "evidence": "Both canonical values and match flag.",
+      "behavior": "Compare usable HTML head and HTTP Link canonical destinations, including distinct destinations in multiple Link declarations.",
+      "evidence": "Authored HTML and HTTP values, agreement flag and distinct HTTP targets when conflicting.",
       "page_types": "HTML documents",
       "prerequisites": "HTTP headers and parsed HTML are available",
       "kinds": [
@@ -688,10 +688,10 @@
         "fail"
       ],
       "review": {
-        "content_digest": "d4d9e1eb1f95056e8797bc6363435e77a93ff194b4b0f96e7b2bc042f986d758",
-        "reviewer": "browser_rules",
-        "date": "2026-11-26",
-        "note": "Checked RFC 6596 URI resolution and Google’s canonical preference. Fixtures distinguish equivalent relative/absolute URLs, case-sensitive path differences and one missing signal while preserving both observed declarations.",
+        "content_digest": "6159be9f3a3d516ec8047fda916c91ec7c37fec73825baaa34377e329f434908",
+        "reviewer": "score_review",
+        "date": "2026-12-03",
+        "note": "Independently reviewed revised rule semantics and evidence assertions. Preserved existing case IDs, order, options, request assertions and measured-defect controls. Existing input changes are confined to millisecond timestamp encodings for the same instant.",
         "case_ids": [
           "core-canonical-header.agree",
           "core-canonical-header.case-sensitive-path",
@@ -703,8 +703,8 @@
     },
     {
       "rule_id": "core-canonical-conflicting",
-      "behavior": "Compare HTML and HTTP Link canonical destinations when both are declared.",
-      "evidence": "Both canonical values and match flag.",
+      "behavior": "Identify conflicting effective canonical targets in the HTML head and HTTP Link declarations, including two distinct HTTP targets.",
+      "evidence": "Authored HTML and HTTP values, agreement flag and distinct HTTP targets when conflicting.",
       "page_types": "HTML documents",
       "prerequisites": "HTTP headers and parsed HTML are available",
       "kinds": [
@@ -757,14 +757,15 @@
         "fail"
       ],
       "review": {
-        "content_digest": "db3aa284f7bbce1e982e0977e937bb398c17a2f9d14685440dc3b0c6dfe06b7d",
-        "reviewer": "browser_rules",
-        "date": "2026-11-26",
-        "note": "Verified the same document can declare canonical intent using HTTP Link and HTML. The fixtures isolate conflicting targets, case-sensitive path differences and relative spelling of the same resolved target. A single declaration is not a conflict.",
+        "content_digest": "bf5bad267ed8d2c0163e2305120be543c4fefdc0bb86b147160fba59b2b9b572",
+        "reviewer": "score_review",
+        "date": "2026-12-03",
+        "note": "Independently reviewed revised rule semantics and evidence assertions. Preserved existing case IDs, order, options, request assertions and measured-defect controls. Existing input changes are confined to millisecond timestamp encodings for the same instant.",
         "case_ids": [
           "core-canonical-conflicting.agree",
           "core-canonical-conflicting.case-sensitive-path",
           "core-canonical-conflicting.disagree",
+          "core-canonical-conflicting.multiple-http-destinations",
           "core-canonical-conflicting.relative-equals-absolute",
           "core-canonical-conflicting.single-source"
         ]
@@ -772,7 +773,7 @@
     },
     {
       "rule_id": "core-canonical-multiple",
-      "behavior": "Distinguish a single HTML canonical from duplicate and conflicting elements.",
+      "behavior": "Distinguish duplicate and conflicting canonical elements in the HTML head.",
       "evidence": "Canonical element count, values and agreement.",
       "page_types": "HTML documents",
       "prerequisites": "A parsed response body is available",
@@ -820,10 +821,10 @@
         "fail"
       ],
       "review": {
-        "content_digest": "68e892b085f30763de4fb0fb84bcfdb6356ff8a8713b92140738429cae42368c",
-        "reviewer": "browser_rules",
-        "date": "2026-11-26",
-        "note": "Checked the recommendation to send a consistent canonical signal. The fixtures independently distinguish zero, one, repeated equal and conflicting link targets, asserting their counts and the observed candidate values.",
+        "content_digest": "3a38ca8baea484680786d958434aecda4dbe13bcbddb00849b47636680bdf05b",
+        "reviewer": "score_review",
+        "date": "2026-12-03",
+        "note": "Independently reviewed revised rule semantics and evidence assertions. Preserved existing case IDs, order, options, request assertions and measured-defect controls. Existing input changes are confined to millisecond timestamp encodings for the same instant.",
         "case_ids": [
           "core-canonical-multiple.conflict",
           "core-canonical-multiple.duplicate",
@@ -1691,7 +1692,7 @@
     },
     {
       "rule_id": "core-title-unique",
-      "behavior": "Compare normalized descriptive titles only across eligible crawled HTML pages.",
+      "behavior": "Compare nonempty normalized titles across eligible crawled HTML pages. A missing title has no uniqueness claim.",
       "evidence": "Compared title and affected duplicate URLs.",
       "page_types": "HTML documents",
       "prerequisites": "A page title and eligible crawl records are required.",
@@ -1719,8 +1720,7 @@
         },
         "defect": {
           "outcomes": [
-            "warn",
-            "fail"
+            "warn"
           ]
         },
         "boundary": {
@@ -1742,14 +1742,13 @@
       },
       "policy": "Normalize title whitespace and case. Compare actual collected eligible pages. The include_non_indexable and include_paginated settings opt their corresponding peers in. Preserve case and slash in each URL path.",
       "binary_defect_statuses": [
-        "warn",
-        "fail"
+        "warn"
       ],
       "review": {
-        "content_digest": "0b8fc0d9f3cbbe3488b3977e9f73c6166aa0613a8054263fb4a9f326562c9685",
-        "reviewer": "browser_rules",
-        "date": "2026-11-26",
-        "note": "Reviewed title normalization and crawl page eligibility against local graphs. Fixtures distinguish truly separate URLs, normalized duplicate titles, absent title or crawl evidence, a non-compared page, and default and opt-in handling of noindex and paginated peers.",
+        "content_digest": "2a945576f21b3c6576dd3bc4ce8d2d2e2123e3cc99f4ea873e2b3725f4640fba",
+        "reviewer": "score_review",
+        "date": "2026-12-03",
+        "note": "Independently reviewed revised rule semantics and evidence assertions. Preserved existing case IDs, order, options, request assertions and measured-defect controls. Existing input changes are confined to millisecond timestamp encodings for the same instant.",
         "case_ids": [
           "core-title-unique.case-distinct-peer",
           "core-title-unique.distinct",
@@ -2553,18 +2552,19 @@
     {
       "case_id": "core-canonical-valid.relative",
       "rule_id": "core-canonical-valid",
-      "intent": "defect",
-      "scenario": "Specify a relative canonical contrary to Sonjoo policy.",
+      "intent": "boundary",
+      "scenario": "A relative canonical resolves against the document URL and is valid.",
       "prerequisites": "A parsed response body is available",
       "mode": "context",
       "input": {
         "html": "<!doctype html><html lang=\"en\"><head><link rel=\"canonical\" href=\"/article\"></head><body></body></html>"
       },
       "expected": {
-        "status": "fail",
+        "status": "pass",
         "evidence": {
-          "/details/canonicalUrl": "/article",
-          "/details/isAbsolute": false
+          "/details/canonicalUrl": "https://example.test/article",
+          "/details/isAbsolute": false,
+          "/details/canonicalHref": "/article"
         },
         "advisory": false
       }
@@ -2572,7 +2572,7 @@
     {
       "case_id": "core-canonical-valid.mail-scheme",
       "rule_id": "core-canonical-valid",
-      "intent": "boundary",
+      "intent": "defect",
       "scenario": "Specify an absolute non-web URL as canonical.",
       "prerequisites": "A parsed response body is available",
       "mode": "context",
@@ -2618,11 +2618,12 @@
         "html": "<!doctype html><html lang=\"en\"><head></head><body></body></html>"
       },
       "expected": {
-        "status": "warn",
+        "status": "not-measured",
         "evidence": {
           "/details/found": false
         },
-        "advisory": false
+        "advisory": false,
+        "reason": "not-applicable"
       }
     },
     {
@@ -3895,20 +3896,21 @@
     {
       "case_id": "core-title-unique.no-title",
       "rule_id": "core-title-unique",
-      "intent": "defect",
-      "scenario": "The source page has no title to compare.",
+      "intent": "not-applicable",
+      "scenario": "No title text is available for a uniqueness comparison.",
       "prerequisites": "A page title and eligible crawl records are required.",
       "mode": "context",
       "input": {
         "html": "<!doctype html><html lang=\"en\"><head></head><body></body></html>"
       },
       "expected": {
-        "status": "fail",
+        "status": "not-measured",
         "evidence": {
           "/details/title": null,
           "/details/url": "{{url}}"
         },
-        "advisory": false
+        "advisory": false,
+        "reason": "not-applicable"
       }
     },
     {
@@ -5223,6 +5225,32 @@
             "min": 1
           }
         }
+      }
+    },
+    {
+      "case_id": "core-canonical-conflicting.multiple-http-destinations",
+      "rule_id": "core-canonical-conflicting",
+      "intent": "defect",
+      "scenario": "The HTTP Link header declares two distinct canonical targets.",
+      "prerequisites": "The supplied fixture contains the relevant HTML or HTTP evidence.",
+      "mode": "context",
+      "input": {
+        "url": "https://example.test/article",
+        "html": "<title>Article</title>",
+        "headers": {
+          "link": "</article>; rel=canonical, </another>; rel=canonical"
+        }
+      },
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/match": false,
+          "/details/headerCanonicalTargets": [
+            "https://example.test/article",
+            "https://example.test/another"
+          ]
+        },
+        "advisory": false
       }
     }
   ]

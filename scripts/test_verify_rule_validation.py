@@ -84,8 +84,9 @@ class GateTests(unittest.TestCase):
             'case_id': case_id, 'rule_id': RULE, 'outcome': 'passed', 'diagnostics': [],
             'actual': {
                 'ruleId': RULE, 'status': status,
-                'score': {'pass': 100, 'fail': 0, 'not-measured': 50}[status],
+                'score': {'pass': 100, 'fail': 0, 'not-measured': None}[status],
                 'weight': 0 if status == 'not-measured' else 7,
+                'scoringRole': 'unmeasured' if status == 'not-measured' else 'measured',
                 'details': {'found': found, 'pageUrl': URL},
             },
             'observation': {'target_url': URL, 'entry_url': URL, 'origin': 'https://example.test',

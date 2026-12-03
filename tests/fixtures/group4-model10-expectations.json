@@ -1,0 +1,393 @@
+{
+  "upstream": "f43ba12d65898cea8f043ec2d87fc413c4ca9e0c",
+  "groups": [
+    {
+      "cases": [
+        "empty",
+        "baseline",
+        "source-malformed",
+        "source-inert",
+        "forms",
+        "aria",
+        "css",
+        "mobile",
+        "tables-media",
+        "links",
+        "javascript",
+        "placeholders",
+        "valid-controls",
+        "invalid-lists",
+        "captioned-media",
+        "focus-visible",
+        "duplicate-svg",
+        "absolute-base",
+        "translation-links",
+        "script-no-render",
+        "render-clean",
+        "render-changes",
+        "axe-clean",
+        "axe-problems",
+        "mobile-parity-clean",
+        "mobile-parity-delta",
+        "parseFloat-viewport"
+      ],
+      "expected": [
+        {
+          "ruleId": "i18n-hreflang-return-links",
+          "status": "not-measured",
+          "message": "No HTML hreflang annotations to compare",
+          "score": 50,
+          "details": {
+            "count": 0
+          },
+          "weight": 0,
+          "reason": "not-applicable"
+        },
+        {
+          "ruleId": "i18n-hreflang-to-non-canonical",
+          "status": "not-measured",
+          "message": "No HTML hreflang annotations to compare",
+          "score": 50,
+          "details": {
+            "hasHreflang": false
+          },
+          "weight": 0,
+          "reason": "not-applicable"
+        },
+        {
+          "ruleId": "i18n-hreflang-to-broken",
+          "status": "not-measured",
+          "message": "No HTML hreflang URLs to check",
+          "score": 50,
+          "details": {
+            "count": 0,
+            "headerHreflang": false
+          },
+          "weight": 0,
+          "reason": "not-applicable"
+        },
+        {
+          "ruleId": "i18n-hreflang-to-redirect",
+          "status": "not-measured",
+          "message": "No HTML hreflang URLs to check for redirects",
+          "score": 50,
+          "details": {
+            "count": 0,
+            "currentProtocol": "https:",
+            "checkedTargets": 0,
+            "uncheckedTargets": 0,
+            "httpCount": 0,
+            "httpUrls": [],
+            "redirectCount": 0
+          },
+          "weight": 0,
+          "reason": "not-applicable"
+        },
+        {
+          "ruleId": "i18n-hreflang-conflicting",
+          "status": "not-measured",
+          "message": "No HTML hreflang declarations to compare",
+          "score": 50,
+          "details": {
+            "count": 0,
+            "uniqueLanguages": 0,
+            "conflictCount": 0,
+            "conflicts": [],
+            "urlConflicts": [],
+            "selfReferencingLangs": []
+          },
+          "weight": 0,
+          "reason": "not-applicable"
+        },
+        {
+          "ruleId": "i18n-hreflang-lang-mismatch",
+          "status": "not-measured",
+          "message": "No HTML hreflang annotations to compare",
+          "score": 50,
+          "details": {
+            "hasHreflang": false
+          },
+          "weight": 0,
+          "reason": "not-applicable"
+        }
+      ]
+    },
+    {
+      "cases": [
+        "hreflang"
+      ],
+      "expected": [
+        {
+          "ruleId": "i18n-hreflang-return-links",
+          "status": "not-measured",
+          "message": "The crawl could not verify every hreflang return link",
+          "score": 50,
+          "details": {
+            "count": 5,
+            "hreflangUrls": [
+              {
+                "hreflang": "en",
+                "href": "https://example.com/page"
+              },
+              {
+                "hreflang": "fr",
+                "href": "/fr/page"
+              },
+              {
+                "hreflang": "GB",
+                "href": "#"
+              },
+              {
+                "hreflang": "en",
+                "href": "https://example.com/other"
+              },
+              {
+                "hreflang": "x-default",
+                "href": "https://example.com/page"
+              }
+            ],
+            "hasSelfReference": true,
+            "missingReturnUrls": [],
+            "unavailableReturnUrls": [
+              "https://example.com/other"
+            ]
+          },
+          "weight": 0,
+          "reason": "could-not-verify"
+        },
+        {
+          "ruleId": "i18n-hreflang-to-non-canonical",
+          "status": "warn",
+          "message": "Hreflang self-reference URL differs from canonical URL",
+          "score": 50,
+          "details": {
+            "mismatches": [
+              {
+                "hreflang": "en",
+                "href": "https://example.com/page"
+              }
+            ],
+            "canonicalUrl": "https://example.com/canonical",
+            "recommendation": "Ensure hreflang URLs point to the canonical version of each page"
+          }
+        },
+        {
+          "ruleId": "i18n-hreflang-to-redirect",
+          "status": "not-measured",
+          "message": "Could not verify redirect behavior for all hreflang targets",
+          "score": 50,
+          "details": {
+            "count": 5,
+            "currentProtocol": "https:",
+            "checkedTargets": 3,
+            "uncheckedTargets": 2,
+            "httpCount": 0,
+            "httpUrls": [],
+            "redirectCount": 0
+          },
+          "weight": 0,
+          "reason": "could-not-verify"
+        },
+        {
+          "ruleId": "i18n-hreflang-conflicting",
+          "status": "fail",
+          "message": "Found 1 hreflang conflict(s)",
+          "score": 0,
+          "details": {
+            "count": 5,
+            "uniqueLanguages": 2,
+            "conflictCount": 1,
+            "conflicts": [
+              {
+                "hreflang": "en",
+                "urls": [
+                  "https://example.com/page",
+                  "https://example.com/other"
+                ]
+              }
+            ],
+            "urlConflicts": [],
+            "selfReferencingLangs": [],
+            "totalHreflang": 5,
+            "recommendation": "Declare one destination per language or region code."
+          }
+        },
+        {
+          "ruleId": "i18n-hreflang-lang-mismatch",
+          "status": "pass",
+          "message": "HTML lang \"en\" matches hreflang self-reference \"en\"",
+          "score": 100,
+          "details": {
+            "htmlLang": "en",
+            "hreflangLang": "en",
+            "primaryLanguage": "en",
+            "match": true
+          }
+        }
+      ]
+    },
+    {
+      "cases": [
+        "valid-hreflang"
+      ],
+      "expected": [
+        {
+          "ruleId": "i18n-hreflang-return-links",
+          "status": "not-measured",
+          "message": "No valid peer alternate requires a return link",
+          "score": 50,
+          "details": {
+            "count": 2,
+            "hreflangUrls": [
+              {
+                "hreflang": "zh-Hant",
+                "href": "https://example.com/page"
+              },
+              {
+                "hreflang": "x-default",
+                "href": "https://example.com/page"
+              }
+            ],
+            "hasSelfReference": true,
+            "missingReturnUrls": [],
+            "unavailableReturnUrls": []
+          },
+          "weight": 0,
+          "reason": "not-applicable"
+        },
+        {
+          "ruleId": "i18n-hreflang-to-broken",
+          "status": "pass",
+          "message": "No broken URL among 2 observed hreflang targets",
+          "score": 100,
+          "details": {
+            "count": 2,
+            "validUrls": [
+              {
+                "hreflang": "zh-Hant",
+                "href": "https://example.com/page"
+              },
+              {
+                "hreflang": "x-default",
+                "href": "https://example.com/page"
+              }
+            ]
+          }
+        },
+        {
+          "ruleId": "i18n-hreflang-to-redirect",
+          "status": "pass",
+          "message": "No hreflang target redirected in the observed responses",
+          "score": 100,
+          "details": {
+            "count": 2,
+            "currentProtocol": "https:",
+            "checkedTargets": 2,
+            "uncheckedTargets": 0,
+            "httpCount": 0,
+            "httpUrls": [],
+            "redirectCount": 0
+          }
+        },
+        {
+          "ruleId": "i18n-hreflang-conflicting",
+          "status": "pass",
+          "message": "No locale declares conflicting hreflang targets",
+          "score": 100,
+          "details": {
+            "count": 2,
+            "uniqueLanguages": 2,
+            "conflictCount": 0,
+            "conflicts": [],
+            "urlConflicts": [],
+            "selfReferencingLangs": []
+          }
+        }
+      ]
+    },
+    {
+      "cases": [
+        "legacy-language"
+      ],
+      "expected": [
+        {
+          "ruleId": "i18n-hreflang-return-links",
+          "status": "not-measured",
+          "message": "No valid peer alternate requires a return link",
+          "score": 50,
+          "details": {
+            "count": 1,
+            "hreflangUrls": [
+              {
+                "hreflang": "jw",
+                "href": "https://example.com/page"
+              }
+            ],
+            "hasSelfReference": true,
+            "missingReturnUrls": [],
+            "unavailableReturnUrls": []
+          },
+          "weight": 0,
+          "reason": "not-applicable"
+        },
+        {
+          "ruleId": "i18n-hreflang-to-non-canonical",
+          "status": "not-measured",
+          "message": "No usable canonical URL was observed for comparison",
+          "score": 50,
+          "details": {
+            "hasHreflang": true,
+            "hasCanonical": false,
+            "canonicalHref": null
+          },
+          "weight": 0,
+          "reason": "could-not-verify"
+        },
+        {
+          "ruleId": "i18n-hreflang-to-broken",
+          "status": "pass",
+          "message": "No broken URL among 1 observed hreflang targets",
+          "score": 100,
+          "details": {
+            "count": 1,
+            "validUrls": [
+              {
+                "hreflang": "jw",
+                "href": "https://example.com/page"
+              }
+            ]
+          }
+        },
+        {
+          "ruleId": "i18n-hreflang-to-redirect",
+          "status": "pass",
+          "message": "No hreflang target redirected in the observed responses",
+          "score": 100,
+          "details": {
+            "count": 1,
+            "currentProtocol": "https:",
+            "checkedTargets": 1,
+            "uncheckedTargets": 0,
+            "httpCount": 0,
+            "httpUrls": [],
+            "redirectCount": 0
+          }
+        },
+        {
+          "ruleId": "i18n-hreflang-conflicting",
+          "status": "pass",
+          "message": "No locale declares conflicting hreflang targets",
+          "score": 100,
+          "details": {
+            "count": 1,
+            "uniqueLanguages": 1,
+            "conflictCount": 0,
+            "conflicts": [],
+            "urlConflicts": [],
+            "selfReferencingLangs": []
+          }
+        }
+      ]
+    }
+  ]
+}

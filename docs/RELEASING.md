@@ -13,7 +13,7 @@ The workflow checks `SHA256SUMS` against the final files. The portable checks ex
 ## Prepare a release
 
 1. Update the package version in `Cargo.toml`, run `cargo check` to refresh the workspace entry in `Cargo.lock`, and review both files.
-2. Check the **Release package checks** jobs in the development workflow. From `main`, run **Sonjoo release packages** manually to test and download the `sonjoo-release-bundle` candidate.
+2. Check the **Release package checks** jobs in the development workflow. Use the verified bundle from the exact candidate run. Run **Sonjoo release packages** manually from `main` when a separate package rehearsal is needed.
 3. After the release commit reaches `main`, create and push its version tag from that commit.
 
 ```sh
@@ -24,7 +24,7 @@ git tag -a "v$version" -m "Sonjoo $version"
 git push origin "v$version"
 ```
 
-The tag must match the Cargo version. A matching tag push runs all development, documentation, MCP, and package checks. GitHub publishes the release after the Sonjoo CI gate passes and the publisher rechecks the bundle against `SHA256SUMS`. Pull requests with packaging changes, manual runs, and tagged releases use the same unsigned Windows MSI build and installer test. Use a new version to ship changed binaries. If asset upload fails, inspect any draft GitHub created before retrying publication for that tag.
+The tag must match the Cargo version. A matching tag push runs all development, documentation, MCP, and package checks. GitHub publishes after the Sonjoo CI gate passes. The publisher downloads the immutable bundle from that validation run, checks every packaged file against `SHA256SUMS`, and confirms the live tag still resolves to the validated commit. Pull requests with packaging changes, manual runs, and tagged releases use the same unsigned Windows MSI build and installer test. Use a new version to ship changed binaries. If asset upload fails, inspect any draft GitHub created before retrying publication for that tag.
 
 ## Download and run
 
