@@ -720,6 +720,7 @@ pub use runtime::{
     audit_configured, audit_spooled, collect_journal_snapshot, collect_pages,
     collect_pages_configured, collect_pages_with_journal, Collected, JournalCollection,
 };
+pub(crate) use spooled::parse_row as parse_preserved_row;
 pub use spooled::{SpooledAudit, SpooledRows};
 #[cfg(test)]
 mod tests {

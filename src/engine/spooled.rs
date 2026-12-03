@@ -295,7 +295,7 @@ impl Iterator for SpooledRows {
     }
 }
 
-pub(super) fn parse_row(line: &mut [u8]) -> Result<Value> {
+pub(crate) fn parse_row(line: &mut [u8]) -> Result<Value> {
     // Rows come from serde_json's own serializer. Decode their decimal tokens with
     // Rust's round-trip float parser, keeping the regular serde_json parser for
     // external input and previously saved audits.

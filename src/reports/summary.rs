@@ -72,6 +72,7 @@ struct Fix {
     loss: f64,
     // URL IDs are shared across fixes. A bit per URL keeps large audits compact.
     urls: Vec<u64>,
+    needs_report_url: bool,
     example: Option<Value>,
 }
 
@@ -123,7 +124,7 @@ impl ReportSummary {
         self.record_optional_url(category_index, row, Some(report_url));
     }
 
-    pub(super) fn record_optional_url(
+    pub(crate) fn record_optional_url(
         &mut self,
         category_index: usize,
         row: &Value,
@@ -190,11 +191,15 @@ impl ReportSummary {
                 fix.urls.resize(word + 1, 0);
             }
             fix.urls[word] |= 1 << (id % u64::BITS as usize);
+        } else {
+            fix.needs_report_url = true;
         }
     }
 
     pub(crate) fn finish(self, result: &Value, row_count: impl Fn(usize) -> usize) -> Value {
         let categories = array(result, "categoryResults");
+        let report_url = result["url"].as_str();
+        let report_url_id = report_url.and_then(|url| self.urls.get(url).copied());
         let scoring_version = scoring_version(result).unwrap_or(0);
         let weights = categories
             .iter()
@@ -242,7 +247,18 @@ impl ReportSummary {
                 let row = fix.example.as_ref().expect("fix retains an example");
                 let rule_name = super::rule_metadata(&rule, "name");
                 let recommendation = super::suggested_fix(row, &rule, rule_name);
-                let affected: u32 = fix.urls.iter().map(|word| word.count_ones()).sum();
+                let mut affected: u32 = fix.urls.iter().map(|word| word.count_ones()).sum();
+                if fix.needs_report_url && report_url.is_some() {
+                    // A stored archive may put the report URL after its findings.
+                    let already_counted = report_url_id.is_some_and(|id| {
+                        let word = id / u64::BITS as usize;
+                        let bit = id % u64::BITS as usize;
+                        fix.urls
+                            .get(word)
+                            .is_some_and(|bits| bits & (1 << bit) != 0)
+                    });
+                    affected += u32::from(!already_counted);
+                }
                 queue.push((
                     fix.severity,
                     affected,
@@ -324,7 +340,7 @@ pub(crate) fn prepare(result: &mut Value) {
         summary.finish(result, |index| array(&categories[index], "results").len());
 }
 
-pub(super) fn refresh_legacy(result: &mut Value) -> bool {
+pub(crate) fn refresh_legacy(result: &mut Value) -> bool {
     if result["coverage"]["detail"] != "aggregated" || !result["reportSummary"].is_object() {
         return false;
     }
@@ -610,8 +626,8 @@ pub(super) fn focus_evidence(result: &Value, limit: usize) -> Vec<String> {
     evidence
 }
 
-pub(super) fn brief_text(result: &Value, row: &Value, pages: &[&Value]) -> String {
-    let mut lines = vec![
+pub(super) fn brief_head(row: &Value) -> String {
+    [
         format!("{} ({})", s(row, "ruleName"), s(row, "ruleId")),
         format!(
             "Finding: {} · {} affected URLs · {} estimated points",
@@ -622,17 +638,6 @@ pub(super) fn brief_text(result: &Value, row: &Value, pages: &[&Value]) -> Strin
         format!("Evidence: {}", s(row, "evidence")),
         format!("Suggested fix: {}", s(row, "recommendation")),
         "Affected URLs and evidence".into(),
-    ];
-    for page in pages {
-        let url = page["details"]["pageUrl"]
-            .as_str()
-            .unwrap_or_else(|| s(result, "url"));
-        lines.push(format!("- {url} — {}", s(page, "message")));
-        lines.extend(
-            evidence_lines(&page["details"])
-                .into_iter()
-                .map(|line| format!("  {line}")),
-        );
-    }
-    lines.join("\n")
+    ]
+    .join("\n")
 }

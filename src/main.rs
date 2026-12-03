@@ -1872,10 +1872,7 @@ fn compare_command(
         }
         return Ok(0);
     }
-    let cmp=s.compare(current["auditId"].as_str().unwrap(),against.as_deref()).map_err(|_|if let Some(id)=&against{failure("audit-not-found",format!("Audit not found: {id}"),Some("List what is stored with: sonjoo report --list".into()))}else{failure("nothing-to-compare",format!("Only one stored audit for {domain}, so there is nothing to compare against."),Some(format!("Run another: sonjoo audit https://{domain}")))})?;
-    let a = s.raw(cmp["current"]["auditId"].as_str().unwrap())?;
-    let b = s.raw(cmp["previous"]["auditId"].as_str().unwrap())?;
-    let differences = storage::compare_run_profiles(&b["run"], &a["run"]);
+    let (cmp,differences)=s.compare_with_settings(current["auditId"].as_str().unwrap(),against.as_deref()).map_err(|_|if let Some(id)=&against{failure("audit-not-found",format!("Audit not found: {id}"),Some("List what is stored with: sonjoo report --list".into()))}else{failure("nothing-to-compare",format!("Only one stored audit for {domain}, so there is nothing to compare against."),Some(format!("Run another: sonjoo audit https://{domain}")))})?;
     let comparable = cmp["comparisonCoverage"]["comparable"]
         .as_bool()
         .unwrap_or_else(|| {

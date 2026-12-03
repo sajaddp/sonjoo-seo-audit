@@ -1,0 +1,326 @@
+//! Keep the archived finding lexemes in exact order with a bounded page cache.
+use super::{
+    brief_candidate, row_rank, write_brief_row, write_document, write_row, Overview, Source,
+};
+use crate::reports::{registry, s, summary};
+use anyhow::{ensure, Result};
+use rusqlite::{params, Connection, Rows};
+use serde::de::{DeserializeSeed, Error as _, MapAccess, SeqAccess, Visitor};
+use serde::Deserializer;
+use serde_json::{json, value::RawValue, Value};
+use std::{
+    collections::{HashMap, HashSet},
+    fmt,
+    io::{Read, Write},
+};
+
+#[derive(Debug)]
+pub(crate) struct ArchiveReadError(serde_json::Error);
+
+impl fmt::Display for ArchiveReadError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(formatter)
+    }
+}
+
+impl std::error::Error for ArchiveReadError {}
+
+/// A late URL or duplicate key delegates legacy normalization to the materialized
+/// reader. No output has been written when such a layout is detected.
+pub(crate) fn write(reader: impl Read, out: &mut impl Write) -> Result<bool> {
+    let mut stage = Stage::new()?;
+    let mut scan = Scan {
+        stage: &mut stage,
+        overview: Overview::default(),
+        counts: Vec::new(),
+        coverage: summary::RuleCoverage::new(registry().len(), None),
+        summary: summary::ReportSummary::default(),
+        url: None,
+        fallback: false,
+        stage_error: None,
+    };
+    let mut parser = serde_json::Deserializer::from_reader(reader);
+    let parsed = Input {
+        scan: &mut scan,
+        part: Part::Report,
+    }
+    .deserialize(&mut parser);
+    if scan.fallback {
+        return Ok(false);
+    }
+    if let Some(error) = scan.stage_error.take() {
+        return Err(error);
+    }
+    let mut report = parsed.map_err(ArchiveReadError)?;
+    parser.end().map_err(ArchiveReadError)?;
+    let Scan {
+        overview,
+        counts,
+        coverage,
+        summary,
+        ..
+    } = scan;
+    if !report["categoryResults"].is_array() {
+        return Ok(false);
+    }
+    if !report["ruleCoverage"].is_object() {
+        report["ruleCoverage"] = coverage.finish();
+    }
+    if !summary::refresh_legacy(&mut report) {
+        report["reportSummary"] = summary.finish(&report, |i| counts[i]);
+    }
+    stage.finish()?;
+    write_document(&report, overview, &mut stage, out)?;
+    Ok(true)
+}
+
+struct Stage {
+    db: Connection,
+    brief_ids: HashMap<String, usize>,
+    compressor: zstd::bulk::Compressor<'static>,
+    decompressor: zstd::bulk::Decompressor<'static>,
+    compressed: Vec<u8>,
+    decoded: Vec<u8>,
+}
+
+impl Stage {
+    fn new() -> Result<Self> {
+        // An empty SQLite filename selects a private, file-backed database.
+        let db = Connection::open("")?;
+        db.execute_batch(
+            "PRAGMA cache_size=-4096;
+             PRAGMA temp_store=FILE;
+             PRAGMA journal_mode=OFF;
+             BEGIN;
+             CREATE TABLE findings (
+               ordinal INTEGER PRIMARY KEY,
+               category INTEGER NOT NULL,
+               rank INTEGER NOT NULL,
+               brief INTEGER,
+               decoded_bytes INTEGER NOT NULL,
+               body BLOB NOT NULL
+             );",
+        )?;
+        Ok(Self {
+            db,
+            brief_ids: HashMap::new(),
+            compressor: zstd::bulk::Compressor::new(1)?,
+            decompressor: zstd::bulk::Decompressor::new()?,
+            compressed: Vec::new(),
+            decoded: Vec::new(),
+        })
+    }
+
+    fn record(&mut self, category: usize, row: &Value, raw: &RawValue) -> Result<()> {
+        let rank = row_rank(row);
+        let brief = brief_candidate(row).then(|| {
+            let rule = s(row, "ruleId");
+            if let Some(&id) = self.brief_ids.get(rule) {
+                id
+            } else {
+                let id = self.brief_ids.len();
+                self.brief_ids.insert(rule.to_owned(), id);
+                id
+            }
+        });
+        let input = raw.get().as_bytes();
+        self.compressed.clear();
+        self.compressed
+            .reserve(zstd::zstd_safe::compress_bound(input.len()));
+        self.compressor
+            .compress_to_buffer(input, &mut self.compressed)?;
+        self.db
+            .prepare_cached(
+                "INSERT INTO findings (category, rank, brief, decoded_bytes, body)
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+            )?
+            .execute(params![
+                category,
+                rank,
+                brief,
+                input.len(),
+                &self.compressed
+            ])?;
+        Ok(())
+    }
+
+    fn finish(&self) -> Result<()> {
+        self.db.execute_batch(
+            "CREATE INDEX by_category ON findings(category, rank, ordinal);
+             CREATE INDEX by_brief ON findings(brief, ordinal) WHERE brief IS NOT NULL;
+             COMMIT;",
+        )?;
+        Ok(())
+    }
+
+    fn visit(
+        mut rows: Rows<'_>,
+        decoder: &mut zstd::bulk::Decompressor<'_>,
+        decoded: &mut Vec<u8>,
+        mut use_row: impl FnMut(&Value) -> Result<()>,
+    ) -> Result<()> {
+        while let Some(row) = rows.next()? {
+            let size: usize = row.get(0)?;
+            decoded.clear();
+            decoded.reserve(size);
+            decoder.decompress_to_buffer(row.get_ref(1)?.as_blob()?, decoded)?;
+            ensure!(decoded.len() == size, "Staged HTML finding size changed");
+            let value = serde_json::from_slice(decoded)?;
+            use_row(&value)?;
+        }
+        Ok(())
+    }
+}
+
+impl Source for Stage {
+    fn write_rows(&mut self, category: usize, focus: bool, out: &mut impl Write) -> Result<()> {
+        let mut query = self.db.prepare_cached(
+            "SELECT decoded_bytes, body FROM findings WHERE category=?1 ORDER BY rank, ordinal",
+        )?;
+        let rows = query.query([category])?;
+        Self::visit(rows, &mut self.decompressor, &mut self.decoded, |row| {
+            write_row(row, focus, out)
+        })
+    }
+
+    fn write_brief(&mut self, rule: &str, url: &str, out: &mut impl Write) -> Result<()> {
+        let Some(&id) = self.brief_ids.get(rule) else {
+            return Ok(());
+        };
+        let mut query = self.db.prepare_cached(
+            "SELECT decoded_bytes, body FROM findings WHERE brief=?1 ORDER BY ordinal",
+        )?;
+        let rows = query.query([id])?;
+        Self::visit(rows, &mut self.decompressor, &mut self.decoded, |row| {
+            write_brief_row(row, url, out)
+        })
+    }
+}
+
+struct Scan<'a> {
+    stage: &'a mut Stage,
+    overview: Overview,
+    counts: Vec<usize>,
+    coverage: summary::RuleCoverage,
+    summary: summary::ReportSummary,
+    url: Option<String>,
+    fallback: bool,
+    stage_error: Option<anyhow::Error>,
+}
+
+#[derive(Clone, Copy)]
+enum Part {
+    Report,
+    Categories,
+    Category(usize),
+    Findings(usize),
+}
+
+struct Input<'a, 'stage> {
+    scan: &'a mut Scan<'stage>,
+    part: Part,
+}
+
+impl<'de> DeserializeSeed<'de> for Input<'_, '_> {
+    type Value = Value;
+
+    fn deserialize<D: Deserializer<'de>>(self, parser: D) -> Result<Value, D::Error> {
+        match self.part {
+            Part::Report | Part::Category(_) => parser.deserialize_map(self),
+            Part::Categories | Part::Findings(_) => parser.deserialize_seq(self),
+        }
+    }
+}
+
+impl<'de> Visitor<'de> for Input<'_, '_> {
+    type Value = Value;
+
+    fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("a standalone audit report")
+    }
+
+    fn visit_map<M: MapAccess<'de>>(self, mut values: M) -> Result<Value, M::Error> {
+        let mut fields = serde_json::Map::new();
+        let mut keys = HashSet::new();
+        while let Some(key) = values.next_key::<String>()? {
+            if !keys.insert(key.clone()) {
+                self.scan.fallback = true;
+                return Err(M::Error::custom("Repeated field in stored HTML report"));
+            }
+            match (self.part, key.as_str()) {
+                (Part::Report, "result") => {
+                    // Legacy imports may already contain the outer audit envelope.
+                    self.scan.fallback = true;
+                    return Err(M::Error::custom("Wrapped HTML report"));
+                }
+                (Part::Report, "url") => {
+                    let url: Value = values.next_value()?;
+                    if url.is_string() && fields.contains_key("categoryResults") {
+                        self.scan.fallback = true;
+                        return Err(M::Error::custom("Audit URL follows its findings"));
+                    }
+                    self.scan.url = url.as_str().map(str::to_owned);
+                    fields.insert(key, url);
+                }
+                (Part::Report, "categoryResults") => {
+                    fields.insert(
+                        key,
+                        values.next_value_seed(Input {
+                            scan: self.scan,
+                            part: Part::Categories,
+                        })?,
+                    );
+                }
+                (Part::Category(index), "results") => {
+                    values.next_value_seed(Input {
+                        scan: self.scan,
+                        part: Part::Findings(index),
+                    })?;
+                }
+                _ => {
+                    fields.insert(key, values.next_value()?);
+                }
+            }
+        }
+        Ok(Value::Object(fields))
+    }
+
+    fn visit_seq<S: SeqAccess<'de>>(self, mut values: S) -> Result<Value, S::Error> {
+        if let Part::Findings(index) = self.part {
+            while let Some(raw) = values.next_element::<Box<RawValue>>()? {
+                // Both passes decode the original lexemes, keeping float parsing
+                // identical to older reports read by serde_json's usual parser.
+                let finding = serde_json::from_str(raw.get()).map_err(S::Error::custom)?;
+                self.scan.counts[index] += 1;
+                self.scan.coverage.record(&finding);
+                self.scan
+                    .summary
+                    .record_optional_url(index, &finding, self.scan.url.as_deref());
+                self.scan.overview.record(index, &finding);
+                if let Err(error) = self.scan.stage.record(index, &finding, &raw) {
+                    self.scan.stage_error = Some(error);
+                    return Err(S::Error::custom("Could not stage an HTML report finding"));
+                }
+            }
+            Ok(Value::Null)
+        } else {
+            let mut categories = Vec::new();
+            loop {
+                self.scan.counts.push(0);
+                let Some(category) = values.next_element_seed(Input {
+                    scan: self.scan,
+                    part: Part::Category(categories.len()),
+                })?
+                else {
+                    self.scan.counts.pop();
+                    break;
+                };
+                categories.push(category);
+            }
+            Ok(json!(categories))
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

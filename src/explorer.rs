@@ -11,6 +11,7 @@ use unicode_segmentation::UnicodeSegmentation;
 
 pub(crate) mod architecture;
 mod detail;
+pub(crate) mod history;
 
 fn rows(value: &Value) -> &[Value] {
     value.as_array().map(Vec::as_slice).unwrap_or_default()
@@ -674,6 +675,23 @@ pub(crate) struct InventoryQuery<'a> {
 }
 
 impl<'a> InventoryQuery<'a> {
+    fn has_filters(&self) -> bool {
+        self.search.is_some()
+            || self.status.is_some()
+            || self.status_class.is_some()
+            || self.indexability.is_some()
+            || self.canonical.is_some()
+            || self.canonical_state.is_some()
+            || self.path.is_some()
+            || self.source.is_some()
+            || self.orphans
+            || self.measurement.is_some()
+            || self.content_type.is_some()
+            || self.text_states.iter().any(|(_, state)| state.is_some())
+            || self.max_depth.is_some()
+            || self.min_inlinks.is_some()
+    }
+
     pub(crate) fn parse(mut param: impl FnMut(&str) -> Option<&'a str>) -> Result<Self> {
         let mut get = |key| param(key).filter(|value| !value.is_empty());
         let search = get("q").map(str::trim).filter(|value| !value.is_empty());
@@ -1181,31 +1199,44 @@ pub(crate) fn csv(
     Ok(writer.into_inner()?)
 }
 
+const COMPARED_PAGE_FIELDS: [&str; 5] = [
+    "status",
+    "finalStatus",
+    "finalUrl",
+    "canonical",
+    "indexability",
+];
+
+type InboundLink<'a> = (&'a str, &'a str, &'a str);
+
+fn pages_by_url(inventory: &Value) -> BTreeMap<&str, &Value> {
+    rows(&inventory["rows"])
+        .iter()
+        .map(|row| (text(row, "url"), row))
+        .collect()
+}
+
+fn inbound_links(inventory: &Value) -> BTreeMap<&str, Vec<InboundLink<'_>>> {
+    let mut by_target = BTreeMap::<_, Vec<_>>::new();
+    for link in rows(&inventory["links"]) {
+        by_target.entry(text(link, "targetUrl")).or_default().push((
+            text(link, "sourceUrl"),
+            text(link, "anchor"),
+            text(link, "linkType"),
+        ));
+    }
+    for links in by_target.values_mut() {
+        links.sort_unstable();
+        links.dedup();
+    }
+    by_target
+}
+
 pub(crate) fn comparison(before: &Value, after: &Value, prior_run: &Value, run: &Value) -> Value {
-    let index = |inventory: &Value| {
-        rows(&inventory["rows"])
-            .iter()
-            .map(|row| (text(row, "url").to_owned(), row.clone()))
-            .collect::<BTreeMap<_, _>>()
-    };
-    let previous = index(before);
-    let current = index(after);
-    let inbound = |inventory: &Value| {
-        let mut index = BTreeMap::<String, BTreeSet<(String, String, String)>>::new();
-        for link in rows(&inventory["links"]) {
-            index
-                .entry(text(link, "targetUrl").to_owned())
-                .or_default()
-                .insert((
-                    text(link, "sourceUrl").to_owned(),
-                    text(link, "anchor").to_owned(),
-                    text(link, "linkType").to_owned(),
-                ));
-        }
-        index
-    };
-    let old_inbound = inbound(before);
-    let new_inbound = inbound(after);
+    let previous = pages_by_url(before);
+    let current = pages_by_url(after);
+    let old_inbound = inbound_links(before);
+    let new_inbound = inbound_links(after);
     let added = current
         .keys()
         .filter(|url| !previous.contains_key(*url))
@@ -1217,7 +1248,7 @@ pub(crate) fn comparison(before: &Value, after: &Value, prior_run: &Value, run: 
     let changed = current.iter().filter_map(|(url, now)| {
         let old = previous.get(url)?;
         let mut fields = serde_json::Map::new();
-        for key in ["status","finalStatus","finalUrl","canonical","indexability"] {
+        for key in COMPARED_PAGE_FIELDS {
             if old[key] != now[key] {
                 fields.insert(key.into(),json!({"before":old[key],"after":now[key]}));
             }
@@ -1225,7 +1256,7 @@ pub(crate) fn comparison(before: &Value, after: &Value, prior_run: &Value, run: 
         let a = old_inbound.get(url);
         let b = new_inbound.get(url);
         if a != b {
-            let evidence = |links: Option<&BTreeSet<(String,String,String)>>| {
+            let evidence = |links: Option<&Vec<InboundLink<'_>>>| {
                 links.into_iter().flatten().map(|(source,anchor,kind)| json!({"sourceUrl":source,"anchor":anchor,"linkType":kind})).collect::<Vec<_>>()
             };
             fields.insert("inlinks".into(), json!({"before":evidence(a),"after":evidence(b)}));

@@ -1199,52 +1199,35 @@ fn near(ctx: &Context) -> Value {
             json!({"url":ctx.url,"reason":"skipped"}),
         );
     }
-    let key = format!("near:{}:{warn_above}", options);
-    let cached = ctx
-        .site_analysis_cache
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .get(&key)
-        .cloned();
-    let analysis = cached
-        .and_then(|v| serde_json::from_value::<near_duplicates::Analysis>(v).ok())
-        .unwrap_or_else(|| {
-            let pages = ctx
-                .site_pages
-                .iter()
-                .filter(|p| crate::config::page_eligibility(ctx, p, id).is_none())
-                .filter_map(|p| {
-                    let url = p["url"].as_str()?;
-                    let shingles = shingles(p);
-                    (shingles.len() >= 5).then(|| near_duplicates::ShingledPage {
-                        url: ctx.normalize_site_url(url),
-                        shingles,
-                    })
+    let build = || {
+        let pages = ctx
+            .site_pages
+            .iter()
+            .filter(|p| crate::config::page_eligibility(ctx, p, id).is_none())
+            .filter_map(|p| {
+                let url = p["url"].as_str()?;
+                let shingles = shingles(p);
+                (shingles.len() >= 5).then(|| near_duplicates::ShingledPage {
+                    url: ctx.normalize_site_url(url),
+                    shingles,
                 })
-                .collect();
-            let analysis = near_duplicates::find_near_duplicates(
-                pages,
-                warn_above,
-                near_duplicates::MAX_CANDIDATE_PAIRS,
-            );
-            ctx.site_analysis_cache
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .insert(
-                    key,
-                    serde_json::to_value(&analysis).expect("finite near-duplicate result"),
-                );
-            analysis
-        });
-    let list = match analysis {
-        near_duplicates::Analysis::Compared { similar, .. } => similar
-            .get(&own_key)
-            .cloned()
-            .unwrap_or_default()
-            .into_iter()
-            .filter(|p| p.similarity > warn_above)
-            .collect::<Vec<_>>(),
-        near_duplicates::Analysis::TooManyCandidates { candidate_pairs } => {
+            })
+            .collect();
+        near_duplicates::RuleAnalysis::build(
+            pages,
+            warn_above,
+            near_duplicates::MAX_CANDIDATE_PAIRS,
+        )
+    };
+    let matches = if let Some(cache) = ctx.crawl_links.as_ref().filter(|cache| cache.matches(ctx)) {
+        let key = format!("near:{}:{warn_above}", options);
+        cache.near_duplicates(key, build).for_url(&own_key)
+    } else {
+        build().for_url(&own_key)
+    };
+    let matches = match matches {
+        Ok(matches) => matches,
+        Err(candidate_pairs) => {
             let raw = candidate_pairs.to_string();
             let grouped = raw
                 .chars()
@@ -1264,8 +1247,9 @@ fn near(ctx: &Context) -> Value {
             return not_measured(id,format!("Too many similar pages to compare ({grouped} candidate pairs); run a smaller crawl or narrow it with include/exclude"),json!({"url":ctx.url}),"could-not-verify");
         }
     };
+    let list = matches.first;
     let highest = list.first();
-    let mut details = json!({"url":ctx.url,"highestSimilarity":highest.map(|p|(p.similarity*100.).round()/100.).unwrap_or(0.),"mostSimilarUrl":highest.map(|p|p.url.clone()),"similarUrls":list.iter().take(20).map(|p|p.url.clone()).collect::<Vec<_>>(),"similarCount":list.len(),"thresholds":{"duplicate":fail_above,"similar":warn_above}});
+    let mut details = json!({"url":ctx.url,"highestSimilarity":highest.map(|p|(p.similarity*100.).round()/100.).unwrap_or(0.),"mostSimilarUrl":highest.map(|p|p.url.clone()),"similarUrls":list.iter().map(|p| &p.url).collect::<Vec<_>>(),"similarCount":matches.count,"thresholds":{"duplicate":fail_above,"similar":warn_above}});
     if let Some(highest) = highest {
         if highest.similarity > fail_above {
             details["impact"]=json!("Near-duplicate pages compete for the same queries, and a search engine may rank a different one than you intend");

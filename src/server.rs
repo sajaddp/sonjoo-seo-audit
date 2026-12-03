@@ -224,6 +224,35 @@ impl RetainedReport {
         }
     }
 
+    fn write_html(&mut self, store: &Store, writer: &mut impl Write) -> Result<()> {
+        let streamed = match self {
+            Self::Saved(id) => store.read_agent_report(id, |reader| {
+                reports::write_archived_html_report(reader, writer)
+            }),
+            Self::Temporary(file) => {
+                reports::write_archived_html_report(retained_reader(file), writer)
+            }
+            Self::InMemory(_) => Ok(false),
+        };
+        match streamed {
+            Ok(true) => Ok(()),
+            Ok(false) => reports::write_html_report(&mut self.load(store)?, writer),
+            Err(error) if error.is::<reports::ArchiveReadError>() => {
+                // Older imported archives may use shapes the streaming visitor does not
+                // support. Apply the original archive reader and its error contract.
+                let mut legacy = self.load(store).map_err(|load| {
+                    if load.is::<serde_json::Error>() {
+                        error
+                    } else {
+                        load
+                    }
+                })?;
+                reports::write_html_report(&mut legacy, writer)
+            }
+            Err(error) => Err(error),
+        }
+    }
+
     fn crawl_listing(&mut self, store: &Store) -> Result<Value> {
         match self {
             Self::Saved(id) => Ok(store.crawl_inventory_listing(id)?.unwrap_or(Value::Null)),
@@ -1011,6 +1040,76 @@ fn gzip_report_file(mut result: Value) -> Result<(File, u64)> {
     Ok((file, length))
 }
 
+async fn html_download(
+    app: &App,
+    id: &str,
+    mut source: RetainedReport,
+    retained: bool,
+) -> Response {
+    // Queue instead of changing the legacy HTML route's status under load.
+    let Ok(permit) = app.export_slots.clone().acquire_owned().await else {
+        return option_error("The HTML export could not be prepared.");
+    };
+    let store = app.store.clone();
+    match tokio::task::spawn_blocking(move || {
+        if !retained {
+            if let RetainedReport::Saved(id) = &source {
+                store
+                    .check_report_history(id)
+                    .map_err(|_| rusqlite::Error::QueryReturnedNoRows)?;
+            }
+        }
+        let mut file = tempfile::tempfile()?;
+        {
+            let mut writer = BufWriter::with_capacity(64 * 1024, &mut file);
+            source.write_html(&store, &mut writer)?;
+            writer.flush()?;
+        }
+        let length = file.stream_position()?;
+        file.rewind()?;
+        Ok::<_, anyhow::Error>((file, length, permit))
+    })
+    .await
+    {
+        Ok(Ok((file, length, permit))) => {
+            let stream = ReaderStream::with_capacity(tokio::fs::File::from_std(file), 64 * 1024)
+                .map(move |chunk| {
+                    let _lease = &permit;
+                    chunk
+                });
+            export_attachment(
+                (Body::from_stream(stream), Some(length)),
+                if retained {
+                    "application/octet-stream"
+                } else {
+                    "text/html; charset=utf-8"
+                },
+                "html",
+                id,
+            )
+        }
+        Ok(Err(error))
+            if error.is::<reports::ArchiveReadError>()
+                || matches!(
+                    error.downcast_ref::<rusqlite::Error>(),
+                    Some(rusqlite::Error::QueryReturnedNoRows)
+                ) =>
+        {
+            fail(
+                StatusCode::NOT_FOUND,
+                "not-found",
+                if retained {
+                    format!("The result of run {id} was not found.")
+                } else {
+                    format!("Audit {id} was not found.")
+                },
+            )
+        }
+        Ok(Err(error)) if error.is::<reports::MissingHtmlCategories>() => option_error(error),
+        _ => option_error("The HTML export could not be prepared."),
+    }
+}
+
 async fn gzip_download(
     app: &App,
     id: &str,
@@ -1702,6 +1801,37 @@ fn crawl_inventory(inventory: &Value, id: &str, query: &[(String, String)]) -> R
 
 fn crawl_needs_links(query: &[(String, String)]) -> bool {
     field(query, "url").is_some() || field(query, "export") == Some("broken-inlinks")
+}
+
+async fn streamed_crawl_comparison(
+    store: Store,
+    id: String,
+    against: String,
+) -> Result<Option<Response>> {
+    static COMPARISONS: Semaphore = Semaphore::const_new(1);
+    let permit = COMPARISONS.acquire().await?;
+    let (result, permit) = tokio::task::spawn_blocking(move || {
+        crate::explorer::history::spool(&store, &id, &against).map(|result| (result, permit))
+    })
+    .await??;
+    let Some((file, length)) = result else {
+        return Ok(None);
+    };
+    let stream =
+        ReaderStream::with_capacity(tokio::fs::File::from_std(file), 64 * 1024).map(move |chunk| {
+            let _lease = &permit;
+            chunk
+        });
+    Ok(Some(
+        (
+            [
+                (header::CONTENT_TYPE, "application/json".into()),
+                (header::CONTENT_LENGTH, length.to_string()),
+            ],
+            Body::from_stream(stream),
+        )
+            .into_response(),
+    ))
 }
 fn start_run(app: App, opts: AuditOptions) -> Result<Value, Box<Response>> {
     start_manual_run(
@@ -2616,9 +2746,10 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
         }
         if seg.len() >= 3 && seg[1] == "runs" {
             let id = seg[2];
+            let export_format = field(&query, "format").unwrap_or("html");
             if seg.get(3) == Some(&"export")
                 && method == "GET"
-                && field(&query, "format") == Some("json.gz")
+                && matches!(export_format, "json.gz" | "html")
             {
                 let source = {
                     let mut session = app.inner.lock().unwrap();
@@ -2641,6 +2772,9 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
                         format!("The result of run {id} was not found."),
                     );
                 };
+                if export_format == "html" {
+                    return html_download(&app, id, source, true).await;
+                }
                 let store = app.store.clone();
                 return gzip_download(&app, id, move || gzip_report_file(source.load(&store)?))
                     .await;
@@ -2841,6 +2975,23 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
                         ),
                     };
                 }
+                if let Some(against) = field(&query, "against")
+                    .filter(|against| method == "GET" && valid_id(against) && *against != id)
+                {
+                    match streamed_crawl_comparison(app.store.clone(), id.into(), against.into())
+                        .await
+                    {
+                        Ok(Some(response)) => return response,
+                        Ok(None) => {}
+                        Err(error) => {
+                            return fail(
+                                StatusCode::INTERNAL_SERVER_ERROR,
+                                "internal",
+                                error.to_string(),
+                            )
+                        }
+                    }
+                }
                 let (inventory, run) = match app.store.crawl_inventory(id) {
                     Ok(Some(value)) => value,
                     Ok(None) => return crawl_unavailable(),
@@ -2870,7 +3021,20 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
                 }
                 return crawl_inventory(&inventory, id, &query);
             }
+            let comparing = seg.get(3) == Some(&"compare") && method == "GET";
+            let against = field(&query, "against");
+            let comparison_failure = if comparing && against.is_none_or(valid_id) {
+                match app.store.compare_dashboard(id, against) {
+                    Ok(value) => return good(value),
+                    Err(error) => Some(error),
+                }
+            } else {
+                None
+            };
             let exporting = seg.get(3) == Some(&"export") && method == "GET";
+            if exporting && field(&query, "format").unwrap_or("html") == "html" {
+                return html_download(&app, id, RetainedReport::Saved(id.to_owned()), false).await;
+            }
             if exporting && field(&query, "format") == Some("json.gz") {
                 let store = app.store.clone();
                 let audit_id = id.to_owned();
@@ -2945,16 +3109,19 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
                 }
                 return export(detail["result"].take(), format, id);
             }
-            if seg.get(3) == Some(&"compare") && method == "GET" {
-                if let Some(against) = field(&query, "against") {
+            if comparing {
+                if let Some(against) = against {
                     if !valid_id(against) {
                         return api_error(StatusCode::BAD_REQUEST,"invalid-id",format!("\"{against}\" is not an audit id."),Some("Audit ids look like 2026-09-03-a1b2c3. GET /api/audits lists them."),None);
                     }
                 }
-                return match app.store.compare_dashboard(id, field(&query, "against")) {
-                    Ok(v) => good(v),
-                    Err(e) => fail(StatusCode::NOT_FOUND, "not-found", e.to_string()),
-                };
+                return fail(
+                    StatusCode::NOT_FOUND,
+                    "not-found",
+                    comparison_failure
+                        .expect("valid comparison was attempted")
+                        .to_string(),
+                );
             }
         }
         if path == "/api/domains" && method == "GET" {

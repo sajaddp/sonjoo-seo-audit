@@ -4,20 +4,19 @@ use crate::{
     context::{Context, ContextAccess},
     engine::{google_directives, robots_allowed},
 };
-use anyhow::Result;
+use anyhow::{Context as _, Result};
 use regex::Regex;
 use serde_json::{json, Map, Value};
 use std::{
     cmp::Ordering,
-    collections::{hash_map::Entry, HashMap, HashSet},
+    collections::{hash_map::Entry, HashMap},
     sync::Arc,
 };
 use url::Url;
 
-const DAMPING: f64 = 0.85;
-const TOLERANCE: f64 = 1e-6;
-const MAX_ITERATIONS: usize = 50;
-const SAME_RANK: f64 = 1e-9;
+mod graph;
+#[cfg(test)]
+use graph::weighted_scores;
 const SUMMARY_SIZE: usize = 10;
 
 fn normalize_url(raw: &str) -> String {
@@ -33,18 +32,18 @@ fn normalize_for(contexts: &[Context], raw: &str) -> String {
 }
 
 /// Upstream folds at most ten recorded redirect hops, including cyclic aliases.
-fn resolve_redirect(raw: &str, redirects: &HashMap<String, String>) -> String {
+fn resolve_redirect<'a>(raw: &'a str, redirects: &HashMap<&str, &'a str>) -> &'a str {
     let mut current = raw;
     for _ in 0..10 {
         let Some(next) = redirects.get(current) else {
             break;
         };
-        if next == current {
+        if *next == current {
             break;
         }
         current = next;
     }
-    current.to_owned()
+    current
 }
 
 pub(crate) fn canonical(context: &Context) -> Option<String> {
@@ -217,53 +216,6 @@ struct TestPage<'a> {
     eligible: bool,
 }
 
-/// Run exactly the reference's weighted PageRank and log rescaling.
-fn weighted_scores(followed: &[Vec<usize>], out_degree: &[usize]) -> Vec<f64> {
-    let n = out_degree.len();
-    if n == 0 {
-        return Vec::new();
-    }
-    let mut rank = vec![1.0 / n as f64; n];
-    let mut next = vec![0.0; n];
-    for _ in 0..MAX_ITERATIONS {
-        let dangling: f64 = rank
-            .iter()
-            .zip(out_degree)
-            .filter(|(_, degree)| **degree == 0)
-            .map(|(rank, _)| rank)
-            .sum();
-        next.fill((1.0 - DAMPING) / n as f64 + (DAMPING * dangling) / n as f64);
-        for from in 0..n {
-            if out_degree[from] == 0 {
-                continue;
-            }
-            let share = (DAMPING * rank[from]) / out_degree[from] as f64;
-            for target in &followed[from] {
-                next[*target] += share;
-            }
-        }
-        let change: f64 = next.iter().zip(&rank).map(|(a, b)| (a - b).abs()).sum();
-        std::mem::swap(&mut rank, &mut next);
-        if change < TOLERANCE {
-            break;
-        }
-    }
-    let max = rank.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-    let min = rank.iter().copied().fold(f64::INFINITY, f64::min);
-    let floor = (1.0 - DAMPING) / n as f64;
-    let flat = n == 1 || max - min <= SAME_RANK;
-    rank.into_iter()
-        .map(|value| {
-            let raw = if flat {
-                100.0
-            } else {
-                (100.0 * (value / floor).ln()) / (max / floor).ln()
-            };
-            (raw.clamp(0.0, 100.0) * 10.0).round() / 10.0
-        })
-        .collect()
-}
-
 // URL serializations are ASCII. Match the reference's en-US localeCompare
 // punctuation ordering and deferred case ordering without a UI/runtime dependency.
 fn compare_urls(left: &str, right: &str) -> Ordering {
@@ -307,132 +259,173 @@ pub(crate) fn link_score_summary_from_source(
     normalize: impl Fn(&str) -> String,
 ) -> Result<Value> {
     let pages = pages_from_source(contexts, &normalize)?;
-    let mut redirects = HashMap::new();
-    for page in &pages {
-        if let Some(final_url) = &page.redirect {
-            if *final_url != page.key {
-                redirects.insert(page.key.clone(), final_url.clone());
-            }
-        }
-    }
+    let redirects: HashMap<_, _> = pages
+        .iter()
+        .filter_map(|page| {
+            let from = page.key.as_str();
+            let to = page.redirect.as_deref()?;
+            (from != to).then_some((from, to))
+        })
+        .collect();
     let mut urls = Vec::new();
     let mut index = HashMap::new();
     for page in &pages {
-        if page.status != 200 || page.rate_limited {
-            continue;
-        }
-        let node = resolve_redirect(&page.key, &redirects);
-        if !index.contains_key(&node) {
-            index.insert(node.clone(), urls.len());
-            urls.push(node);
+        if page.status == 200 && !page.rate_limited {
+            let url = resolve_redirect(&page.key, &redirects);
+            if let Entry::Vacant(slot) = index.entry(url) {
+                slot.insert(u32::try_from(urls.len()).context("Too many link graph nodes")?);
+                urls.push(url);
+            }
         }
     }
-    let n = urls.len();
-    let mut followed = vec![Vec::new(); n];
-    let mut out_degree = vec![0; n];
-    let mut canonicalised = HashSet::new();
+
+    let node_id = |url: &str| index.get(resolve_redirect(url, &redirects)).copied();
+    let mut canonicalized = vec![None; urls.len()];
+    let mut eligible = vec![false; urls.len()];
     for page in &pages {
-        let Some(from) = index.get(&resolve_redirect(&page.key, &redirects)).copied() else {
+        if page.eligible {
+            if let Some(&node) = index.get(page.key.as_str()) {
+                eligible[node as usize] = true;
+            }
+        }
+        let Some(from) = node_id(page.key.as_str()) else {
             continue;
         };
-        let Some(canonical) = &page.canonical else {
-            continue;
-        };
-        let Some(target) = index
-            .get(&resolve_redirect(&normalize(canonical), &redirects))
-            .copied()
-        else {
-            continue;
-        };
-        if target == from {
+        if let Some(target) = page
+            .canonical
+            .as_deref()
+            .and_then(|canonical| node_id(&normalize(canonical)))
+            .filter(|&target| target != from)
+        {
+            canonicalized[from as usize] = Some(target);
+        }
+    }
+
+    // Aliases can contribute links to the same resolved node. Group page indices
+    // by source node, visiting pages of each source in their original order.
+    let mut first_page = vec![None; urls.len()];
+    let mut next_page = vec![None; pages.len()];
+    for (row, page) in pages.iter().enumerate().rev() {
+        if page.status != 0 && !page.rate_limited {
+            if let Some(node) = node_id(page.key.as_str()) {
+                next_page[row] = first_page[node as usize].replace(row);
+            }
+        }
+    }
+
+    let entry = (!contexts.is_empty())
+        .then(|| Url::parse(contexts.url(0)).ok())
+        .flatten();
+    let hostname = entry.as_ref().and_then(Url::host_str);
+    let mut graph = graph::Builder::new(urls.len());
+    for (from, canonical) in canonicalized.into_iter().enumerate() {
+        if let Some(target) = canonical {
+            graph.follow(target)?;
+            graph.finish_row(1);
             continue;
         }
-        canonicalised.insert(from);
-        followed[from] = vec![target];
-        out_degree[from] = 1;
+        let mut degree = 0;
+        let mut row = first_page[from];
+        while let Some(index) = row {
+            let page = &pages[index];
+            contexts.with_context(page.ordinal, |context| -> Result<()> {
+                for link in &context.links {
+                    if !link.is_internal {
+                        continue;
+                    }
+                    let target = normalize(&link.href);
+                    if target == page.key
+                        || !Url::parse(&target).is_ok_and(|url| url.host_str() == hostname)
+                    {
+                        continue;
+                    }
+                    if let Some(target) = node_id(&target).filter(|&target| target as usize != from)
+                    {
+                        degree += 1;
+                        if !link.is_no_follow {
+                            graph.follow(target)?;
+                        }
+                    }
+                }
+                Ok(())
+            })??;
+            row = next_page[index];
+        }
+        // Every contribution from this source is the same f64 value. Changing
+        // neighbor order leaves each target's sequence of additions intact.
+        graph.finish_row(degree);
     }
-    // Upstream groups inbound edges by first-seen target before iterating.
-    let hostname = if contexts.is_empty() {
-        None
-    } else {
-        contexts.with_context(0, |context| context.url.host_str().map(str::to_owned))?
+    let scores = graph.scores()?;
+    Ok(summarize_scores(&urls, &scores, &eligible))
+}
+
+#[derive(Clone, Copy)]
+struct Ranked<'a> {
+    ordinal: usize,
+    url: &'a str,
+    score: f64,
+}
+
+fn rank_order(left: &Ranked<'_>, right: &Ranked<'_>) -> Ordering {
+    right
+        .score
+        .total_cmp(&left.score)
+        .then_with(|| compare_urls(left.url, right.url))
+        .then_with(|| left.ordinal.cmp(&right.ordinal))
+}
+
+fn retain_ranked<'a>(
+    selected: &mut Vec<Ranked<'a>>,
+    candidate: Ranked<'a>,
+    order: impl Fn(&Ranked<'a>, &Ranked<'a>) -> Ordering,
+) {
+    let spot = selected.partition_point(|current| order(current, &candidate).is_lt());
+    if spot < SUMMARY_SIZE {
+        if selected.len() == SUMMARY_SIZE {
+            selected.pop();
+        }
+        selected.insert(spot, candidate);
+    }
+}
+
+fn summarize_scores(urls: &[&str], scores: &[f64], eligible: &[bool]) -> Value {
+    let ranked = || {
+        urls.iter()
+            .zip(scores)
+            .enumerate()
+            .map(|(ordinal, (&url, &score))| Ranked {
+                ordinal,
+                url,
+                score,
+            })
     };
-    let mut inbound: Vec<(String, Vec<(String, bool)>)> = Vec::new();
-    let mut target_index = HashMap::new();
-    for page in &pages {
-        if page.status == 0 || page.rate_limited {
-            continue;
-        }
-        contexts.with_context(page.ordinal, |context| {
-            for link in &context.links {
-                if !link.is_internal {
-                    continue;
-                }
-                let target = normalize(&link.href);
-                if target == page.key
-                    || !Url::parse(&target).is_ok_and(|url| url.host_str() == hostname.as_deref())
-                {
-                    continue;
-                }
-                let index = *target_index.entry(target.clone()).or_insert_with(|| {
-                    let i = inbound.len();
-                    inbound.push((target, Vec::new()));
-                    i
-                });
-                inbound[index].1.push((page.key.clone(), link.is_no_follow));
-            }
-        })?;
+    let mut map = Map::with_capacity(urls.len());
+    let mut top = Vec::with_capacity(SUMMARY_SIZE);
+    for candidate in ranked() {
+        map.insert(candidate.url.to_owned(), score_json(candidate.score));
+        retain_ranked(&mut top, candidate, rank_order);
     }
-    for (target, edges) in inbound {
-        let Some(target) = index.get(&resolve_redirect(&target, &redirects)).copied() else {
-            continue;
-        };
-        for (source, nofollow) in edges {
-            let Some(from) = index.get(&resolve_redirect(&source, &redirects)).copied() else {
-                continue;
-            };
-            if from == target || canonicalised.contains(&from) {
-                continue;
-            }
-            out_degree[from] += 1;
-            if !nofollow {
-                followed[from].push(target);
-            }
+    let mut lowest = Vec::with_capacity(SUMMARY_SIZE);
+    let best = top.first().map_or(0.0, |item| item.score);
+    for candidate in ranked() {
+        if candidate.score < best
+            && eligible[candidate.ordinal]
+            && !top.iter().any(|item| item.ordinal == candidate.ordinal)
+        {
+            retain_ranked(&mut lowest, candidate, |left, right| {
+                rank_order(right, left)
+            });
         }
     }
-    let scores = weighted_scores(&followed, &out_degree);
-    let mut map = Map::new();
-    let mut ranked: Vec<_> = urls.into_iter().zip(scores).collect();
-    for (url, score) in &ranked {
-        map.insert(url.clone(), score_json(*score));
-    }
-    ranked.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| compare_urls(&a.0, &b.0)));
-    let top: Vec<_> = ranked
-        .iter()
-        .take(SUMMARY_SIZE)
-        .map(|(url, score)| json!({"url":url,"score":score_json(*score)}))
-        .collect();
-    let best = ranked.first().map(|(_, score)| *score).unwrap_or(0.0);
-    let shown: HashSet<_> = ranked
-        .iter()
-        .take(SUMMARY_SIZE)
-        .map(|(url, _)| url)
-        .collect();
-    let eligible: HashSet<_> = pages
-        .iter()
-        .filter(|page| page.eligible)
-        .map(|page| &page.key)
-        .collect();
-    let lowest: Vec<_> = ranked
-        .iter()
-        .rev()
-        .filter(|(url, score)| *score < best && !shown.contains(url) && eligible.contains(url))
-        .take(SUMMARY_SIZE)
-        .map(|(url, score)| json!({"url":url,"score":score_json(*score)}))
-        .collect();
-    Ok(
-        json!({"linkScores":map,"linkScoreSummary":{"pages":ranked.len(),"top":top,"lowestIndexable":lowest}}),
-    )
+    let entry = |item: Ranked<'_>| json!({"url":item.url,"score":score_json(item.score)});
+    let top: Vec<_> = top.into_iter().map(entry).collect();
+    let lowest: Vec<_> = lowest.into_iter().map(entry).collect();
+    let mut result = json!({
+        "linkScores": null,
+        "linkScoreSummary": {"pages":urls.len(),"top":top,"lowestIndexable":lowest}
+    });
+    result["linkScores"] = Value::Object(map);
+    result
 }
 
 #[cfg(test)]
@@ -1756,5 +1749,60 @@ mod tests {
             .iter()
             .all(|score| score.is_finite() && (0.0..=100.0).contains(score)));
         assert!(scores.contains(&100.0));
+    }
+}
+
+#[cfg(test)]
+mod ranking_selection_tests {
+    use super::*;
+    use std::collections::HashSet;
+
+    #[test]
+    fn bounded_summary_matches_full_stable_sort_with_ties_and_eligibility() {
+        let urls: Vec<_> = (0..256)
+            .map(|index| {
+                let suffix = ["hi+", "hi-", "hi_", "HI_", "1", "9", "HI&"][index % 7];
+                format!("https://example.test/{suffix}/{}", (index * 97) % 256)
+            })
+            .collect();
+        let urls: Vec<_> = urls.iter().map(String::as_str).collect();
+        let eligible: Vec<_> = (0..256).map(|row| row % 3 != 0).collect();
+        for scores in [
+            vec![100.0; urls.len()],
+            (0..urls.len())
+                .map(|row| ((row * 13) % 17) as f64 / 10.0)
+                .collect(),
+            (0..urls.len())
+                .map(|row| (row % 257) as f64 / 10.0)
+                .collect(),
+        ] {
+            let mut ranked: Vec<_> = urls.iter().enumerate().zip(&scores).collect();
+            let map: Map<String, Value> = ranked
+                .iter()
+                .map(|((_, &url), &score)| (url.to_owned(), score_json(score)))
+                .collect();
+            ranked.sort_by(|((_, left), a), ((_, right), b)| {
+                b.total_cmp(a).then_with(|| compare_urls(left, right))
+            });
+            let entry = |((_, &url), &score): ((usize, &&str), &f64)| json!({"url":url,"score":score_json(score)});
+            let top: Vec<_> = ranked.iter().take(10).copied().map(entry).collect();
+            let shown: HashSet<_> = ranked.iter().take(10).map(|((_, &url), _)| url).collect();
+            let lowest: Vec<_> = ranked
+                .iter()
+                .rev()
+                .filter(|((ordinal, &url), score)| {
+                    *score < ranked[0].1 && !shown.contains(url) && eligible[*ordinal]
+                })
+                .take(10)
+                .copied()
+                .map(entry)
+                .collect();
+            let expected = json!({
+                "linkScores":map,
+                "linkScoreSummary":{"pages":urls.len(),"top":top,"lowestIndexable":lowest}
+            });
+            let actual = summarize_scores(&urls, &scores, &eligible);
+            assert_eq!(actual.to_string(), expected.to_string());
+        }
     }
 }
