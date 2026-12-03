@@ -91,6 +91,6 @@ Browse [Sonjoo features](https://sajaddehshiri.ir/sonjoo-seo-audit/features/) fo
 
 ## Project links
 
-[Contribute](https://sajaddehshiri.ir/sonjoo-seo-audit/contribute/development/) · [Report an issue](https://github.com/sajaddp/sonjoo-seo-audit/issues) · [FAQ](https://sajaddehshiri.ir/sonjoo-seo-audit/resources/faq/) · [Third-party notices](THIRD_PARTY_NOTICES.md)
+[Contribute](https://sajaddehshiri.ir/sonjoo-seo-audit/contribute/development/) · [Report an issue](https://github.com/sajaddp/sonjoo-seo-audit/issues) · [Roadmap](docs/todo.md) · [FAQ](https://sajaddehshiri.ir/sonjoo-seo-audit/resources/faq/) · [Third-party notices](THIRD_PARTY_NOTICES.md)
 
 If Sonjoo helped with an audit, consider starring the repository or [supporting its development](SUPPORT.md). [Created by Sajad Dehshiri](https://sajaddehshiri.ir/)
