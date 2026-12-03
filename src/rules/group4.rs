@@ -790,84 +790,6 @@ fn hreflang_canonical(c: &Context, tags: &[(String, String)], header_hreflang: b
     }
 }
 
-#[cfg(test)]
-mod hreflang_measurement_tests {
-    use super::*;
-
-    fn by_id<'a>(rows: &'a [Value], id: &str) -> &'a Value {
-        rows.iter().find(|row| row["ruleId"] == id).unwrap()
-    }
-
-    #[test]
-    fn hreflang_requires_peer_and_comparison_evidence() {
-        let mut context = Context::from_html(
-            "https://example.test/en",
-            concat!(
-                "<link rel=alternate hreflang=en href='https://example.test/en'>",
-                "<link rel=alternate hreflang=fr href='https://example.test/fr'>"
-            ),
-        );
-        let mut rows = Vec::new();
-        internationalization(&context, &mut rows);
-        for id in [
-            "i18n-hreflang-return-links",
-            "i18n-hreflang-to-non-canonical",
-            "i18n-hreflang-to-redirect",
-            "i18n-hreflang-lang-mismatch",
-        ] {
-            assert_eq!(by_id(&rows, id)["reason"], "could-not-verify", "{id}");
-        }
-        assert_eq!(by_id(&rows, "i18n-hreflang")["status"], "pass");
-        assert_eq!(
-            by_id(&rows, "i18n-hreflang-return-links")["details"]["unavailableReturnUrls"],
-            json!(["https://example.test/fr"])
-        );
-        context.site_pages = std::sync::Arc::new(vec![json!({
-            "url":"https://example.test/fr","statusCode":200,
-            "html":"<title>Observé</title>",
-            "headers":{"link":"<https://example.test/en>; rel=alternate; hreflang=en"}
-        })]);
-        rows.clear();
-        internationalization(&context, &mut rows);
-        assert_eq!(
-            by_id(&rows, "i18n-hreflang-return-links")["reason"],
-            "could-not-verify"
-        );
-        assert_eq!(by_id(&rows, "i18n-hreflang-to-redirect")["status"], "pass");
-    }
-
-    #[test]
-    fn hreflang_canonical_uses_declared_target_and_valid_self_reference() {
-        let mut context = Context::from_html(
-            "https://example.test/en",
-            "<link rel=alternate hreflang=en href='https://example.test/en'>",
-        );
-        context
-            .headers
-            .insert("link".into(), "</en>; rel=canonical".into());
-        let result = hreflang_canonical(&context, &annotations(&context), false);
-        assert_eq!(result["status"], "pass");
-        assert_eq!(result["details"]["canonicalUrl"], "https://example.test/en");
-        let wrong_language = vec![("zz".into(), "https://example.test/en".into())];
-        assert_eq!(
-            hreflang_canonical(&context, &wrong_language, false)["reason"],
-            "could-not-verify"
-        );
-        let absent_self = vec![("fr".into(), "https://example.test/fr".into())];
-        assert_eq!(
-            hreflang_canonical(&context, &absent_self, false)["reason"],
-            "could-not-verify"
-        );
-        context
-            .headers
-            .insert("link".into(), "</another>; rel=canonical".into());
-        assert_eq!(
-            hreflang_canonical(&context, &annotations(&context), false)["status"],
-            "warn"
-        );
-    }
-}
-
 fn internationalization(c: &Context, out: &mut Vec<Value>) {
     let id = "i18n-lang-attribute";
     let lang = c.attr("html", "lang");
@@ -4225,4 +4147,82 @@ fn mobile_parity(c: &Context, out: &mut Vec<Value>) {
     let ratio = if dl > 0 { ml as f64 / dl as f64 } else { 1.0 };
     let mut d = json!({"desktopLinks":dl,"mobileLinks":ml,"ratio":js_number((ratio*100.0).round()/100.0),"missingLinks":dl.saturating_sub(ml)});
     out.push(if dl<10{nm("mobile-parity-links","Too few links to assess parity",d,"not-applicable")}else if ratio<0.5{d["recommendation"]=json!("Ensure navigation and in-content links render on mobile - hiding them behind a collapsed menu is fine, but they must be in the DOM.");warn("mobile-parity-links",format!("Mobile exposes {ml} links vs {dl} on desktop ({}%)",(ratio*100.0).round()),d)}else{pass("mobile-parity-links",format!("Mobile and desktop expose a comparable number of links ({ml} vs {dl})"),d)});
+}
+
+#[cfg(test)]
+mod hreflang_measurement_tests {
+    use super::*;
+
+    fn by_id<'a>(rows: &'a [Value], id: &str) -> &'a Value {
+        rows.iter().find(|row| row["ruleId"] == id).unwrap()
+    }
+
+    #[test]
+    fn hreflang_requires_peer_and_comparison_evidence() {
+        let mut context = Context::from_html(
+            "https://example.test/en",
+            concat!(
+                "<link rel=alternate hreflang=en href='https://example.test/en'>",
+                "<link rel=alternate hreflang=fr href='https://example.test/fr'>"
+            ),
+        );
+        let mut rows = Vec::new();
+        internationalization(&context, &mut rows);
+        for id in [
+            "i18n-hreflang-return-links",
+            "i18n-hreflang-to-non-canonical",
+            "i18n-hreflang-to-redirect",
+            "i18n-hreflang-lang-mismatch",
+        ] {
+            assert_eq!(by_id(&rows, id)["reason"], "could-not-verify", "{id}");
+        }
+        assert_eq!(by_id(&rows, "i18n-hreflang")["status"], "pass");
+        assert_eq!(
+            by_id(&rows, "i18n-hreflang-return-links")["details"]["unavailableReturnUrls"],
+            json!(["https://example.test/fr"])
+        );
+        context.site_pages = std::sync::Arc::new(vec![json!({
+            "url":"https://example.test/fr","statusCode":200,
+            "html":"<title>Observé</title>",
+            "headers":{"link":"<https://example.test/en>; rel=alternate; hreflang=en"}
+        })]);
+        rows.clear();
+        internationalization(&context, &mut rows);
+        assert_eq!(
+            by_id(&rows, "i18n-hreflang-return-links")["reason"],
+            "could-not-verify"
+        );
+        assert_eq!(by_id(&rows, "i18n-hreflang-to-redirect")["status"], "pass");
+    }
+
+    #[test]
+    fn hreflang_canonical_uses_declared_target_and_valid_self_reference() {
+        let mut context = Context::from_html(
+            "https://example.test/en",
+            "<link rel=alternate hreflang=en href='https://example.test/en'>",
+        );
+        context
+            .headers
+            .insert("link".into(), "</en>; rel=canonical".into());
+        let result = hreflang_canonical(&context, &annotations(&context), false);
+        assert_eq!(result["status"], "pass");
+        assert_eq!(result["details"]["canonicalUrl"], "https://example.test/en");
+        let wrong_language = vec![("zz".into(), "https://example.test/en".into())];
+        assert_eq!(
+            hreflang_canonical(&context, &wrong_language, false)["reason"],
+            "could-not-verify"
+        );
+        let absent_self = vec![("fr".into(), "https://example.test/fr".into())];
+        assert_eq!(
+            hreflang_canonical(&context, &absent_self, false)["reason"],
+            "could-not-verify"
+        );
+        context
+            .headers
+            .insert("link".into(), "</another>; rel=canonical".into());
+        assert_eq!(
+            hreflang_canonical(&context, &annotations(&context), false)["status"],
+            "warn"
+        );
+    }
 }
