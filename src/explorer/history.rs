@@ -428,14 +428,12 @@ pub(crate) fn spool(store: &Store, current: &str, prior: &str) -> Result<Option<
         return Ok(None);
     }
     let mut index = Index::new()?;
-    let import = |index: &mut Index, row, side| -> Result<Metadata> {
-        index.import(
-            transaction.blob_open(MAIN_DB, "native_audits", "result", row, true)?,
-            side,
-        )
-    };
     let read = |index: &mut Index, row, side| -> Result<Option<Metadata>> {
-        match import(index, row, side) {
+        let mut input = transaction.blob_open(MAIN_DB, "native_audits", "result", row, true)?;
+        if !crate::storage::validate_legacy_text_and_rewind(&mut input)? {
+            return Ok(None);
+        }
+        match index.import(input, side) {
             Ok(metadata)
                 if metadata.inventory && (metadata.run.is_object() || metadata.run.is_null()) =>
             {

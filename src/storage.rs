@@ -12,7 +12,7 @@ use sha2::{Digest, Sha256};
 use std::{
     collections::{HashMap, HashSet},
     fs::File,
-    io::{self, BufReader, BufWriter, Seek, Write},
+    io::{self, BufReader, BufWriter, Read, Seek, Write},
     path::PathBuf,
 };
 
@@ -23,6 +23,33 @@ const NATIVE_TEXT_LIMIT: usize = 8 * 1024 * 1024;
 // The existing SQLite score columns are required integers. A value outside
 // the score range preserves absent scores without rebuilding historical tables.
 pub(crate) const UNAVAILABLE_SCORE: i64 = -1;
+
+/// SQLite's TEXT accessor validates the entire value. Incremental BLOB reads
+/// bypass that check, so validate before passing legacy text to a projection.
+pub(crate) fn validate_legacy_text_and_rewind(reader: &mut (impl Read + Seek)) -> io::Result<bool> {
+    let mut buffer = [0; 8 * 1024];
+    let mut tail = 0;
+    loop {
+        let length = reader.read(&mut buffer[tail..])?;
+        if length == 0 {
+            reader.rewind()?;
+            return Ok(tail == 0);
+        }
+        let end = tail + length;
+        match std::str::from_utf8(&buffer[..end]) {
+            Ok(_) => tail = 0,
+            Err(error) if error.error_len().is_none() => {
+                let start = error.valid_up_to();
+                tail = end - start;
+                buffer.copy_within(start..end, 0);
+            }
+            Err(_) => {
+                reader.rewind()?;
+                return Ok(false);
+            }
+        }
+    }
+}
 
 fn stored_score(score: i64) -> Option<i64> {
     (score != UNAVAILABLE_SCORE).then_some(score)
@@ -383,7 +410,7 @@ impl Store {
     pub(crate) fn read_agent_report<T>(
         &self,
         id: &str,
-        read: impl FnOnce(&mut dyn std::io::Read) -> Result<T>,
+        read: impl FnOnce(&mut dyn Read) -> Result<T>,
     ) -> Result<T> {
         let connection = self.connection()?;
         let mut statement = connection.prepare(
@@ -395,16 +422,23 @@ impl Store {
         if let Some(payload) = row.get::<_, Option<i64>>(1)? {
             let blob =
                 connection.blob_open(MAIN_DB, "native_audit_payloads", "result", payload, true)?;
-            read(&mut BufReader::new(GzDecoder::new(blob)))
-        } else {
-            ensure!(
-                row.get_ref(2)?.as_str()? == "text",
-                "Invalid stored audit payload type"
-            );
-            let text =
-                connection.blob_open(MAIN_DB, "native_audits", "result", row.get(0)?, true)?;
-            read(&mut BufReader::new(text))
+            return read(&mut BufReader::new(GzDecoder::new(blob)));
         }
+        if row.get_ref(2)?.as_str()? == "text" {
+            let mut text =
+                connection.blob_open(MAIN_DB, "native_audits", "result", row.get(0)?, true)?;
+            if validate_legacy_text_and_rewind(&mut text)? {
+                return read(&mut BufReader::new(text));
+            }
+        }
+        drop(rows);
+        drop(statement);
+        drop(connection);
+        // Keep the original typed error for malformed or non-TEXT archives.
+        self.with_audit_payload(id, |payload| match payload {
+            AuditPayload::Text(text) => read(&mut text.as_bytes()),
+            AuditPayload::Gzip(blob) => read(&mut BufReader::new(GzDecoder::new(blob))),
+        })
     }
 
     pub(crate) fn check_report_history(&self, id: &str) -> Result<()> {
@@ -2577,6 +2611,47 @@ pub fn format_explanation(e: &Value) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn legacy_text_preserves_multibyte_scalars_across_reads() {
+        let mut bytes = vec![b'a'; 8 * 1024 - 1];
+        bytes.extend_from_slice("𐐷界".as_bytes());
+        let mut input = io::Cursor::new(&bytes);
+        assert!(validate_legacy_text_and_rewind(&mut input).unwrap());
+        assert_eq!(input.position(), 0);
+
+        bytes.pop();
+        let mut input = io::Cursor::new(&bytes);
+        assert!(!validate_legacy_text_and_rewind(&mut input).unwrap());
+        assert_eq!(input.position(), 0);
+    }
+
+    #[test]
+    fn legacy_archive_rejects_invalid_utf8_outside_the_projection() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("audits.db");
+        let store = Store::at(path.clone()).unwrap();
+        let audit = store.save(&audit_for(vec![]), "cli").unwrap();
+        let connection = Connection::open(path).unwrap();
+        connection
+            .execute(
+                "DELETE FROM native_audit_payloads WHERE audit_id=?1",
+                [&audit],
+            )
+            .unwrap();
+        connection
+            .execute(
+                "UPDATE native_audits SET result=CAST(?1 AS TEXT) WHERE audit_id=?2",
+                params![b"{\"ignored\":\"\xff\"}".as_slice(), audit],
+            )
+            .unwrap();
+        let expected = store.raw(&audit).unwrap_err();
+        let error = store
+            .read_agent_report::<()>(&audit, |_| panic!("archive must validate before reading"))
+            .unwrap_err();
+        assert_eq!(error.to_string(), expected.to_string());
+    }
+
     #[test]
     fn saved_single_page_summary_retains_only_custom_extraction_evidence() {
         let directory = tempfile::tempdir().unwrap();

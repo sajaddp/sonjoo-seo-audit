@@ -1091,9 +1091,14 @@ async fn html_download(
         }
         Ok(Err(error))
             if error.is::<reports::ArchiveReadError>()
+                || error.is::<rusqlite::types::FromSqlError>()
                 || matches!(
                     error.downcast_ref::<rusqlite::Error>(),
-                    Some(rusqlite::Error::QueryReturnedNoRows)
+                    Some(
+                        rusqlite::Error::QueryReturnedNoRows
+                            | rusqlite::Error::FromSqlConversionFailure(..)
+                            | rusqlite::Error::InvalidColumnType(..)
+                    )
                 ) =>
         {
             fail(
