@@ -91,7 +91,7 @@ At the stop, the journal held 2,367,488 logical bytes and its WAL held 4,177,712
 
 ### Dashboard and HTTP API
 
-Each row has five of five verified measured samples and a warm-up. The app ran with the healthy fixture, all rules, standard robots handling, zero pacing delays, no crawl rendering and no external links. Concurrency and per-host concurrency were 3/3 at 100 pages and 10/5 at 1,000. The client verified the exact inventory, model 10, rule coverage, seeded title evidence and the actual browser's complete displayed inventory. It exercised the overview and Fix Queue, pagination, filtering, URL and rule evidence, and Site Architecture. A retained run had no history entry before the separate save request.
+Each row has five of five verified measured samples and a warm-up. The app ran with the healthy fixture, all rules, standard robots handling, zero pacing delays, no crawl rendering and no external links. Concurrency and per-host concurrency were 3/3 at 100 pages and 10/5 at 1,000. The client verified the exact inventory through the paginated API, as well as model 10, rule coverage and seeded title evidence. Chromium verified the inventory total, representative first- and second-page rows, filtering, the overview, Fix Queue, page evidence and Site Architecture. A retained run had no history entry before the separate save request.
 
 Each cell gives the median, then the observed range and MAD in parentheses.
 
@@ -148,11 +148,27 @@ Each 100-page trial rendered all 100 pages and requested each of the JavaScript,
 
 All three 1,000-page trials rendered every page and made 11,015 fixture requests per trial. Each trial verified 398,000 result rows in both JSON and SQLite, all 20 categories and SQLite `quick_check`. Median logical WAL was 173.03 MiB at peak and zero after exit. The first sampled Chromium process appeared after 20.7 ms at the median. Median sampled Chromium-role CPU was 474.03 s. All measured trials ended with zero surviving descendants and zero observed swap.
 
+An untimed diagnostic used the same adapted fixture for a rendered audit and an unrendered no-save control. It removed the test URL's source HTML anchors while keeping the JavaScript-generated anchors. The unrendered control reached 99 URLs and made zero requests for the target. The rendered audit reached all 100. Its evidence records JavaScript discovery and the target's own canonical declaration, which was available after the page was reached. The initial checker expected only the JavaScript label. Both the checker failure and the verified control remain in the receipts.
+
+### MCP audits and retrieval
+
+Each saved or retained case used a fresh MCP stdio server with the healthy fixture, all rules, concurrency 10, per-host concurrency 5, zero pacing delays, no external probes, and no audit rendering. The client verified schema, compact summaries and seeded per-page evidence. Within each saved run the CLI compact projection of the same audit matched. At 1,000 pages the equivalent Dashboard measurements agreed on score, coverage and seeded title evidence. MCP used one additional robots request and one fewer entry-page request than the Dashboard in that matched cohort. The 100-page interfaces use different concurrency settings. Values are median (min–max, MAD).
+
+| Pages and persistence | Valid / attempted | Audit completion upper bound (s) | Client session (s) | Process-tree CPU (s) | Peak sampled RSS (MiB) | Peak complete sampled PSS (MiB) | Peak workspace (MiB) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 100, saved | 5 / 5 | 1.953 (1.883–2.140, 0.021) | 2.981 (2.939–3.243, 0.042) | 2.763 (2.731–2.992, 0.032) | 53.62 (51.26–58.88, 2.12) | 50.37 (50.00–52.32, 0.27) | 16.71 (16.68–16.71, 0.01) |
+| 100, retained | 5 / 5 | 1.614 (1.514–1.624, 0.002) | 2.008 (1.923–2.034, 0.007) | 1.762 (1.721–1.782, 0.019) | 50.04 (49.52–50.36, 0.33) | 49.12 (48.63–49.56, 0.21) | 0.46 (0.45–0.46, 0.00) |
+| 1,000, saved | 5 / 5 | 20.313 (19.719–21.108, 0.127) | 30.385 (29.687–31.540, 0.084) | 28.843 (28.243–29.820, 0.188) | 87.96 (83.51–101.77, 4.45) | 83.11 (82.53–101.10, 0.58) | 315.53 (302.93–338.37, 12.60) |
+| 1,000, retained | 5 / 5 | 15.818 (15.511–16.346, 0.188) | 19.981 (19.498–20.457, 0.344) | 18.366 (18.031–18.887, 0.266) | 83.03 (82.72–93.63, 0.28) | 82.48 (82.17–91.85, 0.25) | 3.64 (3.62–3.65, 0.01) |
+
+The first completion poll bounds app completion. The client session includes process startup, discovery, submission, polling and report calls. At 1,000 pages, saved and retained grouped findings took median 2.195 s and 1.282 s and returned about 48 KiB including the wire envelope. The saved and retained compact `get_findings` summary-v2 calls took median 1.814 s and 0.208 ms. Each produced a 1,422-byte response. Individual rule-page evidence took median 1.86 ms and 49.84 ms. The raw series has per-call statistics and wire byte counts. All audited fixture pages were requested. The observed processes exited with zero swap and no surviving descendants.
+
+The saved AI-readable MCP report overstated the severity of `core-title-length` within the same audit. Structured `get_findings` reported one failure and 999 warnings on the 1,000-page fixture. Saved `get_audit` printed a single critical issue affecting all 1,000 pages. The retained text kept one critical and 999 warning pages. The 100-page counterpart showed the same classification difference with 99 warnings. The saved AI path renders an aggregate row with the worst status and the combined affected-page count. The structured rows preserve the separate severity counts. [Saved and retained report routes](https://github.com/sajaddp/sonjoo-seo-audit/blob/1d0b97f8e8e09298cd23de2d010aee1a1f84c878/src/mcp.rs#L1004-L1021) · [Saved per-rule aggregation](https://github.com/sajaddp/sonjoo-seo-audit/blob/1d0b97f8e8e09298cd23de2d010aee1a1f84c878/src/storage/detail.rs#L39-L68)
+
 ## Pending workloads
 
 | Workload | Recovered state |
 | --- | --- |
-| MCP audit and report retrieval | 100 and 1,000 pages pending. |
 | Resource-heavy audit | 1,000 pages pending. |
 | Published collection and remaining CLI audits | Healthy and mixed collection and the 100- and 1,000-page CLI audit cohorts pending. |
 | Dedicated 8 GiB evaluation | Blocked by unavailable cgroup delegation. |
