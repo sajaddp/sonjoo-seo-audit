@@ -142,14 +142,16 @@ The published CLI ran `audit --crawl --render --save --format json` against the 
 | Pages | Valid / attempted | Wall (s) | CPU (s) | Complete audit throughput (pages/s) | Peak tree RSS (MiB) | Peak Chromium RSS (MiB) | Peak complete sampled PSS (MiB) | Peak workspace (MiB) |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | 100 | 3 / 3 | 36.875 (34.833–37.044, 0.169) | 60.025 (57.857–61.395, 1.369) | 2.712 (2.699–2.871, 0.012) | 1,508.97 (1,507.71–1,511.10, 1.26) | 1,474.99 (1,468.63–1,476.23, 1.24) | 500.67 (484.13–503.47, 2.80) | 36.18 (36.17–36.20, 0.01) |
+| 1,000 | 3 / 3 | 331.730 (331.276–331.872, 0.142) | 557.171 (551.799–557.681, 0.511) | 3.015 (3.013–3.019, 0.001) | 1,507.34 (1,504.99–1,517.97, 2.36) | 1,470.81 (1,468.37–1,477.33, 2.44) | 517.59 (511.82–520.63, 3.04) | 361.88 (361.79–361.89, 0.00) |
 
 Each 100-page trial rendered all 100 pages and requested each of the JavaScript, CSS and SVG assets 100 times. All 398 rule IDs were present. There were no unavailable page renders, surviving application descendants or observed swap. The first sampled Chromium process appeared 20.6 ms after command start at the median. Median sampled Chromium-role CPU was 51.35 s. This lower bound sums last live process CPU ticks. The whole-tree exit CPU is reported separately. Values in the table are median (min–max, MAD).
+
+All three 1,000-page trials rendered every page and made 11,015 fixture requests per trial. Each trial verified 398,000 result rows in both JSON and SQLite, all 20 categories and SQLite `quick_check`. Median logical WAL was 173.03 MiB at peak and zero after exit. The first sampled Chromium process appeared after 20.7 ms at the median. Median sampled Chromium-role CPU was 474.03 s. All measured trials ended with zero surviving descendants and zero observed swap.
 
 ## Pending workloads
 
 | Workload | Recovered state |
 | --- | --- |
-| Complete rendered audits | 100 pages verified. At 1,000 pages, the warm-up and two timed trials passed full render coverage and row-count checks. The final timed repetition is pending. |
 | MCP audit and report retrieval | 100 and 1,000 pages pending. |
 | Resource-heavy audit | 1,000 pages pending. |
 | Published collection and remaining CLI audits | Healthy and mixed collection and the 100- and 1,000-page CLI audit cohorts pending. |
