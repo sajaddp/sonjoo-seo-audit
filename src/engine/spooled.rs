@@ -4,8 +4,10 @@ use serde_json::Value;
 use std::{
     collections::HashMap,
     fs::File,
-    io::{self, BufRead, BufReader, BufWriter, Read, Write},
+    io::{self, BufRead, BufReader, BufWriter, Read, Seek, SeekFrom, Write},
+    sync::{Arc, Mutex},
 };
+#[cfg(test)]
 use tempfile::NamedTempFile;
 
 use crate::{config::GateFindings, reports::summary::ReportSummary};
@@ -185,7 +187,7 @@ pub struct SpooledAudit {
 }
 
 struct SpooledCategory {
-    file: Option<NamedTempFile>,
+    file: Option<Arc<Mutex<File>>>,
     count: usize,
     largest_row: usize,
 }
@@ -208,8 +210,11 @@ impl SpooledAudit {
             .file
             .as_ref()
             .map(|file| {
-                file.reopen()
-                    .and_then(|file| FrameReader::new(BufReader::with_capacity(64 * 1024, file)))
+                let reader = SpoolFileReader {
+                    file: Arc::clone(file),
+                    position: 0,
+                };
+                FrameReader::new(BufReader::with_capacity(64 * 1024, reader))
             })
             .transpose()
             .context("Could not reopen temporary audit results")?;
@@ -236,15 +241,35 @@ impl SpooledAudit {
     }
 }
 
+// Readers maintain their own position while the OS owns temporary-file cleanup.
+#[doc(hidden)]
+pub struct SpoolFileReader {
+    file: Arc<Mutex<File>>,
+    position: u64,
+}
+
+impl Read for SpoolFileReader {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        let mut file = self
+            .file
+            .lock()
+            .map_err(|_| io::Error::other("Temporary audit results are unavailable"))?;
+        file.seek(SeekFrom::Start(self.position))?;
+        let read = file.read(buffer)?;
+        self.position += read as u64;
+        Ok(read)
+    }
+}
+
 /// A forward reader over one category, in audit order.
-pub struct SpooledRows {
-    reader: Option<FrameReader<BufReader<File>>>,
+pub struct SpooledRows<R = SpoolFileReader> {
+    reader: Option<FrameReader<BufReader<R>>>,
     line: Vec<u8>,
     remaining: usize,
     largest_row: usize,
 }
 
-impl SpooledRows {
+impl<R: Read> SpooledRows<R> {
     pub(crate) fn raw_row(&mut self) -> Result<Option<&[u8]>> {
         self.read_row().map(|row| row.map(|line| &*line))
     }
@@ -287,7 +312,7 @@ impl SpooledRows {
     }
 }
 
-impl Iterator for SpooledRows {
+impl<R: Read> Iterator for SpooledRows<R> {
     type Item = Result<Value>;
 
     fn next(&mut self) -> Option<Self::Item> {
@@ -374,7 +399,7 @@ fn restore_floats(row: &mut Value, floats: &mut impl Iterator<Item = f64>) -> Re
 
 #[derive(Default)]
 struct CategoryWriter {
-    file: Option<BufWriter<NamedTempFile>>,
+    file: Option<BufWriter<File>>,
     pending: Vec<u8>,
     count: usize,
     largest_row: usize,
@@ -419,10 +444,8 @@ impl DiskRows {
         let file = match &mut category.file {
             Some(file) => file,
             slot => {
-                let file = tempfile::Builder::new()
-                    .prefix("sonjoo-audit-")
-                    .tempfile()
-                    .context("Could not create temporary audit results")?;
+                let file =
+                    tempfile::tempfile().context("Could not create temporary audit results")?;
                 category.pending.reserve_exact(BLOCK_BYTES);
                 slot.insert(BufWriter::with_capacity(64 * 1024, file))
             }
@@ -459,7 +482,7 @@ impl DiskRows {
                             .context("Could not finish temporary audit results")?;
                         file.flush()
                             .context("Could not flush temporary audit results")?;
-                        Some(file.into_parts().0)
+                        Some(Arc::new(Mutex::new(file.into_parts().0)))
                     }
                     None => None,
                 };
@@ -579,5 +602,56 @@ mod tests {
         assert!(limited.raw_row().is_err());
         assert_eq!(limited.line.len(), 64);
         assert!(limited.raw_row().unwrap().is_none());
+    }
+
+    #[test]
+    fn temporary_category_readers_have_independent_positions_and_lifetimes() {
+        let config = Value::Null;
+        let mut spool = DiskRows::new(&config);
+        spool.register("core");
+        let mut state = 0x8272_9c08_b837_a411_u64;
+        let mut message = || {
+            const ALPHABET: &[u8] =
+                b"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_";
+            (0..BLOCK_BYTES)
+                .map(|_| {
+                    state ^= state << 13;
+                    state ^= state >> 7;
+                    state ^= state << 17;
+                    char::from(ALPHABET[(state & 63) as usize])
+                })
+                .collect::<String>()
+        };
+        let rows = [
+            serde_json::json!({"ruleId":"core-title-present", "status":"pass", "message":message()}),
+            serde_json::json!({"ruleId":"core-h1-present", "status":"pass", "message":message()}),
+        ];
+        for row in &rows {
+            spool
+                .record("core", row.clone(), &config, "https://example.test/")
+                .unwrap();
+        }
+        let audit = spool
+            .finish(serde_json::json!({"categoryResults":[{"categoryId":"core"}]}))
+            .unwrap();
+        let compressed_size = audit.categories[0]
+            .file
+            .as_ref()
+            .unwrap()
+            .lock()
+            .unwrap()
+            .metadata()
+            .unwrap()
+            .len();
+        assert!(compressed_size > 128 * 1024);
+        let mut first = audit.rows(0).unwrap();
+        let mut second = audit.rows(0).unwrap();
+        drop(audit);
+        for row in rows {
+            assert_eq!(first.next().unwrap().unwrap(), row);
+            assert_eq!(second.next().unwrap().unwrap(), row);
+        }
+        assert!(first.next().is_none());
+        assert!(second.next().is_none());
     }
 }
