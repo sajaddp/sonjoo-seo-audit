@@ -161,20 +161,21 @@ function reportTools(context) {
     anchor.addEventListener('click', () => { exports.open = false; toggle.focus(); });
     formats.append(el('li', {}, anchor));
   }
-  addFormat('Excel workbook', 'xlsx');
+  addFormat('AI-readable text', 'llm');
   if (context.pdfAvailable) {
-    addFormat('Client PDF', 'pdf');
     const branding = brandingDialog(context, toggle);
     actions.append(branding);
-    formats.append(el('li', {}, button('Branded PDF…', () => {
+    formats.append(el('li', {}, el('button', { type: 'button', onClick: () => {
       exports.open = false;
       branding.showModal();
-    }, 'report-download-action')));
-  } else {
-    formats.append(el('li', { class: 'report-download-hint' }, 'PDF requires Chromium'));
+    } }, 'Branded PDF…')));
+    addFormat('Client PDF', 'pdf');
   }
-  for (const [title, format] of [['Offline HTML', 'html'], ['JSON', 'json'], ['Markdown', 'markdown'], ['AI-readable text', 'llm']]) {
+  for (const [title, format] of [['Excel workbook', 'xlsx'], ['JSON', 'json'], ['Markdown', 'markdown'], ['Offline HTML', 'html']]) {
     addFormat(title, format);
+  }
+  if (!context.pdfAvailable) {
+    formats.append(el('li', { class: 'report-download-hint' }, 'PDF requires Chromium'));
   }
   exports.append(formats);
   exports.addEventListener('keydown', (event) => {
