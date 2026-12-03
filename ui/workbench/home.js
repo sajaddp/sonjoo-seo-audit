@@ -18,7 +18,8 @@ function renderTable(rows) {
       audit.pagesAudited,
       el('div', {}, el('strong', { class: 'overview-result' }, validation ? 'Scoped'
         : audit.overallScore == null ? 'No score' : `${audit.overallScore} / 100`),
-      !validation && el('small', { class: 'overview-origin muted' }, scoringModelLabel(audit.scoringVersion))),
+      !validation && el('small', { class: 'overview-origin muted' }, scoringModelLabel(audit.scoringVersion)
+        + (audit.scoreState === 'incomplete' && Number.isFinite(audit.overallScore) ? ' · Provisional' : ''))),
     ];
   }), { label: 'Recent audit reports' });
 }
@@ -197,7 +198,8 @@ export function renderHome(main) {
         score,
         el('p', { class: 'health-date' }, formatDate(audit.startedAt),
           Number.isFinite(audit.pagesAudited) && ` · ${audit.pagesAudited} ${audit.pagesAudited === 1 ? 'page' : 'pages'}`,
-          ' · ' + scoringModelLabel(audit.scoringVersion)),
+          ' · ' + scoringModelLabel(audit.scoringVersion),
+          audit.scoreState === 'incomplete' && Number.isFinite(audit.overallScore) ? ' · Provisional score' : null),
         el('div', { class: 'row health-actions' },
           el('a', { class: 'button health-action', href: reportHref(audit.auditId) }, 'Open report', icon('arrow', 17)),
           (audit.failedCount > 0 || audit.warningCount > 0) && detailLink(reportHref(audit.auditId) + '#fix-queue', 'Review fixes'))), trend);

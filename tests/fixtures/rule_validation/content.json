@@ -1113,7 +1113,7 @@
     },
     {
       "rule_id": "content-duplicate-exact",
-      "behavior": "Detect exact normalized visible-body equality across eligible crawled pages; do not label a tiny placeholder sample duplicate.",
+      "behavior": "Compare normalized visible body text on eligible crawled pages. Text below the comparison minimum remains uncompared.",
       "page_types": "Pages served as HTML.",
       "prerequisites": "HTML source was collected.",
       "kinds": [
@@ -1148,12 +1148,12 @@
         "boundary": {
           "outcomes": [
             "pass",
-            "fail"
+            "fail",
+            "not-measured"
           ]
         },
         "not-applicable": {
           "outcomes": [
-            "pass",
             "not-measured"
           ]
         },
@@ -1168,10 +1168,10 @@
         "fail"
       ],
       "review": {
-        "content_digest": "2d053d64afd48de53ed93980c16d7572db5f7a23b215354b493b9adfb071da34",
-        "reviewer": "Independent images, links and security implementation agent",
-        "date": "2026-11-26",
-        "note": "The local corpus keeps one independent no-match control and compares normalized prose across distinct routes. Eligibility is exercised with both overrides, and 49–51 bytes independently establish the size cutoff.",
+        "content_digest": "b120bfe93ee1fe860ed3b2b2f9d553bba0b01d497cb21534352d83ae097c8724",
+        "reviewer": "score_review",
+        "date": "2026-12-03",
+        "note": "Independently reviewed revised rule semantics and evidence assertions. Preserved existing case IDs, order, options, request assertions and measured-defect controls. Existing input changes are confined to millisecond timestamp encodings for the same instant.",
         "case_ids": [
           "content-duplicate-exact.audited-pagination-excluded",
           "content-duplicate-exact.different-text",
@@ -1511,7 +1511,7 @@
     },
     {
       "rule_id": "content-stale-copyright",
-      "behavior": "Compare authored footer copyright years or ranges against the clock used for the audit.",
+      "behavior": "Compare footer copyright years or ranges against the captured audit clock encoded in Unix milliseconds.",
       "page_types": "Pages served as HTML.",
       "prerequisites": "HTML source was collected.",
       "kinds": [
@@ -1554,10 +1554,10 @@
         "warn"
       ],
       "review": {
-        "content_digest": "cfd98ab627966ab022380bf08db5473042a0f35b70022230917b08866cfecaf7",
-        "reviewer": "Independent images, links and security implementation agent",
-        "date": "2026-11-26",
-        "note": "The fixed audit-year clock, final year of a range and adjacent-year controls demonstrate the local maintenance rule without interpreting legal rights.",
+        "content_digest": "fb7cbd60a24c69d21a2aff413aca30704692f5e7529209fd33dca3cb222fb1b1",
+        "reviewer": "score_review",
+        "date": "2026-12-03",
+        "note": "Independently reviewed revised rule semantics and evidence assertions. Preserved existing case IDs, order, options, request assertions and measured-defect controls. Existing input changes are confined to millisecond timestamp encodings for the same instant.",
         "case_ids": [
           "content-stale-copyright.current-range",
           "content-stale-copyright.no-notice",
@@ -5182,12 +5182,13 @@
       "mode": "context",
       "prerequisites": "HTML source was collected.",
       "expected": {
-        "status": "pass",
+        "status": "not-measured",
         "evidence": {
           "/details/pageUrl": "{{url}}",
           "/details/reason": "skipped"
         },
-        "advisory": false
+        "advisory": false,
+        "reason": "not-compared"
       },
       "input": {
         "url": "https://example.test/",
@@ -5278,12 +5279,13 @@
       "mode": "crawl",
       "prerequisites": "HTML source was collected.",
       "expected": {
-        "status": "pass",
+        "status": "not-measured",
         "evidence": {
           "/details/pageUrl": "{{url}}",
           "/details/reason": "skipped"
         },
-        "advisory": false
+        "advisory": false,
+        "reason": "not-compared"
       },
       "input": {
         "routes": {
@@ -6799,7 +6801,7 @@
       },
       "input": {
         "html": "<!DOCTYPE html><html lang=\"en\"><head><meta charset=utf-8><title>Garden field notes</title></head><body><footer>© 2010–2026 Pond Society</footer></body></html>",
-        "now": 1795737600
+        "now": 1795737600000
       }
     },
     {
@@ -6823,7 +6825,7 @@
       },
       "input": {
         "html": "<!DOCTYPE html><html lang=\"en\"><head><meta charset=utf-8><title>Garden field notes</title></head><body><footer>© 2010–2022 Pond Society</footer></body></html>",
-        "now": 1795737600
+        "now": 1795737600000
       }
     },
     {
@@ -6846,7 +6848,7 @@
       },
       "input": {
         "html": "<!DOCTYPE html><html lang=\"en\"><head><meta charset=utf-8><title>Garden field notes</title></head><body><footer>© 2010–2025 Pond Society</footer></body></html>",
-        "now": 1795737600
+        "now": 1795737600000
       }
     },
     {
@@ -6869,7 +6871,7 @@
       },
       "input": {
         "html": "<!DOCTYPE html><html lang=\"en\"><head><meta charset=utf-8><title>Garden field notes</title></head><body><footer>© 2010–2026 Pond Society</footer></body></html>",
-        "now": 1795737600
+        "now": 1795737600000
       }
     },
     {
@@ -6892,7 +6894,7 @@
       },
       "input": {
         "html": "<!DOCTYPE html><html lang=\"en\"><head><meta charset=utf-8><title>Garden field notes</title></head><body><footer>© 2010–2027 Pond Society</footer></body></html>",
-        "now": 1795737600
+        "now": 1795737600000
       }
     },
     {
@@ -6913,7 +6915,7 @@
       },
       "input": {
         "html": "<!DOCTYPE html><html lang=\"en\"><head><title>Pond field notes</title></head><body><main><p>© 1999 in a quoted diary</p></main></body></html>",
-        "now": 1795737600
+        "now": 1795737600000
       }
     },
     {

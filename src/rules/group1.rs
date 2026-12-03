@@ -11,6 +11,8 @@ use std::{
 };
 use url::Url;
 
+const HTML_CANONICAL_SELECTOR: &str = "head link[rel~=canonical i]";
+
 #[cfg(test)]
 mod cross_page_tests;
 
@@ -99,31 +101,33 @@ fn split_link_header(value: &str, delimiter: char) -> impl Iterator<Item = &str>
 }
 
 pub(crate) fn link_target_with_relation<'a>(value: &'a str, expected: &str) -> Option<&'a str> {
-    split_link_header(value, ',').find_map(|link| {
-        let (target, parameters) = link.trim().strip_prefix('<')?.split_once('>')?;
-        let parameters = parameters.trim_start().strip_prefix(';')?;
-        let relation = split_link_header(parameters, ';')
-            .filter_map(|parameter| parameter.split_once('='))
-            .find(|(name, _)| name.trim().eq_ignore_ascii_case("rel"))?
-            .1
-            .trim();
-        let matches_relation = if let Some(quoted) = relation.strip_prefix('"') {
-            let quoted = quoted.strip_suffix('"')?;
-            re(r"\\([ \t!-~])")
-                .replace_all(quoted, "$1")
-                .split_ascii_whitespace()
-                .any(|token| token.eq_ignore_ascii_case(expected))
-        } else {
-            // Retain support for the legacy single-quoted token.
-            relation
-                .strip_prefix('\'')
-                .and_then(|value| value.strip_suffix('\''))
-                .unwrap_or(relation)
-                .eq_ignore_ascii_case(expected)
-        };
-        let target = target.trim();
-        (matches_relation && !target.is_empty()).then_some(target)
-    })
+    split_link_header(value, ',').find_map(|link| link_target_for_relation(link, expected))
+}
+
+fn link_target_for_relation<'a>(link: &'a str, expected: &str) -> Option<&'a str> {
+    let (target, parameters) = link.trim().strip_prefix('<')?.split_once('>')?;
+    let parameters = parameters.trim_start().strip_prefix(';')?;
+    let relation = split_link_header(parameters, ';')
+        .filter_map(|parameter| parameter.split_once('='))
+        .find(|(name, _)| name.trim().eq_ignore_ascii_case("rel"))?
+        .1
+        .trim();
+    let matches_relation = if let Some(quoted) = relation.strip_prefix('"') {
+        let quoted = quoted.strip_suffix('"')?;
+        re(r"\\([ \t!-~])")
+            .replace_all(quoted, "$1")
+            .split_ascii_whitespace()
+            .any(|token| token.eq_ignore_ascii_case(expected))
+    } else {
+        // Retain support for the legacy single-quoted token.
+        relation
+            .strip_prefix('\'')
+            .and_then(|value| value.strip_suffix('\''))
+            .unwrap_or(relation)
+            .eq_ignore_ascii_case(expected)
+    };
+    let target = target.trim();
+    (matches_relation && !target.is_empty()).then_some(target)
 }
 
 fn canonical_from_link_header(value: &str) -> Option<&str> {
@@ -181,7 +185,7 @@ fn declared_canonical_target(base: &Url, href: &str) -> String {
         .unwrap_or_else(|_| href.to_owned())
 }
 fn canonical(c: &Context) -> Option<String> {
-    c.attr("link[rel=canonical]", "href")
+    c.attr(HTML_CANONICAL_SELECTOR, "href")
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
 }
@@ -404,15 +408,21 @@ fn core(c: &Context, o: &mut Vec<Value>) {
         )
     });
     let can = canonical(c);
-    let hc = header_canonical(c);
+    let header_canonicals: Vec<_> = c
+        .header("link")
+        .into_iter()
+        .flat_map(|header| split_link_header(header, ','))
+        .filter_map(|link| link_target_for_relation(link, "canonical"))
+        .collect();
+    let hc = header_canonicals.first().copied();
     let page_url = c.document_url();
     let html_base = html_canonical_base(&c.document, Cow::Borrowed(&page_url));
     let resolved = can
         .as_deref()
         .and_then(|href| http_target(&html_base, href));
-    o.push(if c.uses_scoring_v10() {
+    o.push({
         let id = "core-canonical-valid";
-        let has_html_canonical = can.is_some() || c.count("link[rel=canonical]") > 0;
+        let has_html_canonical = can.is_some() || c.count(HTML_CANONICAL_SELECTOR) > 0;
         let header_target;
         let (source, href, target) = if has_html_canonical {
             ("html", can.as_deref(), resolved.as_ref())
@@ -420,7 +430,8 @@ fn core(c: &Context, o: &mut Vec<Value>) {
             header_target = hc.and_then(|href| http_target(&page_url, href));
             ("header", hc, header_target.as_ref())
         };
-        let absolute = href.is_some_and(|href| Url::parse(href).is_ok());
+        let absolute = href.is_some_and(|href| Url::parse(href)
+            .is_ok_and(|url| matches!(url.scheme(), "http" | "https")));
         if let Some(target) = target {
             pass(
                 id,
@@ -431,47 +442,48 @@ fn core(c: &Context, o: &mut Vec<Value>) {
             fail(
                 id,
                 "The declared canonical does not resolve to an HTTP or HTTPS URL",
-                json!({"found":true,"empty":href.is_none_or(|value| value.trim().is_empty()),"canonicalHref":href,"isAbsolute":absolute,"source":source}),
+                json!({"found":true,"empty":href.is_none_or(|value| value.trim().is_empty()),"canonicalUrl":href,"canonicalHref":href,"isAbsolute":absolute,"source":source}),
             )
         } else {
             not_measured(id, "No canonical preference declared in the HTML or Link header",
                 json!({"found":false}), "not-applicable")
         }
-    } else { match &can {
-        None if c.count("link[rel=canonical]") == 0 => warn(
-            "core-canonical-valid",
-            "No <link rel=\"canonical\"> tag found in the document",
-            json!({"found":false}),
-        ),
-        None => fail(
-            "core-canonical-valid",
-            "Canonical link tag exists but has no href",
-            json!({"found":true,"empty":true}),
-        ),
-        Some(h) => {
-            if Url::parse(h).is_ok_and(|u| matches!(u.scheme(), "http" | "https")) {
-                pass(
-                    "core-canonical-valid",
-                    "Canonical URL is a valid absolute URL",
-                    json!({"canonicalUrl":h,"isAbsolute":true}),
-                )
-            } else {
-                fail(
-                    "core-canonical-valid",
-                    format!("Canonical URL is not a valid absolute URL: \"{h}\""),
-                    json!({"canonicalUrl":h,"isAbsolute":false}),
-                )
-            }
-        }
-    }});
+    });
+    let mut seen_header_targets = HashSet::new();
+    let distinct_header_targets: Vec<_> = header_canonicals
+        .iter()
+        .filter_map(|href| http_target(&page_url, href))
+        .map(String::from)
+        .filter(|target| seen_header_targets.insert(target.clone()))
+        .collect();
     for id in ["core-canonical-header", "core-canonical-conflicting"] {
         let mut details = json!({"htmlCanonical":can,"headerCanonical":hc});
         let header_check = id == "core-canonical-header";
-        o.push(match (&can, hc) {
+        if distinct_header_targets.len() > 1 {
+            details["headerCanonicalTargets"] = json!(distinct_header_targets);
+            details["match"] = json!(false);
+            let message = "HTTP Link declares different canonical targets";
+            o.push(if header_check {
+                warn(id, message, details)
+            } else {
+                fail(id, message, details)
+            });
+            continue;
+        }
+        let finding = match (&can, hc) {
             (Some(html), Some(header)) => {
-                let html_url = declared_canonical_target(&html_base, html);
-                let header_url = declared_canonical_target(&page_url, header);
-                let matches = html_url == header_url;
+                let (Some(html_url), Some(header_url)) =
+                    (resolved.as_ref(), http_target(&page_url, header))
+                else {
+                    o.push(not_measured(
+                        id,
+                        "Could not compare invalid canonical targets",
+                        details,
+                        "could-not-verify",
+                    ));
+                    continue;
+                };
+                let matches = *html_url == header_url;
                 details["match"] = json!(matches);
                 // Identical relative references can resolve to different URLs.
                 let (html, header) = if html == header {
@@ -495,17 +507,24 @@ fn core(c: &Context, o: &mut Vec<Value>) {
                 }
             }
             (None, None) if header_check => pass(
-                id, "No conflicting canonical signals (neither HTML tag nor Link header present)", details,
+                id,
+                "No conflicting canonical signals (neither HTML tag nor Link header present)",
+                details,
             ),
             _ if header_check => {
                 details["source"] = json!(if can.is_some() { "html" } else { "header" });
                 pass(id, "Single canonical signal present (no conflict)", details)
             }
-            _ => pass(id, "No conflicting canonical URLs detected (at most one canonical source present)", details),
-        });
+            _ => pass(
+                id,
+                "No conflicting canonical URLs detected (at most one canonical source present)",
+                details,
+            ),
+        };
+        o.push(finding);
     }
     let hrefs: Vec<_> = c
-        .select("link[rel=canonical]")
+        .select(HTML_CANONICAL_SELECTOR)
         .iter()
         .map(|e| e.value().attr("href").unwrap_or("").trim().to_string())
         .collect();
@@ -518,7 +537,7 @@ fn core(c: &Context, o: &mut Vec<Value>) {
     let n = hrefs.len();
     o.push(if n<=1{pass("core-canonical-multiple","At most one canonical element in the HTML",json!({"count":n}))}else if distinct.len()>1{fail("core-canonical-multiple",format!("{n} canonical elements specify different URLs: {}",hrefs.join(", ")),json!({"count":n,"hrefs":hrefs,"match":false,"impact":"Conflicting canonical URLs may cause search engines to ignore the canonical instruction entirely","recommendation":"Keep a single <link rel=\"canonical\"> element pointing at the correct URL"}))}else{warn("core-canonical-multiple",format!("{n} identical canonical elements found (\"{}\")",hrefs[0]),json!({"count":n,"hrefs":hrefs,"match":true,"impact":"Duplicate canonicals are in agreement but make future configuration errors likely","recommendation":"Specify the canonical only once per page"}))});
     let outside: Vec<_> = c
-        .select("link[rel=canonical]")
+        .select("link[rel~=canonical i]")
         .iter()
         .filter(|e| {
             !e.ancestors()
@@ -1066,10 +1085,11 @@ fn unavailable(c: &Context, o: &mut Vec<Value>) {
 fn title_unique(c: &Context, title: &str) -> Value {
     let id = "core-title-unique";
     if title.is_empty() {
-        return fail(
+        return not_measured(
             id,
-            "Page has no title tag",
+            "No title text is available for a uniqueness comparison",
             json!({"title":null,"url":c.url.as_str()}),
+            "not-applicable",
         );
     }
     if c.site_pages.is_empty() {
@@ -1771,6 +1791,7 @@ fn robots_file_valid(url: &str, content: &str) -> Value {
     let mut sitemaps = Vec::new();
     let mut issues = Vec::new();
     let mut has_directives = false;
+    let mut directives_outside_group = 0;
     for (index, line) in content.trim_start_matches('\u{feff}').lines().enumerate() {
         let line = line
             .split_once('#')
@@ -1796,6 +1817,7 @@ fn robots_file_valid(url: &str, content: &str) -> Value {
             "allow" | "disallow" => {
                 has_directives = true;
                 if agents.is_empty() {
+                    directives_outside_group += 1;
                     issues.push(format!("Line {number}: {key} directive before User-agent"));
                 }
             }
@@ -1812,19 +1834,19 @@ fn robots_file_valid(url: &str, content: &str) -> Value {
         fail(
             id,
             "robots.txt has Allow or Disallow rules outside a User-agent group",
-            json!({"url":url,"issues":issues}),
+            json!({"url":url,"issues":issues,"directivesOutsideGroup":directives_outside_group}),
         )
     } else if issues.is_empty() {
         pass(
             id,
             "robots.txt has valid syntax",
-            json!({"url":url,"userAgents":agents,"sitemapUrls":sitemaps,"hasDirectives":has_directives}),
+            json!({"url":url,"userAgents":agents,"sitemapUrls":sitemaps,"hasDirectives":has_directives,"directivesOutsideGroup":directives_outside_group}),
         )
     } else {
         warn(
             id,
             format!("robots.txt has {} syntax issue(s)", issues.len()),
-            json!({"url":url,"issues":issues,"userAgents":agents,"sitemapUrls":sitemaps}),
+            json!({"url":url,"issues":issues,"userAgents":agents,"sitemapUrls":sitemaps,"directivesOutsideGroup":directives_outside_group}),
         )
     }
 }
@@ -2170,17 +2192,14 @@ fn technical_network(c: &Context, o: &mut Vec<Value>) {
             "{base}/seo-audit-test-nonexistent-page-{:016x}",
             rand::random::<u64>()
         );
-        o.push(match c.fetch_url(&test_url) {
-            Err(error) => {
-                let message = format!("Failed to test 404 page: {error}");
-                let detail = json!({"testUrl":test_url,"error":error.to_string()});
-                if c.uses_scoring_v10() {
-                    not_measured("technical-404-page", message, detail, "could-not-verify")
-                } else {
-                    fail("technical-404-page", message, detail)
-                }
-            },
-            Ok(r)=>{let s=r.redirect_chain.first().and_then(|p|p["statusCode"].as_u64()).unwrap_or(r.status as u64);if c.uses_scoring_v10() && (matches!(s, 401 | 403) || u16::try_from(s).is_ok_and(probe_unavailable)) {
+        o.push(match technical_probe(c, &test_url) {
+            Err(error) => not_measured(
+                "technical-404-page",
+                format!("Failed to test 404 page: {error}"),
+                json!({"testUrl":test_url,"error":error.to_string()}),
+                "could-not-verify",
+            ),
+            Ok(r)=>{let s=r.redirect_chain.first().and_then(|p|p["statusCode"].as_u64()).unwrap_or(r.status as u64);if matches!(s, 401 | 403) || u16::try_from(s).is_ok_and(probe_unavailable) {
                 not_measured("technical-404-page", format!("Could not verify the not-found response (HTTP {s})"),
                     json!({"testUrl":test_url,"statusCode":s}), "could-not-verify")
             } else if s==200{fail("technical-404-page","Non-existent page returned 200 instead of 404 (soft 404 issue)",json!({"testUrl":test_url,"statusCode":s,"issue":"Soft 404 - returns 200 for non-existent pages"}))}else if (300..400).contains(&s){warn("technical-404-page",format!("Non-existent page redirects ({s}) instead of returning 404"),json!({"testUrl":test_url,"statusCode":s,"issue":"Redirect on 404 - may cause crawl issues"}))}else if s!=404{warn("technical-404-page",format!("Non-existent page returned {s} instead of 404"),json!({"testUrl":test_url,"statusCode":s}))}else{let lower=r.html.to_lowercase();let navigation=re(r#"(?i)<(nav|header|footer)[\s>]|class=["'][^"']*(nav|menu)"#).is_match(&r.html);let substantial=jslen(re(r"\s+").replace_all(&re("<[^>]*>").replace_all(&r.html," ")," ").trim())>500;let helpful=["nav","menu","header","footer","search","home","homepage","go back","return","sorry","oops","looking for","help","contact"].iter().filter(|s|lower.contains(**s)).count();let default=["apache","not found","the requested url","was not found on this server","nginx","internet information services","iis","error 404","404 error","404 not found","page not found","file not found","not found"].iter().any(|s|lower.contains(s));let custom=(navigation||substantial||helpful>=3)&&!(default&&!navigation&&!substantial);let mut indicators=Vec::new();let mut issues:Vec<String>=Vec::new();if navigation{indicators.push("Has navigation elements".into());}else{issues.push("Missing navigation elements".into());}
@@ -3042,20 +3061,38 @@ if !ext.is_empty(){issues.push(format!("{} rule(s) blocking CSS/JS file extensio
     o.push(if !available&&checked>0{not_measured("crawl-blocked-images","robots.txt was not fetched, so disallow status of image URLs is unknown",Value::Null,"could-not-verify")}else if blocked.is_empty(){pass("crawl-blocked-images",format!("No images are disallowed by robots.txt ({checked} checked)"),d)}else{d["impact"]=json!("Disallowed images cannot be crawled, so search engines cannot index them for image search.");d["recommendation"]=json!("Allow the image paths in robots.txt, or serve the images from a path that is not disallowed.");fail("crawl-blocked-images",format!("{} image URL(s) are disallowed by robots.txt",blocked.len()),d)});
     if c.rule_enabled("crawl-indexability-conflict") {
         let sources = ni_sources(c);
-        let status = if c.robots_txt.is_some() {
+        let fetched;
+        let (http_status, body) = match (c.robots_response_status, c.robots_txt.as_deref()) {
+            (None, None) => {
+                fetched = c
+                    .fetch_url(c.url.join("/robots.txt").unwrap().as_str())
+                    .ok();
+                (
+                    fetched.as_ref().map(|response| response.status),
+                    fetched
+                        .as_ref()
+                        .filter(|response| response.status == 200)
+                        .map(|response| response.html.as_str()),
+                )
+            }
+            observed => observed,
+        };
+        let status = if http_status.is_some_and(robots_policy_absent) {
+            "not-found"
+        } else if body.is_some() {
             "accessible"
         } else {
-            match c.fetch_url(c.url.join("/robots.txt").unwrap().as_str()) {
-                Ok(r) if r.status == 404 => "not-found",
-                _ => "error",
-            }
+            "error"
         };
-        let matcher = crate::crawler::RobotsMatcher::for_product(robots, "Googlebot");
+        let matcher = crate::crawler::RobotsMatcher::for_product(
+            body.filter(|_| status == "accessible").unwrap_or(""),
+            "Googlebot",
+        );
         let (allowed, matched) = matcher.decision(c.url.as_str());
         let blocked = !allowed;
         let matched = matched.filter(|_| blocked);
-        let mut d = json!({"url":c.url.path(),"robotsTxtStatus":status,"hasNoindex":!sources.is_empty(),"noindexSources":sources,"isDisallowedByRobotsTxt":blocked,"matchedDisallowRule":matched});
-        o.push(if status=="error"{not_measured("crawl-indexability-conflict","Could not access robots.txt to check for conflicts",d,"could-not-verify")}else if status=="not-found"{pass("crawl-indexability-conflict","No robots.txt found (no conflict possible)",d)}else if blocked&&!sources.is_empty(){d["conflictType"]=json!("redundant-noindex");d["impact"]=json!("Search engines cannot crawl the page to see the noindex directive");d["recommendation"]=json!("Choose one method: either block in robots.txt OR use noindex, not both");warn("crawl-indexability-conflict","Page is blocked by robots.txt AND has noindex (redundant)",d)}else if !sources.is_empty(){d["conflictType"]=json!("none");d["note"]=json!("This is a valid configuration if you want the page crawlable but not indexed");pass("crawl-indexability-conflict","robots.txt allows crawling, noindex prevents indexing (functional but check if intentional)",d)}else if blocked{d["conflictType"]=json!("blocked-but-indexable");d["impact"]=json!("Page could still be indexed if linked from other sites");d["recommendation"]=json!("Add noindex if you want to guarantee no indexing, or allow crawling in robots.txt");warn("crawl-indexability-conflict",format!("Page blocked by robots.txt ({}) but has no noindex",matched.unwrap_or("null")),d)}else{pass("crawl-indexability-conflict","No indexability conflict detected",d)});
+        let mut d = json!({"url":c.url.path(),"robotsTxtStatus":status,"robotsHttpStatus":http_status,"hasNoindex":!sources.is_empty(),"noindexSources":sources,"isDisallowedByRobotsTxt":if status == "error" {None} else {Some(blocked)},"matchedDisallowRule":matched});
+        o.push(if status=="error"{not_measured("crawl-indexability-conflict","Could not access robots.txt to check for conflicts",d,"could-not-verify")}else if status=="not-found"{pass("crawl-indexability-conflict","The observed robots.txt response imposes no Googlebot restrictions",d)}else if blocked&&!sources.is_empty(){d["conflictType"]=json!("redundant-noindex");d["impact"]=json!("Search engines cannot crawl the page to see the noindex directive");d["recommendation"]=json!("Choose one method: either block in robots.txt OR use noindex, not both");warn("crawl-indexability-conflict","Page is blocked by robots.txt AND has noindex (redundant)",d)}else if !sources.is_empty(){d["conflictType"]=json!("none");d["note"]=json!("This is a valid configuration if you want the page crawlable but not indexed");pass("crawl-indexability-conflict","robots.txt allows crawling, noindex prevents indexing (functional but check if intentional)",d)}else if blocked{d["conflictType"]=json!("blocked-but-indexable");d["impact"]=json!("Page could still be indexed if linked from other sites");d["recommendation"]=json!("Add noindex if you want to guarantee no indexing, or allow crawling in robots.txt");warn("crawl-indexability-conflict",format!("Page blocked by robots.txt ({}) but has no noindex",matched.unwrap_or("null")),d)}else{pass("crawl-indexability-conflict","No indexability conflict detected",d)});
     }
 }
 fn bytes_fmt(n: u64) -> String {
@@ -3113,6 +3150,14 @@ fn page_ni(c: &Context, p: &Value) -> bool {
     page_restricts_indexing(c, p, "noindex")
 }
 
+fn observed_peer_noindex(c: &Context, page: &Value) -> Option<bool> {
+    if c.peer_has_nonblank_html(page) {
+        Some(page_ni(c, page))
+    } else {
+        page_restricts_indexing_using(page, "noindex", |_| false).then_some(true)
+    }
+}
+
 fn page_restricts_indexing(c: &Context, p: &Value, restriction: &str) -> bool {
     page_restricts_indexing_using(p, restriction, |has_restriction| {
         document_restricts_indexing(&page_doc(c, p), has_restriction)
@@ -3159,7 +3204,13 @@ fn target_robots_permission(c: &Context, url: &str) -> Option<bool> {
         return Some(crate::engine::robots_allowed(policy, &target, "Googlebot"));
     }
     // Google treats a 4xx response other than rate limiting as absent robots policy.
-    matches!(c.robots_response_status, Some(400..=428 | 430..=499)).then_some(true)
+    c.robots_response_status
+        .is_some_and(robots_policy_absent)
+        .then_some(true)
+}
+
+fn robots_policy_absent(status: u16) -> bool {
+    matches!(status, 400..=428 | 430..=499)
 }
 
 fn page_response_is_observed(page: &Value) -> bool {
@@ -3267,6 +3318,7 @@ fn crawl_sitemap(c: &Context, links: &CrawlLinks, o: &mut Vec<Value>) {
     } else {
         c.sitemap_documents.as_slice()
     };
+    let inventory_complete = skipped == 0 && sitemap_absent(gaps);
     for id in ["crawl-sitemap-size-limit", "crawl-sitemap-url-limit"] {
         let size = id.ends_with("size-limit");
         if size {
@@ -3317,6 +3369,7 @@ fn crawl_sitemap(c: &Context, links: &CrawlLinks, o: &mut Vec<Value>) {
         } else {
             json!({"urlCount":n,"largestUrlCount":n,"largestSitemap":file,"sitemapsChecked":sitemaps_checked,"skippedSitemaps":skipped,"maxAllowed":max,"warnThreshold":threshold})
         };
+        d["inventoryComplete"] = json!(inventory_complete);
         if !size && largest["isIndex"] == true {
             d["entryKind"] = json!("sitemaps");
         }
@@ -3376,7 +3429,7 @@ fn crawl_sitemap(c: &Context, links: &CrawlLinks, o: &mut Vec<Value>) {
             d["recommendation"] =
                 json!("Consider splitting into multiple sitemaps before reaching the limit");
             warn(id, msg, d)
-        } else if skipped > 0 || (!gaps.is_empty() && !sitemap_absent(gaps)) {
+        } else if !inventory_complete {
             not_measured(
                 id,
                 "Sitemap inventory was only partially observed",
@@ -3814,6 +3867,12 @@ fn sitemap_cross(c: &Context, links: &CrawlLinks, o: &mut Vec<Value>) {
 fn sitemap_cross_site(c: &Context, links: &CrawlLinks) -> Vec<Value> {
     let mut o = Vec::with_capacity(5);
     let urls = c.sitemap_urls.as_slice();
+    let observed_sitemap_absence = c.sitemap_content.is_none()
+        && c.sitemap_documents.is_empty()
+        && c.sitemap_inventory
+            .as_ref()
+            .and_then(|inventory| inventory["gaps"].as_array())
+            .is_some_and(|gaps| !gaps.is_empty() && sitemap_absent(gaps));
     let origin = c.document_url().origin();
     let robots = c
         .robots_txt
@@ -3897,7 +3956,9 @@ fn sitemap_cross_site(c: &Context, links: &CrawlLinks) -> Vec<Value> {
                     _ => "No sitemap URLs available to check for cross-sitemap duplication",
                 },
                 Value::Null,
-                if c.sitemap_content.is_some() {
+                if c.sitemap_content.is_some()
+                    || id == "crawl-sitemap-non-canonical" && observed_sitemap_absence
+                {
                     "not-applicable"
                 } else {
                     "could-not-verify"
@@ -4001,17 +4062,21 @@ fn crawl_cross(c: &Context, links: &CrawlLinks, o: &mut Vec<Value>) {
         "crawl-canonical-to-disallowed",
     ] {
         let check_robots = id.ends_with("disallowed");
-        o.push(if c.site_pages.is_empty() {
+        o.push(if authored_canonical.is_none() {
+            not_measured(id, "No canonical destination was declared", json!({"canonical":null}), "not-applicable")
+        } else if c.site_pages.is_empty() {
             not_measured(id, "Checking the canonical target needs per-page crawl state - run with --crawl to build it", Value::Null, "needs-crawl")
         } else if let Some(target) = &can {
             let mut details = json!({"canonical":target});
             if same_resource(target, url) {
-                pass(id, "Canonical is self-referencing", details)
+                not_measured(id, "A self-referencing canonical has no separate destination to check",
+                    details, "not-applicable")
             } else {
                 let blocked = if check_robots {
                     target_robots_permission(c, target).map(|allowed| !allowed)
                 } else {
-                    find_page(c, target).filter(|page| page_response_is_observed(page)).map(|page| page_ni(c, page))
+                    find_page(c, target).filter(|page| page_response_is_observed(page))
+                        .and_then(|page| observed_peer_noindex(c, page))
                 };
                 match blocked {
                     Some(true) => {
@@ -4024,7 +4089,8 @@ fn crawl_cross(c: &Context, links: &CrawlLinks, o: &mut Vec<Value>) {
                 }
             }
         } else {
-            pass(id, if authored_canonical.is_some() {"Canonical tag is declared but unresolvable - nothing to cross-reference"} else {"No canonical tag declared"}, json!({"canonical":null}))
+            not_measured(id, "The declared canonical could not be resolved for a destination check",
+                json!({"canonical":null}), "could-not-verify")
         });
     }
     let mut path = vec![url.to_string()];
@@ -4070,13 +4136,12 @@ fn crawl_cross(c: &Context, links: &CrawlLinks, o: &mut Vec<Value>) {
     }
     let own = json!({"url":url,"html":c.html});
     let annotations = page_hreflang(c, &own);
-    let evidence_aware = c.uses_scoring_v10();
     for id in [
         "crawl-hreflang-to-noindex",
         "crawl-hreflang-to-disallowed",
         "crawl-hreflang-reciprocity",
     ] {
-        if evidence_aware && annotations.is_empty() {
+        if annotations.is_empty() {
             o.push(not_measured(
                 id,
                 "No HTML hreflang targets to check on this page",
@@ -4089,14 +4154,6 @@ fn crawl_cross(c: &Context, links: &CrawlLinks, o: &mut Vec<Value>) {
             o.push(not_measured(id,if id.ends_with("reciprocity"){"Checking hreflang return tags needs per-page crawl state - run with --crawl to build it"}else{"Checking hreflang targets needs per-page crawl state - run with --crawl to build it"},Value::Null,"needs-crawl"));
             continue;
         }
-        if annotations.is_empty() {
-            o.push(pass(
-                id,
-                "No hreflang annotations on this page",
-                Value::Null,
-            ));
-            continue;
-        }
         let mut flagged = Vec::new();
         let mut unknown = 0;
         for (code, u) in &annotations {
@@ -4106,17 +4163,10 @@ fn crawl_cross(c: &Context, links: &CrawlLinks, o: &mut Vec<Value>) {
                 find_page(c, u)
                     .filter(|page| page_response_is_observed(page))
                     .and_then(|page| {
-                        let document_observed = !evidence_aware || c.peer_has_nonblank_html(page);
                         if id.ends_with("noindex") {
-                            if document_observed {
-                                Some(page_ni(c, page))
-                            } else if page_restricts_indexing_using(page, "noindex", |_| false) {
-                                Some(true)
-                            } else {
-                                None
-                            }
+                            observed_peer_noindex(c, page)
                         } else {
-                            document_observed.then(|| {
+                            c.peer_has_nonblank_html(page).then(|| {
                                 !page_hreflang(c, page)
                                     .iter()
                                     .any(|(_, target)| same_resource(target, url))
@@ -4139,7 +4189,7 @@ fn crawl_cross(c: &Context, links: &CrawlLinks, o: &mut Vec<Value>) {
             continue;
         }
         let mut d = json!({"hreflangCount":annotations.len(),"uncheckedTargets":unknown});
-        if evidence_aware && unknown != 0 && flagged.is_empty() {
+        if unknown != 0 && flagged.is_empty() {
             o.push(not_measured(
                 id,
                 "Could not verify every hreflang target",
@@ -4148,7 +4198,7 @@ fn crawl_cross(c: &Context, links: &CrawlLinks, o: &mut Vec<Value>) {
             ));
             continue;
         }
-        o.push(if flagged.is_empty(){pass(id,match id{"crawl-hreflang-to-noindex"=>"No hreflang annotation points to a noindex URL","crawl-hreflang-to-disallowed"=>"No hreflang annotation points to a disallowed URL",_=>"All crawled hreflang targets annotate this page in return"},d)}else if id.ends_with("reciprocity"){d["missingReturn"]=json!(flagged.iter().take(10).collect::<Vec<_>>());d["recommendation"]=json!("Add reciprocal hreflang annotations on the target pages pointing back at this URL.");warn(id,format!("{} hreflang target(s) do not annotate this page in return",flagged.len()),d)}else{if !evidence_aware { d.as_object_mut().unwrap().remove("uncheckedTargets"); }d["flagged"]=json!(flagged.iter().take(10).collect::<Vec<_>>());d["impact"]=json!(if id.ends_with("noindex"){"Hreflang asks search engines to serve a URL that asks not to be indexed, so the localized cluster can break down."}else{"Crawlers are told not to fetch the hreflang target, so the return annotation there cannot be confirmed and the cluster may be ignored."});d["recommendation"]=json!(if id.ends_with("noindex"){"Remove noindex from the hreflang targets, or drop the annotations pointing at them."}else{"Remove the robots.txt disallow for the hreflang targets, or drop the annotations pointing at them."});fail(id,format!("{} hreflang annotation(s) point to {} URL(s)",flagged.len(),if id.ends_with("noindex"){"noindex"}else{"robots.txt-disallowed"}),d)});
+        o.push(if flagged.is_empty(){pass(id,match id{"crawl-hreflang-to-noindex"=>"No hreflang annotation points to a noindex URL","crawl-hreflang-to-disallowed"=>"No hreflang annotation points to a disallowed URL",_=>"All crawled hreflang targets annotate this page in return"},d)}else if id.ends_with("reciprocity"){d["missingReturn"]=json!(flagged.iter().take(10).collect::<Vec<_>>());d["recommendation"]=json!("Add reciprocal hreflang annotations on the target pages pointing back at this URL.");warn(id,format!("{} hreflang target(s) do not annotate this page in return",flagged.len()),d)}else{d["flagged"]=json!(flagged.iter().take(10).collect::<Vec<_>>());d["impact"]=json!(if id.ends_with("noindex"){"Hreflang asks search engines to serve a URL that asks not to be indexed, so the localized cluster can break down."}else{"Crawlers are told not to fetch the hreflang target, so the return annotation there cannot be confirmed and the cluster may be ignored."});d["recommendation"]=json!(if id.ends_with("noindex"){"Remove noindex from the hreflang targets, or drop the annotations pointing at them."}else{"Remove the robots.txt disallow for the hreflang targets, or drop the annotations pointing at them."});fail(id,format!("{} hreflang annotation(s) point to {} URL(s)",flagged.len(),if id.ends_with("noindex"){"noindex"}else{"robots.txt-disallowed"}),d)});
     }
     cross_incoming(c, links, o);
     canonical_forms(c, o);
@@ -4649,10 +4699,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn model_10_canonical_validates_declared_targets_only() {
+    fn canonical_validates_declared_targets_only() {
         let valid = |html, header: Option<&str>| {
             let mut context = Context::from_html("https://example.test/guide/page", html);
-            context.scoring_version = 10;
             if let Some(header) = header {
                 context.headers.insert("link".into(), header.into());
             }
@@ -4683,9 +4732,57 @@ mod tests {
     }
 
     #[test]
-    fn model_10_not_found_probe_retains_transport_error_as_unmeasured() {
+    fn canonical_conflicts_include_all_http_link_declarations() {
+        let mut context = Context::from_html(
+            "https://example.test/guide",
+            "<main>Guide</main><link rel=canonical href='/misplaced'>",
+        );
+        context.headers.insert(
+            "link".into(),
+            "</guide>; rel=canonical, </another>; rel=canonical".into(),
+        );
+        let mut rows = Vec::new();
+        core(&context, &mut rows);
+        assert_eq!(
+            get(&rows, "core-canonical-valid")["details"]["source"],
+            "header"
+        );
+        assert_eq!(get(&rows, "core-canonical-outside-head")["status"], "fail");
+        let conflict = get(&rows, "core-canonical-conflicting");
+        assert_eq!(conflict["status"], "fail");
+        assert_eq!(
+            conflict["details"]["headerCanonicalTargets"],
+            json!(["https://example.test/guide", "https://example.test/another"])
+        );
+        context
+            .headers
+            .insert("link".into(), "</guide>; rel=canonical".into());
+        rows.clear();
+        core(&context, &mut rows);
+        assert_eq!(get(&rows, "core-canonical-conflicting")["status"], "pass");
+    }
+
+    #[test]
+    fn captured_robots_access_error_cannot_prove_absent_policy() {
+        let mut context = Context::from_html("https://example.test/guide", "<title>Guide</title>");
+        context.active_rule_ids = Some(HashSet::from(["crawl-indexability-conflict".into()]));
+        let mut rows = Vec::new();
+        context.robots_response_status = Some(403);
+        crawl_robots(&context, &mut rows);
+        let response = get(&rows, "crawl-indexability-conflict");
+        assert_eq!(response["status"], "pass");
+        assert_eq!(response["details"]["robotsHttpStatus"], 403);
+        context.robots_response_status = Some(429);
+        rows.clear();
+        crawl_robots(&context, &mut rows);
+        let response = get(&rows, "crawl-indexability-conflict");
+        assert_eq!(response["reason"], "could-not-verify");
+        assert!(response["details"]["isDisallowedByRobotsTxt"].is_null());
+    }
+
+    #[test]
+    fn not_found_probe_retains_transport_error_as_unmeasured() {
         let mut context = Context::from_html("https://example.test/", "<title>Guide</title>");
-        context.scoring_version = 10;
         context.active_rule_ids = Some(HashSet::from(["technical-404-page".into()]));
         let mut rows = Vec::new();
         technical(&context, &mut rows);

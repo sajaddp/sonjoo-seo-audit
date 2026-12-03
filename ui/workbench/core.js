@@ -95,9 +95,15 @@ export function scoringModelLabel(version) {
 }
 
 export function latestModelHistory(points) {
-  const version = points.at(-1)?.scoringVersion ?? null;
-  const boundary = points.findLastIndex((point) => (point.scoringVersion ?? null) !== version);
+  const latest = points.at(-1);
+  const boundary = points.findLastIndex((point) => differentScoringModel(point, latest)
+    || point.scoreScopeComparable === false);
   return points.slice(boundary + 1);
+}
+
+export function differentScoringModel(first, second) {
+  return (first?.scoringVersion ?? null) !== (second?.scoringVersion ?? null)
+    || (first?.scoringMethod ?? null) !== (second?.scoringMethod ?? null);
 }
 
 export function safeAddress(value) {

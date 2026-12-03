@@ -142,13 +142,16 @@ fn category_name(id: &str) -> &str {
         _ => id,
     }
 }
-pub(crate) fn recorded_category_weight(id: &str, scoring_version: u64) -> f64 {
-    if scoring_version == crate::engine::APPLICABILITY_SCORING_VERSION {
+pub(crate) fn report_category_weight(result: &Value, id: &str) -> f64 {
+    if let Some(weights) = result["scoringCategoryWeights"].as_object() {
+        return weights.get(id).and_then(Value::as_f64).unwrap_or(0.);
+    }
+    let scoring_version = scoring_version(result).unwrap_or(0);
+    // Display metadata for reports written before weights were recorded.
+    if scoring_version == crate::engine::SCORING_VERSION {
         return if id == "core" { 1. } else { 0. };
     }
-    if scoring_version >= crate::engine::EVIDENCE_SCORING_VERSION
-        && crate::engine::is_evidence_category(id)
-    {
+    if scoring_version >= 9 && crate::engine::is_evidence_category(id) {
         return 0.;
     }
     match id {
@@ -170,16 +173,19 @@ pub(crate) fn scoring_version(result: &Value) -> Option<u64> {
         .or_else(|| result["scoringVersion"].as_u64())
 }
 
-/// Model 10 records the score change for each individual fix. An absent value
-/// denotes unavailable impact and must never fall back to the legacy formula.
-pub(crate) fn scoring_impacts(result: &Value) -> Option<&Value> {
-    (scoring_version(result) == Some(crate::engine::APPLICABILITY_SCORING_VERSION)).then(|| {
-        if result["overallScore"].is_number() {
-            &result["scoringImpact"]
-        } else {
-            &Value::Null
-        }
-    })
+pub(crate) fn is_weighted_scoring_report(result: &Value) -> bool {
+    scoring_version(result) == Some(crate::engine::SCORING_VERSION)
+        && result["scoringCategoryWeights"].is_object()
+}
+
+pub(crate) fn reports_share_scoring_model(before: &Value, after: &Value) -> bool {
+    scoring_version(before) == scoring_version(after)
+        && is_weighted_scoring_report(before) == is_weighted_scoring_report(after)
+}
+
+/// Read a recorded per-rule estimate. Reports without a ledger carry no estimate.
+pub(crate) fn scoring_impacts(result: &Value) -> &Value {
+    &result["scoringImpact"]
 }
 
 pub(crate) fn scoring_rules_selected(result: &Value) -> Option<bool> {
@@ -194,8 +200,7 @@ fn is_evidence_only_category(result: &Value, category: &Value) -> bool {
 
 fn is_current_focus_observation(result: &Value, category_id: &str) -> bool {
     crate::engine::is_evidence_category(category_id)
-        && scoring_version(result)
-            .is_some_and(|version| version >= crate::engine::EVIDENCE_SCORING_VERSION)
+        && scoring_version(result).is_some_and(|version| version >= 9)
 }
 
 fn score_label(result: &Value) -> &'static str {
@@ -244,19 +249,17 @@ fn rule_metadata(id: &str, field: &str) -> &'static str {
         .map(|r| s(r, field))
         .unwrap_or("")
 }
-fn reported_rule_weight(id: &str, row: &Value) -> f64 {
-    if matches!(id.split_once('-'), Some(("eeat" | "geo", _))) {
-        return row["weight"].as_f64().unwrap_or(0.);
+pub(crate) fn finding_priority(row: &Value, impacts: &Value) -> f64 {
+    if row["scoringRole"]
+        .as_str()
+        .is_some_and(|role| role != "measured")
+    {
+        return 0.;
     }
-    rule_weight(id)
-}
-
-fn rule_weight(id: &str) -> f64 {
-    registry()
-        .iter()
-        .find(|r| s(r, "id") == id)
-        .and_then(|r| r.get("weight"))
-        .and_then(Value::as_f64)
+    impacts[s(row, "ruleId")]
+        .as_f64()
+        .map(|points| points * override_factor(row))
+        .or_else(|| row["priority"].as_f64())
         .unwrap_or(0.)
 }
 fn local_timestamp(result: &Value) -> String {
@@ -304,9 +307,11 @@ fn suggested_fix(row: &Value, rule: &str, rule_name: &str) -> String {
         format!("Resolve the condition described in the evidence and rerun the {rule_name} check.")
     })
 }
-fn status(v: &Value) -> &str {
+pub(crate) fn status(v: &Value) -> &str {
     if s(v, "status") == "not-measured"
-        || (v["advisory"] != true && v.get("weight").and_then(Value::as_f64) == Some(0.))
+        || (v.get("scoringRole").is_none()
+            && v["advisory"] != true
+            && v.get("weight").and_then(Value::as_f64) == Some(0.))
     {
         "not-measured"
     } else {
@@ -443,11 +448,15 @@ impl FindingGroups {
         {
             return;
         }
-        let key = if include_pass {
+        let mut key = if include_pass {
             format!("{cid}:{id}:{st}")
         } else {
             format!("{cid}:{id}:{st}:{}", normalize_message(s(row, "message")))
         };
+        if let Some(role) = row["scoringRole"].as_str() {
+            key.push(':');
+            key.push_str(role);
+        }
         let index = *self.indices.entry(key).or_insert_with(|| {
             let mut rule = row.clone();
             if rule.get("ruleName").is_none() {
@@ -503,41 +512,9 @@ impl FindingGroups {
     }
 
     fn finish(mut self, result: &Value) -> Vec<Finding> {
-        let scoring_version = scoring_version(result).unwrap_or(0);
         let impacts = scoring_impacts(result);
         for finding in &mut self.groups {
-            if let Some(impacts) = impacts {
-                finding.priority =
-                    impacts[finding.id()].as_f64().unwrap_or(0.) * override_factor(&finding.rule);
-                continue;
-            }
-            let mut loss = match finding.status.as_str() {
-                "fail" => 1.,
-                "warn" => 0.5,
-                _ => 0.,
-            };
-            let (affected_pages, factor) = if let Some(priority) = finding.rule.get("priority") {
-                if let Some(priority) = priority.as_f64() {
-                    finding.priority = priority;
-                    continue;
-                }
-                if finding.rule["advisory"] == true {
-                    loss = 0.;
-                }
-                (finding.rule["affectedPages"].as_u64().unwrap_or(1), 1.)
-            } else {
-                (finding.page_count, override_factor(&finding.rule))
-            };
-            finding.priority = if finding.measured_pages > 0 {
-                reported_rule_weight(finding.id(), &finding.rule)
-                    * recorded_category_weight(&finding.category, scoring_version)
-                    * loss
-                    * affected_pages as f64
-                    / finding.measured_pages as f64
-                    * factor
-            } else {
-                0.
-            };
+            finding.priority = finding_priority(&finding.rule, impacts);
         }
         self.groups.sort_by(|a, b| {
             severity(&a.status)
@@ -1083,7 +1060,6 @@ struct TerminalIssue<'a> {
     status: &'a str,
     pages: TerminalSamples<&'a str>,
     details: TerminalSamples<(&'a str, String)>,
-    measured: usize,
     priority: f64,
 }
 
@@ -1135,7 +1111,6 @@ fn terminal_groups(result: &Value) -> Vec<TerminalCategory<'_>> {
                     status: st,
                     pages: TerminalSamples::default(),
                     details: TerminalSamples::default(),
-                    measured: 0,
                     priority: 0.,
                 });
                 c.issues.len() - 1
@@ -1154,9 +1129,6 @@ fn terminal_groups(result: &Value) -> Vec<TerminalCategory<'_>> {
                 }
                 issue.pages.record(page);
             }
-            if st != "not-measured" {
-                issue.measured += 1;
-            }
             if issue.pages.is_empty() {
                 if let Some(details) = row["details"].as_object() {
                     for (key, value) in details {
@@ -1171,22 +1143,7 @@ fn terminal_groups(result: &Value) -> Vec<TerminalCategory<'_>> {
     let impacts = scoring_impacts(result);
     for c in &mut cats {
         for i in &mut c.issues {
-            if let Some(impacts) = impacts {
-                i.priority =
-                    impacts[s(i.rule, "ruleId")].as_f64().unwrap_or(0.) * override_factor(i.rule);
-                continue;
-            }
-            let loss = match i.status {
-                "fail" => 1.,
-                "warn" => 0.5,
-                _ => 0.,
-            };
-            i.priority = reported_rule_weight(s(i.rule, "ruleId"), i.rule)
-                * recorded_category_weight(c.id, scoring_version(result).unwrap_or(0))
-                * loss
-                * i.pages.len().max(1) as f64
-                / i.measured.max(1) as f64
-                * override_factor(i.rule);
+            i.priority = finding_priority(i.rule, impacts);
         }
         c.issues.sort_by(|a, b| {
             severity(a.status)
@@ -1738,7 +1695,7 @@ mod tests {
 
     #[test]
     fn historical_focus_scores_and_weights_remain_recorded() {
-        let version = crate::engine::PRIOR_SCORING_VERSION;
+        let version = 8;
         let result = json!({
             "url":"https://example.com/","timestamp":"2026-05-08T00:00:00.000Z","overallScore":0,"crawledPages":1,
             "run":{"scoringVersion":version},
@@ -1755,8 +1712,13 @@ mod tests {
         let value: Value = serde_json::from_str(&render(&result, "json").unwrap()).unwrap();
         assert_eq!(value["categoryResults"][1]["score"], 34);
         assert_eq!(value["reportSummary"]["focusAreas"][1]["score"], 34);
+        assert!(value["reportSummary"]["fixQueue"][0]["estimatedPoints"].is_null());
+        let mut recorded = result.clone();
+        recorded["reportSummary"] = value["reportSummary"].clone();
+        recorded["reportSummary"]["fixQueue"][0]["estimatedPoints"] = json!(84.62);
+        let archived: Value = serde_json::from_str(&render(&recorded, "json").unwrap()).unwrap();
         assert_eq!(
-            value["reportSummary"]["fixQueue"][0]["estimatedPoints"],
+            archived["reportSummary"]["fixQueue"][0]["estimatedPoints"],
             84.62
         );
         let markdown = render(&result, "markdown").unwrap();
@@ -1965,13 +1927,17 @@ pub(crate) fn read_findings_json(reader: impl std::io::Read) -> Result<Vec<Value
 
 fn finding_json(mut finding: Finding) -> Value {
     let details = finding.rule["details"].take();
-    serde_json::json!({
+    let mut result = serde_json::json!({
         "ruleId":finding.id(),"ruleName":s(&finding.rule,"ruleName"),
         "categoryId":finding.category,"categoryName":category_name(&finding.category),
         "status":finding.status,"message":finding.message(),"pageCount":finding.page_count,
         "pages":finding.pages,"measuredPages":finding.measured_pages,"priority":finding.priority,
         "advisory":finding.rule["advisory"].as_bool().unwrap_or(false),"details":details
-    })
+    });
+    if let Some(role) = finding.rule["scoringRole"].as_str() {
+        result["scoringRole"] = serde_json::json!(role);
+    }
+    result
 }
 
 pub(crate) fn rule_pages_json(
@@ -2087,7 +2053,11 @@ fn rule_page_row(row: &Value) -> Value {
         "message":row["message"],"details":row["details"],"advisory":row["advisory"] == true,
         "notMeasured":row["status"] == "not-measured"
     });
-    if matches!(s(row, "ruleId").split_once('-'), Some(("eeat" | "geo", _)))
+    if let Some(role) = row["scoringRole"].as_str() {
+        page["scoringRole"] = serde_json::json!(role);
+    }
+    if (row["scoringRole"].is_string()
+        || matches!(s(row, "ruleId").split_once('-'), Some(("eeat" | "geo", _))))
         && row["reason"].is_string()
     {
         page["reason"] = row["reason"].clone();

@@ -436,19 +436,23 @@ def verify_result(case_id, row, case, browser):
                and actual.get('advisory', False) is expected['advisory'],
                f'{label}: passing assertion disagrees with its status, reason or advisory flag')
         weight = actual.get('weight')
+        role = actual.get('scoringRole')
         if case['rule_id'].startswith(('eeat-', 'geo-')):
             ensure(expected['advisory'] and type(weight) is int and weight == 0
-                   and 'score' in actual and actual['score'] is None,
+                   and 'score' in actual and actual['score'] is None and role == 'advisory',
                    f'{label}: E-E-A-T and GEO evidence must be advisory with zero weight and no score')
-        elif actual['status'] == 'not-measured':
-            ensure(type(weight) is int and weight == 0,
-                   f'{label}: unmeasured result must have zero weight')
-        else:
+        elif role == 'measured':
             score = actual.get('score')
-            ensure(type(score) is int and score == MEASURED_SCORES[actual['status']],
+            ensure(type(score) is int and score == MEASURED_SCORES.get(actual['status']),
                    f'{label}: measured result has an incorrect score')
             ensure(type(weight) in (int, float) and weight > 0,
                    f'{label}: measured result must have positive weight')
+        else:
+            ensure(role in ('diagnostic', 'advisory', 'not-applicable', 'unmeasured',
+                            'unknown-applicability'),
+                   f'{label}: missing or invalid scoring role {role!r}')
+            ensure(type(weight) is int and weight == 0 and 'score' in actual and actual['score'] is None,
+                   f'{label}: result outside the score must have zero weight and no score')
         ensure(case['mode'] != 'browser' or browser, f'{label}: passing browser case has no Chromium version')
         verify_evidence(label, expected, actual, row['observation'])
     else:

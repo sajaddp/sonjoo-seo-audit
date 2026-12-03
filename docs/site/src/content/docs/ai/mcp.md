@@ -108,7 +108,7 @@ For a compact structured result, request `"view": "summary"` on `audit_url`, `au
 {"runId": "<runId>", "view": "summary-v2"}
 ```
 
-Check `scoringVersion` before comparing scores. Starting with scoring model 9, `eeat` and `geo` provide advisory evidence. A run that collects only this evidence returns a `null` score. Use `get_findings` or `get_rule_pages` to inspect recorded statuses and evidence by rule. [Interpret E-E-A-T and GEO evidence](../../features/ai-search-extraction/)
+Check `scoringVersion` before comparing scores. `eeat` and `geo` provide advisory evidence. A run that collects only this evidence returns a `null` score. Use `get_findings` or `get_rule_pages` to inspect recorded statuses and evidence by rule. [Interpret E-E-A-T and GEO evidence](../../features/ai-search-extraction/)
 
 ### Read the rule and its evidence
 

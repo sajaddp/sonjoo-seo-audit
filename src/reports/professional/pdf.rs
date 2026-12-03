@@ -477,7 +477,7 @@ fn write_report(out: &mut impl Write, metadata: &Value) -> Result<()> {
                 .unwrap_or_else(|| category_name(id));
             let counts = ["passCount", "failCount", "warnCount"].map(|key| category[key].as_u64());
             let assessed = counts.iter().flatten().any(|&count| count > 0)
-                || metadata["scoringVersion"] == crate::engine::APPLICABILITY_SCORING_VERSION;
+                || metadata["scoringVersion"] == crate::engine::SCORING_VERSION;
             let score = if crate::engine::is_evidence_category(id) {
                 super::super::category_score_label(metadata, category)
             } else {

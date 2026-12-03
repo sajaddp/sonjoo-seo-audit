@@ -202,12 +202,7 @@ impl<'a> Evidence<'a> {
 fn settings_match(before: &Value, after: &Value, rule: &str, site_rule: bool) -> bool {
     let (a, b) = (&before["run"], &after["run"]);
     let flag = |row: &Value, key| row[key].as_bool().unwrap_or(false);
-    let matching_rule_model = a["scoringVersion"] == b["scoringVersion"]
-        || (a["scoringVersion"] == crate::engine::PRIOR_SCORING_VERSION
-            && b["scoringVersion"] == crate::engine::EVIDENCE_SCORING_VERSION
-            && rule
-                .split_once('-')
-                .is_some_and(|(category, _)| !crate::engine::is_evidence_category(category)));
+    let matching_rule_model = crate::reports::reports_share_scoring_model(before, after);
     a.is_object()
         && b.is_object()
         && matching_rule_model
@@ -597,6 +592,7 @@ mod tests {
         json!({"url":"https://example.test/","run":{"crawl":true,"maxPages":200,"timeout":30_000,
             "scoringVersion":crate::engine::SCORING_VERSION,"measureCwv":false,"mobile":false,
             "simulateInteraction":false,"discoverSitemaps":false,"discoverJavascript":false},
+            "scoringCategoryWeights":{"core":1},
             "completionState":"completed", "coverage":{"detail":"per-page","pages":urls,
             "attempted":urls.len(),"measured":urls.len(),"failed":0,"notFetched":0,"rateLimited":0},
             "extras":{"crawlIndex":{"scope":{"mode":"linked"},"rows":inventory}},
@@ -639,7 +635,7 @@ mod tests {
         legacy["run"]["scoringVersion"] = json!(8);
         let after = report(&[A], vec![row(TITLE, A, "pass")]);
         let planned = plan(&legacy, Some(TITLE), Some(A));
-        assert_eq!(compare(&legacy, &after, &planned)["status"], "resolved");
+        assert_eq!(compare(&legacy, &after, &planned)["status"], "inconclusive");
     }
 
     #[test]
@@ -685,7 +681,10 @@ mod tests {
         legacy["run"]["scoringVersion"] = json!(8);
         let planned = plan(&legacy, None, Some(A));
         assert_eq!(planned.rule_ids, vec![TITLE]);
-        assert_eq!(compare(&legacy, &current, &planned)["status"], "resolved");
+        assert_eq!(
+            compare(&legacy, &current, &planned)["status"],
+            "inconclusive"
+        );
     }
 
     #[test]

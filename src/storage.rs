@@ -76,16 +76,11 @@ pub(crate) fn is_unmeasured_zero(
 ) -> bool {
     // Older implementations emitted zero when a selected scoring rule yielded
     // no outcome. Keep that value in the saved audit, outside derived history.
-    score == 0
-        && no_scored_results
-        && matches!(
-            scoring_version,
-            Some(engine::PRIOR_SCORING_VERSION | engine::EVIDENCE_SCORING_VERSION)
-        )
+    score == 0 && no_scored_results && matches!(scoring_version, Some(8..=9))
 }
 
 pub(crate) fn has_comparable_score_scope(report: &Value) -> bool {
-    crate::reports::scoring_version(report) != Some(engine::APPLICABILITY_SCORING_VERSION)
+    crate::reports::scoring_version(report) != Some(engine::SCORING_VERSION)
         || (report["scoreReliability"]["state"] == "measured"
             && report["scoreReliability"]["notApplicablePages"] == 0)
 }
@@ -93,6 +88,38 @@ pub(crate) fn has_comparable_score_scope(report: &Value) -> bool {
 // The historical comparison table requires a non-null integer. A score
 // difference on the 0–100 scale cannot equal this sentinel.
 const INCOMPARABLE_SCORE_DELTA: i64 = i64::MIN;
+
+// Stable encodings for compact indexed rows. The archive retains the exact strings.
+const SCORE_ROLES: [&str; 6] = [
+    "measured",
+    "diagnostic",
+    "advisory",
+    "not-applicable",
+    "unmeasured",
+    "unknown-applicability",
+];
+
+fn score_role_name(code: Option<u8>) -> Option<&'static str> {
+    code.and_then(|code| SCORE_ROLES.get(usize::from(code)).copied())
+}
+
+fn enable_indexed_score_roles(connection: &mut Connection) -> rusqlite::Result<()> {
+    let has_role = |connection: &Connection| {
+        connection.query_row(
+            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('audit_results') WHERE name='scoring_role')",
+            [],
+            |row| row.get::<_, bool>(0),
+        )
+    };
+    if !has_role(connection)? {
+        let tx = connection.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        if !has_role(&tx)? {
+            tx.execute_batch("ALTER TABLE audit_results ADD COLUMN scoring_role INTEGER")?;
+        }
+        tx.commit()?;
+    }
+    Ok(())
+}
 
 #[derive(Clone)]
 pub struct Store {
@@ -154,6 +181,7 @@ impl Store {
         let mut c = Connection::open(&self.path)?;
         c.busy_timeout(std::time::Duration::from_millis(500))?;
         c.execute_batch(AUDIT_SCHEMA)?;
+        enable_indexed_score_roles(&mut c)?;
         c.execute_batch(crate::profiles::SCHEMA)?;
         crate::schedule::initialize(&mut c)?;
         Ok(c)
@@ -256,6 +284,7 @@ impl Store {
             "SELECT a.id, COALESCE(json_extract(a.extras_json,'$._rulePageRows') = 1, 0),
                  a.source, a.engine_version, a.config_json,
                  json_object('url',a.start_url, 'run',json(a.run_json),
+                    'scoringCategoryWeights',n.result -> '$.scoringCategoryWeights',
                     'completionState',n.result -> '$.completionState',
                     'coverage',COALESCE(n.result -> '$.coverage', n.result -> '$.extras.crawlIndex.coverage'),
                     'page',json_object('responseStatus',n.result -> '$.page.responseStatus',
@@ -340,7 +369,7 @@ impl Store {
                   'hasSelfReference',details_json -> '$.hasSelfReference',
                   'uncheckedCanonicalUrls',json_array_length(details_json,'$.uncheckedCanonicalUrls'),
                   'unavailableReturnUrls',json_array_length(details_json,'$.unavailableReturnUrls'),
-                  'timeoutUrls',json_array_length(details_json,'$.timeoutUrls'))
+                  'timeoutUrls',json_array_length(details_json,'$.timeoutUrls')), scoring_role
              FROM audit_results WHERE audit_id=?1",
         );
         let mut args = vec![rusqlite::types::Value::Integer(id)];
@@ -368,13 +397,17 @@ impl Store {
         while let Some(row) = rows.next()? {
             let mut details: Value = serde_json::from_str(row.get_ref(9)?.as_str()?)?;
             details["pageUrl"] = json!(row.get_ref(2)?.as_str()?);
-            evidence.push(json!({
+            let mut finding = json!({
                 "ruleId":row.get_ref(0)?.as_str()?, "ruleName":row.get_ref(1)?.as_str()?,
                 "status":row.get_ref(3)?.as_str()?, "score":stored_score(row.get(4)?),
                 "message":row.get_ref(5)?.as_str()?, "weight":row.get::<_, Option<i64>>(6)?,
                 "reason":row.get_ref(7)?.as_str_or_null()?, "advisory":row.get::<_, Option<i64>>(8)? == Some(1),
                 "details":details,
-            }));
+            });
+            if let Some(role) = score_role_name(row.get(10)?) {
+                finding["scoringRole"] = json!(role);
+            }
+            evidence.push(finding);
         }
         Ok(evidence)
     }
@@ -561,7 +594,7 @@ impl Store {
             |row| row.get(0),
         )?;
         let mut statement = tx.prepare(&format!(
-            "SELECT page_url,status,score,message,details_json,advisory,reason {filter}
+            "SELECT page_url,status,score,message,details_json,advisory,reason,scoring_role {filter}
              ORDER BY id LIMIT ? OFFSET ?"
         ))?;
         args.extend([
@@ -578,7 +611,11 @@ impl Store {
                 "message":row.get::<_, String>(3)?, "details":details,
                 "advisory":row.get::<_, Option<i64>>(5)? == Some(1), "notMeasured":status == "not-measured"
             });
-            if matches!(rule_id.split_once('-'), Some(("eeat" | "geo", _))) {
+            let role = score_role_name(row.get(7)?);
+            if let Some(role) = role {
+                page["scoringRole"] = json!(role);
+            }
+            if role.is_some() || matches!(rule_id.split_once('-'), Some(("eeat" | "geo", _))) {
                 if let Some(reason) = row.get_ref(6)?.as_str_or_null()? {
                     page["reason"] = json!(reason);
                 }
@@ -891,7 +928,6 @@ impl Store {
             |header, count, selected| {
                 meta["totalRules"] = json!(count);
                 meta["run"] = header["run"].clone();
-                let scoring_version = header["run"]["scoringVersion"].as_u64().unwrap_or(0);
                 let metadata = registry();
                 let rule_metadata = selected_rule_metadata(
                     metadata
@@ -902,10 +938,7 @@ impl Store {
                 Map::from_iter([
                     ("audit".into(), meta),
                     ("ruleMetadata".into(), Value::Object(rule_metadata)),
-                    (
-                        "categoryWeights".into(),
-                        json!(category_weights(scoring_version)),
-                    ),
+                    ("categoryWeights".into(), json!(category_weights(header))),
                 ])
             },
         )
@@ -924,8 +957,7 @@ impl Store {
         let mut value = if let Some(projected) = projection {
             meta["totalRules"] = json!(projected.finding_count);
             meta["run"] = projected.raw["run"].clone();
-            let weights =
-                category_weights(projected.raw["run"]["scoringVersion"].as_u64().unwrap_or(0));
+            let weights = category_weights(&projected.raw);
             wrap_audit(projected.raw, meta, weights, &metadata)
         } else {
             let raw = self.raw(id)?;
@@ -996,7 +1028,11 @@ impl Store {
             let mut sparkline = ss
                 .iter()
                 .take(10)
-                .take_while(|row| row["scoringVersion"] == ss[0]["scoringVersion"])
+                .take_while(|row| {
+                    row["scoringVersion"] == ss[0]["scoringVersion"]
+                        && row["scoringMethod"] == ss[0]["scoringMethod"]
+                        && row["scoreScopeComparable"] != false
+                })
                 .filter_map(observed_history_score)
                 .collect::<Vec<_>>();
             sparkline.reverse();
@@ -1005,9 +1041,11 @@ impl Store {
             let comparison = c.query_row(
                 "SELECT CASE WHEN curr.overall_score >= 0 AND prev.overall_score >= 0
                              AND (curr.run_json ->> '$.scoringVersion') IS (prev.run_json ->> '$.scoringVersion')
+                             AND (curr.extras_json ->> '$.scoringMethod') IS (prev.extras_json ->> '$.scoringMethod')
                              THEN c.score_delta END,
                         c.new_issues_count,c.fixed_issues_count,
-                        (curr.run_json ->> '$.scoringVersion') IS NOT (prev.run_json ->> '$.scoringVersion'),
+                        ((curr.run_json ->> '$.scoringVersion') IS NOT (prev.run_json ->> '$.scoringVersion')
+                          OR (curr.extras_json ->> '$.scoringMethod') IS NOT (prev.extras_json ->> '$.scoringMethod')),
                         prev.id
                  FROM audit_comparisons c JOIN audits curr ON curr.id=c.current_audit_id
                  JOIN audits prev ON prev.id=c.previous_audit_id
@@ -1036,8 +1074,14 @@ impl Store {
             .list_ordinary(Some(domain), Some("completed"), limit, 0)?
             .into_iter()
             .map(|row| {
-                json!({"auditId":row["auditId"],"score":observed_history_score(&row),
-                "date":row["startedAt"],"engineVersion":row["engineVersion"],"scoringVersion":row["scoringVersion"]})
+                let mut point = json!({"auditId":row["auditId"],"score":observed_history_score(&row),
+                    "date":row["startedAt"],"engineVersion":row["engineVersion"],"scoringVersion":row["scoringVersion"]});
+                for key in ["scoringMethod", "scoreState", "scoreScopeComparable"] {
+                    if let Some(value) = row.get(key) {
+                        point[key] = value.clone();
+                    }
+                }
+                point
             })
             .collect::<Vec<_>>();
         out.reverse();
@@ -1085,8 +1129,7 @@ impl Store {
         }.ok_or_else(|| anyhow!("No earlier audit of this domain"))?;
         let add_profiles = profiles
             || current_meta["scoringVersion"] != baseline["scoringVersion"]
-            || current_meta["scoringVersion"].as_u64().unwrap_or(0)
-                >= engine::EVIDENCE_SCORING_VERSION;
+            || current_meta["scoringVersion"].as_u64().unwrap_or(0) >= 9;
         let metadata = audit_rule_metadata();
         let previous = baseline["auditId"].as_str().unwrap();
         if !add_profiles {
@@ -1272,7 +1315,7 @@ fn indexed_url_findings(
     let hash = hex::encode(Sha256::digest(request.url.as_bytes()));
     let hash = &hash[..16];
     let mut counts = connection.prepare(
-        "SELECT CASE WHEN weight=0 AND advisory IS NOT 1 THEN 'not-measured' ELSE status END AS measurement, advisory, COUNT(*)
+        "SELECT CASE WHEN scoring_role IS NULL AND weight=0 AND advisory IS NOT 1 THEN 'not-measured' ELSE status END AS measurement, advisory, COUNT(*)
          FROM audit_results WHERE audit_id = ?1 AND page_url_hash = ?2 AND page_url = ?3
          GROUP BY measurement, advisory",
     )?;
@@ -1287,9 +1330,9 @@ fn indexed_url_findings(
     }
     if findings.total > request.offset {
         let mut issues = connection.prepare(
-            "SELECT category_id, rule_id, rule_name, status, message, details_json, advisory
+            "SELECT category_id, rule_id, rule_name, status, message, details_json, advisory, scoring_role
              FROM audit_results WHERE audit_id = ?1 AND page_url_hash = ?2 AND page_url = ?3
-               AND status IN ('fail', 'warn') AND (weight IS NOT 0 OR advisory=1)
+               AND status IN ('fail', 'warn') AND (scoring_role IS NOT NULL OR weight IS NOT 0 OR advisory=1)
              ORDER BY CASE WHEN advisory = 1 THEN 2 WHEN status = 'fail' THEN 0 ELSE 1 END,
                       id LIMIT ?4 OFFSET ?5",
         )?;
@@ -1302,9 +1345,12 @@ fn indexed_url_findings(
         ])?;
         while let Some(row) = rows.next()? {
             let details: Value = serde_json::from_str(row.get_ref(5)?.as_str()?)?;
-            let issue = json!({"ruleId":row.get_ref(1)?.as_str()?,"ruleName":row.get_ref(2)?.as_str()?,
+            let mut issue = json!({"ruleId":row.get_ref(1)?.as_str()?,"ruleName":row.get_ref(2)?.as_str()?,
                 "status":row.get_ref(3)?.as_str()?,"message":row.get_ref(4)?.as_str()?,
                 "details":details,"advisory":row.get::<_, Option<i64>>(6)? == Some(1)});
+            if let Some(role) = score_role_name(row.get(7)?) {
+                issue["scoringRole"] = json!(role);
+            }
             findings.items.push(url_detail::issue_row(
                 &issue,
                 Some(row.get_ref(0)?.as_str()?),
@@ -1317,7 +1363,8 @@ fn indexed_url_findings(
 const AUDIT_HISTORY_SELECT: &str = "SELECT id,audit_id,domain,project_name,start_url,
     overall_score,pages_audited,passed_count,warning_count,failed_count,started_at,completed_at,
     status,source,engine_version,json_type(extras_json,'$.crawlIndex')='object',
-    run_json ->> '$.scoringVersion' FROM audits";
+    run_json ->> '$.scoringVersion', extras_json ->> '$.scoringMethod',
+    extras_json ->> '$.scoreState', extras_json ->> '$.scoreScopeComparable' FROM audits";
 
 fn audit_history_row(connection: &Connection, id: &str) -> Result<Value> {
     audit_history_row_optional(connection, id)?.ok_or_else(|| anyhow!("not-found"))
@@ -1348,6 +1395,15 @@ fn history_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Value> {
     if row.get::<_, Option<bool>>(15)?.unwrap_or(false) {
         audit["hasCrawlInventory"] = json!(true);
     }
+    if let Some(method) = row.get::<_, Option<String>>(17)? {
+        audit["scoringMethod"] = json!(method);
+    }
+    if let Some(state) = row.get::<_, Option<String>>(18)? {
+        audit["scoreState"] = json!(state);
+    }
+    if let Some(comparable) = row.get::<_, Option<bool>>(19)? {
+        audit["scoreScopeComparable"] = json!(comparable);
+    }
     Ok(audit)
 }
 
@@ -1373,6 +1429,11 @@ fn transient_metadata(result: &Value, run_id: &str, total_rules: usize) -> Value
     let mut meta = summary(0, run_id, &domain, "dashboard", result);
     meta["totalRules"] = json!(total_rules);
     meta["run"] = result["run"].clone();
+    if crate::reports::is_weighted_scoring_report(result) {
+        meta["scoringMethod"] = json!("weighted");
+        meta["scoreState"] = result["scoreReliability"]["state"].clone();
+        meta["scoreScopeComparable"] = json!(has_comparable_score_scope(result));
+    }
     meta
 }
 fn rank(status: &str) -> u8 {
@@ -1388,14 +1449,13 @@ pub fn detail(raw: Value, meta: Value) -> Value {
 }
 fn audit_data(mut raw: Value, meta: Value, aggregate: bool) -> Value {
     let metadata = audit_rule_metadata();
-    let scoring_version = raw["run"]["scoringVersion"].as_u64().unwrap_or(0);
-    let cat_weights = category_weights(scoring_version);
+    let cat_weights = category_weights(&raw);
     if aggregate {
         crate::reports::summary::prepare(&mut raw);
         if let Some(index) = raw.pointer_mut("/extras/crawlIndex") {
             *index = json!({"available":true,"coverage":index["coverage"],"scope":{"mode":index["scope"]["mode"]}});
         }
-        detail::aggregate(&mut raw, &metadata, &cat_weights);
+        detail::aggregate(&mut raw, &metadata);
     }
     wrap_audit(raw, meta, cat_weights, &metadata)
 }
@@ -1442,14 +1502,14 @@ fn wrap_audit(
     detail["result"] = raw;
     detail
 }
-fn category_weights(scoring_version: u64) -> HashMap<String, f64> {
+fn category_weights(report: &Value) -> HashMap<String, f64> {
     engine::categories()
         .into_iter()
         .map(|category| {
             let id = category["id"].as_str().unwrap();
             (
                 id.to_owned(),
-                crate::reports::recorded_category_weight(id, scoring_version),
+                crate::reports::report_category_weight(report, id),
             )
         })
         .collect()
@@ -1468,7 +1528,8 @@ fn selected_rule_metadata<'a>(
 }
 
 fn compare_details(a: &Value, b: &Value, current: Value, previous: Value) -> Value {
-    let scoring_model_changed = current["scoringVersion"] != previous["scoringVersion"];
+    let scoring_model_changed = current["scoringVersion"] != previous["scoringVersion"]
+        || !crate::reports::reports_share_scoring_model(&a["result"], &b["result"]);
     let scores_comparable = !scoring_model_changed
         && has_comparable_score_scope(&a["result"])
         && has_comparable_score_scope(&b["result"]);
@@ -1476,7 +1537,7 @@ fn compare_details(a: &Value, b: &Value, current: Value, previous: Value) -> Val
     let compare_rule_outcomes = !scoring_model_changed
         || ![&current, &previous]
             .iter()
-            .any(|audit| audit["scoringVersion"] == engine::APPLICABILITY_SCORING_VERSION);
+            .any(|audit| audit["scoringVersion"] == engine::SCORING_VERSION);
     let flatten = |d: &Value| {
         d["result"]["categoryResults"]
             .as_array()
@@ -1548,7 +1609,7 @@ fn compare_details(a: &Value, b: &Value, current: Value, previous: Value) -> Val
     improved.sort_by(|a, b| a["ruleId"].as_str().cmp(&b["ruleId"].as_str()));
     removed.sort_by(|a, b| a["ruleId"].as_str().cmp(&b["ruleId"].as_str()));
     let mut evidence_changes = Map::new();
-    if !scoring_model_changed && current_scoring_version >= engine::EVIDENCE_SCORING_VERSION {
+    if !scoring_model_changed && current_scoring_version >= 9 {
         for (kind, changes) in [
             ("regressed", &mut regressed),
             ("improved", &mut improved),
@@ -1560,11 +1621,14 @@ fn compare_details(a: &Value, b: &Value, current: Value, previous: Value) -> Val
                     change["categoryId"]
                         .as_str()
                         .is_some_and(engine::is_evidence_category)
-                        || (current_scoring_version == engine::APPLICABILITY_SCORING_VERSION
+                        || (current_scoring_version == engine::SCORING_VERSION
                             && change["ruleId"].as_str().is_some_and(|id| {
-                                aa.get(id)
-                                    .or_else(|| bb.get(id))
-                                    .is_some_and(|(_, row)| row["advisory"] == true)
+                                aa.get(id).or_else(|| bb.get(id)).is_some_and(|(_, row)| {
+                                    row["advisory"] == true
+                                        || row["scoringRole"]
+                                            .as_str()
+                                            .is_some_and(|role| role != "measured")
+                                })
                             }))
                 });
             if !evidence.is_empty() {
@@ -1583,10 +1647,7 @@ fn compare_details(a: &Value, b: &Value, current: Value, previous: Value) -> Val
         let before = old.and_then(|v| v["score"].as_i64());
         let after = c["score"].as_i64();
         // Pre-versioned comparisons used zero for categories absent from the baseline.
-        let before = if old.is_none()
-            && !scoring_model_changed
-            && current_scoring_version < engine::EVIDENCE_SCORING_VERSION
-        {
+        let before = if old.is_none() && !scoring_model_changed && current_scoring_version < 9 {
             Some(0)
         } else {
             before
@@ -1701,16 +1762,15 @@ fn add_dashboard_comparison_with_scope(
     sort_category_deltas(&mut deltas);
     comparison["categoryDeltas"] = json!(deltas);
     comparison["measurementDifferences"] = json!(settings);
-    let scores_comparable =
-        if current_run["scoringVersion"] == engine::APPLICABILITY_SCORING_VERSION {
-            // A verified eligibility blocker can produce a real zero without any
-            // eligible pages on which to assess category quality.
-            previous_score_measured = observed_history_score(&comparison["previous"]).is_some();
-            current_score_measured = observed_history_score(&comparison["current"]).is_some();
-            previous_score_measured && current_score_measured
-        } else {
-            previous_score_measured && current_score_measured && same_scored_categories
-        };
+    let scores_comparable = if current_run["scoringVersion"] == engine::SCORING_VERSION {
+        // A verified eligibility blocker can produce a real zero without any
+        // eligible pages on which to assess category quality.
+        previous_score_measured = observed_history_score(&comparison["previous"]).is_some();
+        current_score_measured = observed_history_score(&comparison["current"]).is_some();
+        previous_score_measured && current_score_measured
+    } else {
+        previous_score_measured && current_score_measured && same_scored_categories
+    };
     comparison["comparisonCoverage"] = json!({
         "comparable": comparable,
         "scopeDiffers": scope_differs,
@@ -1756,7 +1816,7 @@ fn category_measurement(
     let Some(category) = category else {
         return (None, "not-selected");
     };
-    if scoring_version >= engine::EVIDENCE_SCORING_VERSION
+    if scoring_version >= 9
         && category["categoryId"]
             .as_str()
             .is_some_and(engine::is_evidence_category)
@@ -1766,7 +1826,7 @@ fn category_measurement(
     }
     let scored_rows = engine::category_has_scored_results(category);
     if let Some(score) = category["score"].as_i64() {
-        if scored_rows || scoring_version == engine::APPLICABILITY_SCORING_VERSION {
+        if scored_rows || scoring_version == engine::SCORING_VERSION {
             return (Some(score), "measured");
         }
     }
@@ -1878,7 +1938,8 @@ CREATE TABLE IF NOT EXISTS audit_results (
       executed_at TEXT DEFAULT (datetime('now')),
       weight INTEGER,
       reason TEXT,
-      advisory INTEGER
+      advisory INTEGER,
+      scoring_role INTEGER
     );
 CREATE TABLE IF NOT EXISTS audit_comparisons (
       id INTEGER PRIMARY KEY,
@@ -2001,6 +2062,8 @@ struct NativeSummary<'a> {
     coverage: &'a Value,
     #[serde(skip_serializing_if = "Option::is_none")]
     score_reliability: Option<&'a Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    scoring_category_weights: Option<&'a Value>,
     page: Value,
     extras: NativeSummaryExtras<'a>,
 }
@@ -2098,6 +2161,7 @@ fn insert_saved_audit(
                 crawled_pages: &result["crawledPages"],
                 coverage: &result["coverage"],
                 score_reliability: result.get("scoreReliability"),
+                scoring_category_weights: result.get("scoringCategoryWeights"),
                 page: json!({"responseStatus":result["page"]["responseStatus"], "documentUrl":result["page"]["documentUrl"]}),
                 extras: NativeSummaryExtras {
                     crawl_index: &result["extras"]["crawlIndex"],
@@ -2197,6 +2261,18 @@ fn insert_audit_rows(
     if result["extras"]["crawlIndex"].is_object() {
         history.insert("crawlIndex".into(), json!({}));
     }
+    let weighted_scoring = crate::reports::is_weighted_scoring_report(result);
+    if weighted_scoring {
+        history.insert("scoringMethod".into(), json!("weighted"));
+        history.insert(
+            "scoreState".into(),
+            result["scoreReliability"]["state"].clone(),
+        );
+        history.insert(
+            "scoreScopeComparable".into(),
+            json!(has_comparable_score_scope(result)),
+        );
+    }
     let validation = &result["extras"]["fixValidation"];
     if source == "validation" && validation.is_object() {
         history.insert(
@@ -2219,8 +2295,8 @@ fn insert_audit_rows(
         .filter_map(|rule| Some((rule["id"].as_str()?, rule["name"].as_str()?)))
         .collect();
     let mut insert_result = c.prepare(
-        "INSERT INTO audit_results(audit_id,category_id,rule_id,rule_name,page_url,page_url_hash,status,score,message,details_json,weight,reason,advisory)
-         VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)",
+        "INSERT INTO audit_results(audit_id,category_id,rule_id,rule_name,page_url,page_url_hash,status,score,message,details_json,weight,reason,advisory,scoring_role)
+         VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14)",
     )?;
     let mut exact_rule_pages = result["coverage"]["detail"] != "aggregated";
     // Rule rows for the same crawled page are usually consecutive within a category.
@@ -2228,7 +2304,7 @@ fn insert_audit_rows(
     for (index, category) in categories.iter().enumerate() {
         let cid = category["categoryId"].as_str().unwrap_or("");
         let def = defs.iter().find(|d| d["id"] == cid);
-        c.execute("INSERT INTO audit_categories(audit_id,category_id,category_name,score,weight,pass_count,warn_count,fail_count)VALUES(?1,?2,?3,?4,?5,?6,?7,?8)",params![row,cid,def.and_then(|d|d["name"].as_str()).unwrap_or(cid),category["score"].as_i64().unwrap_or(UNAVAILABLE_SCORE),crate::reports::recorded_category_weight(cid,result["run"]["scoringVersion"].as_u64().unwrap_or(0)) as i64,category["passCount"].as_i64().unwrap_or(0),category["warnCount"].as_i64().unwrap_or(0),category["failCount"].as_i64().unwrap_or(0)])?;
+        c.execute("INSERT INTO audit_categories(audit_id,category_id,category_name,score,weight,pass_count,warn_count,fail_count)VALUES(?1,?2,?3,?4,?5,?6,?7,?8)",params![row,cid,def.and_then(|d|d["name"].as_str()).unwrap_or(cid),category["score"].as_i64().unwrap_or(UNAVAILABLE_SCORE),crate::reports::report_category_weight(result,cid) as i64,category["passCount"].as_i64().unwrap_or(0),category["warnCount"].as_i64().unwrap_or(0),category["failCount"].as_i64().unwrap_or(0)])?;
         audit.visit_category_rows(index, category, |r| {
             let rid = r["ruleId"].as_str().unwrap_or("");
             let page_url = r["details"]["pageUrl"].as_str();
@@ -2239,11 +2315,18 @@ fn insert_audit_rows(
                 hash = hex::encode(Sha256::digest(page.as_bytes()));
             }
             let same_page = page_url == Some(page.as_str());
+            let role = r["scoringRole"].as_str().and_then(|role| {
+                SCORE_ROLES
+                    .iter()
+                    .position(|&known| known == role)
+                    .map(|code| code as u8)
+            });
             // Only use indexed rows when their storage normalization preserves the raw API fields.
             exact_rule_pages &= same_page
                 && r.get("samplePages").is_none()
                 && r["ruleId"].is_string()
                 && r["status"].is_string()
+                && (r.get("scoringRole").is_none() || role.is_some())
                 && (r["score"].as_i64().is_some() || r.get("score") == Some(&Value::Null))
                 && r["message"].is_string();
             let details = r
@@ -2277,6 +2360,7 @@ fn insert_audit_rows(
                 r["weight"].as_i64(),
                 r["reason"].as_str(),
                 (r["advisory"] == true).then_some(1),
+                role,
             ])?;
             Ok(())
         })?;
@@ -2291,28 +2375,29 @@ fn insert_audit_rows(
     if source == "validation" {
         return Ok(());
     }
-    if let Some((previous, before, previous_model, previous_scope_known)) = c.query_row(
+    if let Some((previous, before, previous_model, previous_scope_known, previous_weighted)) = c.query_row(
         "SELECT a.id,a.overall_score,a.run_json ->> '$.scoringVersion',
             CASE WHEN (a.run_json ->> '$.scoringVersion') IS ?3 THEN COALESCE((
                 SELECT json_extract(n.result,'$.scoreReliability.state')='measured'
                     AND json_extract(n.result,'$.scoreReliability.notApplicablePages') IS 0
                 FROM native_audits n WHERE n.audit_id=a.audit_id
-            ),0) ELSE 1 END
+            ),0) ELSE 1 END,
+            (a.extras_json ->> '$.scoringMethod') IS 'weighted'
          FROM audits a JOIN audits b ON b.id=?2 WHERE a.domain=?1 AND a.status='completed' AND a.source IS NOT 'validation' AND a.id!=b.id AND(a.started_at<b.started_at OR(a.started_at=b.started_at AND a.id<b.id))ORDER BY a.started_at DESC,a.id DESC LIMIT 1",
-        params![domain, row, engine::APPLICABILITY_SCORING_VERSION],
-        |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?, r.get::<_, Option<u64>>(2)?, r.get::<_, bool>(3)?)),
+        params![domain, row, engine::SCORING_VERSION],
+        |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?, r.get::<_, Option<u64>>(2)?, r.get::<_, bool>(3)?, r.get::<_, bool>(4)?)),
     ).optional()? {
         let current_model = result["run"]["scoringVersion"].as_u64();
-        let same_model = current_model == previous_model;
+        let same_model = current_model == previous_model && weighted_scoring == previous_weighted;
         let scores_comparable = previous_scope_known && has_comparable_score_scope(result);
         let compare_rule_outcomes = same_model
-            || ![current_model, previous_model].contains(&Some(engine::APPLICABILITY_SCORING_VERSION));
-        let compare_focus = same_model && current_model.unwrap_or(0) < engine::EVIDENCE_SCORING_VERSION;
+            || ![current_model, previous_model].contains(&Some(engine::SCORING_VERSION));
+        let compare_focus = same_model && current_model.unwrap_or(0) < 9;
         let mut deltas = Vec::new();
         for category in categories {
             let cid = category["categoryId"].as_str().unwrap_or("");
             let old = c.query_row("SELECT score FROM audit_categories WHERE audit_id=?1 AND category_id=?2", params![previous,cid], |r| r.get::<_, i64>(0)).optional()?;
-            let old = if same_model && current_model.unwrap_or(0) < engine::EVIDENCE_SCORING_VERSION {
+            let old = if same_model && current_model.unwrap_or(0) < 9 {
                 stored_score(old.unwrap_or(0))
             } else {
                 old.and_then(stored_score)
@@ -2373,7 +2458,7 @@ pub(crate) fn transient_archived_detail_with_state(
     else {
         return Ok(None);
     };
-    let weights = category_weights(projected.raw["run"]["scoringVersion"].as_u64().unwrap_or(0));
+    let weights = category_weights(&projected.raw);
     Ok(Some(transient_projected_detail(
         projected.raw,
         id,
@@ -2389,8 +2474,8 @@ pub(crate) fn transient_spooled_detail_with_state(
     state: &Value,
 ) -> Result<Value> {
     let metadata = audit_rule_metadata();
-    let weights = category_weights(result.header["run"]["scoringVersion"].as_u64().unwrap_or(0));
-    let raw = detail::spooled(result, &metadata, &weights)?;
+    let weights = category_weights(&result.header);
+    let raw = detail::spooled(result, &metadata)?;
     Ok(transient_projected_detail(
         raw, id, state, weights, &metadata,
     ))
@@ -3116,10 +3201,7 @@ mod tests {
     #[test]
     fn historical_trends_preserve_measured_zero_and_skip_unmeasured_zero() {
         let url = "https://example.com/";
-        for version in [
-            engine::PRIOR_SCORING_VERSION,
-            engine::EVIDENCE_SCORING_VERSION,
-        ] {
+        for version in [8, 9] {
             let directory = tempfile::tempdir().unwrap();
             let store = Store::at(directory.path().join("audits.db")).unwrap();
             let save = |day, score, status| {
@@ -3160,7 +3242,7 @@ mod tests {
         let url = "https://example.com/";
         let prior = json!({
             "url":url,"timestamp":"2026-11-23T00:00:00.000Z","overallScore":65,
-            "run":{"scoringVersion":engine::PRIOR_SCORING_VERSION,"crawl":false},
+            "run":{"scoringVersion":8,"crawl":false},
             "crawledPages":1,"categoryResults":[{"categoryId":"geo","score":65,"failCount":1,
                 "results":[{"ruleId":"geo-semantic-html","status":"fail","score":0,"weight":20,
                     "message":"Old scored finding","details":{"pageUrl":url}}]}],
@@ -3191,7 +3273,7 @@ mod tests {
         assert!(category["score"].is_null());
         assert_eq!(category["results"][0]["measuredPages"], 1);
         assert_eq!(category["results"][0]["notMeasured"], false);
-        assert_eq!(category["results"][0]["points"], 0.);
+        assert!(category["results"][0]["points"].is_null());
         for (rule, unavailable) in [("geo-semantic-html", false), ("geo-llms-txt", true)] {
             let pages = store
                 .indexed_rule_pages("current", rule, None, None, 20, 0)
@@ -3211,7 +3293,7 @@ mod tests {
         assert_eq!(domain["sparkline"], json!([]));
         assert_eq!(domain["improvedRules"], 0);
         let trend = store.trend("example.com", 10).unwrap();
-        assert_eq!(trend[0]["scoringVersion"], engine::PRIOR_SCORING_VERSION);
+        assert_eq!(trend[0]["scoringVersion"], 8);
         assert_eq!(trend[0]["score"], 65);
         assert_eq!(trend[1]["scoringVersion"], engine::SCORING_VERSION);
         assert!(trend[1]["score"].is_null());
@@ -3325,7 +3407,8 @@ mod tests {
             "url":entry,"timestamp":"2026-11-23T00:00:00.000Z","overallScore":50,
             "completionState":"completed","crawledPages":2,
             "coverage":{"pages":[entry,nested],"detail":"per-page","measured":2},
-            "run":{"scoringVersion":engine::APPLICABILITY_SCORING_VERSION,"crawl":true},
+            "run":{"scoringVersion":engine::SCORING_VERSION,"crawl":true},
+            "scoringCategoryWeights":{"core":1},
             "scoreReliability":{"state":"measured","measuredPages":2,"notApplicablePages":0},
             "categoryResults":[{"categoryId":"core","score":50,"passCount":1,"failCount":1,
                 "results":[{"ruleId":"core-title-present","status":"pass","score":100,"weight":1,
@@ -3354,6 +3437,79 @@ mod tests {
             assert_eq!(comparison["comparisonCoverage"]["comparable"], false);
         }
         assert!(store.domains().unwrap()[0]["scoreDelta"].is_null());
+    }
+
+    #[test]
+    fn weighted_and_prototype_reports_do_not_compare_even_with_the_same_version() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = Store::at(directory.path().join("audits.db")).unwrap();
+        let url = "https://example.test/";
+        let mut report = json!({
+            "url":url,"timestamp":"2026-11-23T00:00:00.000Z","overallScore":60,
+            "completionState":"completed","crawledPages":1,
+            "coverage":{"pages":[url],"detail":"per-page","measured":1},
+            "run":{"scoringVersion":engine::SCORING_VERSION,"crawl":true},
+            "scoreReliability":{"state":"measured","measuredPages":1,"notApplicablePages":0},
+            "categoryResults":[{"categoryId":"core","score":60,"warnCount":1,
+                "results":[{"ruleId":"core-title-present","status":"warn","score":50,"weight":1,
+                    "message":"Evaluate","details":{"pageUrl":url}}]}]
+        });
+        store
+            .save_record("prototype", &report, "cli", None, None)
+            .unwrap();
+        report["timestamp"] = json!("2026-11-24T00:00:00.000Z");
+        report["overallScore"] = json!(77);
+        report["categoryResults"][0]["score"] = json!(77);
+        report["scoringCategoryWeights"] = json!({"core":1});
+        store
+            .save_record("weighted", &report, "cli", None, None)
+            .unwrap();
+        let comparison = store.compare("weighted", Some("prototype")).unwrap();
+        assert_eq!(comparison["scoringModelChanged"], true);
+        assert!(comparison["scoreDelta"].is_null());
+        assert!(comparison["categoryDeltas"][0]["delta"].is_null());
+        let history = store.domains().unwrap();
+        assert_eq!(history[0]["scoringModelChanged"], true);
+        assert!(history[0]["scoreDelta"].is_null());
+        assert_eq!(history[0]["sparkline"], json!([77]));
+    }
+
+    #[test]
+    fn existing_indexed_database_preserves_raw_status_and_diagnostic_score_role() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("audits.db");
+        let old_schema = AUDIT_SCHEMA.replace(
+            "advisory INTEGER,\n      scoring_role INTEGER",
+            "advisory INTEGER",
+        );
+        assert_ne!(old_schema, AUDIT_SCHEMA);
+        Connection::open(&path)
+            .unwrap()
+            .execute_batch(&old_schema)
+            .unwrap();
+        let store = Store::at(path).unwrap();
+        let url = "https://example.test/";
+        let report = json!({
+            "url":url,"overallScore":80,"crawledPages":1,
+            "run":{"scoringVersion":engine::SCORING_VERSION,"crawl":false},
+            "scoringCategoryWeights":{"core":1},
+            "categoryResults":[{"categoryId":"security","score":null,
+                "results":[{"ruleId":"security-https","status":"warn","score":null,"weight":0,
+                    "scoringRole":"diagnostic","message":"Review the evidence","details":{"pageUrl":url}}]}]
+        });
+        let id = store.save(&report, "dashboard").unwrap();
+        let indexed = store
+            .indexed_rule_pages(&id, "security-https", None, None, 10, 0)
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            indexed,
+            crate::reports::rule_pages_json(&report, "security-https", None, None, 0, 10)
+        );
+        assert_eq!(indexed["pages"][0]["status"], "warn");
+        assert_eq!(indexed["pages"][0]["scoringRole"], "diagnostic");
+        assert!(indexed["pages"][0]["score"].is_null());
+        assert_eq!(store.raw(&id).unwrap(), report);
     }
 
     #[test]
@@ -3570,7 +3726,7 @@ mod tests {
         assert_eq!(r["samplePages"][3]["status"], "not-measured");
     }
     #[test]
-    fn aggregate_uses_measured_category_weights_for_current_scoring() {
+    fn aggregate_reads_authoritative_impacts_without_recalculating_archives() {
         let url = "https://example.com/";
         let mut raw = audit_for(vec![result_for("fail", "missing", url)]);
         raw["overallScore"] = json!(0);
@@ -3585,10 +3741,12 @@ mod tests {
             engine::category_result("technical", vec![]),
         ]);
         raw["run"]["scoringVersion"] = json!(engine::SCORING_VERSION);
+        raw["scoringCategoryWeights"] = json!({"core":1});
+        raw["scoringImpact"] = json!({"core-title-present":37.5});
         let current = detail(raw.clone(), json!({}));
         let points = "/result/categoryResults/0/results/0/points";
         let fix = "/result/reportSummary/fixQueue/0/estimatedPoints";
-        assert_eq!(current.pointer(points), Some(&json!(100.)));
+        assert_eq!(current.pointer(points), Some(&json!(37.5)));
         assert_eq!(current.pointer(points), current.pointer(fix));
         assert_eq!(current["result"]["overallScore"], 0);
         assert_eq!(
@@ -3599,20 +3757,15 @@ mod tests {
             1
         );
 
-        raw["run"]["scoringVersion"] = json!(engine::PRIOR_SCORING_VERSION);
+        raw.as_object_mut()
+            .unwrap()
+            .remove("scoringCategoryWeights");
+        raw.as_object_mut().unwrap().remove("scoringImpact");
+        raw["run"]["scoringVersion"] = json!(8);
         let previous = detail(raw.clone(), json!({}));
-        assert_eq!(previous.pointer(points), current.pointer(points));
-        assert_eq!(previous.pointer(fix), current.pointer(fix));
-
-        raw["run"]["scoringVersion"] = json!(engine::ADVISORY_SCORING_VERSION);
-        let previous = detail(raw.clone(), json!({}));
-        assert_eq!(previous.pointer(points), Some(&json!(100. * (11. / 23.))));
-        assert_eq!(previous.pointer(fix), Some(&json!(68.75)));
-
-        raw.as_object_mut().unwrap().remove("run");
-        let legacy = detail(raw, json!({}));
-        assert_eq!(legacy.pointer(points), previous.pointer(points));
-        assert_eq!(legacy.pointer(fix), Some(&json!(47.83)));
+        assert_eq!(previous.pointer(points), Some(&Value::Null));
+        assert_eq!(previous.pointer(fix), Some(&Value::Null));
+        assert_eq!(previous["result"]["overallScore"], 0);
     }
     #[test]
     fn unmeasured_reading_is_added_instead_of_regressed() {

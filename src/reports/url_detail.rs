@@ -361,9 +361,13 @@ pub(crate) fn issue_row(row: &Value, category: Option<&str>) -> Value {
         background_samples: rule_id == "images-background-seo",
     };
     let details = compact_details(&row["details"], 0, false, &mut budget);
-    json!({"ruleId":rule_id,"ruleName":rule_name,
+    let mut issue = json!({"ruleId":rule_id,"ruleName":rule_name,
         "categoryId":category,"status":row["status"],"message":text(&row["message"],650),
-        "recommendation":recommendation,"details":details,"advisory":row["advisory"] == true})
+        "recommendation":recommendation,"details":details,"advisory":row["advisory"] == true});
+    if let Some(role) = row["scoringRole"].as_str() {
+        issue["scoringRole"] = json!(role);
+    }
+    issue
 }
 
 struct EvidenceBudget {

@@ -1,4 +1,4 @@
-import { api, domainTrendPath, el, emptyState, formatDate, icon, latestModelHistory, pageHeader, reportHref, safeAddress, scoringModelLabel } from './core.js';
+import { api, differentScoringModel, domainTrendPath, el, emptyState, formatDate, icon, latestModelHistory, pageHeader, reportHref, safeAddress, scoringModelLabel } from './core.js';
 import { subscribeRun } from './live.js';
 import { loadCrawlProfiles, profileHref, profileLabel, renderCrawlProfiles } from './profiles.js';
 
@@ -118,6 +118,8 @@ function siteRows(domains, schedules) {
           schedule?.cloneNode(true), newAudit?.cloneNode(true)),
       ]),
       el('div', {}, latestScore, latest && el('span', { class: 'lib-meta' }, scoringModelLabel(latest.scoringVersion)),
+        latest?.scoreState === 'incomplete' && Number.isFinite(latest.overallScore)
+          && el('span', { class: 'lib-meta' }, 'Provisional score'),
         el('div', { class: 'lib-site-compact lib-site-difference' }, delta.cloneNode(true))),
       delta,
       el('span', { class: 'lib-number' }, auditCount),
@@ -226,7 +228,8 @@ function reportRows(reports) {
             el('div', {}, `Results: ${failures}, ${warnings}`)))),
       date(row.startedAt),
       row.source === 'validation' ? el('span', { class: 'muted', title: 'The result covers the selected checks.' }, 'Scoped')
-        : el('div', {}, score(row.overallScore), el('span', { class: 'lib-meta' }, scoringModelLabel(row.scoringVersion))),
+        : el('div', {}, score(row.overallScore), el('span', { class: 'lib-meta' }, scoringModelLabel(row.scoringVersion)),
+          row.scoreState === 'incomplete' && Number.isFinite(row.overallScore) && el('span', { class: 'lib-meta' }, 'Provisional score')),
       Number.isFinite(row.pagesAudited) ? el('span', { class: 'lib-number' }, row.pagesAudited) : '—',
       el('div', { class: 'lib-rule-counts' },
         pill(failures, row.failedCount ? 'negative' : 'neutral'),
@@ -343,7 +346,7 @@ export async function renderLibrary(main, { url }) {
       const latest = recorded.at(-1);
       const previous = recorded.at(-2);
       const points = latestModelHistory(recorded).filter(({ date, score }) => Number.isFinite(Date.parse(date)) && Number.isFinite(score));
-      const modelChanged = previous && (previous.scoringVersion ?? null) !== (latest.scoringVersion ?? null);
+      const modelChanged = previous && differentScoringModel(previous, latest);
       let difference;
       if (previous && !modelChanged && Number.isFinite(latest.score) && Number.isFinite(previous.score)) {
         const comparison = await api(`/api${reportHref(latest.auditId)}/compare?` + new URLSearchParams({ against: previous.auditId }))
@@ -351,7 +354,8 @@ export async function renderLibrary(main, { url }) {
         difference = comparison?.scoreDelta;
       }
       const detail = el('div', { class: 'lib-trend-details' },
-        el('div', {}, el('span', { class: 'lib-meta' }, 'Latest score'), score(latest.score),
+        el('div', {}, el('span', { class: 'lib-meta' }, latest.scoreState === 'incomplete' && Number.isFinite(latest.score)
+          ? 'Latest provisional score' : 'Latest score'), score(latest.score),
           el('span', { class: 'lib-meta' }, scoringModelLabel(latest.scoringVersion))),
         Number.isFinite(difference) && el('div', {}, el('span', { class: 'lib-meta' }, 'Difference from previous audit'),
           el('strong', {}, `${magnitude(difference)} points`)),
@@ -360,10 +364,11 @@ export async function renderLibrary(main, { url }) {
           localLink(reportHref(latest.auditId), 'Open latest report', 'button lib-small-button'));
       const records = recorded.filter((point) => Number.isFinite(point.score)).reverse().map((point) => [
         localLink(reportHref(point.auditId), date(point.date), 'lib-strong-link'), score(point.score),
-        scoringModelLabel(point.scoringVersion), point.engineVersion || '—',
+        scoringModelLabel(point.scoringVersion) + (point.scoreState === 'incomplete' ? ' · Provisional' : ''),
+        point.engineVersion || '—',
       ]);
       trend.replaceChildren(detail, points.length ? scoreChart(points)
-        : el('p', { class: 'lib-state muted' }, 'No recorded scores for the latest scoring model.'));
+        : el('p', { class: 'lib-state muted' }, 'No comparable scores available to plot.'));
       if (records.length) {
         trend.append(el('details', { class: 'lib-history-detail' }, el('summary', {}, `View ${count(records.length, 'recorded score')}`),
           gridTable('Recorded scores', [['Date and time'], ['Score'], ['Scoring model'], ['Engine version']], records)));

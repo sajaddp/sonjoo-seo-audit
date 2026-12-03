@@ -1,7 +1,4 @@
-use super::{
-    array, category_name, is_evidence_only_category, n, recorded_category_weight, s,
-    scoring_impacts, scoring_version, severity,
-};
+use super::{array, category_name, is_evidence_only_category, n, s, scoring_impacts, severity};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -23,6 +20,10 @@ pub(crate) struct RuleCoverage {
     reasons: BTreeMap<String, u64>,
     measured: u64,
     advisory: u64,
+    diagnostics: u64,
+    not_applicable: u64,
+    unknown_applicability: u64,
+    explicit_scoring_roles: bool,
 }
 
 impl RuleCoverage {
@@ -34,6 +35,10 @@ impl RuleCoverage {
             reasons: BTreeMap::new(),
             measured: 0,
             advisory: 0,
+            diagnostics: 0,
+            not_applicable: 0,
+            unknown_applicability: 0,
+            explicit_scoring_roles: false,
         }
     }
 
@@ -44,7 +49,24 @@ impl RuleCoverage {
                 self.ids.insert(id.to_owned());
             }
         }
-        if row["status"] == "not-measured" || (row["advisory"] != true && row["weight"] == 0) {
+        let role = row["scoringRole"].as_str();
+        self.explicit_scoring_roles |= role.is_some();
+        match role {
+            Some("not-applicable") => {
+                self.not_applicable += 1;
+                return;
+            }
+            Some("unknown-applicability") => {
+                self.unknown_applicability += 1;
+                return;
+            }
+            Some("diagnostic") if row["status"] != "not-measured" => {
+                self.diagnostics += 1;
+                return;
+            }
+            _ => {}
+        }
+        if super::status(row) == "not-measured" || role == Some("unmeasured") {
             let reason = row["reason"].as_str().unwrap_or("unspecified");
             if let Some(count) = self.reasons.get_mut(reason) {
                 *count += 1;
@@ -59,17 +81,22 @@ impl RuleCoverage {
     }
 
     pub(crate) fn finish(&self) -> Value {
-        json!({"catalogSize":self.catalog,"selectedRules":self.selected.unwrap_or(self.ids.len()),
+        let mut coverage = json!({"catalogSize":self.catalog,"selectedRules":self.selected.unwrap_or(self.ids.len()),
             "measuredResults":self.measured,"advisoryResults":self.advisory,
             "notMeasuredResults":self.reasons.values().sum::<u64>(),"unmeasuredReasons":self.reasons,
-            "inferred":self.selected.is_none()})
+            "inferred":self.selected.is_none()});
+        if self.explicit_scoring_roles {
+            coverage["diagnosticResults"] = json!(self.diagnostics);
+            coverage["notApplicableResults"] = json!(self.not_applicable);
+            coverage["unknownApplicabilityResults"] = json!(self.unknown_applicability);
+        }
+        coverage
     }
 }
 
 #[derive(Default)]
 struct Fix {
     severity: u8,
-    loss: f64,
     // URL IDs are shared across fixes. A bit per URL keeps large audits compact.
     urls: Vec<u64>,
     needs_report_url: bool,
@@ -78,9 +105,6 @@ struct Fix {
 
 #[derive(Default)]
 struct CategorySummary {
-    has_non_advisory: bool,
-    weight: f64,
-    loss: f64,
     fixes: BTreeMap<String, Fix>,
     observations: BTreeMap<String, Observation>,
 }
@@ -136,7 +160,6 @@ impl ReportSummary {
         }
         let category = &mut self.categories[category_index];
         let advisory = row["advisory"] == true;
-        category.has_non_advisory |= !advisory;
         let rule = s(row, "ruleId");
         if advisory
             && matches!(rule.split_once('-'), Some(("eeat" | "geo", _)))
@@ -152,18 +175,10 @@ impl ReportSummary {
                     .record(row);
             }
         }
-        if advisory || row["status"] == "not-measured" || row["weight"] == 0 {
+        let status = s(row, "status");
+        if advisory || !matches!(status, "fail" | "warn") || row["weight"] == 0 {
             return;
         }
-        let weight = row["weight"].as_f64().unwrap_or(1.);
-        category.weight += weight;
-        let status = s(row, "status");
-        let points = match status {
-            "pass" => return,
-            "warn" => 50. * weight,
-            _ => 100. * weight,
-        };
-        category.loss += points;
         if row["overridden"]["priority"] == "ignore" {
             return;
         }
@@ -176,7 +191,6 @@ impl ReportSummary {
             fix.example = Some(row.clone());
             fix.severity = rank;
         }
-        fix.loss += points;
         if let Some(url) = row["details"]["pageUrl"].as_str().or(report_url) {
             let id = match self.urls.get(url) {
                 Some(&id) => id,
@@ -200,27 +214,8 @@ impl ReportSummary {
         let categories = array(result, "categoryResults");
         let report_url = result["url"].as_str();
         let report_url_id = report_url.and_then(|url| self.urls.get(url).copied());
-        let scoring_version = scoring_version(result).unwrap_or(0);
         let impacts = scoring_impacts(result);
-        let weights = categories
-            .iter()
-            .enumerate()
-            .filter(|&(index, category)| {
-                if scoring_version >= crate::engine::PRIOR_SCORING_VERSION {
-                    return crate::engine::category_has_scored_results(category);
-                }
-                (row_count(index) == 0 && scoring_version < crate::engine::ADVISORY_SCORING_VERSION)
-                    || self
-                        .categories
-                        .get(index)
-                        .is_some_and(|c| c.has_non_advisory)
-            })
-            .map(|(_, category)| {
-                recorded_category_weight(s(category, "categoryId"), scoring_version)
-            })
-            .sum::<f64>();
         let mut queue = Vec::new();
-        let mut losses = Vec::new();
         let mut evidence = Vec::new();
         for (category, summary) in categories.iter().zip(self.categories) {
             let id = s(category, "categoryId");
@@ -235,16 +230,6 @@ impl ReportSummary {
                         Some(row)
                     },
                 ));
-            }
-            let scale = if summary.weight > 0. && weights > 0. {
-                recorded_category_weight(id, scoring_version) / weights / summary.weight
-            } else {
-                0.
-            };
-            // Model 10's one-at-a-time impacts are not additive. A single
-            // page can have multiple prerequisites for a verified improvement.
-            if summary.loss > 0. && impacts.is_none() {
-                losses.push(json!({"categoryId":id,"categoryName":category_name(id),"estimatedPoints":round(summary.loss*scale)}));
             }
             for (rule, fix) in summary.fixes {
                 let row = fix.example.as_ref().expect("fix retains an example");
@@ -262,10 +247,7 @@ impl ReportSummary {
                     });
                     affected += u32::from(!already_counted);
                 }
-                let points = match impacts {
-                    Some(impacts) => impacts[&rule].as_f64(),
-                    None => Some(fix.loss * scale),
-                };
+                let points = impacts[&rule].as_f64();
                 queue.push((
                     fix.severity,
                     affected,
@@ -282,12 +264,6 @@ impl ReportSummary {
                 .then_with(|| b.1.cmp(&a.1))
                 .then_with(|| b.2.total_cmp(&a.2))
                 .then_with(|| s(&a.3, "ruleId").cmp(s(&b.3, "ruleId")))
-        });
-        losses.sort_by(|a, b| {
-            b["estimatedPoints"]
-                .as_f64()
-                .unwrap_or(0.)
-                .total_cmp(&a["estimatedPoints"].as_f64().unwrap_or(0.))
         });
         let focus: Vec<_> = ["eeat", "geo"]
             .into_iter()
@@ -308,7 +284,7 @@ impl ReportSummary {
             .collect();
         let mut summary = json!({"focusAreas":focus,
             "fixQueue":queue.into_iter().map(|(_,_,_,row)|row).collect::<Vec<_>>(),
-            "lostPointsByCategory":losses,"scoreCapped":result["scoreCap"].is_object()});
+            "lostPointsByCategory":[],"scoreCapped":result["scoreCap"].is_object()});
         if !evidence.is_empty() {
             summary["focusEvidence"] = json!(evidence);
         }
@@ -348,8 +324,11 @@ pub(crate) fn prepare(result: &mut Value) {
 }
 
 pub(crate) fn refresh_legacy(result: &mut Value) -> bool {
-    if result["coverage"]["detail"] != "aggregated" || !result["reportSummary"].is_object() {
+    if !result["reportSummary"].is_object() {
         return false;
+    }
+    if result["coverage"]["detail"] != "aggregated" {
+        return true;
     }
     if let Some(queue) = result
         .pointer_mut("/reportSummary/fixQueue")
@@ -394,6 +373,15 @@ fn format_coverage_lines(result: &Value, distinguish_missing: bool) -> Vec<Strin
         None => format!("0 {label}"),
     });
     let mut lines = vec![counts.join(" · ")];
+    for (field, label) in [
+        ("diagnosticResults", "diagnostic results"),
+        ("notApplicableResults", "not applicable"),
+        ("unknownApplicabilityResults", "unknown applicability"),
+    ] {
+        if let Some(count) = coverage[field].as_u64() {
+            lines.push(format!("{count} {label}"));
+        }
+    }
     if coverage["inferred"] == true {
         lines.push("Recorded results are used to infer rule selection for this report.".into());
     }

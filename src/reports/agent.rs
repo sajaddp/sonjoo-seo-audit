@@ -219,7 +219,7 @@ fn project(result: &Value, report_summary: &Value) -> Value {
     };
     json!({
         "schemaVersion": SummaryVersion::V2 as u8,
-        "score": result["overallScore"].as_f64(),
+        "score": verified_summary_score(result).as_f64(),
         "scoringVersion": super::scoring_version(result),
         "pages": result["crawledPages"].as_u64(),
         "completionState": completion,
@@ -230,6 +230,15 @@ fn project(result: &Value, report_summary: &Value) -> Value {
         "findings": findings,
         "omittedFindings": omitted,
     })
+}
+
+/// Fixed agent summaries cannot describe a provisional score's reliability.
+pub(crate) fn verified_summary_score(result: &Value) -> &Value {
+    if result["scoreReliability"]["state"] == "incomplete" {
+        &Value::Null
+    } else {
+        &result["overallScore"]
+    }
 }
 
 pub fn read_summary(reader: impl Read) -> Result<Value> {

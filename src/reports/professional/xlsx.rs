@@ -359,7 +359,7 @@ fn categories(workbook: &mut Workbook, header: &Value) -> Result<()> {
             .as_str()
             .unwrap_or_else(|| super::super::category_name(id));
         let scored = crate::engine::category_has_scored_results(category)
-            || header["scoringVersion"] == crate::engine::APPLICABILITY_SCORING_VERSION;
+            || header["scoringVersion"] == crate::engine::SCORING_VERSION;
         let legacy_focus = crate::engine::is_evidence_category(id)
             && category["score"].is_number()
             && !super::super::legacy_focus_score_unmeasured(category);

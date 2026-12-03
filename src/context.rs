@@ -394,7 +394,6 @@ pub struct Context {
     pub fetcher: Fetcher,
     pub rule_options: Value,
     pub active_rule_ids: Option<HashSet<String>>,
-    pub(crate) scoring_version: u64,
     pub now: Option<i64>,
     pub url_filter_options: crate::url_filter::UrlFilterOptions,
     pub site_analysis_cache: Arc<Mutex<HashMap<String, Value>>>,
@@ -402,10 +401,6 @@ pub struct Context {
     pub sitemap_inventory: Option<Arc<Value>>,
 }
 impl Context {
-    pub(crate) fn uses_scoring_v10(&self) -> bool {
-        self.scoring_version == crate::engine::APPLICABILITY_SCORING_VERSION
-    }
-
     pub(crate) fn peer_html<'a>(&'a self, row: &'a Value) -> Option<std::borrow::Cow<'a, str>> {
         if let Some(html) = row["html"].as_str() {
             return Some(std::borrow::Cow::Borrowed(html));
@@ -518,7 +513,6 @@ impl Context {
             fetcher,
             rule_options: json!({}),
             active_rule_ids: None,
-            scoring_version: crate::engine::EVIDENCE_SCORING_VERSION,
             now: None,
             url_filter_options: Default::default(),
             site_analysis_cache: Arc::new(Mutex::new(HashMap::new())),

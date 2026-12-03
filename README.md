@@ -83,7 +83,7 @@ These exports are a saved Sonjoo 0.1.0 crawl of a synthetic four-page site on lo
 - **Crawlability and indexability.** Inspect HTTP statuses, redirects, sitemaps, `robots.txt`, `noindex`, and canonicals.
 - **On-page SEO and internal links.** Check titles, descriptions, headings, structured data, and broken links. Trace broken URLs to their source pages and review orphan-page candidates within the crawl's coverage.
 - **Accessibility and page experience.** Inspect available page evidence. Install Chromium to add rendered-page checks and lab performance measurements.
-- **Observable trust and AI search evidence.** Inspect crawler access by provider and purpose, page-level E-E-A-T observations, and local answer passage matching (AEO). E-E-A-T and GEO findings are advisory in scoring model 9. Verify actual indexing, rankings, and citations through provider data.
+- **Observable trust and AI search evidence.** Inspect crawler access by provider and purpose, page-level E-E-A-T observations, and local answer passage matching (AEO). E-E-A-T and GEO findings are advisory. Verify actual indexing, rankings, and citations through provider data.
 
 The [scoring methodology](docs/SCORING.md) explains how measured results become scores and links to the evidence for all 398 rules.
 

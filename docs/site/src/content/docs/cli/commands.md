@@ -29,7 +29,7 @@ sonjoo audit https://example.com/ --categories core --no-save --format json
 | `--fail-under N`, `--min-coverage N` | Set [CI thresholds](../../guides/ci-gates/) between 0 and 100. The coverage flag requires `--crawl`. |
 | `--verbose` | Show additional progress and diagnostics. |
 
-`--refresh` bypasses the outgoing link cache where supported. Use `--staging` on an authorized staging site to skip robots restrictions and crawl delays in link discovery and waive the entry-page robots and noindex score caps. Sonjoo still checks and reports the observed directives. `--ignore-crawl-delay` skips the delay directive while retaining the configured access and pacing settings.
+`--refresh` bypasses the outgoing link cache where supported. Use `--staging` on an authorized staging site to skip robots restrictions and crawl delays in link discovery and treat deliberately restricted pages as outside public eligibility. Sonjoo still checks and reports the observed directives. `--ignore-crawl-delay` skips the delay directive while retaining the configured access and pacing settings.
 
 ## Crawl and analyze
 

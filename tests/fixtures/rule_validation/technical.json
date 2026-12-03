@@ -67,8 +67,8 @@
     },
     {
       "rule_id": "technical-robots-txt-valid",
-      "behavior": "Check recognized robots policy lines, reporting malformed records with their line numbers.",
-      "evidence": "Parsed user-agent and sitemap declarations or line-specific syntax findings.",
+      "behavior": "Check recognized robots policy lines and report malformed records and Allow or Disallow outside a user-agent group separately.",
+      "evidence": "Parsed user-agent and sitemap declarations, line-specific detail and number of standard access directives outside a group.",
       "page_types": "Audited HTML pages and their relevant HTTP resources",
       "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
       "kinds": [
@@ -118,10 +118,10 @@
         "fail"
       ],
       "review": {
-        "content_digest": "226d08ea82337e02db0920d16e1be69b776907536f8e65cfae934fed25726441",
-        "reviewer": "browser_rules",
-        "date": "2026-11-26",
-        "note": "Checked RFC 9309 group structure and allowances for no rules. Local HTTP controls evaluate valid groups, invalid syntax and access records before a User-agent line, comments, group-only content, and missing evidence.",
+        "content_digest": "5e33b782a5d57f72fa78bdb6b29726669fab2c9739c0778b35d8e81979467124",
+        "reviewer": "score_review",
+        "date": "2026-12-03",
+        "note": "Independently reviewed revised rule semantics and evidence assertions. Preserved existing case IDs, order, options, request assertions and measured-defect controls. Existing input changes are confined to millisecond timestamp encodings for the same instant.",
         "case_ids": [
           "technical-robots-txt-valid.comment-only",
           "technical-robots-txt-valid.group-without-rule",
@@ -481,7 +481,7 @@
     },
     {
       "rule_id": "technical-404-page",
-      "behavior": "Request a deliberately nonexistent page and confirm it returns a useful HTTP 404 response.",
+      "behavior": "Request a deliberately nonexistent page and assess its HTTP 404 response. A transport error or transient or access-restricted response leaves the probe unmeasured.",
       "evidence": "Initial status, custom error page flag and signs of navigation.",
       "page_types": "Audited HTML pages and their relevant HTTP resources",
       "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
@@ -526,22 +526,25 @@
           "exemption": "The check applies to every page within the stated scope."
         },
         "unavailable": {
-          "exemption": "Without an HTTP response the collector reports a fetch error before this response-level rule runs. Absence of a declaration in an observed response remains observable."
+          "outcomes": [
+            "not-measured"
+          ]
         }
       },
-      "policy": "Sonjoo prefers 404 with a route back to relevant content. A 200 error page fails and a redirect or another status warns.",
+      "policy": "A soft 404 response with HTTP 200 fails. Observed redirects warn. Transport errors and protected or transient responses leave the intended 404 behavior unverified.",
       "binary_defect_statuses": [
         "warn",
         "fail"
       ],
       "review": {
-        "content_digest": "e3c8d3570daeea1ac6b5cd65552292b61919820478134d589721ad9f983e9d3c",
-        "reviewer": "browser_rules",
-        "date": "2026-11-26",
-        "note": "Checked RFC 9110 404 semantics and Google’s soft-404 guidance. Local routes distinguish an actionable 404, a 200 error template, a bare server error template and a redirect to a different page.",
+        "content_digest": "a2e5b030f5fd86be06b7db17ac970b167eb0da0185ff5d99543b0d497bf7d79c",
+        "reviewer": "score_review",
+        "date": "2026-12-03",
+        "note": "Independently reviewed the verified 404 outcomes and the rate-limited response. The HTTP 429 case requires one request with explicit unmeasured status and exact response evidence.",
         "case_ids": [
           "technical-404-page.custom",
           "technical-404-page.default-server",
+          "technical-404-page.rate-limited",
           "technical-404-page.redirect-home",
           "technical-404-page.soft-error"
         ]
@@ -5209,6 +5212,52 @@
           },
           "/live.xml": {
             "min": 1
+          }
+        }
+      }
+    },
+    {
+      "case_id": "technical-404-page.rate-limited",
+      "rule_id": "technical-404-page",
+      "intent": "unavailable",
+      "scenario": "The deliberately missing URL returns an HTTP 429 before error-page behavior can be verified.",
+      "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
+      "mode": "http",
+      "input": {
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Bicycle workshop</title></head><body><h1>Service and repairs</h1></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/seo-audit-test-nonexistent-page-*": {
+            "status": 429,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Missing page</title></head><body><nav><a href=\"/\">Home</a></nav><p>Use the search page or contact the workshop.</p></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          }
+        }
+      },
+      "expected": {
+        "status": "not-measured",
+        "reason": "could-not-verify",
+        "evidence": {
+          "/details/statusCode": 429
+        },
+        "advisory": false,
+        "requests": {
+          "/seo-audit-test-nonexistent-page-*": {
+            "min": 1,
+            "max": 1
           }
         }
       }

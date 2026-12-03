@@ -248,6 +248,7 @@ impl<'de, W: Write> Visitor<'de> for Seed<'_, W> {
                                     | "scoreCap"
                                     | "overallScore"
                                     | "scoringImpact"
+                                    | "scoringCategoryWeights"
                             ) =>
                         {
                             scan.header[&key] = value;

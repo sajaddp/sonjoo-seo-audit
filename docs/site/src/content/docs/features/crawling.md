@@ -45,7 +45,7 @@ The default page budget is 10. The `audit --crawl --max-pages` flag and HTTP API
 
 By default, the crawler follows its user agent's `robots.txt` rules for discovered URLs and fixed list seeds. A single-page audit or the explicit entry URL of a linked crawl is fetched for analysis even if a robots rule would block crawl discovery. Project configuration controls the user agent, global and per-host pacing, and per-host concurrency. HTTP 429 and 503 responses can pause requests to the affected host and can trigger up to three retries, subject to the crawl deadline and `Retry-After` policy. The inventory and coverage distinguish measured pages from errors, rate limits, and URLs that were not fetched.
 
-For an authorized staging crawl, `--staging` disables robots-based crawl exclusions and the robots crawl delay, and waives the corresponding indexability score caps. `--ignore-crawl-delay` bypasses the delay specified by robots policy and keeps the normal crawl exclusions and configured pacing. See [score caps](../dashboard-reports/#understand-scores-and-score-caps).
+For an authorized staging crawl, `--staging` disables robots-based crawl exclusions and the robots crawl delay, and treats intentionally restricted pages as outside public eligibility. `--ignore-crawl-delay` bypasses the delay specified by robots policy and keeps the normal crawl exclusions and configured pacing. See [scoring and coverage](../dashboard-reports/#understand-scores-and-coverage).
 
 ## Resume collection or reevaluate a snapshot
 

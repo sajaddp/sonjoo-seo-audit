@@ -840,13 +840,7 @@ fn shipped_text(ctx: &Context) -> Vec<Value> {
     out.push(if !templates.is_empty(){fail("content-placeholder-text",format!("Visible text contains unrendered template syntax: {}",templates.join("; ")),json!({"templates":templates,"notes":notes,"recommendation":"Render the template before the page is served. A visitor should not see {{ }}, {% %}, or [object Object]."}))}else if !notes.is_empty(){warn("content-placeholder-text",format!("Visible text contains author notes: {}",notes.join("; ")),json!({"templates":templates,"notes":notes,"recommendation":"Remove TODO and FIXME notes from published copy."}))}else{pass("content-placeholder-text","No template leftovers or author notes in visible text",json!({"templates":[],"notes":[]}))});
     let measured_at = ctx
         .now
-        .and_then(|timestamp| {
-            if ctx.uses_scoring_v10() {
-                chrono::DateTime::from_timestamp_millis(timestamp)
-            } else {
-                chrono::DateTime::from_timestamp(timestamp, 0)
-            }
-        })
+        .and_then(chrono::DateTime::from_timestamp_millis)
         .unwrap_or_else(chrono::Utc::now);
     let year = chrono::Datelike::year(&measured_at);
     let footer = ctx
@@ -1044,36 +1038,39 @@ fn cross_page(ctx: &Context) -> Vec<Value> {
         for(id,msg)in [("content-duplicate-exact","Duplicate content detection needs other pages to compare against - run with --crawl"),("content-duplicate-near","Near-duplicate detection needs other pages to compare against - run with --crawl"),("content-duplicate-h1","Cross-page H1 comparison needs the crawl page inventory - run with --crawl to build it")]{out.push(not_measured(id,msg,Value::Null,"needs-crawl"));}
     } else {
         let main = ctx.body_text();
-        let urls = other_pages(ctx, "content-duplicate-exact", &main, Context::body_text);
         let mut d = json!({"url":ctx.url.as_str()});
         if main.len() < 50 {
             d["reason"] = json!("skipped");
-            out.push(pass(
+            out.push(not_measured(
                 "content-duplicate-exact",
                 "Page has insufficient content for duplicate detection",
                 d,
-            ));
-        } else if !urls.is_empty() {
-            d["duplicateOf"] = json!(urls[0]);
-            d["duplicateUrls"] = json!(urls);
-            d["duplicateCount"] = json!(urls.len());
-            d["impact"]=json!("Identical pages compete for the same queries and split the links that point at them");
-            d["recommendation"]=json!("Consolidate duplicate pages using canonical tags, 301 redirects, or by removing the duplicate. Ensure each URL serves unique content.");
-            out.push(fail(
-                "content-duplicate-exact",
-                format!(
-                    "Exact duplicate content detected on {} pages (matches {})",
-                    urls.len() + 1,
-                    urls[0]
-                ),
-                d,
+                "not-compared",
             ));
         } else {
-            out.push(pass(
-                "content-duplicate-exact",
-                "Content is unique (no exact duplicates detected)",
-                d,
-            ));
+            let urls = other_pages(ctx, "content-duplicate-exact", &main, Context::body_text);
+            if urls.is_empty() {
+                out.push(pass(
+                    "content-duplicate-exact",
+                    "No exact duplicates detected in the comparable crawled pages",
+                    d,
+                ));
+            } else {
+                d["duplicateOf"] = json!(urls[0]);
+                d["duplicateCount"] = json!(urls.len());
+                d["duplicateUrls"] = json!(urls);
+                d["impact"] = json!("Multiple URLs carry identical collected text. Review whether they should be consolidated.");
+                d["recommendation"] = json!("Where duplicates are unintentional, select a preferred URL and align relevant canonical or redirect signals.");
+                out.push(fail(
+                    "content-duplicate-exact",
+                    format!(
+                        "Exact duplicate content detected on {} pages (matches {})",
+                        urls.len() + 1,
+                        urls[0]
+                    ),
+                    d,
+                ));
+            }
         }
         out.push(near(ctx));
         let h1 = ctx.text("h1");
@@ -1492,10 +1489,9 @@ mod unicode_tests {
     use super::*;
 
     #[test]
-    fn model_10_copyright_uses_the_captured_audit_time_in_milliseconds() {
+    fn copyright_uses_the_captured_audit_time_in_milliseconds() {
         let mut context =
             Context::from_html("https://example.test/", "<footer>Copyright 2023</footer>");
-        context.scoring_version = 10;
         context.now = Some(1_704_067_200_000);
         let rules = shipped_text(&context);
         let copyright = rules

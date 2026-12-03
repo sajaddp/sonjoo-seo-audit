@@ -1190,25 +1190,11 @@ fn security_cookies(c: &Context) -> Vec<Value> {
         .filter(|v| v["sameSite"] == "None" && v["secure"] != true)
         .collect();
     let mut d = json!({"cookieCount":cookies.len(),"sessionCookieCount":sessions.len(),"cookieNames":cookies.iter().map(|v|&v["name"]).collect::<Vec<_>>(),"missingSecure":names(&missing_secure),"missingHttpOnly":names(&missing_http),"missingSameSite":names(&missing_same),"invalidSameSiteNone":names(&invalid)});
-    let evidence_aware = c.uses_scoring_v10();
-    if evidence_aware {
-        d["sessionCookieIdentification"] = json!("name-heuristic");
-        if !missing_http.is_empty() {
-            d["httpOnlyNote"] = json!("Cookie names cannot establish authentication purpose. Check whether each cookie carries a session identifier or supports a client-readable token.");
-        }
+    d["sessionCookieIdentification"] = json!("name-heuristic");
+    if !missing_http.is_empty() {
+        d["httpOnlyNote"] = json!("Cookie names cannot establish authentication purpose. Check whether each cookie carries a session identifier or supports a client-readable token.");
     }
-    let flags = if !evidence_aware && !missing_http.is_empty() {
-        d["impact"]=json!("A session cookie without HttpOnly can be read by any JavaScript on the page, so a single XSS becomes account takeover.");
-        fail(
-            "security-cookie-flags",
-            format!(
-                "{} session cookie(s) missing HttpOnly: {}",
-                missing_http.len(),
-                names(&missing_http).join(", ")
-            ),
-            d,
-        )
-    } else if !invalid.is_empty() {
+    let flags = if !invalid.is_empty() {
         fail("security-cookie-flags",format!("{} cookie(s) use SameSite=None without Secure and will be rejected by browsers: {}",invalid.len(),names(&invalid).join(", ")),d)
     } else if !missing_secure.is_empty() {
         warn(
@@ -1258,7 +1244,6 @@ fn security_cookies(c: &Context) -> Vec<Value> {
                 .map(|d| {
                     let now = c
                         .now
-                        .filter(|_| evidence_aware)
                         .unwrap_or_else(|| chrono::Utc::now().timestamp_millis());
                     d.timestamp_millis().saturating_sub(now) as f64 / 86400000.
                 })
@@ -1465,7 +1450,9 @@ fn links(c: &Context) -> Vec<Value> {
         .filter(|_| c.rule_enabled("links-broken-internal"))
     {
         match c.fetch_status(href) {
-            Ok(p) if p.status == 429 || p.status == 503 => unchecked.push(href.clone()),
+            Ok(p) if matches!(p.status, 0 | 401 | 403 | 408 | 429 | 503) => {
+                unchecked.push(href.clone())
+            }
             Ok(p) if is_broken_internal_status(p.status) => {
                 broken.push(json!({"href":href,"statusCode":p.status}))
             }
@@ -1480,11 +1467,12 @@ fn links(c: &Context) -> Vec<Value> {
         d["uncheckedLinks"] = json!(unchecked.iter().take(10).collect::<Vec<_>>());
     }
     let id = "links-broken-internal";
-    r.push(if internal.is_empty() {
-        pass(
+    r.push(if targets.is_empty() {
+        not_measured(
             id,
-            "No internal links found to check",
-            json!({"totalLinks":0}),
+            "There are no distinct internal page destinations to check",
+            json!({"totalLinks":internal.len(),"totalChecked":0}),
+            "not-applicable",
         )
     } else if !broken.is_empty() {
         d["brokenCount"] = json!(broken.len());
@@ -1503,11 +1491,7 @@ fn links(c: &Context) -> Vec<Value> {
             unchecked.len(),
             targets.len()
         );
-        if checked == 0 {
-            not_measured(id, message, d, "could-not-verify")
-        } else {
-            warn(id, message, d)
-        }
+        not_measured(id, message, d, "could-not-verify")
     } else {
         pass(
             id,
@@ -3694,9 +3678,8 @@ mod tests {
     }
 
     #[test]
-    fn model_10_cookie_purpose_needs_more_than_a_name() {
+    fn cookie_purpose_needs_more_than_a_name() {
         let mut context = Context::from_html("https://example.test/", "<title>Guide</title>");
-        context.scoring_version = 10;
         context.cookies = Some(vec![
             json!({"name":"XSRF-TOKEN","httpOnly":false,"sameSite":"Lax","secure":true}),
             json!({"name":"auth_session","httpOnly":false,"sameSite":"Lax","secure":true}),
@@ -3719,9 +3702,8 @@ mod tests {
     }
 
     #[test]
-    fn model_10_cookie_expiry_uses_the_captured_audit_time() {
+    fn cookie_expiry_uses_the_captured_audit_time() {
         let mut context = ctx("<title>Guide</title>");
-        context.scoring_version = 10;
         context.now = Some(1_704_067_200_000);
         context.cookies = Some(vec![
             json!({"name":"prefs","expires":"Sun, 01 Jun 2025 00:00:00 GMT","sameSite":"Lax"}),

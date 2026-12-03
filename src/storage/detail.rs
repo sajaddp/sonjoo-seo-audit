@@ -1,6 +1,6 @@
 //! Saved audit detail and comparison projections. Consume findings in their
 //! recorded order and retain only the public per-rule aggregates.
-use super::{category_weights, rank};
+use super::rank;
 use crate::{crawl_store::DiscardJson, engine, reports::summary};
 use anyhow::Result;
 use rusqlite::{params, Connection, Statement};
@@ -26,12 +26,10 @@ struct Rules {
 #[derive(Default)]
 struct Rule {
     total: usize,
-    scored: usize,
     measured: usize,
     affected: usize,
     failed: usize,
     worst_rank: u8,
-    first_positive_weight: Option<f64>,
     worst: Value,
     max_reason: Option<String>,
     samples: Vec<(u8, Value)>,
@@ -46,29 +44,30 @@ impl Rules {
                 self.groups.entry(id.to_owned()).or_default()
             }
         };
-        let status = &row["status"];
-        let status_rank = rank(status.as_str().unwrap_or(""));
-        if rule.total == 0 || status_rank > rule.worst_rank {
+        let status = crate::reports::status(row);
+        let status_rank = rank(status);
+        if rule.total == 0
+            || status_rank > rule.worst_rank
+            || (status_rank == rule.worst_rank
+                && row["scoringRole"] == "measured"
+                && rule.worst["scoringRole"] != "measured")
+        {
             rule.worst = match projection {
                 Projection::Dashboard => row.clone(),
                 Projection::Comparison => {
-                    json!({"ruleId":id,"status":status,"message":row["message"]})
+                    json!({"ruleId":id,"status":status,"message":row["message"],"advisory":row["advisory"],
+                        "scoringRole":row["scoringRole"]})
                 }
             };
             rule.worst_rank = status_rank;
         }
-        let scored = status != "not-measured" && row["weight"] != 0 && row["advisory"] != true;
-        let measured = status != "not-measured" && (row["weight"] != 0 || row["advisory"] == true);
+        let measured = matches!(status, "pass" | "warn" | "fail");
         rule.total += 1;
-        rule.scored += usize::from(scored);
         rule.measured += usize::from(measured);
         rule.affected += usize::from(measured && status != "pass");
         rule.failed += usize::from(measured && status == "fail");
         if projection == Projection::Comparison {
             return;
-        }
-        if rule.first_positive_weight.is_none() {
-            rule.first_positive_weight = row["weight"].as_f64().filter(|&weight| weight > 0.);
         }
         if rule.measured == 0 {
             if let Some(reason) = row["reason"].as_str() {
@@ -102,31 +101,11 @@ impl Rules {
         }
     }
 
-    fn finish(
-        mut self,
-        metadata: &HashMap<String, Value>,
-        scoring_version: u64,
-        category_weight: f64,
-        total_category_weight: f64,
-        projection: Projection,
-    ) -> Vec<Value> {
-        // Preserve the summation order and operations used by the dashboard.
-        let denom = if projection == Projection::Dashboard {
-            self.order
-                .iter()
-                .map(|id| {
-                    let rule = &self.groups[id];
-                    rule.weight(id, metadata, scoring_version) * rule.scored as f64
-                })
-                .sum::<f64>()
-        } else {
-            0.
-        };
+    fn finish(mut self, metadata: &HashMap<String, Value>, projection: Projection) -> Vec<Value> {
         self.order
             .into_iter()
             .map(|id| {
                 let rule = self.groups.remove(&id).expect("rule was recorded");
-                let weight = rule.weight(&id, metadata, scoring_version);
                 let mut worst = rule.worst;
                 worst["ruleName"] = metadata
                     .get(&id)
@@ -138,11 +117,13 @@ impl Rules {
                     worst["notMeasured"] = json!(rule.measured == 0);
                     return worst;
                 }
-                worst["weight"] = json!(if rule.measured == 0 || worst["advisory"] == true {
-                    0
-                } else {
-                    1
-                });
+                if worst["scoringRole"].is_null() {
+                    worst["weight"] = json!(if rule.measured == 0 || worst["advisory"] == true {
+                        0
+                    } else {
+                        1
+                    });
+                }
                 if rule.measured == 0 {
                     if let Some(reason) = rule.max_reason {
                         worst["reason"] = json!(reason);
@@ -153,37 +134,6 @@ impl Rules {
                         .expect("finding object")
                         .remove("reason");
                 }
-                let severity = match worst["status"].as_str() {
-                    Some("fail") => 1.,
-                    Some("warn") => 0.5,
-                    _ => 0.,
-                };
-                let override_weight = match worst["overridden"]["priority"].as_str() {
-                    Some("high") => 4.,
-                    Some("low") => 0.25,
-                    Some("ignore") => 0.,
-                    _ => 1.,
-                };
-                worst["priority"] = json!(if rule.measured == 0 {
-                    0.
-                } else {
-                    weight
-                        * category_weight
-                        * severity
-                        * (rule.affected as f64 / rule.measured as f64)
-                        * override_weight
-                });
-                worst["points"] = json!(if denom > 0.
-                    && total_category_weight > 0.
-                    && worst["advisory"] != true
-                {
-                    weight
-                        * (rule.failed as f64 * 100. + (rule.affected - rule.failed) as f64 * 50.)
-                        / denom
-                        * (category_weight / total_category_weight)
-                } else {
-                    0.
-                });
                 worst["totalPages"] = json!(rule.total);
                 worst["measuredPages"] = json!(rule.measured);
                 worst["affectedPages"] = json!(rule.affected);
@@ -197,107 +147,48 @@ impl Rules {
     }
 }
 
-impl Rule {
-    fn weight(&self, id: &str, metadata: &HashMap<String, Value>, scoring_version: u64) -> f64 {
-        if scoring_version < engine::EVIDENCE_SCORING_VERSION
-            && matches!(id.split_once('-'), Some(("eeat" | "geo", _)))
-        {
-            return self.first_positive_weight.unwrap_or(0.);
-        }
-        metadata
-            .get(id)
-            .and_then(|rule| rule["weight"].as_f64())
-            .unwrap_or(1.)
-    }
-}
-
-fn total_category_weight(
-    categories: &[Value],
-    weights: &HashMap<String, f64>,
-    scoring_version: u64,
-) -> f64 {
-    categories
-        .iter()
-        .filter(|category| {
-            scoring_version < engine::PRIOR_SCORING_VERSION
-                || engine::category_has_scored_results(category)
-        })
-        .map(|category| {
-            weights
-                .get(category["categoryId"].as_str().unwrap())
-                .copied()
-                .unwrap_or(0.)
-        })
-        .sum()
-}
-
 fn finish_category(
     category: &mut Value,
     rules: Rules,
     metadata: &HashMap<String, Value>,
-    weights: &HashMap<String, f64>,
-    scoring_version: u64,
-    total_category_weight: f64,
     projection: Projection,
 ) {
-    let weight = weights
-        .get(category["categoryId"].as_str().unwrap())
-        .copied()
-        .unwrap_or(0.);
-    category["results"] = Value::Array(rules.finish(
-        metadata,
-        scoring_version,
-        weight,
-        total_category_weight,
-        projection,
-    ));
+    category["results"] = Value::Array(rules.finish(metadata, projection));
     category.as_object_mut().unwrap().remove("advisoryCount");
 }
 
 fn apply_recorded_impacts(raw: &mut Value) {
-    let Some(impacts) = crate::reports::scoring_impacts(raw).cloned() else {
-        return;
-    };
+    let impacts = crate::reports::scoring_impacts(raw).clone();
     for row in raw["categoryResults"]
         .as_array_mut()
         .into_iter()
         .flatten()
         .flat_map(|category| category["results"].as_array_mut().into_iter().flatten())
     {
-        let points = row["ruleId"].as_str().and_then(|id| impacts[id].as_f64());
-        let override_weight = match row["overridden"]["priority"].as_str() {
-            Some("high") => 4.,
-            Some("low") => 0.25,
-            Some("ignore") => 0.,
-            _ => 1.,
+        let points = if row["scoringRole"]
+            .as_str()
+            .is_none_or(|role| role == "measured")
+        {
+            row["ruleId"]
+                .as_str()
+                .and_then(|id| impacts[id].as_f64())
+                .or_else(|| row["points"].as_f64())
+        } else {
+            None
         };
+        row["priority"] = json!(crate::reports::finding_priority(row, &impacts));
         row["points"] = json!(points);
-        row["priority"] = json!(points.unwrap_or(0.) * override_weight);
     }
 }
 
-pub(super) fn aggregate(
-    raw: &mut Value,
-    metadata: &HashMap<String, Value>,
-    weights: &HashMap<String, f64>,
-) {
-    let scoring_version = raw["run"]["scoringVersion"].as_u64().unwrap_or(0);
+pub(super) fn aggregate(raw: &mut Value, metadata: &HashMap<String, Value>) {
     let categories = raw["categoryResults"].as_array_mut().unwrap();
-    let total_weight = total_category_weight(categories, weights, scoring_version);
     for category in categories {
         let mut rules = Rules::default();
         for row in category["results"].as_array().unwrap() {
             rules.record(row["ruleId"].as_str().unwrap(), row, Projection::Dashboard);
         }
-        finish_category(
-            category,
-            rules,
-            metadata,
-            weights,
-            scoring_version,
-            total_weight,
-            Projection::Dashboard,
-        );
+        finish_category(category, rules, metadata, Projection::Dashboard);
     }
     apply_recorded_impacts(raw);
     raw["coverage"]["detail"] = json!("aggregated");
@@ -306,7 +197,6 @@ pub(super) fn aggregate(
 pub(super) fn spooled(
     report: &engine::SpooledAudit,
     metadata: &HashMap<String, Value>,
-    weights: &HashMap<String, f64>,
 ) -> Result<Value> {
     let fields = report.header.as_object().expect("spooled audit header");
     let mut raw = Value::Object(
@@ -338,11 +228,9 @@ pub(super) fn spooled(
     if !summary::refresh_legacy(&mut raw) {
         raw["reportSummary"] = report.report_summary.clone();
     }
-    let scoring_version = raw["run"]["scoringVersion"].as_u64().unwrap_or(0);
     let categories = raw["categoryResults"]
         .as_array_mut()
         .expect("spooled audit categories");
-    let total_weight = total_category_weight(categories, weights, scoring_version);
     for (index, category) in categories.iter_mut().enumerate() {
         let mut rules = Rules::default();
         let mut rows = report.rows(index)?;
@@ -352,15 +240,7 @@ pub(super) fn spooled(
             let id = row["ruleId"].as_str().expect("spooled rule ID");
             rules.record(id, &row, Projection::Dashboard);
         }
-        finish_category(
-            category,
-            rules,
-            metadata,
-            weights,
-            scoring_version,
-            total_weight,
-            Projection::Dashboard,
-        );
+        finish_category(category, rules, metadata, Projection::Dashboard);
     }
     apply_recorded_impacts(&mut raw);
     raw["coverage"]["detail"] = json!("aggregated");
@@ -474,8 +354,6 @@ pub(super) fn read(
     let mut raw = result?;
     parser.end()?;
     let finding_count = scan.counts.iter().sum();
-    let scoring_version = raw["run"]["scoringVersion"].as_u64().unwrap_or(0);
-    let weights = category_weights(scoring_version);
     if projection == Projection::Dashboard {
         if !raw["ruleCoverage"].is_object() {
             raw["ruleCoverage"] = scan.coverage.finish();
@@ -487,17 +365,8 @@ pub(super) fn read(
     let categories = raw["categoryResults"]
         .as_array_mut()
         .ok_or_else(|| anyhow::anyhow!("Audit categories are missing"))?;
-    let total_weight = total_category_weight(categories, &weights, scoring_version);
     for (category, rules) in categories.iter_mut().zip(scan.rules) {
-        finish_category(
-            category,
-            rules,
-            metadata,
-            &weights,
-            scoring_version,
-            total_weight,
-            projection,
-        );
+        finish_category(category, rules, metadata, projection);
     }
     if projection == Projection::Dashboard {
         apply_recorded_impacts(&mut raw);
@@ -610,7 +479,10 @@ impl<'de> Visitor<'de> for Seed<'_, '_, '_> {
                 Part::Coverage => key == "measured",
                 Part::CoveredPages => false,
                 Part::Report if self.scan.projection == Projection::Comparison => {
-                    matches!(key.as_str(), "run" | "coverage" | "scoreReliability")
+                    matches!(
+                        key.as_str(),
+                        "run" | "coverage" | "scoreReliability" | "scoringCategoryWeights"
+                    )
                 }
                 _ => true,
             } {

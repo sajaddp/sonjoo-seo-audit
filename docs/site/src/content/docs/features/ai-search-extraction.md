@@ -3,7 +3,7 @@ title: E-E-A-T, AI search signals, and custom extraction
 description: Inspect observable trust and AI crawler signals, test an answer passage locally, and configure custom searches and page extraction.
 ---
 
-Sonjoo can inspect visible trust evidence and crawler-facing signals, match a visitor question against a page, and run project-specific searches or extraction. Each capability reports the evidence it observed during the audit. Scoring model 9 reports E-E-A-T and GEO as advisory evidence. Those observations carry no points and remain available by rule ID and URL.
+Sonjoo can inspect visible trust evidence and crawler-facing signals, match a visitor question against a page, and run project-specific searches or extraction. Each capability reports the evidence it observed during the audit. Sonjoo reports E-E-A-T and GEO as advisory evidence. Those observations carry no points and remain available by rule ID and URL.
 
 ## E-E-A-T and trust evidence
 

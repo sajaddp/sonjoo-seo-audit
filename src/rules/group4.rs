@@ -617,26 +617,22 @@ fn return_links(
     has_self_reference: bool,
 ) -> Value {
     const ID: &str = "i18n-hreflang-return-links";
-    let evidence_aware = c.uses_scoring_v10();
     if tags.is_empty() {
-        if evidence_aware {
-            return if c.header("link").is_some_and(has_hreflang_link_header) {
-                nm(ID, "This HTML comparison cannot verify return links for HTTP hreflang declarations",
-                    json!({"count":0,"method":"header"}), "could-not-verify")
-            } else {
-                nm(
-                    ID,
-                    "No HTML hreflang annotations to compare",
-                    json!({"count":0}),
-                    "not-applicable",
-                )
-            };
-        }
-        return pass(
-            ID,
-            "No hreflang tags found (nothing to check)",
-            json!({"count": 0}),
-        );
+        return if c.header("link").is_some_and(has_hreflang_link_header) {
+            nm(
+                ID,
+                "This HTML comparison cannot verify return links for HTTP hreflang declarations",
+                json!({"count":0,"method":"header"}),
+                "could-not-verify",
+            )
+        } else {
+            nm(
+                ID,
+                "No HTML hreflang annotations to compare",
+                json!({"count":0}),
+                "not-applicable",
+            )
+        };
     }
     let mut details =
         json!({"count":tags.len(),"hreflangUrls":list,"hasSelfReference":has_self_reference});
@@ -649,28 +645,17 @@ fn return_links(
             details,
         );
     }
-    if c.site_pages.is_empty() && !evidence_aware {
-        return pass(
-            ID,
-            "Hreflang set includes self-referencing link for current page",
-            details,
-        );
-    }
     let mut missing = Vec::new();
     let mut unavailable = Vec::new();
     let mut seen = HashSet::new();
-    let source = if evidence_aware {
-        c.document_url()
-    } else {
-        std::borrow::Cow::Borrowed(&c.url)
-    };
+    let source = c.document_url();
     for (language, href) in tags {
         let Ok(mut target) = url::Url::parse(href.trim()) else {
             continue;
         };
         target.set_fragment(None);
         if !language_tag(language.trim(), true)
-            || language.eq_ignore_ascii_case("x-default")
+            || language.trim().eq_ignore_ascii_case("x-default")
             || !matches!(target.scheme(), "http" | "https")
             || same_document(&target, &source)
             || !seen.insert(target.clone())
@@ -683,7 +668,8 @@ fn return_links(
                 p["statusCode"]
                     .as_u64()
                     .is_some_and(|status| (200..300).contains(&status))
-                    && (!evidence_aware || p["blocked"] != true && p["error"].is_null())
+                    && p["blocked"] != true
+                    && p["error"].is_null()
             })
             .and_then(|p| c.peer_html(p))
             .filter(|html| !html.is_empty());
@@ -697,11 +683,10 @@ fn return_links(
             let language = element.value().attr("hreflang").unwrap_or("");
             let href = element.value().attr("href").unwrap_or("");
             language_tag(language.trim(), true)
-                && !language.eq_ignore_ascii_case("x-default")
+                && !language.trim().eq_ignore_ascii_case("x-default")
                 && url::Url::parse(href.trim()).is_ok_and(|url| same_document(&url, &source))
         });
         if !reciprocal
-            && evidence_aware
             && peer
                 .and_then(|page| page["headers"]["link"].as_str())
                 .is_some_and(has_hreflang_link_header)
@@ -719,11 +704,7 @@ fn return_links(
         );
         warn(
             ID,
-            if evidence_aware {
-                "Crawled alternates are missing reciprocal HTML hreflang links"
-            } else {
-                "Crawled alternates are missing reciprocal hreflang links"
-            },
+            "Crawled alternates are missing reciprocal HTML hreflang links",
             details,
         )
     } else if !unavailable.is_empty() {
@@ -733,7 +714,7 @@ fn return_links(
             details,
             "could-not-verify",
         )
-    } else if evidence_aware && seen.is_empty() {
+    } else if seen.is_empty() {
         nm(
             ID,
             "No valid peer alternate requires a return link",
@@ -818,7 +799,7 @@ mod hreflang_measurement_tests {
     }
 
     #[test]
-    fn model_10_hreflang_requires_peer_and_comparison_evidence() {
+    fn hreflang_requires_peer_and_comparison_evidence() {
         let mut context = Context::from_html(
             "https://example.test/en",
             concat!(
@@ -826,7 +807,6 @@ mod hreflang_measurement_tests {
                 "<link rel=alternate hreflang=fr href='https://example.test/fr'>"
             ),
         );
-        context.scoring_version = 10;
         let mut rows = Vec::new();
         internationalization(&context, &mut rows);
         for id in [
@@ -857,12 +837,11 @@ mod hreflang_measurement_tests {
     }
 
     #[test]
-    fn model_10_hreflang_canonical_uses_declared_target_and_valid_self_reference() {
+    fn hreflang_canonical_uses_declared_target_and_valid_self_reference() {
         let mut context = Context::from_html(
             "https://example.test/en",
             "<link rel=alternate hreflang=en href='https://example.test/en'>",
         );
-        context.scoring_version = 10;
         context
             .headers
             .insert("link".into(), "</en>; rel=canonical".into());
@@ -973,24 +952,16 @@ fn internationalization(c: &Context, out: &mut Vec<Value>) {
         if !self_ref {
             issues.push(json!({"issue":"Missing self-referencing hreflang for current page"}))
         }
-        if !default && count > 1 && !c.uses_scoring_v10() {
-            issues.push(json!({"issue":"Consider adding x-default for fallback language"}))
-        }
         out.push(if issues.is_empty(){pass(id,format!("Found {count} valid hreflang tags"),json!({"count":count,"languages":languages,"hasXDefault":default,"hasSelfReference":self_ref}))}else{let critical=issues.iter().any(|v|["Empty","Invalid","Duplicate"].iter().any(|w|v["issue"].as_str().unwrap().contains(w)));emit(id,if critical{"fail"}else{"warn"},format!("Found {} hreflang {}(s)",issues.len(),if critical{"issue"}else{"recommendation"}),json!({"count":count,"issues":issues.iter().take(10).collect::<Vec<_>>(),"totalIssues":issues.len()}))});
     }
-    let evidence_aware = c.uses_scoring_v10();
-    let source = if evidence_aware {
-        c.document_url()
-    } else {
-        std::borrow::Cow::Borrowed(&c.url)
-    };
+    let source = c.document_url();
     let self_ref = tags.iter().any(|(language, href)| {
-        !href.is_empty()
-            && (!evidence_aware
-                || language_tag(language.trim(), true)
-                    && !language.trim().eq_ignore_ascii_case("x-default")
-                    && absolute_http_target(href))
-            && source.join(href).is_ok_and(|u| same_document(&u, &source))
+        language_tag(language.trim(), true)
+            && !language.trim().eq_ignore_ascii_case("x-default")
+            && absolute_http_target(href)
+            && source
+                .join(href)
+                .is_ok_and(|url| same_document(&url, &source))
     });
     out.push(return_links(c, &tags, list, self_ref));
     let disallows_indexing = |tokens: Vec<String>| {
@@ -1018,15 +989,7 @@ fn internationalization(c: &Context, out: &mut Vec<Value>) {
                 .map(|field| format!("X-Robots-Tag: {field}"))
         });
     out.push(if count==0{pass("i18n-hreflang-to-noindex","No hreflang tags found, no conflict possible",json!({"hasHreflang":false,"hasNoindex":source.is_some()}))}else if let Some(source)=source{fail("i18n-hreflang-to-noindex","Page has both hreflang annotations and noindex directive (conflicting signals)",json!({"hasHreflang":true,"hreflangCount":count,"hasNoindex":true,"noindexSource":source,"recommendation":"Remove noindex to allow search engines to index this language version, or remove hreflang if the page should not be indexed"}))}else{pass("i18n-hreflang-to-noindex","No conflict between hreflang and indexing directives",json!({"hasHreflang":true,"hasNoindex":false}))});
-    if evidence_aware {
-        out.push(hreflang_canonical(c, &tags, header_hreflang));
-    } else {
-        let id = "i18n-hreflang-to-non-canonical";
-        let canonical = c
-            .attr("link[rel=\"canonical\"]", "href")
-            .unwrap_or_default();
-        out.push(if count==0{pass(id,"No hreflang tags found, no conflict possible",json!({"hasHreflang":false}))}else if canonical.is_empty(){pass(id,"No canonical URL specified, cannot compare",json!({"hasHreflang":true,"hasCanonical":false}))}else if let Ok(canon)=c.url.join(&canonical){let mismatches:Vec<_>=tags.iter().filter(|(_,h)|!h.is_empty()&&c.url.join(h).is_ok_and(|u|same_document(&u,&c.url)&&!same_document(&u,&canon))).map(|(l,h)|json!({"hreflang":l,"href":h})).collect();if mismatches.is_empty(){pass(id,"Hreflang self-reference matches canonical URL",json!({"hasHreflang":true,"hasCanonical":true,"canonicalUrl":canon}))}else{warn(id,"Hreflang self-reference URL differs from canonical URL",json!({"mismatches":mismatches,"canonicalUrl":canon,"recommendation":"Ensure hreflang URLs point to the canonical version of each page"}))}}else{pass(id,"Cannot parse canonical URL for comparison",json!({"hasHreflang":true,"canonicalHref":canonical}))});
-    }
+    out.push(hreflang_canonical(c, &tags, header_hreflang));
     let id = "i18n-hreflang-to-broken";
     let mut broken = Vec::new();
     let mut valid = Vec::new();
@@ -1052,17 +1015,11 @@ fn internationalization(c: &Context, out: &mut Vec<Value>) {
                             Some(u64::from(c.status))
                         } else {
                             crawled_alternate(c, &u)
-                                .filter(|page| {
-                                    !evidence_aware
-                                        || page["blocked"] != true && page["error"].is_null()
-                                })
+                                .filter(|page| page["blocked"] != true && page["error"].is_null())
                                 .and_then(|page| page["statusCode"].as_u64())
                         };
                         match status {
-                            None | Some(0 | 429 | 500..=599) => {
-                                timeouts.push(json!({"hreflang":l,"href":u,"statusCode":status}))
-                            }
-                            Some(408) if evidence_aware => {
+                            None | Some(0 | 408 | 429 | 500..=599) => {
                                 timeouts.push(json!({"hreflang":l,"href":u,"statusCode":status}))
                             }
                             Some(status) if status >= 400 => {
@@ -1081,15 +1038,13 @@ fn internationalization(c: &Context, out: &mut Vec<Value>) {
             )
         }
     }
-    out.push(if count == 0 && evidence_aware {
+    out.push(if count == 0 {
         let details = json!({"count":0,"headerHreflang":header_hreflang});
         if header_hreflang {
             nm(id, "This HTML comparison cannot verify HTTP hreflang targets", details, "could-not-verify")
         } else {
             nm(id, "No HTML hreflang URLs to check", details, "not-applicable")
         }
-    } else if count == 0 {
-        pass(id, "No hreflang tags found", json!({"count": 0}))
     } else if !broken.is_empty() || !errors.is_empty() {
         fail(id, format!("Found {} broken hreflang URL(s)", broken.len() + errors.len()), json!({
             "totalHreflang": count, "brokenCount": broken.len() + errors.len(),
@@ -1104,11 +1059,7 @@ fn internationalization(c: &Context, out: &mut Vec<Value>) {
             "recommendation": "Re-crawl or fetch these URLs manually to confirm they are reachable"
         }), "could-not-verify")
     } else {
-        let message = if evidence_aware {
-            format!("No broken URL among {} observed hreflang targets", valid.len())
-        } else {
-            format!("All {} hreflang URL(s) are valid absolute URLs", valid.len())
-        };
+        let message = format!("No broken URL among {} observed hreflang targets", valid.len());
         pass(id, message, json!({"count": valid.len(), "validUrls": valid}))
     });
     let id = "i18n-hreflang-to-redirect";
@@ -1125,7 +1076,7 @@ fn internationalization(c: &Context, out: &mut Vec<Value>) {
             continue;
         }
         if let Ok(u) = c.url.join(h.trim()) {
-            let status = if evidence_aware && same_document(&u, &c.url) {
+            let status = if same_document(&u, &c.url) {
                 c.redirect_chain
                     .first()
                     .and_then(|hop| hop["statusCode"].as_u64())
@@ -1134,9 +1085,7 @@ fn internationalization(c: &Context, out: &mut Vec<Value>) {
                 c.site_pages
                     .iter()
                     .find(|p| p["url"].as_str() == Some(u.as_str()))
-                    .filter(|page| {
-                        !evidence_aware || page["blocked"] != true && page["error"].is_null()
-                    })
+                    .filter(|page| page["blocked"] != true && page["error"].is_null())
                     .and_then(|page| {
                         page["redirectChain"][0]["statusCode"]
                             .as_u64()
@@ -1147,20 +1096,17 @@ fn internationalization(c: &Context, out: &mut Vec<Value>) {
                 Some(status @ (301 | 302 | 303 | 307 | 308)) => {
                     redirects.push(json!({"hreflang":l,"href":u,"statusCode":status}));
                 }
-                Some(200..=299 | 400..=407 | 409..=428 | 430..=499) if evidence_aware => {
-                    checked_redirects += 1
-                }
-                _ if evidence_aware && matches!(u.scheme(), "http" | "https") => {
-                    unverified_redirects += 1
-                }
+                Some(200..=299 | 400..=407 | 409..=428 | 430..=499) => checked_redirects += 1,
+                _ if matches!(u.scheme(), "http" | "https") => unverified_redirects += 1,
                 _ => {}
             }
         }
     }
-    out.push(if evidence_aware && redirects.is_empty() {
+    out.push(if redirects.is_empty() {
         let details = json!({"count":count,"currentProtocol":format!("{}:",c.url.scheme()),
             "checkedTargets":checked_redirects,"uncheckedTargets":unverified_redirects,
-            "httpCount":http.len(),"httpUrls":http.iter().take(10).collect::<Vec<_>>()});
+            "httpCount":http.len(),"httpUrls":http.iter().take(10).collect::<Vec<_>>(),
+            "redirectCount":0});
         if count == 0 && !header_hreflang {
             nm(id, "No HTML hreflang URLs to check for redirects", details, "not-applicable")
         } else if checked_redirects == 0 || unverified_redirects != 0 {
@@ -1168,8 +1114,14 @@ fn internationalization(c: &Context, out: &mut Vec<Value>) {
         } else {
             pass(id, "No hreflang target redirected in the observed responses", details)
         }
-    } else if count==0{pass(id,"No hreflang tags found",json!({"count":0}))}else if http.is_empty()&&redirects.is_empty(){pass(id,if c.url.scheme()=="https"{"All hreflang URLs use the same protocol as the current page"}else if !c.site_pages.is_empty(){"No hreflang target redirected during the crawl"}else{"Current page is HTTP; protocol mismatch check not applicable"},json!({"count":count,"currentProtocol":format!("{}:",c.url.scheme())}))}else{let mut issues=Vec::new();if !http.is_empty(){issues.push(format!("{} using HTTP on an HTTPS site",http.len()))}
-if !redirects.is_empty(){issues.push(format!("{} returned a 3xx redirect during the crawl",redirects.len()))}warn(id,format!("Found hreflang URL(s) likely to redirect: {}",issues.join("; ")),json!({"totalHreflang":count,"httpCount":http.len(),"httpUrls":http.iter().take(10).collect::<Vec<_>>(),"redirectCount":redirects.len(),"redirectingUrls":redirects.iter().take(10).collect::<Vec<_>>(),"recommendation":"Update hreflang URLs to point at the final HTTPS destination to avoid redirect chains"}))});
+    } else {
+        warn(id, format!("{} hreflang URL(s) returned redirects during the crawl", redirects.len()),
+            json!({"totalHreflang":count,"httpCount":http.len(),
+                "httpUrls":http.iter().take(10).collect::<Vec<_>>(),
+                "redirectCount":redirects.len(),"redirectingUrls":redirects.iter().take(10).collect::<Vec<_>>(),
+                "uncheckedTargets":unverified_redirects,
+                "recommendation":"Update hreflang URLs to point at the final destination"}))
+    });
     let id = "i18n-hreflang-conflicting";
     let current = localized_document_identity(c.document_url().into_owned());
     let mut langs: Vec<(String, Vec<String>)> = Vec::new();
@@ -1177,15 +1129,12 @@ if !redirects.is_empty(){issues.push(format!("{} returned a 3xx redirect during 
     for (l, h) in &tags {
         let l = l.trim().to_lowercase();
         let h = h.trim();
-        if l.is_empty() || h.is_empty() || h.starts_with('#') {
+        if !language_tag(&l, true) || !absolute_http_target(h) {
             continue;
         }
-        let Ok(href) = c.document_url().join(h) else {
+        let Ok(href) = url::Url::parse(h) else {
             continue;
         };
-        if !matches!(href.scheme(), "http" | "https") {
-            continue;
-        }
         let h = localized_document_identity(href);
         if let Some((_, v)) = langs.iter_mut().find(|(k, _)| k == &l) {
             if !v.contains(&h) {
@@ -1221,8 +1170,36 @@ if !redirects.is_empty(){issues.push(format!("{} returned a 3xx redirect during 
         .filter(|(_, v)| v.len() > 1)
         .map(|(_, v)| v.clone())
         .unwrap_or_default();
-    let n = conflicts.len() + url_conflicts.len();
-    out.push(if count==0{pass(id,"No hreflang tags found",json!({"count":0}))}else if n==0{pass(id,"No conflicting hreflang annotations found",json!({"count":count,"uniqueLanguages":langs.len()}))}else{fail(id,format!("Found {n} hreflang conflict(s)"),json!({"totalHreflang":count,"conflictCount":n,"conflicts":conflicts.iter().take(10).collect::<Vec<_>>(),"urlConflicts":url_conflicts.iter().take(10).collect::<Vec<_>>(),"selfReferencingLangs":self_conflict,"recommendation":"Each language/region code should point to exactly one URL, each URL should be targeted by exactly one code, and the page should self-reference under a single code. Remove duplicate entries."}))});
+    let n = conflicts.len();
+    let mut details = json!({"count":count,"uniqueLanguages":langs.len(),"conflictCount":n,
+        "conflicts":conflicts.iter().take(10).collect::<Vec<_>>(),
+        "urlConflicts":url_conflicts.iter().take(10).collect::<Vec<_>>(),
+        "selfReferencingLangs":self_conflict});
+    out.push(if count == 0 && !header_hreflang {
+        nm(
+            id,
+            "No HTML hreflang declarations to compare",
+            details,
+            "not-applicable",
+        )
+    } else if langs.is_empty() {
+        nm(
+            id,
+            "No valid HTML hreflang declarations to compare",
+            details,
+            "could-not-verify",
+        )
+    } else if n == 0 {
+        pass(
+            id,
+            "No locale declares conflicting hreflang targets",
+            details,
+        )
+    } else {
+        details["totalHreflang"] = json!(count);
+        details["recommendation"] = json!("Declare one destination per language or region code.");
+        fail(id, format!("Found {n} hreflang conflict(s)"), details)
+    });
     let id = "i18n-hreflang-relative-url";
     let relative: Vec<_> = tags
         .iter()
@@ -1271,7 +1248,8 @@ if !redirects.is_empty(){issues.push(format!("{} returned a 3xx redirect during 
             !l.trim().is_empty()
                 && !l.trim().eq_ignore_ascii_case("x-default")
                 && !h.trim().is_empty()
-                && (!evidence_aware || language_tag(l.trim(), true) && absolute_http_target(h))
+                && language_tag(l.trim(), true)
+                && absolute_http_target(h)
                 && document
                     .join(h.trim())
                     .is_ok_and(|u| same_document(&u, &document))
@@ -1282,18 +1260,30 @@ if !redirects.is_empty(){issues.push(format!("{} returned a 3xx redirect during 
         .clone()
         .find(|l| l.split('-').next() != primary)
         .or_else(|| self_languages.next());
-    out.push(if evidence_aware && count == 0 {
+    out.push(if count == 0 {
         let details = json!({"hasHreflang":header_hreflang});
         if header_hreflang {
             nm(id, "This HTML comparison cannot verify HTTP hreflang declarations", details, "could-not-verify")
         } else {
             nm(id, "No HTML hreflang annotations to compare", details, "not-applicable")
         }
-    } else if evidence_aware && (!language_tag(&html_lang, false) || self_lang.is_none()) {
+    } else if let Some(language) = self_lang.as_ref().filter(|_| language_tag(&html_lang, false)) {
+        let html_primary = html_lang.split('-').next().unwrap();
+        let hreflang_primary = language.split('-').next().unwrap();
+        if html_primary == hreflang_primary {
+            pass(id, format!("HTML lang \"{html_lang}\" matches hreflang self-reference \"{language}\""),
+                json!({"htmlLang":html_lang,"hreflangLang":language,"primaryLanguage":html_primary,"match":true}))
+        } else {
+            warn(id, format!("HTML lang \"{html_lang}\" does not match hreflang self-reference \"{language}\""),
+                json!({"htmlLang":html_lang,"hreflangLang":language,"langPrimary":html_primary,
+                    "hreflangPrimary":hreflang_primary,"match":false,
+                    "recommendation":"Ensure the html lang attribute and hreflang self-reference use the same primary language code"}))
+        }
+    } else {
         nm(id, "The page needs a valid HTML lang and a hreflang self-reference to compare",
             json!({"hasHreflang":true,"hasLang":!html_lang.is_empty(),"htmlLang":html_lang,
                 "hasSelfReference":self_lang.is_some()}), "could-not-verify")
-    } else if count==0{pass(id,"No hreflang tags found, no mismatch possible",json!({"hasHreflang":false}))}else if html_lang.is_empty(){pass(id,"No html lang attribute set, cannot compare with hreflang",json!({"hasHreflang":true,"hasLang":false}))}else if let Some(l)=self_lang{let lp=html_lang.split('-').next().unwrap();let hp=l.split('-').next().unwrap();if lp==hp{pass(id,format!("HTML lang \"{html_lang}\" matches hreflang self-reference \"{l}\""),json!({"htmlLang":html_lang,"hreflangLang":l,"primaryLanguage":lp,"match":true}))}else{warn(id,format!("HTML lang \"{html_lang}\" does not match hreflang self-reference \"{l}\""),json!({"htmlLang":html_lang,"hreflangLang":l,"langPrimary":lp,"hreflangPrimary":hp,"match":false,"recommendation":"Ensure the html lang attribute and hreflang self-reference use the same primary language code"}))}}else{pass(id,"No hreflang self-reference found, cannot compare with lang attribute",json!({"hasHreflang":true,"hasLang":true,"htmlLang":html_lang,"hasSelfReference":false}))});
+    });
     let id = "i18n-hreflang-multiple-methods";
     out.push(match(count>0,header_hreflang){(false,false)=>pass(id,"No hreflang declarations found",json!({"htmlHreflang":false,"headerHreflang":false})),(true,false)=>pass(id,"Hreflang declared via HTML link tags only (consistent method)",json!({"htmlHreflang":true,"headerHreflang":false,"method":"html","htmlCount":count})),(false,true)=>pass(id,"Hreflang declared via HTTP Link header only (consistent method)",json!({"htmlHreflang":false,"headerHreflang":true,"method":"header"})),(true,true)=>warn(id,"Hreflang declared via both HTML link tags and HTTP Link header (risk of inconsistency)",json!({"htmlHreflang":true,"headerHreflang":true,"htmlCount":count,"linkHeader":header,"recommendation":"Use a single method for hreflang declaration to avoid conflicting annotations"}))});
     let id = "i18n-hreflang-incoming-invalid";

@@ -1019,9 +1019,15 @@ impl GateFindings {
         };
         rule.first_message
             .get_or_insert_with(|| row["message"].clone());
+        let out_of_scope = row["scoringRole"] == "not-applicable";
         let unmeasured = row["status"] == "not-measured"
-            || (row["advisory"] != true && row["weight"].as_f64() == Some(0.));
-        let reason = row.get("reason");
+            || out_of_scope
+            || (row.get("scoringRole").is_none()
+                && row["advisory"] != true
+                && row["weight"].as_f64() == Some(0.));
+        let reason = row["reason"]
+            .as_str()
+            .or(out_of_scope.then_some("not-applicable"));
         rule.has_measured_or_reason |= !unmeasured || reason.is_some();
         if unmeasured
             && rule.blind_message.is_none()
@@ -1083,7 +1089,8 @@ fn finish_result_gate(
     failed: Vec<Value>,
     unevaluated: Vec<Value>,
 ) -> Value {
-    let score = result["overallScore"].as_f64();
+    let provisional = result["scoreReliability"]["state"] == "incomplete";
+    let score = result["overallScore"].as_f64().filter(|_| !provisional);
     let fail_under =
         fail_under.unwrap_or_else(|| config["ci"]["fail_under"].as_f64().unwrap_or(70.));
     let missing_required_score =
@@ -1171,6 +1178,10 @@ fn finish_result_gate(
             } else {
                 format!("score {score} passed fail-under {fail_under}")
             });
+        } else if missing_required_score && provisional {
+            parts.push(format!(
+                "incomplete evidence leaves the score provisional, so fail-under {fail_under} could not be evaluated"
+            ));
         } else if missing_required_score {
             parts.push(format!(
                 "no selected scoring rule was measured, so fail-under {fail_under} could not be evaluated"
@@ -1184,6 +1195,22 @@ fn finish_result_gate(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn model_10_provisional_score_cannot_satisfy_a_numeric_gate() {
+        let report = json!({
+            "overallScore":100,
+            "run":{"scoringRulesSelected":true},
+            "scoreReliability":{"state":"incomplete","lowerBound":50,"upperBound":100},
+        });
+        let settings = default_config();
+        let gate = result_gate(&report, &settings, Some(70.), None);
+        assert_eq!(gate["exitCode"], 1);
+        assert_eq!(gate["scoreGateApplied"], false);
+        assert!(gate["reason"].as_str().unwrap().contains("provisional"));
+        let gate = result_gate(&report, &settings, Some(0.), None);
+        assert_eq!(gate["exitCode"], 0);
+    }
 
     #[test]
     fn evidence_only_audit_skips_score_gate_and_keeps_explicit_rule_gate() {
@@ -1235,8 +1262,11 @@ mod tests {
             (report, config)
         };
         for (rules, categories) in [
-            (&["cwv-lcp"][..], &["perf"][..]),
-            (&["cwv-lcp", "eeat-about-page"][..], &["perf", "eeat"][..]),
+            (&["js-rendered-title"][..], &["js"][..]),
+            (
+                &["js-rendered-title", "eeat-about-page"][..],
+                &["js", "eeat"][..],
+            ),
         ] {
             let (report, mut config) = run(rules, categories);
             assert_eq!(report["run"]["scoringRulesSelected"], true);
@@ -1259,7 +1289,7 @@ mod tests {
             assert_eq!(result_gate(&report, &config, Some(0.), None)["exitCode"], 0);
         }
 
-        let (evidence, config) = run(&["cwv-lcp", "eeat-about-page"], &["eeat"]);
+        let (evidence, config) = run(&["js-rendered-title", "eeat-about-page"], &["eeat"]);
         assert_eq!(evidence["run"]["scoringRulesSelected"], false);
         assert_eq!(
             result_gate(&evidence, &config, Some(90.), None)["exitCode"],

@@ -779,8 +779,8 @@
     },
     {
       "rule_id": "crawl-indexability-conflict",
-      "behavior": "Identify mismatches between robots access and Google-specific noindex state.",
-      "evidence": "Applicable noindex evidence, robots decision and matching restriction.",
+      "behavior": "Compare observed Googlebot robots access and supported noindex evidence. A robots HTTP 4xx response other than 429 imposes no restrictions, while a failed measurement leaves policy unknown.",
+      "evidence": "Applicable noindex evidence, observed robots HTTP status, decision and matching rule or unknown availability.",
       "page_types": "Pages within the declared sitemap, document or crawl scope",
       "prerequisites": "The fixture supplies the relevant parsed documents and explicitly stated collection state.",
       "kinds": [
@@ -836,10 +836,10 @@
         "warn"
       ],
       "review": {
-        "content_digest": "6a87b290ebaf9ccb8c712e20b861a7c9c0769d2ee5cc930e9b71deac9fc72fd9",
-        "reviewer": "Independent crawl standards reviewer",
-        "date": "2026-11-26",
-        "note": "Checked Google noindex and robots documentation. Scenarios distinguish combined crawl exclusion and indexing directives from either fact independently and from lack of robots evidence.",
+        "content_digest": "cd081857451f1e037202dacb0fbd42d110ba35087d6c052d1077c54d174fd056",
+        "reviewer": "score_review",
+        "date": "2026-12-03",
+        "note": "Independently reviewed revised rule semantics and evidence assertions. Preserved existing case IDs, order, options, request assertions and measured-defect controls. Existing input changes are confined to millisecond timestamp encodings for the same instant.",
         "case_ids": [
           "crawl-indexability-conflict.allowed-noindex",
           "crawl-indexability-conflict.blocked-indexable",
@@ -1136,7 +1136,7 @@
     },
     {
       "rule_id": "crawl-sitemap-url-limit",
-      "behavior": "Compare each collected sitemap document with the protocol maximum.",
+      "behavior": "Check captured sitemap documents against the URL or child sitemap count limit and record whether inventory is complete.",
       "evidence": "Largest parsed document, observed entries and protocol limit.",
       "page_types": "Pages within the declared sitemap, document or crawl scope",
       "prerequisites": "The fixture supplies the relevant parsed documents and explicitly stated collection state.",
@@ -1190,10 +1190,10 @@
         "fail"
       ],
       "review": {
-        "content_digest": "0b12e3743bac47e0738c04b1ee2dc37c523aa5ea8335041d2b43adbd4e4bcd19",
-        "reviewer": "Independent crawl standards reviewer",
-        "date": "2026-11-26",
-        "note": "Checked the sitemap protocol limit of 50,000 entries per file and index. The explicit entry-count fixtures cover 49,999, 50,000 and 50,001 and distinguish absent publication.",
+        "content_digest": "124cc4d66b3b4f9866759a50ddb2e9ac324979621d6999922b4330a09135bdd9",
+        "reviewer": "score_review",
+        "date": "2026-12-03",
+        "note": "Independently reviewed revised rule semantics and evidence assertions. Preserved existing case IDs, order, options, request assertions and measured-defect controls. Existing input changes are confined to millisecond timestamp encodings for the same instant.",
         "case_ids": [
           "crawl-sitemap-url-limit.children-unavailable",
           "crawl-sitemap-url-limit.collected-sitemap",
@@ -1213,7 +1213,7 @@
     },
     {
       "rule_id": "crawl-sitemap-size-limit",
-      "behavior": "Compare each collected sitemap document with the protocol maximum.",
+      "behavior": "Check captured sitemap documents against the uncompressed size limit and record whether inventory is complete.",
       "evidence": "Largest parsed document, observed uncompressed bytes and protocol limit.",
       "page_types": "Pages within the declared sitemap, document or crawl scope",
       "prerequisites": "The fixture supplies the relevant parsed documents and explicitly stated collection state.",
@@ -1267,10 +1267,10 @@
         "fail"
       ],
       "review": {
-        "content_digest": "92e178f158a21e7ca2ef6213b131fd51f9e3e6c2554089293e1262a91758387d",
-        "reviewer": "Independent crawl standards reviewer",
-        "date": "2026-11-26",
-        "note": "Checked the sitemap protocol limit of 52,428,800 uncompressed bytes. Reviewed below/at/above controls and the same authored over-limit payload served as a gzip document and as HTTP content coding.",
+        "content_digest": "7192ea92f00c829fe674c162ff1b00c60a65db6db538b3f64b8feac9ee72e95e",
+        "reviewer": "score_review",
+        "date": "2026-12-03",
+        "note": "Independently reviewed revised rule semantics and evidence assertions. Preserved existing case IDs, order, options, request assertions and measured-defect controls. Existing input changes are confined to millisecond timestamp encodings for the same instant.",
         "case_ids": [
           "crawl-sitemap-size-limit.children-unavailable",
           "crawl-sitemap-size-limit.collected-sitemap",
@@ -1652,7 +1652,7 @@
     },
     {
       "rule_id": "crawl-sitemap-non-canonical",
-      "behavior": "Detect sitemap entries that declare another URL as the canonical destination.",
+      "behavior": "Detect sitemap entries that declare another URL as canonical. No discovered document after verified absent responses leaves no applicable entry.",
       "evidence": "Count and location of noncanonical sitemap entries.",
       "page_types": "Pages within the declared sitemap, document or crawl scope",
       "prerequisites": "The fixture supplies the relevant parsed documents and explicitly stated collection state.",
@@ -1707,10 +1707,10 @@
         "fail"
       ],
       "review": {
-        "content_digest": "1f919cc0d5d6dcc5150cd199320e6516b360f79f1b3c0ca99804ddbd85d2ac23",
-        "reviewer": "Independent crawl standards reviewer",
-        "date": "2026-11-26",
-        "note": "Checked Google sitemap canonical guidance and RFC 6596. HTTP canonical headers, explicitly differing destinations, and unavailable destination evidence have separate outcomes.",
+        "content_digest": "3c4ab6013e9ec9ffa5d4ebc07b73d4a7c2dbf48ed7f25981afaf11d089bea75c",
+        "reviewer": "score_review",
+        "date": "2026-12-03",
+        "note": "Independently reviewed revised rule semantics and evidence assertions. Preserved existing case IDs, order, options, request assertions and measured-defect controls. Existing input changes are confined to millisecond timestamp encodings for the same instant.",
         "case_ids": [
           "crawl-sitemap-non-canonical.http-link-canonical",
           "crawl-sitemap-non-canonical.no-crawl",
@@ -1854,7 +1854,7 @@
     },
     {
       "rule_id": "crawl-canonical-to-noindex",
-      "behavior": "Detect an indexed document delegating canonicalization to a noindexed target.",
+      "behavior": "Check a separately declared canonical destination for observed noindex evidence. A destination without captured HTML or explicit directive evidence remains unverified.",
       "evidence": "Resolved canonical destination and applicable restriction.",
       "page_types": "Pages within the declared sitemap, document or crawl scope",
       "prerequisites": "The fixture supplies the relevant parsed documents and explicitly stated collection state.",
@@ -1896,7 +1896,7 @@
         },
         "not-applicable": {
           "outcomes": [
-            "pass"
+            "not-measured"
           ]
         },
         "unavailable": {
@@ -1909,10 +1909,10 @@
         "fail"
       ],
       "review": {
-        "content_digest": "e536f00fd4b4e9dd453b3253149883962b1cdeda1a9b8110f51661273734c456",
-        "reviewer": "Independent crawl standards reviewer",
-        "date": "2026-11-26",
-        "note": "Checked Google canonicalization guidance and noindex directives. Reviewed requested source, observed destination, and missing or unavailable destination controls independently.",
+        "content_digest": "53281fce57db30f6d53cedc99d3738b03f503b2be6be3979403aab3cc343c519",
+        "reviewer": "score_review",
+        "date": "2026-12-03",
+        "note": "Independently reviewed revised rule semantics and evidence assertions. Preserved existing case IDs, order, options, request assertions and measured-defect controls. Existing input changes are confined to millisecond timestamp encodings for the same instant.",
         "case_ids": [
           "crawl-canonical-to-noindex.ambiguous-canonical-for-404",
           "crawl-canonical-to-noindex.blocked-destination",
@@ -1925,7 +1925,7 @@
     },
     {
       "rule_id": "crawl-canonical-to-disallowed",
-      "behavior": "Detect a canonical target Google cannot crawl because of robots restrictions.",
+      "behavior": "Check a separately declared canonical destination against an observed robots policy. Absent or self-referencing declarations have no separate destination.",
       "evidence": "Resolved canonical destination and applicable restriction.",
       "page_types": "Pages within the declared sitemap, document or crawl scope",
       "prerequisites": "The fixture supplies the relevant parsed documents and explicitly stated collection state.",
@@ -1967,7 +1967,7 @@
         },
         "not-applicable": {
           "outcomes": [
-            "pass"
+            "not-measured"
           ]
         },
         "unavailable": {
@@ -1980,10 +1980,10 @@
         "fail"
       ],
       "review": {
-        "content_digest": "64928765dd46ed9020ce38b821f71b6cfa62cf43e4d7110ccfe0dc8b88e8885c",
-        "reviewer": "Independent crawl standards reviewer",
-        "date": "2026-11-26",
-        "note": "Checked RFC 6596 canonical relation and RFC 9309 source and matching constraints. Verified same-origin applicable policy, unrelated-agent rules, and unavailable robots evidence.",
+        "content_digest": "595e717797c6382b552b958e8a19a69611c5541f364355eb2622a516e84a5fb9",
+        "reviewer": "score_review",
+        "date": "2026-12-03",
+        "note": "Independently reviewed revised rule semantics and evidence assertions. Preserved existing case IDs, order, options, request assertions and measured-defect controls. Existing input changes are confined to millisecond timestamp encodings for the same instant.",
         "case_ids": [
           "crawl-canonical-to-disallowed.blocked-destination",
           "crawl-canonical-to-disallowed.no-canonical",
@@ -2138,7 +2138,7 @@
     },
     {
       "rule_id": "crawl-hreflang-to-noindex",
-      "behavior": "Flag hreflang targets that ask Google to exclude them from indexing.",
+      "behavior": "Flag observed noindex restrictions on declared alternate targets. Preserve unchecked targets separately from verified absence of noindex.",
       "evidence": "Language code and destination, or count of inspected declarations.",
       "page_types": "Pages within the declared sitemap, document or crawl scope",
       "prerequisites": "The fixture supplies the relevant parsed documents and explicitly stated collection state.",
@@ -2180,7 +2180,7 @@
         },
         "not-applicable": {
           "outcomes": [
-            "pass"
+            "not-measured"
           ]
         },
         "unavailable": {
@@ -2193,10 +2193,10 @@
         "fail"
       ],
       "review": {
-        "content_digest": "0d403b2970ab38642d7717c13542d20a2ef180cb3defaadb09c725faa70127b7",
-        "reviewer": "Independent crawl standards reviewer",
-        "date": "2026-11-26",
-        "note": "Checked Google localized-alternates and robots guidance. Observed noindex destinations, healthy fetched destinations and unavailable evidence are distinguished.",
+        "content_digest": "6edb432476855be42ad010a0c21c6173512ec3dd7ed237d43706e13356bcefc0",
+        "reviewer": "score_review",
+        "date": "2026-12-03",
+        "note": "Independently reviewed revised rule semantics and evidence assertions. Preserved existing case IDs, order, options, request assertions and measured-defect controls. Existing input changes are confined to millisecond timestamp encodings for the same instant.",
         "case_ids": [
           "crawl-hreflang-to-noindex.adverse",
           "crawl-hreflang-to-noindex.erroring-peer",
@@ -2209,7 +2209,7 @@
     },
     {
       "rule_id": "crawl-hreflang-to-disallowed",
-      "behavior": "Flag hreflang targets that cannot be retrieved under robots directives.",
+      "behavior": "Flag alternate targets blocked under observed robots directives. Preserve unchecked targets separately from verified allow decisions.",
       "evidence": "Language code and destination, or count of inspected declarations.",
       "page_types": "Pages within the declared sitemap, document or crawl scope",
       "prerequisites": "The fixture supplies the relevant parsed documents and explicitly stated collection state.",
@@ -2251,7 +2251,7 @@
         },
         "not-applicable": {
           "outcomes": [
-            "pass"
+            "not-measured"
           ]
         },
         "unavailable": {
@@ -2264,10 +2264,10 @@
         "fail"
       ],
       "review": {
-        "content_digest": "cfda43f17c8224f7df37b4b39ea9a7d95b00bba2eb3ee38106218fcef356c079",
-        "reviewer": "Independent crawl standards reviewer",
-        "date": "2026-11-26",
-        "note": "Checked Google alternate localization and RFC 9309. Tests separate page-specific Googlebot denial, permission, and unavailable robots data.",
+        "content_digest": "eaa497270ac0b8593a3c23c856ea85b274643eb4c9a4ac51e491ab009928f6f3",
+        "reviewer": "score_review",
+        "date": "2026-12-03",
+        "note": "Independently reviewed revised rule semantics and evidence assertions. Preserved existing case IDs, order, options, request assertions and measured-defect controls. Existing input changes are confined to millisecond timestamp encodings for the same instant.",
         "case_ids": [
           "crawl-hreflang-to-disallowed.adverse",
           "crawl-hreflang-to-disallowed.no-annotations",
@@ -2279,7 +2279,7 @@
     },
     {
       "rule_id": "crawl-hreflang-reciprocity",
-      "behavior": "Verify a crawled hreflang target annotates the source page in return.",
+      "behavior": "Verify crawled alternate targets annotate the source page in return. Preserve unchecked targets separately from verified absent returns.",
       "evidence": "Language code and destination, or count of inspected declarations.",
       "page_types": "Pages within the declared sitemap, document or crawl scope",
       "prerequisites": "The fixture supplies the relevant parsed documents and explicitly stated collection state.",
@@ -2315,7 +2315,7 @@
         },
         "not-applicable": {
           "outcomes": [
-            "pass"
+            "not-measured"
           ]
         },
         "unavailable": {
@@ -2328,10 +2328,10 @@
         "warn"
       ],
       "review": {
-        "content_digest": "e017aa5996df4cfb0ae081b71ca54baa45565ddf37308688d4c3c5ecb0e9c9fd",
-        "reviewer": "Independent crawl standards reviewer",
-        "date": "2026-11-26",
-        "note": "Checked Google's requirement that alternates point to each other. The local reciprocal, missing return, and unavailable target cases are distinguishable from a malformed or absent candidate.",
+        "content_digest": "ada86c16ec641c425bfd2a68eeb1d769761fd4fb43cc6141eb24bcaf719b5d27",
+        "reviewer": "score_review",
+        "date": "2026-12-03",
+        "note": "Independently reviewed revised rule semantics and evidence assertions. Preserved existing case IDs, order, options, request assertions and measured-defect controls. Existing input changes are confined to millisecond timestamp encodings for the same instant.",
         "case_ids": [
           "crawl-hreflang-reciprocity.adverse",
           "crawl-hreflang-reciprocity.erroring-peer",
@@ -8389,11 +8389,12 @@
         }
       },
       "expected": {
-        "status": "pass",
+        "status": "not-measured",
         "evidence": {
           "/details/canonical": null
         },
-        "advisory": false
+        "advisory": false,
+        "reason": "not-applicable"
       },
       "options": {
         "max_pages": 5
@@ -8564,11 +8565,12 @@
         }
       },
       "expected": {
-        "status": "pass",
+        "status": "not-measured",
         "evidence": {
           "/details/canonical": null
         },
-        "advisory": false
+        "advisory": false,
+        "reason": "not-applicable"
       },
       "options": {
         "max_pages": 5
@@ -9143,12 +9145,13 @@
         }
       },
       "expected": {
-        "status": "pass",
+        "status": "not-measured",
         "evidence": {
           "/details/pageUrl": "{{url}}"
         },
         "advisory": false,
-        "message_contains": "No hreflang annotations"
+        "message_contains": "No HTML hreflang targets",
+        "reason": "not-applicable"
       },
       "options": {
         "max_pages": 5
@@ -9325,12 +9328,13 @@
         }
       },
       "expected": {
-        "status": "pass",
+        "status": "not-measured",
         "evidence": {
           "/details/pageUrl": "{{url}}"
         },
         "advisory": false,
-        "message_contains": "No hreflang annotations"
+        "message_contains": "No HTML hreflang targets",
+        "reason": "not-applicable"
       },
       "options": {
         "max_pages": 5
@@ -9507,12 +9511,13 @@
         }
       },
       "expected": {
-        "status": "pass",
+        "status": "not-measured",
         "evidence": {
           "/details/pageUrl": "{{url}}"
         },
         "advisory": false,
-        "message_contains": "No hreflang annotations"
+        "message_contains": "No HTML hreflang targets",
+        "reason": "not-applicable"
       },
       "options": {
         "max_pages": 5

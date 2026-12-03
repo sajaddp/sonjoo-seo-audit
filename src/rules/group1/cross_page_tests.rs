@@ -5,7 +5,7 @@ fn by_id<'a>(rows: &'a [Value], id: &str) -> &'a Value {
 }
 
 #[test]
-fn model_10_partial_hreflang_crawl_retains_uncertainty_and_verified_defects() {
+fn partial_hreflang_crawl_retains_uncertainty_and_verified_defects() {
     let url = "https://example.test/en";
     let mut page = Context::from_html(
         url,
@@ -14,7 +14,6 @@ fn model_10_partial_hreflang_crawl_retains_uncertainty_and_verified_defects() {
             "<link rel=alternate hreflang=de href='https://example.test/de'>"
         ),
     );
-    page.scoring_version = 10;
     page.site_pages = Arc::new(vec![json!({"url":"https://example.test/fr",
         "statusCode":200,"html":"<link rel=alternate hreflang=en href='https://example.test/en'>"})]);
     let mut rows = Vec::new();
@@ -34,6 +33,28 @@ fn model_10_partial_hreflang_crawl_retains_uncertainty_and_verified_defects() {
     assert_eq!(reciprocity["status"], "warn");
     assert_eq!(noindex["details"]["uncheckedTargets"], 1);
     assert_eq!(reciprocity["details"]["uncheckedTargets"], 1);
+}
+
+#[test]
+fn canonical_peer_needs_html_or_explicit_noindex_evidence() {
+    let mut page = Context::from_html(
+        "https://example.test/source",
+        "<link rel=canonical href='/target'>",
+    );
+    page.site_pages = Arc::new(vec![
+        json!({"url":"https://example.test/target","statusCode":200}),
+    ]);
+    let mut rows = Vec::new();
+    crawl_cross(&page, &CrawlLinks::default(), &mut rows);
+    assert_eq!(
+        by_id(&rows, "crawl-canonical-to-noindex")["reason"],
+        "could-not-verify"
+    );
+    Arc::get_mut(&mut page.site_pages).unwrap()[0]["headers"] =
+        json!({"x-robots-tag":"googlebot: noindex"});
+    rows.clear();
+    crawl_cross(&page, &CrawlLinks::default(), &mut rows);
+    assert_eq!(by_id(&rows, "crawl-canonical-to-noindex")["status"], "fail");
 }
 
 #[test]

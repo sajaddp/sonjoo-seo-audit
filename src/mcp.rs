@@ -322,11 +322,18 @@ fn summary(result: &Value, audit_id: &Value) -> Value {
 }
 
 fn record_unmeasured(unmeasured: &mut HashMap<String, String>, row: &Value) {
-    if row["status"] == "not-measured" || (row["advisory"] != true && row["weight"] == 0) {
+    let role = row["scoringRole"].as_str();
+    let missing = match role {
+        Some("not-applicable") => false,
+        Some("unmeasured" | "unknown-applicability") => true,
+        _ => reports::status(row) == "not-measured",
+    };
+    if missing {
         unmeasured.insert(
             string(row, "ruleId").to_owned(),
             row["reason"]
                 .as_str()
+                .or(role.filter(|role| *role == "unknown-applicability"))
                 .unwrap_or("could-not-verify")
                 .to_owned(),
         );
@@ -340,7 +347,11 @@ fn legacy_summary(
 ) -> Value {
     let scored = findings
         .iter()
-        .filter(|f| f["advisory"] != true && ["fail", "warn"].contains(&string(f, "status")))
+        .filter(|f| {
+            f["advisory"] != true
+                && f["scoringRole"].as_str().is_none_or(|role| role == "measured")
+                && ["fail", "warn"].contains(&string(f, "status"))
+        })
         .take(10)
         .map(|f| json!({"ruleId":f["ruleId"],"status":f["status"],"message":f["message"],"pages":f["pageCount"]}))
         .collect::<Vec<_>>();
@@ -348,7 +359,7 @@ fn legacy_summary(
     for reason in unmeasured.values().map(String::as_str) {
         counts[reason] = json!(counts[reason].as_u64().unwrap_or(0) + 1);
     }
-    let mut v = json!({"auditId":null,"url":result["url"],"score":result["overallScore"],"scoringVersion":reports::scoring_version(result),"pages":result["crawledPages"],"topFindings":scored,"notMeasuredCount":unmeasured.len(),"notMeasuredByReason":counts,"advisoryCount":findings.iter().filter(|f|f["advisory"]==true&&["fail","warn"].contains(&string(f,"status"))).count(),"note":UNTRUSTED});
+    let mut v = json!({"auditId":null,"url":result["url"],"score":reports::agent::verified_summary_score(result),"scoringVersion":reports::scoring_version(result),"pages":result["crawledPages"],"topFindings":scored,"notMeasuredCount":unmeasured.len(),"notMeasuredByReason":counts,"advisoryCount":findings.iter().filter(|f|f["advisory"]==true&&["fail","warn"].contains(&string(f,"status"))).count(),"note":UNTRUSTED});
     for key in ["completionState", "scoreCap"] {
         if let Some(x) = result.get(key) {
             v[key] = x.clone();
@@ -1063,6 +1074,9 @@ impl Service {
                             "message":f["message"],"pageCount":f["pageCount"],"pages":pages,
                             "priority":(f["priority"].as_f64().unwrap_or(0.)*100.).round()/100.
                         });
+                        if let Some(role) = f.get("scoringRole") {
+                            finding["scoringRole"] = role.clone();
+                        }
                         if let Some(details) = f.get("details").filter(|details| {
                             !details.is_null()
                                 && page_filter.is_none_or(|url| {
@@ -1181,6 +1195,43 @@ mod tests {
         let (pages, duration, warning) = audit_limits(&json!({"maxPages":1001}), &config);
         assert_eq!((pages, duration), (1000, 12));
         assert!(warning.is_some());
+    }
+
+    #[test]
+    fn fixed_agent_summaries_do_not_present_provisional_score_as_verified() {
+        let report = json!({
+            "url":"https://example.test/","overallScore":65,
+            "run":{"scoringVersion":engine::SCORING_VERSION},
+            "scoreReliability":{"state":"incomplete","lowerBound":53.,"upperBound":81.},
+            "scoringCategoryWeights":{"core":1},
+            "categoryResults":[{"categoryId":"core","results":[{
+                "ruleId":"core-title-present","status":"fail","weight":1,"scoringRole":"measured"
+            }, {
+                "ruleId":"core-canonical-present","status":"fail","weight":0,"scoringRole":"diagnostic"
+            }]}]
+        });
+        let legacy = summary(&report, &Value::Null);
+        assert!(legacy["score"].is_null());
+        assert_eq!(legacy["notMeasuredCount"], 0);
+        assert_eq!(legacy["topFindings"].as_array().unwrap().len(), 1);
+        assert_eq!(legacy["topFindings"][0]["ruleId"], "core-title-present");
+
+        let archive = serde_json::to_vec(&report).unwrap();
+        for version in [SummaryVersion::V1, SummaryVersion::V2] {
+            let summary =
+                reports::agent::read_summary_version(archive.as_slice(), version).unwrap();
+            assert!(summary["score"].is_null());
+            assert!(summary.get("scoreReliability").is_none());
+            assert_eq!(summary["schemaVersion"], version as u8);
+        }
+        assert_eq!(report["overallScore"], 65);
+        assert_eq!(report["scoreReliability"]["upperBound"], 81.);
+        let mut historical = report;
+        historical
+            .as_object_mut()
+            .unwrap()
+            .remove("scoreReliability");
+        assert_eq!(summary(&historical, &Value::Null)["score"], 65);
     }
 
     #[test]

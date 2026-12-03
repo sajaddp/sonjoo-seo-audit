@@ -618,10 +618,6 @@ fn analyze_contexts_with_rows(
     owns_fetcher: bool,
 ) -> Result<Value> {
     let warnings = crate::config::assert_runnable_config(config, None, &opts.categories)?;
-    let scoring_version = match config["_runtime"]["scoringVersion"].as_u64() {
-        Some(APPLICABILITY_SCORING_VERSION) => APPLICABILITY_SCORING_VERSION,
-        _ => SCORING_VERSION,
-    };
     let AuditInput {
         mut pages,
         attempted,
@@ -680,8 +676,7 @@ fn analyze_contexts_with_rows(
         .iter()
         .map(|rule| rule.id.to_owned())
         .collect::<HashSet<_>>();
-    let mut scientific = (scoring_version == APPLICABILITY_SCORING_VERSION)
-        .then(|| scoring::ScientificScore::new(&active_rules));
+    let mut scoring = scoring::AuditScore::new(&active_rules, opts);
     pages.configure(&config["rule_options"], |fetcher| {
         configure_fetcher(fetcher, opts, config, cancel.clone())
     })?;
@@ -778,8 +773,15 @@ fn analyze_contexts_with_rows(
     }
     let cats = category_definitions()
         .iter()
-        .filter(|cat| opts.categories.is_empty() || opts.categories.iter().any(|id| id == cat.id))
-        .filter(|cat| opts.crawl || active_rules.iter().any(|rule| rule.category == cat.id))
+        .filter(|cat| {
+            (opts.crawl
+                && (opts.categories.is_empty() || opts.categories.iter().any(|id| id == cat.id)))
+                || active_rules.iter().any(|rule| {
+                    rule.category == cat.id
+                        || scoring_policy::policy(rule.id)
+                            .is_some_and(|policy| policy.category == cat.id)
+                })
+        })
         .collect::<Vec<_>>();
     if let Some(disk) = disk.as_deref_mut() {
         for cat in &cats {
@@ -788,7 +790,6 @@ fn analyze_contexts_with_rows(
     }
     let cli_progress = config["_runtime"]["cliProgress"] == true;
     let mut by_category = HashMap::<&str, Vec<Value>>::new();
-    let mut scores = HashMap::<&str, CategoryScore>::new();
     let rules_override = &config["rules"]["override"];
     let mut rule_coverage = RuleCoverage::new(definitions.len(), Some(active_ids.len()));
     let mut custom = crate::custom::CustomRunner::new(&config["custom"])?;
@@ -804,20 +805,24 @@ fn analyze_contexts_with_rows(
             );
             // Only the current page needs the rule selection during evaluation.
             page.active_rule_ids = active_ids.take();
-            page.scoring_version = scoring_version;
-            let mut scientific_page = scientific.as_ref().map(|score| score.page(page, opts));
-            let rows = run_rules(
+            let mut rows = run_rules(
                 page,
                 opts,
                 &active_rules,
                 cli_progress,
                 &mut last_category_update,
                 &mut progress,
-                scientific_page.as_mut(),
             )?;
-            if let Some((score, observation)) = scientific.as_mut().zip(scientific_page) {
-                score.record(observation);
+            let rendered_block = rows.iter().any(|(rule, row)| {
+                rule.id == "js-noindex-mismatch"
+                    && row["details"]["rawHasNoindex"] == false
+                    && row["details"]["renderedHasNoindex"] == true
+            });
+            let page_applicable = scoring.page(page, opts, rendered_block);
+            for (rule, row) in &mut rows {
+                scoring.record(rule, row, page_applicable);
             }
+            scoring.end_page();
             if let Some(fields) = custom.run_page_with_extractions(page) {
                 extracted.insert(page.url.as_str().to_owned(), fields);
             }
@@ -836,7 +841,6 @@ fn analyze_contexts_with_rows(
                 }))
                 .collect::<Vec<_>>();
             for (rule, row) in rows {
-                scores.entry(rule.category).or_default().record(&row);
                 rule_coverage.record(&row);
                 if let Some(disk) = disk.as_deref_mut() {
                     disk.record(rule.category, row, rules_override, &opts.url)?;
@@ -847,15 +851,7 @@ fn analyze_contexts_with_rows(
             let values = cats
                 .iter()
                 .map(|cat| {
-                    let score = scores.get(cat.id).cloned().unwrap_or_default();
-                    let mut value = score.into_report(cat.id, None);
-                    if let Some(scientific) = &scientific {
-                        value["score"] = if cat.id == "core" {
-                            json!(scientific.score())
-                        } else {
-                            Value::Null
-                        };
-                    }
+                    let mut value = scoring.category_report(cat.id, None);
                     value["categoryName"] = json!(cat.name);
                     value["pages"] = json!(i + 1);
                     value
@@ -882,11 +878,8 @@ fn analyze_contexts_with_rows(
             {
                 let mut finding = rules::group1::redirect_loop_result(chain);
                 finding["details"]["pageUrl"] = json!(url);
-                finding["weight"] = json!(rule.weight);
-                if scientific.is_some() {
-                    scoring::advisory(&mut finding);
-                }
-                scores.entry(rule.category).or_default().record(&finding);
+                scoring.record(rule, &mut finding, true);
+                scoring.end_page();
                 rule_coverage.record(&finding);
                 if let Some(disk) = disk.as_deref_mut() {
                     disk.record(rule.category, finding, rules_override, &opts.url)?;
@@ -896,17 +889,31 @@ fn analyze_contexts_with_rows(
             }
         }
     }
+    let captured = (0..pages.len())
+        .map(|index| pages.url(index))
+        .collect::<HashSet<_>>();
+    if page_count != 0 && page_records.iter().any(|row| row["blocked"] == true) {
+        pages.with_context(0, |entry| {
+            let origin = entry.document_url();
+            let robots = entry
+                .robots_txt
+                .as_deref()
+                .map(|text| (origin.as_ref(), text));
+            scoring.finish(opts, &captured, &page_records, failures, robots);
+        })?;
+    } else {
+        scoring.finish(opts, &captured, &page_records, failures, None);
+    }
     let mut results = Vec::with_capacity(cats.len());
-    let (mut sum, mut weights) = (0., 0.);
     for cat in cats {
         let rows = by_category.remove(cat.id).unwrap_or_default();
-        let score = scores.remove(cat.id).unwrap_or_default();
-        if scientific.is_none() && cat.weight > 0 && score.has_scored_results() {
-            let weight = cat.weight as f64;
-            sum += weight * score.score() as f64;
-            weights += weight;
+        let value = scoring.category_report(cat.id, Some(rows));
+        if cli_progress && !opts.crawl && active_rules.iter().any(|rule| rule.category == cat.id) {
+            progress(
+                json!({"event":"category-complete", "categoryId":cat.id, "categoryName":cat.name, "result":value}),
+            );
         }
-        results.push(score.into_report(cat.id, Some(rows)));
+        results.push(value);
     }
     let covered = if opts.crawl && !page_records.is_empty() {
         page_records
@@ -918,17 +925,8 @@ fn analyze_contexts_with_rows(
             .map(|index| pages.url(index))
             .collect::<Vec<_>>()
     };
-    let overall_score = (weights > 0.).then(|| (sum / weights).round() as u64);
-    let mut result = json!({"schemaVersion":4,"url":opts.url,"overallScore":overall_score,"categoryResults":null,"timestamp":now(),"crawledPages":if opts.crawl&&!list_mode&&!page_records.is_empty(){page_records.len()}else{pages.len()},"run":opts.profile(),"coverage":{"pages":covered,"detail":"per-page"},"completionState":if failures>0{"completed-with-gaps"}else{"completed"}});
-    if overall_score.is_none() {
-        result["run"]["scoringRulesSelected"] =
-            json!(active_rules.iter().any(|rule| rule.contributes_to_score()));
-    }
-    result["categoryResults"] = Value::Array(results);
-    result["run"]["scoringVersion"] = json!(scoring_version);
-    if let Some(scientific) = scientific {
-        scientific.publish(&mut result, failures);
-    }
+    let mut result = json!({"schemaVersion":4,"url":opts.url,"categoryResults":results,"timestamp":now(),"crawledPages":if opts.crawl&&!list_mode&&!page_records.is_empty(){page_records.len()}else{pages.len()},"run":opts.profile(),"coverage":{"pages":covered,"detail":"per-page"},"completionState":if failures>0{"completed-with-gaps"}else{"completed"}});
+    scoring.publish(&mut result);
     for index in 0..pages.len() {
         let complete = pages.with_context(index, |page| {
             page.sitemap_inventory
@@ -1095,17 +1093,6 @@ fn analyze_contexts_with_rows(
     }
     if disk.is_none() {
         crate::config::apply_rule_overrides(&mut result, rules_override);
-    }
-    if let Some(index) = (0..pages.len()).find(|&index| {
-        scoring_version != APPLICABILITY_SCORING_VERSION
-            && (!opts.crawl
-                || pages.url(index)
-                    == crate::url_filter::UrlFilter::normalize_with_options(
-                        &opts.url,
-                        pages.filters(index),
-                    ))
-    }) {
-        pages.with_context(index, |page| apply_caps(&mut result, page, opts))?;
     }
     result["ruleCoverage"] = rule_coverage.finish();
     Ok(result)

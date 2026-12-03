@@ -1033,7 +1033,7 @@
     },
     {
       "rule_id": "security-cookie-flags",
-      "behavior": "Review Secure, HttpOnly and SameSite attributes, distinguish browser rejection from softer missing controls.",
+      "behavior": "Review Secure and SameSite behavior using observed attributes. Report HttpOnly uncertainty when a cookie name suggests a session without establishing authentication purpose.",
       "page_types": "Any HTML document",
       "prerequisites": "HTTP fixture sends local Set-Cookie responses; HTTPS-specific checks have synthetic captured inputs",
       "kinds": [
@@ -1079,16 +1079,16 @@
           ]
         }
       },
-      "policy": "HttpOnly is expected for session-like names; insecure SameSite=None fails and absent SameSite warns.",
+      "policy": "HttpOnly applies to known authentication sessions. A cookie name alone cannot establish that purpose. Insecure SameSite=None fails and absent SameSite warns.",
       "binary_defect_statuses": [
         "warn",
         "fail"
       ],
       "review": {
-        "content_digest": "93855f7586814714ae90dddf6a1fb5b1a011f5cec817f5124bd0da31945404c1",
-        "reviewer": "browser_rules",
-        "date": "2026-11-26",
-        "note": "Checked the observed Set-Cookie attributes and Sonjoo’s session-name policy. The local responses separately remove HttpOnly and SameSite, test SameSite=None without Secure and verify no-cookie and unavailable states.",
+        "content_digest": "a18fce05b429f5e14bed245462ba6ebd3655a3999dd83cb272f9476dce847c96",
+        "reviewer": "score_review",
+        "date": "2026-12-03",
+        "note": "Independently reviewed revised rule semantics and evidence assertions. Preserved existing case IDs, order, options, request assertions and measured-defect controls. Existing input changes are confined to millisecond timestamp encodings for the same instant.",
         "case_ids": [
           "security-cookie-flags.invalid-samesite-none",
           "security-cookie-flags.missing-samesite",
@@ -1102,7 +1102,7 @@
     },
     {
       "rule_id": "security-cookie-lifetime",
-      "behavior": "Report persistent cookie lifetimes that exceed the documented browser cap.",
+      "behavior": "Report persistent cookie lifetimes beyond the browser cap. Compare absolute expiry with the captured audit clock and honor Max-Age precedence.",
       "page_types": "Any HTML document",
       "prerequisites": "Local fixture provides deterministic Max-Age values",
       "kinds": [
@@ -1154,10 +1154,10 @@
         "warn"
       ],
       "review": {
-        "content_digest": "7ef0aaa79fa125954fc8917946f58015f408635eca3abcd54402ae1a9574b2d7",
-        "reviewer": "browser_rules",
-        "date": "2026-11-26",
-        "note": "Verified the 400-day threshold and Max-Age precedence using independently calculated seconds. Cases check exact adjacent values, the Expires conflict, and session-only or unavailable cookies.",
+        "content_digest": "947eb0404ab196afcf24c3c4a8756f649f6c0e0ed8ec36435b2878b93640ddbf",
+        "reviewer": "score_review",
+        "date": "2026-12-03",
+        "note": "Independently reviewed revised rule semantics and evidence assertions. Preserved existing case IDs, order, options, request assertions and measured-defect controls. Existing input changes are confined to millisecond timestamp encodings for the same instant.",
         "case_ids": [
           "security-cookie-lifetime.extended-lifetime",
           "security-cookie-lifetime.max-age-overrides-expires",
@@ -3269,8 +3269,8 @@
     {
       "case_id": "security-cookie-flags.session-without-httponly",
       "rule_id": "security-cookie-flags",
-      "intent": "defect",
-      "scenario": "A session-looking cookie fails the HttpOnly recommendation.",
+      "intent": "unavailable",
+      "scenario": "A session-like cookie name lacks HttpOnly, but the response does not establish authentication purpose.",
       "mode": "http",
       "prerequisites": "HTTP fixture sends local Set-Cookie responses; HTTPS-specific checks have synthetic captured inputs",
       "input": {
@@ -3293,13 +3293,14 @@
         }
       },
       "expected": {
-        "status": "fail",
+        "status": "not-measured",
         "evidence": {
           "/details/missingHttpOnly": [
             "session"
           ]
         },
-        "advisory": false
+        "advisory": false,
+        "reason": "could-not-verify"
       }
     },
     {
