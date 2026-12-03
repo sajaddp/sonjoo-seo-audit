@@ -1,6 +1,6 @@
 # Sonjoo v1.3.0 production benchmark
 
-**In progress.** The published-executable results below are verified. The remaining matrix is pending. The execution controller stopped the previous session during export round 2. The 24 completed export receipts were recovered and the unfinished HTML attempt was retained separately. The resumed matrix verified the remaining export trials.
+The published executable completed a 10,000-page healthy audit in 260.1 s at the median, including SQLite persistence and compressed export. The 10,000-page collection command took 5.90 s with zero pacing delays. The fully rendered 1,000-page audit took 331.7 s at the median and reached about 1.47 GiB of sampled tree RSS. The dedicated 8 GiB evaluation was blocked. The report records separate correctness findings for link-depth scheduling and saved MCP severity presentation.
 
 ## Release and fixtures
 
@@ -46,14 +46,16 @@ The harness used a private PID and loopback network namespace for measured trial
 
 | Records, fixture and policy | Valid / attempted | Status | Wall (s) | CPU (s) | Eligible HTML pages/s | Peak sampled RSS (MiB) | Peak allocated workspace (MiB) |
 | --- | ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| 100, healthy, polite | 5 / 5 | passed | 19.853 (19.847–19.859, 0.004) | 0.224 (0.206–0.246, 0.017) | 5.04 (5.04–5.04, 0.00) | 22.55 (21.09–22.98, 0.43) | 2.40 (2.40–2.40, 0.00) |
 | 100, healthy, local throughput | 5 / 5 | passed | 0.102 (0.081–0.102, 0.000) | 0.062 (0.060–0.069, 0.002) | 984.19 (983.13–1229.79, 1.06) | 21.69 (21.24–22.05, 0.21) | 0.71 (0.71–0.71, 0.00) |
+| 100, mixed, polite | 5 / 5 | passed | 20.251 (20.242–20.263, 0.009) | 0.221 (0.205–0.246, 0.010) | 4.74 (4.74–4.74, 0.00) | 22.64 (21.50–23.41, 0.21) | 2.40 (2.40–2.40, 0.00) |
 | 100, mixed, local throughput | 5 / 5 | passed | 1.088 (1.069–1.210, 0.000) | 0.091 (0.074–0.111, 0.013) | 88.21 (79.33–89.84, 0.03) | 22.09 (21.52–22.32, 0.24) | 2.41 (2.41–2.43, 0.00) |
 | 1,000, healthy, local throughput | 5 / 5 | passed | 0.625 (0.589–0.650, 0.020) | 0.521 (0.509–0.584, 0.013) | 1600.87 (1538.82–1699.11, 52.30) | 26.20 (25.79–26.94, 0.36) | 7.21 (6.84–7.23, 0.01) |
 | 1,000, mixed, local throughput | 5 / 5 | passed | 1.390 (1.357–1.432, 0.028) | 0.552 (0.542–0.564, 0.006) | 716.75 (695.31–734.06, 14.60) | 26.91 (25.91–27.15, 0.24) | 7.80 (7.79–7.82, 0.01) |
 | 10,000, healthy, local throughput | 3 / 3 | passed | 5.902 (5.778–5.902, 0.000) | 5.392 (5.364–5.468, 0.028) | 1694.32 (1694.20–1730.62, 0.12) | 52.25 (52.16–52.58, 0.09) | 68.34 (68.34–68.34, 0.00) |
 | 10,000, mixed, local throughput | 3 / 3 | passed | 6.519 (6.466–6.713, 0.053) | 5.450 (5.359–5.589, 0.091) | 1533.34 (1489.05–1546.01, 12.66) | 52.21 (52.04–52.59, 0.17) | 71.29 (71.28–71.29, 0.00) |
 
-The fixture oracle verified the scheduled and terminal inventory, page status, captured anchor targets, canonicals and journal integrity. For a healthy case, all scheduled pages produced eligible HTML. For a mixed case, one scheduled URL timed out, two returned terminal HTTP errors and one was a redirect alias. A mixed (N)-record case ended with (N) terminal crawl records, (N-1) returned responses and (N-4) eligible HTML pages. The requests also include the configured transient retries and auxiliary probes. Throughput divides eligible pages by whole-command wall time. The short 100-page healthy local-throughput cohort ended before PSS sampling captured its peak. Raw data retains the sampled coverage and exact calibration outcomes.
+The fixture oracle verified the scheduled and terminal inventory, page status, captured anchor targets, canonicals and journal integrity. For a healthy case, all scheduled pages produced eligible HTML. For a mixed case, one scheduled URL timed out, two returned terminal HTTP errors and one was a redirect alias. A mixed (N)-record case ended with (N) terminal crawl records, (N-1) returned responses and (N-4) eligible HTML pages. The requests also include the configured transient retries and auxiliary probes. Throughput divides eligible pages by whole-command wall time. The healthy 100-page local-throughput cohort ended before the detailed sampler captured a representative PSS or transient workspace peak. The mixed 100- and 1,000-page calibration waits for the deliberate 1.25 s late response. The application uses a one-second timeout, so their request-rate ratios cannot establish fixture headroom. The healthy 10,000-page case sustained about 1,695 requests/s against 2,763 requests/s in calibration. The mixed 10,000-page case sustained about 1,535 requests/s against 1,924 requests/s in calibration. The raw series preserve each observed input, outcome and sample.
 
 ### Complete 100- and 1,000-page CLI audits
 
@@ -115,7 +117,7 @@ At the stop, the journal held 2,367,488 logical bytes and its WAL held 4,177,712
 
 ### Dashboard and HTTP API
 
-Each row has five of five verified measured samples and a warm-up. The app ran with the healthy fixture, all rules, standard robots handling, zero pacing delays, no crawl rendering and no external links. Concurrency and per-host concurrency were 3/3 at 100 pages and 10/5 at 1,000. The client verified the exact inventory through the paginated API, as well as model 10, rule coverage and seeded title evidence. Chromium verified the inventory total, representative first- and second-page rows, filtering, the overview, Fix Queue, page evidence and Site Architecture. A retained run had no history entry before the separate save request.
+Each row has five of five verified measured samples and a warm-up. The app ran with the healthy fixture, all rules, standard robots handling, zero pacing delays, no crawl rendering and no external links. Concurrency and per-host concurrency were 3/3 at 100 pages and 10/5 at 1,000. The client verified the exact inventory through the paginated API, as well as model 10, rule coverage and seeded title evidence. Chromium verified the inventory total, first- and second-page presentation, filtering, the overview, Fix Queue, page evidence and Site Architecture. A retained run had no history entry before the separate save request.
 
 Each cell gives the median, then the observed range and MAD in parentheses.
 
@@ -199,12 +201,13 @@ The non-rendered audit used concurrency 10, per-host concurrency 5, zero pacing 
 
 Each audit verified all 1,000 expected URLs and 398,000 rule rows, matching ordered digests within the saved SQLite and compressed export pair. Each passed SQLite `quick_check`, made 7,014 fixture requests and showed zero swap or surviving descendants. Median final allocated workspace was 180.35 MiB, the native database was 171.67 MiB, peak logical WAL was 172.61 MiB and the compressed export was 8.67 MiB. The fixture calibration sustained 2,700 requests/s. The complete audit made about 195 requests/s.
 
-## Pending workloads
+## Limitations and independent review
 
-| Workload | Recovered state |
-| --- | --- |
-| Published collection | All local-throughput cohorts verified. Two 100-page polite cohorts are running. |
-| Dedicated 8 GiB evaluation | Blocked by unavailable cgroup delegation. |
+The timed matrix contains 150 valid observations, including the single focused recovery trial. The execution controller interrupted one earlier HTML export attempt. Its partial trace remains separate from the valid timing samples. Ordinary cohorts have five measured repetitions and expensive cohorts have three. The JavaScript discovery control and Links reproduction are separate correctness diagnostics.
+
+The independent reviewer recalculated resource statistics from individual receipts and checked the exact executable, fixture inventories, request counts, exported evidence, cleanup and sampling boundaries. JSON agreement is scoped to the paired storage and export within each audit. The matched CLI, Dashboard and MCP comparisons cover shared fields and seeded evidence. The two verified release behaviors above remain observable in the published binary.
+
+An enforced 8 GiB workload test was unavailable. The observed memory measures apply to the shared 16 GiB environment and reported workloads. Sampling can miss transient peaks. These loopback tests establish behavior at the supported limits under the stated fixture and pacing policies. Live network performance and broader sites can differ.
 
 ## Preserved source-build measurements
 
@@ -247,4 +250,6 @@ sonjoo audit "$ORIGIN/" --crawl --save --format json.gz \
   --output "$SONJOO_HOME/audit.json.gz" --config "$SONJOO_HOME/fixture.toml" --fail-under 0
 ```
 
-Use a new fixture and application directory for each trial. The measurement harness and per-trial receipts are retained in the benchmark workspace, including the first warm-up and the isolated timed series. The evidence includes checksums, commands, requests, native/export digest comparison and raw samples. Public artifact retention has yet to be established.
+Use a new fixture and application directory for each trial. The private benchmark handoff includes `sonjoo-v1.3.0-deep-evidence.tar.gz` with SHA-256 `2f4fbb6205c853445b0f77794ed81cf81a5e35adb228be1e79422336a04bc9e1`. It contains the exact harness, `REPRODUCE.md`, raw per-trial receipts, process samples, request counts, native/export digest comparisons, independent checks and the interrupted attempt. Verify each archived member with `sha256sum --strict --check SHA256SUMS` after extraction. Large generated databases and reports are represented by their verified digests and integrity receipts.
+
+The bundle is available through the benchmark workspace handoff. Retrieval requires access to that workspace. Public download and long-term retention were unavailable.
