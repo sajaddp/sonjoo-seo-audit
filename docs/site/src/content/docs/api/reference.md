@@ -73,7 +73,7 @@ The saved-audit list defaults to `limit=50` and `offset=0`. The audit list, craw
 
 ## Professional downloads
 
-- Use `GET /api/audits/:id/export?format=xlsx` or `format=pdf` for the whole report. For a retained report use `/api/runs/:runId/export` with the same query. The existing `html`, `markdown`, `json` and `llm` exports remain available.
+- Use `GET /api/audits/:id/export?format=xlsx` or `format=pdf` for the whole report. For a retained report use `/api/runs/:runId/export` with the same query. The same routes also support `html`, `markdown`, `json`, `json.gz` and `llm`. The `json.gz` response is gzip-compressed JSON.
 - Add `&ruleId=core-title-present` to an XLSX or PDF export to download an individual issue. Use the same parameter with an advisory rule ID to download its recorded observations, including measured and unmeasured rows. Scored issue exports list affected URLs and suggested fixes. Older reports may retain only samples, which the export labels.
 - Use `GET /api/audits/:id/crawl?export=inventory&format=xlsx&statusClass=2xx`, or the retained crawl route, to export the current selection. The same filters, search and sort apply to all matching rows regardless of pagination. Use `format=pdf` for a printable inventory with the primary page columns.
 - Send `POST` to the report export route with `format=pdf` and an `application/json` body for optional report branding. `agency` and `client` are plain text names of up to 100 characters. `logo` is a base64-encoded static PNG of up to 256 KiB and 2048 × 2048 pixels. The body applies to this download only.

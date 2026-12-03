@@ -112,7 +112,7 @@ Check `scoringVersion` before comparing scores. `eeat` and `geo` provide advisor
 
 ### Read the rule and its evidence
 
-Use `summary.auditId` as `id` for `get_findings`. Replace the placeholder with the ID from your run.
+Use the saved audit ID as `id` for `get_findings`. In the standard run response it is `summary.auditId`. In a compact run response it is `auditId` at the top level.
 
 ```json
 {"id": "<auditId>", "ruleId": "core-title-present", "limit": 10}
@@ -180,6 +180,6 @@ For browser rendering, use the [local CLI with Chromium](../../start/install/#en
 | `run-not-found` | Check the run ID and whether the server restarted. Use `list_audits` to recover the ID of a saved audit. |
 | `run-not-completed` | Check `audit_status` and wait for a completed result before reading findings. |
 | `run-result-expired` | Read an unsaved report before starting the next audit. Run the audit again if you need fresh evidence. |
-| `audit-not-found` | Pass the saved `auditId` from `summary.auditId` or `list_audits`. |
+| `audit-not-found` | Pass the saved audit ID from the completed run response or `list_audits`. |
 
 See the [MCP tool definitions](https://github.com/sajaddp/sonjoo-seo-audit/blob/main/assets/mcp/tools.json) for tool arguments and structured result schemas.

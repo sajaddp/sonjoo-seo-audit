@@ -16,15 +16,10 @@ SEO workflows and equally usable human and agent interfaces. Address
 substantiated gaps from independent reviews rather than optimizing for
 ratings, feature counts or superficial parity.
 
-This roadmap and its linked extraction reference describe future product
-work, not historical development artifacts. Retain them during repository
-cleanup; keep planned capabilities distinct from shipped features.
-
-Complete current branch work and final release verification before starting
-new features. Scientific validity, correct findings and reliable operation
-within supported limits take precedence over feature count or aspirational
-performance targets. Reuse the shared Rust pipeline, SQLite, existing profiles
-and report interfaces. No new legacy or parallel execution paths.
+See the [current feature guide](https://sajaddehshiri.ir/sonjoo-seo-audit/features/) for
+supported capabilities. Scientific validity, correct findings and reliable
+operation within supported limits guide future work. Reuse the shared Rust
+pipeline, SQLite, existing profiles and report interfaces.
 
 ## P1 — Core local audit capabilities (in order)
 
@@ -208,8 +203,8 @@ normal Sonjoo use or transmit audit data without explicit consent.
   duplicate export formats and paid backlink-provider integrations.
 - Defer external AI answer evaluation and citation tracking to a separately
   scoped product; they are not technical SEO audit or scoring requirements.
-  Additional performance providers are not a priority while local lab
-  measurements and CrUX cover the required evidence.
+  Prioritize current Chromium lab measurements and the proposed CrUX
+  integration for performance evidence.
 
 ## Release and distribution verification — not a feature backlog
 
@@ -221,6 +216,4 @@ normal Sonjoo use or transmit audit data without explicit consent.
 - [ ] Verify that the Sonjoo audit skill runs an audit in a live
   **Google Antigravity** workspace with an eligible account.
 
-Keep feature-level tests focused on affected code; comprehensive platform,
-release-package and final performance verification belongs to the designated
-final release-readiness task. Do not repeat completed checks unnecessarily.
+[Release verification instructions](RELEASING.md)

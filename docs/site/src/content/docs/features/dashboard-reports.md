@@ -63,7 +63,7 @@ The explorer reads stored evidence from the audit. A recorded zero means the obs
 
 ## Validate a fix
 
-After making a correction, open **Validate fix** in the original report’s **Fix queue**. In the URL explorer, use **Re-audit this URL** or open the validation control for one issue. Save a temporary report first to keep its original evidence. Review the proposed scope, then choose **Start validation**.
+After making a correction, open **Validate fix** in the original report’s **Fix queue** for a scored issue, or in **Findings** for a diagnostic warning or failure. In the URL explorer, use **Re-audit this URL** or open the validation control for one issue. Save a temporary report first to keep its original evidence. Review the proposed scope, then choose **Start validation**.
 
 Sonjoo rechecks the affected URLs for rules that can run independently. Rules that compare pages or rely on the internal link graph repeat the original linked crawl within its configured limits. A rule that needs wider evidence stays inconclusive when the original scope or the recheck cannot provide that evidence.
 

@@ -10,7 +10,7 @@ Run `sonjoo --help` to list commands and `sonjoo <command> --help` to check the 
 `sonjoo audit [options] <url>` fetches the starting page and evaluates audit rules. Use an absolute `http://` or `https://` URL without embedded credentials.
 
 ~~~sh
-sonjoo audit https://example.com/ --categories core --no-save --format json
+sonjoo audit https://example.com/ --categories core --no-save --fail-under 0 --format json
 ~~~
 
 | Option | Behavior |
@@ -24,6 +24,7 @@ sonjoo audit https://example.com/ --categories core --no-save --format json
 | `--mobile`, `--simulate-interaction` | Enable rendering. The mobile profile and interaction simulation apply to single-page audits. |
 | `--question TEXT` | Look for an answer passage on the entry page with local text matching. The CLI trims leading and trailing whitespace and requires 1–500 characters. |
 | `--format FORMAT`, `--json`, `--output FILE` | Select and write an [export](../exports/). |
+| `--summary` | Print a compact JSON summary and write the full report to a new `--output` file. Supports JSON or gzip JSON and cannot be combined with `--verbose`. |
 | `--no-save`, `--save` | Override the effective `[output].save` setting. The default saves completed audits, including reports that fail a gate. `--no-save` takes precedence if you pass both flags. |
 | `--config FILE` | Load a specific [TOML configuration](../configuration/). |
 | `--fail-under N`, `--min-coverage N` | Set [CI thresholds](../../guides/ci-gates/) between 0 and 100. The coverage flag requires `--crawl`. |
@@ -35,7 +36,7 @@ sonjoo audit https://example.com/ --categories core --no-save --format json
 
 - `sonjoo crawl <url> [--max-pages N] [--discover-sitemaps] [--render] [--output DIRECTORY]` fetches and stores snapshots for up to 10,000 pages. `--output` selects a directory, and the command prints a crawl ID.
 - `sonjoo crawl --resume <crawl-id> [--max-pages N] [--output DIRECTORY]` continues fetching with the saved settings. The optional page limit can stay the same or increase.
-- `sonjoo analyze <crawl-id>` or `sonjoo analyze --latest` evaluates saved snapshots from the working directory. Use `--json` for machine output, `--save` or `--no-save` to override history, `--categories` and `--config` to select checks, or `--fail-under` and `--staging` to configure the score gate and staging caps. See [snapshot limitations](../../guides/audit-and-crawl/#rerun-rules-on-the-latest-snapshot).
+- `sonjoo analyze <crawl-id>` or `sonjoo analyze --latest` evaluates saved snapshots from the working directory. Use `--json` for machine output, `--save` or `--no-save` to override history, `--categories` and `--config` to select checks, and `--fail-under` to set the score gate. Use `--staging` to treat pages blocked by recorded robots or `noindex` directives as outside public search eligibility. See [snapshot limitations](../../guides/audit-and-crawl/#rerun-rules-on-the-latest-snapshot).
 
 Follow [Resume a crawl](../../guides/audit-and-crawl/#resume-a-crawl) for a complete example with a custom output directory.
 
