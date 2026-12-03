@@ -44,11 +44,28 @@ pipeline, SQLite, existing profiles and report interfaces.
   coincident symptoms with causation or sum overlapping estimated gains.
   Integrate these groups into the repair queue, developer briefs and
   agent-readable results without introducing a second scoring system.
+- [ ] **Unified crawl and audit page limits.** Align all supported linked
+  crawl and audit entry points with the existing engine ceiling of 10,000
+  pages: CLI crawl and audit flags, TOML configuration, Dashboard, HTTP API,
+  MCP, and Rust library. Apply the same page-budget policy to saved profiles,
+  scheduled runs, and replayed settings. Keep the default at 10 pages and
+  derive shared limits and defaults from one authoritative contract; avoid
+  duplicated hard-coded ceilings in validation, tool schemas and the UI.
+  Accept explicitly requested budgets through 10,000 without silently
+  reducing them to 1,000. Validate out-of-range values consistently and
+  disclose effective limits and stop reasons. Keep independently justified
+  URL-list ingestion, request-size, network, concurrency, timeout and
+  resource protections distinct from the crawl page budget. Reuse the
+  existing bounded-memory pipeline; verify complete representative
+  10,000-page audits through the newly enabled interfaces, boundary cases,
+  saved and retained results, progress, cancellation and exports. Update
+  all affected documentation and examples. Do not raise the engine ceiling
+  or change the default crawl behavior.
 - [ ] **Crawl depth and orphan-page accuracy.** Add an optional maximum
   link-following depth across the Dashboard, CLI, HTTP API, MCP, Rust library,
   saved profiles and schedules. Define the entry depth as zero; distinguish
-  link distance from URL path depth and sitemap/import discovery. Preserve
-  existing page limits and default behavior. Extend the existing orphan
+  link distance from URL path depth and sitemap/import discovery. Honor the
+  shared crawl page-budget contract and preserve default behavior. Extend the existing orphan
   candidate detection using sitemaps, supplied URL inventories and observed
   links; distinguish zero known internal inlinks from an unreachable linked
   group, deliberately excluded pages and incomplete evidence. Never claim
@@ -147,6 +164,28 @@ pipeline, SQLite, existing profiles and report interfaces.
   evidence. Reuse the local scheduler; no external service is required.
   Prioritize repair work using verified impact and affected pages without
   conflating technical health with popularity or traffic.
+
+## P2 — Distribution and platform support
+
+- [ ] **Windows ARM64 release packages.** Add a native Windows ARM64 build
+  for `aarch64-pc-windows-msvc` and an ARM64 MSI containing the Dashboard,
+  CLI and MCP server. Reuse the existing release, packaging, version and
+  checksum infrastructure; preserve the Windows x64 packages. Verify the
+  actual binary and installer architecture, install, launch, local audit,
+  CLI/MCP operation, upgrade and removal on native Windows ARM64. Validate
+  supported Chromium discovery and rendering when available. Clearly
+  document platform prerequisites, unsupported capabilities and signing
+  status. Do not treat successful cross-compilation or x64 emulation as
+  native runtime verification.
+- [ ] **Linux ARM64 release packages.** Add a native
+  `aarch64-unknown-linux-gnu` portable TAR.GZ and ARM64 DEB for supported
+  Ubuntu/Debian environments. Reuse existing packaging and release checks,
+  preserve x64 support, and verify package architecture, runtime
+  compatibility, installation, launch, local audit, CLI/MCP operation,
+  upgrade and removal on native ARM64. Check Chromium support where
+  available, retain dependency notices and SHA256SUMS verification, and
+  document the exact verified distribution versions. Publish artifacts only
+  after the applicable native verification and existing release gates pass.
 
 ## P3 — Optional first-party evidence integrations (in order)
 
