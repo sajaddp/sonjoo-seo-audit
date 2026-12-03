@@ -27,6 +27,10 @@ The storage follow-up measures journal recovery, gzip exports, and embedded data
 The out-of-core follow-up measures streamed captures, bounded audit processing, and Chromium recovery.
 [Out-of-core crawl and audit benchmarks](benchmark-results/out-of-core-follow-up.md)
 
+The graph and reporting follow-up measures link scoring, cross-page analysis,
+stored comparisons, and saved HTML downloads.
+[Graph, cross-page analysis, and report benchmarks](benchmark-results/graph-report-follow-up.md)
+
 ## Release 1.2.1 reference measurements
 
 The 2026-11-28 benchmark measured commit
