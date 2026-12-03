@@ -2,12 +2,27 @@
 //! These cases exercise source repair, accessibility, responsive CSS, languages and JS shells.
 use serde_json::Value;
 use sonjoo::{context::Context, rules::group4};
+use std::collections::HashMap;
 #[test]
 fn native_static_rules_match_pinned_reference_fixtures() {
     let fixtures: Value =
         serde_json::from_str(include_str!("fixtures/group4-reference.json")).unwrap();
+    let active: Value =
+        serde_json::from_str(include_str!("fixtures/group4-model10-expectations.json")).unwrap();
+    assert_eq!(fixtures["upstream"], active["upstream"]);
+    let mut model_10 = HashMap::new();
+    for group in active["groups"].as_array().unwrap() {
+        for case in group["cases"].as_array().unwrap() {
+            let name = case.as_str().unwrap();
+            for expected in group["expected"].as_array().unwrap() {
+                let id = expected["ruleId"].as_str().unwrap();
+                assert!(model_10.insert((name, id), expected).is_none());
+            }
+        }
+    }
     let mut differences = Vec::new();
     for case in fixtures["cases"].as_array().unwrap() {
+        let name = case["name"].as_str().unwrap();
         let mut c = Context::from_html(
             case["url"].as_str().unwrap(),
             case["html"].as_str().unwrap(),
@@ -20,20 +35,25 @@ fn native_static_rules_match_pinned_reference_fixtures() {
         c.probes = overrides.get("probes").cloned();
         let actual = group4::run(&c);
         assert_eq!(actual.len(), 101, "registered rule count");
-        for expected in case["expected"].as_array().unwrap() {
-            let id = expected["ruleId"].as_str().unwrap();
+        for captured in case["expected"].as_array().unwrap() {
+            let id = captured["ruleId"].as_str().unwrap();
+            let expected = model_10.remove(&(name, id)).unwrap_or(captured);
             let found = actual.iter().find(|r| r["ruleId"] == id).expect(id);
             if expected != found {
                 differences.push(format!(
-                    "{} {id}\nexpected: {expected}\n  actual: {found}",
-                    case["name"].as_str().unwrap()
+                    "{name} {id}\nexpected: {expected}\n  actual: {found}"
                 ));
             }
         }
     }
     assert!(
+        model_10.is_empty(),
+        "Active expectations refer to uncaptured cases or rules: {:?}",
+        model_10.keys()
+    );
+    assert!(
         differences.is_empty(),
-        "{} upstream differences:\n{}",
+        "{} reference differences:\n{}",
         differences.len(),
         differences.join("\n\n")
     );

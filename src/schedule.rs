@@ -842,10 +842,17 @@ mod tests {
     }
 
     fn report(status: &str, score: i64) -> Value {
+        // These synthetic archives predate the score-reliability fields.
+        let mut run = AuditOptions {
+            crawl: true,
+            ..AuditOptions::default()
+        }
+        .profile();
+        run["scoringVersion"] = json!(9);
         json!({
             "url":"https://example.com/",
             "crawledPages":2, "overallScore":score, "completionState":"completed",
-            "run":AuditOptions { crawl:true, ..AuditOptions::default() }.profile(),
+            "run":run,
             "categoryResults":[{
                 "categoryId":"core", "score":score,
                 "results":[
@@ -1026,6 +1033,9 @@ mod tests {
         )
         .unwrap();
         baseline_report["run"] = audit.header["run"].clone();
+        baseline_report["scoringCategoryWeights"] = audit.header["scoringCategoryWeights"].clone();
+        baseline_report["scoreReliability"] =
+            json!({"state":"measured","measuredPages":2,"notApplicablePages":0});
         let baseline = store
             .save_with(&baseline_report, "dashboard", None, Some(&config))
             .unwrap();

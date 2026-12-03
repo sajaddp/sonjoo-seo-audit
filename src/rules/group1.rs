@@ -5013,8 +5013,17 @@ mod tests {
             core(&c, &mut actual);
             url_rules(&c, &mut actual);
             redirects(&c, &mut actual);
-            for expected in case["expected"].as_array().unwrap() {
-                let id = expected["ruleId"].as_str().unwrap();
+            let captured = case["expected"].as_array().unwrap();
+            let model_10 = &case["model10Expected"];
+            if let Some(overrides) = model_10.as_object() {
+                for (id, expected) in overrides {
+                    assert_eq!(expected["ruleId"], id.as_str());
+                    assert!(captured.iter().any(|row| row["ruleId"] == id.as_str()));
+                }
+            }
+            for reference in captured {
+                let id = reference["ruleId"].as_str().unwrap();
+                let expected = model_10.get(id).unwrap_or(reference);
                 let found = actual.iter().find(|r| r["ruleId"] == id).expect(id);
                 if expected != found {
                     differences.push(format!(

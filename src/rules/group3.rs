@@ -3858,7 +3858,14 @@ mod tests {
         c.cookies = Some(vec![]);
         assert_eq!(security_cookies(&c)[0]["status"], "pass");
         c.cookies = Some(vec![json!({"name":"sid","secure":false,"httpOnly":false})]);
-        assert_eq!(security_cookies(&c)[0]["status"], "fail");
+        let flags = result(&security_cookies(&c), "security-cookie-flags");
+        assert_eq!(flags["status"], "warn");
+        assert_eq!(flags["details"]["missingSameSite"], json!(["sid"]));
+        assert_eq!(flags["details"]["missingHttpOnly"], json!(["sid"]));
+        assert_eq!(
+            flags["details"]["sessionCookieIdentification"],
+            "name-heuristic"
+        );
         c.cookies = Some(vec![
             json!({"name":"analytics","secure":false,"httpOnly":false,"sameSite":"Lax","maxAge":401*86400}),
         ]);
@@ -4132,8 +4139,17 @@ fn group3_reference_oracle_parity() {
         c.coverage = spec.get("coverage").cloned();
         c.cwv = spec.get("cwv").cloned();
         let rows = run(&c);
-        for expected in case["results"].as_array().unwrap() {
-            let id = expected["ruleId"].as_str().unwrap();
+        let captured = case["results"].as_array().unwrap();
+        let model_10 = &case["model10Expected"];
+        if let Some(overrides) = model_10.as_object() {
+            for (id, expected) in overrides {
+                assert_eq!(expected["ruleId"], id.as_str());
+                assert!(captured.iter().any(|row| row["ruleId"] == id.as_str()));
+            }
+        }
+        for reference in captured {
+            let id = reference["ruleId"].as_str().unwrap();
+            let expected = model_10.get(id).unwrap_or(reference);
             let actual = rows.iter().find(|v| v["ruleId"] == id).unwrap();
             if actual != expected {
                 mismatches.push(format!(

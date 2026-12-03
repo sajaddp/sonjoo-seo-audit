@@ -1664,7 +1664,7 @@ fn compare_details(a: &Value, b: &Value, current: Value, previous: Value) -> Val
         };
         deltas.push(json!({"categoryId":c["categoryId"],"categoryName":name,"previousScore":before,"currentScore":after,"delta":delta}));
     }
-    sort_category_deltas(&mut deltas);
+    sort_category_deltas(&mut deltas, &a["result"]);
     let delta = if !scores_comparable {
         None
     } else {
@@ -1759,7 +1759,7 @@ fn add_dashboard_comparison_with_scope(
             "previousState": previous_state, "currentState": current_state,
         }));
     }
-    sort_category_deltas(&mut deltas);
+    sort_category_deltas(&mut deltas, &current["result"]);
     comparison["categoryDeltas"] = json!(deltas);
     comparison["measurementDifferences"] = json!(settings);
     let scores_comparable = if current_run["scoringVersion"] == engine::SCORING_VERSION {
@@ -1849,24 +1849,27 @@ fn category_measurement(
     )
 }
 
-fn sort_category_deltas(deltas: &mut [Value]) {
+fn sort_category_deltas(deltas: &mut [Value], report: &Value) {
+    let active_model = crate::reports::scoring_version(report) == Some(engine::SCORING_VERSION);
     let weights = engine::categories()
         .into_iter()
         .map(|c| {
-            (
-                c["id"].as_str().unwrap().to_owned(),
-                c["weight"].as_i64().unwrap_or(0),
-            )
+            let id = c["id"].as_str().unwrap();
+            let weight = if active_model {
+                c["weight"].as_f64().unwrap_or(0.)
+            } else {
+                crate::reports::report_category_weight(report, id)
+            };
+            (id.to_owned(), weight)
         })
         .collect::<HashMap<_, _>>();
-    deltas.sort_by_key(|c| {
-        std::cmp::Reverse(
-            weights
-                .get(c["categoryId"].as_str().unwrap_or(""))
-                .copied()
-                .unwrap_or(0),
-        )
-    });
+    let weight = |category: &Value| {
+        weights
+            .get(category["categoryId"].as_str().unwrap_or(""))
+            .copied()
+            .unwrap_or(0.)
+    };
+    deltas.sort_by(|a, b| weight(b).total_cmp(&weight(a)));
 }
 
 const AUDIT_SCHEMA: &str = r###"
@@ -2405,7 +2408,7 @@ fn insert_audit_rows(
             let delta = if same_model && scores_comparable { category["score"].as_i64().zip(old).map(|(after, before)| after - before) } else { None };
             deltas.push(json!({"categoryId":cid,"categoryName":defs.iter().find(|d|d["id"]==cid).and_then(|d|d["name"].as_str()).unwrap_or(cid),"previousScore":old,"currentScore":category["score"],"delta":delta}));
         }
-        sort_category_deltas(&mut deltas);
+        sort_category_deltas(&mut deltas, result);
         let (new_issues, fixed_issues) = if compare_rule_outcomes {
             (
                 changed_issue_count(c, row, previous, compare_focus)?,

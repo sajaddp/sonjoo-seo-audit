@@ -576,7 +576,7 @@ mod tests {
     const B: &str = "https://example.test/a?variant=100%25&ref=ab";
     const C: &str = "https://example.test/c";
     const TITLE: &str = "core-title-present";
-    const LENGTH: &str = "core-title-length";
+    const CANONICAL_REDIRECT: &str = "crawl-canonical-redirect";
     const UNIQUE: &str = "core-title-unique";
 
     fn row(rule: &str, url: &str, status: &str) -> Value {
@@ -712,14 +712,32 @@ mod tests {
         assert_eq!(mismatch["items"][0]["reason"], NO_CURRENT);
         assert!(mismatch["items"][0]["after"].is_null());
 
-        let before = report(&[A], vec![row(TITLE, A, "warn"), row(LENGTH, A, "pass")]);
+        let before = report(
+            &[A],
+            vec![row(TITLE, A, "warn"), row(CANONICAL_REDIRECT, A, "pass")],
+        );
         let planned = plan(&before, None, Some(A));
-        let after = report(&[A], vec![row(TITLE, A, "fail"), row(LENGTH, A, "warn")]);
+        let after = report(
+            &[A],
+            vec![row(TITLE, A, "fail"), row(CANONICAL_REDIRECT, A, "warn")],
+        );
         let comparison = compare(&before, &after, &planned);
         assert_eq!(comparison["status"], "regressed");
         assert_eq!(comparison["counts"]["regressed"], 1);
         assert_eq!(comparison["counts"]["newlyDetected"], 1);
         assert_eq!(comparison["items"][1]["status"], "newly-detected");
+
+        let length = "core-title-length";
+        let diagnostic = |status| {
+            let mut finding = row(length, A, status);
+            finding["scoringRole"] = json!("diagnostic");
+            finding["weight"] = json!(0);
+            finding
+        };
+        let before = report(&[A], vec![diagnostic("warn")]);
+        let after = report(&[A], vec![diagnostic("pass")]);
+        let explicit = plan(&before, Some(length), Some(A));
+        assert_eq!(compare(&before, &after, &explicit)["status"], "resolved");
     }
 
     #[test]

@@ -490,7 +490,32 @@
           "weight": 0,
           "reason": "needs-render"
         }
-      ]
+      ],
+      "model10Expected": {
+        "core-canonical-valid": {
+          "ruleId": "core-canonical-valid",
+          "status": "not-measured",
+          "message": "No canonical preference declared in the HTML or Link header",
+          "score": 50,
+          "details": {
+            "found": false
+          },
+          "weight": 0,
+          "reason": "not-applicable"
+        },
+        "core-title-unique": {
+          "ruleId": "core-title-unique",
+          "status": "not-measured",
+          "message": "No title text is available for a uniqueness comparison",
+          "score": 50,
+          "details": {
+            "title": null,
+            "url": "https://example.com/page"
+          },
+          "weight": 0,
+          "reason": "not-applicable"
+        }
+      }
     },
     {
       "name": "baseline",
@@ -1015,7 +1040,21 @@
           "weight": 0,
           "reason": "needs-render"
         }
-      ]
+      ],
+      "model10Expected": {
+        "core-canonical-valid": {
+          "ruleId": "core-canonical-valid",
+          "status": "pass",
+          "message": "The declared canonical resolves to an HTTP or HTTPS URL",
+          "score": 100,
+          "details": {
+            "canonicalUrl": "https://example.com/page",
+            "canonicalHref": "https://example.com/page",
+            "isAbsolute": true,
+            "source": "html"
+          }
+        }
+      }
     },
     {
       "name": "canonical-conflict",
@@ -1595,7 +1634,37 @@
           "weight": 0,
           "reason": "needs-render"
         }
-      ]
+      ],
+      "model10Expected": {
+        "core-canonical-valid": {
+          "ruleId": "core-canonical-valid",
+          "status": "pass",
+          "message": "The declared canonical resolves to an HTTP or HTTPS URL",
+          "score": 100,
+          "details": {
+            "canonicalUrl": "http://other.example/#section",
+            "canonicalHref": "http://other.example/#section",
+            "isAbsolute": true,
+            "source": "html"
+          }
+        },
+        "core-canonical-multiple": {
+          "ruleId": "core-canonical-multiple",
+          "status": "fail",
+          "message": "2 canonical elements specify different URLs: http://other.example/#section, /other",
+          "score": 0,
+          "details": {
+            "count": 2,
+            "hrefs": [
+              "http://other.example/#section",
+              "/other"
+            ],
+            "match": false,
+            "impact": "Conflicting canonical URLs may cause search engines to ignore the canonical instruction entirely",
+            "recommendation": "Keep a single <link rel=\"canonical\"> element pointing at the correct URL"
+          }
+        }
+      }
     },
     {
       "name": "robots",
@@ -2161,7 +2230,20 @@
           "weight": 0,
           "reason": "needs-render"
         }
-      ]
+      ],
+      "model10Expected": {
+        "core-canonical-valid": {
+          "ruleId": "core-canonical-valid",
+          "status": "not-measured",
+          "message": "No canonical preference declared in the HTML or Link header",
+          "score": 50,
+          "details": {
+            "found": false
+          },
+          "weight": 0,
+          "reason": "not-applicable"
+        }
+      }
     },
     {
       "name": "url-parameters",
@@ -2709,7 +2791,33 @@
           "weight": 0,
           "reason": "needs-render"
         }
-      ]
+      ],
+      "model10Expected": {
+        "core-canonical-valid": {
+          "ruleId": "core-canonical-valid",
+          "status": "pass",
+          "message": "The declared canonical resolves to an HTTP or HTTPS URL",
+          "score": 100,
+          "details": {
+            "canonicalUrl": "https://example.com/relative",
+            "canonicalHref": "/relative",
+            "isAbsolute": false,
+            "source": "html"
+          }
+        },
+        "core-title-unique": {
+          "ruleId": "core-title-unique",
+          "status": "not-measured",
+          "message": "No title text is available for a uniqueness comparison",
+          "score": 50,
+          "details": {
+            "title": null,
+            "url": "https://example.com/a//a_A?sid=abc&x=1&x=2"
+          },
+          "weight": 0,
+          "reason": "not-applicable"
+        }
+      }
     },
     {
       "name": "url-search",
@@ -3247,7 +3355,33 @@
           "weight": 0,
           "reason": "needs-render"
         }
-      ]
+      ],
+      "model10Expected": {
+        "core-canonical-valid": {
+          "ruleId": "core-canonical-valid",
+          "status": "pass",
+          "message": "The declared canonical resolves to an HTTP or HTTPS URL",
+          "score": 100,
+          "details": {
+            "canonicalUrl": "http://example.com/search",
+            "canonicalHref": "http://example.com/search",
+            "isAbsolute": true,
+            "source": "html"
+          }
+        },
+        "core-title-unique": {
+          "ruleId": "core-title-unique",
+          "status": "not-measured",
+          "message": "No title text is available for a uniqueness comparison",
+          "score": 50,
+          "details": {
+            "title": null,
+            "url": "https://example.com/search?q=rust&utm_source=mail&fbclid=test&a=1&b=2&c=3&d=4"
+          },
+          "weight": 0,
+          "reason": "not-applicable"
+        }
+      }
     },
     {
       "name": "url-unicode",
@@ -3769,7 +3903,35 @@
           "weight": 0,
           "reason": "needs-render"
         }
-      ]
+      ],
+      "model10Expected": {
+        "core-canonical-valid": {
+          "ruleId": "core-canonical-valid",
+          "status": "fail",
+          "message": "The declared canonical does not resolve to an HTTP or HTTPS URL",
+          "score": 0,
+          "details": {
+            "found": true,
+            "empty": true,
+            "canonicalUrl": null,
+            "canonicalHref": null,
+            "isAbsolute": false,
+            "source": "html"
+          }
+        },
+        "core-title-unique": {
+          "ruleId": "core-title-unique",
+          "status": "not-measured",
+          "message": "No title text is available for a uniqueness comparison",
+          "score": 50,
+          "details": {
+            "title": null,
+            "url": "https://example.com/%D8%B3%D9%84%D8%A7%D9%85%20world"
+          },
+          "weight": 0,
+          "reason": "not-applicable"
+        }
+      }
     },
     {
       "name": "stop-words",
@@ -4278,7 +4440,20 @@
           "weight": 0,
           "reason": "needs-render"
         }
-      ]
+      ],
+      "model10Expected": {
+        "core-canonical-valid": {
+          "ruleId": "core-canonical-valid",
+          "status": "not-measured",
+          "message": "No canonical preference declared in the HTML or Link header",
+          "score": 50,
+          "details": {
+            "found": false
+          },
+          "weight": 0,
+          "reason": "not-applicable"
+        }
+      }
     },
     {
       "name": "dynamic-slug",
@@ -4798,7 +4973,33 @@
           "weight": 0,
           "reason": "needs-render"
         }
-      ]
+      ],
+      "model10Expected": {
+        "core-canonical-valid": {
+          "ruleId": "core-canonical-valid",
+          "status": "pass",
+          "message": "The declared canonical resolves to an HTTP or HTTPS URL",
+          "score": 100,
+          "details": {
+            "canonicalUrl": "https://example.com/index.php?p=123",
+            "canonicalHref": "https://example.com/index.php?p=123",
+            "isAbsolute": true,
+            "source": "html"
+          }
+        },
+        "core-title-unique": {
+          "ruleId": "core-title-unique",
+          "status": "not-measured",
+          "message": "No title text is available for a uniqueness comparison",
+          "score": 50,
+          "details": {
+            "title": null,
+            "url": "https://example.com/index.php?p=123"
+          },
+          "weight": 0,
+          "reason": "not-applicable"
+        }
+      }
     },
     {
       "name": "noindex-duplicates",
@@ -5357,7 +5558,32 @@
           "weight": 0,
           "reason": "needs-render"
         }
-      ]
+      ],
+      "model10Expected": {
+        "core-canonical-valid": {
+          "ruleId": "core-canonical-valid",
+          "status": "not-measured",
+          "message": "No canonical preference declared in the HTML or Link header",
+          "score": 50,
+          "details": {
+            "found": false
+          },
+          "weight": 0,
+          "reason": "not-applicable"
+        },
+        "core-title-unique": {
+          "ruleId": "core-title-unique",
+          "status": "not-measured",
+          "message": "No title text is available for a uniqueness comparison",
+          "score": 50,
+          "details": {
+            "title": null,
+            "url": "https://example.com/page"
+          },
+          "weight": 0,
+          "reason": "not-applicable"
+        }
+      }
     },
     {
       "name": "resources",
@@ -5879,7 +6105,32 @@
           "weight": 0,
           "reason": "needs-render"
         }
-      ]
+      ],
+      "model10Expected": {
+        "core-canonical-valid": {
+          "ruleId": "core-canonical-valid",
+          "status": "not-measured",
+          "message": "No canonical preference declared in the HTML or Link header",
+          "score": 50,
+          "details": {
+            "found": false
+          },
+          "weight": 0,
+          "reason": "not-applicable"
+        },
+        "core-title-unique": {
+          "ruleId": "core-title-unique",
+          "status": "not-measured",
+          "message": "No title text is available for a uniqueness comparison",
+          "score": 50,
+          "details": {
+            "title": null,
+            "url": "https://example.com/page"
+          },
+          "weight": 0,
+          "reason": "not-applicable"
+        }
+      }
     },
     {
       "name": "malformed-canonical",
@@ -6404,7 +6655,35 @@
           "weight": 0,
           "reason": "needs-render"
         }
-      ]
+      ],
+      "model10Expected": {
+        "core-canonical-valid": {
+          "ruleId": "core-canonical-valid",
+          "status": "fail",
+          "message": "The declared canonical does not resolve to an HTTP or HTTPS URL",
+          "score": 0,
+          "details": {
+            "found": true,
+            "empty": false,
+            "canonicalUrl": "http://[invalid",
+            "canonicalHref": "http://[invalid",
+            "isAbsolute": false,
+            "source": "html"
+          }
+        },
+        "core-title-unique": {
+          "ruleId": "core-title-unique",
+          "status": "not-measured",
+          "message": "No title text is available for a uniqueness comparison",
+          "score": 50,
+          "details": {
+            "title": null,
+            "url": "https://example.com/page"
+          },
+          "weight": 0,
+          "reason": "not-applicable"
+        }
+      }
     }
   ]
 }

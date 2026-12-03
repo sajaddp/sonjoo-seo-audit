@@ -456,15 +456,18 @@ mod tests {
             Some(A),
             &[
                 row("core-title-present", A, "fail"),
-                row("core-h1-present", A, "pass"),
-                row("links-orphan-pages", A, "pass"),
+                row("core-canonical-valid", A, "pass"),
+                row("crawl-canonical-to-noindex", A, "pass"),
                 row("links-weak-inbound", B, "warn"),
             ],
             &config,
         )
         .unwrap();
         assert_eq!(plan.scope, Scope::AffectedUrls);
-        assert_eq!(plan.rule_ids, ["core-h1-present", "core-title-present"]);
+        assert_eq!(
+            plan.rule_ids,
+            ["core-canonical-valid", "core-title-present"]
+        );
         assert_eq!(plan.selected_url.as_deref(), Some(A));
 
         let plan = build(
@@ -472,16 +475,29 @@ mod tests {
             None,
             Some(A),
             &[
-                row("links-orphan-pages", A, "warn"),
-                row("core-h1-present", A, "pass"),
+                row("crawl-canonical-to-noindex", A, "fail"),
+                row("core-canonical-valid", A, "pass"),
             ],
             &config,
         )
         .unwrap();
         assert_eq!(plan.scope, Scope::SiteCrawl);
-        assert_eq!(plan.rule_ids, ["links-orphan-pages"]);
+        assert_eq!(plan.rule_ids, ["crawl-canonical-to-noindex"]);
         assert_eq!(plan.selected_url.as_deref(), Some(A));
         assert!(plan.baseline_comparable);
+
+        let heading = json!({"ruleId":"core-h1-present","pageUrl":A,"status":"fail",
+            "weight":0,"scoringRole":"diagnostic"});
+        let explicit = build(
+            &original,
+            Some("core-h1-present"),
+            Some(A),
+            &[heading],
+            &config,
+        )
+        .unwrap();
+        assert_eq!(explicit.scope, Scope::AffectedUrls);
+        assert_eq!(explicit.rule_ids, ["core-h1-present"]);
     }
 
     #[test]

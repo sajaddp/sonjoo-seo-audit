@@ -4271,7 +4271,34 @@
           "recommendation": "Point \"Sign in with …\" controls at the brand host, or at a URL on your own host that starts the real flow."
         }
       }
-    ]
+    ],
+    "model10Expected": {
+      "security-cookie-flags": {
+        "ruleId": "security-cookie-flags",
+        "status": "fail",
+        "message": "1 cookie(s) use SameSite=None without Secure and will be rejected by browsers: sid",
+        "score": 0,
+        "details": {
+          "cookieCount": 1,
+          "sessionCookieCount": 1,
+          "cookieNames": [
+            "sid"
+          ],
+          "missingSecure": [
+            "sid"
+          ],
+          "missingHttpOnly": [
+            "sid"
+          ],
+          "missingSameSite": [],
+          "invalidSameSiteNone": [
+            "sid"
+          ],
+          "sessionCookieIdentification": "name-heuristic",
+          "httpOnlyNote": "Cookie names cannot establish authentication purpose. Check whether each cookie carries a session identifier or supports a client-readable token."
+        }
+      }
+    }
   },
   {
     "spec": {

@@ -44,8 +44,10 @@ impl Rules {
                 self.groups.entry(id.to_owned()).or_default()
             }
         };
-        let status = crate::reports::status(row);
-        let status_rank = rank(status);
+        // A legacy row can be unscored and still retain a literal failure in
+        // the evidence sample. Keep its recorded status separate from coverage.
+        let status = &row["status"];
+        let status_rank = rank(status.as_str().unwrap_or(""));
         if rule.total == 0
             || status_rank > rule.worst_rank
             || (status_rank == rule.worst_rank
@@ -61,7 +63,11 @@ impl Rules {
             };
             rule.worst_rank = status_rank;
         }
-        let measured = matches!(status, "pass" | "warn" | "fail");
+        let measured = if row["scoringRole"].as_str().is_none() {
+            status != "not-measured" && (row["weight"] != 0 || row["advisory"] == true)
+        } else {
+            matches!(status.as_str(), Some("pass" | "warn" | "fail"))
+        };
         rule.total += 1;
         rule.measured += usize::from(measured);
         rule.affected += usize::from(measured && status != "pass");
