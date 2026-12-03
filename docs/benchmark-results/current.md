@@ -40,6 +40,21 @@ The harness used a private PID and loopback network namespace for measured trial
 
 ## Verified measurements
 
+### Published CLI crawl collection
+
+`sonjoo crawl` includes fetches, durable journal writes and a final snapshot. It uses no audit-rule analysis. The 100-page polite cases retained the default 100 ms crawl delay, 200 ms per-host delay and two concurrent requests per host. The separately labeled local-throughput cases used zero pacing delays, concurrency 3, 10 and 20 by size, and per-host concurrency of at most 5. All kept robots enforcement on and sitemap discovery off. The mixed fixture used the stock 1,000 ms timeout and `/filtered` exclusion. Values are median (min–max, MAD).
+
+| Records, fixture and policy | Valid / attempted | Status | Wall (s) | CPU (s) | Eligible HTML pages/s | Peak sampled RSS (MiB) | Peak allocated workspace (MiB) |
+| --- | ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| 100, healthy, local throughput | 5 / 5 | passed | 0.102 (0.081–0.102, 0.000) | 0.062 (0.060–0.069, 0.002) | 984.19 (983.13–1229.79, 1.06) | 21.69 (21.24–22.05, 0.21) | 0.71 (0.71–0.71, 0.00) |
+| 100, mixed, local throughput | 5 / 5 | passed | 1.088 (1.069–1.210, 0.000) | 0.091 (0.074–0.111, 0.013) | 88.21 (79.33–89.84, 0.03) | 22.09 (21.52–22.32, 0.24) | 2.41 (2.41–2.43, 0.00) |
+| 1,000, healthy, local throughput | 5 / 5 | passed | 0.625 (0.589–0.650, 0.020) | 0.521 (0.509–0.584, 0.013) | 1600.87 (1538.82–1699.11, 52.30) | 26.20 (25.79–26.94, 0.36) | 7.21 (6.84–7.23, 0.01) |
+| 1,000, mixed, local throughput | 5 / 5 | passed | 1.390 (1.357–1.432, 0.028) | 0.552 (0.542–0.564, 0.006) | 716.75 (695.31–734.06, 14.60) | 26.91 (25.91–27.15, 0.24) | 7.80 (7.79–7.82, 0.01) |
+| 10,000, healthy, local throughput | 3 / 3 | passed | 5.902 (5.778–5.902, 0.000) | 5.392 (5.364–5.468, 0.028) | 1694.32 (1694.20–1730.62, 0.12) | 52.25 (52.16–52.58, 0.09) | 68.34 (68.34–68.34, 0.00) |
+| 10,000, mixed, local throughput | 3 / 3 | passed | 6.519 (6.466–6.713, 0.053) | 5.450 (5.359–5.589, 0.091) | 1533.34 (1489.05–1546.01, 12.66) | 52.21 (52.04–52.59, 0.17) | 71.29 (71.28–71.29, 0.00) |
+
+The fixture oracle verified the scheduled and terminal inventory, page status, captured anchor targets, canonicals and journal integrity. For a healthy case, all scheduled pages produced eligible HTML. For a mixed case, one scheduled URL timed out, two returned terminal HTTP errors and one was a redirect alias. A mixed (N)-record case ended with (N) terminal crawl records, (N-1) returned responses and (N-4) eligible HTML pages. The requests also include the configured transient retries and auxiliary probes. Throughput divides eligible pages by whole-command wall time. The short 100-page healthy local-throughput cohort ended before PSS sampling captured its peak. Raw data retains the sampled coverage and exact calibration outcomes.
+
 ### Complete 100- and 1,000-page CLI audits
 
 These healthy cases used the local-throughput policy, model 10, all rules, SQLite persistence and direct JSON.GZ output. The verifier checked the exact fixture inventory, row counts, complete finding digests between SQLite and export, and SQLite `quick_check` for each measured sample. Values are median (min–max, MAD).
@@ -69,7 +84,7 @@ The published CLI fetched the healthy fixture, evaluated applicable rules, saved
 | JSON.GZ export (MiB) | 83.28 | 83.22–83.35 | 0.06 |
 | Last live leader write counter (GiB) | 5.113 | 5.029–5.123 | 0.009 |
 
-Each trial matched the exact expected URLs, all 398 rule IDs and 3,980,000 full finding rows. A streaming verifier matched the ordered finding digests between each native SQLite audit and its decompressed export, found the seeded title failure and passed SQLite `quick_check`. Coverage and recorded score were stable. The Links category had different warning and failure counts across runs. Its failure count was 6,620, 6,624 or 6,640, with the corresponding difference in warnings. The receipts retain this variation. A focused reproduction below identifies a completion-order mechanism.
+Each trial matched the exact expected URLs, all 398 rule IDs and 3,980,000 full finding rows. A streaming verifier matched the ordered finding digests between each native SQLite audit and its decompressed export, found the seeded title failure and passed SQLite `quick_check`. Coverage and recorded score were stable. The Links category had different warning and failure counts across runs. Its failure count was 6,620, 6,624 or 6,640, with the corresponding difference in warnings. The receipts retain this variation. A single measured 1,000-page CLI trial also had two more Links warnings and two fewer passes than the other four. A focused reproduction below identifies a completion-order mechanism.
 
 At this scale the timed audit averaged 269.2 requests/s and the same-boundary fixture calibration sustained 2,946.2 requests/s. The benchmark did not detect fixture saturation over the full audit. This aggregate rate does not resolve brief demand during collection. The CPU consumed nearly one core and the workspace peak included approximately 1.64 GiB of WAL. Both matter for planning. Per-function CPU costs were outside this measurement. All samples observed zero swap and no surviving workload processes after completion.
 
@@ -161,7 +176,7 @@ An untimed diagnostic used the same adapted fixture for a rendered audit and an 
 
 ### MCP audits and retrieval
 
-Each saved or retained case used a fresh MCP stdio server with the healthy fixture, all rules, concurrency 10, per-host concurrency 5, zero pacing delays, no external probes, no audit rendering and a 3,600-second collection budget. The client verified schema, compact summaries and seeded per-page evidence. Within each saved run the CLI compact projection of the same audit matched. At 1,000 pages the equivalent Dashboard measurements agreed on score, coverage and seeded title evidence. MCP used one additional robots request and one fewer entry-page request than the Dashboard in that matched cohort. The 100-page interfaces use different concurrency settings. Values are median (min–max, MAD).
+Each saved or retained case used a fresh MCP stdio server with the healthy fixture, all rules, concurrency 10, per-host concurrency 5, zero pacing delays, no external probes, no audit rendering and a 3,600-second collection budget. The client verified schema, compact summaries and seeded per-page evidence. Within each saved run the CLI compact projection of the same audit matched. At 1,000 pages, pairwise checks against equivalent CLI and Dashboard runs agreed on the shared score, coverage and seeded title-failure fields. CLI and Dashboard made identical requests by method and path. MCP used one additional robots request and one fewer entry-page request than the Dashboard in that matched cohort. The 100-page interfaces use different concurrency settings. Values are median (min–max, MAD).
 
 | Pages and persistence | Valid / attempted | Audit completion upper bound (s) | Client session (s) | Process-tree CPU (s) | Peak sampled RSS (MiB) | Peak complete sampled PSS (MiB) | Peak workspace (MiB) |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -188,7 +203,7 @@ Each audit verified all 1,000 expected URLs and 398,000 rule rows, matching orde
 
 | Workload | Recovered state |
 | --- | --- |
-| Published collection | Additional healthy and mixed collection cases are running. |
+| Published collection | All local-throughput cohorts verified. Two 100-page polite cohorts are running. |
 | Dedicated 8 GiB evaluation | Blocked by unavailable cgroup delegation. |
 
 ## Preserved source-build measurements
