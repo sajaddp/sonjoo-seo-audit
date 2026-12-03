@@ -1,6 +1,6 @@
 # Sonjoo v1.3.0 production benchmark
 
-**In progress.** The published-executable results below are verified. The remaining matrix is pending. The previous session was interrupted during export round 2. Completed receipts were recovered, and the interrupted attempt is recorded separately.
+**In progress.** The published-executable results below are verified. The remaining matrix is pending. The execution controller stopped the previous session during export round 2. The 24 completed export receipts were recovered and the unfinished HTML attempt was retained separately. The resumed matrix verified the remaining export trials.
 
 ## Release and fixtures
 
@@ -60,9 +60,19 @@ The published CLI fetched the healthy fixture, evaluated applicable rules, saved
 | JSON.GZ export (MiB) | 83.28 | 83.22–83.35 | 0.06 |
 | Last live leader write counter (GiB) | 5.113 | 5.029–5.123 | 0.009 |
 
-Each trial matched the exact expected URLs, all 398 rule IDs and 3,980,000 full finding rows. A streaming verifier matched the ordered finding digests between each native SQLite audit and its decompressed export, found the seeded title failure and passed SQLite `quick_check`. Coverage and recorded score were stable. The Links category had different warning and failure counts across runs. Its failure count was 6,620, 6,624 or 6,640, with the corresponding difference in warnings. The receipts retain this variation. The cause remains unverified.
+Each trial matched the exact expected URLs, all 398 rule IDs and 3,980,000 full finding rows. A streaming verifier matched the ordered finding digests between each native SQLite audit and its decompressed export, found the seeded title failure and passed SQLite `quick_check`. Coverage and recorded score were stable. The Links category had different warning and failure counts across runs. Its failure count was 6,620, 6,624 or 6,640, with the corresponding difference in warnings. The receipts retain this variation. A focused reproduction below identifies a completion-order mechanism.
 
 At this scale the timed audit averaged 269.2 requests/s and the same-boundary fixture calibration sustained 2,946.2 requests/s. The benchmark did not detect fixture saturation over the full audit. This aggregate rate does not resolve brief demand during collection. The CPU consumed nearly one core and the workspace peak included approximately 1.64 GiB of WAL. Both matter for planning. Per-function CPU costs were outside this measurement. All samples observed zero swap and no surviving workload processes after completion.
+
+### Link severity reproducibility
+
+The affected Links counts varied across independent runs with the same 10,000 URLs, request histograms and measured and unmeasured totals. An independent shortest-path calculation on the 10,000-page fixture gives `links-depth` counts of 170 passes, 3,210 warnings and 6,620 failures. Together with the fixture's other static Links checks, these counts match the Links totals in one timed run and the warm-up.
+
+The published executable reproduced a warning-to-failure change using a separate 10-page graph. Every page returned HTTP 200 in both trials, with identical per-path request counts. Delaying the first response of the longer branch by 350 ms gave the common target depth 4 and a warning. Delaying the shorter branch by the same amount gave depth 6 and a failure. The collector stores the first discovered depth, and `links-depth` reads that depth when sitemap discovery is off. This establishes that concurrent completion order can change the finding even while the graph's shortest path remains four clicks. The 10,000-page receipts retain category totals and ordered digests. Attribution for each individual changed row remains unverified. [Discovery path](https://github.com/sajaddp/sonjoo-seo-audit/blob/1d0b97f8e8e09298cd23de2d010aee1a1f84c878/src/crawler.rs#L461-L467) · [Rule source](https://github.com/sajaddp/sonjoo-seo-audit/blob/1d0b97f8e8e09298cd23de2d010aee1a1f84c878/src/rules/group3.rs#L2081-L2103) · [Focused reproducer](../../scripts/benchmark_link_depth_order.py)
+
+```sh
+python3 scripts/benchmark_link_depth_order.py /path/to/verified/sonjoo ./depth-order-receipts
+```
 
 ### Interrupted 10,000-page collection
 
@@ -101,13 +111,34 @@ Backend RSS covers the full app session. Browser RSS covers the Chromium role. T
 | 1,000, saved on completion | 25.978 (25.707–26.387, .244) | 3.934 (3.446–4.152, .201) | .0278 (.0275–.1198, .0003) | — |
 | 1,000, retained | 18.808 (17.462–20.128, .457) | 3.109 (2.796–3.137, .029) | .0297 (.0290–.0483, .0006) | 4.231 (4.108–4.390, .091) |
 
-Browser timings include driven UI waits and browser startup. The warm API state already held the first query results. The combined session includes direct HTTP queries before browser presentation. Retained-save occurred after presentation. Immediate post-exit WAL medians for that path were 16.71 MiB at 100 pages and 168.06 MiB at 1,000 pages. For automatic saving the post-exit WAL was zero. Processes exited and there was no observed swap. The raw samples separate whole-session CPU and storage from each request and browser action.
+Browser timings include driven UI waits and browser startup. The warm API state already held the first query results. The combined session includes direct HTTP queries before browser presentation. Retained-save occurred after presentation. Immediate post-exit WAL medians for that path were 16.71 MiB at 100 pages and 168.07 MiB at 1,000 pages. For automatic saving the post-exit WAL was zero. Processes exited and there was no observed swap. The raw samples separate whole-session CPU and storage from each request and browser action.
+
+### Saved-report exports
+
+Every path used a copy of the same verified 1,000-page native audit with 398,000 rule rows. The 11 warm-ups and 51 timed samples passed. An additional HTML attempt was interrupted by the execution controller and its partial trace is retained. The timed HTTP boundary runs through response delivery and writing the body. The CPU and resource counters cover the observed CLI or server tree. Peak workspace includes the audit database copy. Numbers are median (min–max, MAD).
+
+| Export | Valid / attempted | Wall (s) | CPU (s) | Peak tree RSS (MiB) | Peak workspace (MiB) | Output (MiB) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| HTTP JSON | 5 / 5 | 2.103 (2.039–2.788, 0.039) | 1.998 (1.990–2.382, 0.008) | 37.09 (34.52–38.26, 1.17) | 507.53 (379.09–545.09, 37.56) | 193.514 (193.514–193.514, 0.000) |
+| HTTP JSON.GZ | 5 / 5 | 2.028 (1.967–2.071, 0.024) | 2.039 (1.961–2.068, 0.029) | 37.92 (35.45–39.02, 1.10) | 175.89 (175.89–175.89, 0.00) | 8.747 (8.747–8.747, 0.000) |
+| HTTP HTML | 5 / 6 | 9.762 (9.502–10.246, 0.260) | 9.382 (9.180–9.707, 0.160) | 46.73 (43.86–47.07, 0.22) | 581.62 (581.25–585.00, 0.38) | 219.793 (219.793–219.793, 0.000) |
+| Client PDF | 3 / 3 | 2.509 (2.464–2.531, 0.022) | 3.029 (2.948–3.342, 0.081) | 1040.32 (1029.28–1049.33, 9.02) | 170.20 (170.20–170.50, 0.00) | 0.285 (0.285–0.285, 0.000) |
+| Branded PDF | 3 / 3 | 2.541 (2.375–2.668, 0.127) | 3.239 (2.937–3.398, 0.159) | 1047.38 (1046.65–1051.41, 0.73) | 170.45 (170.20–170.47, 0.02) | 0.293 (0.293–0.293, 0.000) |
+| HTTP XLSX | 5 / 5 | 1.956 (1.862–2.034, 0.054) | 1.921 (1.870–2.003, 0.047) | 36.47 (33.74–36.98, 0.51) | 167.27 (167.27–167.27, 0.00) | 0.126 (0.126–0.126, 0.000) |
+| HTTP Markdown | 5 / 5 | 4.117 (3.759–5.671, 0.358) | 4.073 (3.748–5.631, 0.325) | 963.53 (960.06–963.71, 0.18) | 167.17 (167.17–167.17, 0.00) | 0.030 (0.030–0.030, 0.000) |
+| HTTP AI-readable text | 5 / 5 | 4.274 (3.837–4.990, 0.373) | 4.243 (3.828–4.953, 0.362) | 963.61 (960.57–963.71, 0.10) | 167.18 (167.18–167.18, 0.00) | 0.045 (0.045–0.045, 0.000) |
+| CLI console | 5 / 5 | 4.472 (3.480–4.706, 0.234) | 4.375 (3.434–4.658, 0.283) | 953.03 (950.88–953.30, 0.24) | 167.18 (167.18–167.18, 0.00) | 0.040 (0.040–0.040, 0.000) |
+| CLI JSON | 5 / 5 | 1.981 (1.813–2.292, 0.168) | 1.960 (1.797–2.270, 0.163) | 33.48 (30.66–34.11, 0.49) | 455.07 (360.65–498.93, 42.45) | 193.514 (193.514–193.514, 0.000) |
+| CLI JSON.GZ | 5 / 5 | 2.001 (1.898–2.094, 0.043) | 1.984 (1.891–2.079, 0.048) | 34.45 (30.29–34.81, 0.36) | 175.89 (175.89–175.89, 0.00) | 8.747 (8.747–8.747, 0.000) |
+
+Client and Branded PDF had median sampled Chromium RSS of 1,016.4 MiB and 1,025.4 MiB, respectively. Their receipts include readable text and, for Branded PDF, the requested client name and an embedded image with the supplied logo dimensions. The XLSX verifier checked the workbook ZIP and worksheets. The small Markdown, AI-readable text and console outputs still used roughly 0.93 GiB of process RSS. On these paths v1.3.0 loads the stored report before rendering the selected text view. JSON.GZ reduced the delivered body from 193.51 MiB to 8.75 MiB and retained the recorded report.
+
+For representative CLI and HTTP JSON/JSON.GZ outputs, all bytes matched after sorting only the keys of the unordered 20-entry `categoryWeights` map. The gzip integrity check observed compressed output directly and verified the source database after deliberate client disconnects. Both interrupted HTTP exports released their files and descriptors, and a subsequent gzip export completed.
 
 ## Pending workloads
 
 | Workload | Recovered state |
 | --- | --- |
-| Published saved-report exports | 11 valid warm-ups and 13 valid timed runs across 11 paths. Each path still needs additional repetitions. |
 | Complete rendered audits | 100 and 1,000 pages pending. |
 | MCP audit and report retrieval | 100 and 1,000 pages pending. |
 | Resource-heavy audit | 1,000 pages pending. |
@@ -127,19 +158,7 @@ The unmodified stock driver used fixture version 1 and seed 719777 on loopback. 
 
 HTML throughput divides eligible pages by each sample’s production elapsed time. The 1,000-record audit saved SQLite and exported complete JSON with all configured rules. The 10,000-record workload exercises collection and validates the expected mixed inventory at the production crawl ceiling.
 
-### Source-build saved audit exports
-
-Each export received a fresh copy of the same native SQLite audit with 1,000 pages and 398,000 rule results. Each path ran five measured trials after one warm-up. The client verified HTTP status, headers, and body length for every Dashboard download.
-
-| Workload | Wall (s) | CPU (s) | Peak RSS (MiB) | Peak workspace (MiB) | Output (MiB) | Output (MiB/s) |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Saved CLI JSON | 2.61 (2.26–2.96) | 2.61 (2.25–2.95) | 32.47 (32.34–32.71) | 535.77 (424.48–551.09) | 193.51 | 74.04 (65.30–85.68) |
-| Saved CLI JSON.GZ | 2.24 (1.86–2.85) | 2.24 (1.85–2.80) | 32.69 (32.24–33.02) | 175.96 (175.96–176.40) | 8.74 | 3.89 (3.06–4.71) |
-| Dashboard JSON download | 2.26 (2.17–2.80) | 2.17 (2.11–2.71) | 37.61 (37.36–37.91) | 360.74 (360.74–360.74) | 193.51 | 85.76 (69.17–89.07) |
-| Dashboard JSON.GZ download | 2.15 (2.03–2.41) | 2.15 (2.03–2.36) | 38.46 (38.25–38.68) | 175.83 (174.99–175.83) | 8.74 | 4.07 (3.63–4.30) |
-| Dashboard Client PDF download | 2.61 (2.49–3.24) | 3.16 (3.03–3.85) | 1,044.72 (983.14–1,046.31) | 172.16 (170.74–174.75) | 0.28 | 0.11 (0.09–0.11) |
-
-Complete representative JSON documents matched across CLI and Dashboard, including the decompressed gzip exports. PDF bytes matched across measured repeats after masking Chromium creation and modification timestamps. The archive retains export process, child, workspace, WAL and cleanup samples.
+The published saved-export cohort above now supplies the current measurements for the same export paths. The original source-build report preserves its own results.
 
 ## Reproduction and evidence
 
