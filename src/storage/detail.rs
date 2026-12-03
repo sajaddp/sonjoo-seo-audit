@@ -1,11 +1,11 @@
 //! Saved audit detail and comparison projections. Consume findings in their
 //! recorded order and retain only the public per-rule aggregates.
 use super::{category_weights, rank};
-use crate::{engine, reports::summary};
+use crate::{crawl_store::DiscardJson, engine, reports::summary};
 use anyhow::Result;
 use rusqlite::{params, Connection, Statement};
 use serde::{
-    de::{DeserializeSeed, Error as _, IgnoredAny, MapAccess, SeqAccess, Visitor},
+    de::{DeserializeSeed, Error as _, MapAccess, SeqAccess, Visitor},
     Deserializer,
 };
 use serde_json::{json, Map, Value};
@@ -526,7 +526,7 @@ impl<'de> Visitor<'de> for Seed<'_, '_, '_> {
             } {
                 fields.insert(key, map.next_value()?);
             } else {
-                map.next_value::<IgnoredAny>()?;
+                map.next_value::<DiscardJson>()?;
             }
         }
         let raw = Value::Object(fields);
@@ -581,7 +581,7 @@ impl<'de> Visitor<'de> for Seed<'_, '_, '_> {
                 Ok(Value::Null)
             }
             Part::Coverage => {
-                while input.next_element::<IgnoredAny>()?.is_some() {}
+                while input.next_element::<DiscardJson>()?.is_some() {}
                 Ok(Value::Null)
             }
             _ => {
@@ -633,6 +633,23 @@ fn crawl_index(index: &Value) -> Value {
 mod tests {
     use super::*;
     use crate::storage::{audit_rule_metadata, detail};
+
+    #[test]
+    fn discarded_comparison_fields_keep_full_json_validation() {
+        let metadata = HashMap::new();
+        for field in [
+            br#"{"key":"\uD800"}"#.as_slice(),
+            br#"{"\uD800":"value"}"#,
+            br#"[1e999]"#,
+            b"[\"\xff\"]",
+        ] {
+            let mut raw = br#"{"categoryResults":[],"ignored":"#.to_vec();
+            raw.extend_from_slice(field);
+            raw.push(b'}');
+            assert!(serde_json::from_slice::<Value>(&raw).is_err());
+            assert!(read(raw.as_slice(), Projection::Comparison, &metadata, None).is_err());
+        }
+    }
 
     #[test]
     fn stored_projection_preserves_early_ties_weight_rules_and_late_report_url() {

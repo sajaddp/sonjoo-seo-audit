@@ -24,6 +24,12 @@ const NATIVE_TEXT_LIMIT: usize = 8 * 1024 * 1024;
 // the score range preserves absent scores without rebuilding historical tables.
 pub(crate) const UNAVAILABLE_SCORE: i64 = -1;
 
+pub(crate) fn sqlite_uses_utf8(connection: &Connection) -> rusqlite::Result<bool> {
+    connection.pragma_query_value(None, "encoding", |row| {
+        Ok(row.get_ref(0)?.as_str()? == "UTF-8")
+    })
+}
+
 /// SQLite's TEXT accessor validates the entire value. Incremental BLOB reads
 /// bypass that check, so validate before passing legacy text to a projection.
 pub(crate) fn validate_legacy_text_and_rewind(reader: &mut (impl Read + Seek)) -> io::Result<bool> {
@@ -424,7 +430,7 @@ impl Store {
                 connection.blob_open(MAIN_DB, "native_audit_payloads", "result", payload, true)?;
             return read(&mut BufReader::new(GzDecoder::new(blob)));
         }
-        if row.get_ref(2)?.as_str()? == "text" {
+        if row.get_ref(2)?.as_str()? == "text" && sqlite_uses_utf8(&connection)? {
             let mut text =
                 connection.blob_open(MAIN_DB, "native_audits", "result", row.get(0)?, true)?;
             if validate_legacy_text_and_rewind(&mut text)? {
@@ -2624,6 +2630,33 @@ mod tests {
         let mut input = io::Cursor::new(&bytes);
         assert!(!validate_legacy_text_and_rewind(&mut input).unwrap());
         assert_eq!(input.position(), 0);
+    }
+
+    #[test]
+    fn legacy_utf16_database_uses_sqlite_text_conversion() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("audits.db");
+        let connection = Connection::open(&path).unwrap();
+        connection
+            .execute_batch("PRAGMA encoding='UTF-16be'; CREATE TABLE encoding_marker (value)")
+            .unwrap();
+        assert!(!sqlite_uses_utf8(&connection).unwrap());
+        drop(connection);
+
+        let store = Store::at(path).unwrap();
+        let result = audit_for(vec![result_for(
+            "fail",
+            "Missing 界",
+            "https://example.com/",
+        )]);
+        let audit = store.save(&result, "cli").unwrap();
+        let expected = store.raw(&audit).unwrap();
+        let projected = store
+            .read_agent_report(&audit, |reader| {
+                Ok(serde_json::from_reader::<_, Value>(reader)?)
+            })
+            .unwrap();
+        assert_eq!(projected, expected);
     }
 
     #[test]

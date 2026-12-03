@@ -1,10 +1,13 @@
 //! Stream exact historical crawl differences using indexed, private scratch.
 
 use super::{text, COMPARED_PAGE_FIELDS};
-use crate::storage::{compare_run_profiles, Store};
+use crate::{
+    crawl_store::DiscardJson,
+    storage::{compare_run_profiles, Store},
+};
 use anyhow::Result;
 use rusqlite::{params, Connection, OptionalExtension, Statement, MAIN_DB};
-use serde::de::{DeserializeSeed, Error as _, IgnoredAny, MapAccess, SeqAccess, Visitor};
+use serde::de::{DeserializeSeed, Error as _, MapAccess, SeqAccess, Visitor};
 use serde::{Deserializer, Serialize};
 use serde_json::{json, Value};
 use std::fmt;
@@ -275,7 +278,7 @@ impl<'de> Visitor<'de> for Archive<'_, '_> {
     ignore_scalars!();
 
     fn visit_seq<S: SeqAccess<'de>>(self, mut values: S) -> Result<(), S::Error> {
-        while values.next_element::<IgnoredAny>()?.is_some() {}
+        while values.next_element::<DiscardJson>()?.is_some() {}
         Ok(())
     }
 
@@ -326,7 +329,7 @@ impl<'de> Visitor<'de> for Archive<'_, '_> {
                     })?;
                 }
                 _ => {
-                    fields.next_value::<IgnoredAny>()?;
+                    fields.next_value::<DiscardJson>()?;
                 }
             }
         }
@@ -370,7 +373,7 @@ impl<'de> Visitor<'de> for Entries<'_, '_> {
     ignore_scalars!();
 
     fn visit_map<A: MapAccess<'de>>(self, mut values: A) -> Result<(), A::Error> {
-        while values.next_entry::<IgnoredAny, IgnoredAny>()?.is_some() {}
+        while values.next_entry::<String, DiscardJson>()?.is_some() {}
         Ok(())
     }
 
@@ -425,6 +428,10 @@ pub(crate) fn spool(store: &Store, current: &str, prior: &str) -> Result<Option<
         return Ok(None);
     };
     if left_bytes.saturating_add(right_bytes) < DISK_COMPARISON_BYTES {
+        return Ok(None);
+    }
+    let encoding: String = transaction.pragma_query_value(None, "encoding", |row| row.get(0))?;
+    if encoding != "UTF-8" {
         return Ok(None);
     }
     let mut index = Index::new()?;

@@ -266,7 +266,7 @@ fn snapshot_timestamp(path: &Path) -> Result<String> {
 
 /// Consume an ordinary JSON value with the same nesting and number checks as
 /// `Value`, without allocating arrays or objects.
-struct DiscardJson;
+pub(crate) struct DiscardJson;
 
 impl<'de> Deserialize<'de> for DiscardJson {
     fn deserialize<D: serde::Deserializer<'de>>(
@@ -311,7 +311,7 @@ impl<'de> Visitor<'de> for DiscardJson {
     }
 
     fn visit_map<A: MapAccess<'de>>(self, mut fields: A) -> std::result::Result<Self, A::Error> {
-        while fields.next_entry::<IgnoredAny, Self>()?.is_some() {}
+        while fields.next_entry::<Self, Self>()?.is_some() {}
         Ok(self)
     }
 }
