@@ -194,11 +194,21 @@ struct SpooledCategory {
 
 impl SpooledAudit {
     pub fn into_value(mut self) -> Result<Value> {
+        // Moving the header avoids a copy of the crawl inventory for consuming callers.
+        let header = std::mem::take(&mut self.header);
+        self.materialize(header)
+    }
+
+    pub(crate) fn to_value(&self) -> Result<Value> {
+        self.materialize(self.header.clone())
+    }
+
+    fn materialize(&self, mut header: Value) -> Result<Value> {
         for index in 0..self.categories.len() {
             let rows = self.rows(index)?.collect::<Result<Vec<_>>>()?;
-            self.header["categoryResults"][index]["results"] = Value::Array(rows);
+            header["categoryResults"][index]["results"] = Value::Array(rows);
         }
-        Ok(self.header)
+        Ok(header)
     }
 
     pub fn rows(&self, category_index: usize) -> Result<SpooledRows> {

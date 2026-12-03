@@ -26,12 +26,69 @@ pub(crate) fn write(
     writer: impl Write,
     metadata: impl FnOnce(&Value, usize, &HashSet<String>) -> Map<String, Value>,
 ) -> Result<bool> {
+    write_report(reader, writer, Some(metadata))
+}
+
+pub(crate) fn write_raw(reader: impl Read, writer: impl Write) -> Result<bool> {
+    struct Sink<W> {
+        writer: W,
+        error: Option<std::io::Error>,
+    }
+
+    impl<W: Write> Write for Sink<W> {
+        fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
+            self.writer.write(data).inspect_err(|error| {
+                self.error = Some(match error.raw_os_error() {
+                    Some(code) => std::io::Error::from_raw_os_error(code),
+                    None => std::io::Error::new(error.kind(), error.to_string()),
+                });
+            })
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            self.writer.flush()
+        }
+    }
+
+    // The visitor converts output errors to serde errors. Keep the distinction so
+    // an exhausted sink never triggers full-report materialization as a fallback.
+    let mut sink = Sink {
+        writer,
+        error: None,
+    };
+    let streamed = write_report(
+        reader,
+        &mut sink,
+        None::<fn(&Value, usize, &HashSet<String>) -> Map<String, Value>>,
+    );
+    if let Some(error) = sink.error {
+        return Err(error.into());
+    }
+    match streamed {
+        Err(error)
+            if error
+                .downcast_ref::<serde_json::Error>()
+                .is_some_and(|err| err.is_data()) =>
+        {
+            Ok(false)
+        }
+        result => result,
+    }
+}
+
+fn write_report(
+    reader: impl Read,
+    writer: impl Write,
+    metadata: Option<impl FnOnce(&Value, usize, &HashSet<String>) -> Map<String, Value>>,
+) -> Result<bool> {
     let mut output = Output {
         writer,
         formatter: PrettyFormatter::new(),
     };
-    output.formatter.begin_object(&mut output.writer)?;
-    output.field("result", true)?;
+    if metadata.is_some() {
+        output.formatter.begin_object(&mut output.writer)?;
+        output.field("result", true)?;
+    }
     let mut scan = Scan {
         header: json!({}),
         late_url: false,
@@ -52,11 +109,13 @@ pub(crate) fn write(
     }
     parsed?;
     parser.end()?;
-    output.formatter.end_object_value(&mut output.writer)?;
-    for (key, value) in metadata(&scan.header, scan.counts.iter().sum(), &scan.rules) {
-        output.member(&key, &value, false)?;
+    if let Some(metadata) = metadata {
+        output.formatter.end_object_value(&mut output.writer)?;
+        for (key, value) in metadata(&scan.header, scan.counts.iter().sum(), &scan.rules) {
+            output.member(&key, &value, false)?;
+        }
+        output.formatter.end_object(&mut output.writer)?;
     }
-    output.formatter.end_object(&mut output.writer)?;
     Ok(true)
 }
 
@@ -305,5 +364,49 @@ impl<'de, W: Write> DeserializeSeed<'de> for CategoryElement<'_, W> {
             .formatter
             .end_array_value(&mut self.output.writer)
             .map_err(D::Error::custom)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn raw_download_preserves_the_report_and_propagates_sink_failures() {
+        let report = json!({
+            "url":"https://example.test/",
+            "categoryResults":[{"categoryId":"core","results":[{
+                "ruleId":"core-title-present","status":"fail","weight":25,
+                "details":{"pageUrl":"https://example.test/"}
+            }]}]
+        });
+        let raw = serde_json::to_vec(&report).unwrap();
+        let mut expected = Vec::new();
+        super::super::write_audit_json(&mut report.clone(), &mut expected).unwrap();
+        let mut output = Vec::new();
+        assert!(write_raw(&raw[..], &mut output).unwrap());
+        assert_eq!(
+            serde_json::from_slice::<Value>(&output).unwrap(),
+            serde_json::from_slice::<Value>(&expected).unwrap()
+        );
+
+        struct FullDisk;
+        impl Write for FullDisk {
+            fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
+                Err(std::io::ErrorKind::StorageFull.into())
+            }
+
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+        assert_eq!(
+            write_raw(&raw[..], FullDisk)
+                .unwrap_err()
+                .downcast::<std::io::Error>()
+                .unwrap()
+                .kind(),
+            std::io::ErrorKind::StorageFull
+        );
     }
 }

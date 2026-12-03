@@ -26,6 +26,7 @@ use reports::url_detail::{self, Findings, Inventory, Section};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::{
+    borrow::Cow,
     convert::Infallible,
     fs::File,
     io::{self, BufReader, BufWriter, Read, Seek, SeekFrom, Write},
@@ -110,6 +111,7 @@ struct App {
     streams: Arc<std::sync::atomic::AtomicUsize>,
     export_slots: Arc<Semaphore>,
     html_slots: Arc<Semaphore>,
+    json_slots: Arc<Semaphore>,
     pdf_slot: Arc<Semaphore>,
     extraction_preview_slots: Arc<Semaphore>,
     architecture: Arc<Mutex<Option<CachedArchitecture>>>,
@@ -148,8 +150,46 @@ impl Session {
 #[derive(Clone)]
 enum RetainedReport {
     Saved(String),
+    Spooled(Arc<engine::SpooledAudit>),
     Temporary(Arc<Mutex<File>>),
     InMemory(Arc<Value>),
+}
+
+enum CompletedReport {
+    Spooled(engine::SpooledAudit),
+    InMemory(Value),
+}
+
+impl CompletedReport {
+    fn header_mut(&mut self) -> &mut Value {
+        match self {
+            Self::Spooled(report) => &mut report.header,
+            Self::InMemory(report) => report,
+        }
+    }
+
+    fn retain(self) -> RetainedReport {
+        match self {
+            Self::Spooled(report) => RetainedReport::Spooled(Arc::new(report)),
+            Self::InMemory(report) => RetainedReport::unsaved(report),
+        }
+    }
+}
+
+fn report_file(write: impl FnOnce(&mut BufWriter<&mut File>) -> Result<()>) -> Result<File> {
+    let mut file = tempfile::tempfile()?;
+    let mut writer = BufWriter::new(&mut file);
+    write(&mut writer)?;
+    writer.flush()?;
+    drop(writer);
+    file.rewind()?;
+    Ok(file)
+}
+
+fn spooled_reader(report: &engine::SpooledAudit) -> Result<BufReader<File>> {
+    // Reuse the archive readers for explicit exports that need a full evidence scan.
+    let file = report_file(|writer| reports::write_spooled_audit_raw(report, writer))?;
+    Ok(BufReader::new(file))
 }
 
 // Readers have independent positions while the raw report stays in an anonymous file.
@@ -197,41 +237,38 @@ impl RetainedReport {
     fn architecture(&self, store: &Store) -> Result<Option<Architecture>> {
         match self {
             Self::Saved(id) => store.crawl_architecture(id),
+            Self::Spooled(report) => Architecture::from_spooled(report),
             Self::Temporary(file) => Architecture::read(retained_reader(file)),
             Self::InMemory(report) => Architecture::from_value(report),
         }
     }
 
     fn unsaved(result: Value) -> Self {
-        let spool = || -> Result<File> {
-            let mut file = tempfile::tempfile()?;
-            let mut writer = BufWriter::new(&mut file);
-            serde_json::to_writer(&mut writer, &result)?;
-            writer.flush()?;
-            drop(writer);
-            Ok(file)
-        };
-        match spool() {
+        match report_file(|writer| Ok(serde_json::to_writer(writer, &result)?)) {
             Ok(file) => Self::Temporary(Arc::new(Mutex::new(file))),
             Err(_) => Self::InMemory(Arc::new(result)),
         }
     }
 
-    fn load(&mut self, store: &Store) -> Result<Value> {
+    fn load(&self, store: &Store) -> Result<Value> {
         match self {
             Self::Saved(id) => store.raw(id),
+            Self::Spooled(report) => report.to_value(),
             Self::Temporary(file) => Ok(serde_json::from_reader(retained_reader(file))?),
             Self::InMemory(result) => Ok((**result).clone()),
         }
     }
 
-    fn write_html(&mut self, store: &Store, writer: &mut impl Write) -> Result<()> {
+    fn write_html(&self, store: &Store, writer: &mut impl Write) -> Result<()> {
         let streamed = match self {
             Self::Saved(id) => store.read_agent_report(id, |reader| {
                 reports::write_archived_html_report(reader, writer)
             }),
             Self::Temporary(file) => {
                 reports::write_archived_html_report(retained_reader(file), writer)
+            }
+            Self::Spooled(report) => {
+                reports::write_archived_html_report(spooled_reader(report)?, writer)
             }
             Self::InMemory(_) => Ok(false),
         };
@@ -254,40 +291,119 @@ impl RetainedReport {
         }
     }
 
-    fn crawl_listing(&mut self, store: &Store) -> Result<Value> {
+    fn detail(&self, store: &Store, id: &str, state: &Value) -> Result<Value> {
         match self {
-            Self::Saved(id) => Ok(store.crawl_inventory_listing(id)?.unwrap_or(Value::Null)),
-            Self::InMemory(report) => {
-                let inventory = &report["extras"]["crawlIndex"];
-                Ok(inventory_projection(
-                    ["rows", "scope", "coverage", "invalidRows"]
-                        .map(|key| inventory.get(key).cloned()),
+            Self::Saved(audit_id) => store.transient_detail_with_state(audit_id, id, state),
+            Self::Spooled(report) => {
+                storage::transient_spooled_detail_with_state(report, id, state)
+            }
+            Self::Temporary(file) => {
+                if let Some(detail) =
+                    storage::transient_archived_detail_with_state(retained_reader(file), id, state)?
+                {
+                    return Ok(detail);
+                }
+                Ok(storage::transient_detail_with_state(
+                    self.load(store)?,
+                    id,
+                    state,
                 ))
+            }
+            _ => Ok(storage::transient_detail_with_state(
+                self.load(store)?,
+                id,
+                state,
+            )),
+        }
+    }
+
+    fn write_json(&self, store: &Store, writer: &mut dyn Write) -> Result<bool> {
+        match self {
+            Self::Saved(id) => {
+                store.read_agent_report(id, |reader| reports::download::write_raw(reader, writer))
+            }
+            Self::Temporary(file) => reports::download::write_raw(retained_reader(file), writer),
+            Self::Spooled(report) => {
+                reports::write_spooled_audit(report, writer)?;
+                Ok(true)
+            }
+            Self::InMemory(_) => Ok(false),
+        }
+    }
+
+    fn save(&self, store: &Store) -> Result<String> {
+        let materialized;
+        let header = if let Self::Spooled(report) = self {
+            &report.header
+        } else {
+            materialized = self.load(store)?;
+            &materialized
+        };
+        let source = if header["extras"]["fixValidation"].is_object() {
+            "validation"
+        } else {
+            "dashboard"
+        };
+        let config = header["run"]["effectiveConfig"]
+            .as_object()
+            .map(|_| &header["run"]["effectiveConfig"]);
+        match self {
+            Self::Spooled(report) => store.save_spooled_with(report, source, None, config),
+            _ => store.save_with(header, source, None, config),
+        }
+    }
+
+    fn crawl_inventory(&self, store: &Store, needs_links: bool) -> Result<Cow<'_, Value>> {
+        match self {
+            Self::Saved(id) if needs_links => Ok(Cow::Owned(
+                store
+                    .crawl_inventory(id)?
+                    .map_or(Value::Null, |(inventory, _)| inventory),
+            )),
+            Self::Saved(id) => Ok(Cow::Owned(
+                store.crawl_inventory_listing(id)?.unwrap_or(Value::Null),
+            )),
+            Self::Spooled(report) => Ok(Cow::Borrowed(&report.header["extras"]["crawlIndex"])),
+            Self::InMemory(report) => Ok(Cow::Borrowed(&report["extras"]["crawlIndex"])),
+            Self::Temporary(_) if needs_links => {
+                Ok(Cow::Owned(self.load(store)?["extras"]["crawlIndex"].take()))
             }
             Self::Temporary(file) => {
                 let listing: RetainedCrawlListing = serde_json::from_reader(retained_reader(file))?;
-                Ok(listing.extras.and_then(|extras| extras.crawl_index).map_or(
-                    Value::Null,
-                    |listing| {
-                        inventory_projection([
-                            listing.rows,
-                            listing.scope,
-                            listing.coverage,
-                            listing.invalid_rows,
-                        ])
-                    },
+                Ok(Cow::Owned(
+                    listing.extras.and_then(|extras| extras.crawl_index).map_or(
+                        Value::Null,
+                        |listing| {
+                            inventory_projection([
+                                listing.rows,
+                                listing.scope,
+                                listing.coverage,
+                                listing.invalid_rows,
+                            ])
+                        },
+                    ),
                 ))
             }
         }
     }
 
     fn crawl_url_detail(
-        &mut self,
+        &self,
         store: &Store,
         request: url_detail::Request<'_>,
     ) -> Result<(Inventory, Findings)> {
         match self {
             Self::Saved(id) => store.crawl_url_detail(id, request),
+            Self::Spooled(report) => {
+                let inventory =
+                    Inventory::from_value(&report.header["extras"]["crawlIndex"], request);
+                let findings = if inventory.row.is_some() && request.wants(Section::Findings) {
+                    Findings::from_spooled(report, request)?
+                } else {
+                    Findings::default()
+                };
+                Ok((inventory, findings))
+            }
             Self::Temporary(file) => {
                 let result = url_detail::read(retained_reader(file), request, true)?;
                 let findings = match result.findings.next_page(request) {
@@ -318,6 +434,7 @@ impl RetainedReport {
     ) -> Result<ExportReport> {
         match self {
             Self::Saved(id) => store.professional_report(id, rule, inventory),
+            Self::Spooled(report) => ExportReport::read(spooled_reader(report)?, rule, inventory),
             Self::Temporary(file) => ExportReport::read(retained_reader(file), rule, inventory),
             Self::InMemory(report) => ExportReport::from_value(report, rule, inventory),
         }
@@ -1032,21 +1149,74 @@ fn json_file_body(file: File, length: u64) -> (Body, Option<u64>) {
 }
 
 fn gzip_report_file(mut result: Value) -> Result<(File, u64)> {
-    let mut file = tempfile::tempfile()?;
-    reports::write_gzip_json(&mut file, |writer| {
-        reports::write_audit_json(&mut result, writer)
+    let file = report_file(|writer| {
+        reports::write_gzip_json(writer, |output| {
+            reports::write_audit_json(&mut result, output)
+        })
     })?;
-    let length = file.stream_position()?;
-    file.rewind()?;
+    let length = file.metadata()?.len();
     Ok((file, length))
 }
 
-async fn html_download(
-    app: &App,
-    id: &str,
-    mut source: RetainedReport,
-    retained: bool,
-) -> Response {
+fn streamed_json_file(source: &RetainedReport, store: &Store, gzip: bool) -> Result<Option<File>> {
+    if matches!(source, RetainedReport::InMemory(_)) {
+        return Ok(None);
+    }
+    let mut streamed = false;
+    let file = report_file(|writer| {
+        streamed = if gzip {
+            reports::write_gzip_json(writer, |output| source.write_json(store, output))?
+        } else {
+            source.write_json(store, writer)?
+        };
+        Ok(())
+    })?;
+    Ok(streamed.then_some(file))
+}
+
+fn retained_gzip_file(source: RetainedReport, store: &Store) -> Result<(File, u64)> {
+    if let Some(file) = streamed_json_file(&source, store, true)? {
+        let length = file.metadata()?.len();
+        return Ok((file, length));
+    }
+    gzip_report_file(source.load(store)?)
+}
+
+async fn retained_json_download(app: &App, id: &str, source: RetainedReport) -> Response {
+    let Ok(preparation) = app.json_slots.clone().acquire_owned().await else {
+        return option_error("The JSON export could not be prepared.");
+    };
+    let store = app.store.clone();
+    let attempt = tokio::task::spawn_blocking(move || {
+        let _preparation = preparation;
+        if let Some(file) = streamed_json_file(&source, &store, false)? {
+            let length = file.metadata()?.len();
+            return Ok(json_file_body(file, length));
+        }
+        json_report_body(source.load(&store)?)
+    })
+    .await;
+    match attempt {
+        Ok(Ok(download)) => export_attachment(download, "application/octet-stream", "json", id),
+        Ok(Err(error))
+            if error.is::<serde_json::Error>()
+                || matches!(
+                    error.downcast_ref::<rusqlite::Error>(),
+                    Some(rusqlite::Error::QueryReturnedNoRows)
+                ) =>
+        {
+            fail(
+                StatusCode::NOT_FOUND,
+                "not-found",
+                format!("The result of run {id} was not found."),
+            )
+        }
+        Ok(Err(error)) => option_error(error),
+        Err(_) => option_error("The JSON export could not be prepared."),
+    }
+}
+
+async fn html_download(app: &App, id: &str, source: RetainedReport, retained: bool) -> Response {
     // Queue instead of changing the legacy HTML route's status under load.
     let Ok(permit) = app.html_slots.clone().acquire_owned().await else {
         return option_error("The HTML export could not be prepared.");
@@ -2264,7 +2434,10 @@ fn launch_run(
             }
             notify(&app, session.state.clone());
         };
-        let outcome =
+        let outcome = if opts.crawl && validation.is_none() {
+            engine::audit_spooled(&opts, &config, cancel.clone(), progress)
+                .map(CompletedReport::Spooled)
+        } else {
             engine::audit_configured(&opts, &config, cancel.clone(), progress).map(|mut result| {
                 if let Some(prepared) = validation
                     .as_ref()
@@ -2272,8 +2445,9 @@ fn launch_run(
                 {
                     prepared.finish(&mut result);
                 }
-                result
-            });
+                CompletedReport::InMemory(result)
+            })
+        };
         let mut session = app.inner.lock().unwrap();
         session.finished = Some(Instant::now());
         session.state["finishedAt"] = json!(engine::now());
@@ -2295,7 +2469,8 @@ fn launch_run(
             }
         } else {
             match outcome {
-                Ok(mut result) => {
+                Ok(mut report) => {
+                    let result = report.header_mut();
                     result["run"]["save"] = json!(opts.save);
                     result["run"]["effectiveOptions"] = serde_json::to_value(&opts).unwrap();
                     result["run"]["effectiveConfig"] = config.clone();
@@ -2305,18 +2480,30 @@ fn launch_run(
                     if let Some(id) = replayed_from {
                         result["run"]["sourceAuditId"] = json!(id);
                     }
-                    let saved = if let Some(id) = scheduled {
-                        schedule::save_result(&app.store, id, &result, &config).map(Some)
-                    } else if validation.is_some() {
-                        app.store
-                            .save_with(&result, "validation", None, Some(&config))
-                            .map(Some)
-                    } else if opts.save {
-                        app.store
-                            .save_with(&result, "dashboard", None, Some(&config))
-                            .map(Some)
+                    let source = if validation.is_some() {
+                        "validation"
                     } else {
-                        Ok(None)
+                        "dashboard"
+                    };
+                    let saved = match (&report, scheduled) {
+                        (CompletedReport::Spooled(report), Some(id)) => {
+                            schedule::save_spooled_result(&app.store, id, report, &config).map(Some)
+                        }
+                        (CompletedReport::InMemory(report), Some(id)) => {
+                            schedule::save_result(&app.store, id, report, &config).map(Some)
+                        }
+                        (CompletedReport::Spooled(report), None) if opts.save => app
+                            .store
+                            .save_spooled_with(report, source, None, Some(&config))
+                            .map(Some),
+                        (CompletedReport::InMemory(report), None)
+                            if opts.save || validation.is_some() =>
+                        {
+                            app.store
+                                .save_with(report, source, None, Some(&config))
+                                .map(Some)
+                        }
+                        _ => Ok(None),
                     };
                     session.result = Some(match saved {
                         Ok(id) => {
@@ -2324,7 +2511,7 @@ fn launch_run(
                             session.state["auditId"] = json!(id);
                             match id {
                                 Some(id) => RetainedReport::Saved(id),
-                                None => RetainedReport::unsaved(result),
+                                None => report.retain(),
                             }
                         }
                         Err(e) => {
@@ -2334,7 +2521,7 @@ fn launch_run(
                                 "failed",
                                 "The scheduled audit ran, but its report could not be saved.",
                             );
-                            RetainedReport::unsaved(result)
+                            report.retain()
                         }
                     });
                 }
@@ -2755,7 +2942,7 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
             let export_format = field(&query, "format").unwrap_or("html");
             if seg.get(3) == Some(&"export")
                 && method == "GET"
-                && matches!(export_format, "json.gz" | "html")
+                && matches!(export_format, "json" | "json.gz" | "html")
             {
                 let source = {
                     let mut session = app.inner.lock().unwrap();
@@ -2771,7 +2958,7 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
                     session.expire_result();
                     session.result.clone()
                 };
-                let Some(mut source) = source else {
+                let Some(source) = source else {
                     return fail(
                         StatusCode::NOT_FOUND,
                         "not-found",
@@ -2782,8 +2969,10 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
                     return html_download(&app, id, source, true).await;
                 }
                 let store = app.store.clone();
-                return gzip_download(&app, id, move || gzip_report_file(source.load(&store)?))
-                    .await;
+                if export_format == "json" {
+                    return retained_json_download(&app, id, source).await;
+                }
+                return gzip_download(&app, id, move || retained_gzip_file(source, &store)).await;
             }
             let mut s = app.inner.lock().unwrap();
             if s.state["runId"] != id {
@@ -2813,7 +3002,7 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
                 )
             };
             let already_saved = !s.state["auditId"].is_null();
-            let Some(report) = s.result.as_mut() else {
+            let Some(report) = s.result.as_ref() else {
                 return missing_result();
             };
             if seg.get(3) == Some(&"crawl")
@@ -2845,37 +3034,47 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
                     return saved_rule_pages(&app.store, audit_id, seg[4], &query)
                         .unwrap_or_else(|_| missing_result());
                 }
-                if seg.get(3) == Some(&"crawl") && crawl_needs_links(&query) {
-                    return match app.store.crawl_inventory(audit_id) {
-                        Ok(Some((inventory, _))) => crawl_inventory(&inventory, id, &query),
-                        Ok(None) => crawl_unavailable(),
-                        Err(_) => missing_result(),
-                    };
-                }
             }
-            if seg.get(3) == Some(&"crawl") && !crawl_needs_links(&query) {
-                return match report.crawl_listing(&app.store) {
-                    Ok(inventory) => crawl_inventory(&inventory, id, &query),
+            if seg.get(3) == Some(&"result") && method == "GET" {
+                return match report.detail(&app.store, id, &s.state) {
+                    Ok(detail) => good(detail),
                     Err(_) => missing_result(),
                 };
             }
-            let result = match report.load(&app.store) {
-                Ok(result) => result,
-                Err(_) => return missing_result(),
-            };
-            if seg.get(3) == Some(&"result") && method == "GET" {
-                return good(storage::transient_detail_with_state(result, id, &s.state));
-            }
             if drill_down {
                 return match RulePageQuery::parse(&query) {
-                    Ok(paging) => rule_pages(&result, seg[4], paging),
+                    Ok(paging) => match report {
+                        RetainedReport::Spooled(result) => {
+                            reports::dashboard_spooled_rule_pages_json(
+                                result,
+                                seg[4],
+                                paging.issues_only.then_some("issues"),
+                                None,
+                                paging.offset,
+                                paging.limit,
+                            )
+                            .map(good)
+                            .unwrap_or_else(|_| missing_result())
+                        }
+                        _ => match report.load(&app.store) {
+                            Ok(result) => rule_pages(&result, seg[4], paging),
+                            Err(_) => missing_result(),
+                        },
+                    },
                     Err(error) => *error,
                 };
             }
             if seg.get(3) == Some(&"crawl") {
-                return crawl_inventory(&result["extras"]["crawlIndex"], id, &query);
+                return match report.crawl_inventory(&app.store, crawl_needs_links(&query)) {
+                    Ok(inventory) => crawl_inventory(&inventory, id, &query),
+                    Err(_) => missing_result(),
+                };
             }
             if seg.get(3) == Some(&"export") && method == "GET" {
+                let result = match report.load(&app.store) {
+                    Ok(result) => result,
+                    Err(_) => return missing_result(),
+                };
                 let mut response = export(result, field(&query, "format").unwrap_or("html"), id);
                 if response.status().is_success() {
                     response.headers_mut().insert(
@@ -2886,15 +3085,7 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
                 return response;
             }
             if saving {
-                let source = if result["extras"]["fixValidation"].is_object() {
-                    "validation"
-                } else {
-                    "dashboard"
-                };
-                let config = result["run"]["effectiveConfig"]
-                    .as_object()
-                    .map(|_| &result["run"]["effectiveConfig"]);
-                return match app.store.save_with(&result, source, None, config) {
+                return match report.save(&app.store) {
                     Ok(audit_id) => {
                         s.state["auditId"] = json!(audit_id);
                         s.result = Some(RetainedReport::Saved(audit_id.clone()));
@@ -3089,7 +3280,16 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
                     if matches!(session.result.as_ref(), Some(RetainedReport::Saved(saved)) if saved == id)
                     {
                         // The recent-run routes remain available even when its history entry is deleted.
-                        if let Ok(result) = app.store.raw(id) {
+                        let file = report_file(|writer| {
+                            app.store.read_agent_report(id, |reader| {
+                                io::copy(reader, writer)?;
+                                Ok(())
+                            })
+                        });
+                        if let Ok(file) = file {
+                            session.result =
+                                Some(RetainedReport::Temporary(Arc::new(Mutex::new(file))));
+                        } else if let Ok(result) = app.store.raw(id) {
                             session.result = Some(RetainedReport::unsaved(result));
                         }
                     }
@@ -3284,6 +3484,7 @@ async fn serve_dashboard(
         streams: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
         export_slots: Arc::new(Semaphore::new(2)),
         html_slots: Arc::new(Semaphore::new(2)),
+        json_slots: Arc::new(Semaphore::new(1)),
         pdf_slot: Arc::new(Semaphore::new(1)),
         extraction_preview_slots: Arc::new(Semaphore::new(2)),
         architecture: Arc::new(Mutex::new(None)),
@@ -3693,6 +3894,7 @@ mod interface_tests {
             streams: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
             export_slots: Arc::new(Semaphore::new(2)),
             html_slots: Arc::new(Semaphore::new(2)),
+            json_slots: Arc::new(Semaphore::new(1)),
             pdf_slot: Arc::new(Semaphore::new(1)),
             extraction_preview_slots: Arc::new(Semaphore::new(2)),
             architecture: Arc::new(Mutex::new(None)),

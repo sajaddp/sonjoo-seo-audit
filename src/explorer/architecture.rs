@@ -3,6 +3,7 @@
 use super::{measurement, text, InventoryQuery};
 use crate::{
     context::validate_url,
+    engine::SpooledAudit,
     rules::group3::is_broken_internal_status,
     url_filter::{UrlFilter, UrlFilterOptions},
 };
@@ -194,6 +195,22 @@ struct RecordedRule {
     affected_pages: Option<IgnoredAny>,
 }
 
+impl RecordedRule {
+    fn into_broken_details(self) -> Option<BrokenDetails> {
+        if self.rule_id.as_deref() == Some("links-broken-internal")
+            && self.status.as_deref() == Some("fail")
+            && self.advisory != Some(true)
+            && self.sample_pages.is_none()
+            && self.measured_pages.is_none()
+            && self.affected_pages.is_none()
+        {
+            self.details
+        } else {
+            None
+        }
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct BrokenDetails {
@@ -266,15 +283,7 @@ impl<'de> Deserialize<'de> for BrokenFindings {
                     fn visit_seq<S: SeqAccess<'de>>(self, mut rows: S) -> Result<Rules, S::Error> {
                         let mut findings = BrokenFindings::default();
                         while let Some(row) = rows.next_element::<RecordedRule>()? {
-                            if row.rule_id.as_deref() == Some("links-broken-internal")
-                                && row.status.as_deref() == Some("fail")
-                                && row.advisory != Some(true)
-                                && row.sample_pages.is_none()
-                                && row.measured_pages.is_none()
-                                && row.affected_pages.is_none()
-                            {
-                                findings.0.extend(row.details);
-                            }
+                            findings.0.extend(row.into_broken_details());
                         }
                         Ok(Rules(findings))
                     }
@@ -632,6 +641,44 @@ impl Architecture {
 
     pub(crate) fn from_value(input: &Value) -> Result<Option<Self>> {
         Ok(Self::from_archive(Archive::deserialize(input)?))
+    }
+
+    pub(crate) fn from_spooled(report: &SpooledAudit) -> Result<Option<Self>> {
+        let mut archive = Archive::<IgnoredAny>::deserialize(&report.header)?;
+        if let Some(scores) = archive
+            .extras
+            .as_mut()
+            .and_then(|extras| extras.link_scores.as_mut())
+        {
+            // Link scores keep the same float decoding as the archived graph view.
+            let mut decimal = Vec::with_capacity(32);
+            for score in scores.values_mut() {
+                decimal.clear();
+                serde_json::to_writer(&mut decimal, score)?;
+                *score = serde_json::from_slice(&decimal)?;
+            }
+        }
+        let Some(mut graph) = Self::build(archive) else {
+            return Ok(None);
+        };
+        if report.header["coverage"]["detail"] != "aggregated" {
+            for (index, category) in super::rows(&report.header["categoryResults"])
+                .iter()
+                .enumerate()
+            {
+                if category["categoryId"] != "links" {
+                    continue;
+                }
+                let mut rows = report.rows(index)?;
+                while let Some(row) = rows.raw_row()? {
+                    let row: RecordedRule = serde_json::from_slice(row)?;
+                    if let Some(details) = row.into_broken_details() {
+                        graph.record_link_checks(details);
+                    }
+                }
+            }
+        }
+        Ok(Some(graph))
     }
 
     pub(crate) fn apply_archived_metadata(

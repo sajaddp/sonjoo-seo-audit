@@ -618,11 +618,34 @@ pub(crate) fn save_result(
     result: &Value,
     config: &Value,
 ) -> Result<String> {
+    save_report(store, id, result, config, |conn, audit_id| {
+        storage::insert_record(conn, audit_id, result, "schedule", None, Some(config))
+    })
+}
+
+pub(crate) fn save_spooled_result(
+    store: &Store,
+    id: i64,
+    result: &crate::engine::SpooledAudit,
+    config: &Value,
+) -> Result<String> {
+    save_report(store, id, &result.header, config, |conn, audit_id| {
+        storage::insert_spooled_record(conn, audit_id, result, "schedule", None, Some(config))
+    })
+}
+
+fn save_report(
+    store: &Store,
+    id: i64,
+    header: &Value,
+    config: &Value,
+    insert: impl FnOnce(&Connection, &str) -> Result<()>,
+) -> Result<String> {
     let mut conn = store.connection()?;
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let audit_id = storage::id();
-    storage::insert_record(&tx, &audit_id, result, "schedule", None, Some(config))?;
-    let regression = compare(&tx, id, &audit_id, result, config)?;
+    insert(&tx, &audit_id)?;
+    let regression = compare(&tx, id, &audit_id, header, config)?;
     let (baseline, delta, rules) = match regression {
         Some((baseline, delta, rules)) => (Some(baseline), Some(delta), Some(rules)),
         None => (None, None, None),
@@ -955,6 +978,60 @@ mod tests {
         assert_eq!(run["auditId"], unchanged);
         assert_eq!(run["baselineId"], id);
         assert_eq!(run["regressedRules"], 0);
+    }
+
+    #[test]
+    fn staged_schedule_save_keeps_findings_and_rolls_back_duplicate_completion() {
+        let fixture = Fixture::new();
+        let store = &fixture.store;
+        let mut baseline_report = report("pass", 93);
+        let options = AuditOptions {
+            url: baseline_report["url"].as_str().unwrap().to_owned(),
+            crawl: true,
+            ..AuditOptions::default()
+        };
+        let mut config = config::default_config();
+        config["rules"]["enable"] = json!(["core-title-present"]);
+        let mut pages = crate::engine::pipeline::PageSpool::new().unwrap();
+        pages
+            .append(crate::context::Context::from_html(
+                &options.url,
+                "<html><body>Missing title</body></html>",
+            ))
+            .unwrap();
+        let audit = crate::engine::analyze_spooled_contexts(
+            &options,
+            &config,
+            crate::engine::SpoolCollected {
+                pages,
+                attempted: 1,
+                failures: 0,
+                crawl_report: json!({}),
+                page_records: Vec::new(),
+                crawl_snapshot: None,
+            },
+            std::sync::Arc::default(),
+            |_| {},
+        )
+        .unwrap();
+        baseline_report["run"] = audit.header["run"].clone();
+        let baseline = store
+            .save_with(&baseline_report, "dashboard", None, Some(&config))
+            .unwrap();
+        assert!(matches!(
+            create(store, request(baseline.clone(), 24), START).unwrap(),
+            CreateOutcome::Created
+        ));
+        let _lease = audit_lock(store).unwrap().unwrap();
+        let claim = claim_due(store, START + DAY).unwrap().unwrap();
+        let id = save_spooled_result(store, claim.id, &audit, &claim.config).unwrap();
+        assert_eq!(store.raw(&id).unwrap(), audit.to_value().unwrap());
+        let history = list(store).unwrap();
+        assert_eq!(history[0]["runs"][0]["auditId"], id);
+        assert_eq!(history[0]["runs"][0]["baselineId"], baseline);
+        assert_eq!(history[0]["runs"][0]["regressedRules"], 1);
+        assert!(save_spooled_result(store, claim.id, &audit, &claim.config).is_err());
+        assert_eq!(store.list(None, 10, 0).unwrap().len(), 2);
     }
 
     #[test]

@@ -445,7 +445,14 @@ pub(super) fn aeo_lines(result: &Value) -> Vec<String> {
 }
 
 pub(super) fn sections(result: &Value, limit: usize) -> Vec<(&'static str, Vec<String>)> {
-    let summary = &result["reportSummary"];
+    sections_from(result, &result["reportSummary"], limit)
+}
+
+pub(super) fn sections_from(
+    result: &Value,
+    summary: &Value,
+    limit: usize,
+) -> Vec<(&'static str, Vec<String>)> {
     let focus = array(summary, "focusAreas")
         .iter()
         .map(|area| {
@@ -577,8 +584,12 @@ pub(super) fn evidence_lines(details: &Value) -> Vec<String> {
 }
 
 pub(super) fn focus_evidence(result: &Value, limit: usize) -> Vec<String> {
+    focus_evidence_from(result, &result["reportSummary"], limit)
+}
+
+pub(super) fn focus_evidence_from(result: &Value, summary: &Value, limit: usize) -> Vec<String> {
     let mut evidence = Vec::new();
-    if let Some(rows) = result["reportSummary"]["focusEvidence"].as_array() {
+    if let Some(rows) = summary["focusEvidence"].as_array() {
         for row in rows.iter().take(limit) {
             let status = s(row, "status");
             let label = if status == "not-measured" {

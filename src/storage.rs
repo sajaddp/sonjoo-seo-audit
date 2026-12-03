@@ -169,14 +169,7 @@ impl Store {
         let id = id();
         let mut connection = self.connection()?;
         let transaction = connection.transaction()?;
-        insert_saved_audit(
-            &transaction,
-            &id,
-            AuditSource::Spooled(result),
-            source,
-            project,
-            config,
-        )?;
+        insert_spooled_record(&transaction, &id, result, source, project, config)?;
         transaction.commit()?;
         Ok(id)
     }
@@ -201,6 +194,25 @@ impl Store {
                 GzDecoder::new(blob),
             ))?),
         })
+    }
+
+    pub(crate) fn transient_detail_with_state(
+        &self,
+        audit_id: &str,
+        run_id: &str,
+        state: &Value,
+    ) -> Result<Value> {
+        let projection = self.read_agent_report(audit_id, |reader| {
+            transient_archived_detail_with_state(reader, run_id, state)
+        })?;
+        match projection {
+            Some(projected) => Ok(projected),
+            None => Ok(transient_detail_with_state(
+                self.raw(audit_id)?,
+                run_id,
+                state,
+            )),
+        }
     }
 
     pub(crate) fn audit_run_snapshot(&self, id: &str) -> Result<Option<(String, Value)>> {
@@ -1336,20 +1348,19 @@ fn summary(n: i64, id: &str, domain: &str, source: &str, result: &Value) -> Valu
     json!({"id":n,"auditId":id,"domain":domain,"projectName":null,"startUrl":result["url"],"overallScore":result["overallScore"],"pagesAudited":result["crawledPages"],"passedCount":count("passCount"),"warningCount":count("warnCount"),"failedCount":count("failCount"),"startedAt":result["timestamp"],"completedAt":result["timestamp"],"status":"completed","source":source,"engineVersion":format!("rust-{}",env!("CARGO_PKG_VERSION")),"scoringVersion":result["run"]["scoringVersion"]})
 }
 pub fn transient_detail(result: Value, run_id: &str) -> Value {
+    let meta = transient_metadata(&result, run_id, finding_count(&result));
+    detail(result, meta)
+}
+
+fn transient_metadata(result: &Value, run_id: &str, total_rules: usize) -> Value {
     let domain = url::Url::parse(result["url"].as_str().unwrap_or(""))
         .ok()
         .and_then(|u| u.host_str().map(str::to_string))
         .unwrap_or_default();
-    let mut meta = summary(0, run_id, &domain, "dashboard", &result);
-    meta["totalRules"] = json!(result["categoryResults"]
-        .as_array()
-        .map(|cs| cs
-            .iter()
-            .map(|c| c["results"].as_array().map(Vec::len).unwrap_or(0))
-            .sum::<usize>())
-        .unwrap_or(0));
+    let mut meta = summary(0, run_id, &domain, "dashboard", result);
+    meta["totalRules"] = json!(total_rules);
     meta["run"] = result["run"].clone();
-    detail(result, meta)
+    meta
 }
 fn rank(status: &str) -> u8 {
     match status {
@@ -1887,6 +1898,17 @@ pub(crate) fn insert_record(
     insert_saved_audit(c, id, AuditSource::Memory(result), source, project, config)
 }
 
+pub(crate) fn insert_spooled_record(
+    c: &Connection,
+    id: &str,
+    result: &engine::SpooledAudit,
+    source: &str,
+    project: Option<&str>,
+    config: Option<&Value>,
+) -> Result<()> {
+    insert_saved_audit(c, id, AuditSource::Spooled(result), source, project, config)
+}
+
 enum AuditSource<'a> {
     Memory(&'a Value),
     Spooled(&'a engine::SpooledAudit),
@@ -2279,7 +2301,54 @@ fn changed_issue_count(
 }
 
 pub fn transient_detail_with_state(result: Value, id: &str, state: &Value) -> Value {
-    let mut detail = transient_detail(result, id);
+    add_transient_state(transient_detail(result, id), state)
+}
+
+pub(crate) fn transient_archived_detail_with_state(
+    reader: impl Read,
+    id: &str,
+    state: &Value,
+) -> Result<Option<Value>> {
+    let metadata = audit_rule_metadata();
+    let Some(projected) = detail::read(reader, detail::Projection::Dashboard, &metadata, None)?
+    else {
+        return Ok(None);
+    };
+    let weights = category_weights(projected.raw["run"]["scoringVersion"].as_u64().unwrap_or(0));
+    Ok(Some(transient_projected_detail(
+        projected.raw,
+        id,
+        state,
+        weights,
+        &metadata,
+    )))
+}
+
+pub(crate) fn transient_spooled_detail_with_state(
+    result: &engine::SpooledAudit,
+    id: &str,
+    state: &Value,
+) -> Result<Value> {
+    let metadata = audit_rule_metadata();
+    let weights = category_weights(result.header["run"]["scoringVersion"].as_u64().unwrap_or(0));
+    let raw = detail::spooled(result, &metadata, &weights)?;
+    Ok(transient_projected_detail(
+        raw, id, state, weights, &metadata,
+    ))
+}
+
+fn transient_projected_detail(
+    raw: Value,
+    id: &str,
+    state: &Value,
+    weights: HashMap<String, f64>,
+    metadata: &HashMap<String, Value>,
+) -> Value {
+    let meta = transient_metadata(&raw, id, 0);
+    add_transient_state(wrap_audit(raw, meta, weights, metadata), state)
+}
+
+fn add_transient_state(mut detail: Value, state: &Value) -> Value {
     if state["error"]["code"] == "save-failed" {
         detail["saveFailed"] = json!(true);
     }
@@ -2617,6 +2686,77 @@ pub fn format_explanation(e: &Value) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn recent_run_detail_matches_full_report_from_spool_and_archive() {
+        let url = "https://www.example.com/";
+        let mut pages = engine::pipeline::PageSpool::new().unwrap();
+        pages
+            .append(crate::context::Context::from_html(
+                url,
+                "<html><title>Hello</title><body>First page</body></html>",
+            ))
+            .unwrap();
+        pages
+            .append(crate::context::Context::from_html(
+                "https://www.example.com/second",
+                "<html><body>Second page</body></html>",
+            ))
+            .unwrap();
+        let opts = engine::AuditOptions {
+            url: url.into(),
+            crawl: true,
+            categories: vec!["core".into()],
+            ..Default::default()
+        };
+        let collected = engine::SpoolCollected {
+            pages,
+            attempted: 2,
+            failures: 0,
+            crawl_report: json!({}),
+            page_records: Vec::new(),
+            crawl_snapshot: None,
+        };
+        let mut config = crate::config::default_config();
+        config["external_links"]["enabled"] = json!(false);
+        let mut report = engine::analyze_spooled_contexts(
+            &opts,
+            &config,
+            collected,
+            std::sync::Arc::default(),
+            |_| {},
+        )
+        .unwrap();
+        report.header["extras"]["crawlIndex"] = json!({
+            "scope":{"mode":"crawl","maxPages":2},
+            "coverage":{"measured":2},
+            "rows":[{"url":url}],
+            "details":{(url):{"title":"Hello"}}
+        });
+        let state = json!({
+            "startedAt":"2026-11-23T00:00:00.000Z",
+            "finishedAt":"2026-11-23T00:00:02.000Z",
+            "args":{"crawl":true,"maxPages":2,"categories":["core"]},
+            "error":{"code":"save-failed"}
+        });
+        let directory = tempfile::tempdir().unwrap();
+        let store = Store::at(directory.path().join("audits.db")).unwrap();
+        let audit_id = store
+            .save_spooled_with(&report, "dashboard", None, None)
+            .unwrap();
+        let expected = transient_detail_with_state(store.raw(&audit_id).unwrap(), "run", &state);
+
+        assert_eq!(
+            transient_spooled_detail_with_state(&report, "run", &state).unwrap(),
+            expected
+        );
+        assert_eq!(
+            store
+                .transient_detail_with_state(&audit_id, "run", &state)
+                .unwrap(),
+            expected
+        );
+    }
 
     #[test]
     fn legacy_text_preserves_multibyte_scalars_across_reads() {

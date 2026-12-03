@@ -404,149 +404,158 @@ fn normalize_message(message: &str) -> String {
     out.push_str(&message[end..]);
     out
 }
-fn findings(result: &Value, include_pass: bool) -> Vec<Finding> {
-    let mut groups: Vec<Finding> = vec![];
-    let mut indices: HashMap<String, usize> = HashMap::new();
-    for cat in array(result, "categoryResults") {
-        let cid = s(cat, "categoryId");
-        let rows = array(cat, "results");
-        let mut measured: HashMap<&str, u64> = HashMap::new();
-        for r in rows {
-            if status(r) != "not-measured" {
-                *measured.entry(s(r, "ruleId")).or_default() += 1;
+#[derive(Default)]
+struct FindingGroups {
+    groups: Vec<Finding>,
+    indices: HashMap<String, usize>,
+    measured: HashMap<String, u64>,
+}
+
+impl FindingGroups {
+    fn record(&mut self, cid: &str, row: &Value, include_pass: bool) {
+        let st = status(row);
+        let id = s(row, "ruleId");
+        if st != "not-measured" {
+            if let Some(count) = self.measured.get_mut(id) {
+                *count += 1;
+            } else {
+                self.measured.insert(id.to_owned(), 1);
             }
         }
-        for r in rows {
-            let st = status(r);
-            if !include_pass
-                && (st == "pass"
-                    || r.pointer("/overridden/priority").and_then(Value::as_str) == Some("ignore"))
-            {
-                continue;
+        if !include_pass
+            && (st == "pass"
+                || row.pointer("/overridden/priority").and_then(Value::as_str) == Some("ignore"))
+        {
+            return;
+        }
+        let key = if include_pass {
+            format!("{cid}:{id}:{st}")
+        } else {
+            format!("{cid}:{id}:{st}:{}", normalize_message(s(row, "message")))
+        };
+        let index = *self.indices.entry(key).or_insert_with(|| {
+            let mut rule = row.clone();
+            if rule.get("ruleName").is_none() {
+                rule["ruleName"] = Value::String(rule_metadata(id, "name").to_owned());
             }
-            let id = s(r, "ruleId");
-            let key = if include_pass {
-                format!("{cid}:{id}:{st}")
-            } else {
-                format!("{cid}:{id}:{st}:{}", normalize_message(s(r, "message")))
-            };
-            let index = if let Some(index) = indices.get(&key) {
-                *index
-            } else {
-                let loss = if r.get("advisory") == Some(&Value::Bool(true)) {
-                    0.
-                } else if st == "fail" {
-                    1.
-                } else if st == "warn" {
-                    0.5
-                } else {
-                    0.
-                };
-                let measured_pages = r
-                    .get("measuredPages")
-                    .and_then(Value::as_u64)
-                    .unwrap_or(*measured.get(id).unwrap_or(&0));
-                let affected_pages = r.get("affectedPages").and_then(Value::as_u64).unwrap_or(1);
-                let priority = r
-                    .get("priority")
-                    .and_then(Value::as_f64)
-                    .unwrap_or_else(|| {
-                        if measured_pages > 0 {
-                            reported_rule_weight(id, r)
-                                * recorded_category_weight(
-                                    cid,
-                                    scoring_version(result).unwrap_or(0),
-                                )
-                                * loss
-                                * affected_pages as f64
-                                / measured_pages as f64
-                        } else {
-                            0.
-                        }
-                    });
-                let mut rule = r.clone();
-                if rule.get("ruleName").is_none() {
-                    rule["ruleName"] = Value::String(rule_metadata(id, "name").to_owned());
-                }
-                if rule.get("ruleDescription").is_none() {
-                    rule["ruleDescription"] =
-                        Value::String(rule_metadata(id, "description").to_owned());
-                }
-                let i = groups.len();
-                groups.push(Finding {
-                    rule,
-                    category: cid.into(),
-                    status: st.into(),
-                    pages: vec![],
-                    page_count: n(r, "affectedPages"),
-                    measured_pages: r
-                        .get("measuredPages")
-                        .and_then(Value::as_u64)
-                        .unwrap_or(*measured.get(id).unwrap_or(&0)),
-                    priority,
-                });
-                indices.insert(key, i);
-                i
-            };
-            let f = &mut groups[index];
-            let page = r
-                .pointer("/details/pageUrl")
-                .or_else(|| r.pointer("/details/url"))
-                .and_then(Value::as_str)
-                .filter(|u| u.starts_with("http"));
-            if let Some(page) = page {
-                if !f.pages.iter().any(|p| p == page) {
-                    f.pages.push(page.into());
-                    if r.get("affectedPages").is_none() {
-                        f.page_count += 1;
-                    }
+            if rule.get("ruleDescription").is_none() {
+                rule["ruleDescription"] =
+                    Value::String(rule_metadata(id, "description").to_owned());
+            }
+            let index = self.groups.len();
+            self.groups.push(Finding {
+                rule,
+                category: cid.into(),
+                status: st.into(),
+                pages: Vec::new(),
+                page_count: n(row, "affectedPages"),
+                measured_pages: 0,
+                priority: 0.,
+            });
+            index
+        });
+        let group = &mut self.groups[index];
+        if let Some(page) = row
+            .pointer("/details/pageUrl")
+            .or_else(|| row.pointer("/details/url"))
+            .and_then(Value::as_str)
+            .filter(|url| url.starts_with("http"))
+        {
+            if !group.pages.iter().any(|url| url == page) {
+                group.pages.push(page.into());
+                if row.get("affectedPages").is_none() {
+                    group.page_count += 1;
                 }
             }
-            for sample in array(r, "samplePages") {
-                let page = s(sample, "pageUrl");
-                if !page.is_empty() && !f.pages.iter().any(|p| p == page) {
-                    f.pages.push(page.into());
-                }
+        }
+        for sample in array(row, "samplePages") {
+            let page = s(sample, "pageUrl");
+            if !page.is_empty() && !group.pages.iter().any(|url| url == page) {
+                group.pages.push(page.into());
             }
         }
     }
-    for f in &mut groups {
-        if f.rule.get("priority").is_none() {
-            let loss = match f.status.as_str() {
+
+    fn finish_category(&mut self, first_group: usize) {
+        for group in &mut self.groups[first_group..] {
+            group.measured_pages = group
+                .rule
+                .get("measuredPages")
+                .and_then(Value::as_u64)
+                .unwrap_or_else(|| self.measured.get(group.id()).copied().unwrap_or(0));
+        }
+        self.measured.clear();
+    }
+
+    fn finish(mut self, result: &Value) -> Vec<Finding> {
+        let scoring_version = scoring_version(result).unwrap_or(0);
+        for finding in &mut self.groups {
+            let mut loss = match finding.status.as_str() {
                 "fail" => 1.,
                 "warn" => 0.5,
                 _ => 0.,
             };
-            let factor = match f
-                .rule
-                .pointer("/overridden/priority")
-                .and_then(Value::as_str)
-            {
-                Some("high") => 4.,
-                Some("low") => 0.25,
-                Some("ignore") => 0.,
-                _ => 1.,
+            let (affected_pages, factor) = if let Some(priority) = finding.rule.get("priority") {
+                if let Some(priority) = priority.as_f64() {
+                    finding.priority = priority;
+                    continue;
+                }
+                if finding.rule["advisory"] == true {
+                    loss = 0.;
+                }
+                (finding.rule["affectedPages"].as_u64().unwrap_or(1), 1.)
+            } else {
+                (finding.page_count, override_factor(&finding.rule))
             };
-            f.priority = if f.measured_pages > 0 {
-                reported_rule_weight(f.id(), &f.rule)
-                    * recorded_category_weight(&f.category, scoring_version(result).unwrap_or(0))
+            finding.priority = if finding.measured_pages > 0 {
+                reported_rule_weight(finding.id(), &finding.rule)
+                    * recorded_category_weight(&finding.category, scoring_version)
                     * loss
-                    * f.page_count as f64
-                    / f.measured_pages as f64
+                    * affected_pages as f64
+                    / finding.measured_pages as f64
                     * factor
             } else {
                 0.
             };
         }
+        self.groups.sort_by(|a, b| {
+            severity(&a.status)
+                .cmp(&severity(&b.status))
+                .then_with(|| b.priority.total_cmp(&a.priority))
+                .then_with(|| b.page_count.cmp(&a.page_count))
+                .then_with(|| a.id().cmp(b.id()))
+        });
+        self.groups
     }
-    groups.sort_by(|a, b| {
-        severity(&a.status)
-            .cmp(&severity(&b.status))
-            .then_with(|| b.priority.total_cmp(&a.priority))
-            .then_with(|| b.page_count.cmp(&a.page_count))
-            .then_with(|| a.id().cmp(b.id()))
-    });
-    groups
+}
+
+fn findings(result: &Value, include_pass: bool) -> Vec<Finding> {
+    let mut groups = FindingGroups::default();
+    for category in array(result, "categoryResults") {
+        let first_group = groups.groups.len();
+        for row in array(category, "results") {
+            groups.record(s(category, "categoryId"), row, include_pass);
+        }
+        groups.finish_category(first_group);
+    }
+    groups.finish(result)
+}
+
+fn spooled_findings(
+    report: &crate::engine::SpooledAudit,
+    mut visit: impl FnMut(&Value) -> Result<()>,
+) -> Result<Vec<Finding>> {
+    let mut groups = FindingGroups::default();
+    for (index, category) in array(&report.header, "categoryResults").iter().enumerate() {
+        let first_group = groups.groups.len();
+        for row in report.rows(index)? {
+            let row = row?;
+            visit(&row)?;
+            groups.record(s(category, "categoryId"), &row, false);
+        }
+        groups.finish_category(first_group);
+    }
+    Ok(groups.finish(&report.header))
 }
 fn page_attribution(f: &Finding) -> String {
     if f.page_count <= 1 && f.pages.len() <= 1 {
@@ -788,6 +797,39 @@ fn llm_report(result: &Value) -> String {
     llm_report_with_limit(result, 150)
 }
 fn llm_report_with_limit(result: &Value, max_issues: usize) -> String {
+    let findings = findings(result, false);
+    let mut passed = Vec::new();
+    for row in array(result, "categoryResults")
+        .iter()
+        .flat_map(|category| array(category, "results"))
+    {
+        let id = s(row, "ruleId");
+        if status(row) == "pass" && !passed.contains(&id) {
+            passed.push(id);
+        }
+    }
+    let ignored = ignored_findings(result)
+        .into_iter()
+        .map(|finding| finding.0)
+        .collect::<Vec<_>>();
+    llm_report_from(
+        result,
+        &result["reportSummary"],
+        max_issues,
+        &findings,
+        &passed,
+        &ignored,
+    )
+}
+
+fn llm_report_from(
+    result: &Value,
+    summary: &Value,
+    max_issues: usize,
+    findings: &[Finding],
+    passed: &[impl AsRef<str>],
+    ignored: &[String],
+) -> String {
     let nonce = hex::encode(rand::random::<[u8; 16]>());
     let score_attr = result["overallScore"].as_u64().map_or_else(
         || format!(" scoreState=\"{}\"", xml(score_label(result))),
@@ -852,7 +894,6 @@ fn llm_report_with_limit(result: &Value, max_issues: usize) -> String {
         );
     }
     out += "</categories>";
-    let findings = findings(result, false);
     let ranked = findings
         .iter()
         .filter(|f| {
@@ -866,14 +907,14 @@ fn llm_report_with_limit(result: &Value, max_issues: usize) -> String {
             xml(&clean(text, true))
         )
     };
-    for (title, lines) in summary::sections(result, max_issues) {
+    for (title, lines) in summary::sections_from(result, summary, max_issues) {
         out += &format!(
             "<report-section name=\"{}\">{}</report-section>",
             xml(title),
             untrusted(&lines.join("\n"))
         );
     }
-    let evidence = summary::focus_evidence(result, max_issues);
+    let evidence = summary::focus_evidence_from(result, summary, max_issues);
     if !evidence.is_empty() {
         out += &format!(
             "<focus-evidence>{}</focus-evidence>",
@@ -947,26 +988,28 @@ fn llm_report_with_limit(result: &Value, max_issues: usize) -> String {
         out += &format!("<coverage>{}</coverage>", xml(&c));
     }
     let mut nm = vec![];
-    for f in &findings {
+    for f in findings {
         if f.status == "not-measured" && !nm.contains(&f.id()) {
             nm.push(f.id());
         }
     }
     out += &llm_extras(result, &nonce);
+    if !ignored.is_empty() {
+        out += &format!(
+            "<ignored-by-config>{}</ignored-by-config>",
+            xml(&ignored.join(", "))
+        );
+    }
     if !nm.is_empty() {
         out += &format!("<not-measured>{}</not-measured>", xml(&nm.join(", ")));
     }
-    let mut passed = vec![];
-    for c in array(result, "categoryResults") {
-        for r in array(c, "results") {
-            let id = s(r, "ruleId");
-            if status(r) == "pass" && !passed.contains(&id) {
-                passed.push(id);
-            }
-        }
-    }
     if !passed.is_empty() {
-        out += &format!("<passed>{}</passed>", xml(&passed.join(", ")));
+        let ids = passed
+            .iter()
+            .map(AsRef::as_ref)
+            .collect::<Vec<_>>()
+            .join(", ");
+        out += &format!("<passed>{}</passed>", xml(&ids));
     }
     out += "</seo-audit>";
     out
@@ -1578,6 +1621,23 @@ mod tests {
         json!({"schemaVersion":"1.0","url":"https://example.com/","overallScore":55,"timestamp":"2026-05-08T00:00:00.000Z","crawledPages":1,"categoryResults":[{"categoryId":"core","score":55,"passCount":1,"warnCount":0,"failCount":1,"notMeasuredCount":1,"results":[{"ruleId":"core-title-present","ruleName":"Title Tag Present","status":"fail","score":0,"weight":25,"message":"Title contains <script>alert('x')</script>\u{1b}]0;bad\u{7}","details":{"pageUrl":"https://example.com/","value":"<img src=x onerror=alert(1)>"}},{"ruleId":"core-h1-present","status":"pass","score":100,"weight":20,"message":"OK"},{"ruleId":"core-title-unique","status":"not-measured","score":50,"weight":0,"message":"Crawl required"}]}]})
     }
     #[test]
+    fn stored_finding_projection_checks_archive_shape() {
+        let archive = br#"{"categoryResults":[{"results":[{"ruleId":"core-title-present","status":"fail"}],"categoryId":"core"}]}"#;
+        assert_eq!(
+            read_findings_json(archive.as_slice()).unwrap(),
+            findings_json(&serde_json::from_slice(archive).unwrap())
+        );
+        for invalid in [
+            br#"{"categoryResults":[],"extras":{"bad":"\ud800"}}"#.as_slice(),
+            br#"{"categoryResults":[{"categoryId":"core","extras":{"bad":"\ud800"}}]}"#.as_slice(),
+            br#"{"categoryResults":[{"categoryId":"core","results":[],"results":[]}]}"#.as_slice(),
+            br#"{"categoryResults":[{"categoryId":"core"},{"categoryId":"core"}]}"#.as_slice(),
+        ] {
+            assert!(read_findings_json(invalid).is_err());
+        }
+    }
+
+    #[test]
     fn evidence_only_reports_keep_observations_and_absent_scores() {
         let version = crate::engine::SCORING_VERSION;
         let result = json!({
@@ -1823,7 +1883,68 @@ pub fn findings_json(result: &Value) -> Vec<Value> {
         .get("result")
         .filter(|r| r.get("categoryResults").is_some())
         .unwrap_or(result);
-    findings(result,false).into_iter().map(|f|serde_json::json!({"ruleId":f.id(),"ruleName":s(&f.rule,"ruleName"),"categoryId":f.category,"categoryName":category_name(&f.category),"status":f.status,"message":f.message(),"pageCount":f.page_count,"pages":f.pages,"measuredPages":f.measured_pages,"priority":f.priority,"advisory":f.rule.get("advisory").and_then(Value::as_bool).unwrap_or(false),"details":f.rule.get("details")})).collect()
+    findings(result, false)
+        .into_iter()
+        .map(finding_json)
+        .collect()
+}
+
+pub(crate) fn spooled_findings_json(
+    report: &crate::engine::SpooledAudit,
+    visit: impl FnMut(&Value) -> Result<()>,
+) -> Result<Vec<Value>> {
+    Ok(spooled_findings(report, visit)?
+        .into_iter()
+        .map(finding_json)
+        .collect())
+}
+
+pub(crate) fn read_findings_json(reader: impl std::io::Read) -> Result<Vec<Value>> {
+    let mut groups = FindingGroups::default();
+    let mut current = None;
+    let mut first_group = 0;
+    let mut category_key = String::new();
+    let header = agent::read_finding_rows(reader, &mut |index, row| {
+        if current != Some(index) {
+            groups.finish_category(first_group);
+            first_group = groups.groups.len();
+            current = Some(index);
+            category_key = index.to_string();
+        }
+        groups.record(&category_key, row, false);
+        Ok(())
+    })?;
+    groups.finish_category(first_group);
+    // Historical duplicate or delimited category IDs can merge groups across categories.
+    // Let the compatibility path use the complete report for those inputs.
+    let mut seen = HashSet::new();
+    let categories = array(&header, "categoryResults");
+    for category in categories {
+        let id = s(category, "categoryId");
+        if id.contains(':') || !seen.insert(id) {
+            bail!("Audit categories require legacy findings grouping");
+        }
+    }
+    for group in &mut groups.groups {
+        let index = group.category.parse::<usize>()?;
+        group.category = s(&categories[index], "categoryId").to_owned();
+    }
+    Ok(groups
+        .finish(&header)
+        .into_iter()
+        .map(finding_json)
+        .collect())
+}
+
+fn finding_json(mut finding: Finding) -> Value {
+    let details = finding.rule["details"].take();
+    serde_json::json!({
+        "ruleId":finding.id(),"ruleName":s(&finding.rule,"ruleName"),
+        "categoryId":finding.category,"categoryName":category_name(&finding.category),
+        "status":finding.status,"message":finding.message(),"pageCount":finding.page_count,
+        "pages":finding.pages,"measuredPages":finding.measured_pages,"priority":finding.priority,
+        "advisory":finding.rule["advisory"].as_bool().unwrap_or(false),"details":details
+    })
 }
 
 pub(crate) fn rule_pages_json(
@@ -1834,21 +1955,93 @@ pub(crate) fn rule_pages_json(
     offset: usize,
     limit: usize,
 ) -> Value {
-    let mut total = 0;
-    let mut pages = Vec::new();
-    for row in array(result, "categoryResults")
+    let rows = array(result, "categoryResults")
         .iter()
         .flat_map(|category| array(category, "results"))
-        .filter(|row| row["ruleId"] == rule_id)
-        .filter(|row| url.is_none_or(|url| row["details"]["pageUrl"] == url))
-        .filter(|row| rule_page_matches_status(row, status))
-    {
+        .map(Ok);
+    collect_rule_pages(rows, rule_id, status, url, offset, limit)
+        .expect("in-memory rule rows are infallible")
+}
+
+pub(crate) fn spooled_rule_pages_json(
+    report: &crate::engine::SpooledAudit,
+    rule_id: &str,
+    status: Option<&str>,
+    url: Option<&str>,
+    offset: usize,
+    limit: usize,
+) -> Result<Value> {
+    let rows = spooled_rule_rows(report, rule_id)?;
+    collect_rule_pages(
+        rows.into_iter().flatten(),
+        rule_id,
+        status,
+        url,
+        offset,
+        limit,
+    )
+}
+
+pub(crate) fn dashboard_spooled_rule_pages_json(
+    report: &crate::engine::SpooledAudit,
+    rule_id: &str,
+    status: Option<&str>,
+    url: Option<&str>,
+    offset: usize,
+    limit: usize,
+) -> Result<Value> {
+    let mut rows = spooled_rule_rows(report, rule_id)?;
+    // The dashboard historically read a serialized report using serde_json's default parser.
+    let rows = std::iter::from_fn(|| {
+        rows.as_mut()?
+            .raw_row()
+            .transpose()
+            .map(|line| Ok(serde_json::from_slice::<Value>(line?)?))
+    });
+    collect_rule_pages(rows, rule_id, status, url, offset, limit)
+}
+
+fn spooled_rule_rows(
+    report: &crate::engine::SpooledAudit,
+    rule_id: &str,
+) -> Result<Option<crate::engine::SpooledRows>> {
+    crate::engine::rule_definitions()
+        .iter()
+        .find(|rule| rule.id == rule_id)
+        .and_then(|rule| {
+            array(&report.header, "categoryResults")
+                .iter()
+                .position(|category| category["categoryId"] == rule.category)
+        })
+        .map(|index| report.rows(index))
+        .transpose()
+}
+
+fn collect_rule_pages<T: std::borrow::Borrow<Value>>(
+    rows: impl Iterator<Item = Result<T>>,
+    rule_id: &str,
+    status: Option<&str>,
+    url: Option<&str>,
+    offset: usize,
+    limit: usize,
+) -> Result<Value> {
+    let mut total = 0;
+    let mut pages = Vec::new();
+    for row in rows {
+        let row = row?;
+        let row = row.borrow();
+        if row["ruleId"] != rule_id
+            || url.is_some_and(|url| row["details"]["pageUrl"] != url)
+            || !rule_page_matches_status(row, status)
+        {
+            continue;
+        }
         if total >= offset && pages.len() < limit {
             pages.push(rule_page_row(row));
         }
         total += 1;
     }
-    serde_json::json!({"total":total,"pages":pages})
+    Ok(serde_json::json!({"total":total,"pages":pages}))
 }
 
 fn rule_page_matches_status(row: &Value, status: Option<&str>) -> bool {
@@ -1886,6 +2079,35 @@ pub fn render_llm_limited(result: &Value, max_findings: usize) -> Result<String>
     let mut presentation = result.clone();
     summary::prepare(&mut presentation);
     Ok(llm_report_with_limit(&presentation, max_findings))
+}
+
+pub(crate) fn render_spooled_llm_limited(
+    report: &crate::engine::SpooledAudit,
+    max_findings: usize,
+) -> Result<String> {
+    let mut passed = Vec::<String>::new();
+    let mut ignored = Vec::<String>::new();
+    let findings = spooled_findings(report, |row| {
+        let id = s(row, "ruleId");
+        let status = status(row);
+        if status == "pass" && !passed.iter().any(|seen| seen == id) {
+            passed.push(id.to_owned());
+        } else if matches!(status, "fail" | "warn")
+            && override_factor(row) == 0.
+            && !ignored.iter().any(|seen| seen == id)
+        {
+            ignored.push(id.to_owned());
+        }
+        Ok(())
+    })?;
+    Ok(llm_report_from(
+        &report.header,
+        &report.report_summary,
+        max_findings,
+        &findings,
+        &passed,
+        &ignored,
+    ))
 }
 /// Source live objects retain explicit undefined keys which serialized JSON omits.
 pub fn render_live(result: &Value, format: &str) -> Result<String> {
@@ -2357,17 +2579,6 @@ fn llm_extras(result: &Value, nonce: &str) -> String {
             out += &format!("<{tag}>{}</{tag}>", wrap_untrusted(&list, nonce));
         }
         out += "</link-score>";
-    }
-    let ignored = ignored_findings(result);
-    if !ignored.is_empty() {
-        out += &format!(
-            "<ignored-by-config>{}</ignored-by-config>",
-            xml(&ignored
-                .into_iter()
-                .map(|v| v.0)
-                .collect::<Vec<_>>()
-                .join(", "))
-        );
     }
     out
 }

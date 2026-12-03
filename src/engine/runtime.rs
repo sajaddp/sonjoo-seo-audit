@@ -482,14 +482,15 @@ pub fn audit(
 ) -> Result<Value> {
     audit_configured(opts, &crate::config::default_config(), cancel, progress)
 }
+
+/// Audit as a complete report value. Use [`audit_spooled`] to consume findings incrementally.
 pub fn audit_configured(
     opts: &AuditOptions,
     config: &Value,
     cancel: Arc<AtomicBool>,
-    mut progress: impl FnMut(Value),
+    progress: impl FnMut(Value),
 ) -> Result<Value> {
-    let collected = collect_audit(opts, config, cancel.clone(), &mut progress)?;
-    analyze_contexts_with_rows(opts, config, collected, cancel, progress, None, true)
+    audit_with_rows(opts, config, cancel, progress, None)
 }
 
 /// Audit using a bounded per-category staging area for report rows.
@@ -497,20 +498,22 @@ pub fn audit_spooled(
     opts: &AuditOptions,
     config: &Value,
     cancel: Arc<AtomicBool>,
-    mut progress: impl FnMut(Value),
+    progress: impl FnMut(Value),
 ) -> Result<SpooledAudit> {
-    let collected = collect_audit(opts, config, cancel.clone(), &mut progress)?;
     let mut rows = DiskRows::new(config);
-    let header = analyze_contexts_with_rows(
-        opts,
-        config,
-        collected,
-        cancel,
-        progress,
-        Some(&mut rows),
-        true,
-    )?;
+    let header = audit_with_rows(opts, config, cancel, progress, Some(&mut rows))?;
     rows.finish(header)
+}
+
+fn audit_with_rows(
+    opts: &AuditOptions,
+    config: &Value,
+    cancel: Arc<AtomicBool>,
+    mut progress: impl FnMut(Value),
+    disk: Option<&mut DiskRows>,
+) -> Result<Value> {
+    let collected = collect_audit(opts, config, cancel.clone(), &mut progress)?;
+    analyze_contexts_with_rows(opts, config, collected, cancel, progress, disk, true)
 }
 
 fn collect_spooled_audit(
@@ -1079,6 +1082,108 @@ fn analyze_contexts_with_rows(
     }
     result["ruleCoverage"] = rule_coverage.finish();
     Ok(result)
+}
+
+#[cfg(test)]
+mod result_sink_tests {
+    use super::*;
+
+    #[test]
+    fn staged_and_complete_reports_agree() {
+        let opts = AuditOptions {
+            url: "https://example.test/".into(),
+            crawl: true,
+            ..Default::default()
+        };
+        let mut config = crate::config::default_config();
+        config["rules"]["enable"] = json!(["core-title-present", "core-h1-present"]);
+        config["rules"]["override"]["core-h1-present"] = json!({"priority":"high","fail_ci":true});
+
+        let analyze = |disk: Option<&mut DiskRows>| {
+            let pages = vec![
+                Context::from_html(
+                    &opts.url,
+                    "<title>Entry</title><h1>Entry</h1><a href='/other'>Other</a>",
+                ),
+                Context::from_html("https://example.test/other", "<title>Other</title>"),
+            ];
+            let collected = Collected {
+                attempted: pages.len(),
+                pages,
+                ..Default::default()
+            };
+            analyze_contexts_with_rows(
+                &opts,
+                &config,
+                collected,
+                Arc::new(AtomicBool::new(false)),
+                |_| {},
+                disk,
+                false,
+            )
+            .unwrap()
+        };
+        let mut complete = analyze(None);
+        let mut rows = DiskRows::new(&config);
+        let header = analyze(Some(&mut rows));
+        let staged = rows.finish(header).unwrap();
+        complete["timestamp"] = staged.header["timestamp"].clone();
+        let findings = complete["categoryResults"][0]["results"]
+            .as_array()
+            .unwrap();
+        assert_eq!(findings.len(), 4);
+        assert!(findings.iter().any(|finding| {
+            finding["ruleId"] == "core-h1-present"
+                && finding["overridden"] == json!({"priority":"high","failCi":true})
+        }));
+        assert_eq!(staged.to_value().unwrap(), complete);
+        assert_eq!(staged.header["categoryResults"][0]["results"], json!([]));
+        assert_eq!(staged.into_value().unwrap(), complete);
+    }
+
+    #[test]
+    fn staged_architecture_matches_archived_link_evidence() {
+        use crate::explorer::architecture::{Architecture, Query};
+
+        let entry = "https://example.test/";
+        let target = "https://example.test/unknown";
+        let config = crate::config::default_config();
+        let mut rows = DiskRows::new(&config);
+        rows.register("links");
+        for (advisory, status) in [(true, 404), (false, 410)] {
+            rows.record(
+                "links",
+                json!({"ruleId":"links-broken-internal","status":"fail","advisory":advisory,
+                    "details":{"pageUrl":entry,"brokenLinks":[{"href":target,"statusCode":status}]}}),
+                &Value::Null,
+                entry,
+            )
+            .unwrap();
+        }
+        let report = rows
+            .finish(json!({
+                "url":entry,
+                "categoryResults":[{"categoryId":"links","results":[]}],
+                "coverage":{"attempted":2,"measured":1,"detail":"per-page"},
+                "extras":{
+                    "crawlIndex":{
+                        "scope":{"mode":"linked","entry":entry},
+                        "rows":[{"url":entry,"status":200,"depth":0},{"url":target,"depth":1}],
+                        "links":[{"sourceUrl":entry,"targetUrl":target,"linkType":"follow"}],
+                    },
+                    "linkScores":{entry:0.00012345678901234567},
+                },
+            }))
+            .unwrap();
+        let mut raw = Vec::new();
+        crate::reports::write_spooled_audit_raw(&report, &mut raw).unwrap();
+        let legacy = Architecture::read(&raw[..]).unwrap().unwrap();
+        let staged = Architecture::from_spooled(&report).unwrap().unwrap();
+        let query = Query::parse(|key| (key == "focus").then_some(entry)).unwrap();
+        let staged = staged.response(&query).unwrap();
+        assert_eq!(staged["edges"][0]["brokenLinkStatus"], 410);
+        assert_eq!(staged, legacy.response(&query).unwrap());
+    }
 }
 
 #[cfg(test)]

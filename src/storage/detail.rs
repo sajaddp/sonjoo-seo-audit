@@ -280,6 +280,69 @@ pub(super) fn aggregate(
     raw["coverage"]["detail"] = json!("aggregated");
 }
 
+pub(super) fn spooled(
+    report: &engine::SpooledAudit,
+    metadata: &HashMap<String, Value>,
+    weights: &HashMap<String, f64>,
+) -> Result<Value> {
+    let fields = report.header.as_object().expect("spooled audit header");
+    let mut raw = Value::Object(
+        fields
+            .iter()
+            .map(|(key, value)| {
+                let projected = if let ("extras", Some(extras)) = (key.as_str(), value.as_object())
+                {
+                    Value::Object(
+                        extras
+                            .iter()
+                            .map(|(name, item)| {
+                                let item = if name == "crawlIndex" {
+                                    crawl_index(item)
+                                } else {
+                                    item.clone()
+                                };
+                                (name.clone(), item)
+                            })
+                            .collect(),
+                    )
+                } else {
+                    value.clone()
+                };
+                (key.clone(), projected)
+            })
+            .collect(),
+    );
+    if !summary::refresh_legacy(&mut raw) {
+        raw["reportSummary"] = report.report_summary.clone();
+    }
+    let scoring_version = raw["run"]["scoringVersion"].as_u64().unwrap_or(0);
+    let categories = raw["categoryResults"]
+        .as_array_mut()
+        .expect("spooled audit categories");
+    let total_weight = total_category_weight(categories, weights, scoring_version);
+    for (index, category) in categories.iter_mut().enumerate() {
+        let mut rules = Rules::default();
+        let mut rows = report.rows(index)?;
+        while let Some(bytes) = rows.raw_row()? {
+            // Recent run details use the same JSON decoding as saved reports.
+            let row: Value = serde_json::from_slice(bytes)?;
+            let id = row["ruleId"].as_str().expect("spooled rule ID");
+            rules.record(id, &row, Projection::Dashboard);
+        }
+        finish_category(
+            category,
+            rules,
+            metadata,
+            weights,
+            scoring_version,
+            total_weight,
+            Projection::Dashboard,
+        );
+    }
+    raw["coverage"]["detail"] = json!("aggregated");
+    Ok(raw)
+}
+
 pub(super) struct StoredDetail {
     pub(super) raw: Value,
     pub(super) finding_count: usize,
