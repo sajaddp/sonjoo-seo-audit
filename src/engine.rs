@@ -62,7 +62,6 @@ pub(crate) fn rule_definitions() -> &'static [RuleDefinition] {
                 let mut columns = line.split('\t');
                 let id = columns.next().expect("check id");
                 let category = columns.next().expect("check category");
-                columns.next().expect("catalog weight metadata");
                 let flags = columns.next().expect("check flags");
                 let weight = scoring_policy::policy(id).map_or(0, |policy| policy.weight);
                 let key = id
