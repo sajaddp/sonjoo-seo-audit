@@ -99,13 +99,13 @@ async def verify_python(binary, workspace, origin, config, mode, expected_versio
             findings = await call("get_findings", {"runId": selected["runId"], "view": view})
             for name, response in (("audit_url", selected), ("audit_status", polled), ("get_findings", findings)):
                 assert response["view"] == view and response["summary"] == selected["summary"], response
-                check_summary(response["summary"], version, None, 9)
+                check_summary(response["summary"], version, None, 10)
                 validator = Draft7Validator(schemas[name])
                 mismatched = {**response, "view": "summary-v2" if version == 1 else "summary"}
                 assert not validator.is_valid(mismatched), mismatched
                 altered = dict(response["summary"])
                 if version == 1:
-                    altered["scoringVersion"] = 9
+                    altered["scoringVersion"] = 10
                 else:
                     del altered["scoringVersion"]
                 assert not validator.is_valid({**response, "summary": altered}), altered

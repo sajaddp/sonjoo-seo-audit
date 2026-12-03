@@ -12,8 +12,8 @@ from ci_changes import ALL, RUNTIME, changed_paths, classify, select_jobs
 
 
 class PathRoutingTests(unittest.TestCase):
-    def test_readme_and_roadmap_are_lightweight(self):
-        self.assertEqual(classify({"README.md", "docs/todo.md"})[0], {"markdown"})
+    def test_readme_and_support_are_lightweight(self):
+        self.assertEqual(classify({"README.md", "SUPPORT.md"})[0], {"markdown"})
 
     def test_website_and_executable_examples_are_separate(self):
         expected = {
@@ -54,7 +54,7 @@ class PathRoutingTests(unittest.TestCase):
             "scripts/packaging/windows/Sonjoo.wxs": {"package"},
             "scripts/package_macos.py": {"rust", "package"},
             "assets/browser/axe.source.js": {"markdown", "package"},
-            ".agents/skills/impeccable/NOTICE.md": {"markdown", "package"},
+            "assets/browser/WEB_VITALS_LICENSE": {"markdown", "package"},
         }
         for path, jobs in expected.items():
             with self.subTest(path=path):
@@ -152,7 +152,7 @@ class GitEventTests(unittest.TestCase):
         self.assertEqual(self.route("push", event)[0], RUNTIME | {"markdown"})
 
     def test_merge_queue_classifies_both_constituent_changes(self):
-        self.commit("todo change", {"docs/todo.md": "new"})
+        self.commit("support change", {"SUPPORT.md": "new"})
         head = self.commit("rule fixture change", {"tests/fixtures/rule_validation/core.json": "{}"})
         group = {"merge_group": {"base_sha": self.first, "head_sha": head}}
         self.assertEqual(self.route("merge_group", group), ({"markdown", "rust", "rules"}, "changed-files"))

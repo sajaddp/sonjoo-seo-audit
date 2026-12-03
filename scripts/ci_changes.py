@@ -13,7 +13,7 @@ JOBS = ("markdown", "rust", "browser", "rules", "docs", "examples", "mcp", "pack
 ALL = frozenset(JOBS)
 RUNTIME = frozenset({"rust", "browser", "rules", "examples", "mcp"})
 MARKDOWN_ONLY = {
-    "README.md", "SECURITY.md", "SUPPORT.md", "docs/todo.md",
+    "README.md", "SECURITY.md", "SUPPORT.md",
     "docs/AGENT_SKILLS.md", "docs/RELEASING.md",
 }
 SYNCED_DOCS = {"docs/DEVELOPMENT.md", "docs/RULE_VALIDATION.md", "docs/CRAWL_BENCHMARK.md"}
@@ -31,7 +31,7 @@ PACKAGE_SOURCES = {
 }
 PACKAGE_NOTICES = {
     "assets/browser/AXE_LICENSE", "assets/browser/NOTICE.md", "assets/browser/WEB_VITALS_LICENSE",
-    "assets/browser/axe.source.js", ".agents/skills/impeccable/LICENSE", ".agents/skills/impeccable/NOTICE.md",
+    "assets/browser/axe.source.js",
 }
 BUILD_INPUTS = {"Cargo.toml", "Cargo.lock", "build.rs", "rust-toolchain", "rust-toolchain.toml"}
 CI_FILES = {"scripts/ci_changes.py", "scripts/test_ci_changes.py", "scripts/ci_markdown.py", "scripts/test_ci_markdown.py"}
