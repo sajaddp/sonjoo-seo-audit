@@ -40,6 +40,15 @@ The harness used a private PID and loopback network namespace for measured trial
 
 ## Verified measurements
 
+### Complete 100- and 1,000-page CLI audits
+
+These healthy cases used the local-throughput policy, model 10, all rules, SQLite persistence and direct JSON.GZ output. The verifier checked the exact fixture inventory, row counts, complete finding digests between SQLite and export, and SQLite `quick_check` for each measured sample. Values are median (min–max, MAD).
+
+| Pages | Valid / attempted | Wall (s) | CPU (s) | Audit pages/s | Peak sampled RSS (MiB) | Peak allocated workspace (MiB) | Final SQLite (MiB) | JSON.GZ (MiB) |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 100 | 5 / 5 | 2.073 (1.973–2.397, 0.100) | 1.849 (1.777–2.153, 0.072) | 48.25 (41.73–50.69, 2.44) | 58.41 (51.32–59.01, 0.60) | 17.53 (17.53–32.69, 0.00) | 16.67 (16.66–16.67, 0.00) | 0.85 (0.85–0.86, 0.00) |
+| 1,000 | 5 / 5 | 20.658 (20.598–20.846, 0.047) | 19.020 (18.937–19.224, 0.035) | 48.41 (47.97–48.55, 0.11) | 89.45 (89.07–90.85, 0.38) | 324.90 (301.22–338.39, 5.50) | 167.19 (167.18–167.21, 0.02) | 8.31 (8.30–8.33, 0.01) |
+
 ### Complete 10,000-page CLI audit
 
 The published CLI fetched the healthy fixture, evaluated applicable rules, saved the result to SQLite and wrote a direct JSON.GZ export. The crawl ceiling came from `crawler.max_pages = 10000` in TOML. The configuration used concurrency 20, per-host concurrency 5, zero pacing delays, standard robots handling, sitemap discovery off, Chromium off and external link probes off. Each measured run produced 10,000 pages and 70,013 fixture requests. There was one successful warm-up and three of three valid timed samples. Values in the table are medians, observed ranges and median absolute deviations.
@@ -173,13 +182,13 @@ The non-rendered audit used concurrency 10, per-host concurrency 5, zero pacing 
 | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | 3 / 3 | 36.009 (35.982–36.292, 0.027) | 34.281 (34.158–34.453, 0.123) | 27.77 (27.55–27.79, 0.02) | 147.85 (147.49–147.85, 0.00) | 147.16 (146.98–147.31, 0.14) | 347.52 (347.44–347.52, 0.01) |
 
-Each audit verified all 1,000 expected URLs and 398,000 rule rows, matching ordered digests within the saved SQLite and compressed export pair. Each passed SQLite `quick_check`, made 7,014 fixture requests and showed zero swap or surviving descendants. Median final allocated workspace was 180.35 MiB, peak logical WAL was 172.61 MiB and the compressed export was 8.67 MiB. The fixture calibration sustained 2,700 requests/s. The complete audit made about 195 requests/s.
+Each audit verified all 1,000 expected URLs and 398,000 rule rows, matching ordered digests within the saved SQLite and compressed export pair. Each passed SQLite `quick_check`, made 7,014 fixture requests and showed zero swap or surviving descendants. Median final allocated workspace was 180.35 MiB, the native database was 171.67 MiB, peak logical WAL was 172.61 MiB and the compressed export was 8.67 MiB. The fixture calibration sustained 2,700 requests/s. The complete audit made about 195 requests/s.
 
 ## Pending workloads
 
 | Workload | Recovered state |
 | --- | --- |
-| Published collection and remaining CLI audits | Healthy and mixed collection and the 100- and 1,000-page CLI audit cohorts pending. |
+| Published collection | Additional healthy and mixed collection cases are running. |
 | Dedicated 8 GiB evaluation | Blocked by unavailable cgroup delegation. |
 
 ## Preserved source-build measurements
