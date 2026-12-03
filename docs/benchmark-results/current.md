@@ -133,23 +133,23 @@ Every path used a copy of the same verified 1,000-page native audit with 398,000
 
 Client and Branded PDF had median sampled Chromium RSS of 1,016.4 MiB and 1,025.4 MiB, respectively. Their receipts include readable text and, for Branded PDF, the requested client name and an embedded image with the supplied logo dimensions. The XLSX verifier checked the workbook ZIP and worksheets. The small Markdown, AI-readable text and console outputs still used roughly 0.93 GiB of process RSS. On these paths v1.3.0 loads the stored report before rendering the selected text view. JSON.GZ reduced the delivered body from 193.51 MiB to 8.75 MiB and retained the recorded report.
 
-For representative CLI and HTTP JSON/JSON.GZ outputs, all bytes matched after sorting only the keys of the unordered 20-entry `categoryWeights` map. The gzip integrity check observed compressed output directly and verified the source database after deliberate client disconnects. Both interrupted HTTP exports released their files and descriptors, and a subsequent gzip export completed.
+For representative CLI and HTTP JSON/JSON.GZ outputs, all bytes matched after sorting the keys of the unordered 20-entry `categoryWeights` map and ignoring an optional terminal newline. The gzip integrity check observed compressed output directly and verified the source database after deliberate client disconnects. Both interrupted HTTP exports released their files and descriptors, and a subsequent gzip export completed.
 
 ### Chromium-rendered audits
 
 The published CLI ran `audit --crawl --render --save --format json` against the stock rendered fixture at concurrency 3, with no external link checks. Chromium ran in the stock benchmark's no-sandbox mode inside a private process and loopback network namespace. The original fixture generates links in JavaScript and also supplies matching source links. The verifier checks actual browser runs, local asset requests and the exact inventory.
 
-| Pages | Valid / attempted | Wall (s) | CPU (s) | Complete audit throughput (pages/s) | Peak tree RSS (MiB) | Peak Chromium RSS (MiB) | Peak PSS (MiB) | Peak workspace (MiB) |
+| Pages | Valid / attempted | Wall (s) | CPU (s) | Complete audit throughput (pages/s) | Peak tree RSS (MiB) | Peak Chromium RSS (MiB) | Peak complete sampled PSS (MiB) | Peak workspace (MiB) |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | 100 | 3 / 3 | 36.875 (34.833–37.044, 0.169) | 60.025 (57.857–61.395, 1.369) | 2.712 (2.699–2.871, 0.012) | 1,508.97 (1,507.71–1,511.10, 1.26) | 1,474.99 (1,468.63–1,476.23, 1.24) | 500.67 (484.13–503.47, 2.80) | 36.18 (36.17–36.20, 0.01) |
 
-Each 100-page trial rendered all 100 pages and requested each of the JavaScript, CSS and SVG assets 100 times. All 398 rule IDs were present. There were no unavailable page renders, surviving application descendants or observed swap. Median first observed Chromium time was 20.6 ms from the command start. Median sampled Chromium-role CPU was 51.35 s. This lower bound sums last live process CPU ticks. The whole-tree exit CPU is reported separately. Values in the table are median (min–max, MAD).
+Each 100-page trial rendered all 100 pages and requested each of the JavaScript, CSS and SVG assets 100 times. All 398 rule IDs were present. There were no unavailable page renders, surviving application descendants or observed swap. The first sampled Chromium process appeared 20.6 ms after command start at the median. Median sampled Chromium-role CPU was 51.35 s. This lower bound sums last live process CPU ticks. The whole-tree exit CPU is reported separately. Values in the table are median (min–max, MAD).
 
 ## Pending workloads
 
 | Workload | Recovered state |
 | --- | --- |
-| Complete rendered audits | 100 pages verified. 1,000 pages pending. |
+| Complete rendered audits | 100 pages verified. At 1,000 pages, the warm-up and two timed trials passed full render coverage and row-count checks. The final timed repetition is pending. |
 | MCP audit and report retrieval | 100 and 1,000 pages pending. |
 | Resource-heavy audit | 1,000 pages pending. |
 | Published collection and remaining CLI audits | Healthy and mixed collection and the 100- and 1,000-page CLI audit cohorts pending. |
