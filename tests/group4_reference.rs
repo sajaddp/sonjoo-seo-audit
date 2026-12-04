@@ -1,6 +1,6 @@
 //! Regression cases for static and rendered page rules.
 //! These cases exercise source repair, accessibility, responsive CSS, languages and JS shells.
-use serde_json::Value;
+use serde_json::{json, Value};
 use sonjoo::{context::Context, rules::group4};
 use std::collections::HashMap;
 #[test]
@@ -37,9 +37,15 @@ fn native_static_rules_match_pinned_reference_fixtures() {
         assert_eq!(actual.len(), 101, "registered rule count");
         for captured in case["expected"].as_array().unwrap() {
             let id = captured["ruleId"].as_str().unwrap();
-            let expected = model_10.remove(&(name, id)).unwrap_or(captured);
+            let mut expected = model_10.remove(&(name, id)).unwrap_or(captured).clone();
+            if let Some(evidence) = scoring_evidence(name, id) {
+                expected["details"]
+                    .as_object_mut()
+                    .unwrap()
+                    .extend(evidence);
+            }
             let found = actual.iter().find(|r| r["ruleId"] == id).expect(id);
-            if expected != found {
+            if &expected != found {
                 differences.push(format!(
                     "{name} {id}\nexpected: {expected}\n  actual: {found}"
                 ));
@@ -57,6 +63,48 @@ fn native_static_rules_match_pinned_reference_fixtures() {
         differences.len(),
         differences.join("\n\n")
     );
+}
+
+// Exact additive 11.1 evidence for the unchanged pinned source fixtures.
+fn scoring_evidence(name: &str, rule: &str) -> Option<serde_json::Map<String, Value>> {
+    let evidence = match rule {
+        "a11y-aria-labels" => json!({
+            "inspectedAdditionalControls":0,"unnamedAdditionalControls":0
+        }),
+        "a11y-list-structure" => json!({"inspectedLists":usize::from(name == "invalid-lists")}),
+        "a11y-button-name" => {
+            let buttons = match name {
+                "forms" => 2,
+                "css" | "mobile" | "valid-controls" | "duplicate-svg" => 1,
+                _ => 0,
+            };
+            json!({"inspectedButtons":buttons})
+        }
+        "a11y-autocomplete" => {
+            let inputs = match name {
+                "forms" => 2,
+                "mobile" | "valid-controls" => 1,
+                _ => 0,
+            };
+            json!({"inspectedInputs":inputs})
+        }
+        "a11y-color-contrast" | "a11y-axe-landmarks" if name == "axe-problems" => {
+            json!({"renderedEvidence":"fail"})
+        }
+        "a11y-link-text" | "a11y-touch-targets" | "a11y-color-contrast"
+            if matches!(name, "axe-clean" | "axe-problems") =>
+        {
+            json!({"renderedEvidence":"unmeasured"})
+        }
+        rule if rule.starts_with("a11y-axe-") && matches!(name, "axe-clean" | "axe-problems") => {
+            json!({"renderedEvidence":"unmeasured"})
+        }
+        _ => return None,
+    };
+    match evidence {
+        Value::Object(fields) => Some(fields),
+        _ => unreachable!("fixture evidence is an object"),
+    }
 }
 
 // Source-derived regression: an unavailable mobile paired page takes no reading,

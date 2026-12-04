@@ -231,7 +231,7 @@
   .lib-archive-table .lib-primary-cell { width: auto; min-width: 0; }
   .lib-archive-table :is(th, td):nth-child(2) { width: 5.5rem; white-space: normal; }
   .lib-archive-table :is(th, td):nth-child(3) { width: 4.65rem; text-align: end; padding-inline-end: 12px; }
-  .lib-archive-table td:nth-child(3) .lib-meta { white-space: normal; }
+  .lib-archive-table td:nth-child(3) { white-space: normal; overflow-wrap: anywhere; }
   .lib-archive-table :is(th, td):nth-child(n+4), .lib-archive-table .lib-site-icon { display: none; }
   .lib-archive-table time { font-size: .79rem; }
   .lib-archive-compact { display: block; margin-block-start: 4px; }
