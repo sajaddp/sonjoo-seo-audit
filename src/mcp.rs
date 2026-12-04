@@ -482,28 +482,25 @@ impl Service {
         Ok(ReportSource::Stored(id))
     }
 
-    fn read_stored_report(&self, id: &str, with_report_summary: bool) -> Result<Value, Value> {
-        let report = if with_report_summary {
-            self.store
-                .detail(id)
-                .map(|mut detail| detail["result"].take())
+    fn stored_report_error(id: &str, error: anyhow::Error) -> Value {
+        if matches!(
+            error.downcast_ref::<rusqlite::Error>(),
+            Some(rusqlite::Error::QueryReturnedNoRows)
+        ) {
+            fail(
+                "audit-not-found",
+                format!("No stored audit with id {id}."),
+                Some("Call list_audits for the IDs."),
+            )
         } else {
-            self.store.raw(id)
-        };
-        report.map_err(|error| {
-            if matches!(
-                error.downcast_ref::<rusqlite::Error>(),
-                Some(rusqlite::Error::QueryReturnedNoRows)
-            ) {
-                fail(
-                    "audit-not-found",
-                    format!("No stored audit with id {id}."),
-                    Some("Call list_audits for the IDs."),
-                )
-            } else {
-                unexpected(&error)
-            }
-        })
+            unexpected(&error)
+        }
+    }
+
+    fn read_stored_report(&self, id: &str) -> Result<Value, Value> {
+        self.store
+            .raw(id)
+            .map_err(|error| Self::stored_report_error(id, error))
     }
 
     fn get_rule_pages(&self, args: &Value) -> Result<Value, Value> {
@@ -535,7 +532,7 @@ impl Service {
                 ) {
                     return Ok(pages);
                 }
-                let report = self.read_stored_report(&id, false)?;
+                let report = self.read_stored_report(&id)?;
                 Ok(reports::rule_pages_json(
                     &report, rule, status, url, offset, limit,
                 ))
@@ -775,6 +772,9 @@ impl Service {
                         .unwrap_or_else(|| fail("busy", "An audit is already running.", None)));
                 }
                 let mut config = loaded.config;
+                if let Some(depth) = args["maxDepth"].as_f64() {
+                    config["crawler"]["max_depth"] = json!(depth as u64);
+                }
                 let save = args["save"]
                     .as_bool()
                     .unwrap_or(config["output"]["save"] != false);
@@ -1004,13 +1004,11 @@ impl Service {
                 if name == "get_audit" {
                     let limit = args["maxFindings"].as_f64().unwrap_or(50.) as usize;
                     let report = match source {
-                        ReportSource::Stored(id) => {
-                            let report = match self.read_stored_report(&id, true) {
-                                Ok(report) => report,
-                                Err(error) => return Ok(error),
-                            };
-                            reports::render_llm_limited(&report, limit)?
-                        }
+                        ReportSource::Stored(id) => match self.store.text_report(&id, "llm", limit)
+                        {
+                            Ok(report) => report,
+                            Err(error) => return Ok(Self::stored_report_error(&id, error)),
+                        },
                         ReportSource::Retained(report) => match report.as_ref() {
                             AuditReport::Single(report) => {
                                 reports::render_llm_limited(report, limit)?
@@ -1031,7 +1029,7 @@ impl Service {
                         .read_agent_report(&id, |reader| reports::read_findings_json(reader))
                     {
                         Ok(findings) => findings,
-                        Err(_) => match self.read_stored_report(&id, false) {
+                        Err(_) => match self.read_stored_report(&id) {
                             Ok(report) => reports::findings_json(&report),
                             Err(error) => return Ok(error),
                         },
@@ -1076,6 +1074,9 @@ impl Service {
                         });
                         if let Some(role) = f.get("scoringRole") {
                             finding["scoringRole"] = role.clone();
+                        }
+                        if let Some(known) = f.get("pageCountKnown") {
+                            finding["pageCountKnown"] = known.clone();
                         }
                         if let Some(details) = f.get("details").filter(|details| {
                             !details.is_null()
@@ -1338,6 +1339,10 @@ mod tests {
             normalize_nonce(reports::render_spooled_llm_limited(&report, 10).unwrap()),
             normalize_nonce(reports::render_llm_limited(&expected, 10).unwrap())
         );
+        assert_eq!(
+            reports::render_spooled_crawl_console(&report).unwrap(),
+            reports::render_crawl_analysis(expected.clone(), "console").unwrap()
+        );
 
         let actual = AuditReport::Crawl(report);
         assert_eq!(
@@ -1349,6 +1354,75 @@ mod tests {
                 actual.agent_summary(version),
                 reports::agent::summarize_version(&expected, None, version)
             );
+        }
+    }
+
+    #[test]
+    fn saved_text_report_preserves_mixed_severity_counts() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::at(dir.path().join("audits.db")).unwrap();
+        let rows = (0..1000)
+            .map(|page| {
+                json!({
+                    "ruleId":"core-title-length","status":if page==0 {"fail"} else {"warn"},
+                    "score":if page==0 {0} else {50},"weight":5,
+                    "message":"Title length is outside the suggested range",
+                    "details":{"pageUrl":format!("https://example.com/page-{page}")},
+                })
+            })
+            .collect::<Vec<_>>();
+        let id = store
+            .save(
+                &json!({"url":"https://example.com/","overallScore":80,"crawledPages":1000,
+                    "coverage":{"discovery":{"depthLimited":4}},
+                    "categoryResults":[engine::category_result("core", rows)]}),
+                "test",
+            )
+            .unwrap();
+        let service = Service {
+            options: Options::default(),
+            runs: Arc::new(Mutex::new(HashMap::new())),
+            active: Arc::new(AtomicBool::new(false)),
+            shutdown: Arc::new(AtomicBool::new(false)),
+            store,
+        };
+        let args = json!({"id":id});
+        let text = service.call("get_audit", &args).unwrap();
+        let report = text["structuredContent"]["report"].as_str().unwrap();
+        assert_eq!(text["content"][0]["text"], report);
+        assert!(report.contains(
+            r#"<issue severity="critical" rule="core-title-length" cat="core" pages="1" of="1000"><on>https://example.com/page-0</on>"#
+        ));
+        assert!(report.contains(
+            r#"<issue severity="warning" rule="core-title-length" cat="core" pages="999" of="1000"><on>https://example.com/page-1 "#
+        ));
+        let findings = service.call("get_findings", &args).unwrap();
+        let findings = findings["structuredContent"]["findings"]
+            .as_array()
+            .unwrap();
+        assert_eq!(findings.len(), 2);
+        assert_eq!(findings[0]["status"], "fail");
+        assert_eq!(findings[0]["pageCount"], 1);
+        assert_eq!(findings[1]["status"], "warn");
+        assert_eq!(findings[1]["pageCount"], 999);
+        for view in ["summary", "summary-v2"] {
+            let summary = service
+                .call("get_findings", &json!({"id":id,"view":view}))
+                .unwrap();
+            assert_eq!(
+                summary["structuredContent"]["summary"]["findings"],
+                json!([
+                    {"ruleId":"core-title-length","status":"fail","affectedPages":1},
+                    {"ruleId":"core-title-length","status":"warn","affectedPages":999},
+                ])
+            );
+            let depth_limited =
+                &summary["structuredContent"]["summary"]["coverage"]["discovery"]["depthLimited"];
+            if view == "summary-v2" {
+                assert_eq!(depth_limited, 4);
+            } else {
+                assert!(depth_limited.is_null());
+            }
         }
     }
 

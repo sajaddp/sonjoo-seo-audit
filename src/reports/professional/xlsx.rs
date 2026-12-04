@@ -422,7 +422,7 @@ fn issues(workbook: &mut Workbook, source: &Value) -> Result<()> {
         [
             ("Priority order", 16),
             ("Issue", 39),
-            ("Outcome", 15),
+            ("Worst outcome", 16),
             ("Category", 27),
             ("Affected URLs", 17),
             ("Estimated lost points", 23),

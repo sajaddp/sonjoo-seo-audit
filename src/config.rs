@@ -351,6 +351,16 @@ fn validate_type(
 pub fn validate_config(config: &Value, unknown_rule_option_ids_warning: bool) -> ValidationResult {
     let mut errors = crate::custom::custom_config_problems(&config["custom"]);
     let mut warnings = vec![];
+    if let Some(depth) = get_value(config, "crawler.max_depth").filter(|depth| !depth.is_null()) {
+        let maximum = crate::crawler::MAX_CRAWL_PAGES;
+        if depth.as_u64().is_none_or(|depth| depth > maximum as u64) {
+            errors.push(issue(
+                "crawler.max_depth",
+                format!("crawler.max_depth must be an integer between 0 and {maximum}"),
+                Some(depth.clone()),
+            ));
+        }
+    }
     for (path, min, max, warn_above) in [
         ("crawler.max_pages", 1., 10000., Some(5000.)),
         ("crawler.concurrency", 1., 20., Some(10.)),

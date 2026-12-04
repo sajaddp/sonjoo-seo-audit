@@ -269,7 +269,7 @@ pub(crate) fn final_response_url<'a>(url: &'a Url, chain: &[Value]) -> std::borr
         .map_or(Cow::Borrowed(url), Cow::Owned)
 }
 
-fn discovery_base(document: &Html, url: &Url) -> Url {
+pub(crate) fn discovery_base(document: &Html, url: &Url) -> Url {
     static BASE: std::sync::LazyLock<Selector> =
         std::sync::LazyLock::new(|| Selector::parse("base[href]").unwrap());
     document
@@ -281,7 +281,10 @@ fn discovery_base(document: &Html, url: &Url) -> Url {
         .unwrap_or_else(|| url.clone())
 }
 
-fn discovery_links(document: &Html, base: Url) -> impl Iterator<Item = (Url, ElementRef<'_>)> + '_ {
+pub(crate) fn discovery_links(
+    document: &Html,
+    base: Url,
+) -> impl Iterator<Item = (Url, ElementRef<'_>)> + '_ {
     static ANCHORS: std::sync::LazyLock<Selector> =
         std::sync::LazyLock::new(|| Selector::parse("a[href]").unwrap());
     document.select(&ANCHORS).filter_map(move |link| {

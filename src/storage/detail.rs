@@ -29,6 +29,7 @@ struct Rule {
     measured: usize,
     affected: usize,
     failed: usize,
+    warned: usize,
     worst_rank: u8,
     worst: Value,
     max_reason: Option<String>,
@@ -72,6 +73,7 @@ impl Rules {
         rule.measured += usize::from(measured);
         rule.affected += usize::from(measured && status != "pass");
         rule.failed += usize::from(measured && status == "fail");
+        rule.warned += usize::from(measured && status == "warn");
         if projection == Projection::Comparison {
             return;
         }
@@ -144,6 +146,7 @@ impl Rules {
                 worst["measuredPages"] = json!(rule.measured);
                 worst["affectedPages"] = json!(rule.affected);
                 worst["failedPages"] = json!(rule.failed);
+                worst["warningPages"] = json!(rule.warned);
                 worst["notMeasured"] = json!(rule.measured == 0);
                 worst["samplePages"] =
                     Value::Array(rule.samples.into_iter().map(|(_, row)| row).collect());

@@ -37,6 +37,12 @@ impl SummaryVersion {
         if let Self::V1 = self {
             summary["schemaVersion"] = json!(self as u8);
             summary.as_object_mut().unwrap().remove("scoringVersion");
+            if let Some(discovery) = summary
+                .pointer_mut("/coverage/discovery")
+                .and_then(Value::as_object_mut)
+            {
+                discovery.remove("depthLimited");
+            }
         }
         summary
     }
@@ -56,6 +62,9 @@ pub(crate) fn output_schema(version: SummaryVersion) -> Value {
     let object =
         |props: Value| json!({"type":"object","properties":props,"additionalProperties":false});
     let mut discovery = properties(DISCOVERY_COUNTS);
+    if matches!(version, SummaryVersion::V2) {
+        discovery["depthLimited"] = json!({"type":"integer","minimum":0});
+    }
     let source_counts = object(properties(DISCOVERY_COUNTS));
     discovery["bySource"] = object(json!({"sitemap":source_counts,"javascript":source_counts}));
     let mut sitemap = properties(&["documentsAttempted"]);
@@ -185,19 +194,33 @@ fn project(result: &Value, report_summary: &Value) -> Value {
             omitted += 1;
             continue;
         }
-        if findings.len() == FINDING_LIMIT {
-            omitted += 1;
-            continue;
+        if let (Some(failed), Some(warned)) =
+            (row["failedPages"].as_u64(), row["warningPages"].as_u64())
+        {
+            for (status, pages) in [("fail", failed), ("warn", warned)] {
+                if pages > 0 {
+                    findings
+                        .push(json!({"ruleId": rule, "status": status, "affectedPages": pages}));
+                }
+            }
+        } else {
+            findings.push(json!({
+                "ruleId": rule,
+                "status": status,
+                "affectedPages": if status == "warn" { row["affectedUrls"].as_u64() } else { None },
+            }));
         }
-        findings.push(json!({
-            "ruleId": rule,
-            "status": status,
-            "affectedPages": row["affectedUrls"].as_u64(),
-        }));
     }
+    findings.sort_by_key(|row| row["status"] != "fail");
+    omitted += findings.len().saturating_sub(FINDING_LIMIT);
+    findings.truncate(FINDING_LIMIT);
 
     let mut coverage = number_fields(&result["coverage"], PAGE_COVERAGE);
-    if let Some(discovery) = discovery_coverage(&result["coverage"]["discovery"]) {
+    let recorded_discovery = &result["coverage"]["discovery"];
+    if let Some(mut discovery) = discovery_coverage(recorded_discovery) {
+        if let Some(depth_limited) = recorded_discovery["depthLimited"].as_u64() {
+            discovery["depthLimited"] = json!(depth_limited);
+        }
         coverage["discovery"] = discovery;
     }
     let computed_coverage;
@@ -345,8 +368,9 @@ struct SummaryScan {
 
 impl SummaryScan {
     fn finish(self, header: &mut Value, export: bool) {
+        let aggregated = self.aggregated || header["coverage"]["detail"] == "aggregated";
         // A sample row cannot stand in for every page result when exporting old archives.
-        if export && (self.aggregated || header["coverage"]["detail"] == "aggregated") {
+        if export && aggregated {
             header["coverage"]["detail"] = json!("aggregated");
             return;
         }
@@ -355,6 +379,8 @@ impl SummaryScan {
         }
         if !header["reportSummary"]["fixQueue"].is_array() {
             header["reportSummary"] = self.summary.finish(header, |index| self.counts[index]);
+        } else if !aggregated {
+            self.summary.restore_severity_counts(header);
         }
     }
 }
@@ -364,6 +390,7 @@ enum ReadMode {
     Summary,
     Evidence,
     Findings,
+    Text,
     Export {
         inventory: bool,
         inventory_only: bool,
@@ -375,12 +402,26 @@ impl ReadMode {
         matches!(
             self,
             Self::Summary
+                | Self::Text
                 | Self::Export {
                     inventory_only: false,
                     ..
                 }
         )
     }
+}
+
+#[derive(Deserialize, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct TextExtras {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    aeo: Option<Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    external_links: Option<Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    custom: Option<Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    link_score_summary: Option<Value>,
 }
 
 #[derive(Deserialize)]
@@ -421,11 +462,27 @@ pub(super) fn read_finding_rows(
     reader: impl Read,
     visit: &mut impl FnMut(usize, &Value) -> Result<()>,
 ) -> Result<Value> {
-    let (header, _) = read_report(reader, ReadMode::Findings, visit)?;
+    let (header, _) = read_report(reader, ReadMode::Findings, &mut |index, row| {
+        visit(index, row)
+    })?;
     Ok(header)
 }
 
-type RowVisitor<'a> = dyn FnMut(usize, &Value) -> Result<()> + 'a;
+pub(super) fn read_text_rows(reader: impl Read, visit: &mut RowVisitor<'_>) -> Result<Value> {
+    let (mut header, scan) = read_report(reader, ReadMode::Text, visit)?;
+    if !header["ruleCoverage"].is_object() {
+        header["ruleCoverage"] = scan.coverage.finish();
+    }
+    if !scan.aggregated && header["coverage"]["detail"] != "aggregated" {
+        scan.summary.restore_severity_counts(&mut header);
+    }
+    if !summary::refresh_legacy(&mut header) {
+        header["reportSummary"] = scan.summary.finish(&header, |index| scan.counts[index]);
+    }
+    Ok(header)
+}
+
+type RowVisitor<'a> = dyn FnMut(usize, &mut Value) -> Result<()> + 'a;
 
 fn read_report(
     reader: impl Read,
@@ -520,8 +577,17 @@ impl<'de> Visitor<'de> for ReportReader<'_, '_> {
                 {
                     header[&key] = map.next_value()?;
                 }
-                "url" | "timestamp" if matches!(self.mode, ReadMode::Export { .. }) => {
+                "url" | "timestamp"
+                    if matches!(self.mode, ReadMode::Text | ReadMode::Export { .. }) =>
+                {
                     header[&key] = map.next_value()?;
+                }
+                "schemaVersion" | "waivedCaps" if matches!(self.mode, ReadMode::Text) => {
+                    header[&key] = map.next_value()?;
+                }
+                "extras" if matches!(self.mode, ReadMode::Text) => {
+                    let extras: Option<TextExtras> = map.next_value()?;
+                    header[&key] = json!(extras);
                 }
                 "page"
                     if matches!(
@@ -569,7 +635,7 @@ impl<'de> Visitor<'de> for ReportReader<'_, '_> {
                         }
                     }
                 }
-                _ if matches!(self.mode, ReadMode::Findings) => {
+                _ if matches!(self.mode, ReadMode::Findings | ReadMode::Text) => {
                     map.next_value::<DiscardJson>()?;
                 }
                 _ => {
@@ -653,7 +719,7 @@ impl<'de> Visitor<'de> for Category<'_, '_> {
                         }
                     ) =>
                 {
-                    if matches!(self.mode, ReadMode::Findings) && saw_rows {
+                    if matches!(self.mode, ReadMode::Findings | ReadMode::Text) && saw_rows {
                         return Err(M::Error::custom("Audit category has duplicate results"));
                     }
                     saw_rows = true;
@@ -673,11 +739,11 @@ impl<'de> Visitor<'de> for Category<'_, '_> {
                     category[&key] = map.next_value()?;
                 }
                 "categoryName" | "score" | "advisoryCount" | "notMeasuredCount"
-                    if matches!(self.mode, ReadMode::Export { .. }) =>
+                    if matches!(self.mode, ReadMode::Text | ReadMode::Export { .. }) =>
                 {
                     category[&key] = map.next_value()?;
                 }
-                _ if matches!(self.mode, ReadMode::Findings) => {
+                _ if matches!(self.mode, ReadMode::Findings | ReadMode::Text) => {
                     map.next_value::<DiscardJson>()?;
                 }
                 _ => {
@@ -714,15 +780,19 @@ impl<'de> Visitor<'de> for Rows<'_, '_> {
 
     fn visit_seq<S: SeqAccess<'de>>(self, mut input: S) -> Result<usize, S::Error> {
         let mut count = 0;
-        while let Some(row) = input.next_element::<Value>()? {
+        while let Some(mut row) = input.next_element::<Value>()? {
             count += 1;
             if self.mode.summarizes() {
                 // Older single-page reports can omit pageUrl.
-                self.scan.summary.record(self.index, &row, "");
+                let report_url = (!matches!(self.mode, ReadMode::Text)).then_some("");
+                self.scan
+                    .summary
+                    .record_optional_url(self.index, &row, report_url);
                 self.scan.coverage.record(&row);
-                self.scan.aggregated |= row["samplePages"].is_array();
+                self.scan.aggregated |=
+                    row["samplePages"].is_array() || row["affectedPages"].is_u64();
             }
-            (self.visit)(self.index, &row).map_err(S::Error::custom)?;
+            (self.visit)(self.index, &mut row).map_err(S::Error::custom)?;
         }
         Ok(count)
     }

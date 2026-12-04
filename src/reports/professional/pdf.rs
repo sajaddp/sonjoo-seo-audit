@@ -452,10 +452,10 @@ fn write_report(out: &mut impl Write, metadata: &Value) -> Result<()> {
             "<article class=\"finding\"><h3><bdi>{}</bdi></h3><p class=\"finding-meta\">",
             xml(name)
         )?;
-        badge(out, s(finding, "status"))?;
-        if let Some(urls) = finding["affectedUrls"].as_u64() {
-            write!(out, "{urls} affected URLs")?;
+        if finding["affectedUrls"].is_u64() {
+            write!(out, "{}", xml(&summary::finding_scope(finding)))?;
         } else {
+            badge(out, s(finding, "status"))?;
             write!(out, "Affected URL count unavailable")?;
         }
         if finding["estimatedPoints"].is_number() {

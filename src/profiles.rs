@@ -95,12 +95,13 @@ fn options_patch(raw: &Value, entry: &str) -> Result<Value> {
                 value.is_boolean(),
                 "The profile setting {key} must be true or false."
             ),
-            "maxPages" | "concurrency" | "timeout" | "maxDuration" => {
-                if key == "maxDuration" && value.is_null() {
+            "maxPages" | "maxDepth" | "concurrency" | "timeout" | "maxDuration" => {
+                if matches!(key.as_str(), "maxDepth" | "maxDuration") && value.is_null() {
                     continue;
                 }
                 let (min, max) = match key.as_str() {
                     "maxPages" => (1, 1000),
+                    "maxDepth" => (0, crate::crawler::MAX_CRAWL_PAGES as u32),
                     "concurrency" => (1, 20),
                     "timeout" => (1000, 120_000),
                     _ => (10, 3600),
@@ -175,6 +176,8 @@ pub(crate) fn apply_options(base: &AuditOptions, patch: &Value) -> Result<AuditO
     let fields = patch.as_object().expect("validated options object");
     let mut merged = config::merge_configs(&serde_json::to_value(base)?, &patch);
     let shape = merged.as_object_mut().expect("serialized options object");
+    // Depth remains in the profile's config overlay, outside public AuditOptions.
+    shape.remove("maxDepth");
     if let Some(text) = shape.remove("urlList") {
         let urls: Vec<_> = text.as_str().expect("validated URL list").lines().collect();
         shape.insert("url".into(), json!(urls[0]));
@@ -222,6 +225,7 @@ fn validate_patch(patch: &Value) -> Result<()> {
     for (section, value) in fields {
         let keys: &[&str] = match section.as_str() {
             "crawler" => &[
+                "max_depth",
                 "include",
                 "exclude",
                 "allow_query_params",

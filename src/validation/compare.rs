@@ -193,6 +193,7 @@ impl<'a> Evidence<'a> {
             || coverage["measured"].as_u64() != Some(self.covered.len() as u64)
             || crawl["stoppedByDeadline"] == true
             || options["unmeasured"].as_u64().unwrap_or(0) > 0
+            || options["depthLimited"].as_u64().unwrap_or(0) > 0
             || run["discoverSitemaps"] == true && options["sitemap"]["complete"] != true
             || run["discoverJavascript"] == true
                 && options["javascript"]["pagesUnmeasured"].as_u64() != Some(0)
@@ -212,6 +213,7 @@ fn settings_match(before: &Value, after: &Value, rule: &str, site_rule: bool) ->
             .all(|key| flag(a, key) == flag(b, key))
         && (!site_rule
             || (a["crawlFilters"] == b["crawlFilters"]
+                && a["maxDepth"].as_u64() == b["maxDepth"].as_u64()
                 && ["discoverSitemaps", "discoverJavascript"]
                     .into_iter()
                     .all(|key| flag(a, key) == flag(b, key))))

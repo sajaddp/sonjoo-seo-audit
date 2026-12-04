@@ -260,6 +260,14 @@ impl AuditOptions {
         profile
     }
 
+    pub(crate) fn crawl_depth_limit(&self, config: &Value) -> Option<usize> {
+        if self.crawl && self.seed_urls.is_empty() {
+            config["crawler"]["max_depth"].as_u64().map(|n| n as usize)
+        } else {
+            None
+        }
+    }
+
     pub(crate) fn sitemap_discovery_enabled(&self, config: &Value) -> bool {
         self.crawl
             && self.seed_urls.is_empty()

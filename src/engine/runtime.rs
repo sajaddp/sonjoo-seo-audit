@@ -268,11 +268,12 @@ fn collect_pages_impl(
                 progress(update);
             }
         };
+        let scope = (&options, opts.crawl_depth_limit(config));
         let (mut outcome, streamed) = if journal_only {
             let journal = journal.context("Streaming a crawl requires a journal")?;
             let (outcome, pages) = crate::crawler::crawl_journal_only(
                 &opts.url,
-                &options,
+                scope,
                 fetcher,
                 cancel.clone(),
                 renderer,
@@ -284,7 +285,7 @@ fn collect_pages_impl(
             (
                 crate::crawler::crawl_with_page_spool(
                     &opts.url,
-                    &options,
+                    scope,
                     fetcher,
                     cancel.clone(),
                     renderer,
@@ -297,7 +298,7 @@ fn collect_pages_impl(
             (
                 crate::crawler::crawl_with_journal(
                     &opts.url,
-                    &options,
+                    scope,
                     fetcher,
                     cancel.clone(),
                     renderer,
@@ -769,6 +770,16 @@ fn analyze_contexts_with_rows(
                 site.push(page);
             }
         }
+        if let Some(first) = site.first_mut() {
+            first["linkedGraphEntry"] = if list_mode {
+                Value::Null
+            } else {
+                json!(crate::url_filter::UrlFilter::normalize_with_options(
+                    url.as_str(),
+                    &crate::url_filter::UrlFilterOptions::from_crawler_config(&config["crawler"]),
+                ))
+            };
+        }
         pages.attach_site(site);
     }
     let cats = category_definitions()
@@ -926,6 +937,19 @@ fn analyze_contexts_with_rows(
             .collect::<Vec<_>>()
     };
     let mut result = json!({"schemaVersion":4,"url":opts.url,"categoryResults":results,"timestamp":now(),"crawledPages":if opts.crawl&&!list_mode&&!page_records.is_empty(){page_records.len()}else{pages.len()},"run":opts.profile(),"coverage":{"pages":covered,"detail":"per-page"},"completionState":if failures>0{"completed-with-gaps"}else{"completed"}});
+    let depth = if stored_analysis {
+        crawl_snapshot.as_ref().and_then(|snapshot| {
+            snapshot["maxDepth"]
+                .as_u64()
+                .or_else(|| snapshot["config"]["crawler"]["max_depth"].as_u64())
+                .map(|depth| depth as usize)
+        })
+    } else {
+        opts.crawl_depth_limit(config)
+    };
+    if let Some(depth) = depth {
+        result["run"]["maxDepth"] = json!(depth);
+    }
     scoring.publish(&mut result);
     for index in 0..pages.len() {
         let complete = pages.with_context(index, |page| {
@@ -987,6 +1011,9 @@ fn analyze_contexts_with_rows(
                 &result["coverage"],
                 normalize,
             )?;
+            if let Some(depth) = depth {
+                inventory["scope"]["maxDepth"] = json!(depth);
+            }
             if let Some(unavailable) = custom.unavailable_extractions() {
                 let mut aliases = HashMap::new();
                 if let Some(details) = inventory["details"].as_object() {

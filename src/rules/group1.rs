@@ -66,7 +66,7 @@ fn tokens(s: &str) -> Vec<String> {
         .map(str::to_string)
         .collect()
 }
-fn noindex(c: &Context) -> bool {
+pub(crate) fn noindex(c: &Context) -> bool {
     crate::engine::google_directives(c)
         .iter()
         .any(|directive| matches!(directive.as_str(), "noindex" | "none"))

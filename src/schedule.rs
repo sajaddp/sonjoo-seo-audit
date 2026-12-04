@@ -305,12 +305,15 @@ fn linked_profile(profile: &Profile, url: &str) -> Result<Option<Resolved>> {
         return Ok(None);
     }
     options.save = true;
-    let config = profiles::merge_config(
+    let mut config = profiles::merge_config(
         &config::default_config(),
         &profile.config,
         &json!({}),
         &options.categories,
     )?;
+    if let Some(depth) = profile.options.get("maxDepth") {
+        config["crawler"]["max_depth"] = depth.clone();
+    }
     let provenance = profile.provenance();
     Ok(Some(Resolved {
         options,
@@ -400,6 +403,13 @@ pub(crate) fn create(store: &Store, request: Create, now: i64) -> Result<CreateO
     let origin = profiles::origin(&url)?;
     let profile: Value = serde_json::from_str(profile.as_deref().unwrap_or("{}"))?;
     let options = frozen_options(url, &profile)?;
+    let frozen_config = if let Some(depth) = profile.get("maxDepth") {
+        let mut config = self::frozen_config(frozen_config.as_deref())?;
+        config["crawler"]["max_depth"] = depth.clone();
+        Some(serde_json::to_string(&config)?)
+    } else {
+        frozen_config
+    };
     if matches!(
         profile_settings(&tx, &options.url, selection)?,
         ProfileSettings::Unavailable { .. }
@@ -901,6 +911,47 @@ mod tests {
             .unwrap();
         assert_eq!(next.options.discover_sitemaps, Some(true));
         assert!(next.options.measure_cwv);
+    }
+
+    #[test]
+    fn schedules_keep_depth_from_frozen_reports_and_saved_profiles() {
+        for mode in [
+            ProfileMode::Frozen,
+            ProfileMode::Default,
+            ProfileMode::Named,
+        ] {
+            let fixture = Fixture::new();
+            let store = &fixture.store;
+            let profile = profiles::create(
+                store,
+                profile_input(json!({
+                    "url":"https://example.com/","name":"Bounded","isDefault":true,
+                    "options":{"crawl":true,"maxDepth":0}
+                })),
+            )
+            .unwrap();
+            let mut baseline = report("pass", 93);
+            baseline["run"]["maxDepth"] = json!(2);
+            let mut scheduled = request(store.save(&baseline, "dashboard").unwrap(), 24);
+            scheduled.profile_mode = Some(mode);
+            if matches!(mode, ProfileMode::Named) {
+                scheduled.profile_id = Some(profile.id);
+            }
+            assert!(matches!(
+                create(store, scheduled, START).unwrap(),
+                CreateOutcome::Created
+            ));
+            let pending = claim_due(store, START + DAY).unwrap().unwrap();
+            let expected = if matches!(mode, ProfileMode::Frozen) {
+                2
+            } else {
+                0
+            };
+            assert_eq!(
+                pending.options.crawl_depth_limit(&pending.config),
+                Some(expected)
+            );
+        }
     }
 
     #[test]

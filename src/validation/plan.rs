@@ -173,6 +173,10 @@ fn replay_config(original: &Value, profile: &Value, ids: &[String]) -> (Value, b
     let mut config = config::merge_configs(&config::default_config(), original);
     config.as_object_mut().unwrap().remove("_runtime");
     let mut recorded_matches = true;
+    if let Some(depth) = profile.get("maxDepth") {
+        recorded_matches &= config["crawler"]["max_depth"] == *depth;
+        config["crawler"]["max_depth"] = depth.clone();
+    }
     for (recorded, setting) in [
         ("include", "include"),
         ("exclude", "exclude"),

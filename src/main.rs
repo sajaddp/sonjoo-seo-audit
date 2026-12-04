@@ -82,6 +82,9 @@ struct AuditArgs {
     discover_sitemaps: bool,
     #[arg(short='m',long,value_parser=clap::value_parser!(u16).range(1..=1000))]
     max_pages: Option<u16>,
+    /// Limit linked crawl scheduling depth (zero schedules only seeds).
+    #[arg(long, requires="crawl", value_parser=clap::value_parser!(u16).range(0..=10000))]
+    max_depth: Option<u16>,
     #[arg(long,value_parser=clap::value_parser!(u8).range(1..=20))]
     concurrency: Option<u8>,
     #[arg(long,value_parser=clap::value_parser!(u32).range(1000..=120000))]
@@ -160,6 +163,9 @@ enum Commands {
         resume: Option<String>,
         #[arg(short='m',long,value_parser=clap::value_parser!(u16).range(1..=10000))]
         max_pages: Option<u16>,
+        /// Limit crawl scheduling depth (zero schedules only seeds).
+        #[arg(long, conflicts_with="resume", value_parser=clap::value_parser!(u16).range(0..=10000))]
+        max_depth: Option<u16>,
         /// Discover additional crawl URLs from XML sitemaps.
         #[arg(long, conflicts_with = "resume")]
         discover_sitemaps: bool,
@@ -219,6 +225,9 @@ enum Commands {
         discover_sitemaps: bool,
         #[arg(short='m',long,value_parser=clap::value_parser!(u16).range(1..=1000))]
         max_pages: Option<u16>,
+        /// Limit linked crawl scheduling depth (zero schedules only seeds).
+        #[arg(long, requires_all=["audit", "crawl"], value_parser=clap::value_parser!(u16).range(0..=10000))]
+        max_depth: Option<u16>,
         #[arg(long)]
         cwv: bool,
         #[arg(short = 'c', long, value_delimiter = ',')]
@@ -652,6 +661,7 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
             let mut overrides = json!({});
             for (k, v) in [
                 ("max_pages", a.max_pages.map(|v| json!(v))),
+                ("max_depth", a.max_depth.map(|v| json!(v))),
                 ("concurrency", a.concurrency.map(|v| json!(v))),
                 ("timeout_ms", a.timeout.map(|v| json!(v))),
             ] {
@@ -848,6 +858,7 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
             url,
             resume,
             max_pages,
+            max_depth,
             discover_sitemaps,
             render,
             output,
@@ -870,9 +881,13 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
                 }
                 (journal, opts, config)
             } else {
-                let overrides = max_pages
-                    .map(|n| json!({"crawler":{"max_pages":n}}))
-                    .unwrap_or_else(|| json!({}));
+                let mut overrides = json!({});
+                if let Some(max_pages) = max_pages {
+                    overrides["crawler"]["max_pages"] = json!(max_pages);
+                }
+                if let Some(max_depth) = max_depth {
+                    overrides["crawler"]["max_depth"] = json!(max_depth);
+                }
                 let config = loaded(None, &overrides, &[])?.config;
                 let url = sonjoo::context::validate_url(&url.expect("URL required by CLI"))?;
                 let mut opts = audit_options(url.into(), &config);
@@ -999,6 +1014,13 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
                     eprintln!("{state}")
                 }
             })?;
+            // The crawl's stored scope is authoritative even when analysis uses a new config.
+            if let Some(crawler) = config["crawler"].as_object_mut() {
+                crawler.remove("max_depth");
+            }
+            if let Some(depth) = report.header["run"].get("maxDepth") {
+                config["crawler"]["max_depth"] = depth.clone();
+            }
             let gate = report.gate(&config, fail_under.map(f64::from), None);
             let code = gate["exitCode"].as_u64().unwrap_or(0) as u8;
             let gate_reason = gate["reason"].as_str().map(str::to_owned);
@@ -1028,10 +1050,7 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
                 reports::omit_analysis_run(&mut report.header);
                 write_json_stdout(|writer| reports::write_spooled_audit(&report, writer))?;
             } else {
-                println!(
-                    "{}",
-                    reports::render_crawl_analysis(report.into_value()?, "console")?
-                );
+                println!("{}", reports::render_spooled_crawl_console(&report)?);
             }
             if let Some(reason) = gate_reason {
                 eprintln!("Exit 1: {reason}");
@@ -1057,6 +1076,7 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
             crawl,
             discover_sitemaps,
             max_pages,
+            max_depth,
             cwv,
             categories: cats,
             mobile,
@@ -1088,8 +1108,13 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
                     ..Default::default()
                 }
             });
-            tokio::runtime::Runtime::new()?
-                .block_on(server::serve_with(port, no_open, verbose, initial))?;
+            tokio::runtime::Runtime::new()?.block_on(server::serve_with_initial_depth(
+                port,
+                no_open,
+                verbose,
+                initial,
+                max_depth.map(usize::from),
+            ))?;
             Ok(0)
         }
         Commands::Init { name, preset, yes } => {
@@ -1741,17 +1766,19 @@ fn report_command(args: ReportArgs) -> Result<u8> {
             return Ok(0);
         }
     }
-    let mut detail = store.report(&id).map_err(|_| {
+    let not_found = |_| {
         failure(
             "audit-not-found",
             format!("Audit not found: {id}"),
             Some("List what is stored with: sonjoo report --list".into()),
         )
-    })?;
+    };
     if format == "json" {
+        let mut detail = store.report(&id).map_err(not_found)?;
         write_json_stdout(|writer| reports::write_audit_json(&mut detail, writer))?;
     } else {
-        emit(detail["result"].take(), "console", None, false)?;
+        let text = store.text_report(&id, "console", 0).map_err(not_found)?;
+        println!("{text}");
     }
     Ok(0)
 }

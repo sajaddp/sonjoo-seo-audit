@@ -26,6 +26,12 @@
           "type": "integer",
           "description": "Crawl page limit. Defaults to the configured crawler.max_pages and is clamped to 1\u20131,000."
         },
+        "maxDepth": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 10000,
+          "description": "Optional linked crawl scheduling depth. Zero schedules the entry and any enabled sitemap seeds without following their links."
+        },
         "render": {
           "type": "boolean",
           "description": "Render with Chromium and discover JavaScript links during crawls when the server permits private destinations."

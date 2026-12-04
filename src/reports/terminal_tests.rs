@@ -24,10 +24,11 @@ fn terminal_counts_distinct_pages_and_details_in_first_seen_order() {
         ]
     });
     let text = render_owned(report, "console", false).unwrap();
-    let issue = text.find("Missing 1 title (1201 pages)").unwrap();
+    assert!(text.contains("Missing 2 title\n      → /first"));
+    let issue = text.find("Missing 1 title (1200 pages)").unwrap();
     let issue = &text[issue..];
     assert!(issue.starts_with(
-        "Missing 1 title (1201 pages)\n      → /first\n      → /p0\n      → /p1\n      → /p2\n      → /p3\n      ... +1196 more"
+        "Missing 1 title (1200 pages)\n      → /p0\n      → /p1\n      → /p2\n      → /p3\n      → /p4\n      ... +1195 more"
     ));
     assert!(issue.contains(
         "Missing description\n      → description 0\n      → description 1\n      → description 2\n      → description 3\n      → description 4\n      ... +4 more"

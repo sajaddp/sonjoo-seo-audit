@@ -259,6 +259,27 @@ impl RetainedReport {
         }
     }
 
+    fn text(&self, store: &Store, format: &str) -> Result<String> {
+        const ISSUE_LIMIT: usize = 150;
+        match self {
+            Self::Saved(id) => store.text_report(id, format, ISSUE_LIMIT),
+            Self::Spooled(report) => {
+                reports::render_spooled_text_report(report, format, ISSUE_LIMIT)
+            }
+            Self::Temporary(file) => {
+                if let Some(text) =
+                    reports::read_archived_text_report(retained_reader(file), format, ISSUE_LIMIT)?
+                {
+                    return Ok(text);
+                }
+                reports::render_stored_text_report(self.load(store)?, format, ISSUE_LIMIT)
+            }
+            Self::InMemory(report) => {
+                reports::render_stored_text_report((**report).clone(), format, ISSUE_LIMIT)
+            }
+        }
+    }
+
     fn write_html(&self, store: &Store, writer: &mut impl Write) -> Result<()> {
         let streamed = match self {
             Self::Saved(id) => store.read_agent_report(id, |reader| {
@@ -454,6 +475,7 @@ fn routes() -> Value {
     let mut routes = json!([
      {"method":"GET","path":"/api","purpose":"This route index"},
      {"method":"GET","path":"/api/info","purpose":"Build facts: version, rule and category counts, capabilities, database path"},
+     {"method":"GET","path":"/api/rules","purpose":"Rule identifiers and names for configuration"},
      {"method":"POST","path":"/api/database/clear","purpose":"Clear the local audit database with confirm=true"},
      {"method":"GET","path":"/api/audits","purpose":"List stored audits, newest first"},
      {"method":"GET","path":"/api/audits/:id","purpose":"One stored audit, aggregated to one row per rule"},
@@ -710,13 +732,14 @@ fn bounded(
     }
     Ok(number as usize)
 }
-const RUN_OPTIONS: [&str; 17] = [
+const RUN_OPTIONS: [&str; 18] = [
     "urlList",
     "listFormat",
     "question",
     "crawl",
     "discoverSitemaps",
     "maxPages",
+    "maxDepth",
     "concurrency",
     "measureCwv",
     "mobile",
@@ -828,11 +851,15 @@ fn parse_run_args(body: &Value) -> Result<AuditOptions, Box<Response>> {
     let mut merged = Value::Object(raw.clone());
     for (k, min, max) in [
         ("maxPages", 1, 1000),
+        ("maxDepth", 0, crate::crawler::MAX_CRAWL_PAGES),
         ("concurrency", 1, 20),
         ("timeout", 1000, 120000),
         ("maxDuration", 10, 3600),
     ] {
         if let Some(v) = raw.get(k) {
+            if k == "maxDepth" && v.is_null() {
+                continue;
+            }
             if !v.as_f64().is_some_and(|n| {
                 n.is_finite() && n.fract() == 0. && n >= min as f64 && n <= max as f64
             }) {
@@ -863,8 +890,13 @@ fn parse_run_args(body: &Value) -> Result<AuditOptions, Box<Response>> {
         merged["seedUrls"] = json!(valid);
         merged["invalidSeeds"] = json!(invalid);
     }
-    let mut opts: AuditOptions =
-        serde_json::from_value(merged).map_err(|e| Box::new(option_error(e)))?;
+    let mut opts: AuditOptions = {
+        merged
+            .as_object_mut()
+            .expect("audit options object")
+            .remove("maxDepth");
+        serde_json::from_value(merged).map_err(|e| Box::new(option_error(e)))?
+    };
     if !raw.contains_key("measureCwv") {
         opts.measure_cwv = opts.mobile || opts.simulate_interaction;
     }
@@ -1017,7 +1049,18 @@ fn resolve_dashboard_run(store: &Store, body: &Value) -> Result<DashboardRun, Bo
             settings.remove("maxDuration");
         }
         settings.extend(overrides.clone());
-        parse_run_args(&input(&settings))
+        let depth = settings.get("maxDepth").cloned();
+        let options = parse_run_args(&input(&settings))?;
+        Ok::<_, Box<Response>>((options, depth))
+    };
+    let apply_depth = |config: &mut Value, depth: Option<Value>| {
+        if let Some(depth) = depth {
+            config["crawler"]["max_depth"] = if depth.is_null() {
+                Value::Null
+            } else {
+                json!(depth.as_f64().expect("validated maximum depth") as u64)
+            };
+        }
     };
     let empty = json!({});
     let temporary = object.get("config").unwrap_or(&empty);
@@ -1075,7 +1118,7 @@ fn resolve_dashboard_run(store: &Store, body: &Value) -> Result<DashboardRun, Bo
                 .join("\n");
             settings.insert("urlList".into(), json!(list));
         }
-        let options = merge_options(settings)?;
+        let (options, depth) = merge_options(settings)?;
         let replay_crosses_origin = options
             .seed_urls
             .iter()
@@ -1088,8 +1131,9 @@ fn resolve_dashboard_run(store: &Store, body: &Value) -> Result<DashboardRun, Bo
                 "Recorded site settings cannot be used with a different mixed-origin URL list.",
             )));
         }
-        let config = profiles::merge_config(&config, &empty, temporary, &options.categories)
+        let mut config = profiles::merge_config(&config, &empty, temporary, &options.categories)
             .map_err(option_error)?;
+        apply_depth(&mut config, depth);
         let mut job = DashboardRun::new(options, config);
         job.replayed_from = Some(id.into());
         job.site_profile = run
@@ -1098,18 +1142,19 @@ fn resolve_dashboard_run(store: &Store, body: &Value) -> Result<DashboardRun, Bo
             .cloned();
         return Ok(job);
     }
-    let options = if let Some(profile) = &profile {
+    let (options, depth) = if let Some(profile) = &profile {
         merge_options(profile.options.as_object().cloned().unwrap_or_default())?
     } else {
-        requested
+        (requested, overrides.get("maxDepth").cloned())
     };
-    let config = profiles::merge_config(
+    let mut config = profiles::merge_config(
         &crate::config::default_config(),
         profile.as_ref().map_or(&empty, |profile| &profile.config),
         temporary,
         &options.categories,
     )
     .map_err(option_error)?;
+    apply_depth(&mut config, depth);
     let mut job = DashboardRun::new(options, config);
     job.site_profile = profile.as_ref().map(profiles::Profile::provenance);
     Ok(job)
@@ -1283,6 +1328,49 @@ async fn html_download(app: &App, id: &str, source: RetainedReport, retained: bo
         }
         Ok(Err(error)) if error.is::<reports::MissingHtmlCategories>() => option_error(error),
         _ => option_error("The HTML export could not be prepared."),
+    }
+}
+
+async fn text_download(
+    app: &App,
+    id: &str,
+    source: RetainedReport,
+    format: &str,
+    retained: bool,
+) -> Response {
+    let Ok(permit) = app.html_slots.clone().acquire_owned().await else {
+        return option_error("The report export could not be prepared.");
+    };
+    let store = app.store.clone();
+    let markdown = format == "markdown";
+    let attempt = tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        source.text(&store, if markdown { "markdown" } else { "llm" })
+    })
+    .await;
+    match attempt {
+        Ok(Ok(text)) => export_attachment(
+            (Body::from(text), None),
+            if retained {
+                "application/octet-stream"
+            } else if markdown {
+                "text/markdown; charset=utf-8"
+            } else {
+                "text/plain; charset=utf-8"
+            },
+            if markdown { "md" } else { "txt" },
+            id,
+        ),
+        Ok(Err(_)) => fail(
+            StatusCode::NOT_FOUND,
+            "not-found",
+            if retained {
+                format!("The result of run {id} was not found.")
+            } else {
+                format!("Audit {id} was not found.")
+            },
+        ),
+        Err(_) => option_error("The report export could not be prepared."),
     }
 }
 
@@ -2009,12 +2097,6 @@ async fn streamed_crawl_comparison(
             .into_response(),
     ))
 }
-fn start_run(app: App, opts: AuditOptions) -> Result<Value, Box<Response>> {
-    start_manual_run(
-        app,
-        DashboardRun::new(opts, crate::config::default_config()),
-    )
-}
 
 fn accepted_run(value: Value) -> Response {
     let mut response = (StatusCode::ACCEPTED, axum::Json(value)).into_response();
@@ -2384,6 +2466,9 @@ fn launch_run(
     s["runId"] = json!(run_id);
     s["url"] = json!(opts.url);
     s["args"] = serde_json::to_value(&opts).unwrap();
+    if let Some(depth) = opts.crawl_depth_limit(&config) {
+        s["args"]["maxDepth"] = json!(depth);
+    }
     if let Some(profile) = &site_profile {
         s["siteProfile"] = profile.clone();
     }
@@ -2740,6 +2825,13 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
                 json!({"name":crate::PRODUCT_NAME,"version":env!("CARGO_PKG_VERSION"),"ruleCount":engine::registry().len(),"categoryCount":20,"categories":engine::categories().iter().map(|c|json!({"id":c["id"],"name":c["name"],"weight":c["weight"]})).collect::<Vec<_>>(),"dbPath":std::env::var("HOME").ok().and_then(|home|app.store.path.to_str().and_then(|p|p.strip_prefix(&home)).map(|p|format!("~{p}"))).unwrap_or_else(||app.store.path.to_string_lossy().into_owned()),"capabilities":{"browserRender":crate::browser::available(),"mobileParity":crate::browser::available(),"simulateInteraction":crate::browser::available(),"persistence":true,"imageSizing":crate::browser::available(),"accessibilityEngine":crate::browser::available(),"codeCoverage":crate::browser::available()},"invocation":"global","uptimeSeconds":app.started.elapsed().as_secs()}),
             );
         }
+        if method == "GET" && path == "/api/rules" {
+            let rules: Vec<_> = engine::registry()
+                .iter()
+                .map(|rule| json!({"id": rule["id"], "name": rule["name"], "category": rule["category"]}))
+                .collect();
+            return good(json!(rules));
+        }
         if method == "GET" && path == "/api" {
             return good(
                 json!({"name":crate::PRODUCT_NAME,"version":env!("CARGO_PKG_VERSION"),"routes":routes()}),
@@ -2942,7 +3034,10 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
             let export_format = field(&query, "format").unwrap_or("html");
             if seg.get(3) == Some(&"export")
                 && method == "GET"
-                && matches!(export_format, "json" | "json.gz" | "html")
+                && matches!(
+                    export_format,
+                    "json" | "json.gz" | "html" | "markdown" | "llm"
+                )
             {
                 let source = {
                     let mut session = app.inner.lock().unwrap();
@@ -2967,6 +3062,9 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
                 };
                 if export_format == "html" {
                     return html_download(&app, id, source, true).await;
+                }
+                if matches!(export_format, "markdown" | "llm") {
+                    return text_download(&app, id, source, export_format, true).await;
                 }
                 let store = app.store.clone();
                 if export_format == "json" {
@@ -3229,6 +3327,16 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
                 None
             };
             let exporting = seg.get(3) == Some(&"export") && method == "GET";
+            if exporting && matches!(field(&query, "format"), Some("markdown" | "llm")) {
+                return text_download(
+                    &app,
+                    id,
+                    RetainedReport::Saved(id.to_owned()),
+                    field(&query, "format").unwrap_or("llm"),
+                    false,
+                )
+                .await;
+            }
             if exporting && field(&query, "format").unwrap_or("html") == "html" {
                 return html_download(&app, id, RetainedReport::Saved(id.to_owned()), false).await;
             }
@@ -3449,6 +3557,23 @@ pub async fn serve_with(
     verbose: bool,
     initial: Option<AuditOptions>,
 ) -> Result<()> {
+    serve_with_initial_depth(port, no_open, verbose, initial, None).await
+}
+
+pub async fn serve_with_initial_depth(
+    port: u16,
+    no_open: bool,
+    verbose: bool,
+    initial: Option<AuditOptions>,
+    max_depth: Option<usize>,
+) -> Result<()> {
+    let initial = initial.map(|options| {
+        let mut config = crate::config::default_config();
+        if let Some(depth) = max_depth {
+            config["crawler"]["max_depth"] = json!(depth);
+        }
+        DashboardRun::new(options, config)
+    });
     serve_dashboard(port, no_open, verbose, initial, false).await
 }
 
@@ -3460,7 +3585,7 @@ async fn serve_dashboard(
     port: u16,
     no_open: bool,
     verbose: bool,
-    initial: Option<AuditOptions>,
+    initial: Option<DashboardRun>,
     desktop: bool,
 ) -> Result<()> {
     let store = Store::open()?;
@@ -3492,8 +3617,8 @@ async fn serve_dashboard(
         verbose,
         desktop,
     };
-    if let Some(opts) = initial {
-        start_run(app.clone(), opts)
+    if let Some(job) = initial {
+        start_manual_run(app.clone(), job)
             .map_err(|_| anyhow::anyhow!("The initial audit options are not valid"))?;
     }
     let file = storage::home().join(if desktop {
@@ -3587,6 +3712,38 @@ async fn serve_dashboard(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn maximum_depth_overrides_and_clears_defaults_and_profile_configuration() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = Store::at(directory.path().join("audits.db")).unwrap();
+        profiles::create(
+            &store,
+            serde_json::from_value(json!({
+                "url":"https://example.test/","name":"Depth","isDefault":true,
+                "options":{"crawl":true},"config":{"crawler":{"max_depth":2}}
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+        let url = "https://example.test/guide";
+        for (request, expected) in [
+            (json!({"url":url}), Some(2)),
+            (json!({"url":url,"maxDepth":0}), Some(0)),
+            (json!({"url":url,"options":{"maxDepth":null}}), None),
+            (
+                json!({"url":url,"useSiteProfile":false,"crawl":true,"maxDepth":null,
+                    "config":{"crawler":{"max_depth":4}}}),
+                None,
+            ),
+        ] {
+            let run = resolve_dashboard_run(&store, &request).unwrap();
+            assert_eq!(run.options.crawl_depth_limit(&run.config), expected);
+        }
+        for depth in [json!(-1), json!(1.5), json!(10_001), json!("2")] {
+            assert!(resolve_dashboard_run(&store, &json!({"url":url,"maxDepth":depth})).is_err());
+        }
+    }
 
     #[test]
     fn profile_extractions_are_reused_isolated_overridden_and_frozen() {

@@ -857,6 +857,17 @@ impl Store {
         self.audit_detail(id, false)
     }
 
+    /// Render a saved text report by scanning its recorded page results.
+    pub fn text_report(&self, id: &str, format: &str, max_findings: usize) -> Result<String> {
+        self.check_report_history(id)?;
+        match self.read_agent_report(id, |reader| {
+            crate::reports::read_archived_text_report(reader, format, max_findings)
+        })? {
+            Some(report) => Ok(report),
+            None => crate::reports::render_stored_text_report(self.raw(id)?, format, max_findings),
+        }
+    }
+
     /// Prepare a large saved JSON report on disk, keeping its findings out of memory.
     /// Callers can use `report` if an archive requires the materialized renderer.
     pub fn spool_json_report(&self, id: &str) -> Option<(File, u64)> {
@@ -1705,7 +1716,13 @@ fn add_dashboard_comparison_with_scope(
         || settings.iter().any(|change| {
             matches!(
                 change["option"].as_str(),
-                Some("crawl mode" | "page limit" | "crawl URL filters" | "crawl time limit")
+                Some(
+                    "crawl mode"
+                        | "page limit"
+                        | "crawl depth limit"
+                        | "crawl URL filters"
+                        | "crawl time limit"
+                )
             )
         })
         || pages_differ;
@@ -2511,6 +2528,7 @@ fn add_transient_state(mut detail: Value, state: &Value) -> Value {
     for k in [
         "crawl",
         "maxPages",
+        "maxDepth",
         "concurrency",
         "measureCwv",
         "discoverSitemaps",
@@ -2542,7 +2560,12 @@ pub fn compare_run_profiles(previous: &Value, current: &Value) -> Vec<Value> {
     }
     fn render(key: &str, value: &Value) -> String {
         if value.is_null() {
-            return "not recorded".into();
+            return if key == "maxDepth" {
+                "unlimited"
+            } else {
+                "not recorded"
+            }
+            .into();
         }
         if let Some(a) = value.as_array() {
             if key == "enableRules" && a == &vec![json!("*")] {
@@ -2588,6 +2611,7 @@ pub fn compare_run_profiles(previous: &Value, current: &Value) -> Vec<Value> {
         ("enableRules", "enabled rules", true),
         ("disableRules", "disabled rules", true),
         ("maxPages", "page limit", false),
+        ("maxDepth", "crawl depth limit", true),
         ("concurrency", "crawl concurrency", false),
         ("timeout", "request timeout", false),
         ("maxDuration", "crawl time limit", false),
