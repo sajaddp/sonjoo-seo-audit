@@ -48,6 +48,8 @@ def verify_rule_reporting(cli, workdir, target, catalog_size):
     assert requests() == before, 'Disabling geo-llms-txt must suppress its HTTP probe'
     assert set(findings(healthy)) == {title}
     assert healthy['overallScore'] == 100
+    assert healthy['run']['scoringVersion'] == 11
+    assert healthy['scoreReliability']['state'] == 'incomplete'
     assert findings(healthy)[title]['status'] == 'pass'
 
     blocked = run(defect, [title, browser_only])
@@ -59,7 +61,7 @@ def verify_rule_reporting(cli, workdir, target, catalog_size):
     fix, = blocked['reportSummary']['fixQueue']
     assert fix['ruleId'] == title and fix['affectedUrls'] == 1
     assert 'title' in fix['recommendation'].lower()
-    assert fix['estimatedPoints'] == 100
+    assert fix['estimatedPoints'] is None, 'A restricted audit cannot quantify overall score impact'
 
     restored = run(audited, [title, unique, advisory, browser_only])
     assert requests() > before, 'The enabled llms.txt rule must make its HTTP probe'
@@ -69,6 +71,7 @@ def verify_rule_reporting(cli, workdir, target, catalog_size):
     assert rows[unique]['status'] == 'not-measured' and rows[unique]['reason'] == 'needs-crawl'
     assert rows[browser_only]['status'] == 'not-measured'
     assert rows[browser_only]['reason'] == 'needs-render'
+    assert rows[unique]['scoringRole'] == rows[browser_only]['scoringRole'] == 'not-applicable'
     assert rows[advisory]['status'] == 'not-measured' and rows[advisory]['advisory'] is True
     assert rows[advisory]['reason'] == 'not-applicable' and rows[advisory]['weight'] == 0
     assert rows[advisory]['details']['direct']['state'] == 'html-fallback'
@@ -76,10 +79,10 @@ def verify_rule_reporting(cli, workdir, target, catalog_size):
     assert restored['reportSummary']['fixQueue'] == []
     assert restored['ruleCoverage'] == {
         'catalogSize': catalog_size, 'selectedRules': 4, 'measuredResults': 1,
-        'advisoryResults': 0, 'notMeasuredResults': 3, 'inferred': False,
-        'unmeasuredReasons': {'needs-crawl': 1, 'needs-render': 1, 'not-applicable': 1},
-        'diagnosticResults': 0, 'notApplicableResults': 0, 'unknownApplicabilityResults': 0,
-    }
+        'advisoryResults': 0, 'notMeasuredResults': 1, 'inferred': False,
+        'unmeasuredReasons': {'not-applicable': 1},
+        'diagnosticResults': 0, 'notApplicableResults': 2, 'unknownApplicabilityResults': 0,
+    }, restored['ruleCoverage']
 
     html = run(defect, [title, browser_only], fmt='html')
     assert f'data-rule-id="{title}" data-page-url="{defect}"' in html
@@ -100,7 +103,7 @@ def verify_rule_reporting(cli, workdir, target, catalog_size):
     assert replayed['ruleCoverage'] == live['ruleCoverage']
     assert findings(replayed) == findings(live)
     assert replayed['reportSummary'] == live['reportSummary']
-    assert replayed['reportSummary']['fixQueue'][0]['estimatedPoints'] == 100
+    assert replayed['reportSummary']['fixQueue'][0]['estimatedPoints'] is None
 
 
 def verify_discovery_cli(cli, workdir, target):
@@ -242,7 +245,12 @@ def main():
                 result,_=request(f'/api/runs/{run_id}/result')
                 categories=result['result']['categoryResults']
                 if save:assert sum(len(c['results']) for c in categories)==398
-                else:assert [c['categoryId'] for c in categories]==['core']
+                else:
+                    assert result['result']['run']['scoringVersion'] == 11
+                    assert [c['categoryId'] for c in categories] == ['core', 'mobile']
+                    core, mobile = categories
+                    assert len(core['results']) == 27 and not mobile['results']
+                    assert mobile['score'] is not None, 'The Core viewport rule contributes to Mobile'
                 if save:ids.append(state['auditId'])
                 else:
                     assert state['auditId'] is None
@@ -410,6 +418,23 @@ def main():
                     check=True, timeout=180,
                 )
                 checks.append('Browser custom extraction: profile editing and reuse, local preview, fetched and rendered sources, per-URL evidence, CSV/XLSX/JSON, keyboard and mobile')
+                model11_port = port()
+                model11_url = f'http://127.0.0.1:{model11_port}'
+                model11_log = open(args.output / 'model11-fixture.log', 'w')
+                logs.append(model11_log)
+                model11_fixture = subprocess.Popen(
+                    [sys.executable, str(ROOT / 'tests/fixtures/model11_site.py'), '--port', str(model11_port)],
+                    cwd=ROOT, env=env, stdout=model11_log, stderr=model11_log,
+                )
+                processes.append(model11_fixture)
+                wait(f'{model11_url}/healthy/', model11_fixture)
+                subprocess.run(
+                    ['node', 'tests/browser/model11.mjs'], cwd=ROOT,
+                    env=dict(pw_env, MODEL11_URL=model11_url,
+                             MODEL11_SCREENSHOTS=str((args.output / 'model11').resolve())),
+                    check=True, timeout=180,
+                )
+                checks.append('Browser audit health: model 11 repair counterfactuals, intentional exclusions, blocked entry, saved and retained parity, provisional Dashboard and XML')
             report={'ok':True,'checks':checks};(args.output/'workflows.json').write_text(json.dumps(report,indent=2)+'\n');print(json.dumps(report),flush=True)
         finally:
             for p in reversed(processes):

@@ -982,14 +982,19 @@ fn noindex_scope_resets_between_http_header_fields_and_survives_replay() {
             json!(source),
             "{label}"
         );
+        assert_eq!(report["run"]["scoringVersion"], 11);
+        assert_eq!(report["scoreReliability"]["state"], "incomplete");
         if source.is_some() {
-            assert!(report["overallScore"].is_null(), "{label}");
             assert_eq!(
-                report["scoreReliability"]["notApplicablePages"], 1,
+                report["scoreReliability"]["notApplicablePages"], 0,
                 "{label}"
             );
+            assert_eq!(report["scoreReliability"]["blockedBy"]["noindex"], 1);
+            assert_eq!(report["overallScore"], 0, "{label}");
+            assert_eq!(report["scoreCap"]["caps"][0]["ceiling"], 49);
         } else {
             assert_eq!(report["overallScore"], 100, "{label}");
+            assert_eq!(report["scoreReliability"]["blockedBy"]["noindex"], 0);
         }
     };
 
