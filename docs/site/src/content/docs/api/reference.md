@@ -13,6 +13,7 @@ Path parameters begin with `:`. Substitute a URL-encoded value when making a req
 | --- | --- | --- |
 | `GET` | `/api` | List API methods and paths. |
 | `GET` | `/api/info` | Read version, rule count, category IDs and weights, and runtime capabilities. |
+| `GET` | `/api/rules` | List rule identifiers and names for profile configuration. |
 | `POST` | `/api/runs` | Start an audit. Returns `202` with `runId`, the initial `run` state, and `Location: /api/runs/current`. |
 | `GET` | `/api/runs/current` | Get the active run, or `{ "run": null }` when idle. |
 | `DELETE` | `/api/runs/current` | Request cancellation. Returns `202` if active or `204` if idle. |
@@ -91,6 +92,7 @@ Send a JSON object of up to 2 MiB using `Content-Type: application/json`. The si
 | `crawl` | Browse linked pages. Defaults to `false`. |
 | `discoverSitemaps` | Add eligible URLs from XML sitemaps. Defaults to `false` and requires a website crawl to enable. |
 | `maxPages` | Crawl page budget. Integer `1–1000`, default `10`. |
+| `maxDepth` | Optional link-following limit. Integer `0–10000`. Use `0` to follow no links or `null` to clear an inherited limit. Applies to a linked crawl. |
 | `concurrency` | Parallel crawl fetch limit. Integer `1–20`, default `3`. |
 | `timeout` | Request timeout in milliseconds. Integer `1000–120000`, default `30000`. |
 | `maxDuration` | Optional crawl collection budget in seconds. Integer `10–3600`. Report processing can continue after collection stops. |
@@ -107,7 +109,7 @@ Request values override the selected site profile. A profile overrides the engin
 
 ## Crawl profile requests
 
-Create a profile with `url` and `name`. Set `isDefault: true` to use it automatically for the same website origin. Put crawl settings such as `crawl`, `maxPages`, `concurrency`, `timeout`, `measureCwv`, and `categories` in `options`. Store a plain-text same-origin URL list in `options.urlList`. Put supported crawl filters and request settings in `config.crawler`, rule selection in `config.rules`, rule-specific settings in `config.rule_options`, and external-link settings in `config.external_links`. Setting a new default replaces the previous default for that origin. With PATCH, omitted fields are preserved, and a supplied `options` or `config` replaces its previous object.
+Create a profile with `url` and `name`. Set `isDefault: true` to use it automatically for the same website origin. Put crawl settings such as `crawl`, `maxPages`, `maxDepth`, `concurrency`, `timeout`, `measureCwv`, and `categories` in `options`. Store a plain-text same-origin URL list in `options.urlList`. Put supported crawl filters and request settings in `config.crawler`, rule selection in `config.rules`, rule-specific settings in `config.rule_options`, and external-link settings in `config.external_links`. Set `config.rules.override.<rule-id>.priority` to `high`, `normal`, `low`, or `ignore` to change how the queue presents that rule. Its measurements and score remain available. Setting a new default replaces the previous default for that origin. With PATCH, omitted fields are preserved, and a supplied `options` or `config` replaces its previous object.
 
 Store extraction definitions in `config.custom.extract`. Definitions use the same fields as [project configuration](../../features/ai-search-extraction/#configure-extraction-and-search-in-the-cli). Profiles evaluate the original `selector` format as a bounded CSS rule, using the same evaluator as preview. An explicit empty array clears inherited extraction rules.
 

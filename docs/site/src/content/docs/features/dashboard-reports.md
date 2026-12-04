@@ -29,7 +29,9 @@ Page coverage relates measured pages to the crawl's attempted set, which can inc
 
 ## Prioritize and investigate findings
 
-Start with **Start with these fixes** in the report overview or open the full **Fix queue**. The queue groups scored failures and warnings by rule and orders them by severity, affected URLs and then estimated points. Where available, the estimate describes the score change from correcting that finding while holding the other measured evidence constant. Open the finding from a queue item to verify the evidence on the affected URLs.
+Start with **Start with these fixes** in the report overview or open the full **Fix queue**. It includes measured failures and warnings with repair guidance, including checks whose evidence does not contribute to the SEO score. The order uses your reporting priorities, observed severity, strength of evidence, and affected URL count. Open an action to see why it matters, which URLs were affected, how to fix it, and how to verify the change. When multiple pages are known to link to the same broken destination, the action can show that destination alongside the affected pages.
+
+Some scoring issues show estimated points. The estimate describes the score change from correcting that finding while holding the other measured evidence constant. Repairs can still matter when no point estimate applies. Use **Repair priorities** in a crawl profile or **Repair priorities for this audit** in **New audit** to raise, lower, or hide rules in the queue. Their recorded findings remain available for investigation. [Crawl profiles](../history-scheduling/#save-crawl-profiles-for-a-site)
 
 Expand a Fix queue item and choose **Copy developer brief** to hand off one issue. The brief contains the rule ID, status, estimated points, suggested fix, and available per-URL issue evidence from the saved or retained report. If clipboard access fails, select the displayed text manually. In an offline HTML report, open **Developer briefs** to read the briefs included in that export.
 
@@ -47,9 +49,9 @@ A missing field was checked on a usable page and found absent. An unavailable va
 
 ## Explore site architecture
 
-Open **Architecture** in a crawl report or from the URL inventory. **Crawl depth** arranges pages by their recorded depth. **Link network** shows which recorded pages link to or from the URL you select. Use the zoom controls to change the view, or use the URL list and its buttons to explore without using the graph. Search by URL or title and narrow results by folder, depth, HTTP status, indexability, or recorded issue.
+Open **Architecture** in a crawl report or from the URL inventory. The depth view uses the shortest observed internal-link path from the entry when that evidence is recorded. Older reports can show the recorded scheduling depth. **Link network** shows which recorded pages link to or from the URL you select. Use the zoom controls to change the view, or use the URL list and its buttons to explore without using the graph. Search by URL or title and narrow results by folder, depth, HTTP status, indexability, or recorded issue.
 
-Start with **Broken link targets** to find destinations with a recorded HTTP error from either a page fetch or a recorded check of a specific internal link. The inspector shows link checks separately from page measurements. Select a destination to see the linking pages and open the relevant finding in the **Fix queue** when one was recorded. **Orphan candidates** have no incoming link in this crawl’s evidence. Crawl scope, page limits and unfetched URLs can leave links unknown. A page may also have no recorded crawl depth or link score. The link score is Sonjoo’s relative measure of internal link strength within this crawl.
+Start with **Broken link targets** to find destinations with a recorded HTTP error from either a page fetch or a recorded check of a specific internal link. The inspector shows link checks separately from page measurements. Select a destination to see the linking pages and open the relevant finding in the **Fix queue** when one was recorded. **Orphan candidates** have no recorded incoming links from the pages checked. A group can have internal links while no path connects it to the entry in the recorded graph. Exclusions, limits, and gaps in measurements affect which relationships Sonjoo can verify. The link score is Sonjoo’s relative measure of internal link strength within this crawl.
 
 Large audits show one bounded slice at a time. Search and filters can reach the entire recorded inventory even when the map draws only part of it. Zoom changes the map view. Use pagination, filters, or a new focus to bring more URLs into view. Select a URL to see its status and recorded relationships and open the same report’s URL details. [Architecture API](../../api/runs-and-findings/#explore-site-architecture)
 
@@ -63,7 +65,7 @@ The explorer reads stored evidence from the audit. A recorded zero means the obs
 
 ## Validate a fix
 
-After making a correction, open **Validate fix** in the original report’s **Fix queue** for a scored issue, or in **Findings** for a diagnostic warning or failure. In the URL explorer, use **Re-audit this URL** or open the validation control for one issue. Save a temporary report first to keep its original evidence. Review the proposed scope, then choose **Start validation**.
+After making a correction, open **Validate fix** in the original report’s **Fix queue** or **Findings**. In the URL explorer, use **Re-audit this URL** or open the validation control for one issue. Save a temporary report first to keep its original evidence. Review the proposed scope, then choose **Start validation**.
 
 Sonjoo rechecks the affected URLs for rules that can run independently. Rules that compare pages or rely on the internal link graph repeat the original linked crawl within its configured limits. A rule that needs wider evidence stays inconclusive when the original scope or the recheck cannot provide that evidence.
 

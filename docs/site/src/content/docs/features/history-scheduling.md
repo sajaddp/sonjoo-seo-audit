@@ -17,6 +17,8 @@ Open **Sites** and choose **Crawl profiles**. Enter the website address, then cr
 
 Open **New audit** and enter a website to load its default. Choose a different saved profile or **Application defaults** from **Crawl profile**. Change fields in **New audit** to override them for this run. This leaves the saved profile intact. The order is application defaults, the selected or default site profile, then your run-specific overrides. CLI and MCP configuration files keep their existing precedence.
 
+For linked pages, set **Crawl depth limit** to control how far the crawl follows links. In **Repair priorities**, choose a rule and set it to **Higher**, **Normal**, **Lower**, or **Hide from fix queue**. Hidden rules are listed separately in text reports and remain in Findings and structured evidence. Rule selection, scoring, and CI gates keep their own settings. A schedule bound to the profile uses its saved settings when it runs.
+
 Dashboard reports keep a copy of the options and configuration that ran. **Audit again** on a saved report with a settings snapshot offers **Recorded audit settings**, so it can reproduce the earlier scope even after a profile is edited or removed. New audit settings do not rewrite previous reports. [Profile and start-request API](../../api/reference/#crawl-profile-requests)
 
 ## Compare audit findings and score trends

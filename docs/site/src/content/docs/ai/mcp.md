@@ -158,6 +158,8 @@ Set `crawl: true` and choose limits that fit the site you are authorized to craw
 
 For page count, Sonjoo uses `maxPages` when supplied and otherwise reads `[crawler].max_pages`. The default configuration uses 10 pages. MCP limits the effective count to 1–1,000 pages and reports a warning when it adjusts the requested or configured count.
 
+Use `maxDepth` (0–10,000) during a linked crawl to cap link following from the entry page or a sitemap seed. With `maxDepth` omitted, Sonjoo uses `[crawler].max_depth` if set. The link-following limit does not raise the page budget.
+
 Set `discoverSitemaps: true` to queue eligible sitemap URLs with the same crawl limits. With rendering enabled, a linked crawl also looks for anchors added by JavaScript. Read `summary.coverage.discovery` for eligible, measured, and unmeasured URL counts when either source is active.
 
 For time, Sonjoo uses `maxDurationS` when supplied, then a positive `[crawler].max_duration_s`, then 3,600 seconds. `maxDurationS` accepts 1–86,400 seconds. This budget applies to crawl collection. The project request timeout applies to page requests. Set a client-side polling deadline for the whole workflow.
