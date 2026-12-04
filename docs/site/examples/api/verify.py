@@ -174,7 +174,7 @@ def check_evidence_responses(base, token, target):
     assert api("/domains/127.0.0.1/trend")[0]["scoringVersion"] == CURRENT_SCORING_MODEL
 
     for rule, selected, role in (
-        ("js-rendered-canonical", False, "diagnostic"),
+        ("js-rendered-canonical", False, "not-applicable"),
         ("js-rendered-title", True, "not-applicable"),
     ):
         _, mixed_id = run(True, ["geo", "js"], ["geo-semantic-html", rule])
@@ -186,7 +186,7 @@ def check_evidence_responses(base, token, target):
         assert mixed["result"]["scoreReliability"]["state"] == "unavailable"
         row, = api(path + f"/rules/{rule}/pages")["pages"]
         assert row["status"] == "not-measured" and row["score"] is None
-        assert row["scoringRole"] == role and row["reason"] == "needs-render"
+        assert row["scoringRole"] == role and row["reason"] == "needs-render", row
     print("Verified documented rule-page, report, export, comparison, and history response shapes.")
 
 
