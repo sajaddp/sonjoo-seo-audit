@@ -994,10 +994,6 @@ impl Store {
             .get("run")
             .and_then(|run| run.get("scoringVersion"))
             .cloned();
-        let scoring_policy_revision = result
-            .get("run")
-            .and_then(|run| run.get("scoringPolicyRevision"))
-            .cloned();
         let scoring_rules_selected = result
             .get("run")
             .and_then(|run| run.get("scoringRulesSelected"))
@@ -1007,9 +1003,6 @@ impl Store {
         }
         if let Some(version) = scoring_version {
             result.insert("scoringVersion".into(), version);
-        }
-        if let Some(revision) = scoring_policy_revision {
-            result.insert("scoringPolicyRevision".into(), revision);
         }
         if let Some(selected) = scoring_rules_selected {
             result.insert("scoringRulesSelected".into(), selected);
@@ -1048,7 +1041,6 @@ impl Store {
                 .take(10)
                 .take_while(|row| {
                     row["scoringVersion"] == ss[0]["scoringVersion"]
-                        && row["scoringPolicyRevision"] == ss[0]["scoringPolicyRevision"]
                         && row["scoringMethod"] == ss[0]["scoringMethod"]
                         && row["scoreScopeComparable"] != false
                 })
@@ -1060,12 +1052,10 @@ impl Store {
             let comparison = c.query_row(
                 "SELECT CASE WHEN curr.overall_score >= 0 AND prev.overall_score >= 0
                              AND (curr.run_json ->> '$.scoringVersion') IS (prev.run_json ->> '$.scoringVersion')
-                             AND (curr.run_json ->> '$.scoringPolicyRevision') IS (prev.run_json ->> '$.scoringPolicyRevision')
                              AND (curr.extras_json ->> '$.scoringMethod') IS (prev.extras_json ->> '$.scoringMethod')
                              THEN c.score_delta END,
                         c.new_issues_count,c.fixed_issues_count,
                         ((curr.run_json ->> '$.scoringVersion') IS NOT (prev.run_json ->> '$.scoringVersion')
-                          OR (curr.run_json ->> '$.scoringPolicyRevision') IS NOT (prev.run_json ->> '$.scoringPolicyRevision')
                           OR (curr.extras_json ->> '$.scoringMethod') IS NOT (prev.extras_json ->> '$.scoringMethod')),
                         prev.id
                  FROM audit_comparisons c JOIN audits curr ON curr.id=c.current_audit_id
@@ -1080,13 +1070,7 @@ impl Store {
                 observed_history_score(previous)?;
                 value.0.filter(|&delta| delta != INCOMPARABLE_SCORE_DELTA)
             });
-            let previous = comparison
-                .as_ref()
-                .and_then(|value| ss.iter().find(|row| row["id"].as_i64() == Some(value.4)));
-            let mut item = json!({"domain":domain,"auditCount":ss.len(),"latest":ss[0],"scoreDelta":score_delta,"regressedRules":comparison.as_ref().and_then(|v|v.1),"improvedRules":comparison.as_ref().and_then(|v|v.2),"sparkline":sparkline,"scoringModelChanged":comparison.is_some_and(|v|v.3)});
-            if previous.is_some_and(|previous| revisions_differ(&ss[0], previous)) {
-                item["scoringPolicyChanged"] = json!(true);
-            }
+            let item = json!({"domain":domain,"auditCount":ss.len(),"latest":ss[0],"scoreDelta":score_delta,"regressedRules":comparison.as_ref().and_then(|v|v.1),"improvedRules":comparison.as_ref().and_then(|v|v.2),"sparkline":sparkline,"scoringModelChanged":comparison.is_some_and(|v|v.3)});
             out.push(item);
         }
         out.sort_by(|a, b| {
@@ -1105,7 +1089,7 @@ impl Store {
                 let mut point = json!({"auditId":row["auditId"],"score":observed_history_score(&row),
                     "date":row["startedAt"],"engineVersion":row["engineVersion"],"scoringVersion":row["scoringVersion"]});
                 for key in [
-                    "scoringPolicyRevision", "scoringMethod", "scoreState",
+                    "scoringMethod", "scoreState",
                     "scoreScopeComparable", "scoreHeadlineAvailable",
                 ] {
                     if let Some(value) = row.get(key) {
@@ -1160,7 +1144,6 @@ impl Store {
         }.ok_or_else(|| anyhow!("No earlier audit of this domain"))?;
         let add_profiles = profiles
             || current_meta["scoringVersion"] != baseline["scoringVersion"]
-            || current_meta["scoringPolicyRevision"] != baseline["scoringPolicyRevision"]
             || current_meta["scoringVersion"].as_u64().unwrap_or(0) >= 9;
         let metadata = audit_rule_metadata();
         let previous = baseline["auditId"].as_str().unwrap();
@@ -1397,7 +1380,7 @@ const AUDIT_HISTORY_SELECT: &str = "SELECT id,audit_id,domain,project_name,start
     status,source,engine_version,json_type(extras_json,'$.crawlIndex')='object',
     run_json ->> '$.scoringVersion', extras_json ->> '$.scoringMethod',
     extras_json ->> '$.scoreState', extras_json ->> '$.scoreScopeComparable',
-    run_json ->> '$.scoringPolicyRevision', extras_json ->> '$.scoreHeadlineAvailable' FROM audits";
+    extras_json ->> '$.scoreHeadlineAvailable' FROM audits";
 
 fn audit_history_row(connection: &Connection, id: &str) -> Result<Value> {
     audit_history_row_optional(connection, id)?.ok_or_else(|| anyhow!("not-found"))
@@ -1437,10 +1420,7 @@ fn history_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Value> {
     if let Some(comparable) = row.get::<_, Option<bool>>(19)? {
         audit["scoreScopeComparable"] = json!(comparable);
     }
-    if let Some(revision) = row.get::<_, Option<String>>(20)? {
-        audit["scoringPolicyRevision"] = json!(revision);
-    }
-    if let Some(available) = row.get::<_, Option<bool>>(21)? {
+    if let Some(available) = row.get::<_, Option<bool>>(20)? {
         audit["scoreHeadlineAvailable"] = json!(available);
     }
     Ok(audit)
@@ -1468,9 +1448,6 @@ fn transient_metadata(result: &Value, run_id: &str, total_rules: usize) -> Value
     let mut meta = summary(0, run_id, &domain, "dashboard", result);
     meta["totalRules"] = json!(total_rules);
     meta["run"] = result["run"].clone();
-    if let Some(revision) = crate::reports::scoring_policy_revision(result) {
-        meta["scoringPolicyRevision"] = json!(revision);
-    }
     if crate::reports::score_is_withheld(result) {
         meta["scoreHeadlineAvailable"] = json!(false);
     }
@@ -1572,15 +1549,8 @@ fn selected_rule_metadata<'a>(
         .collect()
 }
 
-fn revisions_differ(current: &Value, previous: &Value) -> bool {
-    current["scoringVersion"] == previous["scoringVersion"]
-        && current["scoringPolicyRevision"] != previous["scoringPolicyRevision"]
-}
-
 fn compare_details(a: &Value, b: &Value, current: Value, previous: Value) -> Value {
-    let scoring_policy_changed = revisions_differ(&current, &previous);
     let scoring_model_changed = current["scoringVersion"] != previous["scoringVersion"]
-        || scoring_policy_changed
         || !crate::reports::reports_share_scoring_model(&a["result"], &b["result"]);
     let scores_comparable = !scoring_model_changed
         && has_comparable_score_scope(&a["result"])
@@ -1672,7 +1642,7 @@ fn compare_details(a: &Value, b: &Value, current: Value, previous: Value) -> Val
         ] {
             let (evidence, scored): (Vec<_>, Vec<_>) =
                 std::mem::take(changes).into_iter().partition(|change| {
-                    (crate::reports::scoring_policy_revision(&a["result"]).is_none()
+                    (current_scoring_version < 11
                         && change["categoryId"]
                             .as_str()
                             .is_some_and(engine::is_evidence_category))
@@ -1728,9 +1698,6 @@ fn compare_details(a: &Value, b: &Value, current: Value, previous: Value) -> Val
             .map(|(current, previous)| current - previous)
     };
     let mut comparison = json!({"scoreDelta":delta,"scoringModelChanged":scoring_model_changed,"engineChanged":!current["engineVersion"].is_null()&&!previous["engineVersion"].is_null()&&current["engineVersion"]!=previous["engineVersion"],"current":current,"previous":previous,"categoryDeltas":deltas,"rules":{"regressed":regressed,"improved":improved,"added":added,"removed":removed}});
-    if scoring_policy_changed {
-        comparison["scoringPolicyChanged"] = json!(true);
-    }
     if !evidence_changes.is_empty() {
         comparison["evidenceChanges"] = Value::Object(evidence_changes);
     }
@@ -1882,7 +1849,7 @@ fn category_measurement(category: Option<&Value>, run: &Value) -> (Option<i64>, 
     };
     let scoring_version = run["scoringVersion"].as_u64().unwrap_or(0);
     if scoring_version >= 9
-        && (run["scoringPolicyRevision"].is_null() || run["scoringRulesSelected"] == false)
+        && (scoring_version < 11 || run["scoringRulesSelected"] == false)
         && category["categoryId"]
             .as_str()
             .is_some_and(engine::is_evidence_category)
@@ -2455,23 +2422,21 @@ fn insert_audit_rows(
     if source == "validation" {
         return Ok(());
     }
-    if let Some((previous, before, previous_model, previous_scope_known, previous_weighted, previous_revision)) = c.query_row(
+    if let Some((previous, before, previous_model, previous_scope_known, previous_weighted)) = c.query_row(
         "SELECT a.id,a.overall_score,a.run_json ->> '$.scoringVersion',
             CASE WHEN (a.run_json ->> '$.scoringVersion') >= 10 THEN COALESCE((
                 SELECT json_extract(n.result,'$.scoreReliability.state')='measured'
                     AND json_extract(n.result,'$.scoreReliability.notApplicablePages') IS 0
                 FROM native_audits n WHERE n.audit_id=a.audit_id
             ),0) ELSE 1 END,
-            (a.extras_json ->> '$.scoringMethod') IS 'weighted',
-            a.run_json ->> '$.scoringPolicyRevision'
+            (a.extras_json ->> '$.scoringMethod') IS 'weighted'
          FROM audits a JOIN audits b ON b.id=?2 WHERE a.domain=?1 AND a.status='completed' AND a.source IS NOT 'validation' AND a.id!=b.id AND(a.started_at<b.started_at OR(a.started_at=b.started_at AND a.id<b.id))ORDER BY a.started_at DESC,a.id DESC LIMIT 1",
         params![domain, row],
-        |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?, r.get::<_, Option<u64>>(2)?, r.get::<_, bool>(3)?, r.get::<_, bool>(4)?, r.get::<_, Option<String>>(5)?)),
+        |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?, r.get::<_, Option<u64>>(2)?, r.get::<_, bool>(3)?, r.get::<_, bool>(4)?)),
     ).optional()? {
         let current_model = result["run"]["scoringVersion"].as_u64();
         let same_model = current_model == previous_model
-            && weighted_scoring == previous_weighted
-            && crate::reports::scoring_policy_revision(result) == previous_revision.as_deref();
+            && weighted_scoring == previous_weighted;
         let scores_comparable = previous_scope_known && has_comparable_score_scope(result);
         let compare_rule_outcomes = same_model
             || ![current_model, previous_model].into_iter().flatten().any(|version| version >= 10);
@@ -2671,7 +2636,6 @@ pub fn compare_run_profiles(previous: &Value, current: &Value) -> Vec<Value> {
         ("simulateInteraction", "simulated interaction", true),
         ("categories", "categories", true),
         ("scoringVersion", "scoring model", true),
-        ("scoringPolicyRevision", "scoring policy revision", true),
         ("enableRules", "enabled rules", true),
         ("disableRules", "disabled rules", true),
         ("maxPages", "page limit", false),
@@ -3342,7 +3306,7 @@ mod tests {
 
         let current = json!({
             "url":url,"timestamp":"2026-11-24T00:00:00.000Z","overallScore":null,
-            "run":{"scoringVersion":engine::SCORING_VERSION,"crawl":false},
+            "run":{"scoringVersion":engine::SCORING_VERSION,"crawl":false,"scoringRulesSelected":false},
             "crawledPages":1,"categoryResults":[{"categoryId":"geo","score":null,"advisoryCount":1,
                 "results":[{"ruleId":"geo-semantic-html","status":"pass","score":null,"weight":0,
                     "advisory":true,"message":"Landmark observed","details":{"pageUrl":url}},

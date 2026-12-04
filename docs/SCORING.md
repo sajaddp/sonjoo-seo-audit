@@ -2,7 +2,7 @@
 
 Sonjoo scores observed technical SEO, delivery, usability, accessibility and safety in the selected audit scope. The score expresses Sonjoo’s audit priorities. Rankings, real-user performance, security certification, legal compliance, human credibility and citations in AI systems require separate evidence. [Search technical requirements](https://developers.google.com/search/docs/essentials/technical) · [WCAG 2.2](https://www.w3.org/TR/WCAG22/) · [OECD/JRC composite indicator handbook](https://doi.org/10.1787/9789264043466-en)
 
-## Model 11, policy revision 11.1
+## Model 11
 
 The [rule evidence matrix](SCORING_RULE_EVIDENCE.md) defines the scoring role, prerequisite evidence and overlap policy for all 398 rules. The importance scale is 10 for critical conditions, 7 for high-impact requirements, 3 for meaningful practices and 1 for limited-impact conditions. Weight 0 preserves observations without assigning points. Verified diagnostic findings can still be urgent repairs. An unused optional feature is outside the population of its conditional checks. Arbitrary content lengths and short functional pages carry no penalty by themselves. [Descriptive titles](https://developers.google.com/search/docs/appearance/title-link) · [Structured data guidelines](https://developers.google.com/search/docs/appearance/structured-data/sd-policies)
 
@@ -40,4 +40,4 @@ Measured FCP, LCP and CLS have relative weights of 10, 25 and 25. For the measur
 - A **measured** score represents the recorded scope. A **provisional** score describes its measured subset. With a fixed population the evidence bounds use 0 and 100 for unresolved observations. An unknown population, selective rule execution or incomplete crawl can require wider bounds. With a span of at least 50 points, the interfaces that show the headline use the coverage state and bounds in its place. With no valid scoring observations, the score is **unavailable**. An assessed category without applicable observations has no score.
 - Coverage exposes nominal, applicable and measured weights and counts. JSON includes `overallScoreExact`, `scoreReliability`, `categoryResults[].scoreCoverage` and any `scoreCap`. A positive numeric CI gate requires a measured score; a zero threshold leaves other configured gates active.
 
-Saved scores and evidence remain as recorded. Numeric history and comparison deltas require the same model, the same policy revision and comparable measured scope. `run.scoringPolicyRevision` identifies fresh policy-11.1 reports. Earlier model-11 data without this field remains readable in its original form.
+Saved scores and evidence remain as recorded. Numeric history and comparison deltas require the same scoring model and comparable measured scope. `run.scoringVersion` identifies the recorded model.

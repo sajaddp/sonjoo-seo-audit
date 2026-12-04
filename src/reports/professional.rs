@@ -107,7 +107,6 @@ impl ExportReport {
                 "overallScore",
                 "overallScoreExact",
                 "scoringVersion",
-                "scoringPolicyRevision",
                 "scoreHeadlineAvailable",
                 "scoringRulesSelected",
                 "crawledPages",
@@ -220,9 +219,6 @@ impl ExportReport {
             ],
         );
         header["scoringVersion"] = json!(super::scoring_version(result));
-        if let Some(revision) = super::scoring_policy_revision(result) {
-            header["scoringPolicyRevision"] = json!(revision);
-        }
         if let Some(selected) = super::scoring_rules_selected(result) {
             header["scoringRulesSelected"] = json!(selected);
         }

@@ -674,7 +674,7 @@ fn compare_at(
     }
 }
 
-fn expected_score(row: &Value, revised: bool) -> Option<f64> {
+fn expected_score(row: &Value) -> Option<f64> {
     let status = row["status"].as_str()?;
     let default = match status {
         "pass" => 100.,
@@ -682,12 +682,9 @@ fn expected_score(row: &Value, revised: bool) -> Option<f64> {
         "fail" => 0.,
         _ => return None,
     };
-    if !revised {
-        return Some(default);
-    }
     static CONTRACT: OnceLock<Value> = OnceLock::new();
     let contract = CONTRACT.get_or_init(|| {
-        serde_json::from_str(include_str!("../fixtures/scoring-outcome-policy-11.1.json"))
+        serde_json::from_str(include_str!("../fixtures/scoring-outcome-policy.json"))
             .expect("independent scoring verdict contract")
     });
     let id = row["ruleId"].as_str()?;
@@ -855,8 +852,13 @@ fn assert_case(scenario: &Scenario<'_>, output: &Output) -> Value {
         ));
     }
     let actual = rows.first().copied().cloned().unwrap_or(Value::Null);
-    let revision = &output.report["run"]["scoringPolicyRevision"];
-    let revised = revision == "11.1";
+    compare_at(
+        "report",
+        &output.report,
+        "/run/scoringVersion",
+        json!(11),
+        &mut diagnostics,
+    );
     if rows.len() == 1 {
         if actual["reason"] == "unsupported" {
             diagnostics.push("production returned unsupported".to_owned());
@@ -881,25 +883,15 @@ fn assert_case(scenario: &Scenario<'_>, output: &Output) -> Value {
         }
         let role = actual["scoringRole"].as_str().unwrap_or_default();
         let original_advisory = actual["advisory"] == true
-            || (revised && role == "measured" && actual["details"]["originalAdvisory"] == true);
+            || (role == "measured" && actual["details"]["originalAdvisory"] == true);
         if original_advisory != expected.advisory {
             diagnostics.push(format!(
                 "expected advisory={}; observed {}",
                 expected.advisory, actual["advisory"]
             ));
         }
-        if !revised && matches!(scenario.category, "eeat" | "geo") {
-            compare_at("result", &actual, "/weight", json!(0), &mut diagnostics);
-            compare_at("result", &actual, "/score", Value::Null, &mut diagnostics);
-            compare_at(
-                "result",
-                &actual,
-                "/scoringRole",
-                json!("advisory"),
-                &mut diagnostics,
-            );
-        } else if role == "measured" {
-            if let Some(score) = expected_score(&actual, revised) {
+        if role == "measured" {
+            if let Some(score) = expected_score(&actual) {
                 let display = if score < 100. {
                     (score.round() as u64).min(99)
                 } else {
@@ -1020,7 +1012,6 @@ fn assert_case(scenario: &Scenario<'_>, output: &Output) -> Value {
             "loopback_alias":output.location.alias,
             "www_origin":output.location.www_origin,
             "requests":requests,
-            "scoring_policy_revision":revision,
             "report_evidence":expected.report.keys().map(|pointer| (pointer, output.report.pointer(pointer))).collect::<BTreeMap<_,_>>(),
         }),
     )
@@ -1257,7 +1248,8 @@ mod assertion_tests {
                 "observed 2",
             ),
         ] {
-            output.report = json!({"categoryResults":[{"results":rows}]});
+            output.report =
+                json!({"run":{"scoringVersion":11},"categoryResults":[{"results":rows}]});
             let result = assert_case(&scenario, &output);
             assert_eq!(result["outcome"], outcome);
             assert!(

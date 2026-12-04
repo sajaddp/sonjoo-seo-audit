@@ -424,7 +424,7 @@ function reportSummary(host, context, entries, fixes) {
   if (failures != null && warnings != null) {
     const breakdown = (role) => `${counted(recordedOutcomeCount(result, role, 'fail'), 'failure')} · ${counted(recordedOutcomeCount(result, role, 'warn'), 'warning')}`;
     components.append(el('section', { class: 'report-summary-block' }, el('h3', {}, 'Recorded outcomes'),
-      (result.run?.scoringPolicyRevision ?? result.scoringPolicyRevision)
+      (result.run?.scoringVersion ?? result.scoringVersion) >= 11
         ? el('p', { class: 'muted' }, 'These counts show finding severity. Scoring uses the evidence verified for each criterion.') : null,
       descriptionList([['Scored checks', breakdown('measured')], ['Diagnostic checks', breakdown('diagnostic')]], 'report-small-facts')));
   }
@@ -459,10 +459,10 @@ function reportSummary(host, context, entries, fixes) {
   }
   const focusAreas = result.reportSummary?.focusAreas ?? [];
   if (focusAreas.length) {
-    const revision = result.run?.scoringPolicyRevision ?? result.scoringPolicyRevision;
+    const modernScore = (result.run?.scoringVersion ?? result.scoringVersion) >= 11;
     const focus = focusAreas.map((area) => {
       if (Number.isFinite(area.score)) {
-        const label = area.state === 'incomplete' ? ' (provisional)' : revision ? '' : ' (legacy)';
+        const label = area.state === 'incomplete' ? ' (provisional)' : modernScore ? '' : ' (legacy)';
         return [area.name, `${area.score}/100${label}`];
       }
       if (area.state === 'not-selected') return [area.name, 'Not selected'];
@@ -1122,9 +1122,7 @@ export async function renderReport(main, route) {
   meta.append(el('span', { class: 'report-chip', 'data-tone': context.saveFailed ? 'warn' : 'record' }, state));
   const scoringVersion = context.result.run?.scoringVersion ?? context.result.scoringVersion
     ?? context.audit?.run?.scoringVersion ?? context.audit?.scoringVersion;
-  const scoringRevision = context.result.run?.scoringPolicyRevision ?? context.result.scoringPolicyRevision
-    ?? context.audit?.run?.scoringPolicyRevision ?? context.audit?.scoringPolicyRevision;
-  meta.append(el('span', {}, scoringModelLabel(scoringVersion, scoringRevision)));
+  meta.append(el('span', {}, scoringModelLabel(scoringVersion)));
   if (validation && Number.isFinite(context.result.overallScore)) meta.append(el('span', {}, 'Score covers the selected checks.'));
   if (date && Number.isFinite(Date.parse(date))) meta.append(el('time', { datetime: date }, formatDate(date)));
   if (context.result.completionState === 'completed-with-gaps') meta.append(el('span', {

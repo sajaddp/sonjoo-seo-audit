@@ -1558,8 +1558,6 @@ fn comparison_table(result: &Value) {
             trend_glyph(change),
             delta(change)
         );
-    } else if result["scoringPolicyChanged"] == true {
-        println!("  Score change unavailable across scoring policy revisions.");
     } else if result["scoringModelChanged"] == true {
         println!("  Score change unavailable across scoring models.");
     } else {
@@ -1912,19 +1910,16 @@ fn compare_command(
                 let score = p["score"]
                     .as_i64()
                     .filter(|_| p["scoreHeadlineAvailable"] != false);
-                let same_policy = |before: &Value| {
-                    ["scoringVersion", "scoringPolicyRevision", "scoringMethod"]
+                let same_model = |before: &Value| {
+                    ["scoringVersion", "scoringMethod"]
                         .iter()
                         .all(|key| before[*key] == p[*key])
                 };
                 let comparable =
                     p["scoreScopeComparable"] != false && p["scoreState"] != "incomplete";
-                if previous.is_none_or(|(before, _)| !same_policy(before)) {
-                    let revision = p["scoringPolicyRevision"]
-                        .as_str()
-                        .map_or_else(String::new, |revision| format!(" · Policy {revision}"));
+                if previous.is_none_or(|(before, _)| !same_model(before)) {
                     println!(
-                        "  Scoring model {}{revision}",
+                        "  Scoring model {}",
                         model.map_or_else(|| "unrecorded".into(), |model| model.to_string()),
                     );
                 }
@@ -1932,7 +1927,7 @@ fn compare_command(
                 if let Some(score) = score {
                     let bar = "█".repeat(((score as f64 / 4.).round() as usize).max(1));
                     let movement = previous
-                        .filter(|(before, _)| comparable && same_policy(before))
+                        .filter(|(before, _)| comparable && same_model(before))
                         .and_then(|(_, before)| before)
                         .map(|before| score - before);
                     println!(
@@ -1965,18 +1960,11 @@ fn compare_command(
         });
     let mut result = json!({"domain":domain,"current":{"auditId":cmp["current"]["auditId"],"score":cmp["current"]["overallScore"],"date":cmp["current"]["startedAt"],"scoringVersion":cmp["current"]["scoringVersion"]},"previous":{"auditId":cmp["previous"]["auditId"],"score":cmp["previous"]["overallScore"],"date":cmp["previous"]["startedAt"],"scoringVersion":cmp["previous"]["scoringVersion"]},"scoreDelta":cmp["scoreDelta"],"engineChanged":cmp["engineChanged"],"scoringModelChanged":cmp["scoringModelChanged"],"comparable":comparable,"runDifferences":differences,"engineVersions":{"current":cmp["current"]["engineVersion"],"previous":cmp["previous"]["engineVersion"]},"categoryDeltas":cmp["categoryDeltas"],"regressed":cmp["rules"]["regressed"],"improved":cmp["rules"]["improved"],"added":cmp["rules"]["added"],"removed":cmp["rules"]["removed"]});
     for label in ["current", "previous"] {
-        for field in [
-            "scoringPolicyRevision",
-            "scoreState",
-            "scoreHeadlineAvailable",
-        ] {
+        for field in ["scoreState", "scoreHeadlineAvailable"] {
             if let Some(value) = cmp[label].get(field) {
                 result[label][field] = value.clone();
             }
         }
-    }
-    if cmp["scoringPolicyChanged"] == true {
-        result["scoringPolicyChanged"] = json!(true);
     }
     if let Some(changes) = cmp.get("evidenceChanges") {
         result["evidenceChanges"] = changes.clone();

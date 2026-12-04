@@ -916,12 +916,12 @@ fn uncertain_scored_subset_cannot_be_a_headline_or_pass_a_numeric_gate() {
 }
 
 #[test]
-fn different_revisions_of_model_eleven_preserve_history_without_numeric_deltas() {
+fn different_scoring_models_preserve_history_without_numeric_deltas() {
     let (template, _) = audit(vec![page(ENTRY, "", "")], &["core-title-present"], false);
-    let revision = &template["run"]["scoringPolicyRevision"];
-    assert!(revision.is_string());
-    let snapshot = |old: bool, value, day| {
+    assert_eq!(template["run"]["scoringVersion"], 11);
+    let snapshot = |model, value, day| {
         let mut report = template.clone();
+        report["run"]["scoringVersion"] = json!(model);
         report["overallScore"] = json!(value);
         report["overallScoreExact"] = json!(f64::from(value));
         report["scoreReliability"]["state"] = json!("measured");
@@ -932,17 +932,11 @@ fn different_revisions_of_model_eleven_preserve_history_without_numeric_deltas()
         report["categoryResults"][0]["scoreExact"] = json!(f64::from(value));
         report["categoryResults"][0]["scoreState"] = json!("measured");
         report["timestamp"] = json!(format!("2026-02-{day:02}T00:00:00.000Z"));
-        if old {
-            report["run"]
-                .as_object_mut()
-                .unwrap()
-                .remove("scoringPolicyRevision");
-        }
         report
     };
     let dir = tempfile::tempdir().unwrap();
     let store = Store::at(dir.path().join("audits.db")).unwrap();
-    let mut old_report = snapshot(true, 92, 1);
+    let mut old_report = snapshot(10, 92, 1);
     let old_advisory = json!({
         "ruleId":"geo-schema-drift", "status":"fail", "message":"Recorded schema difference",
         "advisory":true, "weight":0, "score":null, "scoringRole":"advisory",
@@ -956,7 +950,7 @@ fn different_revisions_of_model_eleven_preserve_history_without_numeric_deltas()
             "results":[old_advisory],
         }));
     let old = store.save(&old_report, "cli").unwrap();
-    let current = store.save(&snapshot(false, 80, 2), "cli").unwrap();
+    let current = store.save(&snapshot(11, 80, 2), "cli").unwrap();
     let result = store.compare(&current, Some(&old)).unwrap();
     assert_eq!(result["scoringModelChanged"], true);
     assert!(result["scoreDelta"].is_null());
@@ -978,8 +972,8 @@ fn different_revisions_of_model_eleven_preserve_history_without_numeric_deltas()
     assert_eq!(recorded["weight"], 0);
     assert!(recorded["score"].is_null());
     assert_eq!(recorded["details"]["recordedMarker"], "original evidence");
-    let repaired = store.save(&snapshot(false, 88, 3), "cli").unwrap();
-    let same_policy = store.compare(&repaired, Some(&current)).unwrap();
-    assert_eq!(same_policy["scoringModelChanged"], false);
-    near(same_policy["scoreDelta"].as_f64().unwrap(), 8.);
+    let repaired = store.save(&snapshot(11, 88, 3), "cli").unwrap();
+    let same_model = store.compare(&repaired, Some(&current)).unwrap();
+    assert_eq!(same_model["scoringModelChanged"], false);
+    near(same_model["scoreDelta"].as_f64().unwrap(), 8.);
 }

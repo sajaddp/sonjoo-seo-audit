@@ -19,7 +19,7 @@ function renderTable(rows) {
       audit.pagesAudited,
       el('div', {}, el('strong', { class: 'overview-result' }, validation ? 'Scoped'
         : withheld ? 'Insufficient evidence' : audit.overallScore == null ? 'No score' : `${audit.overallScore} / 100`),
-      !validation && el('small', { class: 'overview-origin muted' }, scoringModelLabel(audit.scoringVersion, audit.scoringPolicyRevision)
+      !validation && el('small', { class: 'overview-origin muted' }, scoringModelLabel(audit.scoringVersion)
         + (!withheld && audit.scoreState === 'incomplete' && Number.isFinite(audit.overallScore) ? ' · Provisional' : ''))),
     ];
   }), { label: 'Recent audit reports' });
@@ -200,7 +200,7 @@ export function renderHome(main) {
         score,
         el('p', { class: 'health-date' }, formatDate(audit.startedAt),
           Number.isFinite(audit.pagesAudited) && ` · ${audit.pagesAudited} ${audit.pagesAudited === 1 ? 'page' : 'pages'}`,
-          ' · ' + scoringModelLabel(audit.scoringVersion, audit.scoringPolicyRevision),
+          ' · ' + scoringModelLabel(audit.scoringVersion),
           !withheld && audit.scoreState === 'incomplete' && Number.isFinite(audit.overallScore) ? ' · Provisional score' : null),
         el('div', { class: 'row health-actions' },
           el('a', { class: 'button health-action', href: reportHref(audit.auditId) }, 'Open report', icon('arrow', 17)),

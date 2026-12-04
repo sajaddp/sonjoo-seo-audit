@@ -75,7 +75,6 @@ fn analyze(entry: &str, pages: Vec<Context>, render: bool, config: &Value) -> Va
     let report =
         analyze_contexts_configured(&options, config, collected, Arc::default(), |_| {}).unwrap();
     assert_eq!(report["run"]["scoringVersion"], 11);
-    assert_eq!(report["run"]["scoringPolicyRevision"], "11.1");
     report
 }
 

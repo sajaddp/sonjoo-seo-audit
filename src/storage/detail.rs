@@ -495,7 +495,6 @@ impl<'de> Visitor<'de> for Seed<'_, '_, '_> {
                             | "scoreReliability"
                             | "scoringCategoryWeights"
                             | "scoringVersion"
-                            | "scoringPolicyRevision"
                     )
                 }
                 _ => true,

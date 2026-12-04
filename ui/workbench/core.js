@@ -90,9 +90,8 @@ export function formatDate(value) {
   return value && Number.isFinite(Date.parse(value)) ? dateFormat.format(new Date(value)) : '—';
 }
 
-export function scoringModelLabel(version, revision) {
-  const model = Number.isInteger(version) && version > 0 ? `Scoring model v${version}` : 'Scoring model unrecorded';
-  return revision ? `${model} · Policy ${revision}` : model;
+export function scoringModelLabel(version) {
+  return Number.isInteger(version) && version > 0 ? `Scoring model v${version}` : 'Scoring model unrecorded';
 }
 
 export function scoreHeadlineWithheld(report) {
@@ -108,7 +107,6 @@ export function latestModelHistory(points) {
 
 export function differentScoringModel(first, second) {
   return (first?.scoringVersion ?? null) !== (second?.scoringVersion ?? null)
-    || (first?.scoringPolicyRevision ?? null) !== (second?.scoringPolicyRevision ?? null)
     || (first?.scoringMethod ?? null) !== (second?.scoringMethod ?? null);
 }
 

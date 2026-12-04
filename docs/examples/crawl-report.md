@@ -1,45 +1,56 @@
 # Sonjoo SEO Audit Report
 
 **URL:** [http://127\.0\.0\.1:18765/crawl](http://127\.0\.0\.1:18765/crawl)
-**Date:** 12/4/2026, 1:57:18 PM
+**Date:** 12/4/2026, 10:55:50 PM
 **Scoring model:** 11
 **Pages Audited:** 4
 
 ## Overall Score
 
-**Provisional audit score:** 83/100
+Insufficient evidence
 
 ## Category Breakdown
 
 | Category | Score | Passed | Warnings | Failed | Not measured |
 |----------|-------|--------|----------|--------|--------------|
-| Core | 95/100 (provisional) | 73 | 9 | 4 | 1 |
-| Links | 67/100 (provisional) | 86 | 12 | 4 | 4 |
+| Core | 96/100 (provisional) | 73 | 9 | 3 | 1 |
+| Links | 77/100 (provisional) | 80 | 12 | 4 | 4 |
 | Mobile | 75/100 (provisional) | 0 | 0 | 0 | 0 |
 
 ## Recorded outcomes
 
-- Scored checks: 18 passed, 0 warnings, 3 failures
-- Diagnostic checks: 141 passed, 21 warnings, 5 failures
-- Advisory observations: 12
+- Scored checks: 57 passed, 5 warnings, 6 failures
+- Diagnostic checks: 96 passed, 16 warnings, 1 failures
+- Advisory observations: 8
 - Unavailable measurements: 5
-- Outside scoring scope: 11
+- Outside scoring scope: 22
+- Counts show recorded finding severity\. Scoring uses the evidence verified for each criterion\.
 
 ## Score reliability
 
-- Some required measurements are incomplete\. Any displayed score is provisional\.
+- The available evidence cannot support an overall headline score\.
+- Provisional measured subset: 85 / 100\.
 - Bounds from the available measurements: 0–100 / 100\.
 - Measured pages: 3
 - Pages with unknown applicability: 1
+- Measured category weight: 30
+- Applicable category weight: 30
+- Nominal category weight: 100
+
+## Score coverage by category
+
+- Core · category weight 14 · measured 24 of 24 applicable criterion weight \(24 nominal\) · bounds 0–100 / 100
+- Links · category weight 9 · measured 25 of 28 applicable criterion weight \(31 nominal\) · bounds 0–100 / 100
+- Mobile · category weight 7 · measured 3 of 3 applicable criterion weight \(26 nominal\) · bounds 0–100 / 100
 
 ## Rule coverage
 
-- 398 catalog rules · 54 selected · 21 measured results · 4 advisory results · 13 not measured
-- 167 diagnostic results
-- 11 not applicable
+- 398 catalog rules · 54 selected · 68 measured results · 1 advisory results · 12 not measured
+- 113 diagnostic results
+- 22 not applicable
 - 0 unknown applicability
 - disabled: 4
-- not\-applicable: 8
+- not\-applicable: 7
 - not\-compared: 1
 
 ## Audit focus
@@ -50,17 +61,18 @@
 ## Fix queue
 
 - Ordered by repair priority, severity, evidence, and scope\. Estimated points refer to scored checks\.
-- 1\. Localhost · 3 failed · 3 affected URLs · Diagnostic
+- 1\. Localhost · 3 failed · 3 affected URLs · Scored
 - 2\. Description Present · 1 failed · 1 affected URLs · Scored
 - 3\. Viewport Present · 1 failed · 1 affected URLs · Scored
 - 4\. Broken Internal · 1 failed · 1 affected URLs · Scored
-- 5\. Weak Inbound · 3 with warnings · 3 affected URLs · Diagnostic
-- 6\. Title Unique · 2 with warnings · 2 affected URLs · Diagnostic
-- 7\. Dead End Pages · 2 with warnings · 2 affected URLs · Diagnostic
-- 8\. Internal Present · 2 with warnings · 2 affected URLs · Diagnostic
-- 9\. Robots Meta · 1 with warnings · 1 affected URLs · Diagnostic
-- 10\. Anchor Text · 1 with warnings · 1 affected URLs · Diagnostic
-- 11\. Invalid · 1 with warnings · 1 affected URLs · Diagnostic
+- 5\. Orphan Pages · 3 with warnings · 3 affected URLs · Scored
+- 6\. Weak Inbound · 3 with warnings · 3 affected URLs · Diagnostic
+- 7\. Title Unique · 2 with warnings · 2 affected URLs · Scored
+- 8\. Dead End Pages · 2 with warnings · 2 affected URLs · Diagnostic
+- 9\. Internal Present · 2 with warnings · 2 affected URLs · Diagnostic
+- 10\. Robots Meta · 1 with warnings · 1 affected URLs · Diagnostic
+- 11\. Anchor Text · 1 with warnings · 1 affected URLs · Diagnostic
+- 12\. Invalid · 1 with warnings · 1 affected URLs · Diagnostic
 
 ## Estimated points lost by category
 
@@ -74,7 +86,7 @@ Found 6 failing checks, most important first:
 - **Category:** Links
 - **Status:** :x: Failed
 - **Message:** Found 1 localhost/development URL reference\(s\)
-- **Scoring role:** Diagnostic
+- **Scoring role:** Scored
 - **Affects:** 3 of 4 pages — http://127\.0\.0\.1:18765/crawl, http://127\.0\.0\.1:18765/healthy, http://127\.0\.0\.1:18765/noindex
 - **Details:**
   - localhostCount: `1`
@@ -109,7 +121,7 @@ Found 6 failing checks, most important first:
 - **Category:** Core
 - **Status:** :x: Failed
 - **Message:** No favicon link tag found in the document
-- **Scoring role:** Diagnostic
+- **Scoring role:** Outside scoring scope
 - **Page:** http://127\.0\.0\.1:18765/broken
 - **Details:**
   - found: `false`
@@ -163,7 +175,7 @@ Found 12 warnings, most important first:
 - **Category:** Links
 - **Status:** :warning: Warning
 - **Message:** One inspected page links to this URL
-- **Scoring role:** Diagnostic
+- **Scoring role:** Scored
 - **Affects:** 3 of 4 pages — http://127\.0\.0\.1:18765/healthy, http://127\.0\.0\.1:18765/broken, http://127\.0\.0\.1:18765/noindex
 - **Details:**
   - inboundLinkCount: `1`
@@ -190,7 +202,7 @@ Found 12 warnings, most important first:
 - **Category:** Core
 - **Status:** :warning: Warning
 - **Message:** Duplicate title found on 2 pages
-- **Scoring role:** Diagnostic
+- **Scoring role:** Scored
 - **Affects:** 2 of 3 pages — http://127\.0\.0\.1:18765/crawl, http://127\.0\.0\.1:18765/healthy
 - **Details:**
   - title: `A Practical Guide to Website SEO Auditing`
@@ -321,10 +333,10 @@ Internal link strength of the 4 crawled pages, 0 to 100. A metric: it changes no
 
 | Metric | Count |
 |--------|-------|
-| Measured checks | 188 |
-| :white_check_mark: Passed | 159 |
+| Measured checks | 181 |
+| :white_check_mark: Passed | 153 |
 | :warning: Warnings | 21 |
-| :x: Failures | 8 |
+| :x: Failures | 7 |
 
 ---
 

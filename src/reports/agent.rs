@@ -127,7 +127,6 @@ pub(crate) fn output_schema(version: SummaryVersion) -> Value {
         schema["properties"]["scoreState"] =
             json!({"enum":["measured","provisional","unavailable","recorded"]});
         schema["properties"]["provisionalScore"] = score.clone();
-        schema["properties"]["scoringPolicyRevision"] = json!({"type":"string"});
         schema["properties"]["scoreHeadlineAvailable"] = json!({"type":"boolean"});
         schema["properties"]["scoreBounds"] = object(json!({"lower":score,"upper":score}));
         schema["properties"]["ruleCoverage"]["properties"]
@@ -363,9 +362,6 @@ fn project(result: &Value, report_summary: &Value, version: SummaryVersion) -> V
         projection["score"] = json!(score.filter(|_| matches!(state, "measured" | "recorded")));
         projection["provisionalScore"] = json!(score.filter(|_| state == "provisional"));
         projection["scoreBounds"] = json!({"lower":numeric(&reliability["lowerBound"]),"upper":numeric(&reliability["upperBound"])});
-        if let Some(revision) = super::scoring_policy_revision(result) {
-            projection["scoringPolicyRevision"] = json!(revision);
-        }
         if super::score_is_withheld(result) {
             projection["scoreHeadlineAvailable"] = json!(false);
         }
@@ -694,11 +690,7 @@ impl<'de> Visitor<'de> for ReportReader<'_, '_> {
                         visit: self.visit,
                     })?);
                 }
-                "run"
-                | "scoringVersion"
-                | "scoringPolicyRevision"
-                | "overallScore"
-                | "overallScoreExact"
+                "run" | "scoringVersion" | "overallScore" | "overallScoreExact"
                 | "scoringImpact"
                     if !matches!(self.mode, ReadMode::Evidence) =>
                 {

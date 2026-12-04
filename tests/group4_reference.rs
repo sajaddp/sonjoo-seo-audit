@@ -65,7 +65,7 @@ fn native_static_rules_match_pinned_reference_fixtures() {
     );
 }
 
-// Exact additive 11.1 evidence for the unchanged pinned source fixtures.
+// Exact additive model 11 evidence for the unchanged pinned source fixtures.
 fn scoring_evidence(name: &str, rule: &str) -> Option<serde_json::Map<String, Value>> {
     let evidence = match rule {
         "a11y-aria-labels" => json!({

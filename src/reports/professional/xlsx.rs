@@ -114,9 +114,6 @@ fn summary(workbook: &mut Workbook, report: &ExportReport) -> Result<()> {
     if header["scoringVersion"].is_number() {
         table.metric("Scoring model", (&header["scoringVersion"]).into(), "")?;
     }
-    if let Some(revision) = super::super::scoring_policy_revision(header) {
-        table.metric("Scoring policy revision", revision.into(), "")?;
-    }
     for line in super::super::summary::score_reliability_lines(header) {
         table.metric("Score reliability", line.as_str().into(), "")?;
     }
@@ -390,7 +387,7 @@ fn categories(workbook: &mut Workbook, header: &Value) -> Result<()> {
                 (&category[field]).into()
             }
         };
-        let legacy_focus = super::super::scoring_policy_revision(header).is_none()
+        let legacy_focus = !super::super::uses_model_11(header)
             && crate::engine::is_evidence_category(id)
             && category["score"].is_number()
             && !super::super::legacy_focus_score_unmeasured(category);

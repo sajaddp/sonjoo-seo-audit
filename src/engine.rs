@@ -25,7 +25,6 @@ pub(crate) fn readable_key(key: &str) -> String {
 }
 
 pub(crate) const SCORING_VERSION: u64 = 11;
-pub(crate) const SCORING_POLICY_REVISION: &str = "11.1";
 
 pub(crate) fn is_evidence_category(id: &str) -> bool {
     matches!(id, "eeat" | "geo")
@@ -263,7 +262,7 @@ impl AuditOptions {
         Ok(())
     }
     pub fn profile(&self) -> Value {
-        let mut profile = json!({"crawl":self.crawl,"maxPages":if self.crawl{self.max_pages}else{1},"concurrency":if self.crawl{self.concurrency}else{1},"timeout":self.timeout,"measureCwv":self.measure_cwv,"mobile":self.mobile,"simulateInteraction":self.simulate_interaction,"categories":self.categories,"scoringVersion":SCORING_VERSION,"scoringPolicyRevision":SCORING_POLICY_REVISION,"enableRules":["*"],"disableRules":[]});
+        let mut profile = json!({"crawl":self.crawl,"maxPages":if self.crawl{self.max_pages}else{1},"concurrency":if self.crawl{self.concurrency}else{1},"timeout":self.timeout,"measureCwv":self.measure_cwv,"mobile":self.mobile,"simulateInteraction":self.simulate_interaction,"categories":self.categories,"scoringVersion":SCORING_VERSION,"enableRules":["*"],"disableRules":[]});
         if self.staging {
             profile["staging"] = json!(true);
         }

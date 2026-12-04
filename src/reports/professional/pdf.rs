@@ -391,9 +391,6 @@ fn write_report(out: &mut impl Write, metadata: &Value) -> Result<()> {
     if let Some(version) = metadata["scoringVersion"].as_u64() {
         metric(out, "Scoring model", &version.to_string())?;
     }
-    if let Some(revision) = super::super::scoring_policy_revision(metadata) {
-        metric(out, "Scoring policy revision", revision)?;
-    }
     if let Some(measured) = metadata["coverage"]["measured"].as_u64() {
         metric(out, "Pages measured", &measured.to_string())?;
     } else {

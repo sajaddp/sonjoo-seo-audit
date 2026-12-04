@@ -628,8 +628,7 @@ function reportOption(report) {
     report.startUrl ?? report.domain,
     date !== '—' ? date : '',
     score,
-    scoringModelLabel(report.scoringVersion ?? report.run?.scoringVersion,
-      report.scoringPolicyRevision ?? report.run?.scoringPolicyRevision),
+    scoringModelLabel(report.scoringVersion ?? report.run?.scoringVersion),
   ].filter(Boolean).join(' · ');
 }
 
@@ -710,8 +709,7 @@ function auditSummary(previous, current, delta, coverage, scoringModelChanged) {
       report.pagesAudited != null ? ` · ${quantity(report.pagesAudited)} checked` : '',
       scoreHeadlineWithheld(report) ? ' · Insufficient evidence' : measured
         ? ` · ${quantity(report.overallScore)}/100${report.scoreState === 'incomplete' ? ' (provisional)' : ''}` : ' · No score',
-      ' · ' + scoringModelLabel(report.scoringVersion ?? report.run?.scoringVersion,
-        report.scoringPolicyRevision ?? report.run?.scoringPolicyRevision)),
+      ' · ' + scoringModelLabel(report.scoringVersion ?? report.run?.scoringVersion)),
   ];
   const bothMeasured = coverage.previousScoreMeasured && coverage.currentScoreMeasured;
   return definitionList([
@@ -768,8 +766,7 @@ function auditComparison(data) {
   };
   const comparable = coverage.comparable;
   let notice = '';
-  if (data.scoringPolicyChanged) notice = 'Scoring policies differ. Each audit shows its recorded results.';
-  else if (data.scoringModelChanged) notice = 'Scoring models differ. Each audit shows its recorded results.';
+  if (data.scoringModelChanged) notice = 'Scoring models differ. Each audit shows its recorded results.';
   else if (coverage.scopeDiffers) notice = 'Audit scope differs. Use matching scope and settings to verify changes.';
   else if (!coverage.settingsRecorded) notice = 'At least one audit has no recorded settings. Rerun both with matching settings to compare scores.';
   else if (settings.some(({ material }) => material)) notice = 'Measurement settings differ. Use matching settings to verify changes.';

@@ -434,8 +434,7 @@ impl ReportSummary {
         for (category, summary) in categories.iter().zip(self.categories) {
             let id = s(category, "categoryId");
             if is_evidence_only_category(result, category)
-                || (super::scoring_policy_revision(result).is_some()
-                    && crate::engine::is_evidence_category(id))
+                || (super::uses_model_11(result) && crate::engine::is_evidence_category(id))
             {
                 evidence.extend(summary.observations.into_iter().filter_map(
                     |(rule, observation)| {
@@ -787,7 +786,7 @@ pub(super) fn outcome_lines(result: &Value) -> Vec<String> {
             }
         })
         .collect::<Vec<_>>();
-    if !lines.is_empty() && super::scoring_policy_revision(result).is_some() {
+    if !lines.is_empty() && super::uses_model_11(result) {
         lines.push("Counts show recorded finding severity. Scoring uses the evidence verified for each criterion.".into());
     }
     lines
@@ -802,7 +801,7 @@ pub(super) fn sections_from(
         .iter()
         .map(|area| {
             let state = match s(area, "state") {
-                "measured" if super::scoring_policy_revision(result).is_none() => {
+                "measured" if !super::uses_model_11(result) => {
                     format!("{}/100 (legacy model)", n(area, "score"))
                 }
                 "measured" => format!("{}/100", n(area, "score")),

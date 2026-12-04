@@ -78,7 +78,7 @@ try {
   assert.equal((await json('/api' + legacy)).result.overallScore, 71);
 
   const retained = await audit(labels, evidenceRules.join('\n'));
-  await exact(main, 'Scoring model v11 · Policy 11.1').waitFor();
+  await exact(main, 'Scoring model v11').waitFor();
   await exact(main, 'No score').waitFor();
   assert.equal(await main.getByRole('meter', { name: 'Audit score' }).count(), 0);
   for (const label of labels) await exact(focus, label).waitFor();
@@ -109,7 +109,6 @@ try {
   const result = exported.result ?? exported;
   assert.equal(result.overallScore, null);
   assert.equal(result.run.scoringVersion, 11);
-  assert.equal(result.run.scoringPolicyRevision, '11.1');
   assert.equal(result.ruleCoverage.measuredResults, 0);
   assert.equal(result.reportSummary.fixQueue.length, 0);
   assert.deepEqual(result.categoryResults.map(({ categoryId }) => categoryId).sort(), ['eeat', 'geo']);

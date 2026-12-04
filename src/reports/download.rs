@@ -244,7 +244,6 @@ impl<'de, W: Write> Visitor<'de> for Seed<'_, W> {
                                 "url"
                                     | "run"
                                     | "scoringVersion"
-                                    | "scoringPolicyRevision"
                                     | "coverage"
                                     | "scoreCap"
                                     | "overallScore"

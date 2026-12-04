@@ -364,9 +364,6 @@ fn legacy_summary(
         counts[reason] = json!(counts[reason].as_u64().unwrap_or(0) + 1);
     }
     let mut v = json!({"auditId":null,"url":result["url"],"score":reports::agent::verified_summary_score(result),"scoringVersion":reports::scoring_version(result),"pages":result["crawledPages"],"topFindings":scored,"notMeasuredCount":unmeasured.len(),"notMeasuredByReason":counts,"advisoryCount":findings.iter().filter(|f|f["advisory"]==true&&["fail","warn"].contains(&string(f,"status"))).count(),"note":UNTRUSTED});
-    if let Some(revision) = reports::scoring_policy_revision(result) {
-        v["scoringPolicyRevision"] = json!(revision);
-    }
     for key in ["completionState", "scoreCap"] {
         if let Some(x) = result.get(key) {
             v[key] = x.clone();

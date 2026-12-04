@@ -88,7 +88,7 @@ async def verify_python(binary, workspace, origin, config, mode, expected_versio
         v3 = await call("get_findings", {"id": audit_id, "view": "summary-v3"})
         summary = v3["summary"]
         assert summary["schemaVersion"] == 3 and summary["scoringVersion"] == CURRENT_SCORING_MODEL
-        assert summary["scoringPolicyRevision"] == "11.1" and summary["scoreHeadlineAvailable"] is False
+        assert summary["scoreHeadlineAvailable"] is False
         assert summary["score"] is None and summary["scoreState"] == "provisional", summary
         assert summary["provisionalScore"] is not None, summary
         assert any(row["ruleId"] == TITLE_RULE and row["failedPages"] == 1

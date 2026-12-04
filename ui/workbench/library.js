@@ -89,11 +89,11 @@ function scheduleState(schedule) {
 }
 
 function siteRows(domains, schedules) {
-  return domains.map(({ domain, latest, auditCount, scoreDelta, scoringModelChanged, scoringPolicyChanged }) => {
+  return domains.map(({ domain, latest, auditCount, scoreDelta, scoringModelChanged }) => {
     const report = latest?.auditId ? reportHref(latest.auditId) : null;
     let delta = el('span', { class: 'muted' }, 'No comparison');
     if (report && scoringModelChanged) {
-      delta = localLink(report + '#audit-comparison', scoringPolicyChanged ? 'Scoring policy changed' : 'Scoring model changed', 'lib-subtle-link');
+      delta = localLink(report + '#audit-comparison', 'Scoring model changed', 'lib-subtle-link');
     } else if (report && Number.isFinite(scoreDelta)) {
       const change = magnitude(scoreDelta);
       delta = localLink(report + '#audit-comparison', `${change} points`, 'lib-subtle-link',
@@ -120,7 +120,7 @@ function siteRows(domains, schedules) {
         el('div', { class: 'lib-site-compact' }, el('small', { class: 'lib-meta' }, count(auditCount, 'report')),
           schedule?.cloneNode(true), newAudit?.cloneNode(true)),
       ]),
-      el('div', {}, latestScore, latest && el('span', { class: 'lib-meta' }, scoringModelLabel(latest.scoringVersion, latest.scoringPolicyRevision)),
+      el('div', {}, latestScore, latest && el('span', { class: 'lib-meta' }, scoringModelLabel(latest.scoringVersion)),
         !withheld && latest?.scoreState === 'incomplete' && Number.isFinite(latest.overallScore)
           && el('span', { class: 'lib-meta' }, 'Provisional score'),
         el('div', { class: 'lib-site-compact lib-site-difference' }, delta.cloneNode(true))),
@@ -233,7 +233,7 @@ function reportRows(reports) {
       date(row.startedAt),
       row.source === 'validation' ? el('span', { class: 'muted', title: 'The result covers the selected checks.' }, 'Scoped')
         : el('div', {}, scoreHeadlineWithheld(row) ? 'Insufficient evidence' : score(row.overallScore),
-          el('span', { class: 'lib-meta' }, scoringModelLabel(row.scoringVersion, row.scoringPolicyRevision)),
+          el('span', { class: 'lib-meta' }, scoringModelLabel(row.scoringVersion)),
           !scoreHeadlineWithheld(row) && row.scoreState === 'incomplete' && Number.isFinite(row.overallScore)
             && el('span', { class: 'lib-meta' }, 'Provisional score')),
       Number.isFinite(row.pagesAudited) ? el('span', { class: 'lib-number' }, row.pagesAudited) : '—',
@@ -363,17 +363,15 @@ export async function renderLibrary(main, { url }) {
       const detail = el('div', { class: 'lib-trend-details' },
         el('div', {}, el('span', { class: 'lib-meta' }, !withheld && latest.scoreState === 'incomplete' && Number.isFinite(latest.score)
           ? 'Latest provisional score' : 'Latest score'), withheld ? 'Insufficient evidence' : score(latest.score),
-          el('span', { class: 'lib-meta' }, scoringModelLabel(latest.scoringVersion, latest.scoringPolicyRevision))),
+          el('span', { class: 'lib-meta' }, scoringModelLabel(latest.scoringVersion))),
         Number.isFinite(difference) && el('div', {}, el('span', { class: 'lib-meta' }, 'Difference from previous audit'),
           el('strong', {}, `${magnitude(difference)} points`)),
-        modelChanged && el('p', { class: 'muted' }, previous.scoringVersion === latest.scoringVersion
-          && previous.scoringPolicyRevision !== latest.scoringPolicyRevision
-          ? 'Scoring policy changed since the previous audit.' : 'Scoring model changed since the previous audit.'),
+        modelChanged && el('p', { class: 'muted' }, 'Scoring model changed since the previous audit.'),
         previous ? localLink(`${reportHref(latest.auditId)}#audit-comparison`, 'Compare last two audits', 'button lib-small-button') :
           localLink(reportHref(latest.auditId), 'Open latest report', 'button lib-small-button'));
       const records = recorded.filter((point) => Number.isFinite(point.score)).reverse().map((point) => [
         localLink(reportHref(point.auditId), date(point.date), 'lib-strong-link'), score(point.score),
-        scoringModelLabel(point.scoringVersion, point.scoringPolicyRevision) + (point.scoreState === 'incomplete' ? ' · Provisional' : ''),
+        scoringModelLabel(point.scoringVersion) + (point.scoreState === 'incomplete' ? ' · Provisional' : ''),
         point.engineVersion || '—',
       ]);
       trend.replaceChildren(detail, points.length ? scoreChart(points)

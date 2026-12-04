@@ -49,7 +49,6 @@ def verify_rule_reporting(cli, workdir, target, catalog_size):
     assert set(findings(healthy)) == {title}
     assert healthy['overallScore'] == 100
     assert healthy['run']['scoringVersion'] == 11
-    assert healthy['run']['scoringPolicyRevision'] == '11.1'
     assert healthy['scoreReliability']['state'] == 'incomplete'
     assert healthy['scoreHeadlineAvailable'] is False
     assert findings(healthy)[title]['status'] == 'pass'
@@ -102,7 +101,7 @@ def verify_rule_reporting(cli, workdir, target, catalog_size):
         'analyze', '--latest', '--json', '--config', str(config), '--no-save', '--fail-under', '0',
     ]).stdout)
     assert 'run' not in replayed, 'Keep the stored analysis JSON shape'
-    assert replayed['scoringPolicyRevision'] == live['run']['scoringPolicyRevision']
+    assert replayed['scoringVersion'] == live['run']['scoringVersion']
     assert replayed['overallScore'] == live['overallScore'] == 0
     assert replayed['ruleCoverage'] == live['ruleCoverage']
     assert findings(replayed) == findings(live)

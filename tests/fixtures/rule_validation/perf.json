@@ -354,7 +354,7 @@
       },
       "review": {
         "content_digest": "87393569cc38553c2561dccbb7008d88e681de75725a1222b2054498d2520baa",
-        "reviewer": "Independent model 11.1 acceptance reviewer",
+        "reviewer": "Independent model 11 acceptance reviewer",
         "date": "2026-12-05",
         "note": "Checked the 1800/3000 ms FCP guidance and existing boundary cases. Browser validation requires an observed metric without expecting an exact duration. The unchanged negative sample retains its status, reason, raw value, zero weight, and unavailable score. FCP is now eligible for scoring, so the invalid evidence is unmeasured with a scoring rule selected.",
         "case_ids": [

@@ -26,7 +26,7 @@ REPORT_NAMES = {'summary.json', 'summary.txt'}
 MISSING = object()
 TLS_ASSETS = ('tls/root.der', 'tls/leaf.der', 'tls/leaf-key.der',
               'tls/leaf-utc.der', 'tls/leaf-other-ip.der')
-OUTCOME_CONTRACT_PATH = ROOT / 'tests' / 'fixtures' / 'scoring-outcome-policy-11.1.json'
+OUTCOME_CONTRACT_PATH = ROOT / 'tests' / 'fixtures' / 'scoring-outcome-policy.json'
 
 
 class InvalidReport(ValueError):
@@ -503,24 +503,16 @@ def verify_result(case_id, row, case, browser):
         role = actual.get('scoringRole')
         observation = row['observation']
         ensure(isinstance(observation, dict), f'{label}: invalid observation metadata')
-        revision = observation.get('scoring_policy_revision')
-        ensure(revision in (None, '11.1'), f'{label}: unknown lab scoring policy')
-        revised = revision == '11.1'
         original_flag = actual.get('advisory', False)
-        if revised and role == 'measured' and actual.get('details', {}).get('originalAdvisory') is True:
+        if role == 'measured' and actual.get('details', {}).get('originalAdvisory') is True:
             original_flag = True
         ensure(actual['status'] == expected['status'] and actual.get('reason') == expected.get('reason')
                and original_flag is expected['advisory'],
                f'{label}: passing assertion disagrees with its status, reason or advisory flag')
         weight = actual.get('weight')
-        if not revised and case['rule_id'].startswith(('eeat-', 'geo-')):
-            ensure(expected['advisory'] and type(weight) is int and weight == 0
-                   and 'score' in actual and actual['score'] is None and role == 'advisory',
-                   f'{label}: E-E-A-T and GEO evidence must be advisory with zero weight and no score')
-        elif role == 'measured':
+        if role == 'measured':
             score = actual.get('score')
-            wanted = (scoring_outcome(actual, read_json(OUTCOME_CONTRACT_PATH)) if revised
-                      else MEASURED_SCORES.get(actual['status']))
+            wanted = scoring_outcome(actual, read_json(OUTCOME_CONTRACT_PATH))
             display = min(99, math.floor(wanted + 0.5)) if wanted is not None and wanted < 100 else wanted
             ensure(type(score) is int and score == display,
                    f'{label}: measured result has an incorrect score')
