@@ -21,29 +21,8 @@ supported capabilities. Scientific validity, correct findings and reliable
 operation within supported limits guide future work. Reuse the shared Rust
 pipeline, SQLite, existing profiles and report interfaces.
 
-## P0 — Confirmed correctness defects (fix before the next release)
-
-The [v1.3.0 production benchmark](benchmark-results/current.md) records these
-defects in the published Linux x64 executable.
-
-- [x] **Deterministic click-depth measurement.** `links-depth` and the crawl
-  inventory use the shortest recorded internal-link path. The ten-page
-  regression yields four clicks and a warning under both response orders.
-  [Regression check](../scripts/benchmark_link_depth_order.py) ·
-  [Published benchmark evidence](benchmark-results/current.md#link-severity-reproducibility)
-- [x] **Accurate saved MCP finding severities.** Saved AI-readable text keeps
-  the recorded failure and warning counts separate. The 1,000-page archive,
-  MCP text, and structured findings agree at one failure and 999 warnings.
-  Historical aggregate evidence identifies counts that cannot be recovered.
-  [Published MCP benchmark](benchmark-results/current.md#mcp-audits-and-retrieval)
-
 ## P1 — Core local audit capabilities (in order)
 
-- [x] **Action-first repair priorities.** The Fix queue surfaces measured
-  warnings and failures with repair guidance, including evidence outside
-  SEO scoring. Users can set reporting priorities in site profiles or for
-  individual audits. Actions link to URL evidence, developer briefs, and
-  scoped validation. [Repair workflow](site/src/content/docs/features/dashboard-reports.md#prioritize-and-investigate-findings)
 - [ ] **Evidence-backed shared-cause repair grouping.** Extend the existing
   shared broken-destination action to group verified related findings by common
   template, component, resource, redirect target or other demonstrated
@@ -53,11 +32,6 @@ defects in the published Linux x64 executable.
   coincident symptoms with causation or sum overlapping estimated gains.
   Integrate these groups into the repair queue, developer briefs and
   agent-readable results without introducing a second scoring system.
-- [x] **Bounded-memory text reporting.** Saved Markdown, AI-readable text
-  and CLI console reports read recorded findings incrementally. The
-  1,000-page exports and 10,000-page console workload exercised this path
-  with recorded severity counts and output checks. Historical reports with
-  unusual archival layouts can use the existing full reader.
 - [ ] **Unified crawl and audit page limits.** Align all supported linked
   crawl and audit entry points with the existing engine ceiling of 10,000
   pages: CLI crawl and audit flags, TOML configuration, Dashboard, HTTP API,
@@ -75,12 +49,6 @@ defects in the published Linux x64 executable.
   saved and retained results, progress, cancellation and exports. Update
   all affected documentation and examples. Do not raise the engine ceiling
   or change the default crawl behavior.
-- [x] **Crawl depth and orphan-page accuracy.** The optional crawl depth
-  limit works across CLI, Dashboard, API, MCP, Rust configuration, profiles,
-  and schedules. Resumed crawls keep the saved limit. The crawl inventory
-  distinguishes scheduling depth, observed link distance, and orphan
-  candidates from incoming links within an unreachable group, exclusions,
-  and unknown relationships. [Crawl depth](site/src/content/docs/features/crawling.md#limit-link-following)
 - [ ] **Advanced Custom Extraction.** Extend the existing CSS, XPath and regex
   extraction implementation to support up to 100 configurable extractors per
   profile, with bounded memory, CPU and temporary storage. Improve multiple
