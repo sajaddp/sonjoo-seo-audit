@@ -60,7 +60,7 @@
         "content_digest": "eb9d9882d74ab56124a1b5868dee216f6d6e72e506679aa53b2062ba440bf278",
         "reviewer": "Independent final acceptance auditor",
         "date": "2026-12-03",
-        "note": "Checked web.dev’s 2500/4000 ms cutoffs and the field 75th-percentile caveat. Deterministic cases bracket both edges; Chromium checks an observed local measurement separately. The invalid sample retains its diagnostic role and original evidence with no scoring rule selected.",
+        "note": "Checked web.dev’s 2500/4000 ms cutoffs and the field 75th-percentile caveat. Deterministic cases bracket both edges; Chromium checks an observed local measurement separately. Under model 10 the invalid sample was diagnostic. Model 11 selects this lab criterion and leaves the invalid sample unmeasured with its original evidence and zero points.",
         "case_ids": [
           "cwv-lcp.boundary-2499",
           "cwv-lcp.boundary-2500",
@@ -135,7 +135,7 @@
         "content_digest": "d5d3e97fd18615f927e44aab3a39ff9b37c99b2bfb9d412dd9c56c46613ba109",
         "reviewer": "Independent final acceptance auditor",
         "date": "2026-12-03",
-        "note": "Checked web.dev’s unitless 0.10/0.25 cutoffs and data provenance. Cases cover both sides and at each cutoff, a valid zero local result, and unavailable or invalid readings. The invalid sample retains its diagnostic role and original evidence with no scoring rule selected.",
+        "note": "Checked web.dev’s unitless 0.10/0.25 cutoffs and data provenance. Cases cover both sides and at each cutoff, a valid zero local result, and unavailable or invalid readings. Under model 10 the invalid sample was diagnostic. Model 11 selects this lab criterion and leaves the invalid sample unmeasured with its original evidence and zero points.",
         "case_ids": [
           "cwv-cls.boundary-0-099",
           "cwv-cls.boundary-0-1",
@@ -7567,13 +7567,16 @@
           "/details/metric": "LCP",
           "/details/value": -1,
           "/weight": 0,
-          "/scoringRole": "diagnostic"
+          "/scoringRole": "unmeasured"
         },
         "report": {
           "/categoryResults/0/notMeasuredCount": 1,
           "/categoryResults/0/passCount": 0,
           "/overallScore": null,
-          "/run/scoringRulesSelected": false
+          "/overallScoreExact": null,
+          "/scoreReliability/state": "unavailable",
+          "/run/scoringVersion": 11,
+          "/run/scoringRulesSelected": true
         }
       }
     },
@@ -7599,13 +7602,16 @@
           "/details/metric": "CLS",
           "/details/value": -1,
           "/weight": 0,
-          "/scoringRole": "diagnostic"
+          "/scoringRole": "unmeasured"
         },
         "report": {
           "/categoryResults/0/notMeasuredCount": 1,
           "/categoryResults/0/passCount": 0,
           "/overallScore": null,
-          "/run/scoringRulesSelected": false
+          "/overallScoreExact": null,
+          "/scoreReliability/state": "unavailable",
+          "/run/scoringVersion": 11,
+          "/run/scoringRulesSelected": true
         }
       }
     },

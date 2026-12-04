@@ -456,6 +456,11 @@ impl AuditScore {
             match row["reason"].as_str() {
                 Some("not-applicable" | "needs-crawl" | "needs-render") => Role::NotApplicable,
                 Some("unknown-applicability") => Role::UnknownApplicability,
+                // These lab lanes are diagnostic even when a sample is invalid,
+                // missing or synthetic. Raw status still records its availability.
+                Some("could-not-verify" | "synthetic-only") if rule.id.starts_with("cwv-") => {
+                    Role::Diagnostic
+                }
                 _ => Role::Unmeasured,
             }
         } else {

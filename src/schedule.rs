@@ -1,7 +1,7 @@
 //! Local crawl schedules and their persistent outcomes.
 use crate::{
     config,
-    engine::{self, AuditOptions},
+    engine::AuditOptions,
     profiles::{self, Profile},
     storage::{self, Store},
 };
@@ -828,6 +828,7 @@ fn date(seconds: Option<i64>) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::engine;
 
     const START: i64 = 1_790_000_000;
     const DAY: i64 = 86_400;

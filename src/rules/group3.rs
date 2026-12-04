@@ -311,13 +311,13 @@ fn images(c: &Context) -> Vec<Value> {
                     format!("Found {} broken image(s) (404/410 errors)", broken.len()),
                     details,
                 )
-            } else if !unchecked.is_empty() {
-                not_measured(
-                    "images-broken",
-                    format!("Could not verify {} sampled image(s)", unchecked.len()),
-                    details,
-                    "could-not-verify",
-                )
+            } else if checked < total {
+                let message = if unchecked.is_empty() {
+                    format!("Could not verify {} of {total} image(s)", total - checked)
+                } else {
+                    format!("Could not verify {} sampled image(s)", unchecked.len())
+                };
+                not_measured("images-broken", message, details, "could-not-verify")
             } else {
                 pass(
                     "images-broken",
