@@ -20,11 +20,9 @@ Sonjoo is designed around that decision, not just the score at the top of the re
 
 In the reproducible [four-page sample crawl](docs/examples/README.md), a broken internal link has a recorded destination and a source page. Instead of asking someone to improve an abstract health score, you can hand them the actual URL and evidence, repair the link or destination, and check the result again.
 
-The current source extends that workflow with a repair queue that includes actionable diagnostics even when they have no SEO scoring weight. When the evidence supports a shared broken destination, Sonjoo can present it with the affected pages as one repair. Reporting priorities can be set for a site profile or a particular audit. Findings remain available for investigation even when a reporting preference hides them from the queue.
+The Fix queue brings actionable findings together, including diagnostics that carry no SEO scoring weight. When several pages link to the same verified broken destination, Sonjoo can group them into one repair and list the affected pages. Set reporting priorities for a site profile or a particular audit. You can still inspect a finding after hiding it from the queue.
 
 That is the product's purpose: **make technical SEO evidence understandable, actionable, and verifiable without requiring a cloud audit service.**
-
-The reporting, depth, and repair improvements described in [PR #34](https://github.com/sajaddp/sonjoo-seo-audit/pull/34) belong to the development source, not the previously published v1.3.0 installers. Check [Releases](https://github.com/sajaddp/sonjoo-seo-audit/releases) and the installed version for the capabilities available in your build.
 
 ## Quick start
 
@@ -63,15 +61,9 @@ The [v1.3.0 production benchmark](docs/benchmark-results/current.md) tested the 
 | Complete 10,000-page CLI audit, SQLite + JSON.GZ | 260.1 s | 415.8 MiB |
 | Complete 1,000-page Chromium-rendered audit | 331.7 s | 1,507.3 MiB |
 
-The complete 10,000-page audit recorded 3,980,000 finding rows. Within each of the three measured runs, the SQLite evidence matched the compressed export. The benchmark also documented a click-depth reproducibility defect and a saved MCP severity-reporting defect.
+The complete 10,000-page audit recorded 3,980,000 finding rows. Within each of the three measured runs, the SQLite evidence matched the compressed export.
 
-**Development improvement: read the report, not its entire working set.**
-
-The candidate measured in [PR #34](https://github.com/sajaddp/sonjoo-seo-audit/pull/34) reads saved findings incrementally. In the targeted 10,000-page console-report comparison, the same saved audit required **32.10 MiB instead of 9,368.88 MiB of peak sampled RSS**, a 99.7% reduction. Median wall time fell from 42.33 to 21.44 seconds. The 1,000-page Markdown and AI-readable text cases also reduced measured peak RSS by approximately 97.7%.
-
-These are saved-report measurements, not improvements claimed for the complete audit or for every platform. The candidate comparison used identical saved inputs, the official v1.3.0 binary, and a locked release build of the development source. The 10,000-page console series had two measured runs per binary; the 1,000-page report series had three.
-
-See the [production benchmark](docs/benchmark-results/current.md), [targeted development measurements](https://github.com/sajaddp/sonjoo-seo-audit/pull/34), and [reproduction guide](docs/CRAWL_BENCHMARK.md) for executable identities, methods, ranges, correctness checks, and limitations. These loopback tests do not predict every live site's speed or establish an enforced 8 GiB operating limit.
+Live audit speed varies with the site, network, and rendering settings. The benchmark's enforced 8 GiB test could not run. See the [production benchmark](docs/benchmark-results/current.md) and [reproduction guide](docs/CRAWL_BENCHMARK.md) for executable identities, methods, ranges, and correctness checks.
 
 ## Dashboard
 
@@ -83,7 +75,7 @@ sonjoo desktop
 
 The local dashboard opens in your browser. Use **Sites** to review domains, **Reports** to revisit results, and **Schedules** to manage recurring crawls. **Activity** shows the progress of a running audit.
 
-Use **Fix queue** to choose your next repair, **Findings** for rule-level evidence, and **Crawl Explorer** for HTTP status, indexability, URLs, and links. In the current source, site architecture distinguishes observed link distance from crawl scheduling depth; an optional crawl-depth limit is available. Orphan candidates reflect observed crawl evidence, not proof that no other page on the website links to them.
+Use **Fix queue** to choose your next repair, **Findings** for rule-level evidence, and **Crawl Explorer** for HTTP status, indexability, URLs, and links. Site Architecture shows the shortest link distance observed from the entry page. Use the optional crawl-depth limit to control which pages are scheduled. Orphan candidates show where the crawl found no inbound links. Links from pages outside the crawl may still exist.
 
 Inspect URL-level data, reuse extraction profiles, and export relevant results. Share developer briefs that identify the recorded issue and its affected URLs, then use scoped validation to check a correction.
 
@@ -139,7 +131,7 @@ In a new session, call `list_rules` with `query: "core-title-present"` to verify
 
 ## Install
 
-Choose an available package from [GitHub Releases](https://github.com/sajaddp/sonjoo-seo-audit/releases). Verify its checksum against the release's `SHA256SUMS`.
+Choose an available package from [GitHub Releases](https://github.com/sajaddp/sonjoo-seo-audit/releases). Check the release notes for capabilities in your version and verify the package checksum against that release's `SHA256SUMS`.
 
 | Platform | Published package formats |
 | --- | --- |
@@ -147,7 +139,7 @@ Choose an available package from [GitHub Releases](https://github.com/sajaddp/so
 | Windows, x64 | MSI, unsigned |
 | Supported Ubuntu and Debian, x64 | DEB and portable TAR.GZ |
 
-See [platform installation and checksum instructions](docs/RELEASING.md#download-and-run). macOS may display a first-launch warning for an unnotarized installer; Windows may display an unknown-publisher warning. Follow the documented platform-specific installation guidance. Native Windows ARM64 and Linux ARM64 installers are not yet in the published v1.3.0 release.
+See [platform installation and checksum instructions](docs/RELEASING.md#download-and-run) for first-launch warnings on macOS and Windows. Check the release assets for available architectures.
 
 If an installer is unavailable for your platform, you can attempt a source build using Git, stable Rust, and a C compiler:
 
