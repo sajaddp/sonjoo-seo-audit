@@ -21,6 +21,42 @@ supported capabilities. Scientific validity, correct findings and reliable
 operation within supported limits guide future work. Reuse the shared Rust
 pipeline, SQLite, existing profiles and report interfaces.
 
+## P0 — Confirmed correctness defects (fix before the next release)
+
+The [v1.3.0 production benchmark](benchmark-results/current.md) reproduced
+the following defects in the published Linux x64 executable. Preserve the
+recorded findings and address their root causes before adding new features.
+
+- [ ] **Deterministic click-depth measurement.** Fix the `links-depth`
+  result changing with concurrent response completion order on an unchanged
+  link graph. The existing shortest-path calculation is overwritten by the
+  first-discovered queue depth when sitemap discovery is disabled. A
+  ten-page reproduction yields depth 4 (warning) or depth 6 (failure) for
+  the same target whose observed shortest path is four links. Separate
+  traversal scheduling depth from measured internal-link distance; use one
+  authoritative shortest-path calculation for equivalent graph evidence.
+  Check affected rule evidence, crawl inventory and architecture views,
+  including sitemap and rendered discovery, redirects, unreachable URLs,
+  resumed and partial crawls. Do not treat unknown paths as verified
+  excessive depth or alter severity thresholds to hide the defect.
+  Preserve crawl concurrency, resource limits and historical reports.
+  Convert the [focused reproducer](../scripts/benchmark_link_depth_order.py)
+  into a regression check that requires the correct result under both
+  response orders. See [benchmark evidence](benchmark-results/current.md#link-severity-reproducibility).
+- [ ] **Accurate saved MCP finding severities.** Fix saved `get_audit`
+  AI-readable reports assigning the worst per-rule severity to every
+  affected URL. In the verified 1,000-page case, `core-title-length`
+  contained one failure and 999 warnings, but saved text described all
+  1,000 as critical. The structured and retained results preserved the
+  distinction. Keep exact counts and representative evidence by recorded
+  severity in saved-report projections. Reuse shared reporting logic and
+  verify equivalent saved, retained, structured and textual outputs,
+  including other affected text-report consumers and mixed-severity,
+  unmeasured and advisory cases. Do not rewrite historical finding rows,
+  change scoring semantics or load an entire archive just to correct an
+  aggregate. Add focused regression tests.
+  See [MCP benchmark evidence](benchmark-results/current.md#mcp-audits-and-retrieval).
+
 ## P1 — Core local audit capabilities (in order)
 
 - [ ] **Action-first repair priorities.** Extend the existing Fix queue and
@@ -44,6 +80,19 @@ pipeline, SQLite, existing profiles and report interfaces.
   coincident symptoms with causation or sum overlapping estimated gains.
   Integrate these groups into the repair queue, developer briefs and
   agent-readable results without introducing a second scoring system.
+- [ ] **Bounded-memory text reporting.** Eliminate unnecessary full-report
+  materialization for saved Markdown, AI-readable text and CLI console
+  output. The v1.3.0 1,000-page benchmark measured approximately 953–964 MiB
+  of sampled peak RSS for outputs of only about 30–46 KiB. Reuse the
+  existing streaming SQLite/archive readers, bounded summaries and shared
+  report rendering paths. Preserve exact severity counts, recommendations,
+  ordering, output contracts, evidence limits and historical compatibility.
+  Inspect the saved MCP text path alongside the correctness fix above.
+  Compare representative 1,000- and 10,000-page saved-report workloads for
+  memory, CPU, elapsed time, scratch storage and semantic equivalence.
+  Complete this work before enabling larger interactive audit limits;
+  numerical improvement targets are not substitutes for correctness.
+  See [export measurements](benchmark-results/current.md#saved-report-exports).
 - [ ] **Unified crawl and audit page limits.** Align all supported linked
   crawl and audit entry points with the existing engine ceiling of 10,000
   pages: CLI crawl and audit flags, TOML configuration, Dashboard, HTTP API,
@@ -186,6 +235,33 @@ pipeline, SQLite, existing profiles and report interfaces.
   available, retain dependency notices and SHA256SUMS verification, and
   document the exact verified distribution versions. Publish artifacts only
   after the applicable native verification and existing release gates pass.
+
+## P2 — Reporting efficiency and benchmark evidence
+
+- [ ] **PDF rendering resource efficiency.** Investigate the observed
+  roughly 1,040–1,047 MiB sampled process-tree RSS during Client and Branded
+  PDF exports of a saved 1,000-page audit, predominantly attributable to
+  Chromium. Distinguish actual memory pressure from shared-mapping RSS
+  accounting and normal browser overhead. Make only evidence-backed,
+  maintainable improvements that preserve report readability, pagination,
+  branding, security and process cleanup. Reuse the existing browser
+  infrastructure; do not replace the PDF engine merely to reduce a
+  benchmark number. See [export measurements](benchmark-results/current.md#saved-report-exports).
+- [ ] **Accessible benchmark evidence and reproducibility.** Make the
+  exact measurement harness, commands, sanitized raw receipts and
+  verification manifests accessible to independent reviewers through an
+  appropriate durable artifact location. The v1.3.0 evidence archive
+  requires access to the benchmark workspace, and public retrieval and
+  long-term retention were unavailable. Verify actual retrieval and
+  checksums, disclose retention and access limits, and exclude credentials
+  or private data. Keep one authoritative current report focused on the
+  published executable; retain superseded source-build measurements at
+  immutable revisions rather than duplicating historical tables. Retain
+  necessary deterministic fixtures and benchmark runners, not large
+  generated databases or exports. If reliable memory isolation becomes
+  available, complete the previously blocked enforced 8 GiB evaluation
+  without claiming that sampled RSS alone proves that limit.
+  See [reproduction and evidence](benchmark-results/current.md#reproduction-and-evidence).
 
 ## P3 — Optional first-party evidence integrations (in order)
 
