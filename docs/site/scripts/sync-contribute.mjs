@@ -22,8 +22,8 @@ const pages = [
     source: 'SCORING.md',
     section: 'guides',
     slug: 'scoring-methodology',
-    title: 'SEO scoring methodology',
-    description: 'See how Sonjoo measures technical SEO health, handles applicability and missing evidence, and compares saved scores.',
+    title: 'Technical website audit-health scoring',
+    description: 'See how Sonjoo weighs applicable measurements, presents provisional scores, and compares saved audit health.',
   },
   {
     source: 'CRAWL_BENCHMARK.md',

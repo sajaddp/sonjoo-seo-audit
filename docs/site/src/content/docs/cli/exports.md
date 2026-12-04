@@ -41,7 +41,7 @@ The CLI streams JSON into gzip. An audit written with `--output` is published af
 - `sonjoo analyze <crawl-id> --json` returns an analysis of stored pages and includes `scoringVersion` at the top level. Use the detailed saved report if you need the persisted audit metadata and run profile.
 - `sonjoo report <audit-id> --format json` returns saved-audit metadata and an inner `result` object. Look for findings under `result.categoryResults`.
 - `sonjoo report --list --format json` returns audit summaries. Use their `auditId` to load a detailed report.
-- `sonjoo report <audit-id> --format summary-json` returns compact schema version 1. Use `--format summary-v2-json` for compact schema version 2, which includes `scoringVersion`. Both formats also read exported full JSON audits through `--input`.
+- `sonjoo report <audit-id> --format summary-v3-json` returns the compact action-first summary with scoring version, score state, evidence bounds, and outcome counts. `summary-json` and `summary-v2-json` keep the existing version 1 and 2 shapes. All three formats can read a full JSON audit through `--input`.
 
 When processing JSON, check for an error object before reading findings. Keep `ruleId`, `status`, `message`, and the URL from `details.pageUrl` when available. For aggregated crawl findings, inspect the [coverage and drill-down evidence](../../guides/reports-and-coverage/).
 

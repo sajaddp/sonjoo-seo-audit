@@ -19,7 +19,10 @@ ratings, feature counts or superficial parity.
 See the [current feature guide](https://sajaddehshiri.ir/sonjoo-seo-audit/features/) for
 supported capabilities. Scientific validity, correct findings and reliable
 operation within supported limits guide future work. Reuse the shared Rust
-pipeline, SQLite, existing profiles and report interfaces.
+pipeline, SQLite, existing profiles and report interfaces. Use the
+[audit-health methodology](SCORING.md) and [rule evidence matrix](SCORING_RULE_EVIDENCE.md)
+as acceptance references for changes to scoring, repair priorities, or
+coverage reporting.
 
 ## P1 — Core local audit capabilities (in order)
 

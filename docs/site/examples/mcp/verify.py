@@ -20,6 +20,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[3]
 MODERN_VERSION = "2026-07-28"
 TITLE_RULE = "core-title-present"
+CURRENT_SCORING_MODEL = 11
 V1_SUMMARY_FIELDS = {
     "schemaVersion", "score", "pages", "completionState", "coverage", "ruleCoverage",
     "scoreCapped", "gateExitCode", "findings", "omittedFindings",
@@ -84,6 +85,13 @@ async def verify_python(binary, workspace, origin, config, mode, expected_versio
         assert url not in str(compact), compact
         status = await call("audit_status", {"runId": run["runId"], "view": "summary"})
         assert "url" not in status and status["summary"] == compact["summary"], status
+        v3 = await call("get_findings", {"id": audit_id, "view": "summary-v3"})
+        summary = v3["summary"]
+        assert summary["schemaVersion"] == 3 and summary["scoringVersion"] == CURRENT_SCORING_MODEL
+        assert summary["score"] is None and summary["scoreState"] == "provisional", summary
+        assert summary["provisionalScore"] is not None, summary
+        assert any(row["ruleId"] == TITLE_RULE and row["failedPages"] == 1
+                   for row in summary["findings"]), summary
         evidence = await call("get_rule_pages", {
             "id": audit_id, "ruleId": TITLE_RULE, "limit": 1, "maxBytes": 12000,
         })
@@ -99,13 +107,13 @@ async def verify_python(binary, workspace, origin, config, mode, expected_versio
             findings = await call("get_findings", {"runId": selected["runId"], "view": view})
             for name, response in (("audit_url", selected), ("audit_status", polled), ("get_findings", findings)):
                 assert response["view"] == view and response["summary"] == selected["summary"], response
-                check_summary(response["summary"], version, None, 10)
+                check_summary(response["summary"], version, None, CURRENT_SCORING_MODEL)
                 validator = Draft7Validator(schemas[name])
                 mismatched = {**response, "view": "summary-v2" if version == 1 else "summary"}
                 assert not validator.is_valid(mismatched), mismatched
                 altered = dict(response["summary"])
                 if version == 1:
-                    altered["scoringVersion"] = 10
+                    altered["scoringVersion"] = CURRENT_SCORING_MODEL
                 else:
                     del altered["scoringVersion"]
                 assert not validator.is_valid({**response, "summary": altered}), altered

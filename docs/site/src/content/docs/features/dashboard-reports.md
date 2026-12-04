@@ -17,7 +17,7 @@ The dashboard uses the default web browser and needs JavaScript. Sonjoo offers s
 
 ## Understand scores and coverage
 
-Sonjoo scores independently measured technical SEO constructs within the audit scope. Related checks share a construct and applicable categories have equal weight. A verified access blocker reduces health in proportion to the affected pages. Optional features, diagnostics and advisory observations retain their evidence. [Scoring methodology and rule evidence](../../guides/scoring-methodology/)
+Scoring model 11 combines applicable, measured findings into a technical website audit-health score. Rules and categories have explicit weights. Related checks share a construct to avoid duplicating a penalty. A verified blocker affects the intended public pages it reaches. A confirmed foundational blocker on the public entry limits the overall score. Optional features, diagnostics and advisory observations retain their evidence. [Scoring methodology and rule evidence](../../guides/scoring-methodology/)
 
 A provisional score describes the measured subset. Its evidence bounds show the possible range under the selected scope and it cannot satisfy a numeric CI score gate. An unavailable score supplies no overall number. Read rule and page coverage, applicability and crawl stop reasons alongside the score. **E-E-A-T Evidence** and **AI Search Evidence (GEO)** remain advisory and carry no points.
 

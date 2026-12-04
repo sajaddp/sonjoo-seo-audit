@@ -19,7 +19,7 @@ from tempfile import TemporaryDirectory
 ROOT = Path(__file__).resolve().parents[4]
 CONTENT = ROOT / "docs/site/src/content/docs"
 TITLE_RULE = "core-title-present"
-CURRENT_SCORING_MODEL = 10
+CURRENT_SCORING_MODEL = 11
 HTTP = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 

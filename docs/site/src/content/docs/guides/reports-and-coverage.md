@@ -3,11 +3,11 @@ title: Read Sonjoo findings and coverage
 description: Interpret a Sonjoo score, review the fix queue, distinguish page coverage from rule coverage, and find URL evidence.
 ---
 
-Start with the **Fix queue**, then check **Rule coverage** before drawing conclusions. The queue prioritizes reported findings by severity, affected URLs, and estimated score impact. Coverage shows how much Sonjoo could measure.
+Start with the **Fix queue**, then check **Rule coverage** before drawing conclusions. The queue ranks actionable findings using your preferences, severity, evidence, and scope. Check estimated score impact separately where available. Coverage shows how much Sonjoo could measure.
 
 ## Inspect a sample crawl report
 
-These four exports come from one saved model-10 audit of the repository's synthetic loopback fixture. Sonjoo measured all four attempted URLs, and three pages contributed to the score. Find `links-broken-internal` to see the HTTP 404 observed for `/gone`, linked from `/broken`. Use the reproduction instructions to generate fresh exports with your installed version.
+These four exports come from one saved model-11 audit of the repository's synthetic loopback fixture. Sonjoo measured all four attempted URLs. The score is provisional because the run selected Core and Links. Find `links-broken-internal` to see the HTTP 404 observed for `/gone`, linked from `/broken`. Use the reproduction instructions to generate fresh exports with your installed version.
 
 [HTML](https://github.com/sajaddp/sonjoo-seo-audit/blob/main/docs/examples/crawl-report.html) (download and open offline) · [JSON](https://github.com/sajaddp/sonjoo-seo-audit/blob/main/docs/examples/crawl-report.json) · [Markdown](https://github.com/sajaddp/sonjoo-seo-audit/blob/main/docs/examples/crawl-report.md) · [AI-readable text](https://github.com/sajaddp/sonjoo-seo-audit/blob/main/docs/examples/crawl-report.txt) · [Reproduce the sample crawl](https://github.com/sajaddp/sonjoo-seo-audit/tree/main/docs/examples)
 
@@ -18,7 +18,7 @@ These four exports come from one saved model-10 audit of the repository's synthe
 3. Look up the [check and its inputs](../../features/rules/) or run `sonjoo explain <rule-id>` for the installed rule's definition and remediation guidance.
 4. After the fix, repeat the audit with comparable settings and compare evidence as well as scores.
 
-In JSON, look in `reportSummary.fixQueue` and `categoryResults[].results[]`. For the title fixture, use `core-title-present`, the finding's `details.pageUrl`, and `details.found: false`. In reports that aggregate rule results, a list of sample pages illustrates the finding. Open the rule's page drill-down to see the measured URL evidence for that rule. [Reproduce the title finding](../../start/first-audit/#read-the-title-finding)
+In JSON, look in `reportSummary.repairQueue` and `categoryResults[].results[]`. Older reports may contain only `reportSummary.fixQueue`. For the title fixture, use `core-title-present`, the finding's `details.pageUrl`, and `details.found: false`. In reports that aggregate rules, sample pages illustrate particular findings. Use recorded severity counts and the rule's page drill-down to check the scope. [Reproduce the title finding](../../start/first-audit/#read-the-title-finding)
 
 ## What does coverage mean?
 
@@ -26,7 +26,7 @@ In JSON, look in `reportSummary.fixQueue` and `categoryResults[].results[]`. For
 
 **URL discovery coverage** is available in Crawl Explorer and in `coverage.discovery` when sitemap or JavaScript discovery is active. It counts eligible URLs observed from those sources, including eligible URLs that did not return an HTTP response within the crawl. A URL can count for both sources and counts once toward the unique total. The report also shows sitemap documents attempted and eligible pages where Chromium could not provide discovery evidence. Use the URL detail to see whether a URL was fetched, filtered, blocked by robots, or discovered only through a `nofollow` link.
 
-**Rule coverage** counts distinct selection separately from per-page results. In JSON, `ruleCoverage.catalogSize` and `selectedRules` describe the available and selected rule IDs. Model 10 reports measured, advisory, diagnostic, not-measured, not-applicable and unknown-applicability counts. `unmeasuredReasons` explains measurement gaps. A saved legacy report can infer its selection from recorded IDs, indicated by `inferred: true`. Inspect the rule evidence to identify a simulated reading.
+**Rule coverage** counts distinct selection separately from per-page results. In JSON, `ruleCoverage.catalogSize` and `selectedRules` describe the available and selected rule IDs. The report separates measured, advisory, diagnostic, not-measured, not-applicable and unknown-applicability outcomes. `unmeasuredReasons` explains measurement gaps. A saved legacy report can infer its selection from recorded IDs, indicated by `inferred: true`. Inspect the rule evidence to identify a simulated reading.
 
 A high score can coexist with limited coverage. Inspect `completionState`, `scoreReliability`, and any recorded CLI `gate`. A historical export may include an earlier model's recorded `scoreCap`. Keep the crawl scope, browser settings, rule configuration, and model comparable when evaluating a change. [Scoring methodology](../scoring-methodology/)
 

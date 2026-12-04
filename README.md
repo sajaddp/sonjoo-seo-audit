@@ -164,19 +164,17 @@ If your shell cannot find `sonjoo`, add Cargo's bin directory to `PATH`: normall
 
 ## Sample reports
 
-Inspect actual output before installing. The following reports use a reproducible four-page local fixture and scoring model 10. Look for `links-broken-internal` to inspect the broken destination, source page, and suggested repair.
+Inspect actual output before installing. These reports use a reproducible four-page local fixture and scoring model 11. The selected Core and Links checks produce a provisional score. Look for `links-broken-internal` to inspect the broken destination, source page, and suggested repair.
 
 [HTML](docs/examples/crawl-report.html) (download and open locally) · [JSON](docs/examples/crawl-report.json) · [Markdown](docs/examples/crawl-report.md) · [AI-readable text](docs/examples/crawl-report.txt) · [Reproduce the crawl](docs/examples/README.md)
 
 ## Understand the evidence and the score
 
-Sonjoo's 398 checks are not 398 equally weighted ranking factors.
+Scoring model 11 measures technical website audit health. It combines observed SEO, delivery, security, accessibility, and other applicable checks using explicit weights for rules and categories. Every rule has a defined role. Diagnostics and advisory findings can still matter for repairs. E-E-A-T and GEO remain evidence-only.
 
-Model 10 combines independently measured technical SEO constructs with observed page access. Its rule policy selects 27 catalog rule IDs for scoring constructs; other rules can provide useful diagnostic or advisory evidence. Conditional inputs are assessed within their supported scope. Weights express audit priorities, not Google's ranking weights.
+Read the score together with its measurement scope and the **Fix queue**. A provisional score describes the measured subset and cannot satisfy a numeric CI gate. Missing evidence earns no points. Historical reports keep their recorded scores and scoring-model identities.
 
-A score of 100 on the measured constructs does not establish a problem-free website. Unmeasured evidence, pages outside scoring scope, diagnostic findings, and provisional score reliability must be considered separately. Security, accessibility, compliance, text-length heuristics, E-E-A-T, GEO, and local browser lab measurements do not directly determine the model-10 technical SEO score.
-
-A provisional score describes incomplete evidence and is not sufficient for a numeric CI gate. Historical reports preserve their recorded scores and scoring-model identities.
+The score expresses Sonjoo’s audit priorities. Search rankings, field performance, security certification, and legal compliance each require separate evidence.
 
 [Scoring methodology](docs/SCORING.md) · [Rule evidence matrix](docs/SCORING_RULE_EVIDENCE.md) · [Findings and coverage](https://sajaddehshiri.ir/sonjoo-seo-audit/guides/reports-and-coverage/) · [Rule validation](https://sajaddehshiri.ir/sonjoo-seo-audit/contribute/rule-validation/)
 
