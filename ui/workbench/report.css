@@ -397,6 +397,13 @@
   font-size: .8rem;
 }
 
+.report-issue-distribution {
+  color: var(--muted);
+  font-size: .78rem;
+  font-variant-numeric: tabular-nums;
+}
+.report-priority-list .report-issue-distribution { grid-area: 2 / 2 / 3 / -1; justify-self: end; }
+
 .report-priority-count {
   color: var(--muted);
   font-size: .8rem;
@@ -861,6 +868,7 @@
 #fix-queue .report-issue-row-main { grid-area: name; }
 #fix-queue .report-issue-row > .report-chip { grid-area: status; justify-self: end; }
 #fix-queue .report-issue-points { grid-area: points; justify-self: end; }
+#fix-queue .report-issue-distribution { grid-area: 3 / 2 / 4 / -1; }
 
 #fix-queue .report-recommendation {
   padding: 11px 13px;
@@ -1055,20 +1063,21 @@
   }
 }
 
-@media (max-width: 350px) {
+@media (max-width: 380px) {
   .report-nav {
-    gap: 0;
-    padding-inline: 1px;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 2px;
   }
 
   .report-nav a {
-    flex: 1 1 auto;
     justify-content: center;
-    min-width: 0;
-    padding-inline: 3px;
-    font-size: .76rem;
-    text-align: center;
-    white-space: normal;
+    min-height: 36px;
+    white-space: nowrap;
+  }
+
+  .report-body :is(a, button, input, select, summary, [tabindex='-1']) {
+    scroll-margin-block-start: 7.5rem;
   }
 
   .report-priority-list {

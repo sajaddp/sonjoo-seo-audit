@@ -178,16 +178,19 @@ export function renderSetup(main, { url }) {
   const timeout = rangeInput('audit-timeout', 1000, 120000, 30000);
   const concurrency = rangeInput('audit-concurrency', 1, 20, 3);
   const maxDuration = rangeInput('audit-duration', 10, 3600);
+  const maxDepth = rangeInput('audit-max-depth', 0, 10000);
+  const depthField = labelInput('Crawl depth limit', maxDepth,
+    '0 collects only starting URLs. Sitemaps can supply more starting URLs. Clear a shown limit to remove it for this audit.');
   const crawlControls = el('div', { class: 'run-crawl-fields' }, labelInput('Concurrent requests', concurrency),
-    labelInput('Crawl time limit (seconds)', maxDuration, 'Optional. Leave blank for the configured default.'));
+    labelInput('Crawl time limit (seconds)', maxDuration, 'Optional. Leave blank for the configured default.'), depthField);
   const networkSection = disclosure('Fetch and crawl settings', el('div', { class: 'stack' },
     labelInput('Request timeout (milliseconds)', timeout), crawlControls));
-  for (const [field, key] of [[concurrency, 'concurrency'], [timeout, 'timeout'], [maxDuration, 'maxDuration']]) {
+  for (const [field, key] of [[concurrency, 'concurrency'], [timeout, 'timeout'], [maxDuration, 'maxDuration'], [maxDepth, 'maxDepth']]) {
     if (query.has(key)) field.value = query.get(key);
   }
   const requestedLimit = Number(query.get('maxPages'));
   if (Number.isInteger(requestedLimit) && requestedLimit >= 1 && requestedLimit <= 1000) maxPages.value = requestedLimit;
-  networkSection.open = ['timeout', 'concurrency', 'maxDuration'].some((key) => query.has(key));
+  networkSection.open = ['timeout', 'concurrency', 'maxDuration', 'maxDepth'].some((key) => query.has(key));
 
   const advancedSlot = el('div', { class: 'run-profile-advanced' });
   const options = el('details', { class: 'panel run-panel run-options run-disclosure',
@@ -221,12 +224,12 @@ export function renderSetup(main, { url }) {
     activeNotice, infoError, restoreError, form);
 
   const controls = new Map([
-    [maxPages, 'maxPages'], [concurrency, 'concurrency'], [timeout, 'timeout'], [maxDuration, 'maxDuration'],
+    [maxPages, 'maxPages'], [concurrency, 'concurrency'], [timeout, 'timeout'], [maxDuration, 'maxDuration'], [maxDepth, 'maxDepth'],
     [textarea, 'urlList'], [file, 'urlList'], [question, 'question'], [save.input, 'save'], [chromium.input, 'measureCwv'],
     [sitemaps.input, 'discoverSitemaps'], [mobile.input, 'mobile'], [interaction.input, 'simulateInteraction'],
   ]);
   const requestOverrides = new Map([
-    ['maxPages', 'maxPages'], ['concurrency', 'concurrency'], ['timeout', 'timeout'], ['maxDuration', 'maxDuration'],
+    ['maxPages', 'maxPages'], ['concurrency', 'concurrency'], ['timeout', 'timeout'], ['maxDuration', 'maxDuration'], ['maxDepth', 'maxDepth'],
     ['question', 'question'], ['save', 'save'], ['render', 'measureCwv'], ['discoverSitemaps', 'discoverSitemaps'],
     ['mobile', 'mobile'], ['simulateInteraction', 'simulateInteraction'], ['mode', 'mode'], ['crawl', 'mode'],
   ]);
@@ -257,6 +260,9 @@ export function renderSetup(main, { url }) {
       [timeout, 'timeout', 30000], [maxDuration, 'maxDuration', ''], [question, 'question', ''], [textarea, 'urlList', '']]) {
       apply(key, (value) => { field.value = value ?? initial; });
     }
+    apply('maxDepth', (value) => {
+      maxDepth.value = (Object.hasOwn(values, 'maxDepth') ? value : profile?.config?.crawler?.max_depth) ?? '';
+    });
     for (const [field, key, initial] of [[sitemaps.input, 'discoverSitemaps', false],
       [mobile.input, 'mobile', false], [interaction.input, 'simulateInteraction', false], [save.input, 'save', true]]) {
       apply(key, (value) => { field.checked = value ?? initial; });
@@ -267,7 +273,8 @@ export function renderSetup(main, { url }) {
       if (!findingInfo) setMessage(infoError, wantsChromium && chromium.input.disabled ? 'Chromium rendering is unavailable. This audit will use HTTP responses.' : '');
     });
     showConfiguration(profile?.config, values.categories);
-    if (profileRendering(values) || sitemaps.input.checked) options.open = true;
+    if (profileRendering(values) || sitemaps.input.checked || maxDepth.value !== '') options.open = true;
+    if (maxDepth.value !== '') networkSection.open = true;
     sync();
   }
 
@@ -351,6 +358,8 @@ export function renderSetup(main, { url }) {
     decrease.setAttribute('aria-disabled', String(maxPages.valueAsNumber <= Number(maxPages.min)));
     increase.setAttribute('aria-disabled', String(maxPages.valueAsNumber >= Number(maxPages.max)));
     crawlControls.hidden = !crawling;
+    depthField.hidden = !discoverLinks;
+    maxDepth.disabled = !discoverLinks;
     mobile.label.hidden = crawling || capabilities?.mobileParity !== true;
     interaction.label.hidden = crawling || capabilities?.simulateInteraction !== true;
     extras.hidden = !rendering || (mobile.label.hidden && interaction.label.hidden);
@@ -361,11 +370,16 @@ export function renderSetup(main, { url }) {
     const lines = textarea.value.split(/\r?\n/).filter((line) => line.trim()).length;
     scopeSummary.textContent = listing ? (fileSelected ? 'URLs from CSV' : lines ? `${lines} URL ${lines === 1 ? 'entry' : 'entries'}` : 'URL list')
       : mode === 'single' ? 'One page' : `Up to ${maxPages.value || '—'} pages`;
+    if (discoverLinks && maxDepth.value !== '') {
+      scopeSummary.textContent += maxDepth.valueAsNumber === 0 ? ', starting URLs only'
+        : `, crawl depth limit ${maxDepth.value}`;
+    }
     const collection = rendering ? 'Chromium rendering' : 'HTTP responses';
     collectionSummary.textContent = discoverLinks && sitemaps.input.checked ? `${collection}, XML sitemaps` : collection;
     const categories = configuration?.categories().length ?? 0;
+    const ruleChanges = configuration?.changed().rules;
     const narrowed = selectedProfile?.config?.rules?.enable?.some((pattern) => pattern !== '*')
-      || selectedProfile?.config?.rules?.disable?.length || configuration?.changed().rules;
+      || selectedProfile?.config?.rules?.disable?.length || ruleChanges?.enable || ruleChanges?.disable;
     ruleSummary.textContent = categories ? `${categories} selected ${categories === 1 ? 'category' : 'categories'}`
       : narrowed ? 'Selected rule patterns' : 'All categories';
     profileSummary.textContent = selectedProfile?.name ?? 'Application defaults';
@@ -447,7 +461,7 @@ export function renderSetup(main, { url }) {
       return;
     }
     const numericInputs = [[timeout, 'Request timeout', false]];
-    if (mode === 'crawl') numericInputs.push([maxPages, 'Page limit', true]);
+    if (mode === 'crawl') numericInputs.push([maxPages, 'Page limit', true], [maxDepth, 'Crawl depth limit', false]);
     if (mode !== 'single') numericInputs.push([concurrency, 'Concurrent requests', false], [maxDuration, 'Crawl time limit', false]);
     for (const [input, label, required] of numericInputs) {
       const issue = fieldIssue(input, label, required);
@@ -470,6 +484,8 @@ export function renderSetup(main, { url }) {
     if (mode === 'crawl') {
       settings.maxPages = maxPages.valueAsNumber;
       settings.discoverSitemaps = sitemaps.input.checked;
+      if (maxDepth.value !== '') settings.maxDepth = maxDepth.valueAsNumber;
+      else if (manual.has('maxDepth') || selectedProfile?.options.maxDepth != null) settings.maxDepth = null;
     }
     if (settings.crawl) {
       settings.concurrency = concurrency.valueAsNumber || 3;
@@ -532,6 +548,8 @@ export function renderSetup(main, { url }) {
     concurrency.value = args.concurrency ?? 3;
     timeout.value = args.timeout ?? 30000;
     maxDuration.value = args.maxDuration ?? '';
+    maxDepth.value = args.maxDepth ?? '';
+    if (maxDepth.value !== '') options.open = networkSection.open = true;
     question.value = args.question ?? '';
     questionSection.open = Boolean(question.value);
     mobile.input.checked = args.mobile === true;

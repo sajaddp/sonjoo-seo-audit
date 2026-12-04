@@ -27,6 +27,7 @@ const discoveryMeasurements = {
   'not-fetched': 'Not fetched',
   'fetch-failed': 'Fetch failed',
   'redirect-policy-blocked': 'Redirect destination blocked by crawl policy',
+  'depth-limit': 'Beyond the crawl depth limit',
   filtered: 'Excluded by crawl URL filters',
   'robots-blocked': 'Blocked by robots.txt',
   nofollow: 'Only discovered through nofollow links',
@@ -209,7 +210,7 @@ export function renderInventory(host, context) {
       ...discoveryMeasurements, unmeasured: 'Unmeasured',
     })],
     ['Content type contains', textFilter('contentType', 'crawl-content-type', 'e.g. text/html')],
-    ['Max. crawl depth', numberFilter('maxDepth', 'crawl-max-depth')],
+    ['Max. scheduling depth', numberFilter('maxDepth', 'crawl-max-depth')],
     ['Min. inlinking pages', numberFilter('minInlinks', 'crawl-min-inlinks')],
   ];
   const search = textFilter('q', 'crawl-search', 'URL, title, description, or H1');
@@ -365,7 +366,7 @@ export function renderInventory(host, context) {
       h1State: (value) => `H1 · ${metadataStates[value]}`,
       measurement: (value) => discoveryMeasurements[value] ?? 'Unmeasured',
       contentType: (value) => `Content type contains ${value}`,
-      maxDepth: (value) => `Crawl depth ≤ ${value}`,
+      maxDepth: (value) => `Crawl scheduling depth ≤ ${value}`,
       minInlinks: (value) => `Inlinking pages ≥ ${value}`,
       orphans: () => 'Orphan candidates',
     };

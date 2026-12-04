@@ -49,6 +49,75 @@ const disclose = (label, ...children) => el('details', { class: 'run-disclosure 
 const lines = (input) => input.value.split(/\r?\n/).map((value) => value.trim()).filter(Boolean);
 const lineField = (values = []) => el('textarea', { rows: 2, spellcheck: 'false' }, values.join('\n'));
 const grid = (...children) => el('div', { class: 'profile-grid' }, ...children);
+const priorityChoices = [['normal', 'Normal'], ['high', 'Higher'], ['low', 'Lower'], ['ignore', 'Hide from fix queue']];
+
+function repairPreferences(overrides = {}, title, change) {
+  const priorities = new Map(Object.entries(overrides).filter(([, value]) => value.priority)
+    .map(([id, value]) => [id, value.priority]));
+  const rules = new Map();
+  const rows = el('ul', { class: 'profile-priorities' });
+  const rule = choice([['', 'Choose a rule']], '');
+  const priority = choice(priorityChoices, 'normal');
+  const status = el('p', { class: 'muted', role: 'status' });
+  const add = action('Set priority', () => {
+    if (!rule.value) return;
+    priorities.set(rule.value, priority.value);
+    status.textContent = `Priority set for ${rules.get(rule.value) ?? rule.value}.`;
+    render();
+    change();
+  });
+  const details = disclose(title,
+    el('p', { class: 'muted' }, 'Adjust the fix queue for your site. Text reports list hidden repairs separately. Findings and structured reports retain the full evidence. Rule selection, SEO scoring, and CI policies use their own settings.'),
+    rows,
+    grid(field('Rule to prioritize', rule), field('Repair priority', priority)),
+    el('div', { class: 'row profile-actions' }, add), status);
+  const syncEditor = () => {
+    add.disabled = !rule.value;
+    priority.disabled = !rule.value;
+    priority.value = priorities.get(rule.value) ?? 'normal';
+  };
+  function render() {
+    rows.replaceChildren(...[...priorities].sort(([first], [second]) =>
+      (rules.get(first) ?? first).localeCompare(rules.get(second) ?? second))
+      .map(([id, value]) => {
+        const name = rules.get(id) ?? id;
+        const edit = el('button', { type: 'button', class: 'button', disabled: !rules.has(id),
+          'aria-label': `Edit priority for ${name}`, onClick: () => { rule.value = id; syncEditor(); priority.focus(); } }, 'Edit');
+        return el('li', {}, el('span', {}, name), el('span', { class: 'muted' }, priorityChoices.find(([key]) => key === value)?.[1]), edit);
+      }));
+    rows.hidden = !priorities.size;
+    syncEditor();
+  }
+  rule.onchange = syncEditor;
+  rule.disabled = true;
+  details.addEventListener('toggle', async () => {
+    if (!details.open || rules.size || details.dataset.loading === 'true') return;
+    details.dataset.loading = 'true';
+    status.textContent = 'Loading rules…';
+    try {
+      const catalog = await api('/api/rules');
+      for (const { id, name } of catalog.sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id))) {
+        rules.set(id, name);
+        rule.append(el('option', { value: id }, `${name} (${id})`));
+      }
+      rule.disabled = !rules.size;
+      status.textContent = rules.size ? '' : 'No rules are available.';
+      render();
+    } catch (error) {
+      status.textContent = `${error.message} Close and reopen the section to retry.`;
+    } finally {
+      delete details.dataset.loading;
+    }
+  });
+  render();
+  return {
+    details,
+    changed() {
+      return Object.fromEntries([...priorities].filter(([id, priority]) => priority !== overrides[id]?.priority)
+        .map(([id, priority]) => [id, { ...overrides[id], priority }]));
+    },
+  };
+}
 
 export function auditConfigurationFields(config = {}, selected = [], { temporary = false, change = () => {} } = {}) {
   const crawler = config.crawler ?? {};
@@ -85,6 +154,7 @@ export function auditConfigurationFields(config = {}, selected = [], { temporary
     }
   });
   const title = (label) => temporary ? `${label} for this audit` : label;
+  const repairs = repairPreferences(rules.override, title('Repair priorities'), change);
   return {
     sections: [disclose(title('URL filters'),
       el('p', { class: 'muted' }, 'Enter one pattern or parameter name per line.'),
@@ -93,7 +163,8 @@ export function auditConfigurationFields(config = {}, selected = [], { temporary
         field('Allowed query parameters', allow), field('Dropped query prefixes', drop))),
     disclose(title('Rule selection'),
       el('p', { class: 'muted' }, 'Leave categories unselected to run every category. Rule patterns accept asterisks.'),
-      categories, grid(field('Include rule patterns', enable), field('Exclude rule patterns', disable)))],
+      categories, grid(field('Include rule patterns', enable), field('Exclude rule patterns', disable))),
+    repairs.details],
     categories: () => [...categorySet],
     changed() {
       const patch = {};
@@ -108,6 +179,8 @@ export function auditConfigurationFields(config = {}, selected = [], { temporary
           }
         }
       }
+      const overrides = repairs.changed();
+      if (Object.keys(overrides).length) (patch.rules ??= {}).override = overrides;
       return patch;
     },
   };
@@ -135,6 +208,12 @@ function profileEditor(site, profile, onSave, onCancel) {
 
   const numeric = (min, max, value = '') => el('input', { type: 'number', min, max, step: 1, inputmode: 'numeric', value });
   const maxPages = numeric(1, 1000, current.maxPages ?? 10);
+  const maxDepth = numeric(0, 10000, current.maxDepth ?? '');
+  const depthField = field('Crawl depth limit', maxDepth,
+    '0 collects only starting URLs. Sitemaps can supply more starting URLs. Leave blank to inherit the configured limit.');
+  maxDepth.setAttribute('aria-label', 'Crawl depth limit');
+  maxDepth.setAttribute('aria-describedby', 'profile-depth-hint');
+  depthField.lastElementChild.id = 'profile-depth-hint';
   const concurrency = numeric(1, 20, current.concurrency ?? 3);
   const timeout = numeric(1000, 120000, current.timeout ?? 30000);
   const duration = numeric(10, 3600, current.maxDuration ?? '');
@@ -152,7 +231,7 @@ function profileEditor(site, profile, onSave, onCancel) {
     el('div', { class: 'profile-toggles' }, preferred.label, rendering.label, sitemaps.label, mobile.label, interaction.label),
     disclose('Fetch and network settings',
       grid(field('Concurrent requests', concurrency), field('Request timeout (milliseconds)', timeout),
-        field('Crawl time limit (seconds)', duration), field('Concurrent requests per host', perHost),
+        field('Crawl time limit (seconds)', duration), depthField, field('Concurrent requests per host', perHost),
         field('Wait between requests to a host (milliseconds)', pause), field('User agent', agent)),
       el('div', { class: 'profile-toggles' }, save.label, staging.label, external.label)),
     ...ruleFields.sections, extraction.element,
@@ -161,6 +240,7 @@ function profileEditor(site, profile, onSave, onCancel) {
   function sync() {
     const linked = scope.value === 'crawl';
     maxPages.disabled = !linked;
+    maxDepth.disabled = depthField.hidden = !linked;
     listLabel.hidden = scope.value !== 'list';
     list.disabled = listLabel.hidden;
     list.required = !listLabel.hidden;
@@ -200,9 +280,13 @@ function profileEditor(site, profile, onSave, onCancel) {
       if (input.value) nextOptions[key] = input.valueAsNumber;
       else delete nextOptions[key];
     }
+    if (linked && maxDepth.value !== '') nextOptions.maxDepth = maxDepth.valueAsNumber;
+    else if (linked && current.maxDepth === null) nextOptions.maxDepth = null;
+    else delete nextOptions.maxDepth;
     const overrides = ruleFields.changed();
     const nextCrawler = { ...crawler, ...overrides.crawler };
     const nextRules = { ...rules, ...overrides.rules };
+    if (overrides.rules?.override) nextRules.override = { ...rules.override, ...overrides.rules.override };
     for (const [key, input] of [['per_host_concurrency', perHost], ['per_host_delay_ms', pause]]) {
       if (input.value) nextCrawler[key] = input.valueAsNumber;
       else delete nextCrawler[key];

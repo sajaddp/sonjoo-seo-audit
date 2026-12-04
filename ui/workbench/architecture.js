@@ -1,4 +1,4 @@
-import { api, el, table, urlDetailHref } from './core.js';
+import { api, crawlReachability, el, recordedCrawlDepth, table, urlDetailHref } from './core.js';
 import { createArchitectureGraph } from './architecture-graph.js';
 
 const pageSize = 36;
@@ -19,6 +19,7 @@ const indexabilityNames = {
 const measurementNames = {
   measured: 'Measured',
   'not-fetched': 'Not fetched',
+  'depth-limit': 'Beyond the crawl depth limit',
   'fetch-failed': 'Fetch failed',
   'redirect-policy-blocked': 'Redirect blocked by crawl policy',
   filtered: 'Excluded by crawl filters',
@@ -29,7 +30,7 @@ const issueNames = {
   broken: 'Broken link targets',
   orphan: 'Orphan candidates',
   unmeasured: 'Unmeasured URLs',
-  deep: 'Depth 4 or more',
+  deep: '4 or more observed clicks',
   weak: 'Weaker internal links',
 };
 
@@ -66,7 +67,7 @@ function linkedFixes(context, node) {
     if (context.architectureFixes?.get('links-orphan-pages') === 'fail') rules.push('links-orphan-pages');
     add(rules, 'Review orphan findings');
   }
-  if (node.depth > 3) add(['links-depth'], 'Review depth findings');
+  if (node.linkDistance > 3) add(['links-depth'], 'Review depth findings');
   return matches;
 }
 
@@ -90,9 +91,9 @@ export function renderArchitecture(host, context) {
   const [issue, issueField] = select('architecture-issue', 'Finding',
     [['', 'Any finding'], ...Object.entries(issueNames)]);
   const [group, groupField] = select('architecture-group', 'URL folder', [['', 'All folders']]);
-  const [depth, depthField] = select('architecture-depth', 'Depth', [['', 'Any depth']]);
+  const [depth, depthField] = select('architecture-depth', 'Link distance', [['', 'Any distance']]);
   const extraDepth = el('input', { id: 'architecture-other-depth', type: 'number', min: 0, step: 1, inputmode: 'numeric' });
-  const extraDepthField = el('div', { class: 'field', hidden: true }, el('label', { for: extraDepth.id }, 'Enter another depth'), extraDepth);
+  const extraDepthField = el('div', { class: 'field', hidden: true }, el('label', { for: extraDepth.id }, 'Enter another distance'), extraDepth);
   const filterHint = el('p', { class: 'muted', hidden: true });
   const filters = el('details', { class: 'architecture-filters' }, el('summary', {}, 'Filters'),
     el('div', { class: 'architecture-filter-fields' }, groupField, depthField, extraDepthField,
@@ -102,7 +103,7 @@ export function renderArchitecture(host, context) {
         extraDepth.value = '';
         refreshView();
       })), filterHint);
-  const hierarchy = button('Crawl depth', () => changeMode('hierarchy'), { 'aria-pressed': 'true' });
+  const hierarchy = button('Link distance', () => changeMode('hierarchy'), { 'aria-pressed': 'true' });
   const network = button('Link network', () => changeMode('network'), { 'aria-pressed': 'false', disabled: true });
   const modes = el('div', { class: 'architecture-mode', role: 'group', 'aria-label': 'View by' }, hierarchy, network);
   const controls = el('div', { class: 'architecture-controls panel' }, searchBox, modes, filters);
@@ -134,6 +135,7 @@ export function renderArchitecture(host, context) {
   let renderedHash;
   let previousRequest;
   let nodes = new Map();
+  let observedDistances = null;
   const issueButtons = [
     ['broken', 'brokenTargets', 'Recorded links to URLs that returned an error'],
     ['orphan', 'orphanCandidates', 'No incoming links from the pages checked'],
@@ -220,9 +222,15 @@ export function renderArchitecture(host, context) {
     network.disabled = unknown || nodes.size === 0;
     if (unknown && mode === 'network') setMode('hierarchy');
     replaceOptions(group, 'All folders', data.groups.map(({ key, label, count }) => [key, `${label} (${quantity(count)})`]));
-    replaceOptions(depth, 'Any depth', data.depths.map(({ depth, count }) =>
-      [depth ?? 'unknown', `${depth == null ? 'Unknown depth' : depth} (${quantity(count)})`]));
-    extraDepthField.hidden = !(data.depthCount > data.depths.length);
+    const distance = observedDistances;
+    const distances = distance ? data.linkDistances ?? [] : data.depths;
+    hierarchy.textContent = distance ? 'Link distance' : 'Recorded crawl depth';
+    depthField.firstElementChild.textContent = hierarchy.textContent;
+    extraDepthField.firstElementChild.textContent = distance ? 'Enter another distance' : 'Enter another recorded depth';
+    issue.querySelector('option[value="deep"]').textContent = distance ? issueNames.deep : 'Recorded depth 4 or more';
+    replaceOptions(depth, distance ? 'Any distance' : 'Any recorded depth', distances.map(({ depth, count }) =>
+      [depth ?? 'unknown', `${depth == null ? 'Unknown' : depth} (${quantity(count)})`]));
+    extraDepthField.hidden = !((distance ? data.linkDistanceCount : data.depthCount) > distances.length);
     filterHint.hidden = !(data.groupCount > data.groups.length);
     if (!filterHint.hidden) {
       filterHint.textContent = `Showing ${quantity(data.groups.length)} of ${quantity(data.groupCount)} folders. Search for a folder path to find other URLs.`;
@@ -231,6 +239,9 @@ export function renderArchitecture(host, context) {
     if (unknown) notes.push('No internal-link graph was recorded for this audit. Recorded URL and HTTP data are still available.');
     else if (data.coverage.limited) notes.push('Crawl coverage is incomplete. Orphan candidates and missing connections reflect only the pages that were checked.');
     else notes.push('Link relationships and orphan candidates reflect the pages checked in this audit.');
+    if (!distance) notes.push('This saved report shows the depth recorded during scheduling. Shortest link distance is unavailable.');
+    else if (data.scope?.mode === 'list') notes.push('A URL list has no single starting page for measuring click distance.');
+    else notes.push('Link distance is the shortest path observed from the starting URL. URLs can be discovered separately through a sitemap.');
     if (issue.value === 'broken') notes.push('Showing recorded broken destinations. Explore a URL’s links to see the referring pages.');
     if (issue.value === 'weak') notes.push('This filter shows indexable pages among the lowest recorded internal link scores for this crawl.');
     coverage.textContent = notes.join(' ');
@@ -270,9 +281,12 @@ export function renderArchitecture(host, context) {
     const score = Number.isFinite(node.linkScore) ? `${quantity(node.linkScore)}/100` : 'Unavailable';
     const facts = [
       ['HTTP status', status(node)], ['Indexability', indexabilityNames[node.indexability] ?? 'Unavailable'],
-      ['Depth', quantity(node.depth)], ['Evidence', measured],
+      ['Shortest observed link distance', quantity(node.linkDistance)],
+      ['Crawl scheduling depth', quantity(recordedCrawlDepth(node))],
+      ['Link reachability', crawlReachability[node.reachability] ?? (node.orphanCandidate ? crawlReachability['orphan-candidate'] : crawlReachability.unknown)],
+      ['Evidence', measured],
       ['Internal link score', el('span', { title: 'Relative internal link strength in this audit' }, score)],
-      ['Pages linking in', count(node.inlinkCount)], ['Internal destinations', count(node.internalOutlinkCount)],
+      ['Recorded URLs linking in', count(node.inlinkCount)], ['Internal destinations', count(node.internalOutlinkCount)],
     ];
     const linkCheck = Number.isInteger(node.brokenLinkStatus);
     if (linkCheck) facts.splice(1, 0, ['Recorded link check', `HTTP ${node.brokenLinkStatus}`]);
@@ -282,9 +296,12 @@ export function renderArchitecture(host, context) {
         : 'A recorded internal link points to this URL and its response was an error.'),
       node.brokenOutlinkCount > 0 && `This URL links to ${quantity(node.brokenOutlinkCount)} recorded destinations that returned errors.`,
       node.orphanCandidate && 'Orphan candidate. No incoming links were recorded from the checked pages.',
+      node.reachability === 'unreachable-linked' && 'The checked pages contain links to this URL, but no recorded internal-link path connects it to the starting URL.',
       node.inlinkCount === 1 && node.indexability === 'indexable' && node.url !== data.scope.entry
         && 'One checked page links here. If this URL is important, consider linking to it from another relevant page.',
-      node.depth > 3 && 'This URL was reached after four or more links. Review whether a more prominent page should link here.',
+      node.linkDistance > 3 && 'The shortest observed path takes four or more clicks. Review whether a more prominent page should link here.',
+      !observedDistances && recordedCrawlDepth(node) > 3
+        && 'This URL has a recorded crawl scheduling depth of four or more. Review the recorded incoming links to see how visitors may reach it.',
     ];
     inspector.replaceChildren(
       el('h3', { tabindex: '-1' }, 'URL and links'),
@@ -309,10 +326,10 @@ export function renderArchitecture(host, context) {
     next.disabled = offset + pageSize >= data.matches;
     resultRows.replaceChildren(
       ...(lens ? [button('Browse all matching URLs', refreshView)] : []),
-      table(['URL', 'Depth', 'HTTP status', 'Indexability', 'Pages linking in', 'Link score'], rows.map((node) => [
+      table(['URL', hierarchy.textContent, 'HTTP status', 'Indexability', 'URLs linking in', 'Link score'], rows.map((node) => [
         button(address(node), () => selectUrl(node.url, true), {
           class: 'architecture-result-url', 'aria-pressed': String(selected === node), dataset: { architectureUrl: node.url },
-        }), quantity(node.depth), status(node), indexabilityNames[node.indexability] ?? 'Unavailable',
+        }), quantity(observedDistances === false ? node.depth : node.linkDistance), status(node), indexabilityNames[node.indexability] ?? 'Unavailable',
         data.coverage.graphAvailable ? quantity(node.inlinkCount) : 'Unavailable', quantity(node.linkScore),
       ]), { label: 'Recorded URL evidence' }));
   }
@@ -321,7 +338,12 @@ export function renderArchitecture(host, context) {
     const params = new URLSearchParams({ view: 'architecture', limit: String(pageSize) });
     const query = search.value.trim();
     if (query) params.set('q', query);
-    for (const [key, control] of Object.entries(fields)) if (control.value) params.set(key, control.value);
+    for (const [key, control] of Object.entries(fields)) {
+      if (!control.value) continue;
+      if (key === 'depth' && observedDistances !== false) params.set('linkDistance', control.value);
+      else if (key === 'issue' && control.value === 'deep' && observedDistances !== false) params.set(key, 'deep-links');
+      else params.set(key, control.value);
+    }
     if (focusedUrl) params.set('focus', focusedUrl);
     if (offset) params.set('offset', offset);
     const href = `${endpoint}?${params}`;
@@ -336,6 +358,12 @@ export function renderArchitecture(host, context) {
     try {
       const nextData = await api(href, { signal: current.signal });
       if (current.signal.aborted || !root.isConnected) return;
+      const historicalDeepLink = observedDistances === null && issue.value === 'deep' && !Object.hasOwn(nextData, 'linkDistances');
+      observedDistances = Object.hasOwn(nextData, 'linkDistances');
+      if (historicalDeepLink) {
+        await load({ focusResults, focusGraph });
+        return;
+      }
       data = nextData;
       nodes = new Map(data.nodes.map((node) => [node.url, node]));
       selectedUrl = [selectedUrl, focusedUrl, data.scope.entry].find((url) => nodes.has(url)) ?? nodes.keys().next().value;

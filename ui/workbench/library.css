@@ -183,6 +183,18 @@
 .profile-toggles { display: flex; flex-wrap: wrap; gap: 0 16px; }
 .profile-toggles .run-toggle, .profile-category-list .run-toggle { margin: 0; }
 .profile-section p { margin: 0; }
+.profile-priorities { display: grid; margin: 0; padding: 0; list-style: none; }
+.profile-priorities li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, auto) auto;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.profile-priorities[hidden] { display: none; }
+.profile-section select { min-width: 0; text-overflow: ellipsis; }
 .profile-category-menu > summary { min-height: 36px; cursor: pointer; }
 .profile-category-menu[open] > summary { margin-block-end: 7px; }
 .schedule-profile-field { max-width: 34rem; margin-block-start: 12px; }

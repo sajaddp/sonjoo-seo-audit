@@ -1,0 +1,195 @@
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { mkdir } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chromium } from 'playwright';
+
+const { BASE_URL: base, ACTIONABLE_SCREENSHOTS: screenshots } = process.env;
+assert(base, 'Start an isolated Dashboard before running this test');
+const linkRule = 'links-broken-internal';
+const diagnosticRule = 'core-title-unique';
+let restored = false;
+let origin;
+const fixture = createServer((req, res) => {
+  const { pathname } = new URL(req.url, origin);
+  const pages = {
+    '/': '<a href="/reference">Reference</a><a href="/handbook">Handbook</a>',
+    '/reference': '<a href="/removed">Reference glossary</a>',
+    '/handbook': '<a href="/removed">Handbook glossary</a>',
+    '/removed': 'Glossary',
+  };
+  if (!Object.hasOwn(pages, pathname)) {
+    res.writeHead(404).end();
+    return;
+  }
+  const title = pathname === '/' ? 'A practical editorial guide for site owners' : 'Practical editorial reference resources';
+  res.writeHead(pathname === '/removed' && !restored ? 410 : 200, { 'Content-Type': 'text/html' });
+  res.end(`<!doctype html><html lang="en"><title>${title}</title><link rel="canonical" href="${origin + pathname}">
+    <main><h1>${title}</h1><p>Editorial teams can make a website easier to use by repairing its navigation links.</p>${pages[pathname]}</main></html>`);
+});
+fixture.listen(0, '127.0.0.1');
+await once(fixture, 'listening');
+origin = `http://127.0.0.1:${fixture.address().port}`;
+
+let browser;
+try {
+  browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH, args: ['--no-sandbox'] });
+  const context = await browser.newContext({ viewport: { width: 1360, height: 980 }, colorScheme: 'light', reducedMotion: 'reduce' });
+  await context.addInitScript({ path: fileURLToPath(new URL('../../assets/browser/axe.min.js', import.meta.url)) });
+  const page = await context.newPage();
+  page.setDefaultTimeout(15000);
+  const errors = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  const main = page.locator('main');
+
+  async function capture(name, focus) {
+    if (!screenshots) return;
+    await mkdir(screenshots, { recursive: true });
+    await focus?.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: join(screenshots, `actionable-${name}.png`), animations: 'disabled' });
+  }
+
+  async function checkAccessibility(selector) {
+    const violations = await page.evaluate(async (scope) => (await axe.run(scope, {
+      runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'] },
+    })).violations.map(({ id, nodes }) => ({ id, targets: nodes.map((node) => node.target) })), selector);
+    assert.deepEqual(violations, [], selector);
+  }
+
+  async function json(path) {
+    const response = await page.request.get(base + path);
+    assert(response.ok(), `${path}: ${response.status()} ${await response.text()}`);
+    return response.json();
+  }
+
+  const disclosure = (scope, label) => scope.locator('summary').filter({ hasText: new RegExp(`^${label}$`) });
+
+  async function preference(scope, id, value, temporary = false) {
+    await disclosure(scope, temporary ? 'Repair priorities for this audit' : 'Repair priorities').press('Enter');
+    const rule = scope.getByRole('combobox', { name: 'Rule to prioritize', exact: true });
+    await rule.locator(`option[value="${id}"]`).waitFor({ state: 'attached' });
+    await rule.selectOption(id);
+    await scope.getByRole('combobox', { name: 'Repair priority', exact: true }).selectOption(value);
+    await scope.getByRole('button', { name: 'Set priority', exact: true }).press('Enter');
+  }
+
+  const profilesUrl = '/sites?' + new URLSearchParams({ profileSite: origin }) + '#crawl-profiles';
+  await page.goto(base + profilesUrl);
+  const profileName = 'Editorial repairs';
+  const profilePanel = main.getByRole('region', { name: 'Crawl profiles', exact: true });
+  await profilePanel.getByRole('button', { name: 'New crawl profile', exact: true }).press('Enter');
+  const form = profilePanel.locator('.profile-editor');
+  await form.getByLabel('Profile name').fill(profileName);
+  await disclosure(form, 'Fetch and network settings').press('Enter');
+  await form.getByRole('spinbutton', { name: 'Crawl depth limit', exact: true }).fill('2');
+  await disclosure(form, 'Rule selection').press('Enter');
+  await form.getByLabel('Include rule patterns').fill([linkRule, diagnosticRule].join('\n'));
+  await preference(form, diagnosticRule, 'high');
+  await checkAccessibility('#crawl-profiles');
+  await capture('profile-priorities', disclosure(form, 'Repair priorities'));
+  await form.getByRole('button', { name: 'Save profile', exact: true }).press('Enter');
+  await profilePanel.getByRole('button', { name: `Edit ${profileName}`, exact: true }).waitFor();
+  const [profile] = await json('/api/profiles?' + new URLSearchParams({ url: origin }));
+  assert.equal(profile.options.maxDepth, 2);
+  assert.deepEqual(profile.config.rules.override, { [diagnosticRule]: { priority: 'high' } });
+
+  const runUrl = '/run?' + new URLSearchParams({ url: origin, profileId: profile.id });
+  const setup = main.locator('#audit-setup');
+  const report = main.locator('#report');
+  const fixQueue = main.locator('#fix-queue');
+  async function prepareAudit() {
+    await page.goto(base + runUrl);
+    const selector = setup.getByRole('combobox', { name: 'Crawl profile', exact: true });
+    await selector.locator(`option[value="${profile.id}"]`).waitFor({ state: 'attached' });
+    assert.equal(await selector.inputValue(), String(profile.id));
+    assert.equal(await setup.getByRole('spinbutton', { name: 'Crawl depth limit', exact: true }).inputValue(), '2');
+  }
+
+  async function audit() {
+    await setup.getByRole('button', { name: 'Run audit', exact: true }).press('Enter');
+    await page.waitForURL(/\/audits\/[^/#]+$/, { timeout: 50000 });
+    const path = new URL(page.url()).pathname;
+    await main.getByRole('heading', { name: 'Audit report', exact: true }).waitFor();
+    return { path, result: (await json('/api' + path)).result };
+  }
+
+  await prepareAudit();
+  await checkAccessibility('#audit-setup');
+  await capture('audit-setup');
+  await capture('audit-depth-settings', setup.getByRole('spinbutton', { name: 'Crawl depth limit', exact: true }));
+  const baseline = await audit();
+  const queue = baseline.result.reportSummary.repairQueue;
+  const diagnostic = queue.find(({ ruleId }) => ruleId === diagnosticRule);
+  const brokenLink = queue.find(({ ruleId }) => ruleId === linkRule);
+  assert.equal(diagnostic.scoringRole, 'diagnostic');
+  assert.equal(diagnostic.estimatedPoints, null);
+  assert.equal(diagnostic.priority, 'high');
+  assert.equal(brokenLink.affectedUrls, 2);
+  assert.deepEqual(brokenLink.sharedCause, { kind: 'broken-link-target', url: origin + '/removed', statusCode: 410 });
+  assert(baseline.result.coverage.pages.includes(origin + '/reference'));
+  assert(baseline.result.coverage.pages.includes(origin + '/handbook'));
+  await capture('audit-summary', report.getByRole('heading', { name: 'Start with these fixes', exact: true }));
+  await report.getByRole('link', { name: 'Open fix queue', exact: true }).press('Enter');
+  await fixQueue.locator(`a[href="#fix-${diagnosticRule}"]`).press('Enter');
+  await fixQueue.getByRole('heading', { name: 'Give pages distinct titles', exact: true }).waitFor();
+  await fixQueue.getByText('Diagnostic only', { exact: true }).waitFor();
+  assert.equal(await fixQueue.getByText('Estimated score impact', { exact: true }).count(), 0);
+  await fixQueue.locator(`a[href="#fix-${linkRule}"]`).press('Enter');
+  await fixQueue.getByRole('heading', { name: 'Fix links to a broken page', exact: true }).waitFor();
+  await fixQueue.getByRole('heading', { name: 'Verified shared destination', exact: true }).waitFor();
+  for (const name of ['Why it matters', 'Suggested fix', 'How to verify']) {
+    await fixQueue.getByRole('heading', { name, exact: true }).waitFor();
+  }
+  await checkAccessibility('#fix-queue');
+  await capture('repairs');
+  await fixQueue.getByRole('button', { name: 'Copy developer brief', exact: true }).press('Enter');
+  const brief = fixQueue.getByLabel('Developer brief', { exact: true });
+  await brief.waitFor();
+  const instructions = await brief.textContent();
+  assert.match(instructions, /Why it matters/);
+  assert.match(instructions, /Verified shared destination/);
+  assert.match(instructions, /How to verify/);
+  assert(instructions.includes(origin + '/reference'));
+  assert(instructions.includes(origin + '/handbook'));
+  await capture('developer-brief', brief);
+  await disclosure(fixQueue, 'Validate fix').press('Enter');
+  const start = fixQueue.getByRole('button', { name: 'Start validation', exact: true });
+  await start.waitFor();
+  await capture('validation-scope', start);
+  await page.setViewportSize({ width: 360, height: 800 });
+  await capture('repairs-mobile', fixQueue.getByRole('heading', { name: 'Why it matters', exact: true }));
+  assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+  const navigation = report.getByRole('navigation', { name: 'Report sections', exact: true });
+  assert(await navigation.evaluate((nav) => [nav, ...nav.children].every((item) => item.scrollWidth <= item.clientWidth + 1)),
+    'Report navigation fits within the 360 px viewport');
+  await checkAccessibility('#fix-queue');
+  await page.setViewportSize({ width: 320, height: 800 });
+  assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+  assert(await navigation.evaluate((nav) => [nav, ...nav.children].every((item) => item.scrollWidth <= item.clientWidth + 1)),
+    'Report navigation fits within the 320 px viewport');
+
+  await page.setViewportSize({ width: 1360, height: 980 });
+  restored = true;
+  await start.press('Enter');
+  await page.waitForURL((url) => url.pathname !== baseline.path && url.hash === '#fix-validation', { timeout: 50000 });
+  await main.locator('#fix-validation').getByText('Resolved', { exact: true }).first().waitFor();
+
+  restored = false;
+  await prepareAudit();
+  await preference(setup, linkRule, 'ignore', true);
+  const hidden = await audit();
+  assert.equal(hidden.result.overallScore, baseline.result.overallScore);
+  assert.deepEqual([...hidden.result.coverage.pages].sort(), [...baseline.result.coverage.pages].sort());
+  assert(!hidden.result.reportSummary.repairQueue.some(({ ruleId }) => ruleId === linkRule));
+  assert(hidden.result.categoryResults.flatMap(({ results }) => results)
+    .some(({ ruleId, status, failedPages }) => ruleId === linkRule && status === 'fail' && failedPages === 2));
+  assert.deepEqual((await json('/api/profiles?' + new URLSearchParams({ url: origin })))[0].config.rules.override,
+    profile.config.rules.override, 'One-off preferences do not rewrite the saved profile');
+  assert.deepEqual(errors, [], 'No uncaught errors across the repair workflow');
+  console.log('Repair queue: profile priorities, diagnostic scope, shared evidence, developer brief, validation, mobile and axe');
+} finally {
+  await browser?.close();
+  fixture.close();
+}

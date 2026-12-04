@@ -116,6 +116,18 @@ export function safeAddress(value) {
   return null;
 }
 
+export const crawlReachability = {
+  reachable: 'Observed path from the starting URL',
+  'unreachable-linked': 'Linked, but no observed path from the starting URL',
+  'orphan-candidate': 'Orphan candidate',
+  excluded: 'Excluded from crawl or indexing',
+  unknown: 'Unknown from this audit',
+};
+
+export function recordedCrawlDepth(row) {
+  return Object.hasOwn(row, 'crawlDepth') ? row.crawlDepth : row.depth;
+}
+
 export function domainTrendPath(domain, limit) {
   // The trend endpoint accepts literal IPv6 hostnames in the path.
   const key = /^\[[a-f\d:.]+\]$/i.test(domain) ? domain : encodeURIComponent(domain);
