@@ -136,6 +136,7 @@ def check_evidence_responses(base, token, target):
     retained = api(path + "/result")
     assert set(retained) == envelope and retained["audit"]["scoringVersion"] == CURRENT_SCORING_MODEL
     assert retained["result"]["run"]["scoringVersion"] == CURRENT_SCORING_MODEL
+    assert retained["result"]["run"]["scoringPolicyRevision"] == "11.1"
     assert retained["result"]["run"]["scoringRulesSelected"] is False
     assert retained["result"]["coverage"]["detail"] == "aggregated"
     assert api(path + pages) == example
@@ -151,6 +152,7 @@ def check_evidence_responses(base, token, target):
     saved = api(path)
     assert set(saved) == envelope and saved["audit"]["scoringVersion"] == CURRENT_SCORING_MODEL
     assert saved["audit"]["run"]["scoringVersion"] == saved["result"]["scoringVersion"] == CURRENT_SCORING_MODEL
+    assert saved["audit"]["run"]["scoringPolicyRevision"] == saved["result"]["scoringPolicyRevision"] == "11.1"
     assert saved["audit"]["run"]["scoringRulesSelected"] is False
     assert saved["result"]["scoringRulesSelected"] is False
     assert "run" not in saved["result"] and saved["result"]["coverage"]["detail"] == "aggregated"
@@ -166,6 +168,7 @@ def check_evidence_responses(base, token, target):
     assert saved_export["result"]["coverage"]["detail"] == "per-page"
     comparison = api(path + f"/compare?against={before}")
     assert comparison["current"]["scoringVersion"] == comparison["previous"]["scoringVersion"] == CURRENT_SCORING_MODEL
+    assert comparison["current"]["scoringPolicyRevision"] == comparison["previous"]["scoringPolicyRevision"] == "11.1"
     assert comparison["scoreDelta"] is None and comparison["scoringModelChanged"] is False
     assert comparison["categoryDeltas"][0]["currentState"] == "evidence-only"
     assert comparison["categoryDeltas"][0]["delta"] is None

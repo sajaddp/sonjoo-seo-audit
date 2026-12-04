@@ -353,10 +353,10 @@
         }
       },
       "review": {
-        "content_digest": "5069216ce49e778286a98d8d4731f25002f05a1a032adb5568271677ce865586",
-        "reviewer": "Independent final acceptance auditor",
-        "date": "2026-12-03",
-        "note": "Checked web.dev’s 1800/3000 ms guidance and exact boundary evidence. Browser test requires an observed metric without coupling it to exact elapsed time. The invalid sample retains its diagnostic role and original evidence with no scoring rule selected.",
+        "content_digest": "87393569cc38553c2561dccbb7008d88e681de75725a1222b2054498d2520baa",
+        "reviewer": "Independent model 11.1 acceptance reviewer",
+        "date": "2026-12-05",
+        "note": "Checked the 1800/3000 ms FCP guidance and existing boundary cases. Browser validation requires an observed metric without expecting an exact duration. The unchanged negative sample retains its status, reason, raw value, zero weight, and unavailable score. FCP is now eligible for scoring, so the invalid evidence is unmeasured with a scoring rule selected.",
         "case_ids": [
           "cwv-fcp.boundary-1799",
           "cwv-fcp.boundary-1800",
@@ -7701,13 +7701,13 @@
           "/details/metric": "FCP",
           "/details/value": -1,
           "/weight": 0,
-          "/scoringRole": "diagnostic"
+          "/scoringRole": "unmeasured"
         },
         "report": {
           "/categoryResults/0/notMeasuredCount": 1,
           "/categoryResults/0/passCount": 0,
           "/overallScore": null,
-          "/run/scoringRulesSelected": false
+          "/run/scoringRulesSelected": true
         }
       }
     },

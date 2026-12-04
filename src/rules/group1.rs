@@ -552,7 +552,7 @@ fn core(c: &Context, o: &mut Vec<Value>) {
             }
         })
         .collect();
-    o.push(if outside.is_empty(){pass("core-canonical-outside-head","No canonical element outside the <head>",json!({"outsideHead":0}))}else{fail("core-canonical-outside-head",format!("{} canonical element(s) found outside the <head>: {}",outside.len(),outside.join(", ")),json!({"outsideHead":outside.len(),"hrefs":outside,"impact":"Canonical elements outside the <head> are ignored by search engines","recommendation":"Move the <link rel=\"canonical\"> element into the <head>"}))});
+    o.push(if outside.is_empty(){pass("core-canonical-outside-head","No canonical element outside the <head>",json!({"outsideHead":0,"declaredCanonical":n != 0}))}else{fail("core-canonical-outside-head",format!("{} canonical element(s) found outside the <head>: {}",outside.len(),outside.join(", ")),json!({"outsideHead":outside.len(),"hrefs":outside,"impact":"Canonical elements outside the <head> are ignored by search engines","recommendation":"Move the <link rel=\"canonical\"> element into the <head>"}))});
     let invalid = unique(
         c.select("link[rel=canonical]")
             .iter()

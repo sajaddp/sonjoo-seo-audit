@@ -164,15 +164,15 @@ If your shell cannot find `sonjoo`, add Cargo's bin directory to `PATH`: normall
 
 ## Sample reports
 
-Inspect actual output before installing. These reports use a reproducible four-page local fixture and scoring model 11. The selected Core and Links checks produce a provisional score. Look for `links-broken-internal` to inspect the broken destination, source page, and suggested repair.
+Inspect actual output before installing. These reports use a reproducible four-page local fixture and identify their recorded scoring policy. The selected Core and Links checks produce a provisional score. Look for `links-broken-internal` to inspect the broken destination, source page, and suggested repair.
 
 [HTML](docs/examples/crawl-report.html) (download and open locally) · [JSON](docs/examples/crawl-report.json) · [Markdown](docs/examples/crawl-report.md) · [AI-readable text](docs/examples/crawl-report.txt) · [Reproduce the crawl](docs/examples/README.md)
 
 ## Understand the evidence and the score
 
-Scoring model 11 measures technical website audit health. It combines observed SEO, delivery, security, accessibility, and other applicable checks using explicit weights for rules and categories. Every rule has a defined role. Diagnostics and advisory findings can still matter for repairs. E-E-A-T and GEO remain evidence-only.
+Scoring model 11 measures technical website audit health. It combines observed SEO, delivery, security, accessibility, and other applicable checks using explicit weights for rules and categories. Policy revision 11.1 defines a role for every rule. Verified authorship, crawler-facing representation and technical privacy signals can contribute in their applicable scopes. Diagnostic and advisory findings remain available for repairs.
 
-Read the score together with its measurement scope and the **Fix queue**. A provisional score describes the measured subset and cannot satisfy a numeric CI gate. Missing evidence earns no points. Historical reports keep their recorded scores and scoring-model identities.
+Read the score together with its measurement scope and the **Fix queue**. A provisional score describes the measured subset and cannot satisfy a numeric CI gate. Missing evidence earns no points. Historical reports keep their recorded scores and scoring identities. Numerical comparisons require the same model, policy revision and comparable measured scope.
 
 The score expresses Sonjoo’s audit priorities. Search rankings, field performance, security certification, and legal compliance each require separate evidence.
 

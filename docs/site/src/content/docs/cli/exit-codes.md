@@ -16,7 +16,7 @@ Check the exit code and the report together. An audit can finish, write a valid 
 
 For `sonjoo audit`, exit 1 means a configured score, coverage, required-rule, or custom-search gate failed. Read the report before deciding what to fix. Check `gate.reason`, `gate.failedCiRules`, `gate.unevaluated`, and the optional `gate.coverage` and `gate.failedCustomSearches` fields.
 
-When a run selects scoring rules, a positive score threshold requires a measured score. An unavailable or provisional score causes exit 1 and leaves `gate.score` null. An evidence-only selection skips the score gate. Other configured gates still apply. [Configure the score gate](../../guides/ci-gates/#gate-on-a-minimum-score-or-page-coverage)
+A positive score threshold requires a measured score. An unavailable or provisional score causes exit 1 and leaves `gate.score` null. Use a zero threshold for evidence-only runs. Other configured gates still apply. [Configure the score gate](../../guides/ci-gates/#gate-on-a-minimum-score-or-page-coverage)
 
 When running in a shell pipeline, capture the status of Sonjoo itself. To keep an export on failure, pass `--format json --output audit.json` and persist that file in your CI job. [Reproduce both gate outcomes](../../guides/ci-gates/#require-a-specific-rule)
 

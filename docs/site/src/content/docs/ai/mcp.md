@@ -108,7 +108,7 @@ For a compact structured result, request `"view": "summary-v3"` on `audit_url`, 
 {"runId": "<runId>", "view": "summary-v3"}
 ```
 
-Existing clients can continue requesting `"view": "summary"` or `"view": "summary-v2"` for schema versions 1 and 2. Version 2 includes `scoringVersion`, which can be `null` for a historical audit. Check `scoringVersion` and measurement scope before comparing scores. `eeat` and `geo` provide advisory evidence. A run that collects only this evidence returns a `null` score. Use `get_findings` or `get_rule_pages` to inspect recorded statuses and evidence by rule. [Interpret E-E-A-T and GEO evidence](../../features/ai-search-extraction/)
+Existing clients can continue requesting `"view": "summary"` or `"view": "summary-v2"` for schema versions 1 and 2. Version 2 includes `scoringVersion`, which can be `null` for a historical audit. Request `summary-v3` for `scoringPolicyRevision` and score reliability. Check the version, policy and measurement scope before comparing scores. Eligible, measured `eeat` and `geo` signals can contribute under policy revision 11.1. A run that collects only advisory evidence returns a `null` score. Use `get_findings` or `get_rule_pages` to inspect recorded statuses and evidence by rule. [Interpret E-E-A-T and GEO evidence](../../features/ai-search-extraction/)
 
 ### Read the rule and its evidence
 

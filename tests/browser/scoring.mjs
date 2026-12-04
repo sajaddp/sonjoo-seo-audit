@@ -19,6 +19,7 @@ const seed = fileURLToPath(new URL('./seed-scoring-history.py', import.meta.url)
 const legacyId = execFileSync(python, [seed, database, legacyTarget.href], { encoding: 'utf8' }).trim();
 const legacy = '/audits/' + legacyId;
 const labels = ['E-E-A-T Evidence', 'AI Search Evidence (GEO)'];
+const evidenceRules = ['eeat-ymyl-detection', 'eeat-trust-signals', 'geo-semantic-html', 'geo-pay-per-crawl'];
 const browser = await chromium.launch({ executablePath: chromiumPath, args: ['--no-sandbox'] });
 
 try {
@@ -76,8 +77,8 @@ try {
   await exact(focus, '55/100 (legacy)').waitFor();
   assert.equal((await json('/api' + legacy)).result.overallScore, 71);
 
-  const retained = await audit(labels);
-  await exact(main, 'Scoring model v11').waitFor();
+  const retained = await audit(labels, evidenceRules.join('\n'));
+  await exact(main, 'Scoring model v11 · Policy 11.1').waitFor();
   await exact(main, 'No score').waitFor();
   assert.equal(await main.getByRole('meter', { name: 'Audit score' }).count(), 0);
   for (const label of labels) await exact(focus, label).waitFor();
@@ -89,10 +90,10 @@ try {
   await main.getByRole('link', { name: 'Evidence only. Review E-E-A-T Evidence findings' }).click();
   await page.waitForURL(/#finding-eeat-/);
   const evidence = main.locator('.report-issue-details');
-  for (const id of ['eeat-ymyl-detection', 'eeat-trust-signals', 'geo-semantic-html', 'geo-pay-per-crawl', 'geo-llms-txt']) {
+  for (const id of evidenceRules) {
     await page.goto(`${base}${retained}#finding-${id}`);
     await main.locator(`#finding-${id}`).waitFor();
-    const inapplicable = ['eeat-trust-signals', 'geo-pay-per-crawl', 'geo-llms-txt'].includes(id);
+    const inapplicable = ['eeat-trust-signals', 'geo-pay-per-crawl'].includes(id);
     await exact(evidence, inapplicable ? 'Does not apply to the page' : 'Advisory').first().waitFor();
     assert.equal(await evidence.getByRole('heading', { name: 'Suggested fix' }).count(), 0);
     assert.doesNotMatch(await evidence.innerText(), /AI systems struggle|estimated points/i);
@@ -108,6 +109,7 @@ try {
   const result = exported.result ?? exported;
   assert.equal(result.overallScore, null);
   assert.equal(result.run.scoringVersion, 11);
+  assert.equal(result.run.scoringPolicyRevision, '11.1');
   assert.equal(result.ruleCoverage.measuredResults, 0);
   assert.equal(result.reportSummary.fixQueue.length, 0);
   assert.deepEqual(result.categoryResults.map(({ categoryId }) => categoryId).sort(), ['eeat', 'geo']);
@@ -177,7 +179,7 @@ try {
 
   await page.setViewportSize({ width: 1360, height: 900 });
   const core = 'Page basics';
-  const mixed = await audit([core, ...labels]);
+  const mixed = await audit([core, ...labels], ['core-*', ...evidenceRules].join('\n'));
   const mixedResult = (await json('/api' + mixed + '/result')).result;
   assert(Number.isFinite(mixedResult.overallScore));
   await main.getByRole('button', { name: 'Save report', exact: true }).click();
@@ -191,13 +193,16 @@ try {
   assert.equal(acrossModels.scoreDelta, null);
   assert(acrossModels.categoryDeltas.every(({ delta }) => delta === null));
 
-  const scored = await audit([core]);
+  const scored = await audit([core], 'core-*');
   const scoredResult = (await json('/api' + scored + '/result')).result;
   assert(Number.isFinite(scoredResult.overallScore));
   assert.equal(mixedResult.overallScore, scoredResult.overallScore);
   assert.deepEqual(mixedResult.reportSummary.fixQueue, scoredResult.reportSummary.fixQueue);
   assert.equal(scoredResult.scoreReliability.state, 'incomplete', 'A selective score is provisional');
-  assert.equal(await main.getByRole('meter', { name: 'Provisional audit score' }).count(), 1);
+  assert.equal(scoredResult.scoreHeadlineAvailable, false);
+  await exact(main, 'Insufficient evidence').waitFor();
+  await exact(main, 'Provisional measured subset').waitFor();
+  assert.equal(await main.getByRole('meter', { name: 'Provisional audit score' }).count(), 0);
   assert.equal(await main.getByRole('meter', { name: 'Audit score', exact: true }).count(), 0);
 
   const narrowAudit = await audit(labels, 'geo-semantic-html\ngeo-pay-per-crawl');

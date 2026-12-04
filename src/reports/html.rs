@@ -1,8 +1,8 @@
 //! Standalone HTML renders the same ordered evidence for archive and in-memory sources.
 use super::{
     array, category_name, category_score_label, coverage, display, displayed_score, fix,
-    is_evidence_only_category, n, role_label, rule_metadata, s, score_heading, scoring_version,
-    severity, summary, xml,
+    is_evidence_only_category, n, role_label, rule_metadata, s, score_heading,
+    scoring_policy_revision, scoring_version, severity, summary, xml,
 };
 use anyhow::Result;
 use serde_json::Value;
@@ -223,6 +223,9 @@ footer{{border-block-start:1px solid var(--color-line);padding-block:1rem;color:
     )?;
     if let Some(version) = scoring_version(result) {
         write!(out, "<p>Scoring model {version}</p>")?;
+    }
+    if let Some(revision) = scoring_policy_revision(result) {
+        write!(out, "<p>Scoring policy revision {}</p>", xml(revision))?;
     }
     if let Some(text) = coverage(result) {
         write!(out, "<p class=\"coverage\">{}</p>", xml(&text))?;

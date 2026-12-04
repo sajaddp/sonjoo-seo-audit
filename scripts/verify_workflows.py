@@ -49,7 +49,9 @@ def verify_rule_reporting(cli, workdir, target, catalog_size):
     assert set(findings(healthy)) == {title}
     assert healthy['overallScore'] == 100
     assert healthy['run']['scoringVersion'] == 11
+    assert healthy['run']['scoringPolicyRevision'] == '11.1'
     assert healthy['scoreReliability']['state'] == 'incomplete'
+    assert healthy['scoreHeadlineAvailable'] is False
     assert findings(healthy)[title]['status'] == 'pass'
 
     blocked = run(defect, [title, browser_only])
@@ -74,14 +76,15 @@ def verify_rule_reporting(cli, workdir, target, catalog_size):
     assert rows[unique]['scoringRole'] == rows[browser_only]['scoringRole'] == 'not-applicable'
     assert rows[advisory]['status'] == 'not-measured' and rows[advisory]['advisory'] is True
     assert rows[advisory]['reason'] == 'not-applicable' and rows[advisory]['weight'] == 0
+    assert rows[advisory]['scoringRole'] == 'not-applicable'
     assert rows[advisory]['details']['direct']['state'] == 'html-fallback'
     assert restored['overallScore'] == healthy['overallScore']
     assert restored['reportSummary']['fixQueue'] == []
     assert restored['ruleCoverage'] == {
         'catalogSize': catalog_size, 'selectedRules': 4, 'measuredResults': 1,
-        'advisoryResults': 0, 'notMeasuredResults': 1, 'inferred': False,
-        'unmeasuredReasons': {'not-applicable': 1},
-        'diagnosticResults': 0, 'notApplicableResults': 2, 'unknownApplicabilityResults': 0,
+        'advisoryResults': 0, 'notMeasuredResults': 0, 'inferred': False,
+        'unmeasuredReasons': {},
+        'diagnosticResults': 0, 'notApplicableResults': 3, 'unknownApplicabilityResults': 0,
     }, restored['ruleCoverage']
 
     html = run(defect, [title, browser_only], fmt='html')
@@ -99,6 +102,7 @@ def verify_rule_reporting(cli, workdir, target, catalog_size):
         'analyze', '--latest', '--json', '--config', str(config), '--no-save', '--fail-under', '0',
     ]).stdout)
     assert 'run' not in replayed, 'Keep the stored analysis JSON shape'
+    assert replayed['scoringPolicyRevision'] == live['run']['scoringPolicyRevision']
     assert replayed['overallScore'] == live['overallScore'] == 0
     assert replayed['ruleCoverage'] == live['ruleCoverage']
     assert findings(replayed) == findings(live)

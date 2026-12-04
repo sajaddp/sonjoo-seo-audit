@@ -1,4 +1,4 @@
-import { api, el, formatDate, icon, reportHref, safeAddress, scoringModelLabel, siteArchitectureHref, table, urlDetailHref, urlDetailRoute } from './core.js';
+import { api, el, formatDate, icon, reportHref, safeAddress, scoreHeadlineWithheld, scoringModelLabel, siteArchitectureHref, table, urlDetailHref, urlDetailRoute } from './core.js';
 import { createInventoryTable } from './inventory.js';
 
 const indexabilityNames = {
@@ -622,13 +622,14 @@ function byIdIn(host, id) {
 
 function reportOption(report) {
   const date = formatDate(report.startedAt);
-  const score = Number.isFinite(report.overallScore)
+  const score = scoreHeadlineWithheld(report) ? 'Insufficient evidence' : Number.isFinite(report.overallScore)
     ? `${quantity(report.overallScore)}/100${report.scoreState === 'incomplete' ? ' (provisional)' : ''}` : 'No score';
   return [
     report.startUrl ?? report.domain,
     date !== '—' ? date : '',
     score,
-    scoringModelLabel(report.scoringVersion ?? report.run?.scoringVersion),
+    scoringModelLabel(report.scoringVersion ?? report.run?.scoringVersion,
+      report.scoringPolicyRevision ?? report.run?.scoringPolicyRevision),
   ].filter(Boolean).join(' · ');
 }
 
@@ -707,8 +708,10 @@ function auditSummary(previous, current, delta, coverage, scoringModelChanged) {
     el('a', { class: 'investigation-address', href: reportHref(report.auditId) }, report.startUrl ?? report.domain),
     el('span', { class: 'investigation-audit-metadata' }, formatDate(report.startedAt),
       report.pagesAudited != null ? ` · ${quantity(report.pagesAudited)} checked` : '',
-      measured ? ` · ${quantity(report.overallScore)}/100${report.scoreState === 'incomplete' ? ' (provisional)' : ''}` : ' · No score',
-      ' · ' + scoringModelLabel(report.scoringVersion ?? report.run?.scoringVersion)),
+      scoreHeadlineWithheld(report) ? ' · Insufficient evidence' : measured
+        ? ` · ${quantity(report.overallScore)}/100${report.scoreState === 'incomplete' ? ' (provisional)' : ''}` : ' · No score',
+      ' · ' + scoringModelLabel(report.scoringVersion ?? report.run?.scoringVersion,
+        report.scoringPolicyRevision ?? report.run?.scoringPolicyRevision)),
   ];
   const bothMeasured = coverage.previousScoreMeasured && coverage.currentScoreMeasured;
   return definitionList([
@@ -749,8 +752,9 @@ function auditComparison(data) {
   const settings = items(data.measurementDifferences);
   const coverage = data.comparisonCoverage;
   const categoryScore = (score, state) => {
-    if (Number.isFinite(score)) return quantity(score);
+    if (Number.isFinite(score)) return state === 'incomplete' ? `${quantity(score)} (provisional)` : quantity(score);
     if (state === 'evidence-only') return 'Evidence only';
+    if (state === 'not-applicable') return 'Not applicable';
     return state === 'not-selected' ? 'Not selected' : 'Not measured';
   };
   const categoryRows = items(data.categoryDeltas).map((row) => [
@@ -764,7 +768,8 @@ function auditComparison(data) {
   };
   const comparable = coverage.comparable;
   let notice = '';
-  if (data.scoringModelChanged) notice = 'Scoring models differ. Each audit shows its recorded results.';
+  if (data.scoringPolicyChanged) notice = 'Scoring policies differ. Each audit shows its recorded results.';
+  else if (data.scoringModelChanged) notice = 'Scoring models differ. Each audit shows its recorded results.';
   else if (coverage.scopeDiffers) notice = 'Audit scope differs. Use matching scope and settings to verify changes.';
   else if (!coverage.settingsRecorded) notice = 'At least one audit has no recorded settings. Rerun both with matching settings to compare scores.';
   else if (settings.some(({ material }) => material)) notice = 'Measurement settings differ. Use matching settings to verify changes.';

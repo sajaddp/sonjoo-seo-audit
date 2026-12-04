@@ -490,7 +490,12 @@ impl<'de> Visitor<'de> for Seed<'_, '_, '_> {
                 Part::Report if self.scan.projection == Projection::Comparison => {
                     matches!(
                         key.as_str(),
-                        "run" | "coverage" | "scoreReliability" | "scoringCategoryWeights"
+                        "run"
+                            | "coverage"
+                            | "scoreReliability"
+                            | "scoringCategoryWeights"
+                            | "scoringVersion"
+                            | "scoringPolicyRevision"
                     )
                 }
                 _ => true,

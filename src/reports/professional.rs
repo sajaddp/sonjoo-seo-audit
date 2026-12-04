@@ -107,6 +107,8 @@ impl ExportReport {
                 "overallScore",
                 "overallScoreExact",
                 "scoringVersion",
+                "scoringPolicyRevision",
+                "scoreHeadlineAvailable",
                 "scoringRulesSelected",
                 "crawledPages",
                 "completionState",
@@ -208,6 +210,7 @@ impl ExportReport {
                 "timestamp",
                 "overallScore",
                 "overallScoreExact",
+                "scoreHeadlineAvailable",
                 "crawledPages",
                 "completionState",
                 "ruleCoverage",
@@ -217,6 +220,9 @@ impl ExportReport {
             ],
         );
         header["scoringVersion"] = json!(super::scoring_version(result));
+        if let Some(revision) = super::scoring_policy_revision(result) {
+            header["scoringPolicyRevision"] = json!(revision);
+        }
         if let Some(selected) = super::scoring_rules_selected(result) {
             header["scoringRulesSelected"] = json!(selected);
         }
@@ -292,6 +298,7 @@ const CATEGORY_FIELDS: &[&str] = &[
     "score",
     "scoreExact",
     "scoreState",
+    "scoreCoverage",
     "outcomes",
     "passCount",
     "failCount",

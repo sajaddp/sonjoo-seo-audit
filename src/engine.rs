@@ -25,6 +25,7 @@ pub(crate) fn readable_key(key: &str) -> String {
 }
 
 pub(crate) const SCORING_VERSION: u64 = 11;
+pub(crate) const SCORING_POLICY_REVISION: &str = "11.1";
 
 pub(crate) fn is_evidence_category(id: &str) -> bool {
     matches!(id, "eeat" | "geo")
@@ -50,7 +51,7 @@ pub(crate) struct RuleDefinition {
 
 impl RuleDefinition {
     pub(crate) fn contributes_to_score(&self) -> bool {
-        !self.advisory && self.weight > 0
+        self.scoring.is_some_and(|policy| policy.weight > 0)
     }
 }
 
@@ -111,8 +112,20 @@ pub(crate) fn rule_definitions() -> &'static [RuleDefinition] {
 }
 
 pub fn registry() -> Vec<Value> {
-    static REGISTRY_JSON: LazyLock<Vec<Value>> =
-        LazyLock::new(|| rule_definitions().iter().map(|rule| json!(rule)).collect());
+    static REGISTRY_JSON: LazyLock<Vec<Value>> = LazyLock::new(|| {
+        rule_definitions()
+            .iter()
+            .map(|rule| {
+                let mut row = json!(rule);
+                if rule.contributes_to_score() && rule.advisory {
+                    row.as_object_mut()
+                        .expect("rule definition")
+                        .remove("advisory");
+                }
+                row
+            })
+            .collect()
+    });
     REGISTRY_JSON.clone()
 }
 
@@ -250,7 +263,7 @@ impl AuditOptions {
         Ok(())
     }
     pub fn profile(&self) -> Value {
-        let mut profile = json!({"crawl":self.crawl,"maxPages":if self.crawl{self.max_pages}else{1},"concurrency":if self.crawl{self.concurrency}else{1},"timeout":self.timeout,"measureCwv":self.measure_cwv,"mobile":self.mobile,"simulateInteraction":self.simulate_interaction,"categories":self.categories,"scoringVersion":SCORING_VERSION,"enableRules":["*"],"disableRules":[]});
+        let mut profile = json!({"crawl":self.crawl,"maxPages":if self.crawl{self.max_pages}else{1},"concurrency":if self.crawl{self.concurrency}else{1},"timeout":self.timeout,"measureCwv":self.measure_cwv,"mobile":self.mobile,"simulateInteraction":self.simulate_interaction,"categories":self.categories,"scoringVersion":SCORING_VERSION,"scoringPolicyRevision":SCORING_POLICY_REVISION,"enableRules":["*"],"disableRules":[]});
         if self.staging {
             profile["staging"] = json!(true);
         }
@@ -663,9 +676,16 @@ mod tests {
             .filter(|row| row["category"].as_str().is_some_and(is_evidence_category))
             .collect::<Vec<_>>();
         assert_eq!(evidence_rules.len(), 29);
-        assert!(evidence_rules
-            .iter()
-            .all(|row| row["weight"] == 0 && row["advisory"] == true));
+        for id in ["eeat", "geo"] {
+            assert!(evidence_rules.iter().any(|row| {
+                row["category"] == id
+                    && row["weight"].as_u64().is_some_and(|weight| weight > 0)
+                    && row["advisory"] != true
+            }));
+            assert!(evidence_rules.iter().any(|row| {
+                row["category"] == id && row["weight"] == 0 && row["advisory"] == true
+            }));
+        }
         let categories = categories();
         let weights = categories
             .iter()
@@ -677,25 +697,25 @@ mod tests {
             weights,
             HashMap::from([
                 ("core", 14),
-                ("technical", 8),
-                ("perf", 9),
+                ("technical", 9),
+                ("perf", 12),
                 ("links", 9),
-                ("images", 5),
-                ("security", 8),
-                ("crawl", 12),
+                ("images", 2),
+                ("security", 3),
+                ("crawl", 14),
                 ("schema", 4),
-                ("a11y", 6),
-                ("content", 7),
-                ("social", 2),
-                ("url", 2),
-                ("mobile", 4),
-                ("i18n", 3),
+                ("a11y", 5),
+                ("content", 8),
+                ("social", 1),
+                ("url", 1),
+                ("mobile", 7),
+                ("i18n", 1),
                 ("legal", 1),
-                ("js", 3),
+                ("js", 4),
                 ("redirect", 2),
                 ("htmlval", 1),
-                ("eeat", 0),
-                ("geo", 0),
+                ("eeat", 1),
+                ("geo", 1),
             ])
         );
     }
@@ -716,7 +736,7 @@ mod tests {
     }
 
     #[test]
-    fn evidence_categories_preserve_findings_without_changing_scores() {
+    fn advisory_rules_preserve_findings_without_changing_scores() {
         let url = "https://example.com/";
         let html = format!(
             "<title>Field notes</title><main><h1>Field notes</h1><p>{}</p></main>",
@@ -734,8 +754,6 @@ mod tests {
                 config["external_links"]["enabled"] = json!(false);
                 config["rules"]["enable"] = json!([
                     "core-title-present",
-                    "eeat-affiliate-disclosure",
-                    "eeat-author-byline",
                     "eeat-trust-signals",
                     "eeat-ymyl-detection",
                     "geo-content-structure",

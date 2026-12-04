@@ -2,6 +2,7 @@
 use serde_json::Value;
 
 mod catalog;
+mod evidence;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum Observation {
@@ -53,38 +54,122 @@ enum Kind {
     MobileCanonical,
     JsonLdSyntax,
     AuthCookie,
-    Lab,
+    Lab(f64, f64),
     OptionalSocial,
     ContentDuplication,
     Viewport,
     JavascriptErrors,
     SessionUrl,
-    HtmlHead,
     Mime,
     HttpsHeader,
     FrameProtection,
     MixedContent,
     SecureForm,
     Language,
-    ControlNames,
+    AccessKeys,
+    AffiliateDisclosure,
+    AmpRelation,
+    AssetCache,
+    AssetPixels,
+    Autocomplete,
+    BaseUrl,
+    Binary,
+    BlockingScripts,
+    BrokenMarkup,
+    ButtonNames,
+    CanonicalAttributes,
+    CanonicalChain,
+    CanonicalDowngrade,
+    CanonicalPlacement,
+    CaptionEvidence,
+    Charset,
+    Compression,
+    ContentMime,
+    CookieChoice,
+    CookieLifetime,
+    Coop,
+    DateAgreement,
+    DatePair,
+    Doctype,
+    DuplicateDescription,
+    DuplicateId,
+    Editorial,
+    ExternalLinks,
+    FormNames,
+    Fragment,
+    GroupedAxe,
+    Heading,
+    HeadingOrder,
+    HttpRedirect,
+    ImageEncoding,
+    InlineSvg,
+    Isolation,
+    LandmarkRegions,
+    LanguagePair,
+    LinkHandler,
+    LinkHops,
+    LocalHost,
+    LocaleIncomingBlocked,
+    LocaleResolved,
+    LocaleSyntax,
+    MalformedLink,
+    MetadataMultiplicity,
+    Minor,
+    MissingRoute,
+    MobileCopy,
+    MobileOverflow,
+    MobileTitle,
+    OptionalShareCard,
+    Orphan,
+    OtherNames,
+    Pagination,
+    PaginationCanonical,
+    PasswordTransport,
+    PdfBudget,
+    Picture,
+    PublishedLinks,
+    ReferrerPolicy,
+    Refresh,
+    RenderedAxe,
+    RequestDelivery,
+    ResourceRedirect,
+    ScriptPolicy,
+    Search,
+    ShareAttribute,
+    ShareIdentity,
+    ShareImage,
+    SitemapDates,
+    SitemapDelivery,
+    SitemapDuplicates,
+    StaticTiming,
+    TableHeaders,
+    TemplateLiteral,
+    TlsExpiry,
+    UriIdentity,
+    VerifiedTls,
+    ViewportContent,
+    WhitespaceLink,
+    BinaryCount(&'static str),
+    Count(&'static str),
+    Flag(&'static str),
+    FlagPresent(&'static str),
+    SchemaField(&'static str),
+    StaticSize(&'static str),
 }
 
 pub(super) fn category_weight(id: &str) -> u64 {
     match id {
-        "core" => 14,
-        "technical" => 8,
-        "perf" | "links" => 9,
-        "images" => 5,
-        "security" => 8,
-        "crawl" => 12,
-        "schema" => 4,
-        "a11y" => 6,
-        "content" => 7,
-        "social" | "url" | "redirect" => 2,
-        "mobile" => 4,
-        "i18n" | "js" => 3,
-        "legal" | "htmlval" => 1,
-        _ => 0,
+        "core" | "crawl" => 14,
+        "perf" => 12,
+        "technical" | "links" => 9,
+        "content" => 8,
+        "mobile" => 7,
+        "a11y" => 5,
+        "schema" | "js" => 4,
+        "security" => 3,
+        "images" | "redirect" => 2,
+        "i18n" | "url" | "htmlval" | "social" | "legal" | "eeat" | "geo" => 1,
+        _ => panic!("Missing scoring weight for category {id}"),
     }
 }
 
@@ -95,8 +180,10 @@ pub(super) fn policy(rule_id: &str) -> Option<Policy> {
 pub(super) struct Scope {
     pub(super) search_representation: bool,
     pub(super) browser_requested: bool,
+    pub(super) mobile_requested: bool,
     pub(super) crawl_requested: bool,
     pub(super) rendered_title_selected: bool,
+    pub(super) rendered_heading_selected: bool,
     pub(super) rendered_description_selected: bool,
 }
 
@@ -127,6 +214,13 @@ impl Policy {
                     | MobileCanonical
                     | ContentDuplication
                     | JsonLdSyntax
+                    | Heading
+                    | Search
+                    | CanonicalDowngrade
+                    | CanonicalPlacement
+                    | CanonicalAttributes
+                    | CanonicalChain
+                    | PaginationCanonical
                     | LocaleUrl
                     | LocaleConflict
                     | LocaleReturn
@@ -135,13 +229,23 @@ impl Policy {
         {
             return NotApplicable;
         }
-        if row["advisory"] == true || reason == "not-applicable" {
+        if !scope.mobile_requested
+            && row["ruleId"].as_str().is_some_and(|id| {
+                id.starts_with("mobile-parity-") || id == "mobile-horizontal-scroll"
+            })
+        {
+            return NotApplicable;
+        }
+        if reason == "not-applicable" {
             return NotApplicable;
         }
         if (reason == "needs-crawl" && !scope.crawl_requested)
             || (reason == "needs-render" && !scope.browser_requested)
         {
             return NotApplicable;
+        }
+        if reason == "manual-review" {
+            return Diagnostic;
         }
         if reason == "unknown-applicability" {
             return UnknownApplicability;
@@ -215,13 +319,7 @@ impl Policy {
             }
             AuthCookie if count(details, "cookieCount").is_some() => Diagnostic,
             AuthCookie => Unmeasured,
-            Lab if details["value"]
-                .as_f64()
-                .is_some_and(|value| value.is_finite() && value >= 0.) =>
-            {
-                observed()
-            }
-            Lab => Unmeasured,
+            Lab(good, poor) => evidence::lab(details, good, poor),
             OptionalSocial if details["found"] == false => NotApplicable,
             OptionalSocial => observed(),
             ContentDuplication if reason == "not-compared" => NotApplicable,
@@ -246,9 +344,6 @@ impl Policy {
             JavascriptErrors if count(details, "pageErrorCount").is_some() => observed(),
             JavascriptErrors => Unmeasured,
             SessionUrl => session_url(details, status),
-            HtmlHead if count(details, "count") == Some(0) => NotApplicable,
-            HtmlHead if status == "pass" && !details["count"].is_number() => Diagnostic,
-            HtmlHead => observed(),
             HttpsHeader if details["protocol"] == "http:" => NotApplicable,
             HttpsHeader => observed(),
             FrameProtection
@@ -269,21 +364,15 @@ impl Policy {
                 NotApplicable
             }
             SecureForm => observed(),
-            ControlNames
-                if count(details, "checkedElements").or_else(|| count(details, "totalInputs"))
-                    == Some(0) =>
-            {
-                NotApplicable
-            }
-            ControlNames => observed(),
+            kind => evidence::assess(kind, row, scope),
         }
     }
 }
 
 fn measured_status(status: &str) -> Observation {
     match status {
-        "pass" => Measured(2),
-        "warn" => Measured(1),
+        "pass" => Measured(10_000),
+        "warn" => Measured(5_000),
         "fail" => Measured(0),
         _ => Unmeasured,
     }
@@ -490,7 +579,7 @@ fn session_url(details: &Value, status: &str) -> Observation {
     let session_id =
         |key: &str| key.eq_ignore_ascii_case("phpsessid") || key.eq_ignore_ascii_case("jsessionid");
     let known = details["query"].as_str().is_some_and(|query| {
-        url::form_urlencoded::parse(query.as_bytes())
+        url::form_urlencoded::parse(query.strip_prefix('?').unwrap_or(query).as_bytes())
             .any(|(key, value)| session_id(&key) && !value.is_empty())
     }) || details["path"].as_str().is_some_and(|path| {
         crate::rules::compiled_regex(r"(?i)(?:[/;](?:phpsessid|jsessionid)[=/])[^/?;=]+")
@@ -508,24 +597,27 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    const PASS: Observation = Measured(2);
-    const WARNING: Observation = Measured(1);
+    const PASS: Observation = Measured(10_000);
+    const WARNING: Observation = Measured(5_000);
     const FAILURE: Observation = Measured(0);
 
     fn scope(rendered: bool) -> Scope {
         Scope {
             search_representation: true,
             browser_requested: rendered,
+            mobile_requested: rendered,
             crawl_requested: false,
             rendered_title_selected: rendered,
+            rendered_heading_selected: rendered,
             rendered_description_selected: rendered,
         }
     }
 
     fn observation(id: &str, status: &str, details: Value) -> Observation {
-        policy(id)
-            .expect("scored rule")
-            .observation(&json!({"status":status,"details":details}), scope(false))
+        policy(id).expect("scored rule").observation(
+            &json!({"ruleId":id,"status":status,"details":details}),
+            scope(false),
+        )
     }
 
     #[test]
@@ -551,10 +643,6 @@ mod tests {
             "core-title-length",
             "geo-content-structure",
             "eeat-author-expertise",
-            "legal-cookie-consent",
-            "a11y-color-contrast",
-            "social-twitter-card",
-            "perf-page-weight",
         ] {
             assert!(policy(id).is_none(), "{id}");
         }
@@ -629,6 +717,22 @@ mod tests {
                 NotApplicable
             );
         }
+        assert_eq!(
+            observation(
+                "core-canonical-outside-head",
+                "pass",
+                json!({"outsideHead":0,"declaredCanonical":false}),
+            ),
+            NotApplicable
+        );
+        assert_eq!(
+            observation(
+                "core-canonical-outside-head",
+                "pass",
+                json!({"outsideHead":0,"declaredCanonical":true}),
+            ),
+            PASS
+        );
         assert_eq!(
             observation(
                 "core-canonical-valid",
@@ -813,6 +917,65 @@ mod tests {
     }
 
     #[test]
+    fn sponsored_disclosure_scores_only_authored_commercial_scope() {
+        use super::super::{analyze_contexts_configured, AuditOptions, Collected};
+        use crate::{config::default_config, context::Context};
+        use std::sync::Arc;
+
+        let rule = "eeat-affiliate-disclosure";
+        let observe = |body: &str| {
+            let url = "https://museum.example/guide";
+            let context = Context::from_html(
+                url,
+                &format!("<title>Field notes</title><main>{body}</main>"),
+            );
+            let mut config = default_config();
+            config["rules"]["enable"] = json!([rule]);
+            let options = AuditOptions {
+                url: url.into(),
+                save: false,
+                ..AuditOptions::default()
+            };
+            let collected = Collected {
+                attempted: 1,
+                pages: vec![context],
+                ..Collected::default()
+            };
+            let report =
+                analyze_contexts_configured(&options, &config, collected, Arc::default(), |_| {})
+                    .unwrap();
+            report["categoryResults"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find_map(|category| {
+                    category["results"]
+                        .as_array()?
+                        .iter()
+                        .find(|row| row["ruleId"] == rule)
+                })
+                .expect("preserved disclosure rule evidence")
+                .clone()
+        };
+        let inferred = observe("<a href='https://museum.example/a?affiliate=guide'>Guide</a>");
+        assert_eq!(inferred["status"], "warn");
+        assert_eq!(inferred["scoringRole"], "diagnostic");
+        let link = "<a href='/partner' rel='nofollow Sponsored'>Sponsored guide</a>";
+        let no_disclosure = observe(link);
+        assert_eq!(no_disclosure["scoringRole"], "measured");
+        assert_eq!(no_disclosure["score"], 90);
+        let disclosed = observe(&format!(
+            "<p class='disclosure'>We may earn a commission.</p>{link}"
+        ));
+        assert_eq!(disclosed["scoringRole"], "measured");
+        assert_eq!(disclosed["score"], 100);
+        let linked_only = observe(&format!(
+            "{link}<a href='/disclosure'>Affiliate disclosure</a>"
+        ));
+        assert_eq!(linked_only["scoringRole"], "unmeasured");
+    }
+
+    #[test]
     fn complete_catalog_weights_and_overlap_are_consistent() {
         use std::collections::BTreeMap;
         let rules = super::super::rule_definitions();
@@ -823,8 +986,7 @@ mod tests {
         let mut groups = BTreeMap::new();
         for rule in rules {
             if let Some(policy) = rule.scoring {
-                assert!(matches!(policy.weight, 1 | 2 | 4 | 8));
-                assert!(!rule.advisory);
+                assert!(matches!(policy.weight, 1 | 3 | 7 | 10 | 25));
                 assert!(categories
                     .iter()
                     .any(|cat| cat.id == policy.category && cat.weight > 0));

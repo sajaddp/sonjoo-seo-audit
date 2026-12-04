@@ -88,10 +88,13 @@ async def verify_python(binary, workspace, origin, config, mode, expected_versio
         v3 = await call("get_findings", {"id": audit_id, "view": "summary-v3"})
         summary = v3["summary"]
         assert summary["schemaVersion"] == 3 and summary["scoringVersion"] == CURRENT_SCORING_MODEL
+        assert summary["scoringPolicyRevision"] == "11.1" and summary["scoreHeadlineAvailable"] is False
         assert summary["score"] is None and summary["scoreState"] == "provisional", summary
         assert summary["provisionalScore"] is not None, summary
         assert any(row["ruleId"] == TITLE_RULE and row["failedPages"] == 1
                    for row in summary["findings"]), summary
+        status = await call("audit_status", {"runId": run["runId"], "view": "summary-v3"})
+        assert status["summary"] == summary, status
         evidence = await call("get_rule_pages", {
             "id": audit_id, "ruleId": TITLE_RULE, "limit": 1, "maxBytes": 12000,
         })

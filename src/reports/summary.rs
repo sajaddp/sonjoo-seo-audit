@@ -433,7 +433,10 @@ impl ReportSummary {
         let mut evidence = Vec::new();
         for (category, summary) in categories.iter().zip(self.categories) {
             let id = s(category, "categoryId");
-            if is_evidence_only_category(result, category) {
+            if is_evidence_only_category(result, category)
+                || (super::scoring_policy_revision(result).is_some()
+                    && crate::engine::is_evidence_category(id))
+            {
                 evidence.extend(summary.observations.into_iter().filter_map(
                     |(rule, observation)| {
                         let mut row = observation.example?;
@@ -530,7 +533,9 @@ impl ReportSummary {
                 "score":selected.and_then(|(_, c)| scored_focus(c)),
                 "state":match selected {
                     Some((_, c)) if is_evidence_only_category(result, c) => "evidence-only",
+                    Some((_, c)) if super::provisional_category(result, c) => "incomplete",
                     Some((_, c)) if scored_focus(c).is_some() => "measured",
+                    Some((_, c)) if c["scoreState"] == "not-applicable" => "not-applicable",
                     Some((index, _)) if row_count(index) > 0 => "not-measured",
                     _ => "not-selected",
                 }})
@@ -763,7 +768,7 @@ pub(super) fn repair_queue(summary: &Value) -> Option<&[Value]> {
 }
 
 pub(super) fn outcome_lines(result: &Value) -> Vec<String> {
-    super::outcome_totals(result)
+    let mut lines = super::outcome_totals(result)
         .into_iter()
         .flat_map(|totals| super::OUTCOME_ROLES.iter().zip(totals))
         .filter_map(|((key, label), [pass, warn, fail, not_measured])| {
@@ -781,7 +786,11 @@ pub(super) fn outcome_lines(result: &Value) -> Vec<String> {
                 ))
             }
         })
-        .collect()
+        .collect::<Vec<_>>();
+    if !lines.is_empty() && super::scoring_policy_revision(result).is_some() {
+        lines.push("Counts show recorded finding severity. Scoring uses the evidence verified for each criterion.".into());
+    }
+    lines
 }
 
 pub(super) fn sections_from(
@@ -793,8 +802,13 @@ pub(super) fn sections_from(
         .iter()
         .map(|area| {
             let state = match s(area, "state") {
-                "measured" => format!("{}/100 (legacy model)", n(area, "score")),
+                "measured" if super::scoring_policy_revision(result).is_none() => {
+                    format!("{}/100 (legacy model)", n(area, "score"))
+                }
+                "measured" => format!("{}/100", n(area, "score")),
+                "incomplete" => format!("{}/100 (provisional)", n(area, "score")),
                 "evidence-only" => "Evidence only".into(),
+                "not-applicable" => "Not applicable".into(),
                 "not-measured" => "Not measured".into(),
                 _ => "Not selected".into(),
             };
@@ -849,6 +863,10 @@ pub(super) fn sections_from(
     if !reliability.is_empty() {
         result_sections.insert(0, ("Score reliability", reliability));
     }
+    let category_coverage = category_coverage_lines(result);
+    if !category_coverage.is_empty() {
+        result_sections.insert(1, ("Score coverage by category", category_coverage));
+    }
     let outcomes = outcome_lines(result);
     if !outcomes.is_empty() {
         result_sections.insert(0, ("Recorded outcomes", outcomes));
@@ -878,15 +896,50 @@ pub(super) fn sections_from(
     result_sections
 }
 
+pub(super) fn category_coverage_lines(result: &Value) -> Vec<String> {
+    array(result, "categoryResults")
+        .iter()
+        .filter_map(|category| {
+            let coverage = &category["scoreCoverage"];
+            let nominal = coverage["nominalWeight"].as_u64()?;
+            let applicable = coverage["applicableWeight"].as_u64()?;
+            let measured = coverage["measuredWeight"].as_u64()?;
+            let category_weight = coverage["categoryWeight"].as_u64()?;
+            let name = category["categoryName"]
+                .as_str()
+                .unwrap_or_else(|| category_name(s(category, "categoryId")));
+            let mut line = format!(
+                "{name} · category weight {category_weight} · measured {measured} of {applicable} applicable criterion weight ({nominal} nominal)"
+            );
+            if let Some((lower, upper)) = coverage["lowerBound"]
+                .as_f64()
+                .zip(coverage["upperBound"].as_f64())
+                .filter(|(lower, upper)| lower < upper)
+            {
+                line.push_str(&format!(" · bounds {lower}–{upper} / 100"));
+            }
+            Some(line)
+        })
+        .collect()
+}
+
 pub(super) fn score_reliability_lines(result: &Value) -> Vec<String> {
     let reliability = &result["scoreReliability"];
     let mut lines = match reliability["state"].as_str() {
+        Some("incomplete") if super::score_is_withheld(result) => vec![
+            "The available evidence cannot support an overall headline score.".into(),
+            format!(
+                "Provisional measured subset: {} / 100.",
+                result["overallScore"]
+            ),
+        ],
         Some("incomplete") => vec![
             "Some required measurements are incomplete. Any displayed score is provisional.".into(),
         ],
         Some("unavailable") => {
             vec!["A score could not be calculated from the available evidence.".into()]
         }
+        Some("not-applicable") => vec!["No scoring criterion applies to this evidence.".into()],
         Some("measured") => Vec::new(),
         _ if super::provisional_score(result) => {
             vec!["This report completed with gaps. Any displayed score is provisional.".into()]
@@ -911,6 +964,9 @@ pub(super) fn score_reliability_lines(result: &Value) -> Vec<String> {
             "Pages with unknown applicability",
         ),
         ("notApplicablePages", "Pages outside scoring scope"),
+        ("measuredCategoryWeight", "Measured category weight"),
+        ("applicableCategoryWeight", "Applicable category weight"),
+        ("nominalCategoryWeight", "Nominal category weight"),
     ] {
         if let Some(count) = reliability[field].as_u64().filter(|&count| count > 0) {
             lines.push(format!("{label}: {count}"));

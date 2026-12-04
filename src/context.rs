@@ -630,6 +630,16 @@ impl Context {
         }
     }
 
+    pub(crate) fn trusted_mobile_layout(&self) -> Option<&Value> {
+        let layout = self.probes.as_ref()?.get("mobileLayout")?;
+        let status = layout["documentStatus"].as_u64()?;
+        if !(200..300).contains(&status) {
+            return None;
+        }
+        let url = Url::parse(layout["documentUrl"].as_str()?).ok()?;
+        (url.origin() == self.document_url().origin()).then_some(layout)
+    }
+
     /// Resolve the rendered anchors against Chromium's base at the time of capture.
     pub(crate) fn rendered_discovery_anchors(&self) -> Option<Vec<LinkInfo>> {
         let html = self.rendered_html.as_ref()?;

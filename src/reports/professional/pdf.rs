@@ -391,6 +391,9 @@ fn write_report(out: &mut impl Write, metadata: &Value) -> Result<()> {
     if let Some(version) = metadata["scoringVersion"].as_u64() {
         metric(out, "Scoring model", &version.to_string())?;
     }
+    if let Some(revision) = super::super::scoring_policy_revision(metadata) {
+        metric(out, "Scoring policy revision", revision)?;
+    }
     if let Some(measured) = metadata["coverage"]["measured"].as_u64() {
         metric(out, "Pages measured", &measured.to_string())?;
     } else {
@@ -511,6 +514,14 @@ fn write_report(out: &mut impl Write, metadata: &Value) -> Result<()> {
             )?;
         }
         write!(out, "</tbody></table></section>")?;
+    }
+    let category_coverage = summary::category_coverage_lines(metadata);
+    if !category_coverage.is_empty() {
+        write!(out, "<section><h2>Score coverage by category</h2><ul>")?;
+        for line in category_coverage {
+            write!(out, "<li>{}</li>", xml(&line))?;
+        }
+        write!(out, "</ul></section>")?;
     }
     let evidence = array(&metadata["reportSummary"], "focusEvidence");
     if !evidence.is_empty() {

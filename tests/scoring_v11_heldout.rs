@@ -75,6 +75,7 @@ fn analyze(entry: &str, pages: Vec<Context>, render: bool, config: &Value) -> Va
     let report =
         analyze_contexts_configured(&options, config, collected, Arc::default(), |_| {}).unwrap();
     assert_eq!(report["run"]["scoringVersion"], 11);
+    assert_eq!(report["run"]["scoringPolicyRevision"], "11.1");
     report
 }
 
@@ -206,12 +207,13 @@ fn compact_page_progress_preserves_report_and_verbose_events() {
 #[test]
 fn two_stage_arithmetic_penalizes_prevalence_and_rewards_a_verified_repair() {
     let (observed, config) = audit(make_arithmetic_fixture(false, true), CORE_SECURITY, false);
-    // Core totals 1,000 weighted points over weight 12. Security totals 500
-    // over weight 8. Category weights 14 and 8 give 2,500/33 overall.
-    near(&category(&observed, "core")["scoreExact"], 250.0 / 3.0);
+    // Core averages a perfect title (weight 7) and a half-complete description
+    // (weight 3), giving 85. Security averages 75 (framing) and 50 (MIME).
+    // The category weights 14 and 3 give (85×14 + 62.5×3)/17 overall.
+    near(&category(&observed, "core")["scoreExact"], 85.0);
     near(&category(&observed, "security")["scoreExact"], 62.5);
-    near(&observed["overallScoreExact"], 2500.0 / 33.0);
-    assert_eq!(observed["overallScore"], 76);
+    near(&observed["overallScoreExact"], 1377.5 / 17.0);
+    assert_eq!(observed["overallScore"], 81);
     let warning = row(&observed, "security", "security-x-frame-options", ENTRY);
     assert_eq!(warning["status"], "warn");
     assert_eq!(warning["score"], 50);
@@ -223,11 +225,11 @@ fn two_stage_arithmetic_penalizes_prevalence_and_rewards_a_verified_repair() {
 
     let (repaired, _) = audit(make_arithmetic_fixture(true, true), CORE_SECURITY, false);
     let (more_missing, _) = audit(make_arithmetic_fixture(false, false), CORE_SECURITY, false);
-    near(&repaired["overallScoreExact"], 950.0 / 11.0);
-    near(&more_missing["overallScoreExact"], 2150.0 / 33.0);
+    near(&repaired["overallScoreExact"], 1587.5 / 17.0);
+    near(&more_missing["overallScoreExact"], 1167.5 / 17.0);
     let gain = repaired["overallScoreExact"].as_f64().unwrap()
         - observed["overallScoreExact"].as_f64().unwrap();
-    near(&json!(gain), 350.0 / 33.0);
+    near(&json!(gain), 210.0 / 17.0);
 }
 
 #[test]
@@ -263,8 +265,9 @@ fn one_site_criteria_keep_their_weight_when_page_count_grows() {
     let nine = analyze(&entry, documents(9), false, &config);
     assert!(server.count("/robots.txt") > 0);
     for report in [&one, &nine] {
-        near(&category(report, "technical")["scoreExact"], 200.0 / 3.0);
-        near(&report["overallScoreExact"], 200.0 / 3.0);
+        // Document type is weight 7 and robots syntax is weight 3.
+        near(&category(report, "technical")["scoreExact"], 70.0);
+        near(&report["overallScoreExact"], 70.0);
     }
 }
 
@@ -287,8 +290,8 @@ fn conflicting_canonical_rules_share_one_penalty() {
     for id in ["core-canonical-multiple", "core-canonical-conflicting"] {
         assert_eq!(row(&conflicting, "core", id, ENTRY)["status"], "fail");
     }
-    // Both failures are visible. Only the canonical criterion's weight 4 is
-    // charged, alongside the healthy title criterion's weight 4.
+    // Both failures are visible. Only the canonical criterion's weight 7 is
+    // charged, alongside the healthy title criterion's weight 7.
     near(&conflicting["overallScoreExact"], 50.0);
     let (absent, _) = audit(
         vec![page(ENTRY, true, "", "<h1>Timetable</h1>")],
@@ -402,11 +405,14 @@ fn blocking_a_readable_public_page_does_not_remove_its_verified_defects() {
     };
     let before = run(false);
     let blocked = run(true);
-    near(&before["overallScoreExact"], 550.0 / 13.0);
+    // Schema is eligible and received zero, so its weight 4 remains in 21.
+    let measured_quality = (50.0 * 14.0 + 50.0 * 3.0) / 21.0;
+    near(&before["overallScoreExact"], measured_quality);
     assert_eq!(blocked["scoreReliability"]["blockedBy"]["noindex"], 1);
-    // Removing the defective page's measured evidence would leave only a
-    // perfect page and inflate the prevalence-adjusted score to 50.
-    near(&blocked["overallScoreExact"], 275.0 / 13.0);
+    // Removing the defective page's measured evidence would inflate the score
+    // to the prevalence ceiling of 50. Keeping it retains measured quality.
+    near(&blocked["scoreCap"]["caps"][0]["ceiling"], 50.0);
+    near(&blocked["overallScoreExact"], measured_quality);
 }
 
 #[test]

@@ -6,6 +6,7 @@ from collections import Counter, defaultdict
 from datetime import date
 import hashlib
 import json
+import math
 from pathlib import Path
 import re
 import subprocess
@@ -25,6 +26,7 @@ REPORT_NAMES = {'summary.json', 'summary.txt'}
 MISSING = object()
 TLS_ASSETS = ('tls/root.der', 'tls/leaf.der', 'tls/leaf-key.der',
               'tls/leaf-utc.der', 'tls/leaf-other-ip.der')
+OUTCOME_CONTRACT_PATH = ROOT / 'tests' / 'fixtures' / 'scoring-outcome-policy-11.1.json'
 
 
 class InvalidReport(ValueError):
@@ -414,6 +416,72 @@ def load_results(input_dir, metadata, cases):
     return all_rows, missing_modes, browser_version
 
 
+def scoring_outcome(actual, contract):
+    status = actual['status']
+    if status not in MEASURED_SCORES:
+        return None
+    rule, evidence = actual['ruleId'], actual.get('details', {})
+    if rule in contract['labBounds']:
+        value = evidence.get('value')
+        if type(value) not in (int, float) or not math.isfinite(value) or value < 0 or evidence.get('synthetic') is True:
+            return None
+        good, poor = contract['labBounds'][rule]
+        if value <= poor:
+            score = 100 - 50 * max(0, (value - good) / (poor - good))
+        else:
+            score = max(0, 100 - 50 * value / poor)
+        return math.floor(score * 100 + 0.5) / 100
+
+    if rule in ('a11y-color-contrast', 'a11y-touch-targets', 'a11y-link-text') or rule.startswith('a11y-axe-'):
+        return {'pass': 100, 'fail': 0}.get(evidence.get('renderedEvidence'))
+    if rule == 'a11y-video-captions':
+        return {'pass': 100, 'fail': 0}.get(evidence.get('observedCaptionAvailability'))
+    if rule == 'a11y-aria-labels':
+        missing = evidence.get('unnamedAdditionalControls')
+        return (0 if missing else 100) if type(missing) is int else None
+    if rule == 'a11y-landmark-regions':
+        count = evidence.get('landmarks', {}).get('main', {}).get('count')
+        return (100 if count == 1 else 90) if type(count) is int else None
+    if rule == 'content-date-agreement':
+        sources = evidence.get('sources', [])
+        published = next((entry['year'] for entry in sources if entry['name'] == 'schema datePublished'), None)
+        dates = [entry['year'] for entry in sources if entry['name'] == 'time datetime']
+        return (100 if published in dates else 90) if published is not None and dates else None
+    if rule == 'content-mime-type':
+        if 'header' in evidence and evidence['header'] is None:
+            return 50
+        return (0 if status == 'fail' else 100) if isinstance(evidence.get('mimeType'), str) else None
+    if rule == 'crawl-sitemap-lastmod':
+        return 90 if evidence.get('invalidDates') or evidence.get('futureDates') else 100
+    if rule == 'security-csp-xss':
+        return 0 if evidence.get('critical') else 100
+    if rule in ('legal-cookie-consent', 'mobile-horizontal-scroll'):
+        value = evidence.get('choiceControl' if rule == 'legal-cookie-consent' else 'renderedOverflow')
+        return (100 if value == (rule == 'legal-cookie-consent') else 0) if type(value) is bool else None
+    if rule == 'technical-404-page':
+        code = evidence.get('statusCode')
+        return 90 if type(code) is int and 300 <= code <= 399 else {200: 0, 404: 100, 410: 100}.get(code)
+    if rule == 'perf-render-blocking':
+        scripts = evidence.get('blockingScripts')
+        return (90 if scripts else 100) if isinstance(scripts, list) else None
+    if rule == 'links-orphan-pages' and evidence.get('inboundLinkCount') == 1:
+        return 100
+    if rule == 'links-whitespace-href' and status == 'warn':
+        return 0 if (evidence.get('whitespaceOnlyCount') or 0) > 0 else 90
+    if rule == 'images-picture-element' and status == 'warn':
+        return 100
+    if rule == 'htmlval-missing-charset' and isinstance(evidence.get('headerValue'), str):
+        return 100
+    if rule in ('redirect-http-refresh', 'redirect-meta-refresh') and type(evidence.get('delay')) in (int, float):
+        return 90
+    if status == 'warn':
+        if rule in contract['binaryWarnings']:
+            return 0
+        if rule in contract['minorWarnings']:
+            return 90
+    return MEASURED_SCORES[status]
+
+
 def verify_result(case_id, row, case, browser):
     label = f'{case_id} result'
     record(row, {'rule_id', 'outcome', 'actual', 'diagnostics', 'observation'}, label)
@@ -432,19 +500,33 @@ def verify_result(case_id, row, case, browser):
         expected = case['expected']
         ensure(actual is not None and not diagnostics, f'{label}: passing assertion has no clean result')
         ensure(actual.get('reason') != 'unsupported', f'{label}: unsupported cannot satisfy validation')
+        role = actual.get('scoringRole')
+        observation = row['observation']
+        ensure(isinstance(observation, dict), f'{label}: invalid observation metadata')
+        revision = observation.get('scoring_policy_revision')
+        ensure(revision in (None, '11.1'), f'{label}: unknown lab scoring policy')
+        revised = revision == '11.1'
+        original_flag = actual.get('advisory', False)
+        if revised and role == 'measured' and actual.get('details', {}).get('originalAdvisory') is True:
+            original_flag = True
         ensure(actual['status'] == expected['status'] and actual.get('reason') == expected.get('reason')
-               and actual.get('advisory', False) is expected['advisory'],
+               and original_flag is expected['advisory'],
                f'{label}: passing assertion disagrees with its status, reason or advisory flag')
         weight = actual.get('weight')
-        role = actual.get('scoringRole')
-        if case['rule_id'].startswith(('eeat-', 'geo-')):
+        if not revised and case['rule_id'].startswith(('eeat-', 'geo-')):
             ensure(expected['advisory'] and type(weight) is int and weight == 0
                    and 'score' in actual and actual['score'] is None and role == 'advisory',
                    f'{label}: E-E-A-T and GEO evidence must be advisory with zero weight and no score')
         elif role == 'measured':
             score = actual.get('score')
-            ensure(type(score) is int and score == MEASURED_SCORES.get(actual['status']),
+            wanted = (scoring_outcome(actual, read_json(OUTCOME_CONTRACT_PATH)) if revised
+                      else MEASURED_SCORES.get(actual['status']))
+            display = min(99, math.floor(wanted + 0.5)) if wanted is not None and wanted < 100 else wanted
+            ensure(type(score) is int and score == display,
                    f'{label}: measured result has an incorrect score')
+            if display is not None and wanted % 1:
+                ensure(actual['details'].get('scoreExact') == wanted,
+                       f'{label}: measured result has an incorrect exact score')
             ensure(type(weight) in (int, float) and weight > 0,
                    f'{label}: measured result must have positive weight')
         else:

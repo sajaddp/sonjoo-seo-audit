@@ -682,14 +682,25 @@ fn affiliate(ctx: &Context) -> Value {
         "DISCLOSURE_LOCATIONS",
     ));
     let mut links = vec![];
+    let mut sponsored_links = 0;
     for e in ctx.select("a[href]") {
         let href = e.value().attr("href").unwrap_or("");
+        let sponsored = e.value().attr("rel").is_some_and(|rel| {
+            rel.split_ascii_whitespace()
+                .any(|token| token.eq_ignore_ascii_case("sponsored"))
+        }) && !href.trim().is_empty()
+            && !href.trim_start().starts_with('#')
+            && ctx
+                .document_url()
+                .join(href)
+                .is_ok_and(|url| matches!(url.scheme(), "http" | "https"));
+        sponsored_links += usize::from(sponsored);
         let kind = if first_match(&pats["urlParams"], href).is_some() {
             Some("url-param")
         } else if first_match(&pats["networks"], href).is_some() {
             Some("network")
         } else {
-            None
+            sponsored.then_some("sponsored-markup")
         };
         if let Some(kind) = kind {
             links.push(json!({"href":truncate(href,80),"type":kind}))
@@ -727,7 +738,7 @@ fn affiliate(ctx: &Context) -> Value {
         });
     let has = !disclosures.is_empty() || page;
     let n = links.len();
-    if n == 0 {
+    let mut result = if n == 0 {
         if has {
             pass(
                 "eeat-affiliate-disclosure",
@@ -765,7 +776,9 @@ fn affiliate(ctx: &Context) -> Value {
             ),
             json!({"hasAffiliateLinks":true,"affiliateLinkCount":n,"hasDisclosure":false,"affiliateLinks":links.iter().take(5).collect::<Vec<_>>(),"recommendation":"Add a clear affiliate disclosure near the top of content. Example: \"This post contains affiliate links. We may earn a commission at no extra cost to you.\""}),
         )
-    }
+    };
+    result["details"]["explicitCommercialLinks"] = json!(sponsored_links);
+    result
 }
 fn editorial(ctx: &Context) -> Value {
     let pats = constants("eeat/editorial-policy.ts", "EDITORIAL_PATTERNS");
@@ -1305,5 +1318,52 @@ pub(super) fn cookie(ctx: &Context) -> Value {
     let mut seen = HashSet::new();
     detected.retain(|s| seen.insert(s.clone()));
     let n = detected.len();
-    if n>0{pass("legal-cookie-consent",format!("Cookie consent mechanism detected ({n} indicator{})",if n>1{"s"}else{""}),json!({"detected":detected.iter().take(5).collect::<Vec<_>>(),"hasConsent":true}))}else if ctx.count("script[src*=googletagmanager],script[src*=google-analytics],script[src*=analytics],script[src*=facebook],script[src*=hotjar],script[src*=mixpanel]")>0{warn("legal-cookie-consent","No cookie consent mechanism detected (tracking scripts present)",json!({"hasConsent":false,"hasTracking":true,"issues":["Tracking scripts detected but no cookie consent mechanism found"]}))}else{pass("legal-cookie-consent","No cookie consent mechanism detected (may not be required if no tracking cookies used)",json!({"hasConsent":false,"hasTracking":false}))}
+    let mut result = if n>0{pass("legal-cookie-consent",format!("Cookie consent mechanism detected ({n} indicator{})",if n>1{"s"}else{""}),json!({"detected":detected.iter().take(5).collect::<Vec<_>>(),"hasConsent":true}))}else if ctx.count("script[src*=googletagmanager],script[src*=google-analytics],script[src*=analytics],script[src*=facebook],script[src*=hotjar],script[src*=mixpanel]")>0{warn("legal-cookie-consent","No cookie consent mechanism detected (tracking scripts present)",json!({"hasConsent":false,"hasTracking":true,"issues":["Tracking scripts detected but no cookie consent mechanism found"]}))}else{pass("legal-cookie-consent","No cookie consent mechanism detected (may not be required if no tracking cookies used)",json!({"hasConsent":false,"hasTracking":false}))};
+    // A native dialog submission exposes a choice in the document. Its
+    // presence cannot establish whether the website honors the decision.
+    let choices = ctx.select("dialog[open][aria-label]")
+        .into_iter()
+        .filter(|dialog| {
+            matches!(dialog.value().attr("aria-label").unwrap_or("").trim().to_ascii_lowercase().as_str(),
+                "cookie choices" | "cookie preferences" | "cookie consent")
+        })
+        .filter_map(|dialog| {
+            let controls = select_in(dialog, "form[method=dialog i] button[value],form[method=dialog i] input[type=submit i][value]");
+            let mut accept = false;
+            let mut decline = false;
+            for control in controls {
+                let element = control.value();
+                if element.attr("form").is_some()
+                    || element.attr("formmethod").is_some_and(|method| !method.eq_ignore_ascii_case("dialog"))
+                    || element.attr("type").is_some_and(|kind| !kind.eq_ignore_ascii_case("submit"))
+                    || std::iter::once(control)
+                        .chain(control.ancestors().filter_map(ElementRef::wrap))
+                        .any(|ancestor| {
+                            let node = ancestor.value();
+                            node.attr("hidden").is_some() || node.attr("inert").is_some()
+                                || node.attr("disabled").is_some()
+                        })
+                {
+                    continue;
+                }
+                if element.name() == "button"
+                    && element.attr("aria-label").is_none_or(|name| name.trim().is_empty())
+                    && text(control).trim().is_empty()
+                {
+                    continue;
+                }
+                match element.attr("value").unwrap_or("").trim().to_ascii_lowercase().as_str() {
+                    "accept" | "accept-all" | "allow-all" => accept = true,
+                    "reject" | "reject-all" | "decline" | "deny" | "necessary-only" => decline = true,
+                    _ => ()
+                }
+            }
+            accept.then_some(decline)
+        })
+        .reduce(|first, second| first && second);
+    if let Some(choice) = choices {
+        result["details"]["choiceControl"] = json!(choice);
+        result["details"]["choiceControlScope"] = json!("declared-native-dialog");
+    }
+    result
 }

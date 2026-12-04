@@ -1,4 +1,4 @@
-import { api, differentScoringModel, domainTrendPath, el, emptyState, formatDate, icon, latestModelHistory, pageHeader, reportHref, safeAddress, scoringModelLabel } from './core.js';
+import { api, differentScoringModel, domainTrendPath, el, emptyState, formatDate, icon, latestModelHistory, pageHeader, reportHref, safeAddress, scoreHeadlineWithheld, scoringModelLabel } from './core.js';
 import { subscribeRun } from './live.js';
 import { loadCrawlProfiles, profileHref, profileLabel, renderCrawlProfiles } from './profiles.js';
 
@@ -89,11 +89,11 @@ function scheduleState(schedule) {
 }
 
 function siteRows(domains, schedules) {
-  return domains.map(({ domain, latest, auditCount, scoreDelta, scoringModelChanged }) => {
+  return domains.map(({ domain, latest, auditCount, scoreDelta, scoringModelChanged, scoringPolicyChanged }) => {
     const report = latest?.auditId ? reportHref(latest.auditId) : null;
     let delta = el('span', { class: 'muted' }, 'No comparison');
     if (report && scoringModelChanged) {
-      delta = localLink(report + '#audit-comparison', 'Scoring model changed', 'lib-subtle-link');
+      delta = localLink(report + '#audit-comparison', scoringPolicyChanged ? 'Scoring policy changed' : 'Scoring model changed', 'lib-subtle-link');
     } else if (report && Number.isFinite(scoreDelta)) {
       const change = magnitude(scoreDelta);
       delta = localLink(report + '#audit-comparison', `${change} points`, 'lib-subtle-link',
@@ -108,8 +108,11 @@ function siteRows(domains, schedules) {
       { 'aria-label': `New audit for ${domain}` }) : null;
     const manageProfiles = target ? localLink(profileHref(target), 'Crawl profiles', 'lib-subtle-link',
       { 'aria-label': `Crawl profiles for ${domain}` }) : null;
-    const latestScore = report ? localLink(report, score(latest.overallScore), 'lib-score-link',
-      { 'aria-label': `${Number.isFinite(latest.overallScore) ? `${latest.overallScore} / 100` : 'No score'}, latest report for ${domain}` }) : '—';
+    const withheld = scoreHeadlineWithheld(latest);
+    const scoreText = withheld ? 'Insufficient evidence'
+      : Number.isFinite(latest?.overallScore) ? `${latest.overallScore} / 100` : 'No score';
+    const latestScore = report ? localLink(report, withheld ? scoreText : score(latest.overallScore), 'lib-score-link',
+      { 'aria-label': `${scoreText}, latest report for ${domain}` }) : '—';
     return [
       siteName(domain, [
         el('div', { class: 'lib-meta' }, 'Last audited ', date(latest?.startedAt)),
@@ -117,8 +120,8 @@ function siteRows(domains, schedules) {
         el('div', { class: 'lib-site-compact' }, el('small', { class: 'lib-meta' }, count(auditCount, 'report')),
           schedule?.cloneNode(true), newAudit?.cloneNode(true)),
       ]),
-      el('div', {}, latestScore, latest && el('span', { class: 'lib-meta' }, scoringModelLabel(latest.scoringVersion)),
-        latest?.scoreState === 'incomplete' && Number.isFinite(latest.overallScore)
+      el('div', {}, latestScore, latest && el('span', { class: 'lib-meta' }, scoringModelLabel(latest.scoringVersion, latest.scoringPolicyRevision)),
+        !withheld && latest?.scoreState === 'incomplete' && Number.isFinite(latest.overallScore)
           && el('span', { class: 'lib-meta' }, 'Provisional score'),
         el('div', { class: 'lib-site-compact lib-site-difference' }, delta.cloneNode(true))),
       delta,
@@ -151,7 +154,8 @@ export async function renderSites(main, { url }) {
     const query = search.value.trim().toLocaleLowerCase();
     const sorters = {
       domain: (a, b) => a.domain.localeCompare(b.domain),
-      score: (a, b) => (a.latest?.overallScore ?? Infinity) - (b.latest?.overallScore ?? Infinity),
+      score: (a, b) => (scoreHeadlineWithheld(a.latest) ? Infinity : a.latest?.overallScore ?? Infinity)
+        - (scoreHeadlineWithheld(b.latest) ? Infinity : b.latest?.overallScore ?? Infinity),
       change: (a, b) => (a.scoreDelta ?? Infinity) - (b.scoreDelta ?? Infinity),
     };
     const matching = domains.filter(({ domain, latest }) => {
@@ -228,8 +232,10 @@ function reportRows(reports) {
             el('div', {}, `Results: ${failures}, ${warnings}`)))),
       date(row.startedAt),
       row.source === 'validation' ? el('span', { class: 'muted', title: 'The result covers the selected checks.' }, 'Scoped')
-        : el('div', {}, score(row.overallScore), el('span', { class: 'lib-meta' }, scoringModelLabel(row.scoringVersion)),
-          row.scoreState === 'incomplete' && Number.isFinite(row.overallScore) && el('span', { class: 'lib-meta' }, 'Provisional score')),
+        : el('div', {}, scoreHeadlineWithheld(row) ? 'Insufficient evidence' : score(row.overallScore),
+          el('span', { class: 'lib-meta' }, scoringModelLabel(row.scoringVersion, row.scoringPolicyRevision)),
+          !scoreHeadlineWithheld(row) && row.scoreState === 'incomplete' && Number.isFinite(row.overallScore)
+            && el('span', { class: 'lib-meta' }, 'Provisional score')),
       Number.isFinite(row.pagesAudited) ? el('span', { class: 'lib-number' }, row.pagesAudited) : '—',
       el('div', { class: 'lib-rule-counts' },
         pill(failures, row.failedCount ? 'negative' : 'neutral'),
@@ -347,6 +353,7 @@ export async function renderLibrary(main, { url }) {
       const previous = recorded.at(-2);
       const points = latestModelHistory(recorded).filter(({ date, score }) => Number.isFinite(Date.parse(date)) && Number.isFinite(score));
       const modelChanged = previous && differentScoringModel(previous, latest);
+      const withheld = scoreHeadlineWithheld(latest);
       let difference;
       if (previous && !modelChanged && Number.isFinite(latest.score) && Number.isFinite(previous.score)) {
         const comparison = await api(`/api${reportHref(latest.auditId)}/compare?` + new URLSearchParams({ against: previous.auditId }))
@@ -354,17 +361,19 @@ export async function renderLibrary(main, { url }) {
         difference = comparison?.scoreDelta;
       }
       const detail = el('div', { class: 'lib-trend-details' },
-        el('div', {}, el('span', { class: 'lib-meta' }, latest.scoreState === 'incomplete' && Number.isFinite(latest.score)
-          ? 'Latest provisional score' : 'Latest score'), score(latest.score),
-          el('span', { class: 'lib-meta' }, scoringModelLabel(latest.scoringVersion))),
+        el('div', {}, el('span', { class: 'lib-meta' }, !withheld && latest.scoreState === 'incomplete' && Number.isFinite(latest.score)
+          ? 'Latest provisional score' : 'Latest score'), withheld ? 'Insufficient evidence' : score(latest.score),
+          el('span', { class: 'lib-meta' }, scoringModelLabel(latest.scoringVersion, latest.scoringPolicyRevision))),
         Number.isFinite(difference) && el('div', {}, el('span', { class: 'lib-meta' }, 'Difference from previous audit'),
           el('strong', {}, `${magnitude(difference)} points`)),
-        modelChanged && el('p', { class: 'muted' }, 'Scoring model changed since the previous audit.'),
+        modelChanged && el('p', { class: 'muted' }, previous.scoringVersion === latest.scoringVersion
+          && previous.scoringPolicyRevision !== latest.scoringPolicyRevision
+          ? 'Scoring policy changed since the previous audit.' : 'Scoring model changed since the previous audit.'),
         previous ? localLink(`${reportHref(latest.auditId)}#audit-comparison`, 'Compare last two audits', 'button lib-small-button') :
           localLink(reportHref(latest.auditId), 'Open latest report', 'button lib-small-button'));
       const records = recorded.filter((point) => Number.isFinite(point.score)).reverse().map((point) => [
         localLink(reportHref(point.auditId), date(point.date), 'lib-strong-link'), score(point.score),
-        scoringModelLabel(point.scoringVersion) + (point.scoreState === 'incomplete' ? ' · Provisional' : ''),
+        scoringModelLabel(point.scoringVersion, point.scoringPolicyRevision) + (point.scoreState === 'incomplete' ? ' · Provisional' : ''),
         point.engineVersion || '—',
       ]);
       trend.replaceChildren(detail, points.length ? scoreChart(points)

@@ -32,7 +32,10 @@
       "browserMeasurementsRequested": false,
       "staging": false,
       "entryBlocker": null,
-      "accessFactor": 1.0
+      "accessFactor": 1.0,
+      "nominalCategoryWeight": 100,
+      "applicableCategoryWeight": 14,
+      "measuredCategoryWeight": 14
     },
     "scoringImpact": {},
     "scoringCategoryWeights": {
@@ -58,7 +61,8 @@
       "scoreCapped": false,
       "repairQueue": []
     },
-    "overallScoreExact": 100.0
+    "overallScoreExact": 100.0,
+    "scoreHeadlineAvailable": false
   },
   "empty-200": {
     "document": {
@@ -410,8 +414,15 @@
           "failCount": 0,
           "notMeasuredCount": 0,
           "scoreCoverage": {
-            "measuredWeight": 4,
-            "applicableWeight": 4
+            "measuredWeight": 7,
+            "applicableWeight": 7,
+            "categoryWeight": 14,
+            "nominalWeight": 24,
+            "applicableObservations": 1,
+            "measuredObservations": 1,
+            "unresolvedObservations": 0,
+            "lowerBound": 0.0,
+            "upperBound": 100.0
           },
           "results": [
             {
@@ -424,7 +435,7 @@
                 "title": "Entry response fixture",
                 "pageUrl": "http://fixture.test/missing-type-html"
               },
-              "weight": 4,
+              "weight": 7,
               "scoringRole": "measured"
             }
           ],
@@ -504,7 +515,8 @@
           "core-title-present"
         ],
         "disableRules": [],
-        "timeout": 1000
+        "timeout": 1000,
+        "scoringPolicyRevision": "11.1"
       },
       "coverage": {
         "pages": [
@@ -575,8 +587,15 @@
           "failCount": 0,
           "notMeasuredCount": 0,
           "scoreCoverage": {
-            "measuredWeight": 4,
-            "applicableWeight": 4
+            "measuredWeight": 7,
+            "applicableWeight": 7,
+            "categoryWeight": 14,
+            "nominalWeight": 24,
+            "applicableObservations": 1,
+            "measuredObservations": 1,
+            "unresolvedObservations": 0,
+            "lowerBound": 0.0,
+            "upperBound": 100.0
           },
           "results": [
             {
@@ -589,7 +608,7 @@
                 "title": "Entry response fixture",
                 "pageUrl": "http://fixture.test/missing-type-nonascii-tag-boundary"
               },
-              "weight": 4,
+              "weight": 7,
               "scoringRole": "measured"
             }
           ],
@@ -669,7 +688,8 @@
           "core-title-present"
         ],
         "disableRules": [],
-        "timeout": 1000
+        "timeout": 1000,
+        "scoringPolicyRevision": "11.1"
       },
       "coverage": {
         "pages": [
@@ -768,8 +788,15 @@
           "failCount": 0,
           "notMeasuredCount": 0,
           "scoreCoverage": {
-            "measuredWeight": 4,
-            "applicableWeight": 4
+            "measuredWeight": 7,
+            "applicableWeight": 7,
+            "categoryWeight": 14,
+            "nominalWeight": 24,
+            "applicableObservations": 1,
+            "measuredObservations": 1,
+            "unresolvedObservations": 0,
+            "lowerBound": 0.0,
+            "upperBound": 100.0
           },
           "results": [
             {
@@ -782,7 +809,7 @@
                 "title": "Entry response fixture",
                 "pageUrl": "http://fixture.test/missing-type-uppercase-html"
               },
-              "weight": 4,
+              "weight": 7,
               "scoringRole": "measured"
             }
           ],
@@ -862,7 +889,8 @@
           "core-title-present"
         ],
         "disableRules": [],
-        "timeout": 1000
+        "timeout": 1000,
+        "scoringPolicyRevision": "11.1"
       },
       "coverage": {
         "pages": [
@@ -933,8 +961,15 @@
           "failCount": 0,
           "notMeasuredCount": 0,
           "scoreCoverage": {
-            "measuredWeight": 4,
-            "applicableWeight": 4
+            "measuredWeight": 7,
+            "applicableWeight": 7,
+            "categoryWeight": 14,
+            "nominalWeight": 24,
+            "applicableObservations": 1,
+            "measuredObservations": 1,
+            "unresolvedObservations": 0,
+            "lowerBound": 0.0,
+            "upperBound": 100.0
           },
           "results": [
             {
@@ -947,7 +982,7 @@
                 "title": "Entry response fixture",
                 "pageUrl": "http://fixture.test/recover-429-missing-retry-after"
               },
-              "weight": 4,
+              "weight": 7,
               "scoringRole": "measured"
             }
           ],
@@ -1027,7 +1062,8 @@
           "core-title-present"
         ],
         "disableRules": [],
-        "timeout": 1000
+        "timeout": 1000,
+        "scoringPolicyRevision": "11.1"
       },
       "coverage": {
         "pages": [
@@ -1098,8 +1134,15 @@
           "failCount": 0,
           "notMeasuredCount": 0,
           "scoreCoverage": {
-            "measuredWeight": 4,
-            "applicableWeight": 4
+            "measuredWeight": 7,
+            "applicableWeight": 7,
+            "categoryWeight": 14,
+            "nominalWeight": 24,
+            "applicableObservations": 1,
+            "measuredObservations": 1,
+            "unresolvedObservations": 0,
+            "lowerBound": 0.0,
+            "upperBound": 100.0
           },
           "results": [
             {
@@ -1112,7 +1155,7 @@
                 "title": "Entry response fixture",
                 "pageUrl": "http://fixture.test/recover-429-zero-retry-after"
               },
-              "weight": 4,
+              "weight": 7,
               "scoringRole": "measured"
             }
           ],
@@ -1192,7 +1235,8 @@
           "core-title-present"
         ],
         "disableRules": [],
-        "timeout": 1000
+        "timeout": 1000,
+        "scoringPolicyRevision": "11.1"
       },
       "coverage": {
         "pages": [
@@ -1263,8 +1307,15 @@
           "failCount": 0,
           "notMeasuredCount": 0,
           "scoreCoverage": {
-            "measuredWeight": 4,
-            "applicableWeight": 4
+            "measuredWeight": 7,
+            "applicableWeight": 7,
+            "categoryWeight": 14,
+            "nominalWeight": 24,
+            "applicableObservations": 1,
+            "measuredObservations": 1,
+            "unresolvedObservations": 0,
+            "lowerBound": 0.0,
+            "upperBound": 100.0
           },
           "results": [
             {
@@ -1277,7 +1328,7 @@
                 "title": "Entry response fixture",
                 "pageUrl": "http://fixture.test/recover-503-missing-retry-after"
               },
-              "weight": 4,
+              "weight": 7,
               "scoringRole": "measured"
             }
           ],
@@ -1357,7 +1408,8 @@
           "core-title-present"
         ],
         "disableRules": [],
-        "timeout": 1000
+        "timeout": 1000,
+        "scoringPolicyRevision": "11.1"
       },
       "coverage": {
         "pages": [
@@ -1428,8 +1480,15 @@
           "failCount": 0,
           "notMeasuredCount": 0,
           "scoreCoverage": {
-            "measuredWeight": 4,
-            "applicableWeight": 4
+            "measuredWeight": 7,
+            "applicableWeight": 7,
+            "categoryWeight": 14,
+            "nominalWeight": 24,
+            "applicableObservations": 1,
+            "measuredObservations": 1,
+            "unresolvedObservations": 0,
+            "lowerBound": 0.0,
+            "upperBound": 100.0
           },
           "results": [
             {
@@ -1442,7 +1501,7 @@
                 "title": "Entry response fixture",
                 "pageUrl": "http://fixture.test/recover-503-zero-retry-after"
               },
-              "weight": 4,
+              "weight": 7,
               "scoringRole": "measured"
             }
           ],
@@ -1522,7 +1581,8 @@
           "core-title-present"
         ],
         "disableRules": [],
-        "timeout": 1000
+        "timeout": 1000,
+        "scoringPolicyRevision": "11.1"
       },
       "coverage": {
         "pages": [
@@ -1667,8 +1727,15 @@
           "failCount": 0,
           "notMeasuredCount": 0,
           "scoreCoverage": {
-            "measuredWeight": 4,
-            "applicableWeight": 4
+            "measuredWeight": 7,
+            "applicableWeight": 7,
+            "categoryWeight": 14,
+            "nominalWeight": 24,
+            "applicableObservations": 1,
+            "measuredObservations": 1,
+            "unresolvedObservations": 0,
+            "lowerBound": 0.0,
+            "upperBound": 100.0
           },
           "results": [
             {
@@ -1681,7 +1748,7 @@
                 "title": "Entry response fixture",
                 "pageUrl": "http://fixture.test/uppercase-html-type"
               },
-              "weight": 4,
+              "weight": 7,
               "scoringRole": "measured"
             }
           ],
@@ -1761,7 +1828,8 @@
           "core-title-present"
         ],
         "disableRules": [],
-        "timeout": 1000
+        "timeout": 1000,
+        "scoringPolicyRevision": "11.1"
       },
       "coverage": {
         "pages": [

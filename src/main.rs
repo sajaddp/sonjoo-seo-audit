@@ -606,10 +606,15 @@ fn cli_progress(state: &Value, format: &str, verbose: bool, crawl: bool) {
             }
             let r = &state["result"];
             if r["score"].is_null() {
+                let score_state = match r["scoreState"].as_str() {
+                    Some("not-applicable") => "Not applicable",
+                    Some("unavailable") => "Unavailable",
+                    _ => "Evidence only",
+                };
                 log(&format!(
-                    "  – {} · Evidence only · {} observations, {} not measured",
+                    "  – {} · {score_state} · {} advisory observations, {} not measured",
                     text(&state["categoryName"]),
-                    r["advisoryCount"],
+                    r["advisoryCount"].as_u64().unwrap_or_default(),
                     r["notMeasuredCount"].as_u64().unwrap_or_default()
                 ));
                 return;
@@ -1517,23 +1522,33 @@ fn trend_glyph(v: i64) -> &'static str {
 fn comparison_table(result: &Value) {
     let c = &result["current"];
     let p = &result["previous"];
-    let score = |value: &Value| {
-        value
-            .as_i64()
-            .map_or_else(|| "—".into(), |score| score.to_string())
+    let score = |audit: &Value| {
+        if audit["scoreHeadlineAvailable"] == false {
+            return "Insufficient evidence".into();
+        }
+        audit["score"].as_i64().map_or_else(
+            || "—".into(),
+            |score| {
+                if audit["scoreState"] == "incomplete" {
+                    format!("{score} (provisional)")
+                } else {
+                    score.to_string()
+                }
+            },
+        )
     };
     println!("\nComparing {}", text(&result["domain"]));
     println!(
         "  previous  {}  {}  score {}",
         text(&p["auditId"]),
         local_date(p["date"].as_str().unwrap_or(""), true),
-        score(&p["score"])
+        score(p)
     );
     println!(
         "  current   {}  {}  score {}\n",
         text(&c["auditId"]),
         local_date(c["date"].as_str().unwrap_or(""), true),
-        score(&c["score"])
+        score(c)
     );
     if let Some(change) = result["scoreDelta"].as_i64() {
         println!(
@@ -1543,6 +1558,8 @@ fn comparison_table(result: &Value) {
             trend_glyph(change),
             delta(change)
         );
+    } else if result["scoringPolicyChanged"] == true {
+        println!("  Score change unavailable across scoring policy revisions.");
     } else if result["scoringModelChanged"] == true {
         println!("  Score change unavailable across scoring models.");
     } else {
@@ -1735,7 +1752,20 @@ fn report_command(args: ReportArgs) -> Result<u8> {
                             .into(),
                         a["overallScore"]
                             .as_i64()
-                            .map_or_else(|| "—".into(), |score| score.to_string()),
+                            .filter(|_| a["scoreHeadlineAvailable"] != false)
+                            .map_or_else(
+                                || "—".into(),
+                                |score| {
+                                    format!(
+                                        "{score}{}",
+                                        if a["scoreState"] == "incomplete" {
+                                            "*"
+                                        } else {
+                                            ""
+                                        }
+                                    )
+                                },
+                            ),
                         text(&a["scoringVersion"]).replace("null", "—"),
                         text(&a["pagesAudited"]),
                         local_date(a["startedAt"].as_str().unwrap_or(""), false),
@@ -1750,6 +1780,13 @@ fn report_command(args: ReportArgs) -> Result<u8> {
                     &rows
                 )
             );
+            if audits.iter().any(|a| {
+                a["scoreState"] == "incomplete"
+                    && a["scoreHeadlineAvailable"] != false
+                    && a["overallScore"].is_number()
+            }) {
+                println!("  * Provisional score");
+            }
         }
         return Ok(0);
     }
@@ -1869,33 +1906,52 @@ fn compare_command(
             )
         } else {
             println!("\nScore history — {domain}\n");
-            let mut previous: Option<(Option<u64>, Option<i64>)> = None;
-            for p in points {
+            let mut previous: Option<(&Value, Option<i64>)> = None;
+            for p in &points {
                 let model = p["scoringVersion"].as_u64();
-                let score = p["score"].as_i64();
-                if previous.is_none_or(|(before, _)| before != model) {
+                let score = p["score"]
+                    .as_i64()
+                    .filter(|_| p["scoreHeadlineAvailable"] != false);
+                let same_policy = |before: &Value| {
+                    ["scoringVersion", "scoringPolicyRevision", "scoringMethod"]
+                        .iter()
+                        .all(|key| before[*key] == p[*key])
+                };
+                let comparable =
+                    p["scoreScopeComparable"] != false && p["scoreState"] != "incomplete";
+                if previous.is_none_or(|(before, _)| !same_policy(before)) {
+                    let revision = p["scoringPolicyRevision"]
+                        .as_str()
+                        .map_or_else(String::new, |revision| format!(" · Policy {revision}"));
                     println!(
-                        "  Scoring model {}",
-                        model.map_or_else(|| "unrecorded".into(), |model| model.to_string())
+                        "  Scoring model {}{revision}",
+                        model.map_or_else(|| "unrecorded".into(), |model| model.to_string()),
                     );
                 }
                 let date = local_date(p["date"].as_str().unwrap_or(""), true);
                 if let Some(score) = score {
                     let bar = "█".repeat(((score as f64 / 4.).round() as usize).max(1));
                     let movement = previous
-                        .filter(|(before, _)| *before == model)
+                        .filter(|(before, _)| comparable && same_policy(before))
                         .and_then(|(_, before)| before)
                         .map(|before| score - before);
                     println!(
-                        "  {date}  {score:>3}  {bar}{}",
+                        "  {date}  {score:>3}  {bar}{}{}",
+                        if p["scoreState"] == "incomplete" {
+                            " (provisional)"
+                        } else {
+                            ""
+                        },
                         movement
                             .map(|d| format!("  {} {}", trend_glyph(d), delta(d)))
                             .unwrap_or_default()
                     );
+                } else if p["scoreHeadlineAvailable"] == false {
+                    println!("  {date}    Insufficient evidence");
                 } else {
                     println!("  {date}    —");
                 }
-                previous = Some((model, score));
+                previous = Some((p, score.filter(|_| comparable)));
             }
             println!();
         }
@@ -1908,6 +1964,20 @@ fn compare_command(
             cmp["scoringModelChanged"] != true && !differences.iter().any(|d| d["material"] == true)
         });
     let mut result = json!({"domain":domain,"current":{"auditId":cmp["current"]["auditId"],"score":cmp["current"]["overallScore"],"date":cmp["current"]["startedAt"],"scoringVersion":cmp["current"]["scoringVersion"]},"previous":{"auditId":cmp["previous"]["auditId"],"score":cmp["previous"]["overallScore"],"date":cmp["previous"]["startedAt"],"scoringVersion":cmp["previous"]["scoringVersion"]},"scoreDelta":cmp["scoreDelta"],"engineChanged":cmp["engineChanged"],"scoringModelChanged":cmp["scoringModelChanged"],"comparable":comparable,"runDifferences":differences,"engineVersions":{"current":cmp["current"]["engineVersion"],"previous":cmp["previous"]["engineVersion"]},"categoryDeltas":cmp["categoryDeltas"],"regressed":cmp["rules"]["regressed"],"improved":cmp["rules"]["improved"],"added":cmp["rules"]["added"],"removed":cmp["rules"]["removed"]});
+    for label in ["current", "previous"] {
+        for field in [
+            "scoringPolicyRevision",
+            "scoreState",
+            "scoreHeadlineAvailable",
+        ] {
+            if let Some(value) = cmp[label].get(field) {
+                result[label][field] = value.clone();
+            }
+        }
+    }
+    if cmp["scoringPolicyChanged"] == true {
+        result["scoringPolicyChanged"] = json!(true);
+    }
     if let Some(changes) = cmp.get("evidenceChanges") {
         result["evidenceChanges"] = changes.clone();
     }

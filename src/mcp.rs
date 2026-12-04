@@ -29,7 +29,7 @@ pub struct Options {
 struct Run {
     state: Value,
     summary: Option<Value>,
-    agent_summary: Option<Value>,
+    agent_summaries: Option<(Value, Value)>,
     failure: Option<Value>,
     retained_result: Option<Arc<AuditReport>>,
     config_path: Option<PathBuf>,
@@ -364,6 +364,9 @@ fn legacy_summary(
         counts[reason] = json!(counts[reason].as_u64().unwrap_or(0) + 1);
     }
     let mut v = json!({"auditId":null,"url":result["url"],"score":reports::agent::verified_summary_score(result),"scoringVersion":reports::scoring_version(result),"pages":result["crawledPages"],"topFindings":scored,"notMeasuredCount":unmeasured.len(),"notMeasuredByReason":counts,"advisoryCount":findings.iter().filter(|f|f["advisory"]==true&&["fail","warn"].contains(&string(f,"status"))).count(),"note":UNTRUSTED});
+    if let Some(revision) = reports::scoring_policy_revision(result) {
+        v["scoringPolicyRevision"] = json!(revision);
+    }
     for key in ["completionState", "scoreCap"] {
         if let Some(x) = result.get(key) {
             v[key] = x.clone();
@@ -567,8 +570,12 @@ impl Service {
                 "state": status,
                 "progress": out["progress"].take(),
             });
-            if let Some(summary) = &run.agent_summary {
-                response["summary"] = version.select(summary.clone());
+            if let Some((v2, v3)) = &run.agent_summaries {
+                response["summary"] = match version {
+                    SummaryVersion::V1 => version.select(v2.clone()),
+                    SummaryVersion::V2 => v2.clone(),
+                    SummaryVersion::V3 => v3.clone(),
+                };
                 response["auditId"] = s["auditId"].clone();
                 response["saveFailed"] = s.get("saveError").is_some().into();
             }
@@ -815,7 +822,7 @@ impl Service {
                         Run {
                             state,
                             summary: None,
-                            agent_summary: None,
+                            agent_summaries: None,
                             failure: None,
                             retained_result: None,
                             config_path: loaded.config_path,
@@ -850,8 +857,11 @@ impl Service {
                                 .map(AuditReport::Single)?
                         };
                         let summary = report.summary(&cancel)?;
-                        let agent_summary = report.agent_summary(SummaryVersion::V2);
-                        Ok::<_, anyhow::Error>((report, summary, agent_summary))
+                        let agent_summaries = (
+                            report.agent_summary(SummaryVersion::V2),
+                            report.agent_summary(SummaryVersion::V3),
+                        );
+                        Ok::<_, anyhow::Error>((report, summary, agent_summaries))
                     }));
                     let mut runs = service.runs.lock().unwrap();
                     let run = runs.get_mut(&thread_id).unwrap();
@@ -862,7 +872,7 @@ impl Service {
                         run.failure = Some(json!({"code":"aborted","message":"Audit cancelled"}));
                     } else {
                         match result {
-                            Ok(Ok((result, mut summary, agent_summary))) => {
+                            Ok(Ok((result, mut summary, agent_summaries))) => {
                                 if opts.save {
                                     match result.save(&service.store, &config) {
                                         Ok(id) => run.state["auditId"] = json!(id),
@@ -872,7 +882,7 @@ impl Service {
                                 run.state["status"] = json!("complete");
                                 summary["auditId"] = run.state["auditId"].clone();
                                 run.summary = Some(summary);
-                                run.agent_summary = Some(agent_summary);
+                                run.agent_summaries = Some(agent_summaries);
                                 if run.state["auditId"].is_null() {
                                     run.retained_result = Some(Arc::new(result));
                                 }

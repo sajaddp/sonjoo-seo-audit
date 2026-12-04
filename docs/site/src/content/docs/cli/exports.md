@@ -45,7 +45,7 @@ The CLI streams JSON into gzip. An audit written with `--output` is published af
 
 When processing JSON, check for an error object before reading findings. Keep `ruleId`, `status`, `message`, and the URL from `details.pageUrl` when available. For aggregated crawl findings, inspect the [coverage and drill-down evidence](../../guides/reports-and-coverage/).
 
-Check `run.scoringVersion` and `scoreReliability` before comparing live or saved scores. The `analyze` JSON output places `scoringVersion` and `scoringRulesSelected` at the top level. `scoringRulesSelected` indicates whether the selected scope contained a scoring construct. Use each row’s `scoringRole` and evidence to interpret diagnostic and advisory findings. Earlier scores and evidence remain tied to the model that produced them. [Scoring methodology](../../guides/scoring-methodology/)
+Check `run.scoringVersion`, `run.scoringPolicyRevision` and `scoreReliability` before comparing live or saved scores. The `analyze` JSON output places the scoring identity and `scoringRulesSelected` at the top level. `scoringRulesSelected` indicates whether the selected scope contained a scoring construct. Use each row’s `scoringRole` and evidence to interpret diagnostic and advisory findings. Earlier scores and evidence remain tied to the model that produced them. [Scoring methodology](../../guides/scoring-methodology/)
 
 To see both shapes locally, start the [fixture](../../start/first-audit/#read-the-title-finding). Run these commands from an empty directory. They save one audit in an isolated history, read it back, and produce a separate HTML report.
 

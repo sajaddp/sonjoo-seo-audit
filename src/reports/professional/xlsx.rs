@@ -94,14 +94,17 @@ fn summary(workbook: &mut Workbook, report: &ExportReport) -> Result<()> {
             "Configured maximum",
         )?;
     }
+    let withheld = super::super::score_is_withheld(header);
     let overall = &header["overallScore"];
     table.metric(
-        if super::super::provisional_score(header) && overall.is_number() {
+        if !withheld && super::super::provisional_score(header) && overall.is_number() {
             "Provisional audit score"
         } else {
             "Overall score"
         },
-        if overall.is_number() {
+        if withheld {
+            super::super::displayed_score(header).into()
+        } else if overall.is_number() {
             overall.into()
         } else {
             super::super::score_label(header).into()
@@ -111,8 +114,14 @@ fn summary(workbook: &mut Workbook, report: &ExportReport) -> Result<()> {
     if header["scoringVersion"].is_number() {
         table.metric("Scoring model", (&header["scoringVersion"]).into(), "")?;
     }
+    if let Some(revision) = super::super::scoring_policy_revision(header) {
+        table.metric("Scoring policy revision", revision.into(), "")?;
+    }
     for line in super::super::summary::score_reliability_lines(header) {
         table.metric("Score reliability", line.as_str().into(), "")?;
+    }
+    for line in super::super::summary::category_coverage_lines(header) {
+        table.metric("Category score coverage", line.as_str().into(), "")?;
     }
     let completion = match header["completionState"].as_str() {
         Some("completed-with-gaps") => "Completed with gaps",
@@ -381,7 +390,8 @@ fn categories(workbook: &mut Workbook, header: &Value) -> Result<()> {
                 (&category[field]).into()
             }
         };
-        let legacy_focus = crate::engine::is_evidence_category(id)
+        let legacy_focus = super::super::scoring_policy_revision(header).is_none()
+            && crate::engine::is_evidence_category(id)
             && category["score"].is_number()
             && !super::super::legacy_focus_score_unmeasured(category);
         table.write([

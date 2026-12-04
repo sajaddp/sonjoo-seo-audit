@@ -769,6 +769,11 @@ pub(crate) fn list(store: &Store) -> Result<Vec<Value>> {
                     AND json_type(a.run_json,'$.scoringVersion')='integer'
                     AND (a.run_json ->> '$.scoringVersion') IN (8,9)
                     AND a.overall_score=0 AND a.passed_count=0 AND a.warning_count=0 AND a.failed_count=0
+                ) OR EXISTS (
+                    SELECT 1 FROM audits curr JOIN audits prev
+                    WHERE curr.audit_id=r.audit_id AND prev.audit_id=r.baseline_id
+                        AND (curr.run_json ->> '$.scoringPolicyRevision')
+                            IS NOT (prev.run_json ->> '$.scoringPolicyRevision')
                 ) THEN NULL ELSE r.score_delta END,r.regressed_rules,r.error
          FROM crawl_schedule_runs r WHERE r.schedule_id=?1 ORDER BY r.due_at DESC LIMIT ?2",
     )?;

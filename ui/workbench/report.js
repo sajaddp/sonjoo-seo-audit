@@ -1,4 +1,4 @@
-import { api, el, emptyState, formatDate, getInfo, pageHeader, reportHref, safeAddress, scoringModelLabel, siteArchitectureHref, urlDetailHref, urlDetailRoute } from './core.js';
+import { api, el, emptyState, formatDate, getInfo, pageHeader, reportHref, safeAddress, scoreHeadlineWithheld, scoringModelLabel, siteArchitectureHref, urlDetailHref, urlDetailRoute } from './core.js';
 import { fixValidationAction, renderFixValidation } from './validation.js';
 import { extractionEvidence } from './extraction-results.js';
 
@@ -367,7 +367,8 @@ function reportSummary(host, context, entries, fixes) {
   const pages = result.coverage?.measured ?? result.crawledPages ?? audit?.pagesAudited;
   const count = (status) => entries.filter((entry) => entry.status === status).length;
   const score = result.overallScore;
-  const measured = Number.isFinite(score);
+  const withheld = scoreHeadlineWithheld(result);
+  const measured = !withheld && Number.isFinite(score);
   const reliability = result.scoreReliability;
   const provisional = reliability?.state === 'incomplete'
     || !reliability?.state && result.completionState === 'completed-with-gaps';
@@ -376,7 +377,8 @@ function reportSummary(host, context, entries, fixes) {
   const overview = el('section', { class: 'report-snapshot panel' }, el('h2', { tabindex: '-1' }, 'Summary'));
   const scoreLine = el('div', { class: 'report-score-main' },
     el('div', {}, el('span', { class: 'report-fact-label' }, scoreLabel),
-      measured ? el('strong', { class: 'report-score' }, score) : el('strong', {}, 'No score'),
+      measured ? el('strong', { class: 'report-score' }, score)
+        : el('strong', {}, withheld ? 'Insufficient evidence' : 'No score'),
       measured && el('span', { class: 'muted' }, ' / 100')));
   if (measured) {
     const meter = el('meter', { min: '0', max: '100', value: score, 'aria-label': scoreLabel });
@@ -422,16 +424,23 @@ function reportSummary(host, context, entries, fixes) {
   if (failures != null && warnings != null) {
     const breakdown = (role) => `${counted(recordedOutcomeCount(result, role, 'fail'), 'failure')} · ${counted(recordedOutcomeCount(result, role, 'warn'), 'warning')}`;
     components.append(el('section', { class: 'report-summary-block' }, el('h3', {}, 'Recorded outcomes'),
+      (result.run?.scoringPolicyRevision ?? result.scoringPolicyRevision)
+        ? el('p', { class: 'muted' }, 'These counts show finding severity. Scoring uses the evidence verified for each criterion.') : null,
       descriptionList([['Scored checks', breakdown('measured')], ['Diagnostic checks', breakdown('diagnostic')]], 'report-small-facts')));
   }
   if (reliability?.state) {
     const qualifier = {
-      incomplete: 'Some required measurements are incomplete.',
+      incomplete: withheld ? 'The available evidence cannot support an overall headline score.'
+        : 'Some required measurements are incomplete.',
       unavailable: 'A score could not be calculated from the available evidence.',
+      'not-applicable': 'No scoring criterion applies to this evidence.',
     }[reliability.state];
     const bounds = Number.isFinite(reliability.lowerBound) && Number.isFinite(reliability.upperBound)
       && reliability.lowerBound < reliability.upperBound
       ? `${reliability.lowerBound.toLocaleString(undefined, { maximumFractionDigits: 2 })}–${reliability.upperBound.toLocaleString(undefined, { maximumFractionDigits: 2 })} / 100` : null;
+    const categoryCoverage = (result.categoryResults ?? []).filter(({ scoreCoverage }) => Number.isFinite(scoreCoverage?.categoryWeight))
+      .map(({ categoryName, categoryId, scoreCoverage }) =>
+        [categoryName ?? context.categoryNames.get(categoryId) ?? categoryId, `Weight ${scoreCoverage.categoryWeight} · measured ${scoreCoverage.measuredWeight} of ${scoreCoverage.applicableWeight} applicable criterion weight (${scoreCoverage.nominalWeight} nominal)`]);
     components.append(el('section', { class: 'report-summary-block' }, el('h3', {}, 'Score coverage'),
       qualifier ? el('p', { class: 'muted' }, qualifier) : null,
       descriptionList([
@@ -440,14 +449,24 @@ function reportSummary(host, context, entries, fixes) {
         ['Pages missing required measurements', reliability.unmeasuredPages],
         ['Pages with unknown applicability', reliability.unknownApplicabilityPages],
         ['Pages outside scoring scope', reliability.notApplicablePages],
+        ['Measured category weight', reliability.measuredCategoryWeight],
+        ['Applicable category weight', reliability.applicableCategoryWeight],
+        ['Nominal category weight', reliability.nominalCategoryWeight],
         ['Bounds from available measurements', bounds],
-      ], 'report-small-facts')));
+        ['Provisional measured subset', withheld ? `${score} / 100` : null],
+      ], 'report-small-facts'),
+      categoryCoverage.length ? disclosure('Coverage by category', descriptionList(categoryCoverage, 'report-small-facts')) : null));
   }
   const focusAreas = result.reportSummary?.focusAreas ?? [];
   if (focusAreas.length) {
+    const revision = result.run?.scoringPolicyRevision ?? result.scoringPolicyRevision;
     const focus = focusAreas.map((area) => {
-      if (Number.isFinite(area.score)) return [area.name, `${area.score}/100 (legacy)`];
+      if (Number.isFinite(area.score)) {
+        const label = area.state === 'incomplete' ? ' (provisional)' : revision ? '' : ' (legacy)';
+        return [area.name, `${area.score}/100${label}`];
+      }
       if (area.state === 'not-selected') return [area.name, 'Not selected'];
+      if (area.state === 'not-applicable') return [area.name, 'Not applicable'];
       if (area.state !== 'evidence-only') return [area.name, 'Not measured'];
       const finding = entries.find((entry) => entry.categoryId === area.categoryId);
       return [area.name, finding
@@ -824,9 +843,10 @@ function issueWorkspace(host, context, entries, fixes, fixQueue) {
   host.append(heading, unavailable);
   const scoreCap = context.result.scoreCap ?? context.result.extras?.scoreCap;
   if (fixQueue && scoreCap?.caps?.length) {
-    const ceiling = Math.min(...scoreCap.caps.map((cap) => cap.ceiling));
-    if (Number.isFinite(ceiling)) host.append(el('p', { class: 'report-snapshot-note' },
-      `The verified entry-page blocker sets a ceiling of ${ceiling}/100.`));
+    const limit = scoreCap.caps.filter((cap) => Number.isFinite(cap.ceiling))
+      .reduce((lowest, cap) => lowest && lowest.ceiling <= cap.ceiling ? lowest : cap, null);
+    if (limit) host.append(el('p', { class: 'report-snapshot-note' },
+      `Foundational score ceiling ${limit.ceiling}/100.`, limit.reason ? ` ${limit.reason}` : ''));
   }
   const byRule = new Map(entries.map((entry) => [entry.id, entry]));
   const fixesByRule = new Map(fixes.map((fix) => [fix.ruleId, fix]));
@@ -1102,7 +1122,9 @@ export async function renderReport(main, route) {
   meta.append(el('span', { class: 'report-chip', 'data-tone': context.saveFailed ? 'warn' : 'record' }, state));
   const scoringVersion = context.result.run?.scoringVersion ?? context.result.scoringVersion
     ?? context.audit?.run?.scoringVersion ?? context.audit?.scoringVersion;
-  meta.append(el('span', {}, scoringModelLabel(scoringVersion)));
+  const scoringRevision = context.result.run?.scoringPolicyRevision ?? context.result.scoringPolicyRevision
+    ?? context.audit?.run?.scoringPolicyRevision ?? context.audit?.scoringPolicyRevision;
+  meta.append(el('span', {}, scoringModelLabel(scoringVersion, scoringRevision)));
   if (validation && Number.isFinite(context.result.overallScore)) meta.append(el('span', {}, 'Score covers the selected checks.'));
   if (date && Number.isFinite(Date.parse(date))) meta.append(el('time', { datetime: date }, formatDate(date)));
   if (context.result.completionState === 'completed-with-gaps') meta.append(el('span', {
