@@ -13,7 +13,7 @@
       "unknownApplicabilityResults": 0
     },
     "scoreReliability": {
-      "state": "measured",
+      "state": "incomplete",
       "measuredPages": 1,
       "blockedPages": 0,
       "blockedBy": {
@@ -25,12 +25,18 @@
       "unknownApplicabilityPages": 0,
       "notApplicablePages": 0,
       "unresolvedConstructs": 0,
-      "lowerBound": 100.0,
-      "upperBound": 100.0
+      "lowerBound": 0.0,
+      "upperBound": 100.0,
+      "restrictedRuleSelection": true,
+      "crawlScopeLimited": false,
+      "browserMeasurementsRequested": false,
+      "staging": false,
+      "entryBlocker": null,
+      "accessFactor": 1.0
     },
     "scoringImpact": {},
     "scoringCategoryWeights": {
-      "core": 1
+      "core": 14
     },
     "reportSummary": {
       "focusAreas": [
@@ -49,8 +55,10 @@
       ],
       "fixQueue": [],
       "lostPointsByCategory": [],
-      "scoreCapped": false
-    }
+      "scoreCapped": false,
+      "repairQueue": []
+    },
+    "overallScoreExact": 100.0
   },
   "empty-200": {
     "document": {
@@ -402,8 +410,8 @@
           "failCount": 0,
           "notMeasuredCount": 0,
           "scoreCoverage": {
-            "measuredWeight": 2,
-            "applicableWeight": 2
+            "measuredWeight": 4,
+            "applicableWeight": 4
           },
           "results": [
             {
@@ -416,10 +424,50 @@
                 "title": "Entry response fixture",
                 "pageUrl": "http://fixture.test/missing-type-html"
               },
-              "weight": 2,
+              "weight": 4,
               "scoringRole": "measured"
             }
-          ]
+          ],
+          "scoreExact": 100.0,
+          "scoreState": "incomplete",
+          "outcomes": {
+            "measured": {
+              "pass": 1,
+              "warn": 0,
+              "fail": 0,
+              "notMeasured": 0
+            },
+            "diagnostic": {
+              "pass": 0,
+              "warn": 0,
+              "fail": 0,
+              "notMeasured": 0
+            },
+            "advisory": {
+              "pass": 0,
+              "warn": 0,
+              "fail": 0,
+              "notMeasured": 0
+            },
+            "unmeasured": {
+              "pass": 0,
+              "warn": 0,
+              "fail": 0,
+              "notMeasured": 0
+            },
+            "notApplicable": {
+              "pass": 0,
+              "warn": 0,
+              "fail": 0,
+              "notMeasured": 0
+            },
+            "unknownApplicability": {
+              "pass": 0,
+              "warn": 0,
+              "fail": 0,
+              "notMeasured": 0
+            }
+          }
         }
       ],
       "crawledPages": 1,
@@ -450,7 +498,7 @@
         "mobile": false,
         "simulateInteraction": false,
         "categories": [],
-        "scoringVersion": 10,
+        "scoringVersion": 11,
         "scoringRulesSelected": true,
         "enableRules": [
           "core-title-present"
@@ -467,10 +515,11 @@
       },
       "gate": {
         "failUnder": 0,
-        "score": 100,
+        "score": null,
         "failedCiRules": [],
         "unevaluated": [],
-        "exitCode": 0
+        "exitCode": 0,
+        "scoreGateApplied": false
       }
     },
     "requests": [
@@ -526,8 +575,8 @@
           "failCount": 0,
           "notMeasuredCount": 0,
           "scoreCoverage": {
-            "measuredWeight": 2,
-            "applicableWeight": 2
+            "measuredWeight": 4,
+            "applicableWeight": 4
           },
           "results": [
             {
@@ -540,10 +589,50 @@
                 "title": "Entry response fixture",
                 "pageUrl": "http://fixture.test/missing-type-nonascii-tag-boundary"
               },
-              "weight": 2,
+              "weight": 4,
               "scoringRole": "measured"
             }
-          ]
+          ],
+          "scoreExact": 100.0,
+          "scoreState": "incomplete",
+          "outcomes": {
+            "measured": {
+              "pass": 1,
+              "warn": 0,
+              "fail": 0,
+              "notMeasured": 0
+            },
+            "diagnostic": {
+              "pass": 0,
+              "warn": 0,
+              "fail": 0,
+              "notMeasured": 0
+            },
+            "advisory": {
+              "pass": 0,
+              "warn": 0,
+              "fail": 0,
+              "notMeasured": 0
+            },
+            "unmeasured": {
+              "pass": 0,
+              "warn": 0,
+              "fail": 0,
+              "notMeasured": 0
+            },
+            "notApplicable": {
+              "pass": 0,
+              "warn": 0,
+              "fail": 0,
+              "notMeasured": 0
+            },
+            "unknownApplicability": {
+              "pass": 0,
+              "warn": 0,
+              "fail": 0,
+              "notMeasured": 0
+            }
+          }
         }
       ],
       "crawledPages": 1,
@@ -574,7 +663,7 @@
         "mobile": false,
         "simulateInteraction": false,
         "categories": [],
-        "scoringVersion": 10,
+        "scoringVersion": 11,
         "scoringRulesSelected": true,
         "enableRules": [
           "core-title-present"
@@ -591,10 +680,11 @@
       },
       "gate": {
         "failUnder": 0,
-        "score": 100,
+        "score": null,
         "failedCiRules": [],
         "unevaluated": [],
-        "exitCode": 0
+        "exitCode": 0,
+        "scoreGateApplied": false
       }
     },
     "requests": [
@@ -678,8 +768,8 @@
           "failCount": 0,
           "notMeasuredCount": 0,
           "scoreCoverage": {
-            "measuredWeight": 2,
-            "applicableWeight": 2
+            "measuredWeight": 4,
+            "applicableWeight": 4
           },
           "results": [
             {
@@ -692,10 +782,50 @@
                 "title": "Entry response fixture",
                 "pageUrl": "http://fixture.test/missing-type-uppercase-html"
               },
-              "weight": 2,
+              "weight": 4,
               "scoringRole": "measured"
             }
-          ]
+          ],
+          "scoreExact": 100.0,
+          "scoreState": "incomplete",
+          "outcomes": {
+            "measured": {
+              "pass": 1,
+              "warn": 0,
+              "fail": 0,
+              "notMeasured": 0
+            },
+            "diagnostic": {
+              "pass": 0,
+              "warn": 0,
+              "fail": 0,
+              "notMeasured": 0
+            },
+            "advisory": {
+              "pass": 0,
+              "warn": 0,
+              "fail": 0,
+              "notMeasured": 0
+            },
+            "unmeasured": {
+              "pass": 0,
+              "warn": 0,
+              "fail": 0,
+              "notMeasured": 0
+            },
+            "notApplicable": {
+              "pass": 0,
+              "warn": 0,
+              "fail": 0,
+              "notMeasured": 0
+            },
+            "unknownApplicability": {
+              "pass": 0,
+              "warn": 0,
+              "fail": 0,
+              "notMeasured": 0
+            }
+          }
         }
       ],
       "crawledPages": 1,
@@ -726,7 +856,7 @@
         "mobile": false,
         "simulateInteraction": false,
         "categories": [],
-        "scoringVersion": 10,
+        "scoringVersion": 11,
         "scoringRulesSelected": true,
         "enableRules": [
           "core-title-present"
@@ -743,10 +873,11 @@
       },
       "gate": {
         "failUnder": 0,
-        "score": 100,
+        "score": null,
         "failedCiRules": [],
         "unevaluated": [],
-        "exitCode": 0
+        "exitCode": 0,
+        "scoreGateApplied": false
       }
     },
     "requests": [
@@ -802,8 +933,8 @@
           "failCount": 0,
           "notMeasuredCount": 0,
           "scoreCoverage": {
-            "measuredWeight": 2,
-            "applicableWeight": 2
+            "measuredWeight": 4,
+            "applicableWeight": 4
           },
           "results": [
             {
@@ -816,10 +947,50 @@
                 "title": "Entry response fixture",
                 "pageUrl": "http://fixture.test/recover-429-missing-retry-after"
               },
-              "weight": 2,
+              "weight": 4,
               "scoringRole": "measured"
             }
-          ]
+          ],
+          "scoreExact": 100.0,
+          "scoreState": "incomplete",
+          "outcomes": {
+            "measured": {
+              "pass": 1,
+              "warn": 0,
+              "fail": 0,
+              "notMeasured": 0
+            },
+            "diagnostic": {
+              "pass": 0,
+              "warn": 0,
+              "fail": 0,
+              "notMeasured": 0
+            },
+            "advisory": {
+              "pass": 0,
+              "warn": 0,
+              "fail": 0,
+              "notMeasured": 0
+            },
+            "unmeasured": {
+              "pass": 0,
+              "warn": 0,
+              "fail": 0,
+              "notMeasured": 0
+            },
+            "notApplicable": {
+              "pass": 0,
+              "warn": 0,
+              "fail": 0,
+              "notMeasured": 0
+            },
+            "unknownApplicability": {
+              "pass": 0,
+              "warn": 0,
+              "fail": 0,
+              "notMeasured": 0
+            }
+          }
         }
       ],
       "crawledPages": 1,
@@ -850,7 +1021,7 @@
         "mobile": false,
         "simulateInteraction": false,
         "categories": [],
-        "scoringVersion": 10,
+        "scoringVersion": 11,
         "scoringRulesSelected": true,
         "enableRules": [
           "core-title-present"
@@ -867,10 +1038,11 @@
       },
       "gate": {
         "failUnder": 0,
-        "score": 100,
+        "score": null,
         "failedCiRules": [],
         "unevaluated": [],
-        "exitCode": 0
+        "exitCode": 0,
+        "scoreGateApplied": false
       }
     },
     "requests": [
@@ -926,8 +1098,8 @@
           "failCount": 0,
           "notMeasuredCount": 0,
           "scoreCoverage": {
-            "measuredWeight": 2,
-            "applicableWeight": 2
+            "measuredWeight": 4,
+            "applicableWeight": 4
           },
           "results": [
             {
@@ -940,10 +1112,50 @@
                 "title": "Entry response fixture",
                 "pageUrl": "http://fixture.test/recover-429-zero-retry-after"
               },
-              "weight": 2,
+              "weight": 4,
               "scoringRole": "measured"
             }
-          ]
+          ],
+          "scoreExact": 100.0,
+          "scoreState": "incomplete",
+          "outcomes": {
+            "measured": {
+              "pass": 1,
+              "warn": 0,
+              "fail": 0,
+              "notMeasured": 0
+            },
+            "diagnostic": {
+              "pass": 0,
+              "warn": 0,
+              "fail": 0,
+              "notMeasured": 0
+            },
+            "advisory": {
+              "pass": 0,
+              "warn": 0,
+              "fail": 0,
+              "notMeasured": 0
+            },
+            "unmeasured": {
+              "pass": 0,
+              "warn": 0,
+              "fail": 0,
+              "notMeasured": 0
+            },
+            "notApplicable": {
+              "pass": 0,
+              "warn": 0,
+              "fail": 0,
+              "notMeasured": 0
+            },
+            "unknownApplicability": {
+              "pass": 0,
+              "warn": 0,
+              "fail": 0,
+              "notMeasured": 0
+            }
+          }
         }
       ],
       "crawledPages": 1,
@@ -974,7 +1186,7 @@
         "mobile": false,
         "simulateInteraction": false,
         "categories": [],
-        "scoringVersion": 10,
+        "scoringVersion": 11,
         "scoringRulesSelected": true,
         "enableRules": [
           "core-title-present"
@@ -991,10 +1203,11 @@
       },
       "gate": {
         "failUnder": 0,
-        "score": 100,
+        "score": null,
         "failedCiRules": [],
         "unevaluated": [],
-        "exitCode": 0
+        "exitCode": 0,
+        "scoreGateApplied": false
       }
     },
     "requests": [
@@ -1050,8 +1263,8 @@
           "failCount": 0,
           "notMeasuredCount": 0,
           "scoreCoverage": {
-            "measuredWeight": 2,
-            "applicableWeight": 2
+            "measuredWeight": 4,
+            "applicableWeight": 4
           },
           "results": [
             {
@@ -1064,10 +1277,50 @@
                 "title": "Entry response fixture",
                 "pageUrl": "http://fixture.test/recover-503-missing-retry-after"
               },
-              "weight": 2,
+              "weight": 4,
               "scoringRole": "measured"
             }
-          ]
+          ],
+          "scoreExact": 100.0,
+          "scoreState": "incomplete",
+          "outcomes": {
+            "measured": {
+              "pass": 1,
+              "warn": 0,
+              "fail": 0,
+              "notMeasured": 0
+            },
+            "diagnostic": {
+              "pass": 0,
+              "warn": 0,
+              "fail": 0,
+              "notMeasured": 0
+            },
+            "advisory": {
+              "pass": 0,
+              "warn": 0,
+              "fail": 0,
+              "notMeasured": 0
+            },
+            "unmeasured": {
+              "pass": 0,
+              "warn": 0,
+              "fail": 0,
+              "notMeasured": 0
+            },
+            "notApplicable": {
+              "pass": 0,
+              "warn": 0,
+              "fail": 0,
+              "notMeasured": 0
+            },
+            "unknownApplicability": {
+              "pass": 0,
+              "warn": 0,
+              "fail": 0,
+              "notMeasured": 0
+            }
+          }
         }
       ],
       "crawledPages": 1,
@@ -1098,7 +1351,7 @@
         "mobile": false,
         "simulateInteraction": false,
         "categories": [],
-        "scoringVersion": 10,
+        "scoringVersion": 11,
         "scoringRulesSelected": true,
         "enableRules": [
           "core-title-present"
@@ -1115,10 +1368,11 @@
       },
       "gate": {
         "failUnder": 0,
-        "score": 100,
+        "score": null,
         "failedCiRules": [],
         "unevaluated": [],
-        "exitCode": 0
+        "exitCode": 0,
+        "scoreGateApplied": false
       }
     },
     "requests": [
@@ -1174,8 +1428,8 @@
           "failCount": 0,
           "notMeasuredCount": 0,
           "scoreCoverage": {
-            "measuredWeight": 2,
-            "applicableWeight": 2
+            "measuredWeight": 4,
+            "applicableWeight": 4
           },
           "results": [
             {
@@ -1188,10 +1442,50 @@
                 "title": "Entry response fixture",
                 "pageUrl": "http://fixture.test/recover-503-zero-retry-after"
               },
-              "weight": 2,
+              "weight": 4,
               "scoringRole": "measured"
             }
-          ]
+          ],
+          "scoreExact": 100.0,
+          "scoreState": "incomplete",
+          "outcomes": {
+            "measured": {
+              "pass": 1,
+              "warn": 0,
+              "fail": 0,
+              "notMeasured": 0
+            },
+            "diagnostic": {
+              "pass": 0,
+              "warn": 0,
+              "fail": 0,
+              "notMeasured": 0
+            },
+            "advisory": {
+              "pass": 0,
+              "warn": 0,
+              "fail": 0,
+              "notMeasured": 0
+            },
+            "unmeasured": {
+              "pass": 0,
+              "warn": 0,
+              "fail": 0,
+              "notMeasured": 0
+            },
+            "notApplicable": {
+              "pass": 0,
+              "warn": 0,
+              "fail": 0,
+              "notMeasured": 0
+            },
+            "unknownApplicability": {
+              "pass": 0,
+              "warn": 0,
+              "fail": 0,
+              "notMeasured": 0
+            }
+          }
         }
       ],
       "crawledPages": 1,
@@ -1222,7 +1516,7 @@
         "mobile": false,
         "simulateInteraction": false,
         "categories": [],
-        "scoringVersion": 10,
+        "scoringVersion": 11,
         "scoringRulesSelected": true,
         "enableRules": [
           "core-title-present"
@@ -1239,10 +1533,11 @@
       },
       "gate": {
         "failUnder": 0,
-        "score": 100,
+        "score": null,
         "failedCiRules": [],
         "unevaluated": [],
-        "exitCode": 0
+        "exitCode": 0,
+        "scoreGateApplied": false
       }
     },
     "requests": [
@@ -1372,8 +1667,8 @@
           "failCount": 0,
           "notMeasuredCount": 0,
           "scoreCoverage": {
-            "measuredWeight": 2,
-            "applicableWeight": 2
+            "measuredWeight": 4,
+            "applicableWeight": 4
           },
           "results": [
             {
@@ -1386,10 +1681,50 @@
                 "title": "Entry response fixture",
                 "pageUrl": "http://fixture.test/uppercase-html-type"
               },
-              "weight": 2,
+              "weight": 4,
               "scoringRole": "measured"
             }
-          ]
+          ],
+          "scoreExact": 100.0,
+          "scoreState": "incomplete",
+          "outcomes": {
+            "measured": {
+              "pass": 1,
+              "warn": 0,
+              "fail": 0,
+              "notMeasured": 0
+            },
+            "diagnostic": {
+              "pass": 0,
+              "warn": 0,
+              "fail": 0,
+              "notMeasured": 0
+            },
+            "advisory": {
+              "pass": 0,
+              "warn": 0,
+              "fail": 0,
+              "notMeasured": 0
+            },
+            "unmeasured": {
+              "pass": 0,
+              "warn": 0,
+              "fail": 0,
+              "notMeasured": 0
+            },
+            "notApplicable": {
+              "pass": 0,
+              "warn": 0,
+              "fail": 0,
+              "notMeasured": 0
+            },
+            "unknownApplicability": {
+              "pass": 0,
+              "warn": 0,
+              "fail": 0,
+              "notMeasured": 0
+            }
+          }
         }
       ],
       "crawledPages": 1,
@@ -1420,7 +1755,7 @@
         "mobile": false,
         "simulateInteraction": false,
         "categories": [],
-        "scoringVersion": 10,
+        "scoringVersion": 11,
         "scoringRulesSelected": true,
         "enableRules": [
           "core-title-present"
@@ -1437,10 +1772,11 @@
       },
       "gate": {
         "failUnder": 0,
-        "score": 100,
+        "score": null,
         "failedCiRules": [],
         "unevaluated": [],
-        "exitCode": 0
+        "exitCode": 0,
+        "scoreGateApplied": false
       }
     },
     "requests": [
