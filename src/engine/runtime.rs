@@ -807,6 +807,7 @@ fn analyze_contexts_with_rows(
         }
     }
     let cli_progress = config["_runtime"]["cliProgress"] == true;
+    let detailed_page_progress = config["_runtime"]["compactPageProgress"] != true;
     let mut by_category = HashMap::<&str, Vec<Value>>::new();
     let rules_override = &config["rules"]["override"];
     let mut rule_coverage = RuleCoverage::new(definitions.len(), Some(active_ids.len()));
@@ -851,16 +852,17 @@ fn analyze_contexts_with_rows(
             if let Some(bodies) = &page.crawl_bodies {
                 bodies.check()?;
             }
-            let recent = rows
-                .iter()
-                .rev()
-                .take(50)
-                .rev()
-                .map(|(rule, row)| json!({
-                    "ruleId": rule.id, "ruleName": rule.name, "status": row["status"], "message": row["message"],
-                    "advisory": row["advisory"] == true,
-                }))
-                .collect::<Vec<_>>();
+            let recent = detailed_page_progress.then(|| {
+                rows.iter()
+                    .rev()
+                    .take(50)
+                    .rev()
+                    .map(|(rule, row)| json!({
+                        "ruleId": rule.id, "ruleName": rule.name, "status": row["status"], "message": row["message"],
+                        "advisory": row["advisory"] == true,
+                    }))
+                    .collect::<Vec<_>>()
+            });
             for (rule, row) in rows {
                 rule_coverage.record(&row);
                 if let Some(disk) = disk.as_deref_mut() {
@@ -869,18 +871,26 @@ fn analyze_contexts_with_rows(
                     by_category.entry(rule.category).or_default().push(row);
                 }
             }
-            let values = cats
-                .iter()
-                .map(|cat| {
-                    let mut value = scoring.category_report(cat.id, None);
-                    value["categoryName"] = json!(cat.name);
-                    value["pages"] = json!(i + 1);
-                    value
-                })
-                .collect::<Vec<_>>();
-            progress(
-                json!({"phase":"auditing","pages":{"completed":i+1,"total":page_count,"currentUrl":page.url.as_str()},"categories":values,"recentRules":recent,"activity":null,"lastPageAt":now()}),
-            );
+            let mut update = json!({
+                "phase": "auditing",
+                "pages": {"completed": i + 1, "total": page_count, "currentUrl": page.url.as_str()},
+            });
+            if let Some(recent) = recent {
+                let category_updates = cats
+                    .iter()
+                    .map(|cat| {
+                        let mut value = scoring.category_report(cat.id, None);
+                        value["categoryName"] = json!(cat.name);
+                        value["pages"] = json!(i + 1);
+                        value
+                    })
+                    .collect();
+                update["categories"] = Value::Array(category_updates);
+                update["recentRules"] = Value::Array(recent);
+            }
+            update["activity"] = Value::Null;
+            update["lastPageAt"] = json!(now());
+            progress(update);
             Ok(())
         })??;
     }

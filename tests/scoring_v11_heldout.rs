@@ -123,6 +123,87 @@ fn make_arithmetic_fixture(entry_description: bool, hours_description: bool) -> 
 }
 
 #[test]
+fn compact_page_progress_preserves_report_and_verbose_events() {
+    let run = |compact| {
+        let mut config = default_config();
+        config["rules"]["enable"] = json!(CORE_SECURITY);
+        config["_runtime"]["cliProgress"] = json!(true);
+        if compact {
+            config["_runtime"]["compactPageProgress"] = json!(true);
+        }
+        let pages = make_arithmetic_fixture(false, true);
+        let collected = Collected {
+            attempted: pages.len(),
+            pages,
+            ..Collected::default()
+        };
+        let opts = AuditOptions {
+            url: ENTRY.into(),
+            crawl: true,
+            ..AuditOptions::default()
+        };
+        let mut events = Vec::new();
+        let mut report =
+            analyze_contexts_configured(&opts, &config, collected, Arc::default(), |event| {
+                events.push(event);
+            })
+            .unwrap();
+        report.as_object_mut().unwrap().remove("timestamp");
+        report["gate"] = result_gate(&report, &config, Some(70.0), None);
+        (report, events)
+    };
+    let (full_report, full_events) = run(false);
+    let (compact_report, compact_events) = run(true);
+    assert_eq!(compact_report, full_report);
+    let snapshots = |events: &[Value]| {
+        events
+            .iter()
+            .filter(|event| {
+                event["phase"] == "auditing"
+                    && event["pages"]["completed"].as_u64().unwrap_or(0) > 0
+            })
+            .cloned()
+            .collect::<Vec<_>>()
+    };
+    let full = snapshots(&full_events);
+    let compact = snapshots(&compact_events);
+    assert_eq!(full.len(), 2);
+    assert_eq!(compact.len(), full.len());
+    for (mut rich, mut thin) in full.into_iter().zip(compact) {
+        assert!(rich["categories"][0]["outcomes"].is_object());
+        assert_eq!(
+            rich["recentRules"].as_array().unwrap().len(),
+            CORE_SECURITY.len()
+        );
+        assert!(rich["lastPageAt"].is_string());
+        assert!(thin["lastPageAt"].is_string());
+        thin.as_object_mut().unwrap().remove("lastPageAt");
+        let fields = rich.as_object_mut().unwrap();
+        for field in ["categories", "recentRules"] {
+            assert!(thin.get(field).is_none());
+            fields.remove(field);
+        }
+        fields.remove("lastPageAt");
+        assert_eq!(thin, rich);
+    }
+    let verbose = |events: Vec<Value>| {
+        events
+            .into_iter()
+            .filter(|event| event["event"].is_string())
+            .collect::<Vec<_>>()
+    };
+    let full_verbose = verbose(full_events);
+    assert_eq!(
+        full_verbose
+            .iter()
+            .filter(|event| event["event"] == "rule-complete")
+            .count(),
+        8
+    );
+    assert_eq!(verbose(compact_events), full_verbose);
+}
+
+#[test]
 fn two_stage_arithmetic_penalizes_prevalence_and_rewards_a_verified_repair() {
     let (observed, config) = audit(make_arithmetic_fixture(false, true), CORE_SECURITY, false);
     // Core totals 1,000 weighted points over weight 12. Security totals 500

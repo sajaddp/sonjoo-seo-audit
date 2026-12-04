@@ -707,6 +707,8 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
             } else {
                 a.verbose
             });
+            // The CLI uses the page counters and explicit rule/category events.
+            config["_runtime"]["compactPageProgress"] = json!(true);
             if format == "console" {
                 println!(
                     "\n {}\n\n  v{}  •  {}\n{}",
