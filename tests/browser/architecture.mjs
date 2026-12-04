@@ -205,7 +205,9 @@ try {
   const sparse = warningReport.result.categoryResults.flatMap((category) => category.results)
     .find((finding) => (finding.ruleId ?? finding.id) === 'links-orphan-pages');
   assert.equal(sparse.status, 'warn');
-  assert.equal(sparse.scoringRole, 'diagnostic');
+  assert.equal(sparse.scoringRole, 'measured');
+  assert.equal(sparse.score, 100, 'One observed inbound link establishes that this URL is not orphaned');
+  assert.equal(sparse.details.inboundLinkCount, 1);
   const sparsePage = sparse.details.pageUrl;
   assert(sparsePage);
   await page.goto(base + warnedRecord + '#finding-links-orphan-pages');
