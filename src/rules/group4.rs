@@ -1274,6 +1274,23 @@ fn js_field(c: &Context, selector: &str, attribute: &str) -> String {
     }
 }
 
+pub(crate) fn dom_robots_directives(doc: &Html) -> [bool; 2] {
+    let selector = Selector::parse("head meta[name=robots i],head meta[name=googlebot i]")
+        .expect("static selector");
+    let mut noindex = false;
+    let mut nofollow = false;
+    for token in doc
+        .select(&selector)
+        .filter_map(|meta| meta.value().attr("content"))
+        .flat_map(crate::engine::robots_directive_tokens)
+    {
+        let none = token.eq_ignore_ascii_case("none");
+        noindex |= none || token.eq_ignore_ascii_case("noindex");
+        nofollow |= none || token.eq_ignore_ascii_case("nofollow");
+    }
+    [noindex, nofollow]
+}
+
 fn javascript(c: &Context, out: &mut Vec<Value>) {
     let rendered = c
         .rendered_html
@@ -1390,24 +1407,8 @@ fn javascript(c: &Context, out: &mut Vec<Value>) {
  }
     let id = "js-noindex-mismatch";
     if let Some(r) = &rendered {
-        let directives = |doc: &Html| {
-            let selector = Selector::parse("head meta[name=robots i],head meta[name=googlebot i]")
-                .expect("static selector");
-            let mut noindex = false;
-            let mut nofollow = false;
-            for token in doc
-                .select(&selector)
-                .filter_map(|meta| meta.value().attr("content"))
-                .flat_map(crate::engine::robots_directive_tokens)
-            {
-                let none = token.eq_ignore_ascii_case("none");
-                noindex |= none || token.eq_ignore_ascii_case("noindex");
-                nofollow |= none || token.eq_ignore_ascii_case("nofollow");
-            }
-            [noindex, nofollow]
-        };
-        let raw = directives(&c.document);
-        let after = directives(&r.document);
+        let raw = dom_robots_directives(&c.document);
+        let after = dom_robots_directives(&r.document);
         let mut changes = Vec::new();
         for (key, removed, added) in [
             (

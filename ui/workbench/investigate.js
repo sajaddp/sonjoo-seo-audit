@@ -622,7 +622,8 @@ function byIdIn(host, id) {
 
 function reportOption(report) {
   const date = formatDate(report.startedAt);
-  const score = Number.isFinite(report.overallScore) ? `${quantity(report.overallScore)}/100` : 'No score';
+  const score = Number.isFinite(report.overallScore)
+    ? `${quantity(report.overallScore)}/100${report.scoreState === 'incomplete' ? ' (provisional)' : ''}` : 'No score';
   return [
     report.startUrl ?? report.domain,
     date !== '—' ? date : '',
@@ -706,7 +707,7 @@ function auditSummary(previous, current, delta, coverage, scoringModelChanged) {
     el('a', { class: 'investigation-address', href: reportHref(report.auditId) }, report.startUrl ?? report.domain),
     el('span', { class: 'investigation-audit-metadata' }, formatDate(report.startedAt),
       report.pagesAudited != null ? ` · ${quantity(report.pagesAudited)} checked` : '',
-      measured ? ` · ${quantity(report.overallScore)}/100` : ' · No score',
+      measured ? ` · ${quantity(report.overallScore)}/100${report.scoreState === 'incomplete' ? ' (provisional)' : ''}` : ' · No score',
       ' · ' + scoringModelLabel(report.scoringVersion ?? report.run?.scoringVersion)),
   ];
   const bothMeasured = coverage.previousScoreMeasured && coverage.currentScoreMeasured;

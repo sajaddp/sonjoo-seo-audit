@@ -24,7 +24,7 @@ pub(crate) fn readable_key(key: &str) -> String {
         .join(" ")
 }
 
-pub(crate) const SCORING_VERSION: u64 = 10;
+pub(crate) const SCORING_VERSION: u64 = 11;
 
 pub(crate) fn is_evidence_category(id: &str) -> bool {
     matches!(id, "eeat" | "geo")
@@ -36,6 +36,8 @@ pub(crate) struct RuleDefinition {
     pub(crate) id: &'static str,
     pub(crate) category: &'static str,
     weight: u64,
+    #[serde(skip)]
+    scoring: Option<scoring_policy::Policy>,
     name: String,
     description: String,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
@@ -63,7 +65,8 @@ pub(crate) fn rule_definitions() -> &'static [RuleDefinition] {
                 let id = columns.next().expect("check id");
                 let category = columns.next().expect("check category");
                 let flags = columns.next().expect("check flags");
-                let weight = scoring_policy::policy(id).map_or(0, |policy| policy.weight);
+                let scoring = scoring_policy::policy(id);
+                let weight = scoring.map_or(0, |policy| policy.weight);
                 let key = id
                     .strip_prefix(category)
                     .and_then(|key| key.strip_prefix('-'))
@@ -94,6 +97,7 @@ pub(crate) fn rule_definitions() -> &'static [RuleDefinition] {
                     id,
                     category,
                     weight,
+                    scoring,
                     name,
                     description,
                     requires_render: flags.contains('B'),
@@ -128,9 +132,7 @@ fn category_definitions() -> &'static [CategoryDefinition] {
                 let mut columns = line.split('\t');
                 let id = columns.next().expect("category id");
                 let name = columns.next().expect("category name");
-                let weight = u64::from(rule_definitions().iter().any(|rule| {
-                    scoring_policy::policy(rule.id).is_some_and(|policy| policy.category == id)
-                }));
+                let weight = scoring_policy::category_weight(id);
                 CategoryDefinition {
                     id,
                     name,
@@ -149,6 +151,10 @@ pub fn categories() -> Vec<Value> {
         .map(|category| json!(category))
         .collect()
 }
+fn has_html_markup(html: &str) -> bool {
+    crate::rules::compiled_regex(r"(?i)<[\t\n\r\x0B\x0C \x{00A0}\x{1680}\x{2000}-\x{200A}\x{2028}\x{2029}\x{202F}\x{205F}\x{3000}\x{FEFF}]*(!doctype|html|head|body)(?-u:\b)").is_match(html)
+}
+
 pub fn now() -> String {
     chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
 }
@@ -661,15 +667,37 @@ mod tests {
             .iter()
             .all(|row| row["weight"] == 0 && row["advisory"] == true));
         let categories = categories();
-        let (evidence, scored): (Vec<_>, Vec<_>) = categories
+        let weights = categories
             .iter()
-            .partition(|row| row["id"].as_str().is_some_and(is_evidence_category));
-        assert_eq!(evidence.len(), 2);
-        assert!(evidence.iter().all(|row| row["weight"] == 0));
-        assert!(scored
-            .iter()
-            .all(|row| matches!(row["weight"].as_u64(), Some(0 | 1))));
-        assert!(scored.iter().filter(|row| row["weight"] == 1).count() >= 7);
+            .map(|row| (row["id"].as_str().unwrap(), row["weight"].as_u64().unwrap()))
+            .collect::<HashMap<_, _>>();
+        assert_eq!(categories.len(), 20);
+        assert_eq!(weights.values().sum::<u64>(), 100);
+        assert_eq!(
+            weights,
+            HashMap::from([
+                ("core", 14),
+                ("technical", 8),
+                ("perf", 9),
+                ("links", 9),
+                ("images", 5),
+                ("security", 8),
+                ("crawl", 12),
+                ("schema", 4),
+                ("a11y", 6),
+                ("content", 7),
+                ("social", 2),
+                ("url", 2),
+                ("mobile", 4),
+                ("i18n", 3),
+                ("legal", 1),
+                ("js", 3),
+                ("redirect", 2),
+                ("htmlval", 1),
+                ("eeat", 0),
+                ("geo", 0),
+            ])
+        );
     }
     #[test]
     fn score_excludes_advisory_and_unmeasured() {

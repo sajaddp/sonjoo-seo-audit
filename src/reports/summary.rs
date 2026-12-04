@@ -172,11 +172,15 @@ struct Repair {
     fix: Fix,
     direct_evidence: bool,
     shared_target: Option<(String, u16)>,
+    has_scored: bool,
+    has_diagnostic: bool,
 }
 
 impl Repair {
     fn record(&mut self, row: &Value, rank: u8, id: Option<usize>) {
         let details = &row["details"];
+        self.has_scored |= row["scoringRole"] == "measured";
+        self.has_diagnostic |= row["scoringRole"] == "diagnostic";
         let direct_evidence = details.as_object().is_some_and(|fields| {
             fields.keys().any(|key| {
                 !matches!(
@@ -237,6 +241,30 @@ fn verified_broken_target(row: &Value) -> Option<(&str, u16)> {
 
 fn actionable_diagnostic(row: &Value, rule: &str) -> bool {
     let details = &row["details"];
+    // Length targets and optional absences are observations without a
+    // verified repair. Keep them in Findings and the recorded evidence.
+    match rule {
+        "content-word-count"
+        | "content-reading-level"
+        | "content-keyword-stuffing"
+        | "content-heading-length"
+        | "content-text-html-ratio"
+        | "content-title-pixel-width"
+        | "content-description-pixel-width"
+        | "core-title-length"
+        | "core-description-length"
+        | "core-canonical-present"
+        | "schema-present"
+        | "social-share-buttons"
+        | "social-profiles" => return false,
+        "social-twitter-card" if details["found"] == false => return false,
+        "social-og-url-canonical"
+            if details["hasOgUrl"] != true || details["hasCanonical"] != true =>
+        {
+            return false
+        }
+        _ => {}
+    }
     [
         s(details, "recommendation"),
         s(details, "suggestion"),
@@ -350,7 +378,10 @@ impl ReportSummary {
         {
             return;
         }
-        let scored_fix = row["weight"] != 0;
+        let scored_fix = row["weight"] != 0
+            && row["scoringRole"]
+                .as_str()
+                .is_none_or(|role| role == "measured");
         let repair = match row["scoringRole"].as_str() {
             Some("measured") => true,
             Some("diagnostic") => actionable_diagnostic(row, rule),
@@ -440,8 +471,12 @@ impl ReportSummary {
                     "low" => ("low", 2),
                     _ => ("normal", 1),
                 };
-                let role = row["scoringRole"].as_str().unwrap_or("measured");
-                let points = impacts[&rule].as_f64().filter(|_| role == "measured");
+                let role = if repair.has_scored && repair.has_diagnostic {
+                    "mixed"
+                } else {
+                    row["scoringRole"].as_str().unwrap_or("measured")
+                };
+                let points = impacts[&rule].as_f64().filter(|_| role != "diagnostic");
                 let mut action = json!({
                     "ruleId":rule,"categoryId":id,"categoryName":category_name(id),
                     "ruleName":rule_name,"status":row["status"],"scoringRole":role,
@@ -504,8 +539,9 @@ impl ReportSummary {
         let mut summary = json!({"focusAreas":focus,
             "fixQueue":queue.into_iter().map(|(_,_,_,row)|row).collect::<Vec<_>>(),
             "lostPointsByCategory":[],"scoreCapped":result["scoreCap"].is_object()});
-        if !repairs.is_empty()
-            && super::scoring_version(result) == Some(crate::engine::SCORING_VERSION)
+        if super::scoring_version(result).is_some_and(|version| version >= 10)
+            && (!repairs.is_empty()
+                || super::scoring_version(result).is_some_and(|version| version >= 11))
         {
             summary["repairQueue"] =
                 json!(repairs.into_iter().map(|(_, row)| row).collect::<Vec<_>>());
@@ -719,6 +755,35 @@ pub(super) fn sections(result: &Value, limit: usize) -> Vec<(&'static str, Vec<S
     sections_from(result, &result["reportSummary"], limit)
 }
 
+pub(super) fn repair_queue(summary: &Value) -> Option<&[Value]> {
+    summary["repairQueue"]
+        .as_array()
+        .or_else(|| summary["fixQueue"].as_array())
+        .map(Vec::as_slice)
+}
+
+pub(super) fn outcome_lines(result: &Value) -> Vec<String> {
+    super::outcome_totals(result)
+        .into_iter()
+        .flat_map(|totals| super::OUTCOME_ROLES.iter().zip(totals))
+        .filter_map(|((key, label), [pass, warn, fail, not_measured])| {
+            let count = pass + warn + fail + not_measured;
+            if count == 0 {
+                None
+            } else if matches!(
+                *key,
+                "advisory" | "unmeasured" | "unknownApplicability" | "notApplicable"
+            ) {
+                Some(format!("{label}: {count}"))
+            } else {
+                Some(format!(
+                    "{label}: {pass} passed, {warn} warnings, {fail} failures"
+                ))
+            }
+        })
+        .collect()
+}
+
 pub(super) fn sections_from(
     result: &Value,
     summary: &Value,
@@ -736,14 +801,20 @@ pub(super) fn sections_from(
             format!("{} · {state}", s(area, "name"))
         })
         .collect();
-    let mut queue = vec!["Ordered by severity, affected URLs, then estimated score impact.".into()];
+    let has_repairs = summary["repairQueue"].is_array();
+    let mut queue = vec![if has_repairs {
+        "Ordered by repair priority, severity, evidence, and scope. Estimated points refer to scored checks.".into()
+    } else {
+        "Ordered by severity, affected URLs, then estimated score impact.".into()
+    }];
     if summary["scoreCapped"] == true {
         queue.push(format!(
-            "A score cap is active at {}/100. Other fixes may raise the uncapped score without changing the displayed score. {}",
-            n(result, "overallScore"), s(&result["scoreCap"]["caps"][0], "reason")
+            "{} · {}",
+            super::score_limit_title(&result["scoreCap"]),
+            s(&result["scoreCap"]["caps"][0], "reason")
         ));
     }
-    let fixes = array(summary, "fixQueue");
+    let fixes = repair_queue(summary).unwrap_or_default();
     for (index, row) in fixes.iter().take(limit).enumerate() {
         let mut line = format!(
             "{}. {} · {}",
@@ -753,6 +824,9 @@ pub(super) fn sections_from(
         );
         if row["estimatedPoints"].is_number() {
             line.push_str(&format!(" · {} estimated points", row["estimatedPoints"]));
+        }
+        if let Some(role) = super::role_label(row) {
+            line.push_str(&format!(" · {role}"));
         }
         queue.push(line);
     }
@@ -774,6 +848,10 @@ pub(super) fn sections_from(
     let reliability = score_reliability_lines(result);
     if !reliability.is_empty() {
         result_sections.insert(0, ("Score reliability", reliability));
+    }
+    let outcomes = outcome_lines(result);
+    if !outcomes.is_empty() {
+        result_sections.insert(0, ("Recorded outcomes", outcomes));
     }
     let aeo = aeo_lines(result);
     if !aeo.is_empty() {
@@ -803,11 +881,16 @@ pub(super) fn sections_from(
 pub(super) fn score_reliability_lines(result: &Value) -> Vec<String> {
     let reliability = &result["scoreReliability"];
     let mut lines = match reliability["state"].as_str() {
-        Some("incomplete") => vec!["Some required measurements are incomplete.".into()],
+        Some("incomplete") => vec![
+            "Some required measurements are incomplete. Any displayed score is provisional.".into(),
+        ],
         Some("unavailable") => {
             vec!["A score could not be calculated from the available evidence.".into()]
         }
         Some("measured") => Vec::new(),
+        _ if super::provisional_score(result) => {
+            vec!["This report completed with gaps. Any displayed score is provisional.".into()]
+        }
         _ => return Vec::new(),
     };
     if let Some((lower, upper)) = reliability["lowerBound"]
@@ -975,6 +1058,28 @@ pub(super) fn finding_scope(row: &Value) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn optional_absences_and_length_heuristics_keep_their_evidence_outside_the_repair_queue() {
+        let report = report(&["core", "schema", "content", "social", "security"]);
+        let mut summary = ReportSummary::default();
+        for (index, id, detail) in [
+            (0, "core-canonical-present", json!({})),
+            (1, "schema-present", json!({})),
+            (2, "content-word-count", json!({"wordCount":30})),
+            (3, "social-twitter-card", json!({"found":false})),
+            (4, "security-mixed-content", json!({"hasActiveMixed":true})),
+        ] {
+            let mut row = json!({"ruleId":id,"status":"fail","scoringRole":"diagnostic","weight":0,
+                "details":detail});
+            row["details"]["recommendation"] = json!("Inspect this recorded condition");
+            summary.record(index, &row, "https://example.test/");
+        }
+        let recorded = summary.finish(&report, |_| 1);
+        let repairs = array(&recorded, "repairQueue");
+        assert_eq!(repairs.len(), 1);
+        assert_eq!(repairs[0]["ruleId"], "security-mixed-content");
+    }
 
     fn report(categories: &[&str]) -> Value {
         json!({

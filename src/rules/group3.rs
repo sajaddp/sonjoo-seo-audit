@@ -509,8 +509,9 @@ fn images(c: &Context) -> Vec<Value> {
 fn security(c: &Context) -> Vec<Value> {
     let mut r = vec![];
     let url = c.url.as_str();
-    let https = c.url.scheme() == "https";
-    let protocol = format!("{}:", c.url.scheme());
+    let document_url = c.document_url();
+    let https = document_url.scheme() == "https";
+    let protocol = format!("{}:", document_url.scheme());
     let get = |k| c.header(k).unwrap_or("");
     r.push(if https {
         pass(
@@ -635,7 +636,6 @@ fn security(c: &Context) -> Vec<Value> {
     r.push(if xct.is_empty(){fail("security-x-content-type-options","X-Content-Type-Options header is missing. Add \"nosniff\" to prevent MIME type sniffing attacks.",json!({"url":url}))}else if xct.trim().to_lowercase()!="nosniff"{fail("security-x-content-type-options",format!("X-Content-Type-Options has invalid value \"{xct}\". Should be \"nosniff\"."),json!({"url":url,"value":xct}))}else{pass("security-x-content-type-options","X-Content-Type-Options is correctly set to nosniff",json!({"url":url,"value":xct}))});
     let mut insecure = vec![];
     let mut blank = 0;
-    let document_url = c.document_url();
     for e in c.select("a[target='_blank' i]") {
         let href = e.value().attr("href").unwrap_or("").trim();
         if href.is_empty() || href.starts_with('#') {
@@ -1172,9 +1172,10 @@ fn security_cookies(c: &Context) -> Vec<Value> {
             )
         })
         .collect();
+    let https = c.document_url().scheme() == "https";
     let missing_secure: Vec<_> = cookies
         .iter()
-        .filter(|v| c.url.scheme() == "https" && v["secure"] != true)
+        .filter(|v| https && v["secure"] != true)
         .collect();
     let missing_http: Vec<_> = sessions
         .iter()
@@ -3947,6 +3948,34 @@ mod tests {
             "default-src 'self'; frame-ancestors 'none'".into(),
         );
         assert_eq!(result(&security(&c), "security-csp")["status"], "pass");
+    }
+    #[test]
+    fn security_uses_the_scheme_of_the_delivered_document() {
+        let mut page = Context::from_html(
+            "http://example.com/",
+            "<form action='/contact'></form><script src='http://example.com/app.js'></script>",
+        );
+        page.redirect_chain = vec![
+            json!({"url":"http://example.com/","statusCode":301}),
+            json!({"url":"https://example.com/","statusCode":200}),
+        ];
+        page.headers.insert(
+            "strict-transport-security".into(),
+            "max-age=31536000".into(),
+        );
+
+        let rows = security(&page);
+        assert_eq!(result(&rows, "security-https")["status"], "pass");
+        assert_eq!(
+            result(&rows, "security-https")["details"]["protocol"],
+            "https:"
+        );
+        assert_eq!(result(&rows, "security-hsts")["status"], "pass");
+        assert_eq!(result(&rows, "security-form-https")["status"], "pass");
+        assert_eq!(result(&rows, "security-mixed-content")["status"], "fail");
+
+        page.cookies = Some(vec![json!({"name":"preferences","sameSite":"Lax"})]);
+        assert_eq!(security_cookies(&page)[0]["status"], "warn");
     }
     #[test]
     fn paste_observation_is_allowed_but_cancellation_fails() {

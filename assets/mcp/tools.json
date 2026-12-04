@@ -64,9 +64,10 @@
           "type": "string",
           "enum": [
             "summary",
-            "summary-v2"
+            "summary-v2",
+            "summary-v3"
           ],
-          "description": "Return validated audit metadata without page evidence. Use summary-v2 to include the scoring model version."
+          "description": "Return validated audit metadata without page evidence. Use summary-v3 to include scoring reliability and prioritized repairs."
         }
       },
       "required": [
@@ -103,7 +104,8 @@
           "type": "string",
           "enum": [
             "summary",
-            "summary-v2"
+            "summary-v2",
+            "summary-v3"
           ]
         },
         "auditId": {
@@ -168,9 +170,10 @@
           "type": "string",
           "enum": [
             "summary",
-            "summary-v2"
+            "summary-v2",
+            "summary-v3"
           ],
-          "description": "Return validated audit metadata without page evidence. Use summary-v2 to include the scoring model version."
+          "description": "Return validated audit metadata without page evidence. Use summary-v3 to include scoring reliability and prioritized repairs."
         }
       },
       "required": [
@@ -207,7 +210,8 @@
           "type": "string",
           "enum": [
             "summary",
-            "summary-v2"
+            "summary-v2",
+            "summary-v3"
           ]
         },
         "auditId": {
@@ -451,9 +455,10 @@
           "type": "string",
           "enum": [
             "summary",
-            "summary-v2"
+            "summary-v2",
+            "summary-v3"
           ],
-          "description": "Return validated audit metadata without page evidence. Use summary-v2 to include the scoring model version."
+          "description": "Return validated audit metadata without page evidence. Use summary-v3 to include scoring reliability and prioritized repairs."
         }
       },
       "additionalProperties": false,
@@ -533,7 +538,8 @@
           "type": "string",
           "enum": [
             "summary",
-            "summary-v2"
+            "summary-v2",
+            "summary-v3"
           ]
         },
         "summary": {

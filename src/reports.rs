@@ -148,7 +148,7 @@ pub(crate) fn report_category_weight(result: &Value, id: &str) -> f64 {
     }
     let scoring_version = scoring_version(result).unwrap_or(0);
     // Display metadata for reports written before weights were recorded.
-    if scoring_version == crate::engine::SCORING_VERSION {
+    if scoring_version == 10 {
         return if id == "core" { 1. } else { 0. };
     }
     if scoring_version >= 9 && crate::engine::is_evidence_category(id) {
@@ -174,7 +174,7 @@ pub(crate) fn scoring_version(result: &Value) -> Option<u64> {
 }
 
 pub(crate) fn is_weighted_scoring_report(result: &Value) -> bool {
-    scoring_version(result) == Some(crate::engine::SCORING_VERSION)
+    scoring_version(result).is_some_and(|version| version >= 10)
         && result["scoringCategoryWeights"].is_object()
 }
 
@@ -215,6 +215,52 @@ fn score_label(result: &Value) -> &'static str {
     }
 }
 
+fn provisional_score(result: &Value) -> bool {
+    match s(&result["scoreReliability"], "state") {
+        "incomplete" => true,
+        "measured" | "unavailable" => false,
+        _ => result["completionState"] == "completed-with-gaps",
+    }
+}
+
+fn score_heading(result: &Value) -> &'static str {
+    if result["overallScore"].is_number() && provisional_score(result) {
+        "Provisional audit score"
+    } else {
+        "Audit score"
+    }
+}
+
+fn displayed_score(result: &Value) -> String {
+    result["overallScore"].as_u64().map_or_else(
+        || score_label(result).into(),
+        |score| format!("{score}/100"),
+    )
+}
+
+fn provisional_category(result: &Value, category: &Value) -> bool {
+    category["score"].is_number()
+        && match category["scoreState"].as_str() {
+            Some("incomplete") => true,
+            Some("measured") => false,
+            _ => provisional_score(result),
+        }
+}
+
+fn score_limit_title(cap: &Value) -> String {
+    let uncapped = cap["uncappedScore"].as_f64();
+    let ceiling = array(cap, "caps")
+        .iter()
+        .filter_map(|entry| entry["ceiling"].as_f64())
+        .min_by(f64::total_cmp);
+    match uncapped.zip(ceiling) {
+        Some((score, ceiling)) if score > ceiling => {
+            format!("Foundational ceiling {ceiling}/100, before the ceiling {score:.2}/100")
+        }
+        _ => "Foundational score limit".to_owned(),
+    }
+}
+
 fn legacy_focus_score_unmeasured(category: &Value) -> bool {
     crate::engine::is_evidence_category(s(category, "categoryId"))
         && ["passCount", "warnCount", "failCount"]
@@ -232,6 +278,9 @@ fn category_score_label(result: &Value, category: &Value) -> String {
     match category["score"].as_u64() {
         Some(score) if crate::engine::is_evidence_category(s(category, "categoryId")) => {
             format!("{score}/100 (legacy model)")
+        }
+        Some(score) if provisional_category(result, category) => {
+            format!("{score}/100 (provisional)")
         }
         Some(score) => format!("{score}/100"),
         None => "Unavailable".into(),
@@ -391,17 +440,148 @@ pub fn discovery_coverage_lines(discovery: &Value) -> impl Iterator<Item = Strin
         )
     }))
 }
-fn counts(result: &Value) -> [u64; 4] {
-    let mut sums = [0; 4];
-    for cat in array(result, "categoryResults") {
-        for (i, key) in ["passCount", "warnCount", "failCount", "notMeasuredCount"]
+fn category_counts(cat: &Value) -> [u64; 4] {
+    let outcomes = &cat["outcomes"];
+    if !outcomes.is_object() {
+        return ["passCount", "warnCount", "failCount", "notMeasuredCount"].map(|key| n(cat, key));
+    }
+    let measured = |status| n(&outcomes["measured"], status) + n(&outcomes["diagnostic"], status);
+    [
+        measured("pass"),
+        measured("warn"),
+        measured("fail"),
+        OUTCOME_STATUSES
             .iter()
-            .enumerate()
-        {
-            sums[i] += n(cat, key);
+            .map(|status| n(&outcomes["unmeasured"], status))
+            .sum(),
+    ]
+}
+
+const OUTCOME_STATUSES: [&str; 4] = ["pass", "warn", "fail", "notMeasured"];
+const OUTCOME_ROLES: [(&str, &str); 6] = [
+    ("measured", "Scored checks"),
+    ("diagnostic", "Diagnostic checks"),
+    ("advisory", "Advisory observations"),
+    ("unmeasured", "Unavailable measurements"),
+    ("unknownApplicability", "Unknown applicability"),
+    ("notApplicable", "Outside scoring scope"),
+];
+
+/// Infer a presentation breakdown from complete archived rows whose roles are recorded.
+/// Aggregate samples cannot establish the number of each recorded outcome.
+#[derive(Default)]
+struct RecordedOutcomes {
+    counts: [[u64; 4]; OUTCOME_ROLES.len()],
+    rows: u64,
+    incomplete: bool,
+}
+
+impl RecordedOutcomes {
+    fn record(&mut self, row: &Value) {
+        if self.incomplete {
+            return;
+        }
+        let role = match s(row, "scoringRole") {
+            "measured" => 0,
+            "diagnostic" => 1,
+            "advisory" => 2,
+            "unmeasured" => 3,
+            "unknown-applicability" => 4,
+            "not-applicable" => 5,
+            _ => {
+                self.incomplete = true;
+                return;
+            }
+        };
+        let status = match s(row, "status") {
+            "pass" => 0,
+            "warn" => 1,
+            "fail" => 2,
+            "not-measured" => 3,
+            _ => {
+                self.incomplete = true;
+                return;
+            }
+        };
+        if row["samplePages"].is_array() || row["affectedPages"].is_u64() {
+            self.incomplete = true;
+            return;
+        }
+        self.rows += 1;
+        self.counts[role][status] += 1;
+    }
+
+    fn finish(self) -> Option<Value> {
+        (self.rows > 0 && !self.incomplete).then(|| outcome_object(self.counts))
+    }
+}
+
+fn outcome_object(totals: [[u64; 4]; OUTCOME_ROLES.len()]) -> Value {
+    Value::Object(OUTCOME_ROLES.iter().zip(totals).map(|((key, _), [pass, warn, fail, not_measured])| {
+        ((*key).to_owned(), serde_json::json!({"pass":pass,"warn":warn,"fail":fail,"notMeasured":not_measured}))
+    }).collect())
+}
+
+fn recorded_outcomes(result: &mut Value) {
+    if result["coverage"]["detail"] == "aggregated" {
+        return;
+    }
+    if let Some(categories) = result["categoryResults"].as_array_mut() {
+        for category in categories {
+            if category["outcomes"].is_object() {
+                continue;
+            }
+            let mut observed = RecordedOutcomes::default();
+            for row in array(category, "results") {
+                observed.record(row);
+            }
+            if let Some(outcomes) = observed.finish() {
+                category["outcomes"] = outcomes;
+            }
         }
     }
-    sums
+}
+
+fn counts(result: &Value) -> [u64; 4] {
+    let mut result_counts = [0; 4];
+    for category in array(result, "categoryResults") {
+        for (sum, category_count) in result_counts.iter_mut().zip(category_counts(category)) {
+            *sum += category_count;
+        }
+    }
+    result_counts
+}
+
+fn outcome_totals(result: &Value) -> Option<[[u64; 4]; OUTCOME_ROLES.len()]> {
+    let mut totals = [[0; 4]; OUTCOME_ROLES.len()];
+    let mut recorded = false;
+    for category in array(result, "categoryResults") {
+        let outcomes = &category["outcomes"];
+        if !outcomes.is_object() {
+            continue;
+        }
+        recorded = true;
+        for ((key, _), sum) in OUTCOME_ROLES.iter().zip(&mut totals) {
+            for (status, total) in OUTCOME_STATUSES.iter().zip(sum) {
+                *total += n(&outcomes[key], status);
+            }
+        }
+    }
+    recorded.then_some(totals)
+}
+
+fn role_label(row: &Value) -> Option<&'static str> {
+    Some(match s(row, "scoringRole") {
+        "measured" => "Scored",
+        "mixed" => "Scored and diagnostic evidence",
+        "diagnostic" => "Diagnostic",
+        "advisory" => "Advisory",
+        "unmeasured" => "Unavailable measurement",
+        "unknown-applicability" => "Unknown applicability",
+        "not-applicable" => "Outside scoring scope",
+        _ if row["advisory"] == true => "Advisory",
+        _ => return None,
+    })
 }
 #[derive(Clone)]
 struct Finding {
@@ -753,30 +933,24 @@ fn markdown_report_from(
         lines.push(format!("**Pages Audited:** {}", n(result, "crawledPages")));
     }
     lines.extend([String::new(), "## Overall Score".into(), String::new()]);
-    if let Some(score) = score {
+    if score.is_some() && provisional_score(result) {
+        lines.push(format!(
+            "**{}:** {}",
+            score_heading(result),
+            displayed_score(result)
+        ));
+    } else if let Some(score) = score {
         lines.extend([
             "| Score | Rating |".into(),
             "|-------|--------|".into(),
             format!("| **{score}/100** {} | {} |", emoji(score), grade(score).1),
-            String::new(),
-            if score >= 70 {
-                "> :white_check_mark: **Audit passed** (score >= 70)".into()
-            } else {
-                "> :x: **Audit failed** (score < 70)".into()
-            },
         ]);
     } else {
         lines.push(score_label(result).into());
     }
     lines.push(String::new());
     if let Some(cap) = result.get("scoreCap") {
-        lines.extend([
-            format!(
-                "Capped from **{}**, the category average:",
-                n(cap, "uncappedScore")
-            ),
-            String::new(),
-        ]);
+        lines.extend([format!("**{}**", score_limit_title(cap)), String::new()]);
         for c in array(cap, "caps") {
             lines.push(format!("- {}", markdown(s(c, "reason"))));
         }
@@ -799,7 +973,7 @@ fn markdown_report_from(
     lines.extend(["## Category Breakdown".into(), String::new()]);
     let has_nm = array(result, "categoryResults")
         .iter()
-        .any(|c| n(c, "notMeasuredCount") > 0);
+        .any(|c| category_counts(c)[3] > 0);
     lines.extend(if has_nm {
         vec![
             "| Category | Score | Passed | Warnings | Failed | Not measured |".into(),
@@ -812,22 +986,25 @@ fn markdown_report_from(
         ]
     });
     for c in array(result, "categoryResults") {
-        let category_score =
-            if crate::engine::is_evidence_category(s(c, "categoryId")) || c["score"].is_null() {
-                category_score_label(result, c)
-            } else {
-                format!("{} {}", n(c, "score"), emoji(n(c, "score")))
-            };
+        let [passed, warned, failed, unmeasured] = category_counts(c);
+        let category_score = if crate::engine::is_evidence_category(s(c, "categoryId"))
+            || c["score"].is_null()
+            || provisional_category(result, c)
+        {
+            category_score_label(result, c)
+        } else {
+            format!("{} {}", n(c, "score"), emoji(n(c, "score")))
+        };
         let mut row = format!(
             "| {} | {} | {} | {} | {} |",
             markdown(category_name(s(c, "categoryId"))),
             category_score,
-            n(c, "passCount"),
-            n(c, "warnCount"),
-            n(c, "failCount")
+            passed,
+            warned,
+            failed
         );
         if has_nm {
-            row += &format!(" {} |", n(c, "notMeasuredCount"));
+            row += &format!(" {unmeasured} |");
         }
         lines.push(row);
     }
@@ -889,6 +1066,9 @@ fn markdown_report_from(
                 format!("- **Status:** {icon} {label}"),
                 format!("- **Message:** {}", markdown(f.message())),
             ]);
+            if let Some(role) = role_label(&f.rule) {
+                lines.push(format!("- **Scoring role:** {role}"));
+            }
             let attribution = page_attribution(f);
             if !attribution.is_empty() {
                 lines.push(attribution);
@@ -912,14 +1092,6 @@ fn markdown_report_from(
         }
     }
     let totals = counts(result);
-    let scored_findings = findings
-        .iter()
-        .filter(|f| !is_current_focus_observation(result, &f.category));
-    let warnings = scored_findings
-        .clone()
-        .filter(|f| f.status == "warn")
-        .count();
-    let failures = scored_findings.filter(|f| f.status == "fail").count();
     lines.extend(markdown_extras(result, ignored));
     lines.extend([
         "## Summary".into(),
@@ -927,12 +1099,12 @@ fn markdown_report_from(
         "| Metric | Count |".into(),
         "|--------|-------|".into(),
         format!(
-            "| Total Checks | {} |",
-            totals[0] + warnings as u64 + failures as u64
+            "| Measured checks | {} |",
+            totals[0] + totals[1] + totals[2]
         ),
         format!("| :white_check_mark: Passed | {} |", totals[0]),
-        format!("| :warning: Warnings | {warnings} |"),
-        format!("| :x: Failures | {failures} |"),
+        format!("| :warning: Warnings | {} |", totals[1]),
+        format!("| :x: Failures | {} |", totals[2]),
         String::new(),
         "---".into(),
         String::new(),
@@ -943,17 +1115,47 @@ fn markdown_report_from(
 fn llm_report(result: &Value) -> String {
     llm_report_with_limit(result, 150)
 }
+
+#[derive(Default)]
+struct PassedRules {
+    order: Vec<String>,
+    passed: HashMap<String, bool>,
+}
+
+impl PassedRules {
+    fn record(&mut self, row: &Value) {
+        let rule = s(row, "ruleId");
+        let passing = status(row) == "pass"
+            && row["advisory"] != true
+            && row["scoringRole"]
+                .as_str()
+                .is_none_or(|role| role == "measured");
+        if let Some(previous) = self.passed.get_mut(rule) {
+            *previous &= passing;
+        } else {
+            self.passed.insert(rule.to_owned(), passing);
+            if passing {
+                self.order.push(rule.to_owned());
+            }
+        }
+    }
+
+    fn ids(&self) -> impl Iterator<Item = &str> {
+        self.order
+            .iter()
+            .filter(|rule| self.passed[*rule])
+            .map(String::as_str)
+    }
+}
+
 fn llm_report_with_limit(result: &Value, max_issues: usize) -> String {
     let findings = group_findings(result, false, 5);
-    let mut passed = Vec::new();
+    let mut passed = PassedRules::default();
     for row in array(result, "categoryResults")
         .iter()
         .flat_map(|category| array(category, "results"))
     {
-        let id = s(row, "ruleId");
-        if status(row) == "pass" && !passed.contains(&id) {
-            passed.push(id);
-        }
+        passed.record(row);
     }
     let ignored = ignored_findings(result)
         .into_iter()
@@ -974,14 +1176,17 @@ fn llm_report_from(
     summary: &Value,
     max_issues: usize,
     findings: &[Finding],
-    passed: &[impl AsRef<str>],
+    passed: &PassedRules,
     ignored: &[String],
 ) -> String {
     let nonce = hex::encode(rand::random::<[u8; 16]>());
-    let score_attr = result["overallScore"].as_u64().map_or_else(
-        || format!(" scoreState=\"{}\"", xml(score_label(result))),
-        |score| format!(" score=\"{score}\" grade=\"{}\"", grade(score).0),
-    );
+    let score_attr = match result["overallScore"].as_u64() {
+        Some(score) if provisional_score(result) => {
+            format!(" scoreState=\"provisional\" provisionalScore=\"{score}\"")
+        }
+        Some(score) => format!(" score=\"{score}\" grade=\"{}\"", grade(score).0),
+        None => format!(" scoreState=\"{}\"", xml(score_label(result))),
+    };
     let version_attr = scoring_version(result).map_or_else(String::new, |version| {
         format!(" scoringVersion=\"{version}\"")
     });
@@ -997,8 +1202,18 @@ fn llm_report_from(
         "<summary passed=\"{}\" warnings=\"{}\" failures=\"{}\" notMeasured=\"{}\"/>",
         totals[0], totals[1], totals[2], totals[3]
     );
+    if let Some(totals) = outcome_totals(result) {
+        out += "<outcomes>";
+        for ((key, _), [pass, warn, fail, not_measured]) in OUTCOME_ROLES.iter().zip(totals) {
+            out += &format!("<role name=\"{key}\" pass=\"{pass}\" warn=\"{warn}\" fail=\"{fail}\" notMeasured=\"{not_measured}\"/>");
+        }
+        out += "</outcomes>";
+    }
     if let Some(cap) = result.get("scoreCap") {
-        out += &format!("<score-cap uncapped=\"{}\">", n(cap, "uncappedScore"));
+        let score = cap["uncappedScore"]
+            .as_f64()
+            .map_or_else(String::new, |score| format!(" uncapped=\"{score}\""));
+        out += &format!("<score-cap{score}>");
         for c in array(cap, "caps") {
             out += &format!(
                 "<cap id=\"{}\" ceiling=\"{}\">{}</cap>",
@@ -1023,18 +1238,23 @@ fn llm_report_from(
     }
     out += "<categories>";
     for c in array(result, "categoryResults") {
+        let [pass, warn, fail, unmeasured] = category_counts(c);
         out += &format!(
             "<cat id=\"{}\"{} p=\"{}\" w=\"{}\" f=\"{}\"{}/>",
             xml(s(c, "categoryId")),
             c["score"].as_u64().map_or_else(
                 || format!(" scoreState=\"{}\"", xml(&category_score_label(result, c))),
-                |score| format!(" score=\"{score}\""),
+                |score| if provisional_category(result, c) {
+                    format!(" score=\"{score}\" scoreState=\"provisional\"")
+                } else {
+                    format!(" score=\"{score}\"")
+                },
             ),
-            n(c, "passCount"),
-            n(c, "warnCount"),
-            n(c, "failCount"),
-            if n(c, "notMeasuredCount") > 0 {
-                format!(" nm=\"{}\"", n(c, "notMeasuredCount"))
+            pass,
+            warn,
+            fail,
+            if unmeasured > 0 {
+                format!(" nm=\"{unmeasured}\"")
             } else {
                 String::new()
             }
@@ -1088,8 +1308,13 @@ fn llm_report_from(
             } else {
                 String::new()
             };
+            let role = f.rule["scoringRole"]
+                .as_str()
+                .map_or_else(String::new, |role| {
+                    format!(" scoringRole=\"{}\"", xml(role))
+                });
             out += &format!(
-                "<issue severity=\"{}\" rule=\"{}\" cat=\"{}\"{scope}>",
+                "<issue severity=\"{}\" rule=\"{}\" cat=\"{}\"{scope}{role}>",
                 if f.status == "fail" {
                     "critical"
                 } else {
@@ -1153,12 +1378,8 @@ fn llm_report_from(
     if !nm.is_empty() {
         out += &format!("<not-measured>{}</not-measured>", xml(&nm.join(", ")));
     }
-    if !passed.is_empty() {
-        let ids = passed
-            .iter()
-            .map(AsRef::as_ref)
-            .collect::<Vec<_>>()
-            .join(", ");
+    let ids = passed.ids().collect::<Vec<_>>().join(", ");
+    if !ids.is_empty() {
         out += &format!("<passed>{}</passed>", xml(&ids));
     }
     out += "</seo-audit>";
@@ -1384,10 +1605,11 @@ fn console_report_from(
     terminal: TerminalGroups,
     ignored: &[(String, String)],
 ) -> String {
-    let score = result["overallScore"].as_u64().map_or_else(
-        || score_label(result).into(),
-        |score| format!("{score}/100 ({})", grade(score).0),
-    );
+    let score = match result["overallScore"].as_u64() {
+        Some(score) if provisional_score(result) => format!("{score}/100 (provisional)"),
+        Some(score) => format!("{score}/100 ({})", grade(score).0),
+        None => score_label(result).into(),
+    };
     let totals = counts(result);
     let separator = "─".repeat(50);
     let domain = url::Url::parse(s(result, "url"))
@@ -1405,16 +1627,20 @@ fn console_report_from(
         ),
         separator.clone(),
         String::new(),
-        format!("Health Score: {score}"),
+        format!(
+            "{}: {score}",
+            if provisional_score(result) {
+                score_heading(result)
+            } else {
+                "Health Score"
+            }
+        ),
     ];
     if let Some(version) = scoring_version(result) {
         lines.push(format!("Scoring model {version}"));
     }
     if let Some(cap) = result.get("scoreCap") {
-        lines.push(format!(
-            "  Capped from {}, the category average:",
-            n(cap, "uncappedScore")
-        ));
+        lines.push(format!("  {}", score_limit_title(cap)));
         for c in array(cap, "caps") {
             lines.push(format!("  • {}", s(c, "reason")));
         }
@@ -1441,14 +1667,16 @@ fn console_report_from(
     let mut categories = array(result, "categoryResults").iter().collect::<Vec<_>>();
     categories.sort_by_key(|c| n(c, "score"));
     for c in categories {
-        let score =
-            if crate::engine::is_evidence_category(s(c, "categoryId")) || c["score"].is_null() {
-                category_score_label(result, c)
-            } else {
-                let score = n(c, "score");
-                let filled = ((score as f64 / 100.) * 10.).round().clamp(0., 10.) as usize;
-                format!("{}{} {score}%", "█".repeat(filled), "░".repeat(10 - filled))
-            };
+        let score = if crate::engine::is_evidence_category(s(c, "categoryId"))
+            || c["score"].is_null()
+            || provisional_category(result, c)
+        {
+            category_score_label(result, c)
+        } else {
+            let score = n(c, "score");
+            let filled = ((score as f64 / 100.) * 10.).round().clamp(0., 10.) as usize;
+            format!("{}{} {score}%", "█".repeat(filled), "░".repeat(10 - filled))
+        };
         lines.push(format!("{:<20} {score}", category_name(s(c, "categoryId"))));
         if is_evidence_only_category(result, c) {
             lines.push(format!(
@@ -1458,14 +1686,15 @@ fn console_report_from(
             ));
             continue;
         }
-        let mut count = format!("  Passed: {}", n(c, "passCount"));
-        for (key, label) in [
-            ("warnCount", "Warnings"),
-            ("failCount", "Failed"),
-            ("notMeasuredCount", "Not measured"),
+        let [passed, warned, failed, unmeasured] = category_counts(c);
+        let mut count = format!("  Passed: {passed}");
+        for (value, label) in [
+            (warned, "Warnings"),
+            (failed, "Failed"),
+            (unmeasured, "Not measured"),
         ] {
-            if n(c, key) > 0 {
-                count += &format!(" | {label}: {}", n(c, key));
+            if value > 0 {
+                count += &format!(" | {label}: {value}");
             }
         }
         lines.push(count);
@@ -1709,6 +1938,7 @@ pub(crate) fn write_html_report(result: &mut Value, mut writer: impl std::io::Wr
     if !result["categoryResults"].is_array() {
         return Err(MissingHtmlCategories.into());
     }
+    recorded_outcomes(result);
     html::write(result, &mut writer)
 }
 
@@ -1778,6 +2008,7 @@ pub fn render_owned(mut report: Value, format: &str, omit_run: bool) -> Result<S
     {
         bail!("Report input must contain categoryResults");
     }
+    recorded_outcomes(result);
     match format {
         "console" | "terminal" | "table" => Ok(console_report(result)),
         "html" => {
@@ -1795,6 +2026,41 @@ pub fn render_owned(mut report: Value, format: &str, omit_run: bool) -> Result<S
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn proportional_reporting_preserves_mixed_outcomes_without_a_provisional_grade() {
+        let report = json!({
+            "run":{"scoringVersion":11},"url":"https://example.test/", "crawledPages":3,
+            "overallScore":100,"scoreReliability":{"state":"incomplete","lowerBound":62,"upperBound":100},
+            "categoryResults":[{"categoryId":"core","score":100,"passCount":2,"failCount":1,
+                "results":[
+                    {"ruleId":"core-title-present","status":"pass","scoringRole":"measured","weight":8},
+                    {"ruleId":"core-title-present","status":"fail","scoringRole":"measured","weight":8,
+                        "details":{"pageUrl":"https://example.test/b"}},
+                    {"ruleId":"core-title-unique","status":"pass","scoringRole":"measured","weight":2},
+                    {"ruleId":"core-meta-description-length","status":"warn","scoringRole":"diagnostic","weight":0}
+                ]}]
+        });
+        let markdown = render(&report, "markdown").unwrap();
+        assert!(markdown.contains("**Provisional audit score:** 100/100"));
+        assert!(markdown.contains("| :warning: Warnings | 1 |"));
+        let console = render(&report, "console").unwrap();
+        assert!(console.contains("100/100 (provisional)"));
+        assert!(console.contains("2 passed • 1 warnings • 1 failed"));
+        for llm in [
+            render(&report, "llm").unwrap(),
+            read_archived_text_report(serde_json::to_vec(&report).unwrap().as_slice(), "llm", 150)
+                .unwrap()
+                .unwrap(),
+        ] {
+            assert!(llm.contains("scoreState=\"provisional\" provisionalScore=\"100\""));
+            assert!(!llm.contains("grade="));
+            assert!(llm.contains("<summary passed=\"2\" warnings=\"1\" failures=\"1\""));
+            assert!(llm.contains("<passed>core-title-unique</passed>"));
+            assert!(llm.contains("scoringRole=\"diagnostic\""));
+        }
+        assert_eq!(report["overallScore"], 100);
+    }
     fn fixture() -> Value {
         json!({"schemaVersion":"1.0","url":"https://example.com/","overallScore":55,"timestamp":"2026-05-08T00:00:00.000Z","crawledPages":1,"categoryResults":[{"categoryId":"core","score":55,"passCount":1,"warnCount":0,"failCount":1,"notMeasuredCount":1,"results":[{"ruleId":"core-title-present","ruleName":"Title Tag Present","status":"fail","score":0,"weight":25,"message":"Title contains <script>alert('x')</script>\u{1b}]0;bad\u{7}","details":{"pageUrl":"https://example.com/","value":"<img src=x onerror=alert(1)>"}},{"ruleId":"core-h1-present","status":"pass","score":100,"weight":20,"message":"OK"},{"ruleId":"core-title-unique","status":"not-measured","score":50,"weight":0,"message":"Crawl required"}]}]})
     }
@@ -2339,12 +2605,13 @@ pub fn render_llm_limited(result: &Value, max_findings: usize) -> Result<String>
     }
     let mut presentation = result.clone();
     summary::prepare(&mut presentation);
+    recorded_outcomes(&mut presentation);
     Ok(llm_report_with_limit(&presentation, max_findings))
 }
 
 struct TextFindings {
     groups: FindingGroups,
-    passed: Vec<String>,
+    passed: PassedRules,
     ignored: Vec<(String, String)>,
     first_group: usize,
 }
@@ -2353,19 +2620,14 @@ impl TextFindings {
     fn new() -> Self {
         Self {
             groups: FindingGroups::with_page_samples(5),
-            passed: Vec::new(),
+            passed: PassedRules::default(),
             ignored: Vec::new(),
             first_group: 0,
         }
     }
 
     fn record(&mut self, cid: &str, row: &Value) {
-        if status(row) == "pass" {
-            let id = s(row, "ruleId");
-            if !self.passed.iter().any(|seen| seen == id) {
-                self.passed.push(id.to_owned());
-            }
-        }
+        self.passed.record(row);
         record_ignored(&mut self.ignored, row);
         self.groups.record(cid, row, false);
     }

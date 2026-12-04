@@ -24,8 +24,13 @@ const pageSize = 16;
 const link = (href, text, className) => el('a', { href, ...(className ? { class: className } : {}) }, text);
 const button = (text, action, className = 'button') =>
   el('button', { type: 'button', class: className, onClick: action }, text);
-const ruleStatus = (row) => row.advisory && row.status !== 'not-measured' ? 'advisory' : row.status;
+const ruleStatus = (row) => {
+  if (['not-applicable', 'unmeasured', 'unknown-applicability'].includes(row.scoringRole)) return 'not-measured';
+  return row.advisory && row.status !== 'not-measured' ? 'advisory' : row.status;
+};
 const scoringRoleLabels = {
+  measured: 'Scored',
+  mixed: 'Scored and diagnostic evidence',
   diagnostic: 'Diagnostic only',
   'not-applicable': 'Outside scoring scope',
   unmeasured: 'Missing score evidence',
@@ -277,7 +282,7 @@ function coverageBlock(context) {
   const coverage = result.ruleCoverage;
   if (!coverage) return null;
   const entries = [
-    ['Measured', coverage.measuredResults, 'measured'],
+    ['Scored', coverage.measuredResults, 'measured'],
     ['Advisory', coverage.advisoryResults, 'advisory'],
     ['Diagnostic', coverage.diagnosticResults, 'advisory'],
     ['Not measured', coverage.notMeasuredResults, 'unmeasured'],
@@ -309,16 +314,22 @@ function coverageBlock(context) {
     bar, description, disclosure('Coverage details', explanation));
 }
 
+function recordedOutcomeCount(result, role, status) {
+  const categories = (result.categoryResults ?? []).filter((category) => category.outcomes);
+  if (!categories.length) return null;
+  return categories.reduce((total, category) => total + (category.outcomes[role]?.[status] ?? 0), 0);
+}
+
 function capBlock({ result }) {
   const cap = result.scoreCap ?? result.extras?.scoreCap;
   const waived = result.waivedCaps ?? result.extras?.waivedCaps;
   if (!cap?.caps?.length && !waived?.length) return null;
-  const block = el('section', { class: 'report-summary-block report-score-note' }, el('h3', {}, 'Score penalties'));
+  const block = el('section', { class: 'report-summary-block report-score-note' }, el('h3', {}, 'Foundational score limits'));
   if (cap?.caps?.length) {
-    block.append(el('p', {}, 'Fix estimates apply to the uncapped score while an active penalty limits the displayed score.'));
     const list = el('ul', {});
     for (const entry of cap.caps) {
-      list.append(el('li', {}, el('strong', {}, `Limit of ${entry.ceiling}/100`), entry.reason ? ' · ' + entry.reason : ''));
+      const ceiling = Number.isFinite(entry.ceiling) ? `Ceiling of ${entry.ceiling}/100` : 'Eligibility blocker';
+      list.append(el('li', {}, el('strong', {}, ceiling), entry.reason ? ' · ' + entry.reason : ''));
     }
     block.append(list);
   }
@@ -358,7 +369,9 @@ function reportSummary(host, context, entries, fixes) {
   const score = result.overallScore;
   const measured = Number.isFinite(score);
   const reliability = result.scoreReliability;
-  const scoreLabel = measured && reliability?.state === 'incomplete' ? 'Provisional audit score' : 'Audit score';
+  const provisional = reliability?.state === 'incomplete'
+    || !reliability?.state && result.completionState === 'completed-with-gaps';
+  const scoreLabel = measured && provisional ? 'Provisional audit score' : 'Audit score';
   const status = result.completionState === 'completed-with-gaps' ? 'Completed with gaps' : null;
   const overview = el('section', { class: 'report-snapshot panel' }, el('h2', { tabindex: '-1' }, 'Summary'));
   const scoreLine = el('div', { class: 'report-score-main' },
@@ -369,9 +382,16 @@ function reportSummary(host, context, entries, fixes) {
     const meter = el('meter', { min: '0', max: '100', value: score, 'aria-label': scoreLabel });
     scoreLine.append(meter);
   }
-  overview.append(scoreLine, descriptionList([
-    ['Pages checked', pages ?? '—'], ['Failed rules', count('fail')], ['Rules with warnings', count('warn')],
-  ], 'report-metrics'));
+  const failures = recordedOutcomeCount(result, 'measured', 'fail');
+  const warnings = recordedOutcomeCount(result, 'measured', 'warn');
+  const metrics = [['Pages checked', pages ?? '—']];
+  if (failures != null && warnings != null) {
+    metrics.push(['Failed checks', failures + recordedOutcomeCount(result, 'diagnostic', 'fail')],
+      ['Warnings', warnings + recordedOutcomeCount(result, 'diagnostic', 'warn')]);
+  } else {
+    metrics.push(['Failed rules', count('fail')], ['Rules with warnings', count('warn')]);
+  }
+  overview.append(scoreLine, descriptionList(metrics, 'report-metrics'));
   if (status) {
     const attempted = result.coverage?.attempted;
     const gap = result.coverage?.failed ?? result.coverage?.notFetched;
@@ -399,6 +419,11 @@ function reportSummary(host, context, entries, fixes) {
   const components = el('div', { class: 'report-summary-side' });
   const coverage = coverageBlock(context);
   if (coverage) components.append(coverage);
+  if (failures != null && warnings != null) {
+    const breakdown = (role) => `${counted(recordedOutcomeCount(result, role, 'fail'), 'failure')} · ${counted(recordedOutcomeCount(result, role, 'warn'), 'warning')}`;
+    components.append(el('section', { class: 'report-summary-block' }, el('h3', {}, 'Recorded outcomes'),
+      descriptionList([['Scored checks', breakdown('measured')], ['Diagnostic checks', breakdown('diagnostic')]], 'report-small-facts')));
+  }
   if (reliability?.state) {
     const qualifier = {
       incomplete: 'Some required measurements are incomplete.',
@@ -801,7 +826,7 @@ function issueWorkspace(host, context, entries, fixes, fixQueue) {
   if (fixQueue && scoreCap?.caps?.length) {
     const ceiling = Math.min(...scoreCap.caps.map((cap) => cap.ceiling));
     if (Number.isFinite(ceiling)) host.append(el('p', { class: 'report-snapshot-note' },
-      `An active penalty caps the score at ${ceiling}/100. Estimates below apply to the uncapped score.`));
+      `The verified entry-page blocker sets a ceiling of ${ceiling}/100.`));
   }
   const byRule = new Map(entries.map((entry) => [entry.id, entry]));
   const fixesByRule = new Map(fixes.map((fix) => [fix.ruleId, fix]));

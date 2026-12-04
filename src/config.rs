@@ -1099,12 +1099,21 @@ fn finish_result_gate(
     failed: Vec<Value>,
     unevaluated: Vec<Value>,
 ) -> Value {
-    let provisional = result["scoreReliability"]["state"] == "incomplete";
-    let score = result["overallScore"].as_f64().filter(|_| !provisional);
+    let active_model = result["run"]["scoringVersion"] == crate::engine::SCORING_VERSION;
+    let state = &result["scoreReliability"]["state"];
+    let provisional = state == "incomplete";
+    let score = if active_model {
+        result["overallScoreExact"]
+            .as_f64()
+            .filter(|score| state == "measured" && (0. ..=100.).contains(score))
+    } else {
+        result["overallScore"].as_f64().filter(|_| !provisional)
+    };
     let fail_under =
         fail_under.unwrap_or_else(|| config["ci"]["fail_under"].as_f64().unwrap_or(70.));
-    let missing_required_score =
-        score.is_none() && result["run"]["scoringRulesSelected"] == true && fail_under > 0.;
+    let missing_required_score = score.is_none()
+        && fail_under > 0.
+        && (active_model || result["run"]["scoringRulesSelected"] == true);
     let min_coverage =
         min_coverage.unwrap_or_else(|| config["ci"]["min_coverage"].as_f64().unwrap_or(0.));
     let mut coverage_gate = None;
@@ -1210,7 +1219,7 @@ mod tests {
     fn model_10_provisional_score_cannot_satisfy_a_numeric_gate() {
         let report = json!({
             "overallScore":100,
-            "run":{"scoringRulesSelected":true},
+            "run":{"scoringVersion":10,"scoringRulesSelected":true},
             "scoreReliability":{"state":"incomplete","lowerBound":50,"upperBound":100},
         });
         let settings = default_config();
@@ -1223,10 +1232,39 @@ mod tests {
     }
 
     #[test]
+    fn model_11_numeric_gates_require_verified_exact_evidence() {
+        let mut settings = default_config();
+        settings["ci"]["fail_under"] = json!(80);
+        let mut result = json!({
+            "overallScore":null,"overallScoreExact":null,
+            "run":{"scoringVersion":crate::engine::SCORING_VERSION,"scoringRulesSelected":false},
+            "scoreReliability":{"state":"unavailable"},
+        });
+        assert_eq!(result_gate(&result, &settings, None, None)["exitCode"], 1);
+        assert_eq!(
+            result_gate(&result, &settings, Some(0.), None)["exitCode"],
+            0
+        );
+        result["run"]["scoringRulesSelected"] = json!(true);
+        result["overallScore"] = json!(80);
+        result["overallScoreExact"] = json!(79.8);
+        result["scoreReliability"]["state"] = json!("measured");
+        let gate = result_gate(&result, &settings, None, None);
+        assert_eq!(gate["exitCode"], 1);
+        assert_eq!(gate["score"], 79.8);
+        result["overallScoreExact"] = json!(90.01);
+        assert_eq!(result_gate(&result, &settings, None, None)["exitCode"], 0);
+        result["scoreReliability"]["state"] = json!("incomplete");
+        let gate = result_gate(&result, &settings, None, None);
+        assert_eq!(gate["exitCode"], 1);
+        assert_eq!(gate["scoreGateApplied"], false);
+    }
+
+    #[test]
     fn evidence_only_audit_skips_score_gate_and_keeps_explicit_rule_gate() {
         let config = json!({"rules":{"override":{"eeat-about-page":{"fail_ci":true}}}});
         let result = |status| {
-            json!({"overallScore":null,"run":{"scoringRulesSelected":false},"categoryResults":[{"results":[
+            json!({"overallScore":null,"run":{"scoringVersion":10,"scoringRulesSelected":false},"categoryResults":[{"results":[
                 {"ruleId":"eeat-about-page","status":status,"score":null,"weight":0,
                     "advisory":true,"message":"About link checked","details":{"pageUrl":"https://example.com/"}}
             ]}]})
@@ -1301,15 +1339,28 @@ mod tests {
 
         let (evidence, config) = run(&["js-rendered-title", "eeat-about-page"], &["eeat"]);
         assert_eq!(evidence["run"]["scoringRulesSelected"], false);
+        assert_eq!(evidence["scoreReliability"]["state"], "unavailable");
+        assert!(evidence["overallScoreExact"].is_null());
         assert_eq!(
             result_gate(&evidence, &config, Some(90.), None)["exitCode"],
+            1
+        );
+        assert_eq!(result_gate(&evidence, &config, None, None)["exitCode"], 1);
+        assert_eq!(
+            result_gate(&evidence, &config, Some(0.), None)["exitCode"],
             0
         );
 
         let (zero, config) = run(&["core-title-present"], &["core"]);
+        assert_eq!(zero["overallScoreExact"], 0.);
+        assert_eq!(zero["scoreReliability"]["state"], "incomplete");
         let gate = result_gate(&zero, &config, Some(90.), None);
-        assert_eq!(gate["score"], 0);
+        assert!(gate["score"].is_null());
+        assert_eq!(gate["scoreGateApplied"], false);
         assert_eq!(gate["exitCode"], 1);
-        assert_eq!(gate["reason"], "score 0 is below fail-under 90");
+        assert!(gate["reason"]
+            .as_str()
+            .unwrap()
+            .contains("incomplete evidence leaves the score provisional"));
     }
 }

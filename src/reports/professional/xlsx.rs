@@ -32,7 +32,11 @@ pub(crate) fn write(report: &ExportReport, writer: impl Write + Send) -> Result<
     } else {
         if report.header["scope"]["kind"] != "inventory" {
             categories(&mut workbook, &report.header)?;
-            issues(&mut workbook, &report.header["reportSummary"]["fixQueue"])?;
+            issues(
+                &mut workbook,
+                super::super::summary::repair_queue(&report.header["reportSummary"])
+                    .unwrap_or_default(),
+            )?;
             if let Some(observations) = report.header["reportSummary"]["focusEvidence"].as_array() {
                 evidence(&mut workbook, observations)?;
             }
@@ -92,7 +96,11 @@ fn summary(workbook: &mut Workbook, report: &ExportReport) -> Result<()> {
     }
     let overall = &header["overallScore"];
     table.metric(
-        "Overall score",
+        if super::super::provisional_score(header) && overall.is_number() {
+            "Provisional audit score"
+        } else {
+            "Overall score"
+        },
         if overall.is_number() {
             overall.into()
         } else {
@@ -124,7 +132,7 @@ fn summary(workbook: &mut Workbook, report: &ExportReport) -> Result<()> {
     let coverage = &header["coverage"];
     let rules = &header["ruleCoverage"];
     if scope["kind"] == "report" {
-        match header["reportSummary"]["fixQueue"].as_array() {
+        match super::super::summary::repair_queue(&header["reportSummary"]) {
             Some(fixes) => table.metric(
                 "Prioritized issues",
                 fixes.len().into(),
@@ -136,6 +144,9 @@ fn summary(workbook: &mut Workbook, report: &ExportReport) -> Result<()> {
                 "This audit has no recorded fix queue",
             )?,
         }
+    }
+    for line in super::super::summary::outcome_lines(header) {
+        table.metric("Recorded outcomes", line.as_str().into(), "")?;
     }
     for (label, value, note) in [
         (
@@ -359,7 +370,17 @@ fn categories(workbook: &mut Workbook, header: &Value) -> Result<()> {
             .as_str()
             .unwrap_or_else(|| super::super::category_name(id));
         let scored = crate::engine::category_has_scored_results(category)
-            || header["scoringVersion"] == crate::engine::SCORING_VERSION;
+            || header["scoringVersion"]
+                .as_u64()
+                .is_some_and(|version| version >= 10);
+        let [passed, warned, failed, unmeasured] = super::super::category_counts(category);
+        let count = |field, derived: u64| {
+            if category["outcomes"].is_object() {
+                Cell::Number(derived as f64)
+            } else {
+                (&category[field]).into()
+            }
+        };
         let legacy_focus = crate::engine::is_evidence_category(id)
             && category["score"].is_number()
             && !super::super::legacy_focus_score_unmeasured(category);
@@ -371,14 +392,16 @@ fn categories(workbook: &mut Workbook, header: &Value) -> Result<()> {
             } else {
                 Cell::Blank
             },
-            (&category["passCount"]).into(),
-            (&category["warnCount"]).into(),
-            (&category["failCount"]).into(),
-            (&category["notMeasuredCount"]).into(),
+            count("passCount", passed),
+            count("warnCount", warned),
+            count("failCount", failed),
+            count("notMeasuredCount", unmeasured),
             if super::super::is_evidence_only_category(header, category) {
                 "Evidence only".into()
             } else if legacy_focus {
                 "Legacy model".into()
+            } else if super::super::provisional_category(header, category) {
+                "Provisional".into()
             } else {
                 Cell::Blank
             },
@@ -415,7 +438,7 @@ fn evidence(workbook: &mut Workbook, observations: &[Value]) -> Result<()> {
     table.filter()
 }
 
-fn issues(workbook: &mut Workbook, source: &Value) -> Result<()> {
+fn issues(workbook: &mut Workbook, source: &[Value]) -> Result<()> {
     let mut table = Table::new(
         workbook,
         "Issues",
@@ -432,12 +455,22 @@ fn issues(workbook: &mut Workbook, source: &Value) -> Result<()> {
         ],
         1,
     )?;
-    table.wrap_columns(&[6, 7]);
-    for (position, finding) in source.as_array().into_iter().flatten().enumerate() {
+    table.wrap_columns(&[2, 6, 7]);
+    for (position, finding) in source.iter().enumerate() {
+        let mut outcome = finding["status"].as_str().unwrap_or_default().to_owned();
+        if let Some((failed, warnings)) = finding["failedPages"]
+            .as_u64()
+            .zip(finding["warningPages"].as_u64())
+        {
+            outcome.push_str(&format!(" · {failed} failed, {warnings} with warnings"));
+        }
+        if let Some(role) = super::super::role_label(finding) {
+            outcome.push_str(&format!(" · {role}"));
+        }
         table.write([
             (position + 1).into(),
             (&finding["ruleName"]).into(),
-            (&finding["status"]).into(),
+            outcome.into(),
             (&finding["categoryName"]).into(),
             (&finding["affectedUrls"]).into(),
             (&finding["estimatedPoints"]).into(),
@@ -969,6 +1002,24 @@ mod tests {
         assert!(issues.contains("core-title-present"));
         assert!(issues.contains("Provide a page-specific title."));
         assert!(issues.contains(r#"<autoFilter ref="A1:I2""#));
+    }
+
+    #[test]
+    fn workbook_keeps_the_issue_columns_and_the_exact_mixed_severity_distribution() {
+        let mut report = fixture("report", None);
+        report.header["reportSummary"]["repairQueue"] = serde_json::json!([{
+            "ruleId":"core-title-present","ruleName":"Title present","status":"fail",
+            "scoringRole":"mixed","affectedUrls":1000,"failedPages":1,"warningPages":999
+        }]);
+        let mut output = Vec::new();
+        write(&report, &mut output).unwrap();
+        let mut archive = Zip::new(Cursor::new(&output)).unwrap();
+        let sheet = entry(&mut archive, "xl/worksheets/sheet3.xml");
+        assert!(sheet.contains(r#"<autoFilter ref="A1:I2""#));
+        assert_eq!(
+            cell(&sheet, "C2").as_deref(),
+            Some("fail · 1 failed, 999 with warnings · Scored and diagnostic evidence")
+        );
     }
 
     #[test]

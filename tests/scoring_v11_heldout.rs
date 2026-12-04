@@ -1,0 +1,472 @@
+//! Independent scoring checks with deterministic, pre-captured documents.
+#[allow(dead_code)]
+mod network_support;
+
+use network_support::{Response, Server};
+use serde_json::{json, Value};
+use sonjoo::{
+    config::{default_config, result_gate},
+    context::Context,
+    engine::{analyze_contexts_configured, AuditOptions, Collected},
+    reports,
+    storage::Store,
+};
+use std::sync::Arc;
+
+const ENTRY: &str = "https://example.test/";
+const HOURS: &str = "https://example.test/hours";
+const SIGN_IN: &str = "https://example.test/account/sign-in";
+
+const CORE_SECURITY: &[&str] = &[
+    "core-title-present",
+    "core-description-present",
+    "security-x-content-type-options",
+    "security-x-frame-options",
+];
+
+fn page(url: &str, description: bool, head: &str, body: &str) -> Context {
+    let description = if description {
+        "<meta name='description' content='Evening ferry departure times and last boarding details'>"
+    } else {
+        ""
+    };
+    document(
+        url,
+        &format!(
+            "<!doctype html><html lang='en'><head><title>Evening ferry schedule</title>\
+             {description}{head}</head><body><main>{body}</main></body></html>"
+        ),
+    )
+}
+
+fn document(url: &str, html: &str) -> Context {
+    let mut context = Context::from_html(url, html);
+    context.robots_txt = Some("User-agent: *\nDisallow:".into());
+    context
+        .headers
+        .insert("content-type".into(), "text/html".into());
+    context
+        .headers
+        .insert("x-content-type-options".into(), "nosniff".into());
+    context
+        .headers
+        .insert("x-frame-options".into(), "DENY".into());
+    context
+}
+
+fn audit(pages: Vec<Context>, rules: &[&str], render: bool) -> (Value, Value) {
+    let mut config = default_config();
+    config["rules"]["enable"] = json!(rules);
+    (analyze(ENTRY, pages, render, &config), config)
+}
+
+fn analyze(entry: &str, pages: Vec<Context>, render: bool, config: &Value) -> Value {
+    let options = AuditOptions {
+        url: entry.into(),
+        crawl: pages.len() > 1,
+        measure_cwv: render,
+        ..AuditOptions::default()
+    };
+    let collected = Collected {
+        attempted: pages.len(),
+        pages,
+        ..Collected::default()
+    };
+    let report =
+        analyze_contexts_configured(&options, config, collected, Arc::default(), |_| {}).unwrap();
+    assert_eq!(report["run"]["scoringVersion"], 11);
+    report
+}
+
+fn category<'a>(report: &'a Value, id: &str) -> &'a Value {
+    report["categoryResults"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["categoryId"] == id)
+        .unwrap()
+}
+
+fn row<'a>(report: &'a Value, category_id: &str, rule: &str, url: &str) -> &'a Value {
+    category(report, category_id)["results"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["ruleId"] == rule && row["details"]["pageUrl"] == url)
+        .unwrap()
+}
+
+fn near(observed: &Value, expected: f64) {
+    let measured = observed
+        .as_f64()
+        .unwrap_or_else(|| panic!("expected number, got {observed}"));
+    assert!(
+        (measured - expected).abs() < 1e-10,
+        "expected {expected}, got {measured}"
+    );
+}
+
+fn make_arithmetic_fixture(entry_description: bool, hours_description: bool) -> Vec<Context> {
+    let mut entry = page(
+        ENTRY,
+        entry_description,
+        "",
+        "<h1>Evening ferry schedule</h1>",
+    );
+    entry.headers.insert(
+        "x-frame-options".into(),
+        "ALLOW-FROM https://example.test".into(),
+    );
+    let mut hours = page(HOURS, hours_description, "", "<h1>Boarding hours</h1>");
+    hours.headers.remove("x-content-type-options");
+    vec![entry, hours]
+}
+
+#[test]
+fn two_stage_arithmetic_penalizes_prevalence_and_rewards_a_verified_repair() {
+    let (observed, config) = audit(make_arithmetic_fixture(false, true), CORE_SECURITY, false);
+    // Core totals 1,000 weighted points over weight 12. Security totals 500
+    // over weight 8. Category weights 14 and 8 give 2,500/33 overall.
+    near(&category(&observed, "core")["scoreExact"], 250.0 / 3.0);
+    near(&category(&observed, "security")["scoreExact"], 62.5);
+    near(&observed["overallScoreExact"], 2500.0 / 33.0);
+    assert_eq!(observed["overallScore"], 76);
+    let warning = row(&observed, "security", "security-x-frame-options", ENTRY);
+    assert_eq!(warning["status"], "warn");
+    assert_eq!(warning["score"], 50);
+    assert_eq!(observed["scoreReliability"]["state"], "incomplete");
+    assert_eq!(
+        result_gate(&observed, &config, Some(70.0), None)["exitCode"],
+        1
+    );
+
+    let (repaired, _) = audit(make_arithmetic_fixture(true, true), CORE_SECURITY, false);
+    let (more_missing, _) = audit(make_arithmetic_fixture(false, false), CORE_SECURITY, false);
+    near(&repaired["overallScoreExact"], 950.0 / 11.0);
+    near(&more_missing["overallScoreExact"], 2150.0 / 33.0);
+    let gain = repaired["overallScoreExact"].as_f64().unwrap()
+        - observed["overallScoreExact"].as_f64().unwrap();
+    near(&json!(gain), 350.0 / 33.0);
+}
+
+#[test]
+fn one_site_criteria_keep_their_weight_when_page_count_grows() {
+    let server = Server::new(|request| {
+        if request.path == "/robots.txt" {
+            Response::new(200, "Disallow: /staff/\n").header("Content-Type", "text/plain")
+        } else {
+            Response::new(404, "No fixture resource")
+        }
+    });
+    let entry = server.url("/");
+    let mut config = default_config();
+    config["_runtime"]["network"]["allowedOrigins"] = json!([server.base]);
+    config["rules"]["enable"] = json!(["technical-robots-txt-valid", "technical-bad-content-type"]);
+    let documents = |count| {
+        (0..count)
+            .map(|index| {
+                let url = if index == 0 {
+                    entry.clone()
+                } else {
+                    server.url(&format!("/stops/{index}"))
+                };
+                let mut context = page(&url, true, "", "<h1>Ferry stop</h1>");
+                // This policy is malformed once per origin. Every HTML page
+                // in the fixture has a correctly declared media type.
+                context.robots_txt = Some("Disallow: /staff/".into());
+                context
+            })
+            .collect()
+    };
+    let one = analyze(&entry, documents(1), false, &config);
+    let nine = analyze(&entry, documents(9), false, &config);
+    assert!(server.count("/robots.txt") > 0);
+    for report in [&one, &nine] {
+        near(&category(report, "technical")["scoreExact"], 200.0 / 3.0);
+        near(&report["overallScoreExact"], 200.0 / 3.0);
+    }
+}
+
+#[test]
+fn conflicting_canonical_rules_share_one_penalty() {
+    let two_canonicals = "<link rel='canonical' href='https://example.test/'>\
+        <link rel='canonical' href='https://example.test/hours'>";
+    let mut entry = page(ENTRY, true, two_canonicals, "<h1>Timetable</h1>");
+    entry.headers.insert(
+        "link".into(),
+        "<https://example.test/reference>; rel=canonical".into(),
+    );
+    let rules = [
+        "core-title-present",
+        "core-canonical-valid",
+        "core-canonical-multiple",
+        "core-canonical-conflicting",
+    ];
+    let (conflicting, _) = audit(vec![entry], &rules, false);
+    for id in ["core-canonical-multiple", "core-canonical-conflicting"] {
+        assert_eq!(row(&conflicting, "core", id, ENTRY)["status"], "fail");
+    }
+    // Both failures are visible. Only the canonical criterion's weight 4 is
+    // charged, alongside the healthy title criterion's weight 4.
+    near(&conflicting["overallScoreExact"], 50.0);
+    let (absent, _) = audit(
+        vec![page(ENTRY, true, "", "<h1>Timetable</h1>")],
+        &rules,
+        false,
+    );
+    near(&absent["overallScoreExact"], 100.0);
+    assert!(row(&absent, "core", "core-canonical-valid", ENTRY)["score"].is_null());
+}
+
+#[test]
+fn requested_entry_without_sitemap_can_be_blocked_and_other_intent_can_be_unknown() {
+    let noindex = "<meta name='robots' content='noindex'>";
+    let rules = [
+        "core-title-present",
+        "core-description-present",
+        "core-robots-meta",
+    ];
+    let (blocked, _) = audit(
+        vec![page(ENTRY, true, noindex, "<h1>Timetable</h1>")],
+        &rules,
+        false,
+    );
+    assert_eq!(blocked["scoreReliability"]["blockedBy"]["noindex"], 1);
+    assert!(blocked["overallScoreExact"]
+        .as_f64()
+        .is_some_and(|score| score <= 49.0));
+    let guard = &blocked["scoreCap"]["caps"][0];
+    assert_eq!(guard["ceiling"], 49);
+    assert!(guard["id"].as_str().is_some_and(|id| !id.is_empty()));
+    assert!(reports::render(&blocked, "llm")
+        .unwrap()
+        .contains("ceiling=\"49\""));
+
+    let (selected_without_access_rule, _) = audit(
+        vec![page(ENTRY, true, noindex, "<h1>Timetable</h1>")],
+        &["core-title-present"],
+        false,
+    );
+    assert_eq!(
+        selected_without_access_rule["scoreReliability"]["blockedBy"]["noindex"],
+        1
+    );
+    assert_eq!(
+        selected_without_access_rule["scoreCap"]["caps"][0]["ceiling"],
+        49
+    );
+
+    let (unknown, _) = audit(
+        vec![
+            page(ENTRY, true, "", "<h1>Timetable</h1>"),
+            page(HOURS, true, noindex, "<h1>Operating hours</h1>"),
+        ],
+        &rules,
+        false,
+    );
+    assert_eq!(unknown["scoreReliability"]["unknownApplicabilityPages"], 1);
+    assert_eq!(unknown["scoreReliability"]["blockedPages"], 0);
+    assert_ne!(unknown["scoreReliability"]["state"], "measured");
+    let text = reports::render(&unknown, "llm").unwrap();
+    let root = text.split_once('>').unwrap().0;
+    assert!(!root.contains("grade=\"A\""), "{root}");
+
+    let (intentional, _) = audit(
+        vec![
+            page(ENTRY, true, "", "<h1>Timetable</h1>"),
+            page(
+                SIGN_IN,
+                true,
+                noindex,
+                "<h1>Sign in</h1><form action='/account/sign-in' method='post'><label>\
+                 Password <input name='password' type='password'></label><button>Sign in</button></form>",
+            ),
+        ],
+        &rules,
+        false,
+    );
+    assert_eq!(intentional["scoreReliability"]["notApplicablePages"], 1);
+    assert_eq!(intentional["scoreReliability"]["blockedPages"], 0);
+    near(&intentional["overallScoreExact"], 100.0);
+}
+
+#[test]
+fn blocking_a_readable_public_page_does_not_remove_its_verified_defects() {
+    let run = |noindex| {
+        let robots = if noindex {
+            "<meta name='robots' content='noindex'>"
+        } else {
+            ""
+        };
+        let mut defective = document(
+            HOURS,
+            &format!(
+                "<!doctype html><html lang='en'><head>{robots}<script type='application/ld+json'>\
+                 {{invalid-json}}</script></head><body><main><h1>Boarding hours</h1></main></body></html>"
+            ),
+        );
+        defective.headers.remove("x-content-type-options");
+        defective.sitemap_urls = Arc::new(vec![HOURS.into()]);
+        audit(
+            vec![page(ENTRY, true, "", "<h1>Timetable</h1>"), defective],
+            &[
+                "core-title-present",
+                "core-robots-meta",
+                "security-x-content-type-options",
+                "schema-valid",
+            ],
+            false,
+        )
+        .0
+    };
+    let before = run(false);
+    let blocked = run(true);
+    near(&before["overallScoreExact"], 550.0 / 13.0);
+    assert_eq!(blocked["scoreReliability"]["blockedBy"]["noindex"], 1);
+    // Removing the defective page's measured evidence would leave only a
+    // perfect page and inflate the prevalence-adjusted score to 50.
+    near(&blocked["overallScoreExact"], 275.0 / 13.0);
+}
+
+#[test]
+fn requested_browser_measurement_and_diagnostic_scope_cannot_clear_numeric_gate() {
+    let mut entry = page(ENTRY, true, "", "<h1>Timetable</h1>");
+    entry.render_diagnostics = Some(json!({"renderError":"Deterministic capture failure"}));
+    let (missing, config) = audit(vec![entry], &["js-rendered-title"], true);
+    assert_eq!(missing["scoreReliability"]["state"], "unavailable");
+    assert!(missing["overallScoreExact"].is_null());
+    assert_eq!(
+        result_gate(&missing, &config, Some(70.0), None)["exitCode"],
+        1
+    );
+
+    let (partial, config) = audit(
+        vec![page(ENTRY, true, "", "<h1>Timetable</h1>")],
+        &["core-description-present", "js-rendered-title"],
+        true,
+    );
+    assert_eq!(partial["scoreReliability"]["state"], "incomplete");
+    near(&partial["overallScoreExact"], 100.0);
+    assert!(row(&partial, "js", "js-rendered-title", ENTRY)["score"].is_null());
+    let llm = reports::render(&partial, "llm").unwrap();
+    let root = llm.split_once('>').unwrap().0;
+    assert!(root.contains("scoreState=\"provisional\""), "{root}");
+    assert!(
+        !root.contains(" score=") && !root.contains(" grade="),
+        "{root}"
+    );
+    assert_eq!(
+        result_gate(&partial, &config, Some(70.0), None)["exitCode"],
+        1
+    );
+
+    let (diagnostic, config) = audit(
+        vec![page(
+            ENTRY,
+            true,
+            "",
+            "<h1>Trip time calculator</h1><button>Calculate</button>",
+        )],
+        &["content-word-count"],
+        false,
+    );
+    assert_eq!(
+        row(&diagnostic, "content", "content-word-count", ENTRY)["scoringRole"],
+        "diagnostic"
+    );
+    assert!(diagnostic["overallScore"].is_null());
+    assert_eq!(
+        result_gate(&diagnostic, &config, Some(70.0), None)["exitCode"],
+        1
+    );
+}
+
+#[test]
+fn browser_error_document_cannot_verify_a_title_or_establish_noindex() {
+    let mut entry = page(ENTRY, true, "", "<h1>Timetable</h1>");
+    entry.rendered_html = Some(
+        "<!doctype html><html><head><title>Page unavailable</title>\
+         <meta name='robots' content='noindex'></head><body>Unavailable</body></html>"
+            .into(),
+    );
+    entry.render_diagnostics = Some(json!({"documentStatus":404,"documentUrl":ENTRY}));
+    let (report, _) = audit(
+        vec![entry],
+        &[
+            "core-title-present",
+            "core-robots-meta",
+            "js-rendered-title",
+            "js-noindex-mismatch",
+        ],
+        true,
+    );
+    let source = row(&report, "core", "core-title-present", ENTRY);
+    assert_eq!(source["score"], 100);
+    assert!(row(&report, "js", "js-rendered-title", ENTRY)["score"].is_null());
+    assert_eq!(report["scoreReliability"]["state"], "incomplete");
+    assert_eq!(report["scoreReliability"]["blockedPages"], 0);
+    assert!(report["scoreCap"].is_null());
+}
+
+#[test]
+fn numeric_gate_uses_unrounded_evidence() {
+    let config = default_config();
+    let adjusted = json!({
+        "overallScore":70, "overallScoreExact":69.99,
+        "scoreReliability":{"state":"measured"},
+        "run":{"scoringVersion":11,"scoringRulesSelected":true},
+    });
+    assert_eq!(
+        result_gate(&adjusted, &config, Some(70.0), None)["exitCode"],
+        1
+    );
+}
+
+#[test]
+fn historical_v10_values_and_findings_survive_the_model_boundary() {
+    let prior = json!({
+        "url":ENTRY,"timestamp":"2026-01-30T12:00:00.000Z","overallScore":100,"crawledPages":1,
+        "completionState":"completed", "coverage":{"pages":[ENTRY],"detail":"per-page","measured":1},
+        "run":{"scoringVersion":10,"crawl":false},
+        "scoreReliability":{"state":"incomplete","measuredPages":1,"notApplicablePages":0},
+        "scoringCategoryWeights":{"core":1},
+        "categoryResults":[{"categoryId":"core","score":100,"passCount":1,"results":[
+            {"ruleId":"core-title-present","status":"pass","score":100,"weight":2,
+                "scoringRole":"measured","message":"Recorded title","details":{"pageUrl":ENTRY,"title":"Ferry timetable"}},
+            {"ruleId":"core-description-present","status":"fail","score":null,"weight":0,
+                "scoringRole":"diagnostic","message":"Recorded missing description","details":{"pageUrl":ENTRY,"found":false}}
+        ]}],
+    });
+    let (current, _) = audit(
+        vec![page(ENTRY, false, "", "<h1>Timetable</h1>")],
+        CORE_SECURITY,
+        false,
+    );
+    let directory = tempfile::tempdir().unwrap();
+    let store = Store::at(directory.path().join("audits.db")).unwrap();
+    let prior_id = store.save(&prior, "cli").unwrap();
+
+    let mut later_v10 = prior.clone();
+    later_v10["timestamp"] = json!("2026-01-31T12:00:00.000Z");
+    later_v10["overallScore"] = json!(75);
+    later_v10["categoryResults"][0]["score"] = json!(75);
+    later_v10["scoreReliability"]["state"] = json!("measured");
+    let later_id = store.save(&later_v10, "cli").unwrap();
+    let historical_comparison = store.compare(&later_id, Some(&prior_id)).unwrap();
+    assert_eq!(historical_comparison["scoringModelChanged"], false);
+    assert!(historical_comparison["scoreDelta"].is_null());
+    assert!(historical_comparison["categoryDeltas"][0]["delta"].is_null());
+
+    let current_id = store.save(&current, "cli").unwrap();
+    assert_eq!(store.raw(&prior_id).unwrap(), prior);
+    let comparison = store.compare(&current_id, Some(&prior_id)).unwrap();
+    assert_eq!(comparison["previous"]["scoringVersion"], 10);
+    assert_eq!(comparison["current"]["scoringVersion"], 11);
+    assert_eq!(comparison["scoringModelChanged"], true);
+    assert!(comparison["scoreDelta"].is_null());
+    assert!(comparison["categoryDeltas"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|row| row["delta"].is_null()));
+}

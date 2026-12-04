@@ -1,23 +1,18 @@
-//! Evidence policy for model 10. The aggregator owns applicability across pages and weights
-//! each component once. Rules outside this policy remain useful diagnostics.
-
+//! Evidence and applicability policy for model 11. Zero-weight findings stay in the report.
 use serde_json::Value;
+
+mod catalog;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum Observation {
     Measured(u64),
-    /// The fixed construct has no defect, while an optional input is absent.
-    Neutral,
     NotApplicable,
     Unmeasured,
     UnknownApplicability,
+    Diagnostic,
 }
 
-use Observation::{Measured, Neutral, NotApplicable, UnknownApplicability, Unmeasured};
-
-const PASS: Observation = Measured(2);
-const WARNING: Observation = Measured(1);
-const FAILURE: Observation = Measured(0);
+use Observation::{Diagnostic, Measured, NotApplicable, UnknownApplicability, Unmeasured};
 
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Policy {
@@ -30,8 +25,11 @@ pub(super) struct Policy {
 
 #[derive(Clone, Copy, Debug)]
 enum Kind {
+    Outcome,
     SourceTitle,
     RenderedTitle,
+    SourceDescription,
+    RenderedDescription,
     CanonicalSyntax,
     CanonicalConflict,
     CanonicalMultiple,
@@ -42,10 +40,9 @@ enum Kind {
     SitemapSize,
     SitemapEntries,
     SitemapCanonical,
-    IndexDirectives,
-    RenderIndexDirectives,
     InternalLinks,
     ImageDelivery,
+    ImageAlt,
     LocaleUrl,
     LocaleConflict,
     LocaleReturn,
@@ -55,92 +52,124 @@ enum Kind {
     RenderCanonical,
     MobileCanonical,
     JsonLdSyntax,
+    AuthCookie,
+    Lab,
+    OptionalSocial,
+    ContentDuplication,
+    Viewport,
+    JavascriptErrors,
+    SessionUrl,
+    HtmlHead,
+    Mime,
+    HttpsHeader,
+    FrameProtection,
+    MixedContent,
+    SecureForm,
+    Language,
+    ControlNames,
 }
 
-/// Weights are bounded audit priorities. Compare verified delivery at 4, core
-/// representation and discovery at 2, and conditional enhancements at 1.
+pub(super) fn category_weight(id: &str) -> u64 {
+    match id {
+        "core" => 14,
+        "technical" => 8,
+        "perf" | "links" => 9,
+        "images" => 5,
+        "security" => 8,
+        "crawl" => 12,
+        "schema" => 4,
+        "a11y" => 6,
+        "content" => 7,
+        "social" | "url" | "redirect" => 2,
+        "mobile" => 4,
+        "i18n" | "js" => 3,
+        "legal" | "htmlval" => 1,
+        _ => 0,
+    }
+}
+
 pub(super) fn policy(rule_id: &str) -> Option<Policy> {
-    use Kind::*;
-    let (component, category, weight, site_wide, kind) = match rule_id {
-        "core-title-present" => ("title", "core", 2, false, SourceTitle),
-        "js-rendered-title" => ("title", "core", 2, false, RenderedTitle),
-        "core-canonical-valid" => ("canonical", "core", 2, false, CanonicalSyntax),
-        "core-canonical-conflicting" => ("canonical", "core", 2, false, CanonicalConflict),
-        "core-canonical-multiple" => ("canonical", "core", 2, false, CanonicalMultiple),
-        "crawl-canonical-to-noindex" | "crawl-canonical-to-disallowed" => {
-            ("canonical", "core", 2, false, CanonicalTarget)
-        }
-        "crawl-canonical-loop" => ("canonical", "core", 2, false, CanonicalLoop),
-        "crawl-canonical-redirect" => ("canonical", "core", 2, false, CanonicalRedirect),
-        "js-canonical-mismatch" => ("canonical", "core", 2, false, RenderCanonical),
-        "mobile-parity-canonical" => ("canonical", "core", 2, false, MobileCanonical),
-        "technical-robots-txt-valid" => ("robots-policy", "technical", 2, true, RobotsSyntax),
-        "crawl-sitemap-size-limit" => ("sitemap-protocol", "crawl", 1, true, SitemapSize),
-        "crawl-sitemap-url-limit" => ("sitemap-protocol", "crawl", 1, true, SitemapEntries),
-        "crawl-sitemap-non-canonical" => ("sitemap-targets", "crawl", 1, true, SitemapCanonical),
-        "crawl-indexability-conflict" => ("index-directives", "crawl", 4, false, IndexDirectives),
-        "js-noindex-mismatch" => ("index-directives", "crawl", 4, false, RenderIndexDirectives),
-        "links-broken-internal" => ("internal-link-delivery", "links", 2, false, InternalLinks),
-        "images-broken" => ("image-delivery", "images", 1, false, ImageDelivery),
-        "i18n-hreflang-relative-url" => ("locale-annotations", "i18n", 1, false, LocaleUrl),
-        "i18n-hreflang-conflicting" => ("locale-annotations", "i18n", 1, false, LocaleConflict),
-        "i18n-hreflang-return-links" => ("locale-annotations", "i18n", 1, false, LocaleReturn),
-        "crawl-hreflang-to-noindex" | "crawl-hreflang-to-disallowed" => {
-            ("locale-annotations", "i18n", 1, false, LocaleTarget)
-        }
-        "redirect-loop" => ("redirect-delivery", "redirect", 4, false, RedirectLoop),
-        "redirect-broken" => ("redirect-delivery", "redirect", 4, false, RedirectTarget),
-        "schema-valid" => ("structured-data-syntax", "schema", 1, false, JsonLdSyntax),
-        // The performance collector supplies lab samples, not field percentiles.
-        // Spending a score budget on local thresholds would reward proxy measurements.
-        _ => return None,
-    };
-    Some(Policy {
-        component,
-        category,
-        weight,
-        site_wide,
-        kind,
-    })
+    catalog::spec(rule_id)
+}
+
+pub(super) struct Scope {
+    pub(super) search_representation: bool,
+    pub(super) browser_requested: bool,
+    pub(super) crawl_requested: bool,
+    pub(super) rendered_title_selected: bool,
+    pub(super) rendered_description_selected: bool,
 }
 
 impl Policy {
-    pub(super) fn observation(self, row: &Value, rendered_selected: bool) -> Observation {
+    pub(super) fn redirect(self) -> bool {
+        matches!(self.kind, Kind::RedirectLoop | Kind::RedirectTarget)
+    }
+
+    pub(super) fn observation(self, row: &Value, scope: Scope) -> Observation {
         use Kind::*;
         let details = &row["details"];
         let status = row["status"].as_str().unwrap_or_default();
         let reason = row["reason"].as_str().unwrap_or_default();
-        if row["advisory"] == true {
+        if !scope.search_representation
+            && matches!(
+                self.kind,
+                SourceTitle
+                    | RenderedTitle
+                    | SourceDescription
+                    | RenderedDescription
+                    | CanonicalSyntax
+                    | CanonicalConflict
+                    | CanonicalMultiple
+                    | CanonicalTarget
+                    | CanonicalLoop
+                    | CanonicalRedirect
+                    | RenderCanonical
+                    | MobileCanonical
+                    | ContentDuplication
+                    | JsonLdSyntax
+                    | LocaleUrl
+                    | LocaleConflict
+                    | LocaleReturn
+                    | LocaleTarget
+            )
+        {
             return NotApplicable;
         }
-        if reason == "not-applicable" {
-            return match self.kind {
-                CanonicalSyntax | JsonLdSyntax if details["found"] == false => Neutral,
-                SitemapSize | SitemapEntries | SitemapCanonical => Neutral,
-                _ => NotApplicable,
-            };
-        }
-        if matches!(reason, "needs-crawl" | "needs-render") {
+        if row["advisory"] == true || reason == "not-applicable" {
             return NotApplicable;
         }
-        if matches!(reason, "unknown-applicability" | "unsupported") {
+        if (reason == "needs-crawl" && !scope.crawl_requested)
+            || (reason == "needs-render" && !scope.browser_requested)
+        {
+            return NotApplicable;
+        }
+        if reason == "unknown-applicability" {
             return UnknownApplicability;
         }
+        if reason == "unsupported" {
+            return Unmeasured;
+        }
+        let observed = || measured_status(status);
         match self.kind {
-            SourceTitle if rendered_selected => NotApplicable,
-            SourceTitle | RenderedTitle | CanonicalSyntax => measured_status(status),
-            CanonicalConflict if details["match"] == true => PASS,
-            CanonicalConflict if details["match"] == false => FAILURE,
-            CanonicalConflict if status == "pass" => Neutral,
+            SourceTitle if scope.rendered_title_selected => NotApplicable,
+            SourceDescription if scope.rendered_description_selected => NotApplicable,
+            Outcome | SourceTitle | RenderedTitle | SourceDescription | RenderedDescription
+            | Mime | Language => observed(),
+            CanonicalSyntax if details["found"] == false => NotApplicable,
+            CanonicalSyntax => observed(),
+            CanonicalConflict if details["match"].is_boolean() => observed(),
+            CanonicalConflict if status == "pass" => NotApplicable,
+            CanonicalConflict => Unmeasured,
             CanonicalMultiple => match details["count"].as_u64() {
-                Some(0..=1) => Neutral,
-                Some(_) if details["match"] == true => Neutral,
-                Some(_) if details["match"] == false => FAILURE,
+                Some(0..=1) => NotApplicable,
+                Some(_) if details["match"].is_boolean() => observed(),
                 _ => Unmeasured,
             },
-            CanonicalTarget if details.get("canonical").is_some_and(Value::is_null) => Neutral,
-            CanonicalLoop if status == "pass" && details["canonical"].is_null() => Neutral,
-            CanonicalTarget | CanonicalLoop => measured_status(status),
+            CanonicalTarget if details.get("canonical").is_some_and(Value::is_null) => {
+                NotApplicable
+            }
+            CanonicalLoop if status == "pass" && details["canonical"].is_null() => NotApplicable,
+            CanonicalTarget | CanonicalLoop => observed(),
             CanonicalRedirect => canonical_response(details, status),
             RobotsSyntax => robots_syntax(details, status),
             SitemapSize => sitemap_bound(
@@ -152,42 +181,23 @@ impl Policy {
             ),
             SitemapEntries => sitemap_bound(details, status, "largestUrlCount", "urlCount", 50_000),
             SitemapCanonical => match count(details, "canonicalisedCount") {
-                Some(1..) => FAILURE,
-                Some(0) if status == "pass" => PASS,
-                _ => Unmeasured,
-            },
-            IndexDirectives => match (
-                details["isDisallowedByRobotsTxt"].as_bool(),
-                details["hasNoindex"].as_bool(),
-            ) {
-                (Some(true), Some(true)) if status == "warn" => WARNING,
-                (Some(false), Some(false)) if status == "pass" => PASS,
-                (Some(true), _) => UnknownApplicability,
-                (_, Some(true)) => NotApplicable,
-                _ => Unmeasured,
-            },
-            RenderIndexDirectives => match (
-                details["rawHasNoindex"].as_bool(),
-                details["renderedHasNoindex"].as_bool(),
-            ) {
-                (Some(false), Some(true)) => FAILURE,
-                (Some(false), Some(false)) => PASS,
-                (Some(true), Some(_)) => NotApplicable,
+                Some(1..) | Some(0) if status != "not-measured" => observed(),
                 _ => Unmeasured,
             },
             InternalLinks => internal_links(details, status),
             ImageDelivery => image_delivery(details, status),
+            ImageAlt if count(details, "imageCount") == Some(0) => NotApplicable,
+            ImageAlt => observed(),
             LocaleUrl => match (count(details, "relativeCount"), count(details, "count")) {
-                (Some(1..), _) => FAILURE,
-                (_, Some(1..)) if status == "pass" => PASS,
+                (Some(1..), _) | (_, Some(1..)) => observed(),
                 (_, Some(0)) if status == "pass" => NotApplicable,
                 _ => Unmeasured,
             },
             LocaleConflict => locale_conflict(details, status),
             LocaleReturn => locale_return(details, status),
             LocaleTarget => match (status, count(details, "uncheckedTargets")) {
-                ("pass", Some(0)) => PASS,
-                ("fail", _) if nonempty_array(details, "flagged") => FAILURE,
+                ("pass", Some(0)) => observed(),
+                ("fail", _) if nonempty_array(details, "flagged") => observed(),
                 _ => Unmeasured,
             },
             RedirectLoop => redirect_loop(details, status),
@@ -198,17 +208,83 @@ impl Policy {
             MobileCanonical => {
                 observed_canonical_pair(details, status, "desktopCanonical", "mobileCanonical")
             }
-            JsonLdSyntax => json_ld_syntax(details),
-            _ => Unmeasured,
+            JsonLdSyntax => json_ld_syntax(details, status),
+            AuthCookie if count(details, "cookieCount") == Some(0) => NotApplicable,
+            AuthCookie if status == "pass" || nonempty_array(details, "invalidSameSiteNone") => {
+                observed()
+            }
+            AuthCookie if count(details, "cookieCount").is_some() => Diagnostic,
+            AuthCookie => Unmeasured,
+            Lab if details["value"]
+                .as_f64()
+                .is_some_and(|value| value.is_finite() && value >= 0.) =>
+            {
+                observed()
+            }
+            Lab => Unmeasured,
+            OptionalSocial if details["found"] == false => NotApplicable,
+            OptionalSocial => observed(),
+            ContentDuplication if reason == "not-compared" => NotApplicable,
+            ContentDuplication => observed(),
+            Viewport
+                if details["viewportFound"] == false
+                    || count(details, "viewportCount") == Some(0) =>
+            {
+                NotApplicable
+            }
+            Viewport
+                if details["viewportContent"].is_string()
+                    && !details["fixedWidth"].is_number()
+                    && details["widthValue"] != "device-width" =>
+            {
+                Diagnostic
+            }
+            Viewport => observed(),
+            JavascriptErrors if count(details, "pageErrorCount") == Some(0) && status == "warn" => {
+                Diagnostic
+            }
+            JavascriptErrors if count(details, "pageErrorCount").is_some() => observed(),
+            JavascriptErrors => Unmeasured,
+            SessionUrl => session_url(details, status),
+            HtmlHead if count(details, "count") == Some(0) => NotApplicable,
+            HtmlHead if status == "pass" && !details["count"].is_number() => Diagnostic,
+            HtmlHead => observed(),
+            HttpsHeader if details["protocol"] == "http:" => NotApplicable,
+            HttpsHeader => observed(),
+            FrameProtection
+                if details["hasFrameAncestors"] == true
+                    && !details["xFrameOptions"].as_str().is_some_and(|value| {
+                        value.trim().eq_ignore_ascii_case("deny")
+                            || value.trim().eq_ignore_ascii_case("sameorigin")
+                    }) =>
+            {
+                UnknownApplicability
+            }
+            FrameProtection => observed(),
+            MixedContent if details["isHttps"] == false => NotApplicable,
+            MixedContent => observed(),
+            SecureForm
+                if details["isHttpsPage"] == false || count(details, "formCount") == Some(0) =>
+            {
+                NotApplicable
+            }
+            SecureForm => observed(),
+            ControlNames
+                if count(details, "checkedElements").or_else(|| count(details, "totalInputs"))
+                    == Some(0) =>
+            {
+                NotApplicable
+            }
+            ControlNames => observed(),
         }
     }
 }
 
 fn measured_status(status: &str) -> Observation {
     match status {
-        "pass" => PASS,
-        "warn" => WARNING,
-        "fail" => FAILURE,
+        "pass" => Measured(2),
+        "warn" => Measured(1),
+        "fail" => Measured(0),
         _ => Unmeasured,
     }
 }
@@ -225,32 +301,34 @@ fn nonempty_array(value: &Value, field: &str) -> bool {
 
 fn canonical_response(details: &Value, status: &str) -> Observation {
     if details["hasCanonical"] == false {
-        return Neutral;
+        return NotApplicable;
     }
     let final_status = count(details, "finalStatusCode").or_else(|| count(details, "statusCode"));
     match final_status {
         Some(408 | 429 | 500..=599) => Unmeasured,
-        Some(404 | 410) => FAILURE,
+        Some(404 | 410) => measured_status(status),
         Some(400..=499) => UnknownApplicability,
-        Some(200) if status == "pass" => PASS,
-        Some(301 | 302 | 303 | 307 | 308) if details["redirects"] == true => WARNING,
-        Some(_) if status == "pass" => Unmeasured,
-        _ if status == "fail" && details["error"] == "Could not parse URL" => FAILURE,
+        Some(200) if status == "pass" => measured_status(status),
+        Some(301 | 302 | 303 | 307 | 308) if details["redirects"] == true => {
+            measured_status(status)
+        }
+        _ if status == "fail" && details["error"] == "Could not parse URL" => {
+            measured_status(status)
+        }
         _ => Unmeasured,
     }
 }
 
 fn robots_syntax(details: &Value, status: &str) -> Observation {
     if matches!(count(details, "directivesOutsideGroup"), Some(1..)) {
-        return FAILURE;
+        return measured_status(status);
     }
     match (status, count(details, "statusCode")) {
-        ("pass", _) if details["userAgents"].is_array() => PASS,
-        ("fail", _) if nonempty_array(details, "issues") => FAILURE,
-        // Optional extension records are often reported as unfamiliar. Preserve the
-        // advisory, while using explicit invalid Allow/Disallow group evidence only.
-        ("warn", _) if details["userAgents"].is_array() => Neutral,
-        (_, Some(404 | 410)) => Neutral,
+        ("pass", _) if details["userAgents"].is_array() => measured_status(status),
+        ("fail", _) if nonempty_array(details, "issues") => measured_status(status),
+        // Extension records alone are not malformed core directives.
+        ("warn", _) if details["userAgents"].is_array() => Diagnostic,
+        (_, Some(404 | 410)) => NotApplicable,
         _ => Unmeasured,
     }
 }
@@ -263,13 +341,12 @@ fn sitemap_bound(
     maximum: u64,
 ) -> Observation {
     match count(details, observed).or_else(|| count(details, lower_bound)) {
-        Some(size) if size > maximum => FAILURE,
-        Some(_) if status == "pass" && count(details, "skippedSitemaps") == Some(0) => PASS,
-        Some(_) if status == "warn" && details["inventoryComplete"] == true => {
-            // The product's precautionary threshold preserves the finding and
-            // leaves protocol health unchanged until the published limit is exceeded.
-            Neutral
+        Some(size) if size > maximum => measured_status(status),
+        Some(_) if status == "pass" && count(details, "skippedSitemaps") == Some(0) => {
+            measured_status(status)
         }
+        // Precautionary warning before the protocol limit is a diagnostic.
+        Some(_) if status == "warn" && details["inventoryComplete"] == true => Diagnostic,
         _ => Unmeasured,
     }
 }
@@ -279,15 +356,15 @@ fn internal_links(details: &Value, status: &str) -> Observation {
         return NotApplicable;
     }
     if status == "fail" && matches!(count(details, "brokenCount"), Some(1..)) {
-        return FAILURE;
+        return measured_status(status);
     }
     match (
         status,
         count(details, "totalChecked"),
         count(details, "uncheckedCount"),
     ) {
-        ("pass", Some(0), _) => NotApplicable, // only self references
-        ("pass", Some(1..), None | Some(0)) => PASS,
+        ("pass", Some(0), _) => NotApplicable,
+        ("pass", Some(1..), None | Some(0)) => measured_status(status),
         _ => Unmeasured,
     }
 }
@@ -297,14 +374,16 @@ fn image_delivery(details: &Value, status: &str) -> Observation {
         return NotApplicable;
     }
     if status == "fail" && matches!(count(details, "brokenCount"), Some(1..)) {
-        return FAILURE;
+        return measured_status(status);
     }
     match (
         status,
         count(details, "checkedCount"),
         count(details, "totalImages"),
     ) {
-        ("pass", Some(checked), Some(total)) if checked > 0 && checked == total => PASS,
+        ("pass", Some(checked), Some(total)) if checked > 0 && checked == total => {
+            measured_status(status)
+        }
         _ => Unmeasured,
     }
 }
@@ -314,13 +393,12 @@ fn locale_conflict(details: &Value, status: &str) -> Observation {
         return NotApplicable;
     }
     if nonempty_array(details, "conflicts") {
-        return FAILURE;
+        return measured_status(status);
     }
-    // More than one region can legitimately share one URL. A conflicting
-    // declaration needs one locale code assigned to distinct destinations.
     match (status, count(details, "uniqueLanguages")) {
-        ("pass", Some(1..)) => PASS,
-        ("fail", _) if nonempty_array(details, "urlConflicts") => PASS,
+        ("pass", Some(1..)) => measured_status(status),
+        // Paired territories can legitimately specify the same language URL.
+        ("fail", _) if nonempty_array(details, "urlConflicts") => Diagnostic,
         _ => Unmeasured,
     }
 }
@@ -332,14 +410,14 @@ fn locale_return(details: &Value, status: &str) -> Observation {
     if nonempty_array(details, "missingReturnUrls")
         || status == "warn" && details["hasSelfReference"] == false
     {
-        return WARNING;
+        return measured_status(status);
     }
     if details["unavailableReturnUrls"]
         .as_array()
         .is_some_and(Vec::is_empty)
         && status == "pass"
     {
-        PASS
+        measured_status(status)
     } else {
         Unmeasured
     }
@@ -347,11 +425,11 @@ fn locale_return(details: &Value, status: &str) -> Observation {
 
 fn redirect_loop(details: &Value, status: &str) -> Observation {
     if status == "fail" && nonempty_array(details, "duplicateUrls") {
-        return FAILURE;
+        return measured_status(status);
     }
     match (status, count(details, "chainLength")) {
         ("pass", Some(0..=1)) => NotApplicable,
-        ("pass", Some(2..)) => PASS,
+        ("pass", Some(2..)) => measured_status(status),
         _ => Unmeasured,
     }
 }
@@ -361,40 +439,35 @@ fn redirect_response(details: &Value, status: &str) -> Observation {
         return NotApplicable;
     }
     match (status, count(details, "finalStatusCode")) {
-        ("pass", Some(200)) => PASS,
-        ("fail", Some(404 | 410)) => FAILURE,
+        ("pass", Some(200)) | ("fail", Some(404 | 410)) => measured_status(status),
         _ => Unmeasured,
     }
 }
 
 fn observed_canonical_pair(details: &Value, status: &str, a: &str, b: &str) -> Observation {
-    if !matches!(status, "pass" | "fail") {
+    if !matches!(status, "pass" | "fail" | "warn") {
         return Unmeasured;
     }
-    let first = details[a].as_str().filter(|target| !target.is_empty());
-    let second = details[b].as_str().filter(|target| !target.is_empty());
-    if let (Some(first), Some(second)) = (first, second) {
-        let absolute = |target: &str| {
-            let mut url = url::Url::parse(target).ok()?;
-            if !matches!(url.scheme(), "http" | "https") || !url.has_host() {
-                return None;
-            }
-            url.set_fragment(None);
-            Some(url)
-        };
-        match (absolute(first), absolute(second)) {
-            (Some(first), Some(second)) if first != second => WARNING,
-            (Some(_), Some(_)) => PASS,
-            // A relative URL can change spelling or use a different base. Avoid
-            // inferring divergence from source and rendered strings alone.
-            _ => NotApplicable,
+    let absolute = |target: &str| {
+        let mut url = url::Url::parse(target).ok()?;
+        if !matches!(url.scheme(), "http" | "https") || !url.has_host() {
+            return None;
         }
-    } else {
-        NotApplicable
+        url.set_fragment(None);
+        Some(url)
+    };
+    let first = details[a].as_str().and_then(absolute);
+    let second = details[b].as_str().and_then(absolute);
+    match (first, second) {
+        (Some(first), Some(second)) if (first == second) == (status == "pass") => {
+            measured_status(status)
+        }
+        (Some(_), Some(_)) => Diagnostic,
+        _ => NotApplicable,
     }
 }
 
-fn json_ld_syntax(details: &Value) -> Observation {
+fn json_ld_syntax(details: &Value, status: &str) -> Observation {
     match (
         count(details, "totalScripts"),
         count(details, "validCount"),
@@ -403,15 +476,30 @@ fn json_ld_syntax(details: &Value) -> Observation {
         (Some(total @ 1..), Some(valid), Some(invalid))
             if valid.checked_add(invalid) == Some(total) =>
         {
-            if invalid == 0 {
-                PASS
-            } else if valid == 0 {
-                FAILURE
-            } else {
-                WARNING
-            }
+            measured_status(status)
         }
         _ => Unmeasured,
+    }
+}
+
+fn session_url(details: &Value, status: &str) -> Observation {
+    if status == "pass" {
+        return measured_status(status);
+    }
+    // Generic `sid` or `token` parameters can identify resources rather than sessions.
+    let session_id =
+        |key: &str| key.eq_ignore_ascii_case("phpsessid") || key.eq_ignore_ascii_case("jsessionid");
+    let known = details["query"].as_str().is_some_and(|query| {
+        url::form_urlencoded::parse(query.as_bytes())
+            .any(|(key, value)| session_id(&key) && !value.is_empty())
+    }) || details["path"].as_str().is_some_and(|path| {
+        crate::rules::compiled_regex(r"(?i)(?:[/;](?:phpsessid|jsessionid)[=/])[^/?;=]+")
+            .is_match(path)
+    });
+    if known {
+        measured_status(status)
+    } else {
+        Diagnostic
     }
 }
 
@@ -420,14 +508,28 @@ mod tests {
     use super::*;
     use serde_json::json;
 
+    const PASS: Observation = Measured(2);
+    const WARNING: Observation = Measured(1);
+    const FAILURE: Observation = Measured(0);
+
+    fn scope(rendered: bool) -> Scope {
+        Scope {
+            search_representation: true,
+            browser_requested: rendered,
+            crawl_requested: false,
+            rendered_title_selected: rendered,
+            rendered_description_selected: rendered,
+        }
+    }
+
     fn observation(id: &str, status: &str, details: Value) -> Observation {
         policy(id)
             .expect("scored rule")
-            .observation(&json!({"status":status,"details":details}), false)
+            .observation(&json!({"status":status,"details":details}), scope(false))
     }
 
     #[test]
-    fn model_10_routes_correlated_rules_to_one_component() {
+    fn model_11_routes_correlated_rules_to_one_component() {
         let canonical = policy("core-canonical-valid").unwrap();
         for id in [
             "core-canonical-conflicting",
@@ -451,9 +553,7 @@ mod tests {
             "eeat-author-expertise",
             "legal-cookie-consent",
             "a11y-color-contrast",
-            "security-hsts",
             "social-twitter-card",
-            "cwv-lcp",
             "perf-page-weight",
         ] {
             assert!(policy(id).is_none(), "{id}");
@@ -461,13 +561,13 @@ mod tests {
     }
 
     #[test]
-    fn model_10_omits_absent_optional_inputs_and_reports_unknown_probes() {
+    fn model_11_omits_absent_optional_inputs_and_reports_unknown_probes() {
         for (id, status, evidence, expected) in [
             (
                 "core-canonical-conflicting",
                 "pass",
                 json!({"htmlCanonical":null,"headerCanonical":null}),
-                Neutral,
+                NotApplicable,
             ),
             (
                 "links-broken-internal",
@@ -485,7 +585,7 @@ mod tests {
                 "technical-robots-txt-valid",
                 "not-measured",
                 json!({"statusCode":404}),
-                Neutral,
+                NotApplicable,
             ),
             (
                 "technical-robots-txt-valid",
@@ -509,7 +609,7 @@ mod tests {
                 "crawl-canonical-redirect",
                 "warn",
                 json!({"hasCanonical":false}),
-                Neutral,
+                NotApplicable,
             ),
         ] {
             assert_eq!(observation(id, status, evidence), expected, "{id}");
@@ -517,14 +617,17 @@ mod tests {
     }
 
     #[test]
-    fn model_10_does_not_reward_optional_valid_declarations() {
+    fn model_11_excludes_absent_features_and_scores_verified_declarations() {
         let absent = json!({
             "status":"not-measured",
             "reason":"not-applicable",
             "details":{"found":false}
         });
         for id in ["core-canonical-valid", "schema-valid"] {
-            assert_eq!(policy(id).unwrap().observation(&absent, false), Neutral);
+            assert_eq!(
+                policy(id).unwrap().observation(&absent, scope(false)),
+                NotApplicable
+            );
         }
         assert_eq!(
             observation(
@@ -555,14 +658,14 @@ mod tests {
             assert_eq!(
                 policy.observation(
                     &json!({"status":"not-measured","reason":when_disabled}),
-                    false
+                    scope(false)
                 ),
                 NotApplicable
             );
             assert_eq!(
                 policy.observation(
                     &json!({"status":"not-measured","reason":"could-not-verify"}),
-                    false
+                    scope(false)
                 ),
                 Unmeasured
             );
@@ -570,13 +673,13 @@ mod tests {
         assert_eq!(
             policy("crawl-sitemap-non-canonical")
                 .unwrap()
-                .observation(&absent, false),
-            Neutral
+                .observation(&absent, scope(false)),
+            NotApplicable
         );
     }
 
     #[test]
-    fn model_10_requires_measured_links_images_and_sitemap_constraints() {
+    fn model_11_requires_measured_links_images_and_sitemap_constraints() {
         for (id, status, evidence, expected) in [
             (
                 "links-broken-internal",
@@ -606,7 +709,7 @@ mod tests {
                 "crawl-sitemap-url-limit",
                 "warn",
                 json!({"largestUrlCount":50_000,"skippedSitemaps":0,"inventoryComplete":true}),
-                Neutral,
+                Diagnostic,
             ),
             (
                 "crawl-sitemap-url-limit",
@@ -638,13 +741,13 @@ mod tests {
     }
 
     #[test]
-    fn model_10_scores_direct_locale_evidence_and_respects_valid_variants() {
+    fn model_11_scores_direct_locale_evidence_and_respects_valid_variants() {
         for (id, status, evidence, expected) in [
             (
                 "i18n-hreflang-conflicting",
                 "fail",
                 json!({"conflicts":[],"urlConflicts":[{"url":"https://example.test/","hreflangs":["en","en-us"]}]}),
-                PASS,
+                Diagnostic,
             ),
             (
                 "i18n-hreflang-conflicting",
@@ -676,11 +779,11 @@ mod tests {
     }
 
     #[test]
-    fn model_10_render_policy_compares_effective_signals() {
+    fn model_11_render_policy_compares_effective_signals() {
         let title = json!({"status":"fail","details":{"found":false}});
         let source_title = policy("core-title-present").unwrap();
-        assert_eq!(source_title.observation(&title, false), FAILURE);
-        assert_eq!(source_title.observation(&title, true), NotApplicable);
+        assert_eq!(source_title.observation(&title, scope(false)), FAILURE);
+        assert_eq!(source_title.observation(&title, scope(true)), NotApplicable);
 
         assert_eq!(
             observation(
@@ -691,7 +794,7 @@ mod tests {
                     "renderedCanonical": "https://example.test/guide#rendered"
                 })
             ),
-            PASS
+            Diagnostic
         );
         assert_eq!(
             observation(
@@ -704,29 +807,35 @@ mod tests {
             ),
             NotApplicable
         );
-        assert_eq!(
-            observation(
-                "js-noindex-mismatch",
-                "fail",
-                json!({
-                    "rawHasNoindex": false,
-                    "renderedHasNoindex": false,
-                    "rawHasNofollow": true,
-                    "renderedHasNofollow": false
-                })
-            ),
-            PASS
-        );
-        assert_eq!(
-            observation(
-                "js-noindex-mismatch",
-                "fail",
-                json!({
-                    "rawHasNoindex": false,
-                    "renderedHasNoindex": true
-                })
-            ),
-            FAILURE
-        );
+        // A rendered noindex affects the access guard only, so neither the
+        // same blocker nor a nofollow-only change can add a second score.
+        assert!(policy("js-noindex-mismatch").is_none());
+    }
+
+    #[test]
+    fn complete_catalog_weights_and_overlap_are_consistent() {
+        use std::collections::BTreeMap;
+        let rules = super::super::rule_definitions();
+        let categories = super::super::category_definitions();
+        assert_eq!(rules.len(), 398);
+        assert_eq!(categories.len(), 20);
+        assert_eq!(categories.iter().map(|cat| cat.weight).sum::<u64>(), 100);
+        let mut groups = BTreeMap::new();
+        for rule in rules {
+            if let Some(policy) = rule.scoring {
+                assert!(matches!(policy.weight, 1 | 2 | 4 | 8));
+                assert!(!rule.advisory);
+                assert!(categories
+                    .iter()
+                    .any(|cat| cat.id == policy.category && cat.weight > 0));
+                let specification = (policy.category, policy.weight, policy.site_wide);
+                assert_eq!(
+                    *groups.entry(policy.component).or_insert(specification),
+                    specification
+                );
+            }
+        }
+        assert!(policy("security-hsts").is_some());
+        assert!(policy("cwv-lcp").is_some());
     }
 }

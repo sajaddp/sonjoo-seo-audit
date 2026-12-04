@@ -1,4 +1,4 @@
-//! Held-out checks of scoring behavior through the Rust Library entry point.
+//! Scoring and archived-model compatibility checks through the Rust Library entry point.
 #[allow(dead_code)]
 mod network_support;
 
@@ -77,7 +77,7 @@ fn audit_with(entry: &str, pages: Vec<Context>, crawl: bool, config: &Value) -> 
     };
     let report =
         analyze_contexts_configured(&opts, config, collected, Arc::default(), |_| {}).unwrap();
-    assert_eq!(report["run"]["scoringVersion"], 10);
+    assert_eq!(report["run"]["scoringVersion"], 11);
     report
 }
 
@@ -123,7 +123,11 @@ fn optional_clean_canonical_and_advisory_evidence_cannot_mask_title_defect() {
         let absent = audit(vec![article(ARTICLE, title, "")], false, false);
         let present = audit(vec![article(ARTICLE, title, &canonical)], false, false);
         let advisory = audit(vec![article(ARTICLE, title, &canonical)], false, true);
-        assert_eq!(present["overallScore"], absent["overallScore"]);
+        // An absent optional canonical contributes no points in model 11. When
+        // authored correctly it contributes its measured criterion (weight 4),
+        // separately from the equally weighted title.
+        assert_eq!(absent["overallScore"], if title { 100 } else { 0 });
+        assert_eq!(present["overallScore"], if title { 100 } else { 50 });
         assert_eq!(advisory["overallScore"], present["overallScore"]);
         assert_eq!(
             advisory["categoryResults"]
@@ -163,7 +167,11 @@ fn contradictory_html_canonicals_reduce_measured_health() {
     let conflicting = audit(vec![article(ARTICLE, true, contradictory)], false, false);
     assert_eq!(healthy["overallScore"], 100);
     assert!(conflicting["overallScore"].as_f64().unwrap() < 100.);
-    assert_eq!(conflicting["scoreReliability"]["state"], "measured");
+    assert_eq!(conflicting["scoreReliability"]["state"], "incomplete");
+    assert_eq!(
+        conflicting["scoreReliability"]["restrictedRuleSelection"],
+        true
+    );
 }
 
 #[test]
@@ -384,7 +392,7 @@ fn navigation_fixture_separates_verified_breakage_from_missing_evidence() {
 }
 
 #[test]
-fn v9_archive_preserves_literal_scores_and_evidence_against_v10() {
+fn v9_archive_preserves_literal_scores_and_evidence_against_v11() {
     let v9 = json!({
         "url": ARTICLE,
         "timestamp": "2026-01-30T12:00:00.000Z",
@@ -404,8 +412,8 @@ fn v9_archive_preserves_literal_scores_and_evidence_against_v10() {
     let store_dir = tempfile::tempdir().unwrap();
     let store = Store::at(store_dir.path().join("audits.db")).unwrap();
     let old = store.save(&v9, "cli").unwrap();
-    let v10 = audit(vec![article(ARTICLE, true, "")], false, false);
-    let current = store.save(&v10, "cli").unwrap();
+    let v11 = audit(vec![article(ARTICLE, true, "")], false, false);
+    let current = store.save(&v11, "cli").unwrap();
     let comparison = store.compare(&current, Some(&old)).unwrap();
     assert_eq!(comparison["scoringModelChanged"], true);
     assert!(comparison["scoreDelta"].is_null());
@@ -420,8 +428,14 @@ fn v9_archive_preserves_literal_scores_and_evidence_against_v10() {
 
 #[test]
 fn earlier_experimental_v10_has_no_numeric_delta_against_weighted_v10() {
-    let active = audit(vec![article(ARTICLE, true, "")], false, false);
-    assert!(active["scoringCategoryWeights"].is_object());
+    let active = json!({
+        "url": ARTICLE, "timestamp":"2026-03-21T12:00:00.000Z",
+        "overallScore":82,"crawledPages":1,
+        "run":{"scoringVersion":10,"crawl":false},
+        "scoreReliability":{"state":"measured","notApplicablePages":0},
+        "scoringCategoryWeights":{"core":1},
+        "categoryResults":[{"categoryId":"core","score":82,"passCount":1,"results":[]}],
+    });
     let mut previous = active.clone();
     previous
         .as_object_mut()
@@ -448,10 +462,14 @@ fn earlier_experimental_v10_has_no_numeric_delta_against_weighted_v10() {
 
 #[test]
 fn a_verified_zero_remains_measured_in_saved_history() {
-    let mut blocked_page = article(ARTICLE, true, "");
-    blocked_page.robots_txt = Some("User-agent: *\nDisallow: /guides/".into());
-    let blocked = audit(vec![blocked_page], false, false);
-    assert_eq!(blocked["overallScore"], 0);
+    let blocked = json!({
+        "url": ARTICLE, "timestamp":"2026-03-22T12:00:00.000Z",
+        "overallScore":0,"crawledPages":1,
+        "run":{"scoringVersion":10,"crawl":false},
+        "scoreReliability":{"state":"measured","notApplicablePages":0,"blockedPages":1},
+        "scoringCategoryWeights":{"core":1},
+        "categoryResults":[{"categoryId":"core","score":0,"failCount":1,"results":[]}],
+    });
     let store_dir = tempfile::tempdir().unwrap();
     let store = Store::at(store_dir.path().join("audits.db")).unwrap();
     let id = store.save(&blocked, "cli").unwrap();

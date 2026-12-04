@@ -80,7 +80,7 @@ pub(crate) fn is_unmeasured_zero(
 }
 
 pub(crate) fn has_comparable_score_scope(report: &Value) -> bool {
-    crate::reports::scoring_version(report) != Some(engine::SCORING_VERSION)
+    crate::reports::scoring_version(report).is_none_or(|version| version < 10)
         || (report["scoreReliability"]["state"] == "measured"
             && report["scoreReliability"]["notApplicablePages"] == 0)
 }
@@ -1546,9 +1546,11 @@ fn compare_details(a: &Value, b: &Value, current: Value, previous: Value) -> Val
         && has_comparable_score_scope(&b["result"]);
     let current_scoring_version = current["scoringVersion"].as_u64().unwrap_or(0);
     let compare_rule_outcomes = !scoring_model_changed
-        || ![&current, &previous]
-            .iter()
-            .any(|audit| audit["scoringVersion"] == engine::SCORING_VERSION);
+        || ![&current, &previous].iter().any(|audit| {
+            audit["scoringVersion"]
+                .as_u64()
+                .is_some_and(|version| version >= 10)
+        });
     let flatten = |d: &Value| {
         d["result"]["categoryResults"]
             .as_array()
@@ -1632,7 +1634,7 @@ fn compare_details(a: &Value, b: &Value, current: Value, previous: Value) -> Val
                     change["categoryId"]
                         .as_str()
                         .is_some_and(engine::is_evidence_category)
-                        || (current_scoring_version == engine::SCORING_VERSION
+                        || (current_scoring_version >= 10
                             && change["ruleId"].as_str().is_some_and(|id| {
                                 aa.get(id).or_else(|| bb.get(id)).is_some_and(|(_, row)| {
                                     row["advisory"] == true
@@ -1779,7 +1781,10 @@ fn add_dashboard_comparison_with_scope(
     sort_category_deltas(&mut deltas, &current["result"]);
     comparison["categoryDeltas"] = json!(deltas);
     comparison["measurementDifferences"] = json!(settings);
-    let scores_comparable = if current_run["scoringVersion"] == engine::SCORING_VERSION {
+    let scores_comparable = if current_run["scoringVersion"]
+        .as_u64()
+        .is_some_and(|version| version >= 10)
+    {
         // A verified eligibility blocker can produce a real zero without any
         // eligible pages on which to assess category quality.
         previous_score_measured = observed_history_score(&comparison["previous"]).is_some();
@@ -1843,7 +1848,7 @@ fn category_measurement(
     }
     let scored_rows = engine::category_has_scored_results(category);
     if let Some(score) = category["score"].as_i64() {
-        if scored_rows || scoring_version == engine::SCORING_VERSION {
+        if scored_rows || scoring_version >= 10 {
             return (Some(score), "measured");
         }
     }
@@ -2397,21 +2402,21 @@ fn insert_audit_rows(
     }
     if let Some((previous, before, previous_model, previous_scope_known, previous_weighted)) = c.query_row(
         "SELECT a.id,a.overall_score,a.run_json ->> '$.scoringVersion',
-            CASE WHEN (a.run_json ->> '$.scoringVersion') IS ?3 THEN COALESCE((
+            CASE WHEN (a.run_json ->> '$.scoringVersion') >= 10 THEN COALESCE((
                 SELECT json_extract(n.result,'$.scoreReliability.state')='measured'
                     AND json_extract(n.result,'$.scoreReliability.notApplicablePages') IS 0
                 FROM native_audits n WHERE n.audit_id=a.audit_id
             ),0) ELSE 1 END,
             (a.extras_json ->> '$.scoringMethod') IS 'weighted'
          FROM audits a JOIN audits b ON b.id=?2 WHERE a.domain=?1 AND a.status='completed' AND a.source IS NOT 'validation' AND a.id!=b.id AND(a.started_at<b.started_at OR(a.started_at=b.started_at AND a.id<b.id))ORDER BY a.started_at DESC,a.id DESC LIMIT 1",
-        params![domain, row, engine::SCORING_VERSION],
+        params![domain, row],
         |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?, r.get::<_, Option<u64>>(2)?, r.get::<_, bool>(3)?, r.get::<_, bool>(4)?)),
     ).optional()? {
         let current_model = result["run"]["scoringVersion"].as_u64();
         let same_model = current_model == previous_model && weighted_scoring == previous_weighted;
         let scores_comparable = previous_scope_known && has_comparable_score_scope(result);
         let compare_rule_outcomes = same_model
-            || ![current_model, previous_model].contains(&Some(engine::SCORING_VERSION));
+            || ![current_model, previous_model].into_iter().flatten().any(|version| version >= 10);
         let compare_focus = same_model && current_model.unwrap_or(0) < 9;
         let mut deltas = Vec::new();
         for category in categories {

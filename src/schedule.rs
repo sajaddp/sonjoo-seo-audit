@@ -691,7 +691,7 @@ fn compare(
     let Some((baseline, score, profile, url, baseline_config, no_scored_results, baseline_scope_known, baseline_weighted)) = conn.query_row(
         "SELECT a.audit_id,a.overall_score,a.run_json,a.start_url,a.config_json,
             COALESCE(a.passed_count=0 AND a.warning_count=0 AND a.failed_count=0, 0),
-            CASE WHEN (a.run_json ->> '$.scoringVersion') IS ?2 THEN COALESCE(
+            CASE WHEN (a.run_json ->> '$.scoringVersion') >= 10 THEN COALESCE(
                 json_extract(n.result,'$.scoreReliability.state')='measured'
                     AND json_extract(n.result,'$.scoreReliability.notApplicablePages') IS 0,0
             ) ELSE 1 END,
@@ -705,7 +705,7 @@ fn compare(
          ), schedule.source_audit_id)
          JOIN native_audits n ON n.audit_id=a.audit_id
          WHERE this.id=?1 AND json_extract(n.result,'$.completionState')='completed' AND a.source IS NOT 'mcp'",
-        params![id, engine::SCORING_VERSION],
+        [id],
         |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?, r.get::<_, Option<String>>(2)?,
             r.get::<_, String>(3)?, r.get::<_, Option<String>>(4)?, r.get::<_, bool>(5)?,
             r.get::<_, bool>(6)?, r.get::<_, bool>(7)?)),
@@ -1096,12 +1096,18 @@ mod tests {
         ));
         let _lease = audit_lock(store).unwrap().unwrap();
         let claim = claim_due(store, START + DAY).unwrap().unwrap();
+        assert_eq!(audit.header["scoreReliability"]["state"], "incomplete");
+        assert_eq!(
+            audit.header["scoreReliability"]["restrictedRuleSelection"],
+            true
+        );
         let id = save_spooled_result(store, claim.id, &audit, &claim.config).unwrap();
         assert_eq!(store.raw(&id).unwrap(), audit.to_value().unwrap());
         let history = list(store).unwrap();
         assert_eq!(history[0]["runs"][0]["auditId"], id);
-        assert_eq!(history[0]["runs"][0]["baselineId"], baseline);
-        assert_eq!(history[0]["runs"][0]["regressedRules"], 1);
+        assert!(history[0]["runs"][0]["baselineId"].is_null());
+        assert!(history[0]["runs"][0]["scoreDelta"].is_null());
+        assert!(history[0]["runs"][0]["regressedRules"].is_null());
         assert!(save_spooled_result(store, claim.id, &audit, &claim.config).is_err());
         assert_eq!(store.list(None, 10, 0).unwrap().len(), 2);
     }

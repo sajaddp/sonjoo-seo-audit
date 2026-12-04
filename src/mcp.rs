@@ -153,6 +153,7 @@ fn summary_version(name: &str, args: &Value) -> Option<SummaryVersion> {
     match args["view"].as_str() {
         Some("summary") => Some(SummaryVersion::V1),
         Some("summary-v2") => Some(SummaryVersion::V2),
+        Some("summary-v3") => Some(SummaryVersion::V3),
         _ => None,
     }
 }
@@ -161,6 +162,7 @@ fn summary_view(version: SummaryVersion) -> &'static str {
     match version {
         SummaryVersion::V1 => "summary",
         SummaryVersion::V2 => "summary-v2",
+        SummaryVersion::V3 => "summary-v3",
     }
 }
 
@@ -211,15 +213,17 @@ fn tool_descriptors() -> &'static [Value] {
                 let branches = tool["outputSchema"]["oneOf"]
                     .as_array_mut()
                     .expect("summary output branches");
-                let mut v2 = branches[1].clone();
-                for (branch, version) in [
-                    (&mut branches[1], SummaryVersion::V1),
-                    (&mut v2, SummaryVersion::V2),
-                ] {
+                let template = branches[1].clone();
+                for version in [SummaryVersion::V1, SummaryVersion::V2, SummaryVersion::V3] {
+                    let mut branch = template.clone();
                     branch["properties"]["view"] = json!({"const": summary_view(version)});
                     branch["properties"]["summary"] = reports::agent::output_schema(version);
+                    if matches!(version, SummaryVersion::V1) {
+                        branches[1] = branch;
+                    } else {
+                        branches.push(branch);
+                    }
                 }
-                branches.push(v2);
             }
         }
         tools

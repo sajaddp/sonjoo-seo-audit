@@ -131,7 +131,7 @@ struct ReportArgs {
     /// Read an exported JSON audit file.
     #[arg(long, conflicts_with_all = ["query", "list", "project", "since"])]
     input: Option<PathBuf>,
-    #[arg(long, default_value = "table", value_parser = ["table", "json", "json.gz", "summary-json", "summary-v2-json", "evidence-json"])]
+    #[arg(long, default_value = "table", value_parser = ["table", "json", "json.gz", "summary-json", "summary-v2-json", "summary-v3-json", "evidence-json"])]
     format: String,
     #[arg(long)]
     rule_id: Option<String>,
@@ -147,7 +147,7 @@ impl ReportArgs {
     fn agent_view(&self) -> bool {
         matches!(
             self.format.as_str(),
-            "summary-json" | "summary-v2-json" | "evidence-json"
+            "summary-json" | "summary-v2-json" | "summary-v3-json" | "evidence-json"
         )
     }
 }
@@ -1692,7 +1692,7 @@ fn report_command(args: ReportArgs) -> Result<u8> {
     if input.is_some() || rule_id.is_some() {
         return Err(failure(
             "usage",
-            "Use summary-json, summary-v2-json, or evidence-json for report input and evidence filters",
+            "Use a summary JSON format or evidence-json for report input and evidence filters",
             None,
         ));
     }
@@ -1785,13 +1785,13 @@ fn report_command(args: ReportArgs) -> Result<u8> {
 fn agent_report_command(args: ReportArgs) -> Result<u8> {
     use reports::agent::{self, EvidenceFilter, SummaryVersion};
 
-    let version = if args.format == "summary-v2-json" {
-        SummaryVersion::V2
-    } else {
-        SummaryVersion::V1
+    let version = match args.format.as_str() {
+        "summary-v3-json" => SummaryVersion::V3,
+        "summary-v2-json" => SummaryVersion::V2,
+        _ => SummaryVersion::V1,
     };
     let evidence = match (args.format.as_str(), args.rule_id.as_deref()) {
-        ("summary-json" | "summary-v2-json", None) => None,
+        ("summary-json" | "summary-v2-json" | "summary-v3-json", None) => None,
         ("evidence-json", Some(rule)) => Some(EvidenceFilter {
             rule,
             url: args.url.as_deref(),

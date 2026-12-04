@@ -433,7 +433,7 @@ fn unauditable_reason(url: &str, content_type: Option<&str>, html: &str) -> Opti
             "{url} returned {media_type}, which is not an HTML page"
         ));
     }
-    if media_type.is_empty() && !crate::rules::compiled_regex(r"(?i)<[\t\n\r\x0B\x0C \x{00A0}\x{1680}\x{2000}-\x{200A}\x{2028}\x{2029}\x{202F}\x{205F}\x{3000}\x{FEFF}]*(!doctype|html|head|body)(?-u:\b)").is_match(html) {
+    if media_type.is_empty() && !has_html_markup(html) {
         return Some(format!("{url} returned no Content-Type and no HTML markup"));
     }
     None
@@ -677,7 +677,15 @@ fn analyze_contexts_with_rows(
         .iter()
         .map(|rule| rule.id.to_owned())
         .collect::<HashSet<_>>();
-    let mut scoring = scoring::AuditScore::new(&active_rules, opts);
+    let score_entry = if opts.crawl {
+        crate::url_filter::UrlFilter::normalize_with_options(
+            url.as_str(),
+            &crate::url_filter::UrlFilterOptions::from_crawler_config(&config["crawler"]),
+        )
+    } else {
+        url.as_str().to_owned()
+    };
+    let mut scoring = scoring::AuditScore::new(&active_rules, opts, score_entry);
     pages.configure(&config["rule_options"], |fetcher| {
         configure_fetcher(fetcher, opts, config, cancel.clone())
     })?;
@@ -789,8 +797,7 @@ fn analyze_contexts_with_rows(
                 && (opts.categories.is_empty() || opts.categories.iter().any(|id| id == cat.id)))
                 || active_rules.iter().any(|rule| {
                     rule.category == cat.id
-                        || scoring_policy::policy(rule.id)
-                            .is_some_and(|policy| policy.category == cat.id)
+                        || rule.scoring.is_some_and(|policy| policy.category == cat.id)
                 })
         })
         .collect::<Vec<_>>();
@@ -824,12 +831,15 @@ fn analyze_contexts_with_rows(
                 &mut last_category_update,
                 &mut progress,
             )?;
-            let rendered_block = rows.iter().any(|(rule, row)| {
-                rule.id == "js-noindex-mismatch"
-                    && row["details"]["rawHasNoindex"] == false
-                    && row["details"]["renderedHasNoindex"] == true
-            });
-            let page_applicable = scoring.page(page, opts, rendered_block);
+            let trusted_render = page.rendered_document_url()
+                .is_some_and(|rendered| rendered.origin() == page.document_url().origin());
+            let rendered_block = trusted_render && rows.iter()
+                .find(|(rule, _)| rule.id == "js-noindex-mismatch")
+                .and_then(|(_, row)| row["details"]["renderedHasNoindex"].as_bool())
+                .unwrap_or_else(|| page.rendered_html.as_deref().is_some_and(|html| {
+                    rules::group4::dom_robots_directives(&scraper::Html::parse_document(html))[0]
+                }));
+            let page_applicable = scoring.page(page, opts, trusted_render, rendered_block);
             for (rule, row) in &mut rows {
                 scoring.record(rule, row, page_applicable);
             }
@@ -889,7 +899,7 @@ fn analyze_contexts_with_rows(
             {
                 let mut finding = rules::group1::redirect_loop_result(chain);
                 finding["details"]["pageUrl"] = json!(url);
-                scoring.record(rule, &mut finding, true);
+                scoring.record_redirect(rule, &mut finding);
                 scoring.end_page();
                 rule_coverage.record(&finding);
                 if let Some(disk) = disk.as_deref_mut() {
@@ -915,6 +925,7 @@ fn analyze_contexts_with_rows(
     } else {
         scoring.finish(opts, &captured, &page_records, failures, None);
     }
+    scoring.note_crawl_limit(crawl_snapshot.as_ref(), &crawl_report);
     let mut results = Vec::with_capacity(cats.len());
     for cat in cats {
         let rows = by_category.remove(cat.id).unwrap_or_default();

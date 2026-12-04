@@ -614,9 +614,8 @@ impl Context {
         discovery_base(&self.document, &self.document_url())
     }
 
-    /// Resolve the rendered anchors against Chromium's base at the time of capture.
-    pub(crate) fn rendered_discovery_anchors(&self) -> Option<Vec<LinkInfo>> {
-        let html = self.rendered_html.as_ref()?;
+    pub(crate) fn rendered_document_url(&self) -> Option<std::borrow::Cow<'_, Url>> {
+        self.rendered_html.as_ref()?;
         let diagnostics = self.render_diagnostics.as_ref();
         let status = diagnostics
             .and_then(|value| value["documentStatus"].as_u64())
@@ -624,12 +623,19 @@ impl Context {
         if !(200..300).contains(&status) {
             return None;
         }
-        let raw_url = self.document_url();
-        let url = if let Some(value) = diagnostics.and_then(|value| value.get("documentUrl")) {
-            validate_url(value.as_str()?).ok()?
+        if let Some(value) = diagnostics.and_then(|value| value.get("documentUrl")) {
+            Some(std::borrow::Cow::Owned(validate_url(value.as_str()?).ok()?))
         } else {
-            raw_url.as_ref().clone()
-        };
+            Some(self.document_url())
+        }
+    }
+
+    /// Resolve the rendered anchors against Chromium's base at the time of capture.
+    pub(crate) fn rendered_discovery_anchors(&self) -> Option<Vec<LinkInfo>> {
+        let html = self.rendered_html.as_ref()?;
+        let diagnostics = self.render_diagnostics.as_ref();
+        let raw_url = self.document_url();
+        let url = self.rendered_document_url()?;
         if url.host_str() != raw_url.host_str() {
             return None;
         }

@@ -1,0 +1,105 @@
+import assert from 'node:assert/strict';
+import { mkdir } from 'node:fs/promises';
+import { join } from 'node:path';
+import { chromium } from 'playwright';
+
+const { BASE_URL: base, MODEL11_URL: fixture, MODEL11_SCREENSHOTS: screenshots } = process.env;
+assert(base && fixture, 'Start Sonjoo and tests/fixtures/model11_site.py on isolated loopback ports');
+const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH, args: ['--no-sandbox'] });
+
+try {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+  const errors = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await page.goto(base);
+
+  async function json(path) {
+    const response = await page.request.get(base + path);
+    assert(response.ok(), `${path}: ${response.status()} ${await response.text()}`);
+    return response.json();
+  }
+
+  async function audit(mode) {
+    const url = new URL(`/${mode}/`, fixture).href;
+    const response = await page.request.post(`${base}/api/runs`, { data: {
+      url, crawl: true, maxPages: 10, save: true,
+      config: { external_links: { enabled: false } },
+    } });
+    assert.equal(response.status(), 202, await response.text());
+    const { runId } = await response.json();
+    for (let attempt = 0; attempt < 160; attempt++) {
+      const state = await json(`/api/runs/${runId}`);
+      if (state.status === 'complete') {
+        const path = `/audits/${state.auditId}`;
+        const { result } = await json(`/api${path}`);
+        assert.equal(result.scoringVersion, 11);
+        assert.equal(result.crawledPages, 10);
+        assert.equal(result.ruleCoverage.selectedRules, 398);
+        return { result, path, runId };
+      }
+      assert.equal(state.status, 'running', JSON.stringify(state));
+      await new Promise((resolve) => setTimeout(resolve, 125));
+    }
+    assert.fail(`${mode} audit did not finish`);
+  }
+
+  const healthy = await audit('healthy');
+  const metadata = await audit('metadata');
+  const security = await audit('security');
+  const defective = await audit('defective');
+  const score = ({ result }) => {
+    const value = result.overallScoreExact ?? result.overallScore;
+    assert(Number.isFinite(value));
+    return value;
+  };
+  assert(score(healthy) > score(metadata), 'Restoring the descriptions must improve the score');
+  assert(score(healthy) > score(security), 'Restoring the verified headers must improve the score');
+  assert(score(defective) <= Math.min(score(metadata), score(security)));
+  assert(score(healthy) - score(defective) >= 2, 'The combined defects must meaningfully affect health');
+  assert.equal(defective.result.scoreReliability.state, 'incomplete');
+  assert.equal(defective.result.scoreReliability.unknownApplicabilityPages, 2);
+  assert.equal(defective.result.scoreReliability.notApplicablePages, 1);
+  const repairs = defective.result.reportSummary.repairQueue;
+  for (const id of ['content-word-count', 'core-canonical-present', 'schema-present']) {
+    assert(!repairs.some((item) => item.ruleId === id), `${id} must remain evidence without a universal repair`);
+  }
+  for (const [id, failedPages] of [['core-description-present', 3], ['security-x-content-type-options', 7]]) {
+    const saved = await json(`/api${defective.path}/rules/${id}/pages?status=issues`);
+    const retained = await json(`/api/runs/${defective.runId}/rules/${id}/pages?status=issues`);
+    assert.equal(saved.pages.filter((row) => row.status === 'fail').length, failedPages);
+    assert.deepEqual(saved, retained);
+    assert(repairs.some((item) => item.ruleId === id));
+  }
+
+  const download = await page.request.get(`${base}/api${defective.path}/export?format=llm`);
+  assert(download.ok(), await download.text());
+  const xml = await download.text();
+  const presentation = await page.evaluate((source) => {
+    const root = new DOMParser().parseFromString(source, 'application/xml').documentElement;
+    return { tag: root.tagName, score: root.getAttribute('score'), grade: root.getAttribute('grade'),
+      state: root.getAttribute('scoreState') };
+  }, xml);
+  assert.deepEqual(presentation, { tag: 'seo-audit', score: null, grade: null, state: 'provisional' });
+
+  await page.goto(base + defective.path);
+  const main = page.locator('main');
+  await main.getByRole('heading', { name: 'Audit report', exact: true }).waitFor();
+  await main.getByText(/provisional/i).first().waitFor();
+  if (screenshots) {
+    await mkdir(screenshots, { recursive: true });
+    await page.screenshot({ path: join(screenshots, 'provisional-desktop.png') });
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+  if (screenshots) await page.screenshot({ path: join(screenshots, 'provisional-mobile.png') });
+
+  const blockedEntry = await audit('blocked-entry');
+  assert(score(blockedEntry) <= 49, 'A verified noindex entry cannot receive a passing score');
+  assert(score(healthy) > 49, 'The intentional login exclusion must leave the entry uncapped');
+  assert.equal(blockedEntry.result.scoreCap.caps[0].reason, 'The intended public entry page declares noindex.');
+  assert.deepEqual(errors, []);
+  console.log(JSON.stringify({ healthy: score(healthy), metadata: score(metadata), security: score(security),
+    defective: score(defective), entryBlocked: score(blockedEntry) }));
+} finally {
+  await browser.close();
+}
