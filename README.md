@@ -153,7 +153,7 @@ The dashboard also supports PDF and XLSX reports. Use the export format that fit
 
 Sonjoo's score summarizes technical website audit health using applicable, measured checks and explicit weights. Related observations are grouped to avoid counting the same problem twice. Confirmed foundational indexing or delivery blockers can limit the overall score.
 
-A score is only meaningful alongside its measurement scope and coverage. Missing evidence is not a pass. Diagnostic and advisory findings can still deserve attention even when they do not contribute to the score. When evidence is incomplete, the score is provisional; substantial uncertainty can replace the headline number with a coverage state and bounds.
+A score is only meaningful alongside its measurement scope and coverage. Missing evidence is not a pass. Diagnostic and advisory findings can still deserve attention even when they do not contribute to the score. When a score is provisional and valid bounds are available, reports lead with the conservative lower bound and show the possible range.
 
 A provisional or unavailable score cannot meet a required positive numeric CI threshold. Compare measured results with compatible scope and settings.
 

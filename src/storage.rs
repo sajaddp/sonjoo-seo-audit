@@ -2276,7 +2276,7 @@ fn insert_saved_audit(
         ],
     )?;
     if let Some(mut compressed) = compressed {
-        let length = i32::try_from(compressed.metadata()?.len())?;
+        let length = i32::try_from(compressed.metadata()?.len())? as u64;
         compressed.rewind()?;
         c.execute(
             "INSERT INTO native_audit_payloads(audit_id,result) VALUES(?1,?2)",
@@ -2290,7 +2290,7 @@ fn insert_saved_audit(
             false,
         )?;
         ensure!(
-            io::copy(&mut compressed, &mut blob)? == length as u64,
+            io::copy(&mut compressed, &mut blob)? == length,
             "Audit payload length changed while saving"
         );
         blob.close()?;
