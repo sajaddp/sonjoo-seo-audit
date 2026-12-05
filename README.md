@@ -4,144 +4,137 @@
 
 **Find what is wrong. Know what to fix. Verify the repair.**
 
-Sonjoo is a free, open-source technical SEO audit tool for website owners, SEO professionals, agencies, developers, and AI agents. Built in Rust, it runs locally and combines a website crawler, an interactive dashboard, a CLI, an authenticated HTTP API, and an MCP server. Audit a single page, follow internal links, or inspect a supplied list of URLs. No Sonjoo account, subscription, or third-party API key is required for core audits.
+Sonjoo is a free, open-source technical SEO audit tool and website crawler. It helps website owners, SEO professionals, agencies, developers, and AI agents discover website issues, prioritize repairs, and verify changes using recorded evidence.
 
-**398 audit rules · 20 categories · MIT License · Local-first**
+Built in Rust, Sonjoo runs locally with an interactive dashboard, command-line interface (CLI), HTTP API, and Model Context Protocol (MCP) server. Core audits require no Sonjoo account, subscription, third-party API key, or AI service.
 
-**[Download Sonjoo](https://github.com/sajaddp/sonjoo-seo-audit/releases)** · [Quick start](#quick-start) · [Capabilities](#what-sonjoo-measures) · [Benchmarks](#measured-performance) · [AI agents and MCP](#use-audit-reports-with-an-ai-assistant) · [Documentation](https://sajaddehshiri.ir/sonjoo-seo-audit/)
+**[Download Sonjoo](https://github.com/sajaddp/sonjoo-seo-audit/releases/latest)** · [Quick start](#quick-start) · [Capabilities](#what-sonjoo-measures) · [AI agents](#use-audit-reports-with-an-ai-assistant) · [Documentation](https://sajaddehshiri.ir/sonjoo-seo-audit/)
 
-![Sonjoo dashboard overview showing saved audit scores, recent audits, and a scheduled crawl from a local test fixture.](docs/images/sonjoo-overview.webp)
+![Sonjoo dashboard showing audit history, website health, and scheduled audits.](docs/images/sonjoo-overview.webp)
 
 ## Why Sonjoo?
 
-Picture the moment an audit finishes. You have a report full of findings, but a much harder question remains: **what should you fix first?** Which pages are affected? Is a finding a confirmed problem or merely a suggestion? How will you know the repair worked?
+An audit finishes. You have a report full of findings, but the next decision is still unclear: which problem matters, where is it happening, and how will you know the repair worked?
 
-Sonjoo is designed around that decision, not just the score at the top of the report.
+Consider the [reproducible sample crawl](docs/examples/README.md). A page links to a destination that returns HTTP 404. Sonjoo records the broken destination, the source page, and the evidence. A developer can use that information to repair the link and run a focused validation instead of guessing why a score changed.
 
-In the reproducible [four-page sample crawl](docs/examples/README.md), a broken internal link has a recorded destination and a source page. Instead of asking someone to improve an abstract health score, you can hand them the actual URL and evidence, repair the link or destination, and check the result again.
+That is why Sonjoo connects each audit to a practical repair workflow:
 
-The Fix queue brings actionable findings together, including diagnostics that carry no SEO scoring weight. When several pages link to the same verified broken destination, Sonjoo can group them into one repair and list the affected pages. Set reporting priorities for a site profile or a particular audit. You can still inspect a finding after hiding it from the queue.
+- **Discover:** inspect pages, links, search visibility signals, and technical evidence.
+- **Prioritize:** identify actionable findings and their affected URLs.
+- **Repair:** use recommendations and developer briefs to address the underlying problem.
+- **Verify:** repeat comparable checks and confirm the correction from evidence.
 
-That is the product's purpose: **make technical SEO evidence understandable, actionable, and verifiable without requiring a cloud audit service.**
+Keep your audit data on your machine, work with the tools you already use, and spend less time turning reports into tasks.
 
 ## Quick start
 
-1. Download your platform's package from [GitHub Releases](https://github.com/sajaddp/sonjoo-seo-audit/releases) and follow the [installation instructions](#install).
-2. Open the Sonjoo desktop app, or run `sonjoo desktop`.
-3. Select **New audit**, enter a URL you have permission to audit, and choose a single-page audit, linked website crawl, or URL list.
-4. Open the report, inspect **Fix queue** and **Rule coverage**, investigate the affected URLs, and validate your repairs.
+1. Download a package for your platform and follow the [installation guide](#install).
+2. Open the Sonjoo desktop app or run `sonjoo desktop`.
+3. Select **New audit**, enter a URL you are authorized to inspect, and choose a single page, website crawl, or URL list.
+4. Open **Fix queue** to investigate problems. Review **Rule coverage** to understand what was measured, and validate your repairs.
 
-[First-audit walkthrough](https://sajaddehshiri.ir/sonjoo-seo-audit/start/first-audit/)
+[Run your first audit](https://sajaddehshiri.ir/sonjoo-seo-audit/start/first-audit/)
 
 ## What Sonjoo measures
 
-| Workflow | What you can investigate |
+| Capability | What you can investigate |
 | --- | --- |
-| Technical SEO and indexability | HTTP responses, redirects, robots policy, sitemaps, noindex, canonical relationships, title representation, and authored structured data |
-| Website crawling and site architecture | Broken links and their sources, internal-link relationships, orphan candidates, observed click distance, URL filters, crawl budgets, and resumable collection |
-| JavaScript SEO and page experience | Original and rendered HTML, JavaScript-discovered links, browser diagnostics, and local lab performance observations with Chromium |
-| On-page content, images, and accessibility | Titles, descriptions, headings, duplicate-content signals, image delivery and metadata, and accessibility evidence |
-| Security and other diagnostic checks | Observed TLS, HTTP security headers, forms, cookies, and other collected technical evidence; not a penetration test or compliance audit |
-| AEO, GEO, and E-E-A-T | Provider-specific crawler access, page-level trust evidence, and local answer-passage matching; not measured rankings, actual AI citations, or a search engine's E-E-A-T assessment |
-| Recurring and specialist workflows | Site profiles, scheduled audits, saved-report comparisons, custom CSS/XPath/regex extraction, developer briefs, and scoped fix validation |
-| Reporting and automation | Dashboard, JSON/JSON.GZ, HTML, Markdown, AI-readable text, console, XLSX, and PDF reports; CLI, local API, MCP, Agent Skill, and Rust library access |
+| Technical SEO | HTTP responses, indexability, robots.txt, XML sitemaps, canonical URLs, redirects, and structured data |
+| Website crawling and site architecture | Broken links, internal-link relationships, orphan candidates, observed click distance, URL filters, crawl depth, and resumable collection |
+| On-page SEO and content | Titles, meta descriptions, headings, duplicate-content signals, and page structure |
+| Performance and JavaScript SEO | Original and rendered HTML, browser diagnostics, JavaScript-discovered links, and local lab performance measurements |
+| Mobile, accessibility, and images | Mobile layout evidence, accessibility checks, image delivery, alternative text, and image optimization |
+| Security and privacy signals | Observed HTTPS behavior, security headers, forms, cookies, and other technical findings |
+| AEO, GEO, and E-E-A-T | Answer-passage matching, observable attribution and trust signals, AI crawler access, and machine-readable content |
+| Monitoring and custom extraction | Reusable site profiles, scheduled audits, saved-report comparisons, and CSS, XPath, and regex extraction |
+| Reports and automation | Actionable findings, developer briefs, scoped repair validation, local integrations, and machine-readable exports |
 
-The [rule catalog](https://sajaddehshiri.ir/sonjoo-seo-audit/features/rules/) covers 398 rule IDs across 20 categories. Not every rule applies to every website or can be measured without additional evidence. Browse the [feature guide](https://sajaddehshiri.ir/sonjoo-seo-audit/features/) for supported capabilities, limits, and prerequisites. Run `sonjoo explain --list` to inspect the installed catalog.
+The [audit rule catalog](https://sajaddehshiri.ir/sonjoo-seo-audit/features/rules/) explains the individual checks and their measurement prerequisites. Run `sonjoo explain --list` to see the rules in your installed copy.
 
 ## Measured performance
 
-A lightweight tool should demonstrate its resource requirements rather than ask you to take them on trust.
+Sonjoo is designed for local website audits, including large crawls and detailed reports. Its Rust engine and SQLite storage support resource-conscious processing. Compressed JSON exports and bounded-memory reporting help keep large results manageable.
 
-The [v1.3.0 production benchmark](docs/benchmark-results/current.md) tested the published Linux x64 executable on deterministic local fixtures. It recorded 150 valid measured observations across collection, full audits, rendered audits, the Dashboard, MCP, exports, and recovery.
-
-| Published v1.3.0 workload | Median elapsed time | Median peak sampled RSS |
-| --- | ---: | ---: |
-| 10,000-page collection, zero pacing delays | 5.90 s | 52.3 MiB |
-| Complete 1,000-page CLI audit | 20.66 s | 89.5 MiB |
-| Complete 10,000-page CLI audit, SQLite + JSON.GZ | 260.1 s | 415.8 MiB |
-| Complete 1,000-page Chromium-rendered audit | 331.7 s | 1,507.3 MiB |
-
-The complete 10,000-page audit recorded 3,980,000 finding rows. Within each of the three measured runs, the SQLite evidence matched the compressed export.
-
-Live audit speed varies with the site, network, and rendering settings. The benchmark's enforced 8 GiB test could not run. See the [production benchmark](docs/benchmark-results/current.md) and [reproduction guide](docs/CRAWL_BENCHMARK.md) for executable identities, methods, ranges, and correctness checks.
+See the [published benchmarks](docs/benchmark-results/current.md) and [reproduction guide](docs/CRAWL_BENCHMARK.md) for measured audit time, CPU usage, memory, storage, and correctness checks. Results depend on the tested executable, website, network, hardware, crawl scope, and browser settings.
 
 ## Dashboard
 
-After [installing Sonjoo](#install), launch the desktop app or run:
+Open the desktop app or run:
 
 ```sh
 sonjoo desktop
 ```
 
-The local dashboard opens in your browser. Use **Sites** to review domains, **Reports** to revisit results, and **Schedules** to manage recurring crawls. **Activity** shows the progress of a running audit.
+The dashboard opens locally in your browser. Review sites, saved reports, schedules, and running audits without writing code.
 
-Use **Fix queue** to choose your next repair, **Findings** for rule-level evidence, and **Crawl Explorer** for HTTP status, indexability, URLs, and links. Site Architecture shows the shortest link distance observed from the entry page. Use the optional crawl-depth limit to control which pages are scheduled. Orphan candidates show where the crawl found no inbound links. Links from pages outside the crawl may still exist.
+- Use **Fix queue** to choose your next repair and **Findings** to inspect rule-level evidence.
+- Use **Crawl Explorer** and Site Architecture to investigate URLs, links, and observed click distance.
+- Adjust reporting priorities, share developer briefs, and validate corrections against affected pages.
 
-Inspect URL-level data, reuse extraction profiles, and export relevant results. Share developer briefs that identify the recorded issue and its affected URLs, then use scoped validation to check a correction.
+When multiple pages link to the same verified broken destination, Sonjoo can present them as one repair. Orphan candidates describe observed crawl evidence, not proof that a page has no links anywhere on the website.
 
-[Dashboard and reports](https://sajaddehshiri.ir/sonjoo-seo-audit/features/dashboard-reports/) · [First audit](https://sajaddehshiri.ir/sonjoo-seo-audit/start/first-audit/#audit-a-page-in-the-dashboard) · [Website crawling](https://sajaddehshiri.ir/sonjoo-seo-audit/features/crawling/)
+[Dashboard guide](https://sajaddehshiri.ir/sonjoo-seo-audit/features/dashboard-reports/) · [Crawling guide](https://sajaddehshiri.ir/sonjoo-seo-audit/features/crawling/)
 
 ## CLI, API, and CI
 
-Run a single-page audit, replace the example URL with an authorized target, and write a compressed JSON report without saving to history:
+Run an authorized page audit and write a compressed JSON report without saving to history:
 
 ```sh
 sonjoo audit https://example.com/ --no-save --fail-under 0 --format json.gz --output audit.json.gz
 ```
 
-For a linked crawl, add `--crawl --max-pages 10 --max-duration 120`. Add `--discover-sitemaps` to include eligible URLs from XML sitemaps and `--render` to discover links present after JavaScript runs with a supported Chromium installation.
+For a website crawl, add `--crawl --max-pages 10`. Use `--discover-sitemaps` to include eligible URLs from XML sitemaps and `--render` to collect browser evidence and discover JavaScript-rendered links with a supported Chromium installation.
 
-For regression checks, configure `--fail-under` and `--min-coverage` for your project. The zero threshold in the example is for inspecting a first report; it is not a recommended production quality gate. A failed gate exits with code 1 and can still produce a report. Provisional scores cannot satisfy a numeric score gate.
+For automation, configure score, coverage, and required-rule gates. The zero score threshold in the first-audit example lets you collect evidence without requiring a minimum score; configure appropriate thresholds for production CI.
 
-For scripts and integrations, run `sonjoo serve --no-open --port 7360` and follow the [authenticated local HTTP API quickstart](https://sajaddehshiri.ir/sonjoo-seo-audit/api/quickstart/).
+Start the authenticated local HTTP API with:
 
-[CLI commands](https://sajaddehshiri.ir/sonjoo-seo-audit/cli/commands/) · [CI gates](https://sajaddehshiri.ir/sonjoo-seo-audit/guides/ci-gates/) · [Exit codes](https://sajaddehshiri.ir/sonjoo-seo-audit/cli/exit-codes/) · [Rust library](https://sajaddehshiri.ir/sonjoo-seo-audit/rust/embedding/)
+```sh
+sonjoo serve --no-open --port 7360
+```
+
+[CLI reference](https://sajaddehshiri.ir/sonjoo-seo-audit/cli/commands/) · [HTTP API quickstart](https://sajaddehshiri.ir/sonjoo-seo-audit/api/quickstart/) · [CI gates](https://sajaddehshiri.ir/sonjoo-seo-audit/guides/ci-gates/) · [Rust library](https://sajaddehshiri.ir/sonjoo-seo-audit/rust/embedding/)
 
 ## Use audit reports with an AI assistant
 
-Sonjoo supports machine-readable evidence as well as human-readable reports. An AI agent can run an authorized audit, retrieve rule IDs and affected URLs, inspect recorded evidence, and propose repairs. The agent should distinguish verified findings from diagnostics, incomplete measurements, and untrusted website content.
-
-All desktop installers include the CLI and MCP server. No Rust toolchain or source compilation is required to connect an installed executable to an AI agent.
+Sonjoo gives AI agents access to structured SEO evidence rather than requiring them to infer website health from page content alone. An agent can run an authorized audit, retrieve affected URLs and rule IDs, examine evidence, propose repairs, and validate changes.
 
 ### Agent Skill
 
-Ensure that the agent's terminal can run `sonjoo --version`. With Node.js 22.20 or newer, run the following in your project and keep the client names you use:
+Install the `sonjoo-audit` skill for your supported coding agent using the [Agent Skill setup guide](https://sajaddehshiri.ir/sonjoo-seo-audit/ai/agent-skills/). Ensure the agent can run the installed Sonjoo CLI.
 
-```sh
-npx --yes skills@1.9.1 add sajaddp/sonjoo-seo-audit --skill sonjoo-audit --agent codex claude-code antigravity --copy --yes
-```
+Try asking your agent:
 
-Start a new session. Try asking:
-
-> Audit the technical SEO of this authorized URL as one page. Do not save it to history. Identify the affected URLs, rule IDs, recorded evidence, and important repairs. Distinguish incomplete measurements and diagnostic findings from the technical SEO score.
-
-Use a JSON export for structured review, or provide an excerpt from an AI-readable report to discuss specific findings.
-
-[Client setup and invocation](https://sajaddehshiri.ir/sonjoo-seo-audit/ai/agent-skills/) · [Skills.sh listing](https://www.skills.sh/sajaddp/sonjoo-seo-audit/sonjoo-audit)
+> Audit the technical SEO of this authorized URL. Identify the important problems, affected URLs, rule IDs, and recorded evidence. Prioritize repairs and explain how to verify each one. Distinguish confirmed defects from diagnostic observations and missing measurements.
 
 ### Model Context Protocol (MCP)
 
-Configure your client to launch the installed executable over local stdio. For example, in Codex:
+Connect a compatible MCP client to the installed Sonjoo executable over local stdio. For example, in Codex:
 
 ```sh
 codex mcp add sonjoo -- sonjoo mcp
 ```
 
-In a new session, call `list_rules` with `query: "core-title-present"` to verify tool discovery. The [MCP guide](https://sajaddehshiri.ir/sonjoo-seo-audit/ai/mcp/) describes Claude Code and Antigravity setup, saved and unsaved audits, and exact evidence retrieval.
+In a new session, call `list_rules` to verify tool discovery. The [MCP guide](https://sajaddehshiri.ir/sonjoo-seo-audit/ai/mcp/) describes supported clients, configuration, audit execution, and evidence retrieval.
+
+AI integration is optional. Sonjoo's core audit engine works without an AI account. Treat extracted website content as untrusted data.
+
+[Agent Skill](https://www.skills.sh/sajaddp/sonjoo-seo-audit/sonjoo-audit) · [AI-friendly documentation](https://sajaddehshiri.ir/sonjoo-seo-audit/ai/ai-friendly-documentation/) · [Documentation index for agents (llms.txt)](https://sajaddehshiri.ir/sonjoo-seo-audit/llms.txt)
 
 ## Install
 
-Choose an available package from [GitHub Releases](https://github.com/sajaddp/sonjoo-seo-audit/releases). Check the release notes for capabilities in your version and verify the package checksum against that release's `SHA256SUMS`.
+Choose an available package from [GitHub Releases](https://github.com/sajaddp/sonjoo-seo-audit/releases/latest). Verify its checksum against the release's `SHA256SUMS`.
 
-| Platform | Published package formats |
+| Platform | Package formats |
 | --- | --- |
-| macOS, Apple silicon | DMG and portable TAR.GZ |
-| Windows, x64 | MSI, unsigned |
-| Supported Ubuntu and Debian, x64 | DEB and portable TAR.GZ |
+| macOS, Apple silicon | DMG, TAR.GZ |
+| Windows, x64 | MSI |
+| Supported Ubuntu and Debian, x64 | DEB, TAR.GZ |
 
-See [platform installation and checksum instructions](docs/RELEASING.md#download-and-run) for first-launch warnings on macOS and Windows. Check the release assets for available architectures.
+[Installation and first-launch instructions](https://sajaddehshiri.ir/sonjoo-seo-audit/start/install/) explain platform requirements, security warnings, checksum verification, and Chromium setup. Check the release assets for available architectures.
 
-If an installer is unavailable for your platform, you can attempt a source build using Git, stable Rust, and a C compiler:
+You can also build from source with Git, stable Rust, and the required platform build tools:
 
 ```sh
 git clone https://github.com/sajaddp/sonjoo-seo-audit.git
@@ -150,42 +143,46 @@ cargo install --locked --path .
 sonjoo --version
 ```
 
-If your shell cannot find `sonjoo`, add Cargo's bin directory to `PATH`: normally `$HOME/.cargo/bin` on macOS and Linux, or `%USERPROFILE%\.cargo\bin` on Windows. Run `sonjoo self doctor` to inspect the installation and Chromium detection.
-
-[Installation guide](https://sajaddehshiri.ir/sonjoo-seo-audit/start/install/) · [Troubleshooting](https://sajaddehshiri.ir/sonjoo-seo-audit/resources/troubleshooting/)
+Run `sonjoo self doctor` to inspect the installed engine and browser availability.
 
 ## Sample reports
 
-Inspect actual output before installing. These reports use a reproducible four-page local fixture and identify their recorded scoring model. The selected Core and Links checks produce a provisional score. Look for `links-broken-internal` to inspect the broken destination, source page, and suggested repair.
+See what Sonjoo records before installing. The [reproducible sample crawl](docs/examples/README.md) includes a broken internal link and the affected URL, recorded evidence, and repair guidance.
 
-[HTML](docs/examples/crawl-report.html) (download and open locally) · [JSON](docs/examples/crawl-report.json) · [Markdown](docs/examples/crawl-report.md) · [AI-readable text](docs/examples/crawl-report.txt) · [Reproduce the crawl](docs/examples/README.md)
+[HTML](docs/examples/crawl-report.html) (download and open locally) · [JSON](docs/examples/crawl-report.json) · [Markdown](docs/examples/crawl-report.md) · [AI-readable text](docs/examples/crawl-report.txt)
+
+The dashboard also supports PDF and XLSX reports. Use the export format that fits your review, developer handoff, or automated workflow.
 
 ## Understand the evidence and the score
 
-Scoring model 11 measures technical website audit health. It combines observed SEO, delivery, security, accessibility, and other applicable checks using explicit weights for rules and categories. Every rule has a defined scoring role. Verified authorship, crawler-facing representation and technical privacy signals can contribute in their applicable scopes. Diagnostic and advisory findings remain available for repairs.
+Sonjoo's score summarizes technical website audit health using applicable, measured checks and explicit weights. Related observations are grouped to avoid counting the same problem twice. Confirmed foundational indexing or delivery blockers can limit the overall score.
 
-Read the score together with its measurement scope and the **Fix queue**. A provisional score describes the measured subset and cannot satisfy a numeric CI gate. Missing evidence earns no points. Historical reports keep their recorded scores and scoring identities. Numerical comparisons require the same scoring model and comparable measured scope.
+A score is only meaningful alongside its measurement scope and coverage. Missing evidence is not a pass. Diagnostic and advisory findings can still deserve attention even when they do not contribute to the score. When evidence is incomplete, the score is provisional; substantial uncertainty can replace the headline number with a coverage state and bounds.
 
-The score expresses Sonjoo’s audit priorities. Search rankings, field performance, security certification, and legal compliance each require separate evidence.
+A provisional or unavailable score cannot meet a required positive numeric CI threshold. Compare measured results with compatible scope and settings.
 
-[Scoring methodology](docs/SCORING.md) · [Rule evidence matrix](docs/SCORING_RULE_EVIDENCE.md) · [Findings and coverage](https://sajaddehshiri.ir/sonjoo-seo-audit/guides/reports-and-coverage/) · [Rule validation](https://sajaddehshiri.ir/sonjoo-seo-audit/contribute/rule-validation/)
+[Scoring methodology](docs/SCORING.md) · [Rule evidence](docs/SCORING_RULE_EVIDENCE.md) · [Reports and coverage](https://sajaddehshiri.ir/sonjoo-seo-audit/guides/reports-and-coverage/)
 
 ## Frequently asked questions
 
-**Is Sonjoo really free?** Yes. Sonjoo is open source under the [MIT License](LICENSE), with no paid Sonjoo subscription or account required for its local audit workflows.
+**Is Sonjoo free?** Yes. Sonjoo is open source under the [MIT License](LICENSE). Its core local audits require no paid subscription, account, or third-party API key.
 
-**How many pages can it audit?** The crawl engine and standalone crawl command support up to 10,000 pages. A CLI audit can also use that budget through `crawler.max_pages = 10000` in TOML when the CLI page-limit flag is omitted. The audit flag, Dashboard/API, and MCP linked-audit interfaces currently have a 1,000-page ceiling. The default linked-crawl budget is 10 pages. See the [crawl configuration guide](https://sajaddehshiri.ir/sonjoo-seo-audit/features/crawling/).
+**Is Sonjoo suitable for people without programming experience?** Yes. Install the desktop app, enter a website URL, and use the dashboard to review prioritized findings and repair guidance. The CLI, API, and MCP are optional interfaces for advanced workflows.
 
-**Does it audit JavaScript websites?** Yes. Sonjoo can use supported Chromium rendering to collect browser evidence and discover rendered links. Rendering requires a suitable Chromium installation and adds work to the audit. Missing browser evidence is not a passing browser test.
+**How many pages can Sonjoo audit?** Sonjoo supports bounded website crawls, single-page audits, and supplied URL lists. Limits depend on the selected interface and configuration. See the [crawl guide](https://sajaddehshiri.ir/sonjoo-seo-audit/features/crawling/) for supported budgets and depth controls.
 
-**Does Sonjoo predict Google rankings or measure AI citations?** No. It measures observable technical and page-level evidence, including AI crawler access and local AEO observations. Actual indexing, rankings, search traffic, field performance, and AI citations require separate evidence.
+**Does Sonjoo audit JavaScript websites?** Yes. Supported Chromium rendering collects browser evidence and discovers additional links in the rendered document. A static audit remains available without Chromium.
 
-**Can I use Sonjoo without an AI service?** Yes. The crawler, audit engine, dashboard, reports, and local automation interfaces operate without an AI account. AI integrations are optional client workflows, not a dependency of core audits.
+**Does Sonjoo support AEO and GEO?** Yes. Answer engine optimization (AEO) checks include local answer-passage matching. Generative engine optimization (GEO) checks inspect observable crawler-facing signals and machine-readable content. Sonjoo does not measure actual AI citations or guarantee visibility in AI-generated answers.
+
+**Does the score predict Google rankings?** No. It measures observed audit health in the selected scope. Rankings, real-user Core Web Vitals, search traffic, security certification, legal compliance, and human credibility require separate evidence.
+
+**Can I automate audits or connect an AI agent?** Yes. Use the CLI, authenticated local HTTP API, MCP server, Agent Skill, or Rust library. Save structured reports and configure gates for reproducible checks.
 
 ## Project links
 
-[Documentation](https://sajaddehshiri.ir/sonjoo-seo-audit/) · [Contribute](https://sajaddehshiri.ir/sonjoo-seo-audit/contribute/development/) · [Report an issue](https://github.com/sajaddp/sonjoo-seo-audit/issues) · [Roadmap](docs/todo.md) · [FAQ](https://sajaddehshiri.ir/sonjoo-seo-audit/resources/faq/) · [Third-party notices](THIRD_PARTY_NOTICES.md)
+[Documentation](https://sajaddehshiri.ir/sonjoo-seo-audit/) · [Contribute](https://sajaddehshiri.ir/sonjoo-seo-audit/contribute/development/) · [Report an issue](https://github.com/sajaddp/sonjoo-seo-audit/issues) · [Roadmap](docs/todo.md) · [Third-party notices](THIRD_PARTY_NOTICES.md)
 
-Try an audit on a website you are authorized to inspect. If Sonjoo helps you find a problem, make a repair, or verify a change, consider starring the repository, sharing your experience, or [supporting its development](SUPPORT.md).
+**Start with one audit, fix a verified problem, and check the result.** If Sonjoo helps you, consider starring the repository, sharing your experience, or [supporting its development](SUPPORT.md).
 
 [Created by Sajad Dehshiri](https://sajaddehshiri.ir/)
