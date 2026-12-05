@@ -925,16 +925,9 @@ pub(super) fn category_coverage_lines(result: &Value) -> Vec<String> {
 pub(super) fn score_reliability_lines(result: &Value) -> Vec<String> {
     let reliability = &result["scoreReliability"];
     let mut lines = match reliability["state"].as_str() {
-        Some("incomplete") if super::score_is_withheld(result) => vec![
-            "The available evidence cannot support an overall headline score.".into(),
-            format!(
-                "Provisional measured subset: {} / 100.",
-                result["overallScore"]
-            ),
-        ],
-        Some("incomplete") => vec![
-            "Some required measurements are incomplete. Any displayed score is provisional.".into(),
-        ],
+        Some("incomplete") => {
+            vec!["Provisional. Unresolved measurements may change the final result.".into()]
+        }
         Some("unavailable") => {
             vec!["A score could not be calculated from the available evidence.".into()]
         }
@@ -943,19 +936,32 @@ pub(super) fn score_reliability_lines(result: &Value) -> Vec<String> {
         _ if super::provisional_score(result) => {
             vec!["This report completed with gaps. Any displayed score is provisional.".into()]
         }
+        _ if super::score_is_withheld(result) => Vec::new(),
         _ => return Vec::new(),
     };
     if reliability["crawlScopeLimited"] == true {
         lines.push(super::LIMITED_CRAWL_SCOPE.into());
     }
-    if let Some((lower, upper)) = reliability["lowerBound"]
-        .as_f64()
-        .zip(reliability["upperBound"].as_f64())
-        .filter(|(lower, upper)| lower < upper)
-    {
+    let bounds = super::conservative_bounds(result);
+    if super::score_is_withheld(result) || bounds == Some((0., 100.)) {
+        lines.push("Insufficient evidence. The available evidence cannot support an overall headline score.".into());
+    }
+    if let Some((lower, upper)) = bounds {
         lines.push(format!(
-            "Bounds from the available measurements: {lower}–{upper} / 100."
+            "Possible range: {}–{:.2} / 100.",
+            super::lower_bound_label(lower),
+            (upper * 100.).round() / 100.
         ));
+        if (lower, upper) == (0., 100.) {
+            lines.push(
+                "Available measurements cannot establish a useful positive lower bound.".into(),
+            );
+        }
+    } else if super::provisional_score(result)
+        || super::score_is_withheld(result)
+        || reliability["state"] == "unavailable"
+    {
+        lines.push("No numerical lower bound is available.".into());
     }
     for (field, label) in [
         ("measuredPages", "Measured pages"),

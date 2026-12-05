@@ -98,6 +98,40 @@ export function scoreHeadlineWithheld(report) {
   return report?.scoreHeadlineAvailable === false;
 }
 
+export function provisionalScore(report) {
+  const state = report?.scoreReliability?.state ?? report?.scoreState;
+  return state === 'incomplete' || !state && report?.completionState === 'completed-with-gaps';
+}
+
+export function conservativeScoreBounds(report) {
+  const { state, lowerBound, upperBound, blockedPages } = report?.scoreReliability ?? {};
+  if (!provisionalScore(report) && !scoreHeadlineWithheld(report)
+      && (state ?? report?.scoreState) !== 'unavailable') return null;
+  if (![report.overallScoreExact, report.overallScore, report.score]
+    .some((value) => Number.isFinite(value) && value >= 0 && value <= 100)
+      && !(Number.isInteger(blockedPages) && blockedPages > 0)) return null;
+  if (!Number.isFinite(lowerBound) || !Number.isFinite(upperBound)
+      || lowerBound < 0 || lowerBound > upperBound || upperBound > 100) return null;
+  let cents = Math.round(lowerBound * 100);
+  if (cents / 100 > lowerBound) cents--;
+  return {
+    lower: (cents / 100).toFixed(2),
+    upper: (Math.round(upperBound * 100) / 100).toFixed(2),
+    uninformative: lowerBound === 0 && upperBound === 100,
+  };
+}
+
+export function historyScoreNote(report) {
+  const bounds = conservativeScoreBounds(report);
+  const insufficient = scoreHeadlineWithheld(report) || bounds?.uninformative;
+  if (bounds) {
+    return `Conservative lower bound ${bounds.lower} / 100 · ${insufficient ? 'Insufficient evidence'
+      : provisionalScore(report) ? 'Provisional' : 'Score unavailable'}`;
+  }
+  if (insufficient || provisionalScore(report)) return 'Insufficient evidence';
+  return null;
+}
+
 export function latestModelHistory(points) {
   const latest = points.at(-1);
   const boundary = points.findLastIndex((point) => differentScoringModel(point, latest)

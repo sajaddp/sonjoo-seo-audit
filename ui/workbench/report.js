@@ -1,4 +1,4 @@
-import { api, el, emptyState, formatDate, getInfo, pageHeader, reportHref, safeAddress, scoreHeadlineWithheld, scoringModelLabel, siteArchitectureHref, urlDetailHref, urlDetailRoute } from './core.js';
+import { api, conservativeScoreBounds, el, emptyState, formatDate, getInfo, pageHeader, provisionalScore, reportHref, safeAddress, scoreHeadlineWithheld, scoringModelLabel, siteArchitectureHref, urlDetailHref, urlDetailRoute } from './core.js';
 import { fixValidationAction, renderFixValidation } from './validation.js';
 import { extractionEvidence } from './extraction-results.js';
 
@@ -368,18 +368,19 @@ function reportSummary(host, context, entries, fixes) {
   const count = (status) => entries.filter((entry) => entry.status === status).length;
   const score = result.overallScore;
   const withheld = scoreHeadlineWithheld(result);
-  const measured = !withheld && Number.isFinite(score);
   const reliability = result.scoreReliability;
-  const provisional = reliability?.state === 'incomplete'
-    || !reliability?.state && result.completionState === 'completed-with-gaps';
-  const scoreLabel = measured && provisional ? 'Provisional audit score' : 'Audit score';
+  const provisional = provisionalScore(result);
+  const bounds = conservativeScoreBounds(result);
+  const insufficient = withheld || bounds?.uninformative || provisional && !bounds;
+  const measured = !withheld && !provisional && Number.isFinite(score);
+  const scoreLabel = bounds ? 'Conservative lower bound' : 'Audit score';
   const status = result.completionState === 'completed-with-gaps' ? 'Completed with gaps' : null;
   const overview = el('section', { class: 'report-snapshot panel' }, el('h2', { tabindex: '-1' }, 'Summary'));
   const scoreLine = el('div', { class: 'report-score-main' },
     el('div', {}, el('span', { class: 'report-fact-label' }, scoreLabel),
-      measured ? el('strong', { class: 'report-score' }, score)
-        : el('strong', {}, withheld ? 'Insufficient evidence' : 'No score'),
-      measured && el('span', { class: 'muted' }, ' / 100')));
+      bounds || measured ? el('strong', { class: 'report-score' }, bounds?.lower ?? score)
+        : el('strong', {}, insufficient ? 'Insufficient evidence' : 'No score'),
+      (bounds || measured) && el('span', { class: 'muted' }, ' / 100')));
   if (measured) {
     const meter = el('meter', { min: '0', max: '100', value: score, 'aria-label': scoreLabel });
     scoreLine.append(meter);
@@ -394,6 +395,19 @@ function reportSummary(host, context, entries, fixes) {
     metrics.push(['Failed rules', count('fail')], ['Rules with warnings', count('warn')]);
   }
   overview.append(scoreLine, descriptionList(metrics, 'report-metrics'));
+  if (bounds || provisional || withheld) {
+    overview.append(el('p', { class: 'report-snapshot-note' },
+      bounds && insufficient ? el('strong', {}, 'Insufficient evidence') : null,
+      bounds && insufficient ? ' · ' : null,
+      provisional ? 'Provisional' : bounds ? 'Score unavailable' : null,
+      bounds ? ` · Possible range: ${bounds.lower}–${bounds.upper} / 100` : ' · No numerical lower bound is available.'));
+    if (provisional && withheld) overview.append(el('p', { class: 'report-snapshot-note' },
+      'Unresolved measurements may change the final result.'));
+    if (bounds?.uninformative) overview.append(el('p', { class: 'report-snapshot-note' },
+      'Available measurements cannot establish a useful positive lower bound.'));
+  } else if (reliability?.state === 'unavailable') {
+    overview.append(el('p', { class: 'report-snapshot-note' }, 'No numerical lower bound is available.'));
+  }
   if (status) {
     const attempted = result.coverage?.attempted;
     const gap = result.coverage?.failed ?? result.coverage?.notFetched;
@@ -431,13 +445,10 @@ function reportSummary(host, context, entries, fixes) {
   if (reliability?.state) {
     const qualifier = {
       incomplete: withheld ? 'The available evidence cannot support an overall headline score.'
-        : 'Some required measurements are incomplete.',
+        : 'Unresolved measurements may change the final result.',
       unavailable: 'A score could not be calculated from the available evidence.',
       'not-applicable': 'No scoring criterion applies to this evidence.',
     }[reliability.state];
-    const bounds = Number.isFinite(reliability.lowerBound) && Number.isFinite(reliability.upperBound)
-      && reliability.lowerBound < reliability.upperBound
-      ? `${reliability.lowerBound.toLocaleString(undefined, { maximumFractionDigits: 2 })}–${reliability.upperBound.toLocaleString(undefined, { maximumFractionDigits: 2 })} / 100` : null;
     const categoryCoverage = (result.categoryResults ?? []).filter(({ scoreCoverage }) => Number.isFinite(scoreCoverage?.categoryWeight))
       .map(({ categoryName, categoryId, scoreCoverage }) =>
         [categoryName ?? context.categoryNames.get(categoryId) ?? categoryId, `Weight ${scoreCoverage.categoryWeight} · measured ${scoreCoverage.measuredWeight} of ${scoreCoverage.applicableWeight} applicable criterion weight (${scoreCoverage.nominalWeight} nominal)`]);
@@ -454,8 +465,7 @@ function reportSummary(host, context, entries, fixes) {
         ['Measured category weight', reliability.measuredCategoryWeight],
         ['Applicable category weight', reliability.applicableCategoryWeight],
         ['Nominal category weight', reliability.nominalCategoryWeight],
-        ['Bounds from available measurements', bounds],
-        ['Provisional measured subset', withheld ? `${score} / 100` : null],
+        ['Provisional measured subset', provisional && Number.isFinite(score) ? `${score} / 100` : null],
       ], 'report-small-facts'),
       categoryCoverage.length ? disclosure('Coverage by category', descriptionList(categoryCoverage, 'report-small-facts')) : null));
   }

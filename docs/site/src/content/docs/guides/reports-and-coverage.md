@@ -34,7 +34,7 @@ Measured outcomes contribute to the score. Diagnostic findings can still warrant
 
 ## Understand score reliability
 
-A measured score describes technical audit health within the recorded scope. A provisional score describes only the measured subset. With wide evidence bounds, the dashboard shows **Insufficient evidence** in place of the headline number. **No score** means there were no applicable scoring observations with usable measurements.
+A measured score describes technical audit health within the recorded scope. When measurements are provisional, the report shows the **Conservative lower bound** and the possible range. The lower bound rounds downward to two decimal places. The measured-subset estimate is secondary. Wide ranges still show **Insufficient evidence**. A range of 0–100 establishes a lower bound of 0.00, with no evidence for a useful positive minimum. When the report has no valid numerical basis, no lower bound is shown.
 
 A high measured-subset score can coexist with serious findings outside scoring or gaps in coverage. Review the **Fix queue** and **Findings**, and check any recorded score cap for verified indexing or delivery blockers. In JSON, check `completionState` and any recorded CLI `gate`. Compare scores only across compatible scoring models, crawl scopes, browser settings, and rule selections. [Scoring methodology](../scoring-methodology/) · [Score fields for integrations](../../api/runs-and-findings/#read-findings-and-url-evidence)
 

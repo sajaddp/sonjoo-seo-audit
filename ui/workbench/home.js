@@ -1,4 +1,4 @@
-import { api, domainTrendPath, el, emptyState, formatDate, icon, latestModelHistory, pageHeader, reportHref, scoreHeadlineWithheld, scoringModelLabel, table } from './core.js';
+import { api, domainTrendPath, el, emptyState, formatDate, historyScoreNote, icon, latestModelHistory, pageHeader, reportHref, scoringModelLabel, table } from './core.js';
 import { subscribeRun } from './live.js';
 
 const addAudit = () => el('a', { class: 'button primary', href: '/run' }, icon('plus', 17), 'New audit');
@@ -9,7 +9,6 @@ function renderTable(rows) {
   return table(['Website', 'Date', 'Pages', 'Score'], rows.map((audit) => {
     const time = el('time', { datetime: audit.startedAt }, formatDate(audit.startedAt));
     const validation = audit.source === 'validation';
-    const withheld = scoreHeadlineWithheld(audit);
     return [
       el('div', {},
         el('a', { href: reportHref(audit.auditId) + (validation ? '#fix-validation' : '') }, reportTitle(audit)),
@@ -18,9 +17,8 @@ function renderTable(rows) {
       time,
       audit.pagesAudited,
       el('div', {}, el('strong', { class: 'overview-result' }, validation ? 'Scoped'
-        : withheld ? 'Insufficient evidence' : audit.overallScore == null ? 'No score' : `${audit.overallScore} / 100`),
-      !validation && el('small', { class: 'overview-origin muted' }, scoringModelLabel(audit.scoringVersion)
-        + (!withheld && audit.scoreState === 'incomplete' && Number.isFinite(audit.overallScore) ? ' · Provisional' : ''))),
+        : historyScoreNote(audit) ?? (audit.overallScore == null ? 'No score' : `${audit.overallScore} / 100`)),
+      !validation && el('small', { class: 'overview-origin muted' }, scoringModelLabel(audit.scoringVersion))),
     ];
   }), { label: 'Recent audit reports' });
 }
@@ -190,18 +188,17 @@ export function renderHome(main) {
         return;
       }
       const trend = el('div', { class: 'health-plot' });
-      const withheld = scoreHeadlineWithheld(audit);
-      const score = !withheld && Number.isFinite(audit.overallScore)
+      const scoreNote = historyScoreNote(audit);
+      const score = !scoreNote && Number.isFinite(audit.overallScore)
         ? el('p', { class: 'health-score' }, el('strong', {}, audit.overallScore), el('span', {}, ' / 100'))
-        : el('p', {}, withheld ? 'Insufficient evidence' : 'No score');
+        : el('p', {}, scoreNote ?? 'No score');
       health.replaceChildren(el('div', { class: 'health-current' },
         el('h2', {}, 'Latest saved audit'),
         el('p', { class: 'health-domain' }, audit.startUrl || audit.domain),
         score,
         el('p', { class: 'health-date' }, formatDate(audit.startedAt),
           Number.isFinite(audit.pagesAudited) && ` · ${audit.pagesAudited} ${audit.pagesAudited === 1 ? 'page' : 'pages'}`,
-          ' · ' + scoringModelLabel(audit.scoringVersion),
-          !withheld && audit.scoreState === 'incomplete' && Number.isFinite(audit.overallScore) ? ' · Provisional score' : null),
+          ' · ' + scoringModelLabel(audit.scoringVersion)),
         el('div', { class: 'row health-actions' },
           el('a', { class: 'button health-action', href: reportHref(audit.auditId) }, 'Open report', icon('arrow', 17)),
           (audit.failedCount > 0 || audit.warningCount > 0) && detailLink(reportHref(audit.auditId) + '#fix-queue', 'Review fixes'))), trend);

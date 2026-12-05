@@ -201,6 +201,8 @@ try {
   assert.equal(scoredResult.scoreHeadlineAvailable, false);
   await exact(main, 'Insufficient evidence').waitFor();
   await exact(main, 'Provisional measured subset').waitFor();
+  await exact(main, 'Conservative lower bound').waitFor();
+  await main.getByText('Possible range: 0.00–100.00 / 100', { exact: false }).waitFor();
   assert.equal(await main.getByRole('meter', { name: 'Provisional audit score' }).count(), 0);
   assert.equal(await main.getByRole('meter', { name: 'Audit score', exact: true }).count(), 0);
 

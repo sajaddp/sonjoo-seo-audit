@@ -94,22 +94,27 @@ fn summary(workbook: &mut Workbook, report: &ExportReport) -> Result<()> {
             "Configured maximum",
         )?;
     }
-    let withheld = super::super::score_is_withheld(header);
-    let overall = &header["overallScore"];
+    let bounded = super::super::conservative_bounds(header).is_some();
     table.metric(
-        if !withheld && super::super::provisional_score(header) && overall.is_number() {
-            "Provisional audit score"
+        if bounded {
+            "Conservative lower bound"
         } else {
             "Overall score"
         },
-        if withheld {
-            super::super::displayed_score(header).into()
-        } else if overall.is_number() {
-            overall.into()
+        if !super::super::score_is_withheld(header)
+            && !super::super::provisional_score(header)
+            && !bounded
+            && header["overallScore"].is_number()
+        {
+            (&header["overallScore"]).into()
         } else {
-            super::super::score_label(header).into()
+            super::super::displayed_score(header).into()
         },
-        "Recorded audit score for scored checks",
+        if bounded {
+            "Lower endpoint of the recorded score interval"
+        } else {
+            "Recorded audit score for scored checks"
+        },
     )?;
     if header["scoringVersion"].is_number() {
         table.metric("Scoring model", (&header["scoringVersion"]).into(), "")?;
