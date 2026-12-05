@@ -4,28 +4,23 @@
 
 **Find what is wrong. Know what to fix. Verify the repair.**
 
-Sonjoo is a free, open-source technical SEO audit tool and website crawler. It helps website owners, SEO professionals, agencies, developers, and AI agents discover website issues, prioritize repairs, and verify changes using recorded evidence.
+Sonjoo is a free, open-source technical SEO audit tool and website crawler for website owners, SEO professionals, agencies, developers, and AI agents. It turns audit findings into a prioritized repair plan backed by affected URLs, recorded evidence, and guidance you can verify.
 
-Built in Rust, Sonjoo runs locally with an interactive dashboard, command-line interface (CLI), HTTP API, and Model Context Protocol (MCP) server. Core audits require no Sonjoo account, subscription, third-party API key, or AI service.
+**Run audits on your own machine.** Use the dashboard without writing code, or automate your workflow through the command-line interface (CLI), authenticated HTTP API, and Model Context Protocol (MCP) server. Built in Rust and released under the MIT License, Sonjoo requires no account, subscription, third-party API key, or AI service for core audits.
 
-**[Download Sonjoo](https://github.com/sajaddp/sonjoo-seo-audit/releases/latest)** · [Quick start](#quick-start) · [Capabilities](#what-sonjoo-measures) · [AI agents](#use-audit-reports-with-an-ai-assistant) · [Documentation](https://sajaddehshiri.ir/sonjoo-seo-audit/)
+**[Download Sonjoo](https://github.com/sajaddp/sonjoo-seo-audit/releases/latest)** · [Quick start](#quick-start) · [See a sample report](#sample-reports) · [Capabilities](#what-sonjoo-measures) · [AI agents](#use-audit-reports-with-an-ai-assistant) · [Documentation](https://sajaddehshiri.ir/sonjoo-seo-audit/)
 
 ![Sonjoo dashboard showing audit history, website health, and scheduled audits.](docs/images/sonjoo-overview.webp)
 
 ## Why Sonjoo?
 
-An audit finishes. You have a report full of findings, but the next decision is still unclear: which problem matters, where is it happening, and how will you know the repair worked?
+Imagine you've finished a website audit and need to hand a repair ticket to your developer. The report flags broken links, but you still need to know which page to edit and whether the repair will resolve the finding. It is frustrating to have to investigate the same problem twice.
 
-Consider the [reproducible sample crawl](docs/examples/README.md). A page links to a destination that returns HTTP 404. Sonjoo records the broken destination, the source page, and the evidence. A developer can use that information to repair the link and run a focused validation instead of guessing why a score changed.
+Open Sonjoo's [reproducible sample crawl](docs/examples/README.md). In this four-page test, the page `/broken` links to `/gone`, which returns HTTP 404. The report records both URLs, the observed status, and the repair guidance. Now you have a concrete task: update the link on `/broken` or restore its destination.
 
-That is why Sonjoo connects each audit to a practical repair workflow:
+After making the change, run scoped validation. A successful recheck gives you evidence that the finding was resolved, rather than asking you to infer success from a higher score.
 
-- **Discover:** inspect pages, links, search visibility signals, and technical evidence.
-- **Prioritize:** identify actionable findings and their affected URLs.
-- **Repair:** use recommendations and developer briefs to address the underlying problem.
-- **Verify:** repeat comparable checks and confirm the correction from evidence.
-
-Keep your audit data on your machine, work with the tools you already use, and spend less time turning reports into tasks.
+That is the Sonjoo workflow: **discover, prioritize, repair, and verify.** Keep audit data local, inspect the evidence yourself, and work with the tools you already use. Explore the [rule catalog](https://sajaddehshiri.ir/sonjoo-seo-audit/features/rules/), [scoring methodology](docs/SCORING.md), and [published benchmarks](docs/benchmark-results/current.md) to see how the tool works and what its measurements establish.
 
 ## Quick start
 
@@ -183,6 +178,6 @@ A provisional or unavailable score cannot meet a required positive numeric CI th
 
 [Documentation](https://sajaddehshiri.ir/sonjoo-seo-audit/) · [Contribute](https://sajaddehshiri.ir/sonjoo-seo-audit/contribute/development/) · [Report an issue](https://github.com/sajaddp/sonjoo-seo-audit/issues) · [Roadmap](docs/todo.md) · [Third-party notices](THIRD_PARTY_NOTICES.md)
 
-**Start with one audit, fix a verified problem, and check the result.** If Sonjoo helps you, consider starring the repository, sharing your experience, or [supporting its development](SUPPORT.md).
+**[Run your first audit](https://sajaddehshiri.ir/sonjoo-seo-audit/start/first-audit/).** Start with one URL, choose a verified problem to fix, and check the result. If Sonjoo earns a place in your workflow, [star the repository](https://github.com/sajaddp/sonjoo-seo-audit) to help others discover it, share your experience, or [support its development](SUPPORT.md).
 
 [Created by Sajad Dehshiri](https://sajaddehshiri.ir/)
