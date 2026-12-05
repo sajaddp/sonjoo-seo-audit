@@ -7,8 +7,11 @@ use serde_json::{json, Value};
 use sonjoo::{
     config::{default_config, result_gate},
     context::Context,
-    engine::{analyze_contexts_configured, AuditOptions, Collected},
-    reports,
+    engine::{analyze_contexts_configured, audit_configured, AuditOptions, Collected},
+    reports::{
+        self,
+        agent::{read_summary_version, SummaryVersion},
+    },
     storage::Store,
 };
 use std::sync::Arc;
@@ -104,6 +107,103 @@ fn near(observed: &Value, expected: f64) {
         (measured - expected).abs() < 1e-10,
         "expected {expected}, got {measured}"
     );
+}
+
+#[test]
+fn capped_crawl_discloses_the_frontier_and_keeps_captured_evidence_usable() {
+    let server = Server::new(|request| {
+        let path = request.path.as_str();
+        if path == "/robots.txt" {
+            return Response::new(200, "User-agent: *\nAllow: /\n")
+                .header("Content-Type", "text/plain");
+        }
+        let page = if path == "/" {
+            0
+        } else if let Some(page) = path.strip_prefix("/article/").and_then(|n| n.parse().ok()) {
+            page
+        } else {
+            return Response::new(404, "Missing");
+        };
+        let robots = if page == 1 {
+            "<meta name='robots' content='noindex'>"
+        } else {
+            ""
+        };
+        let links = if page == 0 {
+            (1..=13)
+                .map(|id| format!("<a href='/article/{id}'>Article {id}</a>"))
+                .collect()
+        } else {
+            "<a href='/'>Home</a>".to_owned()
+        };
+        Response::html(format!(
+            "<!doctype html><html lang='en'><head><meta charset='utf-8'>\
+             <title>Reference page {page}</title><meta name='description' content='Reference page {page}'>\
+             <meta name='viewport' content='width=device-width, initial-scale=1'>{robots}</head>\
+             <body><main><h1>Reference page {page}</h1>{links}</main></body></html>"
+        ))
+        .header("X-Content-Type-Options", "nosniff")
+        .header("X-Frame-Options", "DENY")
+    });
+    let mut config = default_config();
+    config["crawler"]["delay_ms"] = json!(0);
+    config["crawler"]["per_host_delay_ms"] = json!(0);
+    config["external_links"]["enabled"] = json!(false);
+    let report = audit_configured(
+        &AuditOptions {
+            url: server.url("/"),
+            crawl: true,
+            max_pages: 10,
+            concurrency: 1,
+            ..Default::default()
+        },
+        &config,
+        Arc::default(),
+        |_| {},
+    )
+    .unwrap();
+    assert_eq!(report["completionState"], "completed");
+    assert_eq!(report["coverage"]["attempted"], 10);
+    assert_eq!(report["coverage"]["measured"], 10);
+    assert_eq!(report["ruleCoverage"]["selectedRules"], 398);
+    let categories = report["categoryResults"].as_array().unwrap();
+    assert_eq!(categories.len(), 20);
+    assert_eq!(
+        categories
+            .iter()
+            .map(|cat| cat["results"].as_array().unwrap().len())
+            .sum::<usize>(),
+        3_980
+    );
+    let reliability = &report["scoreReliability"];
+    assert_eq!(reliability["crawlScopeLimited"], true);
+    assert_eq!(reliability["unknownApplicabilityPages"], 1);
+    assert_eq!(reliability["state"], "incomplete");
+    assert_ne!(report["scoreHeadlineAvailable"], false);
+    let score = report["overallScoreExact"].as_f64().unwrap();
+    assert!((reliability["lowerBound"].as_f64().unwrap()
+        ..=reliability["upperBound"].as_f64().unwrap())
+        .contains(&score));
+    assert_eq!(result_gate(&report, &config, Some(1.), None)["exitCode"], 1);
+    for format in ["console", "markdown", "html"] {
+        assert!(
+            reports::render(&report, format)
+                .unwrap()
+                .contains("Coverage is limited to the recorded crawl"),
+            "{format}"
+        );
+    }
+    let xml = reports::render(&report, "llm").unwrap();
+    assert!(xml.contains(" crawlScopeLimited=\"true\""));
+    assert!(xml.contains(" scoreState=\"provisional\""));
+    let payload = serde_json::to_vec(&report).unwrap();
+    let compact = read_summary_version(payload.as_slice(), SummaryVersion::V3).unwrap();
+    assert_eq!(compact["crawlScopeLimited"], true);
+    assert_eq!(compact["scoreState"], "provisional");
+    assert!(compact["score"].is_null());
+    near(&compact["provisionalScore"], score);
+    let legacy = read_summary_version(payload.as_slice(), SummaryVersion::V2).unwrap();
+    assert!(legacy.get("crawlScopeLimited").is_none());
 }
 
 fn make_arithmetic_fixture(entry_description: bool, hours_description: bool) -> Vec<Context> {

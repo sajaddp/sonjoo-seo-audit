@@ -104,7 +104,7 @@ Poll with a delay and a client-side timeout until `state` is `completed`, `faile
 
 For a compact structured result, request `"view": "summary-v3"` on `audit_url`, `audit_status`, or `get_findings`. When available, `structuredContent.summary` includes outcome counts and `findings` in repair priority order. A completed compact run response also has `auditId` (string or null) and `saveFailed` (boolean) beside `summary`.
 
-Read `scoreState` before using a number. `score` is numeric for `measured` or `recorded` and null otherwise. `recorded` preserves an older score without an explicit measured state. `provisionalScore` holds the measured-subset number for `provisional` and is null otherwise. Both numbers are null for `unavailable`. `scoreBounds.lower` and `scoreBounds.upper` can be numbers or null. If the optional `scoreHeadlineAvailable` is false, lead with insufficient evidence and the bounds.
+Read `scoreState` before using a number. `score` is numeric for `measured` or `recorded` and null otherwise. `recorded` preserves an older score without an explicit measured state. `provisionalScore` holds the measured-subset number for `provisional` and is null otherwise. Both numbers are null for `unavailable`. `scoreBounds.lower` and `scoreBounds.upper` can be numbers or null. If the optional `scoreHeadlineAvailable` is false, lead with insufficient evidence and the bounds. When `crawlScopeLimited` is present and true, describe the score within the recorded crawl.
 
 ```json
 {"runId": "<runId>", "view": "summary-v3"}

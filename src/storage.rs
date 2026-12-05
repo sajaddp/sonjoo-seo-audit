@@ -85,6 +85,11 @@ pub(crate) fn has_comparable_score_scope(report: &Value) -> bool {
             && report["scoreReliability"]["notApplicablePages"] == 0)
 }
 
+pub(crate) fn has_comparable_history_score_scope(report: &Value) -> bool {
+    // Automatic deltas and trends do not verify that bounded samples contain the same URLs.
+    has_comparable_score_scope(report) && report["scoreReliability"]["crawlScopeLimited"] != true
+}
+
 // The historical comparison table requires a non-null integer. A score
 // difference on the 0–100 scale cannot equal this sentinel.
 const INCOMPARABLE_SCORE_DELTA: i64 = i64::MIN;
@@ -1454,7 +1459,7 @@ fn transient_metadata(result: &Value, run_id: &str, total_rules: usize) -> Value
     if crate::reports::is_weighted_scoring_report(result) {
         meta["scoringMethod"] = json!("weighted");
         meta["scoreState"] = result["scoreReliability"]["state"].clone();
-        meta["scoreScopeComparable"] = json!(has_comparable_score_scope(result));
+        meta["scoreScopeComparable"] = json!(has_comparable_history_score_scope(result));
     }
     meta
 }
@@ -2314,7 +2319,7 @@ fn insert_audit_rows(
         );
         history.insert(
             "scoreScopeComparable".into(),
-            json!(has_comparable_score_scope(result)),
+            json!(has_comparable_history_score_scope(result)),
         );
     }
     if crate::reports::score_is_withheld(result) {
@@ -2427,6 +2432,7 @@ fn insert_audit_rows(
             CASE WHEN (a.run_json ->> '$.scoringVersion') >= 10 THEN COALESCE((
                 SELECT json_extract(n.result,'$.scoreReliability.state')='measured'
                     AND json_extract(n.result,'$.scoreReliability.notApplicablePages') IS 0
+                    AND json_extract(n.result,'$.scoreReliability.crawlScopeLimited') IS NOT 1
                 FROM native_audits n WHERE n.audit_id=a.audit_id
             ),0) ELSE 1 END,
             (a.extras_json ->> '$.scoringMethod') IS 'weighted'
@@ -2437,7 +2443,7 @@ fn insert_audit_rows(
         let current_model = result["run"]["scoringVersion"].as_u64();
         let same_model = current_model == previous_model
             && weighted_scoring == previous_weighted;
-        let scores_comparable = previous_scope_known && has_comparable_score_scope(result);
+        let scores_comparable = previous_scope_known && has_comparable_history_score_scope(result);
         let compare_rule_outcomes = same_model
             || ![current_model, previous_model].into_iter().flatten().any(|version| version >= 10);
         let compare_focus = same_model && current_model.unwrap_or(0) < 9;

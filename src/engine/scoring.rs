@@ -312,10 +312,13 @@ struct AccessCounts {
     unknown: u64,
     excluded: u64,
     entry_blocker: Option<Blocker>,
+    entry_unresolved: bool,
+    rendered_access_unmeasured: u64,
 }
 
 impl AccessCounts {
     fn record(&mut self, access: Access, entry: bool) {
+        self.entry_unresolved |= entry && matches!(access, Access::Unknown | Access::Unmeasured);
         match access {
             Access::Observed => self.observed += 1,
             Access::Blocked(blocker) => {
@@ -350,7 +353,10 @@ pub(super) struct AuditScore {
     entry_url: String,
     scoring_selected: bool,
     restricted_selection: bool,
+    restricted_categories: HashSet<&'static str>,
     crawl_scope_limited: bool,
+    collection_incomplete: bool,
+    missing_documents: bool,
     browser_requested: bool,
     mobile_requested: bool,
     crawl_requested: bool,
@@ -375,11 +381,16 @@ impl AuditScore {
         let selected = rules.iter().map(|rule| rule.id).collect::<HashSet<_>>();
         let foundation = ACCESS_RULES.into_iter().any(|rule| selected.contains(rule));
         let scoring_selected = foundation || rules.iter().any(|rule| rule.contributes_to_score());
-        let restricted_selection = super::rule_definitions().iter().any(|rule| {
-            (rule.contributes_to_score() || ACCESS_RULES.contains(&rule.id))
-                && (!rule.requires_render || options.measure_cwv)
-                && !selected.contains(rule.id)
+        let mut omitted = super::rule_definitions().iter().filter(|rule| {
+            (!rule.requires_render || options.measure_cwv) && !selected.contains(rule.id)
         });
+        let restricted_categories = omitted
+            .clone()
+            .filter(|rule| rule.contributes_to_score())
+            .filter_map(|rule| rule.scoring.map(|policy| policy.category))
+            .collect::<HashSet<_>>();
+        let restricted_selection = !restricted_categories.is_empty()
+            || omitted.any(|rule| ACCESS_RULES.contains(&rule.id));
         Self {
             categories: BTreeMap::new(),
             page: Constructs::new(),
@@ -389,7 +400,10 @@ impl AuditScore {
             entry_url,
             scoring_selected,
             restricted_selection,
+            restricted_categories,
             crawl_scope_limited: false,
+            collection_incomplete: false,
+            missing_documents: false,
             browser_requested: options.measure_cwv,
             mobile_requested: options.measure_cwv && options.mobile && !options.crawl,
             crawl_requested: options.crawl,
@@ -409,7 +423,15 @@ impl AuditScore {
     ) -> PageScope {
         let entry = options.seed_urls.is_empty() && context.url.as_str() == self.entry_url;
         let access = eligibility(context, options, entry, trusted_render, rendered_block);
-        self.access.record(access, entry);
+        self.access.record(access, entry && !options.staging);
+        if self.browser_requested
+            && !trusted_render
+            && access == Access::Observed
+            && !options.staging
+        {
+            self.access.rendered_access_unmeasured += 1;
+            self.access.entry_unresolved |= entry;
+        }
         let site = *self
             .origins
             .entry(context.document_url().origin())
@@ -420,6 +442,8 @@ impl AuditScore {
         let document = (200..300).contains(&context.status)
             && !context.html.trim().is_empty()
             && is_html_representation(context);
+        self.missing_documents |=
+            !document && matches!(access, Access::Unknown | Access::Unmeasured);
         PageScope {
             document,
             // A confirmed blocker is scored via access. Keeping independent
@@ -580,15 +604,38 @@ impl AuditScore {
         }
     }
 
-    pub(super) fn note_crawl_limit(&mut self, snapshot: Option<&Value>, crawl_report: &Value) {
-        self.crawl_scope_limited = self.crawl_requested
-            && (snapshot
-                .and_then(|snapshot| snapshot["_frontier"].as_array())
-                .is_some_and(|urls| !urls.is_empty())
-                || crawl_report["discovery"]["depthLimited"]
-                    .as_u64()
-                    .unwrap_or(0)
-                    > 0);
+    pub(super) fn note_crawl_limit(
+        &mut self,
+        snapshot: Option<&Value>,
+        crawl_report: &Value,
+        reached_page_limit: bool,
+    ) -> bool {
+        if !self.crawl_requested {
+            return false;
+        }
+        let frontier = snapshot.and_then(|snapshot| {
+            snapshot["_frontierPending"].as_bool().or_else(|| {
+                snapshot["_frontier"]
+                    .as_array()
+                    .map(|urls| !urls.is_empty())
+            })
+        });
+        let deadline = crawl_report["stoppedByDeadline"] == true;
+        let abandoned = crawl_report["abandonedHosts"]
+            .as_array()
+            .is_some_and(|hosts| !hosts.is_empty());
+        let sitemap = &crawl_report["discovery"]["sitemap"];
+        // A deadline can be observed just as the last in-scope request finishes.
+        // An older stored crawl may only have the stop reason.
+        self.collection_incomplete = (!reached_page_limit
+            && frontier.unwrap_or(deadline || abandoned))
+            || (deadline && sitemap["enabled"] == true && sitemap["complete"] == false);
+        self.crawl_scope_limited = frontier.unwrap_or(snapshot.is_some() && reached_page_limit)
+            || crawl_report["discovery"]["depthLimited"]
+                .as_u64()
+                .unwrap_or(0)
+                > 0;
+        self.collection_incomplete
     }
 
     pub(super) fn category_report(&self, id: &str, rows: Option<Vec<Value>>) -> Value {
@@ -598,10 +645,9 @@ impl AuditScore {
         let empty = Outcomes::default();
         let outcomes = category.map_or(&empty, |category| &category.outcomes);
         let mut report = outcomes.report(id, weighted, rows);
-        let scope_incomplete = self.restricted_selection
-            || self.crawl_scope_limited
-            || self.access.unmeasured != 0
-            || self.access.unknown != 0;
+        let scope_incomplete = self.restricted_categories.contains(id)
+            || self.collection_incomplete
+            || self.missing_documents;
         if report["scoreState"] == "measured" && scope_incomplete {
             report["scoreState"] = json!("incomplete");
         }
@@ -680,12 +726,15 @@ impl AuditScore {
                 .or_insert(access);
         }
         for (url, access) in uncaptured_urls {
+            self.missing_documents |= matches!(access, Access::Unknown | Access::Unmeasured);
             self.access.record(
                 access,
-                options.seed_urls.is_empty() && url == self.entry_url,
+                !options.staging && options.seed_urls.is_empty() && url == self.entry_url,
             );
         }
-        self.access.unmeasured += uncaptured.saturating_sub(accounted) as u64;
+        let missing = uncaptured.saturating_sub(accounted) as u64;
+        self.missing_documents |= missing != 0;
+        self.access.unmeasured += missing;
         for group in self.sites.iter().flat_map(|site| site.values()) {
             Self::merge(&mut self.categories, group);
         }
@@ -734,27 +783,42 @@ impl AuditScore {
         let uncapped = (measured_weights != 0).then(|| quality / measured_weights as f64);
         let score = uncapped.map(|score| score.min(ceiling));
         let bounds_available = applicable_weights != 0 || blocked != 0;
-        let possible_access_limit = if self.crawl_scope_limited {
-            // The number of additional public URLs is unknown for an incomplete crawl.
-            100.
-        } else if blocked != 0 && access_gaps != 0 {
-            100. * (self.access.observed + access_gaps) as f64
-                / (measured_access + access_gaps) as f64
+        let possible_public = measured_access + access_gaps;
+        // Resolve every unknown in the least and most favorable ways. A missing
+        // render can add a blocker to a page that passed the static access check.
+        let (access_lower, access_upper) = if possible_public != 0 {
+            (
+                100. * ((self.access.observed - self.access.rendered_access_unmeasured) as f64
+                    / possible_public as f64),
+                100. * ((self.access.observed + access_gaps) as f64 / possible_public as f64),
+            )
         } else {
-            prevalence_limit
+            (100., 100.)
         };
-        // Missing pages can also change the applicable criterion population.
-        // Bounds for the scored scope remain conservative in that case.
+        let lower_entry = if self.access.entry_unresolved {
+            ENTRY_CEILING as f64
+        } else {
+            entry_limit
+        };
+        // Missing documents or selected criteria can change the quality
+        // population. Access uncertainty on a captured document only changes the cap.
         let (lower, upper) = if applicable_weights == 0
             || self.restricted_selection
-            || self.crawl_scope_limited
-            || access_gaps != 0
+            || self.collection_incomplete
+            || self.missing_documents
         {
-            (0., entry_limit.min(possible_access_limit))
+            (
+                0.,
+                entry_limit.min(if self.collection_incomplete {
+                    100.
+                } else {
+                    access_upper
+                }),
+            )
         } else {
             (
-                (lower / applicable_weights as f64).min(ceiling),
-                (upper / applicable_weights as f64).min(ceiling),
+                (lower / applicable_weights as f64).min(lower_entry.min(access_lower)),
+                (upper / applicable_weights as f64).min(entry_limit.min(access_upper)),
             )
         };
         let state = match score {
@@ -762,8 +826,10 @@ impl AuditScore {
             Some(_)
                 if unresolved != 0
                     || access_gaps != 0
+                    || self.access.rendered_access_unmeasured != 0
                     || self.restricted_selection
-                    || self.crawl_scope_limited =>
+                    || self.collection_incomplete
+                    || self.missing_documents =>
             {
                 "incomplete"
             }
@@ -1188,7 +1254,7 @@ mod tests {
         );
         scoring.end_page();
         let snapshot = json!({"_frontier":["https://example.test/omitted"]});
-        scoring.note_crawl_limit(Some(&snapshot), &Value::Null);
+        assert!(scoring.note_crawl_limit(Some(&snapshot), &Value::Null, false));
         assert_eq!(
             scoring.category_report("core", None)["scoreState"],
             "incomplete"
@@ -1199,6 +1265,123 @@ mod tests {
         assert_eq!(report["scoreReliability"]["crawlScopeLimited"], true);
         assert_eq!(report["scoreReliability"]["state"], "incomplete");
         assert_eq!(report["scoreReliability"]["lowerBound"], 0.);
+        let gate =
+            crate::config::result_gate(&report, &crate::config::default_config(), Some(1.), None);
+        assert_eq!(gate["exitCode"], 1);
+        assert_eq!(gate["scoreGateApplied"], false);
+    }
+
+    #[test]
+    fn fulfilled_crawl_scope_uses_only_the_requested_population() {
+        let rules = crate::engine::rule_definitions().iter().collect::<Vec<_>>();
+        let cases = [
+            ("exhaustion", false, json!({}), false, false),
+            ("page limit", true, json!({}), true, true),
+            (
+                "depth limit",
+                false,
+                json!({"discovery":{"depthLimited":2}}),
+                false,
+                true,
+            ),
+            (
+                "deadline after cap",
+                true,
+                json!({"stoppedByDeadline":true}),
+                true,
+                true,
+            ),
+            (
+                "deadline after exhaustion",
+                false,
+                json!({"stoppedByDeadline":true}),
+                false,
+                false,
+            ),
+        ];
+        let options = AuditOptions {
+            crawl: true,
+            ..Default::default()
+        };
+        let title = crate::engine::scoring_policy::policy("core-title-present").unwrap();
+        for (case, pending, crawl, reached_limit, limited) in cases {
+            let mut scoring = AuditScore::new(&rules, &options, "https://example.test/".into());
+            for value in [0].into_iter().chain([PASS; 9]) {
+                scoring.access.record(Access::Observed, false);
+                vote(
+                    &mut scoring.page,
+                    title,
+                    "core-title-present",
+                    Observation::Measured(value),
+                );
+                scoring.end_page();
+            }
+            assert!(
+                !scoring.note_crawl_limit(
+                    Some(&json!({"_frontierPending": pending})),
+                    &crawl,
+                    reached_limit,
+                ),
+                "{case}"
+            );
+            let mut report = json!({"run":{"scoringVersion":crate::engine::SCORING_VERSION}});
+            scoring.publish(&mut report);
+            assert_eq!(report["overallScoreExact"], 90., "{case}");
+            let reliability = &report["scoreReliability"];
+            assert_eq!(reliability["crawlScopeLimited"], limited, "{case}");
+            assert_eq!(reliability["state"], "measured", "{case}");
+            assert_eq!(reliability["lowerBound"], 90., "{case}");
+            assert_eq!(reliability["upperBound"], 90., "{case}");
+            let gate = crate::config::result_gate(
+                &report,
+                &crate::config::default_config(),
+                Some(90.),
+                None,
+            );
+            assert_eq!(gate["exitCode"], 0, "{case}");
+        }
+    }
+
+    #[test]
+    fn uncertain_public_intent_changes_access_bounds_only() {
+        let rules = crate::engine::rule_definitions().iter().collect::<Vec<_>>();
+        let options = AuditOptions {
+            crawl: true,
+            ..Default::default()
+        };
+        let mut scoring = AuditScore::new(&rules, &options, "https://example.test/".into());
+        let title = crate::engine::scoring_policy::policy("core-title-present").unwrap();
+        for access in [Access::Observed; 3]
+            .into_iter()
+            .chain([Access::Unknown, Access::Excluded])
+        {
+            scoring.access.record(access, false);
+            if access != Access::Excluded {
+                vote(
+                    &mut scoring.page,
+                    title,
+                    "core-title-present",
+                    Observation::Measured(PASS),
+                );
+                scoring.end_page();
+            }
+        }
+        assert!(!scoring.note_crawl_limit(
+            Some(&json!({"_frontier":["https://example.test/other"]})),
+            &json!({}),
+            true,
+        ));
+        let category = scoring.category_report("core", Some(vec![]));
+        assert_eq!(category["scoreState"], "measured");
+        assert_eq!(category["scoreCoverage"]["lowerBound"], 100.);
+        assert_eq!(category["scoreCoverage"]["upperBound"], 100.);
+        let mut report = json!({"run":{"scoringVersion":crate::engine::SCORING_VERSION}});
+        scoring.publish(&mut report);
+        assert_eq!(report["overallScoreExact"], 100.);
+        assert!(report.get("scoreHeadlineAvailable").is_none());
+        assert_eq!(report["scoreReliability"]["state"], "incomplete");
+        assert_eq!(report["scoreReliability"]["lowerBound"], 75.);
+        assert_eq!(report["scoreReliability"]["upperBound"], 100.);
         let gate =
             crate::config::result_gate(&report, &crate::config::default_config(), Some(1.), None);
         assert_eq!(gate["exitCode"], 1);

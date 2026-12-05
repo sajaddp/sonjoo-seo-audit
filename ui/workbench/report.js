@@ -443,6 +443,8 @@ function reportSummary(host, context, entries, fixes) {
         [categoryName ?? context.categoryNames.get(categoryId) ?? categoryId, `Weight ${scoreCoverage.categoryWeight} · measured ${scoreCoverage.measuredWeight} of ${scoreCoverage.applicableWeight} applicable criterion weight (${scoreCoverage.nominalWeight} nominal)`]);
     components.append(el('section', { class: 'report-summary-block' }, el('h3', {}, 'Score coverage'),
       qualifier ? el('p', { class: 'muted' }, qualifier) : null,
+      reliability.crawlScopeLimited === true
+        ? el('p', { class: 'muted' }, 'Coverage is limited to the recorded crawl.') : null,
       descriptionList([
         ['Pages measured for scoring', reliability.measuredPages],
         ['Pages with verified eligibility blockers', reliability.blockedPages],

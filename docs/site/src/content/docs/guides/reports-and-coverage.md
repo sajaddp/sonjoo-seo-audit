@@ -28,6 +28,8 @@ In JSON, look in `reportSummary.repairQueue` and `categoryResults[].results[]`. 
 
 **Rule coverage** counts distinct selection separately from per-page results. In JSON, `ruleCoverage.catalogSize` and `selectedRules` describe the available and selected rule IDs. `unmeasuredReasons` explains measurement gaps. A saved legacy report can infer its selection from recorded IDs, indicated by `inferred: true`. Inspect the rule evidence to identify a simulated reading.
 
+A crawl can reach its requested page or depth limit and still have a measurable score for that scope. A limited crawl describes the URLs it recorded. Check for gaps within that scope separately, such as unfinished collection or missing requested browser measurements.
+
 Measured outcomes contribute to the score. Diagnostic findings can still warrant repairs, and advisory observations are available for review. A not-measured result lacks required evidence. Not applicable means the check does not apply, and unknown applicability means the evidence could not establish whether it applies.
 
 ## Understand score reliability

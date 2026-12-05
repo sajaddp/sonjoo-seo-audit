@@ -685,7 +685,7 @@ fn compare(
     let Some(current_score) = result["overallScore"].as_i64() else {
         return Ok(None);
     };
-    if !storage::has_comparable_score_scope(result) {
+    if !storage::has_comparable_history_score_scope(result) {
         return Ok(None);
     }
     let Some((baseline, score, profile, url, baseline_config, no_scored_results, baseline_scope_known, baseline_weighted)) = conn.query_row(
@@ -693,7 +693,8 @@ fn compare(
             COALESCE(a.passed_count=0 AND a.warning_count=0 AND a.failed_count=0, 0),
             CASE WHEN (a.run_json ->> '$.scoringVersion') >= 10 THEN COALESCE(
                 json_extract(n.result,'$.scoreReliability.state')='measured'
-                    AND json_extract(n.result,'$.scoreReliability.notApplicablePages') IS 0,0
+                    AND json_extract(n.result,'$.scoreReliability.notApplicablePages') IS 0
+                    AND json_extract(n.result,'$.scoreReliability.crawlScopeLimited') IS NOT 1,0
             ) ELSE 1 END,
             (a.extras_json ->> '$.scoringMethod') IS 'weighted'
          FROM crawl_schedule_runs this JOIN crawl_schedules schedule ON schedule.id=this.schedule_id

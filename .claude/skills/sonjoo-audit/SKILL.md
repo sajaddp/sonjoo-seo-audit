@@ -24,7 +24,7 @@ sonjoo audit 'https://example.com/' --no-save --summary --output 'sonjoo-page.js
 sonjoo audit 'https://example.com/' --crawl --max-pages 10 --max-duration 120 --no-save --summary --output 'sonjoo-crawl.json' 2>'sonjoo-crawl.log'
 ```
 
-When `summary-v3-json` is available, project the resulting JSON with that format before presenting repair priorities. Use `--save` in place of `--no-save` if the user asks to retain the audit in Sonjoo history. Use `--render` if rendering is requested and available. Use `--question` for a requested local answer-passage check, then read only the matching answer evidence from `extras.aeo` in the local JSON with a structured reader. A browser requirement or a coverage limit can leave rules unmeasured.
+When `summary-v3-json` is available, project the resulting JSON with that format before presenting repair priorities. Use `--save` in place of `--no-save` if the user asks to retain the audit in Sonjoo history. Use `--render` if rendering is requested and available. Use `--question` for a requested local answer-passage check, then read only the matching answer evidence from `extras.aeo` in the local JSON with a structured reader. A missing requested browser measurement can leave rules unmeasured. When `crawlScopeLimited` is true, describe the score within the recorded crawl.
 
 ### Use a configured Sonjoo MCP server
 

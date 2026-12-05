@@ -945,6 +945,9 @@ pub(super) fn score_reliability_lines(result: &Value) -> Vec<String> {
         }
         _ => return Vec::new(),
     };
+    if reliability["crawlScopeLimited"] == true {
+        lines.push(super::LIMITED_CRAWL_SCOPE.into());
+    }
     if let Some((lower, upper)) = reliability["lowerBound"]
         .as_f64()
         .zip(reliability["upperBound"].as_f64())

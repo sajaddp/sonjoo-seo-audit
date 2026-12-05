@@ -128,6 +128,7 @@ pub(crate) fn output_schema(version: SummaryVersion) -> Value {
             json!({"enum":["measured","provisional","unavailable","recorded"]});
         schema["properties"]["provisionalScore"] = score.clone();
         schema["properties"]["scoreHeadlineAvailable"] = json!({"type":"boolean"});
+        schema["properties"]["crawlScopeLimited"] = json!({"type":"boolean"});
         schema["properties"]["scoreBounds"] = object(json!({"lower":score,"upper":score}));
         schema["properties"]["ruleCoverage"]["properties"]
             .as_object_mut()
@@ -364,6 +365,9 @@ fn project(result: &Value, report_summary: &Value, version: SummaryVersion) -> V
         projection["scoreBounds"] = json!({"lower":numeric(&reliability["lowerBound"]),"upper":numeric(&reliability["upperBound"])});
         if super::score_is_withheld(result) {
             projection["scoreHeadlineAvailable"] = json!(false);
+        }
+        if reliability["crawlScopeLimited"] == true {
+            projection["crawlScopeLimited"] = json!(true);
         }
         projection["outcomes"] = super::outcome_totals(result)
             .map(super::outcome_object)
