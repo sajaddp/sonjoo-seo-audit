@@ -5,6 +5,9 @@
     <Package InstallerVersion="500" Compressed="yes" InstallScope="perUser"/>
     <MediaTemplate EmbedCab="yes"/>
     <MajorUpgrade DowngradeErrorMessage="A newer version of Sonjoo is already installed."/>
+    <InstallExecuteSequence>
+      <RemoveExistingProducts After="InstallInitialize"/>
+    </InstallExecuteSequence>
     <Property Id="ARPPRODUCTICON" Value="SonjooIcon.ico"/>
     <Icon Id="SonjooIcon.ico" SourceFile="sonjoo.ico"/>
     <Directory Id="TARGETDIR" Name="SourceDir">

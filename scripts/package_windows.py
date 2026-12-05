@@ -80,11 +80,6 @@ def build_installer(version, binary, launcher, metadata, directory):
             cwd=staging, check=True,
         )
         # Removing the old version after InstallInitialize leaves it eligible for rollback.
-        subprocess.run(
-            ["msibuild", installer.name, "-q",
-             "UPDATE `InstallExecuteSequence` SET `Sequence`=1501 WHERE `Action`='RemoveExistingProducts'"],
-            cwd=staging, check=True,
-        )
         rows = subprocess.check_output(
             ["msiinfo", "export", installer.name, "InstallExecuteSequence"], cwd=staging, text=True,
         ).splitlines()[3:]
@@ -101,7 +96,7 @@ def main():
     commands = parser.add_subparsers(dest="command", required=True)
     launcher = commands.add_parser("launcher", help="Compile the launcher in an x64 Developer PowerShell")
     launcher.add_argument("--output", type=Path, required=True)
-    package = commands.add_parser("package", help="Build the installer with wixl and msibuild")
+    package = commands.add_parser("package", help="Build and verify the Windows installer")
     package.add_argument("--version", required=True)
     package.add_argument("--binary", type=Path, required=True)
     package.add_argument("--launcher", type=Path, required=True)
