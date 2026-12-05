@@ -1,4 +1,4 @@
-import { api, el, formatDate, icon, reportHref, safeAddress, scoreHeadlineWithheld, scoringModelLabel, siteArchitectureHref, table, urlDetailHref, urlDetailRoute } from './core.js';
+import { api, el, formatDate, historyScoreNote, icon, reportHref, safeAddress, scoringModelLabel, siteArchitectureHref, table, urlDetailHref, urlDetailRoute } from './core.js';
 import { createInventoryTable } from './inventory.js';
 
 const indexabilityNames = {
@@ -622,8 +622,8 @@ function byIdIn(host, id) {
 
 function reportOption(report) {
   const date = formatDate(report.startedAt);
-  const score = scoreHeadlineWithheld(report) ? 'Insufficient evidence' : Number.isFinite(report.overallScore)
-    ? `${quantity(report.overallScore)}/100${report.scoreState === 'incomplete' ? ' (provisional)' : ''}` : 'No score';
+  const score = historyScoreNote(report) ?? (Number.isFinite(report.overallScore)
+    ? `${quantity(report.overallScore)}/100` : 'No score');
   return [
     report.startUrl ?? report.domain,
     date !== '—' ? date : '',
@@ -707,8 +707,7 @@ function auditSummary(previous, current, delta, coverage, scoringModelChanged) {
     el('a', { class: 'investigation-address', href: reportHref(report.auditId) }, report.startUrl ?? report.domain),
     el('span', { class: 'investigation-audit-metadata' }, formatDate(report.startedAt),
       report.pagesAudited != null ? ` · ${quantity(report.pagesAudited)} checked` : '',
-      scoreHeadlineWithheld(report) ? ' · Insufficient evidence' : measured
-        ? ` · ${quantity(report.overallScore)}/100${report.scoreState === 'incomplete' ? ' (provisional)' : ''}` : ' · No score',
+      ' · ' + (historyScoreNote(report) ?? (measured ? `${quantity(report.overallScore)}/100` : 'No score')),
       ' · ' + scoringModelLabel(report.scoringVersion ?? report.run?.scoringVersion)),
   ];
   const bothMeasured = coverage.previousScoreMeasured && coverage.currentScoreMeasured;

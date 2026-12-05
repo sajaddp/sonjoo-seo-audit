@@ -976,4 +976,25 @@ fn different_scoring_models_preserve_history_without_numeric_deltas() {
     let same_model = store.compare(&repaired, Some(&current)).unwrap();
     assert_eq!(same_model["scoringModelChanged"], false);
     near(same_model["scoreDelta"].as_f64().unwrap(), 8.);
+
+    let bounded = |value, day| {
+        let mut report = snapshot(11, value, day);
+        report
+            .as_object_mut()
+            .unwrap()
+            .remove("scoreHeadlineAvailable");
+        report["run"]["crawl"] = json!(true);
+        report["run"]["maxDepth"] = json!(0);
+        report["scoreReliability"]["crawlScopeLimited"] = json!(true);
+        report
+    };
+    let before = store.save(&bounded(80, 4), "cli").unwrap();
+    let after_report = bounded(88, 5);
+    let after = store.save(&after_report, "cli").unwrap();
+    let explicit = store.compare(&after, Some(&before)).unwrap();
+    near(explicit["scoreDelta"].as_f64().unwrap(), 8.);
+    let domain = &store.domains().unwrap()[0];
+    assert_eq!(domain["latest"]["scoreScopeComparable"], false);
+    assert!(domain["scoreDelta"].is_null());
+    assert_eq!(store.raw(&after).unwrap(), after_report);
 }

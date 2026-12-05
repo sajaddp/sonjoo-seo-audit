@@ -935,7 +935,16 @@ fn analyze_contexts_with_rows(
     } else {
         scoring.finish(opts, &captured, &page_records, failures, None);
     }
-    scoring.note_crawl_limit(crawl_snapshot.as_ref(), &crawl_report);
+    let recorded_page_limit = !stored_analysis
+        || crawl_snapshot.as_ref().is_some_and(|snapshot| {
+            snapshot["nativeOptions"]["maxPages"].is_number()
+                || snapshot["options"]["maxPages"].is_number()
+        });
+    let collection_incomplete = scoring.note_crawl_limit(
+        crawl_snapshot.as_ref(),
+        &crawl_report,
+        recorded_page_limit && page_records.len().max(pages.len()) >= opts.max_pages,
+    );
     let mut results = Vec::with_capacity(cats.len());
     for cat in cats {
         let rows = by_category.remove(cat.id).unwrap_or_default();
@@ -957,7 +966,7 @@ fn analyze_contexts_with_rows(
             .map(|index| pages.url(index))
             .collect::<Vec<_>>()
     };
-    let mut result = json!({"schemaVersion":4,"url":opts.url,"categoryResults":results,"timestamp":now(),"crawledPages":if opts.crawl&&!list_mode&&!page_records.is_empty(){page_records.len()}else{pages.len()},"run":opts.profile(),"coverage":{"pages":covered,"detail":"per-page"},"completionState":if failures>0{"completed-with-gaps"}else{"completed"}});
+    let mut result = json!({"schemaVersion":4,"url":opts.url,"categoryResults":results,"timestamp":now(),"crawledPages":if opts.crawl&&!list_mode&&!page_records.is_empty(){page_records.len()}else{pages.len()},"run":opts.profile(),"coverage":{"pages":covered,"detail":"per-page"},"completionState":if failures>0||collection_incomplete{"completed-with-gaps"}else{"completed"}});
     let depth = if stored_analysis {
         crawl_snapshot.as_ref().and_then(|snapshot| {
             snapshot["maxDepth"]

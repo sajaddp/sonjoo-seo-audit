@@ -79,17 +79,13 @@ def build_installer(version, binary, launcher, metadata, directory):
              "-o", installer.name, str(SOURCE / "Sonjoo.wxs")],
             cwd=staging, check=True,
         )
-        # Run the major upgrade within the install transaction so rollback can restore the old version.
-        subprocess.run(
-            ["msibuild", installer.name,
-             "-i", *(str(SOURCE / table) for table in ("Dialog.idt", "Control.idt", "ControlEvent.idt")),
-             "-q", "UPDATE `InstallExecuteSequence` SET `Sequence`=1501 WHERE `Action`='RemoveExistingProducts'",
-             "-q", "INSERT INTO `InstallUISequence` (`Action`, `Condition`, `Sequence`) "
-                    "VALUES ('ConfirmInstall', 'NOT Installed', 1290)",
-             "-q", "INSERT INTO `InstallUISequence` (`Action`, `Condition`, `Sequence`) "
-                    "VALUES ('InstallComplete', 'NOT Installed', -1)"],
-            cwd=staging, check=True,
-        )
+        # Removing the old version after InstallInitialize leaves it eligible for rollback.
+        rows = subprocess.check_output(
+            ["msiinfo", "export", installer.name, "InstallExecuteSequence"], cwd=staging, text=True,
+        ).splitlines()[3:]
+        sequence = {action: position for action, _, position in (row.split("\t") for row in rows)}
+        if sequence.get("InstallInitialize") != "1500" or sequence.get("RemoveExistingProducts") != "1501":
+            raise ValueError("The MSI upgrade must remove the old version inside the install transaction")
         with atomic_output(output) as temporary:
             shutil.copyfile(installer, temporary)
     return output
@@ -100,7 +96,7 @@ def main():
     commands = parser.add_subparsers(dest="command", required=True)
     launcher = commands.add_parser("launcher", help="Compile the launcher in an x64 Developer PowerShell")
     launcher.add_argument("--output", type=Path, required=True)
-    package = commands.add_parser("package", help="Build the installer with wixl and msibuild")
+    package = commands.add_parser("package", help="Build and verify the Windows installer")
     package.add_argument("--version", required=True)
     package.add_argument("--binary", type=Path, required=True)
     package.add_argument("--launcher", type=Path, required=True)

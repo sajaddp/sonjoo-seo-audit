@@ -35,7 +35,7 @@ An unmeasured check lacks the evidence to determine an outcome, so treat its rea
 
 ## Why is my audit score unavailable?
 
-**No score** means there were no usable scoring measurements. **Insufficient evidence** means a provisional score exists but its range is too wide to headline. [Understand score reliability](/sonjoo-seo-audit/guides/reports-and-coverage/#understand-score-reliability)
+**No score** means there were no usable scoring measurements. **Insufficient evidence** means the report cannot support an overall point headline. It still shows a conservative lower bound when supported by a valid interval and scoring evidence. [Understand score reliability](/sonjoo-seo-audit/guides/reports-and-coverage/#understand-score-reliability)
 
 ## Does Sonjoo measure rankings or AI citations?
 

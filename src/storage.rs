@@ -85,6 +85,11 @@ pub(crate) fn has_comparable_score_scope(report: &Value) -> bool {
             && report["scoreReliability"]["notApplicablePages"] == 0)
 }
 
+pub(crate) fn has_comparable_history_score_scope(report: &Value) -> bool {
+    // Automatic deltas and trends do not verify that bounded samples contain the same URLs.
+    has_comparable_score_scope(report) && report["scoreReliability"]["crawlScopeLimited"] != true
+}
+
 // The historical comparison table requires a non-null integer. A score
 // difference on the 0–100 scale cannot equal this sentinel.
 const INCOMPARABLE_SCORE_DELTA: i64 = i64::MIN;
@@ -758,7 +763,7 @@ impl Store {
         limit: usize,
         offset: usize,
     ) -> Result<Vec<Value>> {
-        self.list_query(domain, project, since, (None, true), limit, offset)
+        self.list_query(domain, project, since, (None, true, true), limit, offset)
     }
     pub fn list_with_status(
         &self,
@@ -767,7 +772,7 @@ impl Store {
         limit: usize,
         offset: usize,
     ) -> Result<Vec<Value>> {
-        self.list_query(domain, None, None, (status, true), limit, offset)
+        self.list_query(domain, None, None, (status, true, true), limit, offset)
     }
     pub fn list_ordinary(
         &self,
@@ -776,21 +781,26 @@ impl Store {
         limit: usize,
         offset: usize,
     ) -> Result<Vec<Value>> {
-        self.list_query(domain, None, None, (status, false), limit, offset)
+        self.list_query(domain, None, None, (status, false, true), limit, offset)
     }
     fn list_query(
         &self,
         domain: Option<&str>,
         project: Option<&str>,
         since: Option<&str>,
-        filters: (Option<&str>, bool),
+        filters: (Option<&str>, bool, bool),
         limit: usize,
         offset: usize,
     ) -> Result<Vec<Value>> {
         let c = self.connection()?;
-        let (status, include_validation) = filters;
+        let (status, include_validation, include_bounds) = filters;
+        let bounds = if include_bounds {
+            AUDIT_HISTORY_BOUNDS
+        } else {
+            "NULL"
+        };
         let mut q = c.prepare(&format!(
-            "{AUDIT_HISTORY_SELECT}
+            "{AUDIT_HISTORY_SELECT}, {bounds} FROM audits
              WHERE (?1 IS NULL OR domain=?1) AND (?2 IS NULL OR project_name=?2)
              AND (?3 IS NULL OR started_at>=?3) AND (?4 IS NULL OR status=?4)
              AND (?7 OR source IS NOT 'validation') ORDER BY started_at DESC,id DESC LIMIT ?5 OFFSET ?6"
@@ -1027,7 +1037,15 @@ impl Store {
     }
     pub fn domains(&self) -> Result<Vec<Value>> {
         let mut groups: HashMap<String, Vec<Value>> = HashMap::new();
-        for s in self.list_ordinary(None, Some("completed"), 1000000, 0)? {
+        // Only the latest report's bounds appear in each site summary.
+        for s in self.list_query(
+            None,
+            None,
+            None,
+            (Some("completed"), false, false),
+            1000000,
+            0,
+        )? {
             groups
                 .entry(s["domain"].as_str().unwrap().into())
                 .or_default()
@@ -1070,7 +1088,15 @@ impl Store {
                 observed_history_score(previous)?;
                 value.0.filter(|&delta| delta != INCOMPARABLE_SCORE_DELTA)
             });
-            let item = json!({"domain":domain,"auditCount":ss.len(),"latest":ss[0],"scoreDelta":score_delta,"regressedRules":comparison.as_ref().and_then(|v|v.1),"improvedRules":comparison.as_ref().and_then(|v|v.2),"sparkline":sparkline,"scoringModelChanged":comparison.is_some_and(|v|v.3)});
+            let latest = if ss[0]["scoreState"] == "incomplete"
+                || ss[0]["scoreState"] == "unavailable"
+                || ss[0]["scoreHeadlineAvailable"] == false
+            {
+                audit_history_row_optional(&c, ss[0]["auditId"].as_str().unwrap(), true)?
+            } else {
+                None
+            };
+            let item = json!({"domain":domain,"auditCount":ss.len(),"latest":latest.as_ref().unwrap_or(&ss[0]),"scoreDelta":score_delta,"regressedRules":comparison.as_ref().and_then(|v|v.1),"improvedRules":comparison.as_ref().and_then(|v|v.2),"sparkline":sparkline,"scoringModelChanged":comparison.is_some_and(|v|v.3)});
             out.push(item);
         }
         out.sort_by(|a, b| {
@@ -1090,7 +1116,7 @@ impl Store {
                     "date":row["startedAt"],"engineVersion":row["engineVersion"],"scoringVersion":row["scoringVersion"]});
                 for key in [
                     "scoringMethod", "scoreState",
-                    "scoreScopeComparable", "scoreHeadlineAvailable",
+                    "scoreScopeComparable", "scoreHeadlineAvailable", "scoreReliability",
                 ] {
                     if let Some(value) = row.get(key) {
                         point[key] = value.clone();
@@ -1127,9 +1153,10 @@ impl Store {
         profiles: bool,
     ) -> Result<(Value, Vec<Value>)> {
         let connection = self.connection()?;
-        let current_meta = audit_history_row(&connection, current)?;
+        let current_meta = audit_history_row_optional(&connection, current, true)?
+            .ok_or_else(|| anyhow!("not-found"))?;
         let baseline = match against {
-            Some(id) => audit_history_row_optional(&connection, id)?,
+            Some(id) => audit_history_row_optional(&connection, id, true)?,
             None => {
                 let previous = connection.query_row(
                     "SELECT a.audit_id FROM audits a JOIN audits b ON b.audit_id=?1
@@ -1138,7 +1165,7 @@ impl Store {
                      ORDER BY a.started_at DESC,a.id DESC LIMIT 1",
                     [current], |row| row.get::<_, String>(0),
                 ).optional()?;
-                previous.as_deref().map(|id| audit_history_row_optional(&connection, id))
+                previous.as_deref().map(|id| audit_history_row_optional(&connection, id, true))
                     .transpose()?.flatten()
             }
         }.ok_or_else(|| anyhow!("No earlier audit of this domain"))?;
@@ -1380,16 +1407,32 @@ const AUDIT_HISTORY_SELECT: &str = "SELECT id,audit_id,domain,project_name,start
     status,source,engine_version,json_type(extras_json,'$.crawlIndex')='object',
     run_json ->> '$.scoringVersion', extras_json ->> '$.scoringMethod',
     extras_json ->> '$.scoreState', extras_json ->> '$.scoreScopeComparable',
-    extras_json ->> '$.scoreHeadlineAvailable' FROM audits";
+    extras_json ->> '$.scoreHeadlineAvailable'";
+
+const AUDIT_HISTORY_BOUNDS: &str =
+    "CASE WHEN (extras_json ->> '$.scoreState') IN ('incomplete','unavailable')
+           OR (extras_json ->> '$.scoreHeadlineAvailable') IS 0 THEN (
+        SELECT CASE WHEN json_valid(n.result) THEN n.result -> '$.scoreReliability' END
+        FROM native_audits n WHERE n.audit_id=audits.audit_id
+    ) END";
 
 fn audit_history_row(connection: &Connection, id: &str) -> Result<Value> {
-    audit_history_row_optional(connection, id)?.ok_or_else(|| anyhow!("not-found"))
+    audit_history_row_optional(connection, id, false)?.ok_or_else(|| anyhow!("not-found"))
 }
 
-fn audit_history_row_optional(connection: &Connection, id: &str) -> Result<Option<Value>> {
+fn audit_history_row_optional(
+    connection: &Connection,
+    id: &str,
+    include_bounds: bool,
+) -> Result<Option<Value>> {
+    let bounds = if include_bounds {
+        AUDIT_HISTORY_BOUNDS
+    } else {
+        "NULL"
+    };
     Ok(connection
         .query_row(
-            &format!("{AUDIT_HISTORY_SELECT} WHERE audit_id=?1"),
+            &format!("{AUDIT_HISTORY_SELECT}, {bounds} FROM audits WHERE audit_id=?1"),
             [id],
             history_row,
         )
@@ -1423,6 +1466,13 @@ fn history_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Value> {
     if let Some(available) = row.get::<_, Option<bool>>(20)? {
         audit["scoreHeadlineAvailable"] = json!(available);
     }
+    if let Some(bounds) = row
+        .get::<_, Option<String>>(21)?
+        .and_then(|bounds| serde_json::from_str::<Value>(&bounds).ok())
+        .filter(|bounds| bounds["lowerBound"].is_number() && bounds["upperBound"].is_number())
+    {
+        audit["scoreReliability"] = bounds;
+    }
     Ok(audit)
 }
 
@@ -1454,7 +1504,7 @@ fn transient_metadata(result: &Value, run_id: &str, total_rules: usize) -> Value
     if crate::reports::is_weighted_scoring_report(result) {
         meta["scoringMethod"] = json!("weighted");
         meta["scoreState"] = result["scoreReliability"]["state"].clone();
-        meta["scoreScopeComparable"] = json!(has_comparable_score_scope(result));
+        meta["scoreScopeComparable"] = json!(has_comparable_history_score_scope(result));
     }
     meta
 }
@@ -2226,7 +2276,7 @@ fn insert_saved_audit(
         ],
     )?;
     if let Some(mut compressed) = compressed {
-        let length = i32::try_from(compressed.metadata()?.len())?;
+        let length = i32::try_from(compressed.metadata()?.len())? as u64;
         compressed.rewind()?;
         c.execute(
             "INSERT INTO native_audit_payloads(audit_id,result) VALUES(?1,?2)",
@@ -2240,7 +2290,7 @@ fn insert_saved_audit(
             false,
         )?;
         ensure!(
-            io::copy(&mut compressed, &mut blob)? == length as u64,
+            io::copy(&mut compressed, &mut blob)? == length,
             "Audit payload length changed while saving"
         );
         blob.close()?;
@@ -2314,7 +2364,7 @@ fn insert_audit_rows(
         );
         history.insert(
             "scoreScopeComparable".into(),
-            json!(has_comparable_score_scope(result)),
+            json!(has_comparable_history_score_scope(result)),
         );
     }
     if crate::reports::score_is_withheld(result) {
@@ -2427,6 +2477,7 @@ fn insert_audit_rows(
             CASE WHEN (a.run_json ->> '$.scoringVersion') >= 10 THEN COALESCE((
                 SELECT json_extract(n.result,'$.scoreReliability.state')='measured'
                     AND json_extract(n.result,'$.scoreReliability.notApplicablePages') IS 0
+                    AND json_extract(n.result,'$.scoreReliability.crawlScopeLimited') IS NOT 1
                 FROM native_audits n WHERE n.audit_id=a.audit_id
             ),0) ELSE 1 END,
             (a.extras_json ->> '$.scoringMethod') IS 'weighted'
@@ -2437,7 +2488,7 @@ fn insert_audit_rows(
         let current_model = result["run"]["scoringVersion"].as_u64();
         let same_model = current_model == previous_model
             && weighted_scoring == previous_weighted;
-        let scores_comparable = previous_scope_known && has_comparable_score_scope(result);
+        let scores_comparable = previous_scope_known && has_comparable_history_score_scope(result);
         let compare_rule_outcomes = same_model
             || ![current_model, previous_model].into_iter().flatten().any(|version| version >= 10);
         let compare_focus = same_model && current_model.unwrap_or(0) < 9;
@@ -3249,6 +3300,36 @@ mod tests {
         assert_eq!(store.trend("example.com", 10).unwrap().len(), 2);
         drop(c);
         let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn history_projects_archived_bounds_without_rewriting_the_report() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = Store::at(directory.path().join("audits.db")).unwrap();
+        let mut report = audit_for(vec![result_for("fail", "Missing", "https://example.com/")]);
+        report["run"]["scoringVersion"] = json!(11);
+        report["scoreHeadlineAvailable"] = json!(false);
+        report["scoreReliability"] = json!({
+            "state":"incomplete","lowerBound":0.049999999999999996,"upperBound":95.
+        });
+        let id = store.save(&report, "cli").unwrap();
+        let list = store.list(None, 1, 0).unwrap();
+        let domains = store.domains().unwrap();
+        let trend = store.trend("example.com", 1).unwrap();
+        for row in [&list[0], &domains[0]["latest"], &trend[0]] {
+            assert_eq!(row["scoreReliability"], report["scoreReliability"]);
+            assert_eq!(
+                crate::reports::history_score_note(row).as_deref(),
+                Some("Conservative lower bound 0.04 / 100 · Insufficient evidence")
+            );
+        }
+        let envelope = store.detail(&id).unwrap();
+        assert!(envelope["audit"].get("scoreReliability").is_none());
+        assert_eq!(
+            envelope["result"]["scoreReliability"],
+            report["scoreReliability"]
+        );
+        assert_eq!(store.raw(&id).unwrap(), report);
     }
 
     #[test]

@@ -266,13 +266,13 @@ fn snapshot_timestamp(path: &Path) -> Result<String> {
 
 /// Consume an ordinary JSON value with the same nesting and number checks as
 /// `Value`, without allocating arrays or objects.
-pub(crate) struct DiscardJson;
+pub(crate) struct DiscardJson(Option<bool>);
 
 impl<'de> Deserialize<'de> for DiscardJson {
     fn deserialize<D: serde::Deserializer<'de>>(
         deserializer: D,
     ) -> std::result::Result<Self, D::Error> {
-        deserializer.deserialize_any(Self)
+        deserializer.deserialize_any(Self(None))
     }
 }
 
@@ -306,8 +306,11 @@ impl<'de> Visitor<'de> for DiscardJson {
         self,
         mut values: A,
     ) -> std::result::Result<Self, A::Error> {
-        while values.next_element::<Self>()?.is_some() {}
-        Ok(self)
+        let nonempty = values.next_element::<Self>()?.is_some();
+        if nonempty {
+            while values.next_element::<Self>()?.is_some() {}
+        }
+        Ok(Self(Some(nonempty)))
     }
 
     fn visit_map<A: MapAccess<'de>>(self, mut fields: A) -> std::result::Result<Self, A::Error> {
@@ -666,6 +669,11 @@ impl<'de> Visitor<'de> for &mut SnapshotReader<'_> {
                         continue;
                     }
                 }
+            } else if key == "_frontier" && self.pages.is_none() {
+                let frontier = map.next_value::<DiscardJson>()?;
+                self.fields
+                    .insert("_frontierPending".into(), json!(frontier.0));
+                continue;
             } else if self.pages.is_none()
                 && matches!(
                     key.as_str(),
@@ -814,6 +822,7 @@ mod out_of_core_tests {
             "pages":[{"url":"https://example.test/","html":"<title>Entry</title>","status":200}],
             "robotsTxtContent":"User-agent: *",
             "sitemapUrls":["https://example.test/"],
+            "_frontier":["https://example.test/pending"],
             "timestamp":"2026-01-02T03:04:05Z",
             "id":"historical"
         }"#,
@@ -829,6 +838,8 @@ mod out_of_core_tests {
         assert_eq!(page.robots_txt.as_deref(), Some("User-agent: *"));
         assert_eq!(&*page.sitemap_urls, &["https://example.test/"]);
         assert_eq!(loaded.collected.page_records[0]["statusCode"], 200);
-        assert!(loaded.collected.crawl_snapshot.unwrap()["pages"][0]["html"].is_null());
+        let snapshot = loaded.collected.crawl_snapshot.unwrap();
+        assert!(snapshot["pages"][0]["html"].is_null());
+        assert_eq!(snapshot["_frontierPending"], true);
     }
 }
