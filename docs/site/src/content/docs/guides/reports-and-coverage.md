@@ -16,7 +16,7 @@ These four exports come from one saved model-11 audit of the repository's synthe
 1. Open a finding from the queue and record the rule ID, status, affected URL, and evidence.
 2. Open the URL or inspect its saved snapshot when available. Compare the underlying HTML or rendered content with the rule's evidence.
 3. Look up the [check and its inputs](../../features/rules/) or run `sonjoo explain <rule-id>` for the installed rule's definition and remediation guidance.
-4. After the fix, repeat the audit with comparable settings and compare evidence as well as scores.
+4. After the fix, [run a scoped validation](../../features/dashboard-reports/#validate-a-fix) from the original saved report or repeat the audit with comparable settings. Compare the recorded evidence before and after the change.
 
 In JSON, look in `reportSummary.repairQueue` and `categoryResults[].results[]`. Older reports may contain only `reportSummary.fixQueue`. For the title fixture, use `core-title-present`, the finding's `details.pageUrl`, and `details.found: false`. In reports that aggregate rules, sample pages illustrate particular findings. Use recorded severity counts and the rule's page drill-down to check the scope. [Reproduce the title finding](../../start/first-audit/#read-the-title-finding)
 
@@ -26,9 +26,15 @@ In JSON, look in `reportSummary.repairQueue` and `categoryResults[].results[]`. 
 
 **URL discovery coverage** is available in Crawl Explorer and in `coverage.discovery` when sitemap or JavaScript discovery is active. It counts eligible URLs observed from those sources, including eligible URLs that did not return an HTTP response within the crawl. A URL can count for both sources and counts once toward the unique total. The report also shows sitemap documents attempted and eligible pages where Chromium could not provide discovery evidence. Use the URL detail to see whether a URL was fetched, filtered, blocked by robots, or discovered only through a `nofollow` link.
 
-**Rule coverage** counts distinct selection separately from per-page results. In JSON, `ruleCoverage.catalogSize` and `selectedRules` describe the available and selected rule IDs. The report separates measured, advisory, diagnostic, not-measured, not-applicable and unknown-applicability outcomes. `unmeasuredReasons` explains measurement gaps. A saved legacy report can infer its selection from recorded IDs, indicated by `inferred: true`. Inspect the rule evidence to identify a simulated reading.
+**Rule coverage** counts distinct selection separately from per-page results. In JSON, `ruleCoverage.catalogSize` and `selectedRules` describe the available and selected rule IDs. `unmeasuredReasons` explains measurement gaps. A saved legacy report can infer its selection from recorded IDs, indicated by `inferred: true`. Inspect the rule evidence to identify a simulated reading.
 
-A high score can coexist with limited coverage. Inspect `completionState`, `scoreReliability`, and any recorded CLI `gate`. A historical export may include an earlier model's recorded `scoreCap`. Keep the crawl scope, browser settings, rule configuration, and model comparable when evaluating a change. [Scoring methodology](../scoring-methodology/)
+Measured outcomes contribute to the score. Diagnostic findings can still warrant repairs, and advisory observations are available for review. A not-measured result lacks required evidence. Not applicable means the check does not apply, and unknown applicability means the evidence could not establish whether it applies.
+
+## Understand score reliability
+
+A measured score describes technical audit health within the recorded scope. A provisional score describes only the measured subset. With wide evidence bounds, the dashboard shows **Insufficient evidence** in place of the headline number. **No score** means there were no applicable scoring observations with usable measurements.
+
+A high measured-subset score can coexist with serious findings outside scoring or gaps in coverage. Review the **Fix queue** and **Findings**, and check any recorded score cap for verified indexing or delivery blockers. In JSON, check `completionState` and any recorded CLI `gate`. Compare scores only across compatible scoring models, crawl scopes, browser settings, and rule selections. [Scoring methodology](../scoring-methodology/) · [Score fields for integrations](../../api/runs-and-findings/#read-findings-and-url-evidence)
 
 ## Why was a rule not measured?
 

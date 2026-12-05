@@ -100,19 +100,21 @@ Copy the returned `runId` and call `audit_status`.
 {"runId": "<runId>"}
 ```
 
-Poll with a delay and a client-side timeout until `state` is `completed`, `failed`, or `cancelled`. Use `startedAt` and `finishedAt` to calculate elapsed time. For completed crawls, read `summary.coverage.measured` and `summary.coverage.attempted`, and check `summary.completionState` for partial runs. For failed runs, read `error`. If a completed run could not be saved, check `summary.saveError` and read the retained report using `runId`.
+Poll with a delay and a client-side timeout until `state` is `completed`, `failed`, or `cancelled`. Use `startedAt` and `finishedAt` to calculate elapsed time. For completed crawls, read `summary.coverage.measured` and `summary.coverage.attempted`, and check `summary.completionState` for partial runs. For failed runs, read `error`. If a completed run could not be saved, check `summary.saveError` in the standard response and read the retained report using `runId`.
 
-For a compact structured result, request `"view": "summary-v3"` on `audit_url`, `audit_status`, or `get_findings`. It includes scoring version, score state, evidence bounds, outcome counts, and actions in repair priority order. A provisional measured-subset number appears in `provisionalScore`. Read `auditId` beside `summary` in compact run responses.
+For a compact structured result, request `"view": "summary-v3"` on `audit_url`, `audit_status`, or `get_findings`. When available, `structuredContent.summary` includes outcome counts and `findings` in repair priority order. A completed compact run response also has `auditId` (string or null) and `saveFailed` (boolean) beside `summary`.
+
+Read `scoreState` before using a number. `score` is numeric for `measured` or `recorded` and null otherwise. `recorded` preserves an older score without an explicit measured state. `provisionalScore` holds the measured-subset number for `provisional` and is null otherwise. Both numbers are null for `unavailable`. `scoreBounds.lower` and `scoreBounds.upper` can be numbers or null. If the optional `scoreHeadlineAvailable` is false, lead with insufficient evidence and the bounds.
 
 ```json
 {"runId": "<runId>", "view": "summary-v3"}
 ```
 
-Existing clients can continue requesting `"view": "summary"` or `"view": "summary-v2"` for schema versions 1 and 2. Version 2 includes `scoringVersion`, which can be `null` for a historical audit. Request `summary-v3` for score reliability. Check the scoring version and measurement scope before comparing scores. Eligible, measured `eeat` and `geo` signals can contribute under model 11. A run that collects only advisory evidence returns a `null` score. Use `get_findings` or `get_rule_pages` to inspect recorded statuses and evidence by rule. [Interpret E-E-A-T and GEO evidence](../../features/ai-search-extraction/)
+Existing clients can continue requesting `"view": "summary"` or `"view": "summary-v2"` for schema versions 1 and 2. Versions 2 and 3 include `scoringVersion`, which can be `null` for a historical audit. Request `summary-v3` for score reliability. Check the scoring version and measurement scope before comparing scores. Eligible, measured `eeat` and `geo` signals can contribute. A run that collects only advisory evidence returns a `null` score. Use `get_findings` or `get_rule_pages` to inspect recorded statuses and evidence by rule. [Interpret E-E-A-T and GEO evidence](../../features/ai-search-extraction/)
 
 ### Read the rule and its evidence
 
-Use the saved audit ID as `id` for `get_findings`. In the standard run response it is `summary.auditId`. In a compact run response it is `auditId` at the top level.
+Use the saved audit ID as `id` for `get_findings`. In the standard run response it is `summary.auditId`. In a compact run response it is `auditId` at the top level. Omit the summary view to filter or paginate findings.
 
 ```json
 {"id": "<auditId>", "ruleId": "core-title-present", "limit": 10}
