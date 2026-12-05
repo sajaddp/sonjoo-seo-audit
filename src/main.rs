@@ -1752,11 +1752,17 @@ fn report_command(args: ReportArgs) -> Result<u8> {
                     ]
                 })
                 .collect::<Vec<_>>();
+            let score_width = rows
+                .iter()
+                .map(|row| row[3].chars().count() + 2)
+                .max()
+                .unwrap_or(0)
+                .max(8);
             println!(
                 "{}",
                 table(
                     &["ID", "URL", "Project", "Score", "Model", "Pages", "Date"],
-                    &[20, 40, 15, 55, 8, 7, 22],
+                    &[20, 40, 15, score_width, 8, 7, 22],
                     &rows
                 )
             );
